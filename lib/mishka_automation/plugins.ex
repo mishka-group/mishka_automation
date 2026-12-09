@@ -205,6 +205,10 @@ defmodule MishkaAutomation.Plugins do
           module: module()
         }
 
+  @doc "Every kind of plugin (the table above), by name."
+  @spec kinds() :: [kind()]
+  def kinds, do: @kinds |> Map.keys() |> Enum.sort()
+
   @doc "The mishka_installer event of `kind`."
   @spec event(kind()) :: String.t()
   def event(kind), do: @kinds[kind].event

@@ -12,6 +12,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       that holds a type in one read;
     * `:holding_step_type`, the workflows of the site that hold a step type, archived ones left
       out, a page at a time with their count: the One step type page's "Used by";
+    * `:holding_plugin`, the workflows that hold any of a plugin's step types or trigger types
+      (or every one, for a plugin whose hooks run on every run), a page at a time with their
+      count, each with `plugin_step_count` and `plugin_trigger_count`, how many of its steps and
+      starts are the plugin's, and its `project_name` and `site_name` in the same query: the One plugin page's "Used by" (#74), one site or every site;
     * a new version that holds a step type turned off on its site is refused
       (`MishkaAutomation.Resources.Changes.StepTypesOn`);
     * `connections` and `live_connections`, the connection names its steps name, kept the same
@@ -45,6 +49,40 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       prepare build(sort: [updated_at: :desc])
     end
 
+    read :holding_plugin do
+      description "The workflows that hold a plugin's step types (in their draft or their live version) or start by one of its trigger types, every one with `every`, archived ones and template tries left out, newest change first: a plugin's Used by. Without a tenant it reads every site."
+
+      multitenancy :allow_global
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :step_types, {:array, :string} do
+        allow_nil? false
+        default []
+        constraints max_length: 500, items: [max_length: 120]
+      end
+
+      argument :trigger_types, {:array, :string} do
+        allow_nil? false
+        default []
+        constraints max_length: 100, items: [max_length: 120]
+      end
+
+      argument :every, :boolean do
+        allow_nil? false
+        default false
+        description "Every workflow: the plugin's hooks run on every run."
+      end
+
+      filter expr(
+               state != :archived and template_try == false and
+                 (^arg(:every) or fragment("? && ?::text[]", step_types, ^arg(:step_types)) or
+                    (fragment("cardinality(?::text[]) > 0", ^arg(:trigger_types)) and
+                       plugin_trigger_count(types: ^arg(:trigger_types)) > 0))
+             )
+
+      prepare build(sort: [updated_at: :desc])
+    end
+
     read :holding_connection do
       description "The workflows of the site whose steps name a connection (its name in lower case), archived ones left out."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
@@ -67,6 +105,77 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     has_many :connection_calls, MishkaAutomation.ConnectionCall do
       public? true
       description "The calls its runs made through a connection."
+    end
+  end
+
+  calculations do
+    calculate :project_name, :string, expr(project.name) do
+      public? true
+      description "Its project's name, read in the workflow's own query."
+    end
+
+    calculate :site_name, :string, expr(site.name) do
+      public? true
+
+      description "Its site's name, read in the workflow's own query: a master's rows across sites."
+    end
+
+    calculate :plugin_step_count,
+              :integer,
+              expr(
+                fragment(
+                  "GREATEST(?, ?)",
+                  fragment(
+                    "(SELECT count(*)::int FROM jsonb_array_elements(CASE WHEN jsonb_typeof(? -> 'steps') = 'array' THEN ? -> 'steps' ELSE '[]'::jsonb END) AS s(v) WHERE s.v ->> 'type' = ANY(?::text[]))",
+                    draft,
+                    draft,
+                    ^arg(:types)
+                  ),
+                  fragment(
+                    "(SELECT count(*)::int FROM jsonb_array_elements(CASE WHEN jsonb_typeof(? -> 'steps') = 'array' THEN ? -> 'steps' ELSE '[]'::jsonb END) AS s(v) WHERE s.v ->> 'type' = ANY(?::text[]))",
+                    live_version.definition,
+                    live_version.definition,
+                    ^arg(:types)
+                  )
+                )
+              ) do
+      public? true
+
+      description "How many of its steps are of `types`: in its draft or its live version, whichever holds more."
+
+      argument :types, {:array, :string} do
+        allow_nil? false
+        default []
+      end
+    end
+
+    calculate :plugin_trigger_count,
+              :integer,
+              expr(
+                fragment(
+                  "GREATEST(?, ?)",
+                  fragment(
+                    "(SELECT count(*)::int FROM jsonb_array_elements(CASE WHEN jsonb_typeof(? -> 'triggers') = 'array' THEN ? -> 'triggers' ELSE '[]'::jsonb END) AS t(v) WHERE t.v ->> 'type' = ANY(?::text[]))",
+                    draft,
+                    draft,
+                    ^arg(:types)
+                  ),
+                  fragment(
+                    "(SELECT count(*)::int FROM jsonb_array_elements(CASE WHEN jsonb_typeof(? -> 'triggers') = 'array' THEN ? -> 'triggers' ELSE '[]'::jsonb END) AS t(v) WHERE t.v ->> 'type' = ANY(?::text[]))",
+                    live_version.definition,
+                    live_version.definition,
+                    ^arg(:types)
+                  )
+                )
+              ) do
+      public? true
+
+      description "How many of its starts are of `types`: in its draft or its live version, whichever holds more."
+
+      argument :types, {:array, :string} do
+        allow_nil? false
+        default []
+      end
     end
   end
 

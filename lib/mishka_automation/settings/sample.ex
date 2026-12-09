@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Settings.Sample do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Events
+
   @typedoc "A tile's colour in the design: lavender, green, blue, amber, rose or neutral."
   @type tone :: :l | :g | :b | :a | :r | :n
 
@@ -431,7 +433,16 @@ defmodule MishkaAutomation.Settings.Sample do
           {gettext("Step types"), gettext("Map data, Condition, Wait, A person decides")},
           {gettext("Triggers"), gettext("By hand, a schedule, a webhook, a CMS event")},
           {gettext("Events it offers"),
-           "automation:steps, automation:triggers, automation:step:before_run, automation:step:after_run, automation:step:on_error"},
+           Enum.join(
+             [
+               Events.step_types(),
+               Events.trigger_types(),
+               Events.step_before_run(),
+               Events.step_after_run(),
+               Events.step_on_error()
+             ],
+             ", "
+           )},
           {gettext("Admin pages"),
            gettext("Overview, Workflows, Runs, Decisions, Templates, Settings")}
         ],
@@ -439,7 +450,7 @@ defmodule MishkaAutomation.Settings.Sample do
       ),
       plugin("mishka_automation_ai", gettext("AI steps and budgets"),
         adds: gettext("5 step types, model providers, usage rows and budgets"),
-        events: ["automation:steps", "automation:models"],
+        events: [Events.step_types(), "automation:models"],
         icon: "spark",
         tone: :l,
         used: 412,
@@ -545,7 +556,7 @@ defmodule MishkaAutomation.Settings.Sample do
       ),
       plugin("mishka_automation_knowledge", gettext("Second brain"),
         adds: gettext("Notes, search by meaning, 2 step types and a tool for agents"),
-        events: ["automation:memory", "automation:steps"],
+        events: ["automation:memory", Events.step_types()],
         icon: "book",
         tone: :g,
         used: 138,
@@ -589,7 +600,7 @@ defmodule MishkaAutomation.Settings.Sample do
       ),
       plugin("mishka_automation_channels", gettext("Chat channels"),
         adds: gettext("The shared base for chat platforms: accounts, rooms, linking and rules"),
-        events: ["automation:channels", "automation:triggers"],
+        events: ["automation:channels", Events.trigger_types()],
         icon: "chat",
         tone: :g,
         used: 27,
@@ -736,7 +747,7 @@ defmodule MishkaAutomation.Settings.Sample do
       ),
       plugin("mishka_automation_coding", gettext("Coding agents"),
         adds: gettext("The agent.session step, the runner and the task tools"),
-        events: ["automation:steps"],
+        events: [Events.step_types()],
         icon: "git",
         tone: :b,
         used: 19,

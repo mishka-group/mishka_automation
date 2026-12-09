@@ -65,13 +65,9 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
     assign(socket, :plugins, plugins)
   end
 
-  @doc "How many workflows `site_id` keeps (every site's on All sites), for the plugins every workflow uses."
+  @doc "How many workflows `site_id` keeps (every site's on All sites), for the plugins every workflow uses (`MishkaAutomation.Settings.Installed.workflow_count/1`)."
   @spec workflow_count(String.t() | nil) :: non_neg_integer()
-  def workflow_count(nil),
-    do: Ash.count!(MishkaAutomation.Workflow, action: :master_read, authorize?: false)
-
-  def workflow_count(site_id),
-    do: Ash.count!(MishkaAutomation.Workflow, tenant: site_id, authorize?: false)
+  def workflow_count(site_id), do: Installed.workflow_count(site_id)
 
   @doc "Who uses a plugin, in words: every workflow, a number of them (or of what it counts, such as bots), or nothing yet."
   @spec used(map(), non_neg_integer()) :: String.t()

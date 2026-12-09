@@ -17,12 +17,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       (`MishkaAutomation.Settings.StandInForm`, `plugin:<id>`);
     * **Events and hooks**: the events it registers on and its hooks in the step pipeline
       (`MishkaAutomation.Settings.Pipeline.hooks/1`), with the order the site saved;
-    * **Used by**: the site's workflows.
+    * **Used by**: the workflows that hold what it adds, each with how many of its steps are the
+      plugin's (`MishkaAutomation.Settings.Installed.used_by/3`, read when the tab opens, in a
+      `MishkaCmsCoreWeb.Live.Admin.Panel`), searched by name (`?q=`) and 20 to a page (`?page=`);
+      a master on All sites reads every site's, each named with its site.
+
+  The event words come from the event's name in `MishkaAutomation.Events` and
+  `MishkaAutomation.Plugins` (`event_text/1`), so a renamed event keeps its words.
 
   The plugin is `MishkaAutomation.Settings.Installed.fetch/2`'s: the engine, a package the
   installer holds hooks of on Automation's events (its switch skips its hooks on the site's runs,
   `MishkaAutomation.Settings.Installed.set/4`), or a plugin still to come, with the Sample chip,
   whose own settings are kept for the site (`MishkaAutomation.Settings.StandIns`) until it ships.
+  A package that is no longer installed while the site's workflows still name its step types is
+  `MishkaAutomation.Settings.Installed.missing/2`'s: it shows as not installed, with no switch,
+  the step types it would bring and the workflows that name them. Any other name is not here.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -35,22 +44,45 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  require Ash.Query
-
+  alias MishkaAutomation.{Events, Plugins}
   alias MishkaAutomation.Settings.{Installed, Pipeline, StandInForm, StandIns}
-  alias MishkaAutomationWeb.{Components, Design, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Settings.{Frame, Plugins}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, RecordPage, Windows}
+  alias MishkaAutomationWeb.{Components, Design, PageFilters, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Settings.Plugins, as: PluginsPart
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(adds settings events used)
   @window "plugin-settings-window"
+  @per 20
+
+  @run_before_start Events.run_before_start()
+  @step_before_run Events.step_before_run()
+  @step_after_run Events.step_after_run()
+  @step_on_error Events.step_on_error()
+  @limits Events.limits()
+  @settings_limits Events.settings_limits()
+  @trigger_events Events.trigger_events()
+  @workflow_to_do Events.workflow_to_do()
+  @export_columns Events.export_columns()
+  @runs_filters Events.runs_filters()
+  @tool_risks Events.tool_risks()
+  @script_api Events.script_api()
 
   @impl true
   def mount(_params, _session, socket) do
     new_socket =
       socket
-      |> assign(page_title: gettext("Plugin"), plugin: nil, tab: "adds", params: %{}, round: 0)
+      |> assign(
+        page_title: gettext("Plugin"),
+        plugin: nil,
+        tab: "adds",
+        params: %{},
+        round: 0,
+        q: nil,
+        used_page: 1
+      )
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
 
@@ -63,33 +95,63 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
     new_socket =
       socket
-      |> assign(tab: tab, params: Map.take(params, ["tab"]))
+      |> assign(
+        tab: tab,
+        params: Map.take(params, ["tab"]),
+        q: Helpers.search_text(params["q"]),
+        used_page: page_number(params["page"])
+      )
       |> load(id)
+      |> read_used()
 
     {:noreply, new_socket}
   end
 
+  defp page_number(text) when is_binary(text) do
+    case Integer.parse(text) do
+      {page, ""} when page > 1 -> min(page, 10_000)
+      _not_a_page -> 1
+    end
+  end
+
+  defp page_number(_text), do: 1
+
   defp load(socket, id) do
-    case Installed.fetch(id, socket.assigns.current_user.site_id) do
+    site_id = socket.assigns.current_user.site_id
+
+    case Installed.fetch(id, site_id) || Installed.missing(id, site_id) do
       nil -> assign(socket, plugin: nil)
       plugin -> socket |> assign(plugin: plugin, page_title: plugin.title) |> fresh()
     end
   end
 
+  defp read_used(%{assigns: %{tab: "used", plugin: %{} = plugin}} = socket) do
+    %{current_user: user, q: q, used_page: page} = socket.assigns
+    site_id = user.site_id
+
+    Panel.read(socket, :used, fn ->
+      Installed.used_by(plugin, site_id, q: q, page: page, per: @per)
+    end)
+  end
+
+  defp read_used(socket), do: socket
+
   defp fresh(socket) do
     %{plugin: plugin, current_user: user} = socket.assigns
     site_id = user.site_id
-    count = Plugins.workflow_count(site_id)
+    count = every_count(plugin, site_id)
 
     assign(socket,
       on?: Installed.on?(plugin, site_id),
-      used_text: Plugins.used(plugin, count),
+      used_text: PluginsPart.used(plugin, count),
       used_count: used_count(plugin, count),
       values: StandIns.plugin_settings(plugin, site_id),
-      hooks: hooks(plugin, site_id),
-      workflows: workflows(site_id)
+      hooks: hooks(plugin, site_id)
     )
   end
+
+  defp every_count(%{used: :all}, site_id), do: Installed.workflow_count(site_id)
+  defp every_count(_plugin, _site_id), do: 0
 
   defp used_count(%{used: :all}, count), do: count
   defp used_count(%{used: {count, _unit}}, _workflows), do: count
@@ -108,22 +170,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp place_order({:before, _list}), do: 0
   defp place_order({:after, _list}), do: 1
   defp place_order({:error, _list}), do: 2
-
-  # TODO: list the workflows whose steps use what the plugin adds, once each plugin counts them.
-  defp workflows(site_id) do
-    MishkaAutomation.Workflow
-    |> Ash.Query.filter(state != :archived)
-    |> Ash.Query.sort(updated_at: :desc)
-    |> Ash.Query.limit(5)
-    |> Ash.Query.load([:shown_state, project: [:name]])
-    |> read_workflows(site_id)
-  end
-
-  defp read_workflows(query, nil),
-    do: Ash.read!(query, action: :master_read, authorize?: false, page: false)
-
-  defp read_workflows(query, site_id),
-    do: Ash.read!(query, tenant: site_id, authorize?: false, page: false)
 
   ## What the person presses
 
@@ -185,7 +231,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     {:noreply, new_socket}
   end
 
+  def handle_event("filter", params, socket) do
+    q = params |> PageFilters.changes(["q"]) |> Map.get("q") |> Helpers.search_text()
+    {:noreply, used_patch(socket, %{"q" => q})}
+  end
+
+  def handle_event("page", %{"page" => page}, socket),
+    do: {:noreply, used_patch(socket, %{"q" => socket.assigns.q, "page" => page})}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp used_patch(socket, params) do
+    path = Routes.plugin_path(socket.assigns.plugin.id)
+    push_patch(socket, to: RecordPage.tab_path(path, params, "used"))
+  end
 
   defp switch(socket, on?) do
     %{plugin: plugin, current_user: user} = socket.assigns
@@ -204,7 +263,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         )
 
       {:error, _refused} ->
-        Toast.push(socket, :error, gettext("You may not change the plugins of this site."))
+        socket
+        |> load(plugin.id)
+        |> Toast.push(:error, gettext("You may not change the plugins of this site."))
     end
   end
 
@@ -286,8 +347,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             testid="plugin-state"
           />
           <Components.chip><span class={Components.mono_font()}>{@plugin.id}</span></Components.chip>
-          <Components.chip :if={Plugins.version(@plugin) != ""}>
-            {gettext("version %{version}", version: Plugins.version(@plugin))}
+          <Components.chip :if={PluginsPart.version(@plugin) != ""}>
+            {gettext("version %{version}", version: PluginsPart.version(@plugin))}
           </Components.chip>
           <Components.sample_chip
             :if={@plugin[:sample?]}
@@ -313,7 +374,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             {elem(@page, 0)}
           </Components.action_button>
           <Components.action_button
-            :if={!@plugin.core? and @on?}
+            :if={!@plugin.core? and @on? and !@plugin[:missing?]}
             icon="pause"
             phx-click="off"
             class="h-10 border-[#f0d5dc]! text-[#a23a52]!"
@@ -322,7 +383,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             {gettext("Turn it off")}
           </Components.action_button>
           <Components.action_button
-            :if={!@plugin.core? and !@on?}
+            :if={!@plugin.core? and !@on? and !@plugin[:missing?]}
             variant={:primary}
             icon="play"
             phx-click="on"
@@ -343,7 +404,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       </RecordPage.head>
 
       <section
-        :if={!@on?}
+        :if={@plugin[:missing?]}
+        class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#e4e2dc] bg-[#f7f6f3] px-[18px] py-[13px]"
+        data-testid="plugin-missing"
+      >
+        <Frame.tile tone={:n} icon="plug" size={36} radius="rounded-[10px]" />
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("It is not installed")}
+          </div>
+          <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
+            {gettext(
+              "No package with this name is part of this install, so nothing here can use it. Workflows of this site still name its step types: they cannot publish a new version until a master installs it. Then what it adds shows here, and it gets a switch for this site."
+            )}
+          </div>
+        </div>
+      </section>
+
+      <section
+        :if={!@on? and !@plugin[:missing?]}
         class={[
           "mk-in flex flex-wrap items-center gap-3 rounded-2xl border px-[18px] py-[13px]",
           (@used_count > 0 && "border-[#f0e1b8] bg-[#fffdf6]") || "border-[#e4e2dc] bg-[#f7f6f3]"
@@ -399,14 +478,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         class="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]"
         data-testid="plugin-adds"
       >
-        <Frame.part
-          title={gettext("What it adds")}
-          sub={
-            gettext(
-              "Everything a plugin adds comes in through an installer event. Switch the plugin off and these go away, nothing else."
-            )
-          }
-        >
+        <Frame.part title={adds_title(@plugin)} sub={adds_sub(@plugin)}>
           <div class="mt-3.5 flex flex-col gap-2">
             <div
               :for={{{kind, what}, at} <- Enum.with_index(@plugin.gives)}
@@ -427,8 +499,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             mono={[gettext("Package")]}
             rows={[
               {gettext("Package"), @plugin.id},
-              {gettext("Version"),
-               (@plugin.core? && gettext("core, with the engine")) || Plugins.version(@plugin)},
+              {gettext("Version"), version_text(@plugin)},
               {gettext("Kind"), kind_text(@plugin)},
               {gettext("On this site"), state_text(@plugin, @on?)},
               {gettext("On other sites"), gettext("Each site has its own switch")}
@@ -485,8 +556,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             {gettext("It has no setting of its own")}
           </div>
           <div class="max-w-[400px] text-xs font-medium text-[#6f6d68]">
-            {(@plugin.core? && gettext("The settings of the engine are the limits of the site.")) ||
-              gettext("It works with what it ships.")}
+            {no_settings_text(@plugin)}
           </div>
           <Components.action_button
             :if={@plugin.core?}
@@ -515,6 +585,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             <div
               :for={event <- @plugin.events}
               class="flex items-center justify-between gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+              data-testid="plugin-event"
             >
               <span class={["text-[11.5px] font-semibold text-[#4f4bcc]", Components.mono_font()]}>
                 {event}
@@ -571,58 +642,113 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         flush
         flush_top={16}
         title={gettext("Used by")}
-        sub={
-          (@on? && gettext("Workflows that use what it adds. Press one to open it.")) ||
-            gettext(~s(These show "missing step type" while the plugin is off. Press one to open it.))
-        }
+        sub={used_sub(@plugin, @on?)}
         testid="plugin-used"
       >
-        <div :if={@used_count > 0 and @workflows != []} class="overflow-x-auto">
-          <div class="min-w-[620px]">
-            <div class="grid grid-cols-[minmax(0,1.5fr)_130px_minmax(0,1.3fr)_150px] items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]">
-              <span>{gettext("Workflow")}</span>
-              <span>{gettext("Project")}</span>
-              <span>{gettext("It uses")}</span>
-              <span>{gettext("State")}</span>
-            </div>
-            <.link
-              :for={workflow <- @workflows}
-              navigate={Routes.workflow_path(workflow.id)}
-              class="mk-row grid grid-cols-[minmax(0,1.5fr)_130px_minmax(0,1.3fr)_150px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px] text-inherit no-underline"
-              data-testid="plugin-used-row"
-            >
-              <span class="text-[13px] font-bold text-[#17161a]">{workflow.name}</span>
-              <span>
-                <Components.chip :if={workflow.project}>{workflow.project.name}</Components.chip>
-              </span>
-              <span class="text-xs font-medium text-[#6f6d68]">{uses_text(@plugin)}</span>
-              <span>
-                <Components.pill
-                  :if={@on?}
-                  entry={Design.workflow_state(workflow.shown_state)}
-                />
-                <Frame.pill :if={!@on?} tone={:warn} label={gettext("Missing step type")} />
-              </span>
-            </.link>
-          </div>
-        </div>
+        <:tools>
+          <PageFilters.form id="plugin-used-search-form" class="w-full sm:w-[250px]">
+            <PageFilters.search
+              id="plugin-used-q"
+              name="q"
+              value={@q}
+              placeholder={gettext("Search workflows…")}
+            />
+          </PageFilters.form>
+        </:tools>
         <div
-          :if={@used_count == 0 or @workflows == []}
+          :if={@plugin[:sample?]}
           class="flex flex-col items-center gap-1.5 px-5 py-[38px] text-center"
         >
-          <div class="text-sm font-bold text-[#17161a]">{gettext("No workflow uses it")}</div>
+          <div class="text-sm font-bold text-[#17161a]">{gettext("No workflow uses it yet")}</div>
           <div class="text-xs font-medium text-[#6f6d68]">
-            {gettext("Pick one of its step types in the builder to use it.")}
+            {gettext(
+              "It is still to come, so nothing can be built with it. The number above is a sample."
+            )}
           </div>
         </div>
-        <div
-          :if={@used_count > length(@workflows) and @workflows != []}
-          class="px-5 py-3 text-xs font-medium text-[#6f6d68]"
-        >
-          {gettext("And %{count} more. The list shows the ones changed last.",
-            count: Frame.number(@used_count - length(@workflows))
-          )}
-        </div>
+        <Panel.panel :let={found} :if={!@plugin[:sample?]} async={@used} key={:used}>
+          <Components.list_state
+            :if={found.workflows == []}
+            status={:empty}
+            title={(@q && gettext("No workflow fits this search")) || gettext("No workflow uses it")}
+            text={
+              (@q && gettext(~s(Nothing that uses it is named "%{q}".), q: @q)) ||
+                gettext("Pick one of its step types in the builder to use it.")
+            }
+            testid="plugin-used-empty"
+          />
+          <div :if={found.workflows != []} class="overflow-x-auto">
+            <div class="min-w-[620px]" role="table">
+              <Components.list_head cols={used_cols()}>
+                <span>{gettext("Workflow")}</span>
+                <span>{gettext("Project")}</span>
+                <span>{gettext("It uses")}</span>
+                <span>{gettext("State")}</span>
+              </Components.list_head>
+              <Components.list_row
+                :for={workflow <- found.workflows}
+                cols={used_cols()}
+                navigate={Routes.workflow_path(workflow.id)}
+                data-testid="plugin-used-row"
+              >
+                <span class="min-w-0">
+                  <span class="block truncate text-[13px] font-bold text-[#17161a]">
+                    {workflow.name}
+                  </span>
+                  <Components.site_label
+                    :if={is_nil(@current_user.site_id) and is_binary(workflow.site_name)}
+                    name={workflow.site_name}
+                    testid="plugin-used-site"
+                  />
+                </span>
+                <span class="min-w-0">
+                  <Components.chip :if={workflow.project_name}>
+                    {workflow.project_name}
+                  </Components.chip>
+                </span>
+                <span class="text-xs font-medium text-[#6f6d68]">{uses_text(@plugin, workflow)}</span>
+                <span>
+                  <Components.pill :if={@on?} entry={Design.workflow_state(workflow.shown_state)} />
+                  <Frame.pill :if={!@on?} tone={:warn} label={gettext("Missing step type")} />
+                </span>
+              </Components.list_row>
+            </div>
+          </div>
+          <div
+            :if={found.count > 0}
+            class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3 text-xs font-medium text-[#6f6d68]"
+            data-testid="plugin-used-foot"
+          >
+            <span>
+              {gettext("%{first}–%{last} of %{count}",
+                first: Frame.number((@used_page - 1) * per() + min(1, length(found.workflows))),
+                last: Frame.number((@used_page - 1) * per() + length(found.workflows)),
+                count: Frame.number(found.count)
+              )}
+            </span>
+            <span :if={found.count > per()} class="flex gap-[5px]">
+              <Components.action_button
+                icon="back"
+                phx-click={@used_page > 1 && "page"}
+                phx-value-page={@used_page - 1}
+                disabled={@used_page <= 1}
+                class="h-[30px]! text-xs!"
+                data-testid="plugin-used-previous"
+              >
+                {gettext("Previous")}
+              </Components.action_button>
+              <Components.action_button
+                phx-click={@used_page * per() < found.count && "page"}
+                phx-value-page={@used_page + 1}
+                disabled={@used_page * per() >= found.count}
+                class="h-[30px]! text-xs!"
+                data-testid="plugin-used-next"
+              >
+                {gettext("Next")}
+              </Components.action_button>
+            </span>
+          </div>
+        </Panel.panel>
       </Frame.part>
 
       <UIAdapter.window
@@ -693,10 +819,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp page(:people), do: {gettext("Where it shows"), Routes.people_path()}
   defp page(_workflows), do: {gettext("Where it shows"), Routes.workflows_path()}
 
+  defp state_text(%{missing?: true}, _on?), do: gettext("Not installed")
   defp state_text(%{core?: true}, _on?), do: gettext("Always on")
   defp state_text(_plugin, true), do: gettext("On")
   defp state_text(_plugin, false), do: gettext("Off")
 
+  defp kind_text(%{missing?: true}), do: gettext("Not installed")
   defp kind_text(%{core?: true}), do: gettext("Core")
   defp kind_text(%{off?: true}), do: gettext("Optional")
   defp kind_text(_plugin), do: gettext("Plugin")
@@ -718,6 +846,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp used_note(%{used: {_count, :bots}}), do: gettext("bots")
   defp used_note(%{used: 0}), do: gettext("no workflow yet")
   defp used_note(_plugin), do: gettext("workflows")
+
+  defp head_sub(%{missing?: true, adds: adds}),
+    do: adds <> ". " <> gettext("It is not part of this install.")
 
   defp head_sub(%{core?: true, adds: adds}),
     do: adds <> ". " <> gettext("The engine of Automation: it is always on.")
@@ -758,12 +889,49 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp give_tone(at), do: Enum.at([:l, :b, :g, :a], rem(at, 4))
   defp give_icon(at), do: Enum.at(["layers", "bolt", "plug", "layout"], rem(at, 4))
 
-  defp event_text("automation:steps"), do: gettext("adds step types")
-  defp event_text("automation:triggers"), do: gettext("adds triggers")
-  defp event_text("automation:models"), do: gettext("adds model providers")
-  defp event_text("automation:channels"), do: gettext("adds chat platforms")
-  defp event_text("automation:step:" <> _place), do: gettext("a hook around a step")
-  defp event_text(_event), do: gettext("an installer event")
+  @doc """
+  What registering on `event` does, in words, read from the event's name: a plugin kind's event
+  (`MishkaAutomation.Plugins.event/1`) adds that kind, and each other event of
+  `MishkaAutomation.Events` says what it is for. Any other event is "an installer event".
+  """
+  @spec event_text(String.t()) :: String.t()
+  def event_text(event) do
+    case Enum.find(Plugins.kinds(), &(Plugins.event(&1) == event)) do
+      nil -> other_event_text(event)
+      kind -> kind_text_of(kind)
+    end
+  end
+
+  defp kind_text_of(:step_types), do: gettext("adds step types")
+  defp kind_text_of(:group_modes), do: gettext("adds ways a group runs its steps")
+  defp kind_text_of(:join_rules), do: gettext("adds join rules")
+  defp kind_text_of(:failure_rules), do: gettext("adds failure rules")
+  defp kind_text_of(:fallbacks), do: gettext("adds fallbacks")
+  defp kind_text_of(:step_families), do: gettext("adds shelves of the step library")
+  defp kind_text_of(:card_classes), do: gettext("adds kinds of decision cards")
+  defp kind_text_of(:connection_kinds), do: gettext("adds kinds of connections")
+  defp kind_text_of(:trigger_types), do: gettext("adds triggers")
+  defp kind_text_of(:templates), do: gettext("adds templates")
+  defp kind_text_of(:pipe_kinds), do: gettext("adds kinds of pipes")
+  defp kind_text_of(:risk_classes), do: gettext("adds risk classes")
+  defp kind_text_of(_kind), do: gettext("adds parts of a kind")
+
+  defp other_event_text(@run_before_start), do: gettext("runs before a run starts")
+  defp other_event_text(@step_before_run), do: gettext("runs before every step")
+  defp other_event_text(@step_after_run), do: gettext("runs after every step")
+  defp other_event_text(@step_on_error), do: gettext("runs when a step fails")
+  defp other_event_text(@limits), do: gettext("changes the engine's limits")
+  defp other_event_text(@settings_limits), do: gettext("adds rows to the limits")
+  defp other_event_text(@trigger_events), do: gettext("adds CMS events a trigger starts on")
+
+  defp other_event_text(@workflow_to_do),
+    do: gettext("adds what a workflow needs before it is published")
+
+  defp other_event_text(@export_columns), do: gettext("adds columns to a runs export")
+  defp other_event_text(@runs_filters), do: gettext("adds filters to the runs list")
+  defp other_event_text(@tool_risks), do: gettext("sets how risky a tool is")
+  defp other_event_text(@script_api), do: gettext("adds what a Lua script can call")
+  defp other_event_text(_event), do: gettext("an installer event")
 
   defp place_text(:before), do: gettext("Before the step")
   defp place_text(:after), do: gettext("After the step")
@@ -773,6 +941,67 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp hook_state(true, true), do: gettext("On")
   defp hook_state(true, false), do: gettext("Off")
 
-  defp uses_text(%{core?: true}), do: gettext("Its runs and steps")
-  defp uses_text(plugin), do: plugin.adds
+  defp per, do: @per
+
+  defp used_cols, do: "grid-cols-[minmax(0,1.5fr)_130px_minmax(0,1.3fr)_150px]"
+
+  defp used_sub(%{missing?: true}, _on?),
+    do:
+      gettext(
+        "These cannot publish a new version until the plugin is installed. Press one to open it."
+      )
+
+  defp used_sub(_plugin, true),
+    do: gettext("Workflows that use what it adds. Press one to open it.")
+
+  defp used_sub(_plugin, false),
+    do: gettext(~s(These show "missing step type" while the plugin is off. Press one to open it.))
+
+  defp adds_title(%{missing?: true}), do: gettext("What it would bring")
+  defp adds_title(_plugin), do: gettext("What it adds")
+
+  defp adds_sub(%{missing?: true}),
+    do: gettext("What the workflows of this site still name of it. Nothing of it is installed.")
+
+  defp adds_sub(_plugin),
+    do:
+      gettext(
+        "Everything a plugin adds comes in through an installer event. Switch the plugin off and these go away, nothing else."
+      )
+
+  defp version_text(%{missing?: true}), do: gettext("none")
+  defp version_text(%{core?: true}), do: gettext("core, with the engine")
+  defp version_text(plugin), do: PluginsPart.version(plugin)
+
+  defp no_settings_text(%{missing?: true}),
+    do: gettext("Its settings show here once it is installed.")
+
+  defp no_settings_text(%{core?: true}),
+    do: gettext("The settings of the engine are the limits of the site.")
+
+  defp no_settings_text(_plugin), do: gettext("It works with what it ships.")
+
+  defp uses_text(%{core?: true}, workflow),
+    do:
+      ngettext(
+        "1 step and its trigger",
+        "%{count} steps and its trigger",
+        workflow.step_count || 0
+      )
+
+  defp uses_text(%{used: :all}, _workflow), do: gettext("Each of its runs")
+
+  defp uses_text(plugin, workflow) do
+    [
+      workflow.plugin_step_count > 0 &&
+        ngettext("1 step", "%{count} steps", workflow.plugin_step_count),
+      workflow.plugin_trigger_count > 0 &&
+        ngettext("1 trigger", "%{count} triggers", workflow.plugin_trigger_count)
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> case do
+      [] -> plugin.adds
+      parts -> Enum.join(parts, " " <> gettext("and") <> " ")
+    end
+  end
 end
