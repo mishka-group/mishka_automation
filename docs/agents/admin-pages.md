@@ -49,6 +49,7 @@ line, `use MishkaCmsCore.Test.PagePartsCase, plugin: …, page: …, kind: …`.
 
 | Page key | Slots |
 |---|---|
+| `automation.overview` | `:panel` (a block under the trust ladder, three to a row) |
 | `automation.workflow` | `:tab`, `:header_action`, `:menu_item`, `:fact`, `:panel` (`area` left or right), `:banner` |
 | `automation.workflow.runs`, `automation.runs` | `:column`, `:filter`, `:row_action`, `:header_action` |
 | `automation.run` | `:tab` (of the step's record), `:fact`, `:panel`, `:header_action` |

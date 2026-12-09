@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Events do
 
   | Function | Key | Page |
   |---|---|---|
+  | `overview_page/0` | `"automation.overview"` | The Overview |
   | `workflow_page/0` | `"automation.workflow"` | One workflow |
   | `workflow_runs_page/0` | `"automation.workflow.runs"` | One workflow's Runs tab |
   | `runs_page/0` | `"automation.runs"` | Runs |
@@ -161,6 +162,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(When a step failed: `"automation:step:on_error"`.)
   @spec step_on_error() :: String.t()
   def step_on_error, do: "automation:step:on_error"
+
+  @doc ~s(The page key of the Overview: `"automation.overview"`.)
+  @spec overview_page() :: String.t()
+  def overview_page, do: "automation.overview"
 
   @doc ~s(The page key of One workflow: `"automation.workflow"`.)
   @spec workflow_page() :: String.t()

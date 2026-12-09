@@ -10,6 +10,13 @@ defmodule MishkaAutomationWeb.Overview.Page do
   use, so each number is the one its page shows: a site admin reads their site, a master the site
   picked, or every site on All sites.
 
+  ## Reads
+
+  The page reads in six parts (`reads/0`), each on its own (`fetch/4`), so a part that fails
+  leaves the others drawn and is read again alone: `:floor`, `:runs`, `:pulse`, `:waiting`,
+  `:lanes` and `:trust`. Each answers `{:ok, value}`, or `{:error, reason}` when its own read
+  fails; nothing that failed is turned into an empty list or a zero.
+
   ## Queries
 
   `read/2` reads the page in about fifteen queries (one more while a workflow fails), whatever the number of workflows and runs:
@@ -48,6 +55,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   @floors ~w(project level site)
   @pulses ~w(24h 7d)
+  @reads [:floor, :runs, :pulse, :waiting, :lanes, :trust]
   @lanes 6
   @waiting 3
 
@@ -59,24 +67,72 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @spec pulses() :: [String.t()]
   def pulses, do: @pulses
 
+  @doc "The parts the page reads, each on its own: see the moduledoc."
+  @spec reads() :: [atom()]
+  def reads, do: @reads
+
+  @doc """
+  One part of the page for `user`, the pulse over `pulse` (`"24h"` or `"7d"`):
+
+    * `:floor` - `squares/1`;
+    * `:runs` - today's runs (`MishkaAutomation.Run.List.run_counts/3`);
+    * `:pulse` - `%{bars:, week:}`: the bars of `pulse/3`, and the runs of the last 7 days while
+      the pulse shows them (nil otherwise);
+    * `:waiting` - `waiting/2`;
+    * `:lanes` - `%{lanes:, drop:}`: `lanes/1` and the drop of the first one (`drop/2`);
+    * `:trust` - `trust/2`.
+
+  Answers `{:error, reason}` when its own read fails.
+  """
+  @spec fetch(atom(), map(), String.t(), DateTime.t()) :: {:ok, term()} | {:error, term()}
+  def fetch(part, user, pulse \\ "24h", now \\ DateTime.utc_now())
+
+  def fetch(:floor, user, _pulse, _now), do: squares(user)
+  def fetch(:runs, user, _pulse, _now), do: {:ok, RunList.run_counts(user, "today")}
+
+  def fetch(:pulse, user, span, now) do
+    with {:ok, bars} <- pulse(user, span, now) do
+      {:ok, %{bars: bars, week: if(span == "7d", do: RunList.run_counts(user, "week"))}}
+    end
+  end
+
+  def fetch(:waiting, user, _pulse, now), do: waiting(user, now)
+
+  def fetch(:lanes, user, _pulse, _now) do
+    with {:ok, lanes} <- lanes(user),
+         {:ok, drop} <- drop(user, lanes) do
+      {:ok, %{lanes: lanes, drop: drop}}
+    end
+  end
+
+  def fetch(:trust, user, _pulse, now), do: trust(user, now)
+
   @doc """
   Everything the page shows for `user`, the pulse over `pulse` (`"24h"` or `"7d"`): `%{floor:,
-  runs:, week:, pulse:, waiting:, lanes:, drop:, trust:}`. See the moduledoc for its queries.
+  runs:, week:, pulse:, waiting:, lanes:, drop:, trust:}`, each part read as `fetch/4` reads it
+  and nil when it failed. See the moduledoc for its queries.
   """
   @spec read(map(), String.t()) :: map()
   def read(user, pulse \\ "24h") do
     now = DateTime.utc_now()
-    lanes = lanes(user)
+
+    got =
+      Map.new(@reads, fn part ->
+        case fetch(part, user, pulse, now) do
+          {:ok, value} -> {part, value}
+          {:error, _reason} -> {part, nil}
+        end
+      end)
 
     %{
-      floor: squares(user),
-      runs: RunList.run_counts(user, "today"),
-      week: if(pulse == "7d", do: RunList.run_counts(user, "week")),
-      pulse: pulse(user, pulse, now),
-      waiting: waiting(user, now),
-      lanes: lanes,
-      drop: drop(user, lanes),
-      trust: trust(user, now)
+      floor: got.floor,
+      runs: got.runs,
+      week: got.pulse && got.pulse.week,
+      pulse: got.pulse && got.pulse.bars,
+      waiting: got.waiting,
+      lanes: got.lanes && got.lanes.lanes,
+      drop: got.lanes && got.lanes.drop,
+      trust: got.trust
     }
   end
 
@@ -87,7 +143,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   waiting, running, then the newest), each as `%{id:, name:, level:, state:, project_id:,
   project:, site_id:}`. Two queries.
   """
-  @spec squares(map()) :: [map()]
+  @spec squares(map()) :: {:ok, [map()]} | {:error, term()}
   def squares(user) do
     opts = Reads.reader(user)
 
@@ -100,8 +156,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
     |> Ash.Query.sort(urgency: :asc, inserted_at: :desc, id: :asc)
     |> Ash.read(opts ++ [page: false])
     |> case do
-      {:ok, workflows} -> Enum.map(workflows, &square/1)
-      {:error, _error} -> []
+      {:ok, workflows} -> {:ok, Enum.map(workflows, &square/1)}
+      {:error, error} -> {:error, error}
     end
   end
 
@@ -196,7 +252,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   bar is `%{at:, ok:, asked:, failed:, now?:}`: the runs that started in it and finished well, that
   finished after asking a person, and that failed. One aggregate read.
   """
-  @spec pulse(map(), String.t(), DateTime.t()) :: [map()]
+  @spec pulse(map(), String.t(), DateTime.t()) :: {:ok, [map()]} | {:error, term()}
   def pulse(user, span, now \\ DateTime.utc_now()) do
     zone = RunList.zone(user.site_id)
     starts = starts(span, now, zone)
@@ -208,18 +264,18 @@ defmodule MishkaAutomationWeb.Overview.Page do
       |> Enum.with_index()
       |> Enum.flat_map(fn {{from, to}, index} -> bar_counts(from, to, index) end)
 
-    counts =
+    read =
       Run
       |> Ash.Query.for_read(RunList.read(user, :list), %{}, opts)
       |> Ash.Query.unset([:sort, :load])
       |> Ash.Query.filter(inserted_at >= ^hd(starts))
       |> Ash.aggregate(aggregates, opts)
-      |> case do
-        {:ok, counts} -> counts
-        {:error, _error} -> %{}
-      end
 
-    last = length(starts) - 1
+    with {:ok, counts} <- read, do: {:ok, bars(edges, counts, zone)}
+  end
+
+  defp bars(edges, counts, zone) do
+    last = length(edges) - 1
 
     for {{from, _to}, index} <- Enum.with_index(edges) do
       %{
@@ -271,25 +327,24 @@ defmodule MishkaAutomationWeb.Overview.Page do
   shown (`MishkaAutomation.Run.List.cards/3` on the deck, as the Runs page's tile reads it):
   `%{count:, soonest_until:, cards: [%{id:, title:, from:, left:, hot?:}]}`. Two queries.
   """
-  @spec waiting(map(), DateTime.t()) :: %{
-          count: non_neg_integer(),
-          soonest_until: DateTime.t() | nil,
-          cards: [map()]
-        }
+  @spec waiting(map(), DateTime.t()) ::
+          {:ok, %{count: non_neg_integer(), soonest_until: DateTime.t() | nil, cards: [map()]}}
+          | {:error, term()}
   def waiting(user, now \\ DateTime.utc_now()) do
     opts = Reads.reader(user)
     %{waiting: count, soonest_until: soonest_until} = RunList.cards(user, nil, :deck_waiting)
 
-    cards =
-      Wait
-      |> Ash.Query.for_read(:deck_waiting, %{}, opts)
-      |> Ash.read(opts ++ [page: [limit: @waiting]])
-      |> case do
-        {:ok, %{results: cards}} -> Enum.map(cards, &card(&1, now))
-        {:error, _error} -> []
-      end
+    Wait
+    |> Ash.Query.for_read(:deck_waiting, %{}, opts)
+    |> Ash.read(opts ++ [page: [limit: @waiting]])
+    |> case do
+      {:ok, %{results: cards}} ->
+        {:ok,
+         %{count: count, soonest_until: soonest_until, cards: Enum.map(cards, &card(&1, now))}}
 
-    %{count: count, soonest_until: soonest_until, cards: cards}
+      {:error, error} ->
+        {:error, error}
+    end
   end
 
   defp card(card, now) do
@@ -317,7 +372,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   person, running, then the newest), each with what a lane of the Overview shows (`lane_loads/1`):
   one read and one for each relationship, seven queries.
   """
-  @spec lanes(map()) :: [struct()]
+  @spec lanes(map()) :: {:ok, [struct()]} | {:error, term()}
   def lanes(user) do
     opts = Reads.reader(user)
 
@@ -329,10 +384,6 @@ defmodule MishkaAutomationWeb.Overview.Page do
     |> Ash.Query.sort(urgency: :asc, inserted_at: :desc, id: :asc)
     |> Ash.Query.limit(@lanes)
     |> Ash.read(opts ++ [page: false])
-    |> case do
-      {:ok, workflows} -> workflows
-      {:error, _error} -> []
-    end
   end
 
   @doc """
@@ -366,15 +417,15 @@ defmodule MishkaAutomationWeb.Overview.Page do
   ledger (`MishkaAutomation.LevelChange`'s `:ledger`, as Trust and budgets reads it), none when no
   lane fails.
   """
-  @spec drop(map(), [map()]) :: struct() | nil
+  @spec drop(map(), [map()]) :: {:ok, struct() | nil} | {:error, term()}
   def drop(user, [%{shown_state: :failing} = first | _rest]) do
     case failed_runs(first) do
-      [] -> nil
+      [] -> {:ok, nil}
       runs -> ledger_drop(user, first.id, List.last(runs).inserted_at)
     end
   end
 
-  def drop(_user, _lanes), do: nil
+  def drop(_user, _lanes), do: {:ok, nil}
 
   defp ledger_drop(user, workflow_id, since) do
     opts = Reads.reader(user)
@@ -385,10 +436,6 @@ defmodule MishkaAutomationWeb.Overview.Page do
     |> Ash.Query.filter(workflow_id == ^workflow_id)
     |> Ash.Query.limit(1)
     |> Ash.read_one(opts)
-    |> case do
-      {:ok, found} -> found
-      {:error, _error} -> nil
-    end
   end
 
   @doc """
@@ -451,21 +498,23 @@ defmodule MishkaAutomationWeb.Overview.Page do
   The trust ladder's note: how many workflows ask to go up (Trust and budgets' requests) and how
   many dropped a level by themselves today. Two queries.
   """
-  @spec trust(map(), DateTime.t()) :: %{asks: non_neg_integer(), dropped: non_neg_integer()}
+  @spec trust(map(), DateTime.t()) ::
+          {:ok, %{asks: non_neg_integer(), dropped: non_neg_integer()}} | {:error, term()}
   def trust(user, now \\ DateTime.utc_now()) do
     opts = Reads.reader(user)
     today = RunList.since("today", now, RunList.zone(user.site_id))
 
-    asks =
-      Wait
-      |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, opts)
-      |> Ash.Query.unset([:sort])
-      |> Ash.count(opts)
-      |> case do
-        {:ok, count} -> count
-        {:error, _error} -> 0
-      end
+    Wait
+    |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, opts)
+    |> Ash.Query.unset([:sort])
+    |> Ash.count(opts)
+    |> case do
+      {:ok, asks} ->
+        {:ok,
+         %{asks: asks, dropped: Map.get(TrustPage.ledger_counts(user, today), :dropped_alone, 0)}}
 
-    %{asks: asks, dropped: Map.get(TrustPage.ledger_counts(user, today), :dropped_alone, 0)}
+      {:error, error} ->
+        {:error, error}
+    end
   end
 end

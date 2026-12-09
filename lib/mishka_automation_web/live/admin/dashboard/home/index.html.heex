@@ -21,9 +21,7 @@ SPDX-License-Identifier: Apache-2.0
     >
       <:sub>
         <span data-testid="overview-head-sub">
-          {if @view,
-            do: @view.head,
-            else: gettext("You decide what may run on its own.")}
+          {@view.head || gettext("You decide what may run on its own.")}
         </span>
       </:sub>
       <:actions>
@@ -58,10 +56,31 @@ SPDX-License-Identifier: Apache-2.0
     </Components.page_head>
   </div>
 
-  <%= if @view do %>
-    <Parts.band tiles={@view.band} />
+  <%= case @panels.band do %>
+    <% :ok -> %>
+      <Parts.band tiles={@view.band} />
+    <% :failed -> %>
+      <Parts.failed
+        panel="band"
+        title={gettext("The numbers at the top could not be read.")}
+        class="h-[124px] max-[640px]:h-[150px]"
+      />
+    <% :loading -> %>
+      <div
+        class="h-[124px] rounded-[18px] bg-[#17161a] max-[640px]:h-[150px]"
+        data-testid="overview-loading"
+      >
+      </div>
+  <% end %>
 
-    <div class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1 max-[640px]:gap-3">
+  <div class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1 max-[640px]:gap-3">
+    <%= if @panels.floor == :failed do %>
+      <Parts.failed
+        panel="floor"
+        title={gettext("The floor could not be read.")}
+        class="min-h-[300px] max-[640px]:hidden"
+      />
+    <% else %>
       <Parts.floor_card
         floor={@floor}
         floors={@view.floors}
@@ -70,53 +89,82 @@ SPDX-License-Identifier: Apache-2.0
         total={@view.total}
         groups={@view.groups}
         failing={@view.failing}
+        loading?={@panels.floor == :loading}
       />
-      <div class="flex flex-col gap-4 max-[640px]:gap-3">
-        <Parts.pulse
-          pulse={@pulse}
-          bars={@data.pulse}
-          runs={@view.pulse_runs}
-          held={@live_held}
-          loading?={@pulse_loading?}
-          failed?={@pulse_failed?}
-        />
-        <Parts.waiting waiting={@data.waiting} />
-      </div>
-    </div>
-
-    <Parts.lanes
-      lanes={@data.lanes}
-      total={@view.total}
-      user={@current_user}
-      all_sites={@all_sites}
-    />
-
-    <div class="grid grid-cols-3 items-start gap-4 max-[1100px]:grid-cols-1">
-      <Parts.ladder levels={@view.levels} trust={@data.trust} />
-      <Parts.fuel month={Sample.month()} name={month_name()} />
-      <Parts.bots bots={Sample.teams()} />
-    </div>
-  <% else %>
-    <div
-      class="h-[124px] rounded-[18px] bg-[#17161a] max-[640px]:h-[150px]"
-      data-testid="overview-loading"
-    >
-    </div>
-    <div class="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-stretch gap-4 max-[1100px]:grid-cols-1">
-      <Parts.floor_card
-        floor={@floor}
-        floors={[]}
-        lit={@lit}
-        counts={%{}}
-        total={0}
-        groups={[]}
-        loading?={true}
+    <% end %>
+    <div class="flex flex-col gap-4 max-[640px]:gap-3">
+      <Parts.pulse
+        pulse={@pulse}
+        bars={@view.bars}
+        runs={@view.pulse_runs}
+        held={@live_held}
+        loading?={@panels.pulse == :loading}
+        failed?={@panels.pulse == :failed}
       />
-      <div class="flex flex-col gap-4">
-        <Parts.pulse pulse={@pulse} bars={[]} held={@live_held} loading?={true} />
-        <div class="mk-skel h-[200px] rounded-2xl"></div>
-      </div>
+      <%= case @panels.waiting do %>
+        <% :ok -> %>
+          <Parts.waiting waiting={@data.waiting} />
+        <% :failed -> %>
+          <Parts.failed
+            panel="waiting"
+            title={gettext("The cards waiting for you could not be read.")}
+            class="min-h-[200px]"
+          />
+        <% :loading -> %>
+          <div class="mk-skel h-[200px] rounded-2xl" data-testid="overview-waiting-loading"></div>
+      <% end %>
     </div>
-    <div class="mk-skel h-[300px] rounded-2xl"></div>
+  </div>
+
+  <%= case @panels.lanes do %>
+    <% :ok -> %>
+      <Parts.lanes
+        lanes={@data.lanes.lanes}
+        total={@view.total}
+        user={@current_user}
+        all_sites={@all_sites}
+      />
+    <% :failed -> %>
+      <Parts.failed
+        panel="lanes"
+        title={gettext("The lanes could not be read.")}
+        class="min-h-[300px]"
+      />
+    <% :loading -> %>
+      <div class="mk-skel h-[300px] rounded-2xl" data-testid="overview-lanes-loading"></div>
   <% end %>
+
+  <div class="grid grid-cols-3 items-start gap-4 max-[1100px]:grid-cols-1">
+    <%= case @panels.ladder do %>
+      <% :ok -> %>
+        <Parts.ladder levels={@view.levels} trust={@data.trust} />
+      <% :failed -> %>
+        <Parts.failed
+          panel="ladder"
+          title={gettext("The trust ladder could not be read.")}
+          class="min-h-[260px] max-[640px]:hidden"
+        />
+      <% :loading -> %>
+        <div
+          class="mk-skel h-[260px] rounded-2xl max-[640px]:hidden"
+          data-testid="overview-ladder-loading"
+        >
+        </div>
+    <% end %>
+    <Parts.fuel month={Sample.month()} name={month_name()} />
+    <Parts.bots bots={Sample.teams()} />
+  </div>
+
+  <div
+    :if={@blocks != []}
+    class="grid grid-cols-3 items-start gap-4 max-[1100px]:grid-cols-1"
+    data-testid="overview-blocks"
+  >
+    <PageParts.part
+      :for={block <- @blocks}
+      part={block}
+      id={"overview-block-" <> block.key}
+      context={@context}
+    />
+  </div>
 </div>
