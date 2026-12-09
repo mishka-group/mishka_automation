@@ -30,8 +30,6 @@ defmodule MishkaAutomation.StepRun do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
-      # Track X
-      MishkaAutomation.Resources.Fragments.StepRunRecord,
       # Track B
       MishkaAutomation.Resources.Fragments.StepRunKept
     ]
@@ -319,6 +317,20 @@ defmodule MishkaAutomation.StepRun do
 
   attributes do
     uuid_v7_primary_key :id
+
+    attribute :input, :map do
+      public? true
+
+      description "What the attempt received: its settings, the step before's output, the run's input and the answer it woke with; a value under a secret-like name is kept as `\"[hidden]\"` (`MishkaAutomation.Engine.Lines.received/1`)."
+    end
+
+    attribute :recorded, :boolean do
+      allow_nil? false
+      default false
+      public? true
+
+      description "A sandbox run only wrote down what the step would have done (`MishkaAutomation.Engine.Sandbox`)."
+    end
 
     attribute :step_id, :string, allow_nil?: false, public?: true
     attribute :type, :string, allow_nil?: false, public?: true

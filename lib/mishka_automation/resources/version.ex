@@ -26,7 +26,6 @@ defmodule MishkaAutomation.Version do
     extensions: [GuardedStruct.AshResource],
     notifiers: [Ash.Notifier.PubSub],
     fragments: [
-      MishkaAutomation.Resources.Fragments.VersionChanges,
       MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies,
       MishkaAutomation.Resources.Fragments.VersionTable
     ]
@@ -150,6 +149,23 @@ defmodule MishkaAutomation.Version do
     belongs_to :published_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
+    end
+  end
+
+  calculations do
+    calculate :changes,
+              {:array, :map},
+              MishkaAutomation.Resources.Calculations.VersionChanges do
+      public? true
+
+      description "What changed against the version before: `%{kind: :steps_added | :steps_removed | :steps_changed | :trigger_changed | :pipes_changed | :settings_changed | :about_changed, count: n}`."
+    end
+
+    calculate :published_by_text,
+              :string,
+              {MishkaAutomation.Resources.Calculations.PersonText, relationship: :published_by} do
+      public? true
+      description "Who published it as the reader may see them, a master's included."
     end
   end
 

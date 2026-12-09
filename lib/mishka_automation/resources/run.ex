@@ -65,6 +65,16 @@ defmodule MishkaAutomation.Run do
   Every change is broadcast in mishka_gervaz's realtime shape, `automation:run:created|updated` for
   every site and `automation:run:<site_id>:created|updated` for one (the Workflows list reads the
   run's workflow row again on them), and on `automation:run:<id>` for one run's page.
+
+  ## On every create and stop
+
+    * A run starts only on a site whose Automation is on (#31,
+      `MishkaAutomation.Resources.Validations.SiteOn`); runs that are going are left alone.
+    * A run a trigger started says so (`MishkaAutomation.Resources.Changes.PutTriggerStart`): its
+      `started_by_kind` is the trigger type's and its `started_by_label` the trigger's title.
+    * A run a person stops says so in its journal
+      (`MishkaAutomation.Resources.Changes.JournalCancelled`); the engine writes every other line
+      (`MishkaAutomation.Engine.Lines`).
   """
 
   use Ash.Resource,
@@ -77,11 +87,8 @@ defmodule MishkaAutomation.Run do
     fragments: [
       MishkaAutomation.Resources.Fragments.RunAdmin,
       MishkaAutomation.Resources.Fragments.RunNumber,
-      MishkaAutomation.Resources.Fragments.SiteSwitch,
-      MishkaAutomation.Resources.Fragments.RunJournal,
       MishkaAutomation.Resources.Fragments.RunsAdmin,
-      MishkaAutomation.Resources.Fragments.RunPage,
-      MishkaAutomation.Resources.Fragments.RunTriggerStart
+      MishkaAutomation.Resources.Fragments.RunPage
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -480,6 +487,18 @@ defmodule MishkaAutomation.Run do
     publish_all :create, [[nil, :site_id], "created"]
     publish_all :update, [[nil, :site_id], "updated"]
     publish_all :update, [:id]
+  end
+
+  changes do
+    change MishkaAutomation.Resources.Changes.PutTriggerStart, on: [:create]
+
+    change MishkaAutomation.Resources.Changes.JournalCancelled,
+      on: [:update],
+      where: [action_is([:cancel, :master_cancel])]
+  end
+
+  validations do
+    validate MishkaAutomation.Resources.Validations.SiteOn, on: [:create]
   end
 
   multitenancy do
