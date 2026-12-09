@@ -1,0 +1,256 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.Hooks.ProbeFallbacks do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PluginPointsTest.PageOnCall]}}
+end
+
+defmodule MishkaAutomation.Test.Hooks.ProbeFamilies do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PluginPointsTest.Waits]}}
+end
+
+defmodule MishkaAutomation.Test.Hooks.ProbeRiskClasses do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PluginPointsTest.Wallet]}}
+end
+
+defmodule MishkaAutomation.Test.Hooks.ProbeTriggerTypes do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.PluginPointsTest.Inbox]}}
+end
+
+defmodule MishkaAutomation.Test.Hooks.ProbeTriggerEvents do
+  @moduledoc false
+  @entry %{key: "probe:parcel:after_ship", label: "Probe: a parcel is shipped"}
+
+  def call(%{events: events} = data), do: {:reply, %{data | events: events ++ [@entry]}}
+end
+
+defmodule MishkaAutomation.PluginPointsTest do
+  @moduledoc """
+  Every plugin point of Automation, each event `MishkaAutomation.Events` names, has a probe: a
+  test that installs a hook on the event and sees Automation use what it handed back. The probes
+  of the events not tested elsewhere are here; `@probed` names the test file of each of the
+  others, and a new event fails here until it gets one, and until `docs/testing-plugins.md` has
+  its section.
+  """
+
+  # `plug_in/2` rebuilds a node-wide event.
+  use MishkaAutomation.Test.Case, async: false
+
+  alias MishkaAutomation.{Events, Plugins, RiskClass}
+  alias MishkaAutomation.Triggers
+  alias MishkaAutomation.Workflow.{Draft, Parts}
+
+  defmodule PageOnCall do
+    use MishkaAutomation.Fallback,
+      key: "probe.page_on_call",
+      label: "Page the person on call",
+      summary: "Pages the person on call when the group's tries are used up."
+
+    @impl true
+    def compile(group, _context) do
+      page = Parts.made_step(group, "page", "caught", "#{group.name}: page on call")
+      %{steps: [page], edges: [], entry: page.id}
+    end
+  end
+
+  defmodule Waits do
+    use MishkaAutomation.StepFamily,
+      key: "probe.waits",
+      label: "Waits",
+      summary: "Every step that waits.",
+      tone: :action
+
+    @impl true
+    def member?(%{key: "delay"}), do: true
+    def member?(_info), do: false
+  end
+
+  defmodule Wallet do
+    use MishkaAutomation.RiskClass,
+      key: "probe.wallet",
+      label: "Wallet",
+      summary: "Moves money out of a wallet."
+
+    @impl true
+    def claims?(%{tool: %{name: "probe:wallet:" <> _action}}), do: true
+    def claims?(_facts), do: false
+  end
+
+  defmodule Inbox do
+    use MishkaAutomation.TriggerType,
+      key: "probe.inbox",
+      label: "A new email",
+      summary: "An email reaches the inbox.",
+      icon: "chat",
+      started_by: :source,
+      source: "inbox",
+      example: "support@site.test"
+
+    @impl true
+    def title(_settings), do: "A new email"
+
+    @impl true
+    def code(_settings, _context), do: "support@site.test"
+  end
+
+  # The events whose probe lives in another test file, by the function of `MishkaAutomation.Events`
+  # that names them: the file and the line that installs the probe there.
+  @probed %{
+    step_types:
+      {"test/mishka_automation/step_types_plugin_test.exs",
+       "plug_in(:step_types, MishkaAutomation.Test.Hooks.ExtraStepTypes)"},
+    group_modes:
+      {"test/mishka_automation/plugins_test.exs",
+       ~s({:group_modes, "automation:group_modes", Race})},
+    join_rules: {"test/mishka_automation/plugins_test.exs", "plug_in(:join_rules, "},
+    failure_rules:
+      {"test/mishka_automation/plugins_test.exs",
+       ~s({:failure_rules, "automation:failure_rules", Tolerate})},
+    card_classes: {"test/mishka_automation/decisions/card_test.exs", "plug_in(:card_classes, "},
+    connection_kinds:
+      {"test/mishka_automation/connection_test.exs", "plug_in(:connection_kinds, "},
+    templates: {"test/mishka_automation/templates_test.exs", "plug_in(:templates, "},
+    pipe_kinds: {"test/mishka_automation/pipe_kinds_test.exs", "plug_in(:pipe_kinds, "},
+    tool_risks: {"test/mishka_automation/trust/risk_class_test.exs", "Events.tool_risks())"},
+    script_api:
+      {"test/mishka_automation/script_test.exs", "plug_in(MishkaAutomation.Events.script_api(), "},
+    limits:
+      {"test/mishka_automation/workflow/group_rules_test.exs", "plug_in(Defaults.event(), "},
+    settings_limits:
+      {"test/mishka_automation/site_limits_test.exs", "plug_in(SiteLimits.event(), "},
+    workflow_to_do: {"test/mishka_automation/workflow_to_do_test.exs", "plug_in(ToDo.event(), "},
+    export_columns:
+      {"test/mishka_automation/run_export_test.exs",
+       "plug_in(MishkaAutomation.Run.Export.event(), "},
+    runs_filters:
+      {"test/mishka_automation_web/runs_parts_test.exs",
+       "plug_in(MishkaAutomation.Run.List.filters_event(), "},
+    run_before_start:
+      {"test/mishka_automation/engine/before_start_test.exs", "plug_in(BeforeStart.event(), "},
+    step_before_run:
+      {"test/mishka_automation/engine/step_hooks_test.exs",
+       ~s(plug_in("automation:step:before_run", )},
+    step_after_run:
+      {"test/mishka_automation/engine/step_hooks_test.exs",
+       ~s(plug_in("automation:step:after_run", )},
+    step_on_error:
+      {"test/mishka_automation/engine/step_hooks_test.exs",
+       ~s(plug_in("automation:step:on_error", )}
+  }
+
+  @here [:fallbacks, :step_families, :risk_classes, :trigger_types, :trigger_events]
+
+  # Every installer event `MishkaAutomation.Events` names, by its function; the page keys
+  # (`automation.<page>`) are the core's `dashboard:page_parts` keys, not events.
+  defp events do
+    for {name, 0} <- Events.__info__(:functions),
+        event = apply(Events, name, []),
+        String.starts_with?(event, "automation:"),
+        do: {name, event}
+  end
+
+  test "every event has a probe here or in its own test file, and a section in the guide" do
+    guide = File.read!("docs/testing-plugins.md")
+
+    probed = @here ++ Map.keys(@probed)
+
+    assert for({name, event} <- events(), name not in probed, do: event) == [],
+           "these events have no probe: add one here (@here) or name its test file in @probed"
+
+    for {_name, event} <- events() do
+      assert guide =~ "`\"#{event}\"`", "docs/testing-plugins.md has no section on #{event}"
+    end
+
+    for {name, {file, line}} <- @probed do
+      assert File.read!(file) =~ line,
+             "#{file} no longer installs its probe on #{apply(Events, name, [])}: name the new place"
+    end
+  end
+
+  test "a fallback on automation:fallbacks is what a group runs once its tries are used up" do
+    draft = %{
+      "meta" => %{"name" => "Fallback"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [
+        %{
+          "key" => "g",
+          "name" => "Fetch",
+          "rules" => %{"retry" => %{"then" => "probe.page_on_call"}}
+        }
+      ],
+      "steps" => [
+        %{
+          "id" => "wait",
+          "group" => "g",
+          "type" => "delay",
+          "name" => "Wait",
+          "settings" => %{"seconds" => 1}
+        }
+      ]
+    }
+
+    assert {:error, _unknown} = Draft.compile(draft)
+
+    :ok = plug_in(:fallbacks, MishkaAutomation.Test.Hooks.ProbeFallbacks)
+
+    assert {:ok, PageOnCall} = Plugins.fetch(:fallbacks, "probe.page_on_call")
+    assert {:ok, compiled} = Draft.compile(draft)
+    assert Enum.any?(compiled["steps"], &(&1["name"] == "Fetch: page on call"))
+  end
+
+  test "a family on automation:step_families claims its step types in the builder's library" do
+    :ok = plug_in(:step_families, MishkaAutomation.Test.Hooks.ProbeFamilies)
+
+    assert List.last(Plugins.infos(:step_families)).key == "probe.waits"
+
+    sections =
+      for %{type: "delay", section: section} <- MishkaAutomationWeb.Builder.Library.steps(%{}),
+          do: section
+
+    assert sections == ["probe.waits"]
+  end
+
+  test "a risk class on automation:risk_classes classifies the tools it claims" do
+    tool = %{tool: %{name: "probe:wallet:send"}}
+    assert RiskClass.classify(tool) == nil
+
+    :ok = plug_in(:risk_classes, MishkaAutomation.Test.Hooks.ProbeRiskClasses)
+
+    assert "probe.wallet" in RiskClass.known()
+    assert RiskClass.classify(tool) == "probe.wallet"
+  end
+
+  test "a trigger type on automation:trigger_types is one a workflow gets" do
+    :ok = plug_in(:trigger_types, MishkaAutomation.Test.Hooks.ProbeTriggerTypes)
+    %{site: site, admin: admin, workflow: workflow} = live_workflow()
+
+    assert {:ok, %{type: "probe.inbox"}} =
+             MishkaAutomation.add_trigger(
+               %{workflow_id: workflow.id, type: "probe.inbox", settings: %{}},
+               actor: admin,
+               tenant: site.id
+             )
+
+    assert "probe.inbox" in Enum.map(MishkaAutomation.plugin_infos(:trigger_types), & &1.key)
+  end
+
+  test "an event on automation:trigger_events is a choice of the event trigger, with its label" do
+    key = "probe:parcel:after_ship"
+    assert :error = Triggers.Events.fetch(key)
+
+    :ok = plug_in(Events.trigger_events(), MishkaAutomation.Test.Hooks.ProbeTriggerEvents)
+
+    assert {:ok, %{label: "Probe: a parcel is shipped"}} = Triggers.Events.fetch(key)
+    assert {"Probe: a parcel is shipped", key} in Triggers.Events.options()
+    assert MishkaAutomation.TriggerType.Event.title(%{"event" => key}) =~ "a parcel is shipped"
+  end
+end
