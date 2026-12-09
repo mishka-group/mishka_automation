@@ -23,6 +23,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   alias MishkaAutomation.Builder.Typed
   alias MishkaAutomationWeb.Builder.Library
+  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Run.Page
@@ -85,7 +86,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </.panel_box>
 
       <.panel_box :if={@kind == :waiting} tone={:warn} icon="user">
-        <:title>{gettext("Waiting for a person: %{step}", step: lower_first(@at_name))}</:title>
+        <:title>
+          {gettext("Waiting for a person: %{step}", step: Helpers.lower_first(@at_name))}
+        </:title>
         <div :if={@card} class="mt-1" data-testid="run-card">
           <div class="text-[13px] font-bold text-[#17161a]">{card_title(@card)}</div>
           <div class="mt-0.5 text-[12px] font-medium" data-testid="run-card-context">
@@ -132,7 +135,9 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </.panel_box>
 
       <.panel_box :if={@kind == :timer} tone={:info} icon="clock">
-        <:title>{gettext("Waits until its time: %{step}", step: lower_first(@at_name))}</:title>
+        <:title>
+          {gettext("Waits until its time: %{step}", step: Helpers.lower_first(@at_name))}
+        </:title>
         <div class="mt-1 text-[12px] font-semibold" data-testid="run-timer">
           {gettext("It goes on by itself in")}
           <MishkaCmsCoreWeb.Live.Admin.LivePage.countdown
@@ -375,9 +380,6 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp card_title(%{decision: %{"title" => title}}) when is_binary(title), do: title
   defp card_title(%{decision: %{"prompt" => prompt}}) when is_binary(prompt), do: prompt
   defp card_title(_card), do: gettext("A decision waits")
-
-  defp lower_first(<<first::utf8, rest::binary>>), do: String.downcase(<<first::utf8>>) <> rest
-  defp lower_first(text), do: text
 
   ## The step record
 

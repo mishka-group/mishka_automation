@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
   alias MishkaAutomation.{Alert, Scope}
   alias MishkaAutomation.Alert.Watch
+  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
@@ -208,8 +209,8 @@ defmodule MishkaAutomationWeb.Control.Alerts do
       >
         <Components.glyph name="bell" size={12} />
         <span class="truncate">{entry.alert.name}</span>
-        <span :if={site_name(entry.alert)} class="truncate font-medium" data-role="site">
-          · {site_name(entry.alert)}
+        <span :if={Helpers.site_name(entry.alert)} class="truncate font-medium" data-role="site">
+          · {Helpers.site_name(entry.alert)}
         </span>
         <span class="font-medium opacity-75" data-role="count">
           {chip_count(entry)}
@@ -227,9 +228,6 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     </div>
     """
   end
-
-  defp site_name(%{site: %{name: name}}) when is_binary(name), do: name
-  defp site_name(_alert), do: nil
 
   defp chip_class(entry) do
     cond do
@@ -316,7 +314,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   end
 
   defp sub(alert) do
-    case site_name(alert) do
+    case Helpers.site_name(alert) do
       nil -> gettext("An alert on this log")
       name -> gettext("An alert on the log of %{site}", site: name)
     end

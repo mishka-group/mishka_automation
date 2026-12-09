@@ -58,6 +58,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Resources.Changes.ConnectionRemind
   alias MishkaAutomation.Settings.{Sample, SecretForm}
   alias MishkaAutomation.Topics
+  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
@@ -900,7 +901,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
             {gettext(
               "The other side said no to its secret at %{time}. Make a new one at the service and replace it here. Nothing else has to change.",
-              time: clock(@connection.refused_at)
+              time: Helpers.hour_minute(@connection.refused_at)
             )}
           </div>
         </div>
@@ -920,7 +921,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           Components.mono_font()
         ]}>
           {gettext("Refused with 401 or 403 at %{time}. The answer itself is not kept.",
-            time: clock(@connection.refused_at)
+            time: Helpers.hour_minute(@connection.refused_at)
           )}
         </div>
       </div>
@@ -1481,7 +1482,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       connection.paused_at && {gettext("Paused"), day(connection.paused_at), :warn},
       connection.refused_at &&
         {gettext("Refused by the other side"),
-         day(connection.refused_at) <> ", " <> clock(connection.refused_at), :bad},
+         day(connection.refused_at) <> ", " <> Helpers.hour_minute(connection.refused_at), :bad},
       connection.ends_at && {gettext("Its secret ends"), day(connection.ends_at), :warn}
     ]
     |> Enum.filter(& &1)
@@ -1509,7 +1510,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp last_note(_connection, _used), do: nil
 
   defp refused_note(%{health: :refused, refused_at: at}, _numbers),
-    do: gettext("refused since %{time}", time: clock(at))
+    do: gettext("refused since %{time}", time: Helpers.hour_minute(at))
 
   defp refused_note(_connection, %{refused_today: refused}) when refused > 0,
     do: ngettext("1 refused today", "%{count} refused today", refused)
@@ -1554,7 +1555,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp when_text(at) do
     case Date.compare(DateTime.to_date(at), Date.utc_today()) do
-      :eq -> clock(at)
+      :eq -> Helpers.hour_minute(at)
       _other -> Calendar.strftime(at, "%d %b %H:%M")
     end
   end
@@ -1585,7 +1586,4 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp day(nil), do: ""
   defp day(at), do: Calendar.strftime(at, "%d %b %Y")
-
-  defp clock(nil), do: ""
-  defp clock(at), do: Calendar.strftime(at, "%H:%M")
 end

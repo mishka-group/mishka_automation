@@ -23,11 +23,13 @@ defmodule MishkaAutomationWeb.Trust.Page do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, People, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Design
+  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.Workflow.Tabs.Trust, as: TrustTab
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -59,7 +61,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   """
   @spec ladder(map()) :: %{pos_integer() => non_neg_integer()}
   def ladder(user) do
-    opts = reader(user)
+    opts = Reads.reader(user)
 
     aggregates =
       for level <- 1..4 do
@@ -83,7 +85,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   """
   @spec ledger_counts(map(), DateTime.t()) :: %{atom() => non_neg_integer()}
   def ledger_counts(user, since) do
-    opts = reader(user)
+    opts = Reads.reader(user)
 
     aggregates = [
       {:all, :count, query: Ash.Query.new(LevelChange)},
@@ -120,7 +122,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   """
   @spec requests(map(), DateTime.t()) :: [map()]
   def requests(user, now \\ DateTime.utc_now()) do
-    opts = reader(user)
+    opts = Reads.reader(user)
     loads = [workflow: [:evidence, project: [:name]]] ++ site_load(user)
 
     Wait
@@ -154,7 +156,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   @spec ledger_records(map(), map(), non_neg_integer(), pos_integer()) ::
           %{entries: [struct()], more?: boolean()}
   def ledger_records(user, args, offset, limit) do
-    opts = reader(user)
+    opts = Reads.reader(user)
     loads = [workflow: [:name]] ++ person_load(user) ++ site_load(user)
 
     LevelChange
@@ -170,7 +172,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   @doc "The ledger entry `id` as `user` reads it, turned into what the page draws; nil when not found."
   @spec ledger_entry(map(), String.t()) :: map() | nil
   def ledger_entry(user, id) when is_binary(id) do
-    opts = reader(user)
+    opts = Reads.reader(user)
 
     LevelChange
     |> Ash.Query.for_read(Scope.action(user, :ledger), %{}, opts)
@@ -195,8 +197,6 @@ defmodule MishkaAutomationWeb.Trust.Page do
       _missing -> gettext("This site")
     end
   end
-
-  defp reader(user), do: [actor: user, tenant: user.site_id]
 
   defp site_load(%{site_id: nil}), do: [:site]
   defp site_load(_user), do: []
@@ -233,7 +233,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
       card: card,
       workflow_id: workflow.id,
       name: workflow.name,
-      site: site_name(card),
+      site: Helpers.site_name(card),
       sub:
         gettext("%{project} · %{runs} runs at this level",
           project: (workflow.project && workflow.project.name) || gettext("No project"),
@@ -251,9 +251,6 @@ defmodule MishkaAutomationWeb.Trust.Page do
       lines: lines(%{evidence: workflow.evidence, recorded: recorded, on: on, to: to})
     }
   end
-
-  defp site_name(%{site: %{name: name}}) when is_binary(name), do: name
-  defp site_name(_card), do: nil
 
   defp lines(%{recorded: recorded, on: on} = request) do
     for line <- Trust.lines() do
@@ -358,7 +355,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
       by: by(entry, me),
       reason: reason(entry),
       at: at(entry.inserted_at, now),
-      site: site_name(entry),
+      site: Helpers.site_name(entry),
       evidence: kept(entry.evidence)
     }
   end

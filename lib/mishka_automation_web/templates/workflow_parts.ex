@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   import Phoenix.Component, only: [sigil_H: 2, link: 1]
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.{Design, Pickers}
   alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCore.Accounts.AdminSite
@@ -153,7 +154,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     do: gettext("Waiting for you at \"%{step}\"", step: step(run))
 
   def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, _now),
-    do: gettext("Failed at \"%{step}\" · %{time}", step: step(run), time: clock(run.updated_at))
+    do:
+      gettext("Failed at \"%{step}\" · %{time}",
+        step: step(run),
+        time: Helpers.hour_minute(run.updated_at)
+      )
 
   def latest_line(%{shown_state: :draft, latest_run: run}, _viewer, now),
     do: gettext("Tried in the sandbox %{when}", when: ago(run.inserted_at, now))
@@ -325,9 +330,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
       _days -> gettext("on %{day}", day: Calendar.strftime(at, "%-d %b"))
     end
   end
-
-  defp clock(nil), do: ""
-  defp clock(at), do: Calendar.strftime(at, "%H:%M")
 
   ## The form's choices
 

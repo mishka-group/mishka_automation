@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.{Components, Design, Routes}
   alias MishkaAutomationWeb.Overview.Sample
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
@@ -948,7 +949,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   defp lane_where(workflow, all_sites?) do
     project = (workflow.project && workflow.project.name) || gettext("No project")
-    starts = workflow |> WorkflowParts.starts() |> lower_first()
+    starts = workflow |> WorkflowParts.starts() |> Helpers.lower_first()
 
     site =
       case all_sites? and match?(%{name: _name}, workflow.site) do
@@ -958,9 +959,6 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
     Enum.join(site ++ [project, starts], " · ")
   end
-
-  defp lower_first(<<first::utf8, rest::binary>>), do: String.downcase(<<first::utf8>>) <> rest
-  defp lower_first(text), do: text
 
   ## The trust ladder
 
