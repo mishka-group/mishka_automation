@@ -19,6 +19,10 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   Every choice comes from the group-rule plugins (`MishkaAutomation.Plugins.infos/1`): the core's
   and whatever another extension adds, never a fixed list. An empty rule takes the workflow's or
   the app's value (`MishkaAutomation.Workflow.GroupRules.resolve/3`).
+
+  The form is drawn in the Inspector rail: the choices with long words (how its steps run, what a
+  failed step does, Done when with its count and its Lua expression) take the rail's whole width,
+  and the short numbers share a line two by two.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -44,15 +48,15 @@ defmodule MishkaAutomation.Builder.GroupSetup do
 
       groups do
         group :how do
-          fields [:mode, :items, :parent]
+          fields [:mode, :items, :parent, :on_failure]
+        end
+
+        group :done do
+          fields [:join, :count, :join_expression]
         end
 
         group :rules do
           fields [
-            :on_failure,
-            :join,
-            :count,
-            :join_expression,
             :retry_times,
             :retry_then,
             :max_parallel,
