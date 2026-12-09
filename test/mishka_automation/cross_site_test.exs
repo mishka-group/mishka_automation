@@ -233,6 +233,7 @@ defmodule MishkaAutomation.CrossSiteTest do
       branch_id: branch.id,
       step_run_id: hd(rows[MishkaAutomation.StepRun]).id,
       connection_id: hd(rows[MishkaAutomation.Connection]).id,
+      slug: hd(rows[MishkaAutomation.Connection]).slug,
       draft_id: hd(rows[MishkaAutomation.WorkflowDraft]).id,
       version_id: hd(rows[MishkaAutomation.Version]).id
     }
