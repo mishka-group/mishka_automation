@@ -8,8 +8,10 @@ defmodule MishkaAutomation.Resources.Changes.Remind do
   who may answer it are told again (`MishkaAutomation.Decisions.Notices.reminder/1`), the count of
   reminders grows, and the next one is set after its workflow's `remind_after_minutes`, else the
   site's `remind_after` (`MishkaAutomation.Decisions.Settings.get/2`, the workflow read in one
-  query), or none when it is `0`. The time is the changeset's `context.now`, else now. In the quiet hours (`MishkaAutomation.Decisions.Settings.quiet?/2`) nothing is sent: the
-  reminder moves to their end. The card's end time never moves.
+  query), or none when it is `0`. The time is the changeset's `context.now`, else now. In the
+  quiet hours of the site's time zone (`MishkaAutomation.Decisions.Settings.quiet?/3`,
+  `MishkaAutomation.Run.List.zone/1`) nothing is sent: the reminder moves to their end. The
+  card's end time never moves.
 
   ## Telemetry
 
@@ -31,8 +33,10 @@ defmodule MishkaAutomation.Resources.Changes.Remind do
     wait = changeset.data
     defaults = Settings.get(wait.site_id, workflow(wait))
 
-    case Settings.quiet?(now, defaults) do
-      true -> hold(changeset, Settings.quiet_end(now))
+    zone = MishkaAutomation.Run.List.zone(wait.site_id)
+
+    case Settings.quiet?(now, defaults, zone) do
+      true -> hold(changeset, Settings.quiet_end(now, zone))
       false -> send_one(changeset, wait, defaults, now)
     end
   end

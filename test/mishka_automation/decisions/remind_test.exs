@@ -82,6 +82,19 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     assert_receive {[:mishka_cms, :automation_card, :held], ^ref, %{count: 1}, _meta}
   end
 
+  test "the quiet hours are the night of the site's time zone", ctx do
+    MishkaCmsCore.Settings.put(MishkaAutomation.Triggers.Defaults.key("timezone"), "Asia/Tokyo",
+      site_id: ctx.site.id
+    )
+
+    morning_there = remind!(ctx, ctx.card, ~U[2026-12-02 23:30:00Z])
+    assert morning_there.reminders_sent == 1
+
+    night_there = remind!(ctx, morning_there, ~U[2026-12-03 14:00:00Z])
+    assert night_there.reminders_sent == 1
+    assert DateTime.compare(night_there.remind_at, ~U[2026-12-03 22:00:00Z]) == :eq
+  end
+
   test "the next reminder comes when the card's workflow says, or never", ctx do
     MishkaAutomation.update_workflow_settings!(ctx.workflow, %{remind_after_minutes: 15},
       actor: ctx.admin,
