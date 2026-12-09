@@ -193,7 +193,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   {name}" first when it was given). An answered card shows its answer in the pill, how long it
   waited and who answered; an ended one "Ended" and "nobody answered". The chosen one has the
   purple edge from 900px up (below it no card is open beside the list); one that just arrived is
-  washed once.
+  washed once. A master sees its site's name (`site`).
 
   Below 900px, where the list has the screen to itself, pressing a card follows `patch` (the
   page's address with the card in it, `phone_open/1`), so every card opens on its own view.
@@ -206,6 +206,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   attr(:open_id, :string, default: nil, doc: "the id of the link `patch` draws")
   attr(:now, DateTime, required: true)
   attr(:me, :string, default: nil)
+  attr(:site, :string, default: nil, doc: "the card's site's name, shown to a master")
 
   def deck_card(assigns) do
     ~H"""
@@ -259,6 +260,13 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         <span class="mt-[7px] block text-[13px] font-bold text-[#17161a]">{@card.title}</span>
         <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]" data-testid="card-from">
           {deck_from(@card, @me)}
+        </span>
+        <span
+          :if={@site}
+          class="mt-1 block truncate text-[11px] font-semibold text-[#4f4bcc]"
+          data-testid="card-site"
+        >
+          {@site}
         </span>
       </button>
       <.phone_open :if={@patch} id={@open_id} patch={@patch} label={@card.title} />

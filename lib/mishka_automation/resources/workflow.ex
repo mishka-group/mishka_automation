@@ -171,6 +171,12 @@ defmodule MishkaAutomation.Workflow do
       multitenancy :bypass
     end
 
+    read :pick do
+      description "Reads workflows a page at a time for a search combobox (`MishkaAutomationWeb.Pickers.workflows/2` scopes it)."
+      multitenancy :bypass
+      pagination offset?: true, required?: false
+    end
+
     create :create do
       description "Starts a workflow as a draft on the person's own site: a name, and a draft from a template or an import."
       primary? true
