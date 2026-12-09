@@ -86,9 +86,11 @@ defmodule MishkaAutomation.MixProject do
 
   # `:ash_signals` finds every listener of each Ash signal once per build and writes its dispatch
   # modules into the project that compiles it, so only the top project may run it: the CMS does,
-  # for every extension. This suite, run on its own, is the top project.
-  defp compilers(:test), do: [:ash_signals] ++ Mix.compilers()
-  defp compilers(_env), do: Mix.compilers()
+  # for every extension. This suite, run on its own, is the top project. `:phoenix_live_view`
+  # writes the manifest of the colocated hooks (`phoenix-colocated/mishka_automation`) and clears
+  # the outdated ones, as mishka_gervaz does.
+  defp compilers(:test), do: [:ash_signals, :phoenix_live_view] ++ Mix.compilers()
+  defp compilers(_env), do: [:phoenix_live_view] ++ Mix.compilers()
 
   defp description do
     "Workflows, durable runs, human decisions, AI agents and an MCP hub for Mishka CMS, as an extension."
@@ -119,8 +121,9 @@ defmodule MishkaAutomation.MixProject do
       extra_applications: [:logger],
       mod: {MishkaAutomation.Application, []},
       # The engine's Oban queues: runs, and the branches of a group (their own, so a group of
-      # many items never holds every slot runs, wakes and expiries need). The CMS adds every extension's declared queues to its own Oban
-      # config (`MishkaCmsCore.Runtime.Handlers.BootHandler.extension_queues/2`), so its AshOban
+      # many items never holds every slot runs, wakes and expiries need). The CMS adds every
+      # extension's declared queues to its own Oban config
+      # (`MishkaCmsCore.Runtime.Handlers.BootHandler.extension_queues/2`), so its AshOban
       # triggers have their queue without the host naming Automation; the host's own entry wins.
       env: [oban_queues: [automation: 10, automation_branches: 10]]
     ]

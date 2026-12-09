@@ -41,9 +41,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   Live: it follows the site's cards (`MishkaAutomation.Topics.cards/1`). A change reads the deck
   once for a burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
-  with "Open it"; one answered elsewhere leaves. The time left is said as the design says it
-  ("54 min", "2 h 59 min") and moves with the page's clock (`:tick`, every 15 seconds, every
-  second while a card has less than two minutes left), which reads nothing.
+  with "Open it"; one answered elsewhere leaves, and so does one that ended (its `:expire` job
+  broadcasts on the same topic). The time left is said as the design says it ("54 min",
+  "2 h 59 min") and counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`),
+  so the page keeps no clock and sends nothing while it waits.
 
   ## Queries
 
@@ -114,13 +115,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(panels: PageParts.all(@page, :panel, context))
       |> assign(card_actions: PageParts.all(@page, :card_action, context))
       |> assign(choice: nil, older: 0, fresh: MapSet.new(), drawer: nil)
-      |> assign(now: DateTime.utc_now())
       |> assign(window_card: nil, answerers: [], rules: nil, round: 0)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
-
-    if connected?(socket), do: Process.send_after(self(), :tick, 15_000)
 
     {:ok, new_socket}
   end
@@ -480,26 +478,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_info({:toast_undo, {:take_back, id}}, socket),
     do: {:noreply, take_back(socket, id)}
 
-  def handle_info(:tick, socket) do
-    Process.send_after(self(), :tick, tick_after(socket))
-    {:noreply, assign(socket, :now, DateTime.utc_now())}
-  end
-
   def handle_info(_message, socket), do: {:noreply, socket}
-
-  # Every second while a card has less than two minutes left, else every 15 seconds.
-  defp tick_after(%{assigns: %{deck: %{ok?: true, result: %{cards: cards}}}}) do
-    now = DateTime.utc_now()
-
-    soon? =
-      Enum.any?(cards, fn card ->
-        card.state == :open and card.until != nil and DateTime.diff(card.until, now) < 120
-      end)
-
-    if soon?, do: 1000, else: 15_000
-  end
-
-  defp tick_after(_socket), do: 15_000
 
   # A change heard live reads the deck in place (no skeleton): a waiting card that was not on it
   # is washed once and told in a toast.
@@ -1209,7 +1188,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:people, :list, default: [])
   attr(:streak, :integer, default: nil)
   attr(:me, :string, required: true)
-  attr(:now, DateTime, required: true)
   attr(:choice, :string, default: nil)
   attr(:panels, :list, default: [])
   attr(:card_actions, :list, default: [])
@@ -1286,7 +1264,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           data-testid="chosen-status"
         >
           <span class="mk-pulse-a h-1.5 w-1.5 rounded-full bg-[#e0a23a]"></span>
-          {status_left(@card, @now)}
+          <Parts.time_left
+            :if={@card.until}
+            id={"chosen-left-" <> @card.id}
+            until={@card.until}
+            text={gettext("Waiting · %{left} left", left: "%{left}")}
+          />
+          <span :if={!@card.until}>{gettext("Waiting")}</span>
         </span>
         <Components.pill
           :if={!@open}
@@ -1621,11 +1605,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         rule
     end
   end
-
-  defp status_left(%{until: %DateTime{} = until}, now),
-    do: gettext("Waiting · %{left} left", left: Parts.left(until, now))
-
-  defp status_left(_card, _now), do: gettext("Waiting")
 
   defp proof_tone("warn"), do: :warn
   defp proof_tone("bad"), do: :bad

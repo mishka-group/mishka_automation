@@ -35,8 +35,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Test.Installer
-  alias MishkaCmsCoreWeb.Live.Admin.PageParts
+  alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
   defmodule Refund do
     use MishkaAutomation.CardClass,
@@ -543,6 +544,90 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     refute has_element?(view, "[data-testid=deck-card]", "Approve the first post")
   end
 
+  describe "the time left counts down in the browser (#76)" do
+    test "the page sets no timer but the admin sidebar's: the time left is the hook's, from its end",
+         ctx do
+      run!(ctx, "Soon", [ask("ask", "Approve the soon post")])
+      session = :trace.session_create(:decisions_timers, self(), [])
+      on_exit(fn -> :trace.session_destroy(session) end)
+      _ = :trace.function(session, {:erlang, :send_after, :_}, true, [])
+      _ = :trace.function(session, {:erlang, :start_timer, :_}, true, [])
+      _ = :trace.process(session, :new_processes, true, [:call])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      _ = render(view)
+
+      ref = :trace.delivered(session, view.pid)
+      assert_receive {:trace_delivered, _pid, ^ref}
+      assert timers_of(view.pid) -- [:sidebar_status_tick] == []
+
+      [left] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=card-left]")
+        |> Enum.to_list()
+
+      assert LazyHTML.attribute(left, "phx-hook") == [
+               "MishkaAutomationWeb.Decisions.Parts.TimeLeft"
+             ]
+
+      assert [_iso] = LazyHTML.attribute(left, "data-ends-at")
+      assert has_element?(view, "[data-testid=chosen-status]", ~r/Waiting · \d+ h \d+ min left/)
+      assert has_element?(view, "[data-testid=chosen-status] [phx-hook][data-ends-at]")
+    end
+
+    for role <- [:site_admin, :master] do
+      test "a card that ends through its job leaves an open page (#{role})", ctx do
+        run = run!(ctx, "Late", [ask("ask", "Approve the late post")])
+        run!(ctx, "Kept", [ask("ask", "Approve the kept post")])
+
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(run_id == ^run.id and state == :open)
+        |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+        |> Ash.Seed.update!(%{until: DateTime.add(DateTime.utc_now(), -60)})
+
+        {:ok, view, _html} = live(conn_of(ctx, unquote(role)), @path)
+        render_async(view)
+        assert has_element?(view, "[data-testid=deck-card]", "Approve the late post")
+        ref = watch_telemetry([LivePage.settled_event()])
+
+        AshOban.Test.schedule_and_run_triggers({MishkaAutomation.Wait, :expire})
+
+        assert_receive {_event, ^ref, _measurements, %{page: Index}}
+        render_async(view)
+        refute has_element?(view, "[data-testid=deck-card]", "Approve the late post")
+        assert has_element?(view, "[data-testid=deck-card]", "Approve the kept post")
+        assert has_element?(view, "[data-testid=deck-tabs-expired]", "1")
+      end
+    end
+
+    defp conn_of(ctx, :site_admin), do: ctx.conn
+
+    defp conn_of(_ctx, :master) do
+      master =
+        create_admin("m#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      log_in(build_conn_for_host(), master)
+    end
+
+    # The messages the page's process set a timer to send itself, from the trace in the mailbox.
+    defp timers_of(pid) do
+      receive do
+        {:trace, ^pid, :call, {:erlang, _timer, [_time, ^pid, message | _]}} ->
+          [message | timers_of(pid)]
+
+        {:trace, _other, :call, _call} ->
+          timers_of(pid)
+      after
+        0 -> []
+      end
+    end
+  end
+
   test "another extension's panel is drawn on the chosen card", ctx do
     Installer.register!(MishkaAutomation.Test.DecisionPanels, PageParts.event())
     run!(ctx, "First", [ask("ask", "Approve the first post")])
@@ -701,8 +786,6 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
   end
 
   describe "who sees which card (#124)" do
-    alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
-
     defp asked(id, name, by),
       do: put_in(ask(id, name), ["settings", "answered_by"], by)
 

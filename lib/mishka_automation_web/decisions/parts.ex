@@ -205,7 +205,6 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   attr(:event, :string, default: "pick")
   attr(:patch, :string, default: nil)
   attr(:open_id, :string, default: nil, doc: "the id of the link `patch` draws")
-  attr(:now, DateTime, required: true)
   attr(:me, :string, default: nil)
   attr(:site, :string, default: nil, doc: "the card's site's name, shown to a master")
 
@@ -230,19 +229,17 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       >
         <span class="flex items-center justify-between gap-2">
           <.tag entry={card_tag(@card)} testid="card-kind" />
-          <span
+          <.time_left
             :if={@card.state == :open && @card.until}
+            id={"card-left-" <> @card.id}
+            until={@card.until}
+            warn={warn()}
             class={[
-              "text-[11px] font-semibold leading-[1.32]",
-              Components.mono_font(),
-              hot?(@card, @now) && "text-[#8a5a00]",
-              !hot?(@card, @now) && "text-[#5c5a54]"
+              "text-[11px] font-semibold leading-[1.32] text-[#5c5a54] data-[warning]:text-[#8a5a00]",
+              Components.mono_font()
             ]}
-            data-warning={hot?(@card, @now)}
             data-testid="card-left"
-          >
-            {left(@card.until, @now)}
-          </span>
+          />
           <span
             :if={@card.state == :answered}
             class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
@@ -443,17 +440,122 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def left(%DateTime{} = until, now \\ DateTime.utc_now()) do
     case max(DateTime.diff(until, now), 0) do
       seconds when seconds < 60 ->
-        gettext("%{n} s", n: seconds)
+        left_words(:seconds, n: seconds)
 
       seconds when seconds < 3600 ->
-        gettext("%{n} min", n: div(seconds + 59, 60))
+        left_words(:minutes, n: div(seconds + 59, 60))
 
       seconds when seconds < 259_200 ->
-        gettext("%{h} h %{m} min", h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
+        left_words(:hours, h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
 
       seconds ->
         ngettext("1 day", "%{count} days", div(seconds, 86_400))
     end
+  end
+
+  defp left_words(:seconds, bindings), do: gettext("%{n} s", bindings)
+  defp left_words(:minutes, bindings), do: gettext("%{n} min", bindings)
+  defp left_words(:hours, bindings), do: gettext("%{h} h %{m} min", bindings)
+
+  @doc """
+  The time left until `until` that counts down in the browser, in the words of `left/2`: the
+  server draws `left/2`'s text, so the first paint (and a page with no JavaScript) says what it
+  always said, and the `.TimeLeft` hook below rewrites it every second from `data-ends-at`, with
+  no message from the server. When the server moves the end, the new `data-ends-at` is read on
+  the next patch (`phx-update="ignore"` keeps the hook's text and still merges `data-*`).
+
+  The hook is the one piece `Phoenix.LiveView.JS` cannot do: a clock that ticks. It knows only
+  the thresholds and the rounding of `left/2`; the words are `left/2`'s own translations, drawn
+  in `data-seconds`, `data-minutes` and `data-hours` with `{n}`, `{h}` and `{m}` where the numbers
+  go. From three days on `left/2` says whole days, a plural the browser cannot pick for every
+  language, so the hook leaves that text as the server drew it until less than three days are
+  left. It is a colocated hook (`Phoenix.LiveView.ColocatedHook`), extracted at compile time into
+  `phoenix-colocated/mishka_automation`, which the host's admin bundle imports; no inline script
+  reaches the page.
+
+  `text` is the translated sentence the time sits in, with `%{left}` where it goes
+  (`gettext("Soonest: %{time} left", time: "%{left}")`); only the time ticks. `warn` is a number
+  of seconds: while less is left the element carries `data-warning` (its `data-[warning]:`
+  classes turn on as it ticks).
+
+      <Parts.time_left id={"card-left-" <> card.id} until={card.until} warn={Parts.warn()} />
+  """
+  attr(:id, :string, required: true)
+  attr(:until, DateTime, required: true)
+
+  attr(:text, :string,
+    default: "%{left}",
+    doc: "the translated sentence the time sits in, `%{left}` where it goes"
+  )
+
+  attr(:warn, :integer, default: nil, doc: "seconds left under which it carries `data-warning`")
+  attr(:class, :any, default: nil)
+  attr(:rest, :global)
+
+  @spec time_left(map()) :: Phoenix.LiveView.Rendered.t()
+  def time_left(assigns) do
+    [before, rest_text] = String.split(assigns.text, "%{left}", parts: 2)
+    now = DateTime.utc_now()
+
+    assigns =
+      assign(assigns,
+        before: before,
+        rest_text: rest_text,
+        left: left(assigns.until, now),
+        ends_at: assigns.until |> DateTime.truncate(:millisecond) |> DateTime.to_iso8601(),
+        warning: assigns.warn != nil and DateTime.diff(assigns.until, now) < assigns.warn
+      )
+
+    ~H"""
+    {@before}<span
+      id={@id}
+      phx-hook=".TimeLeft"
+      phx-update="ignore"
+      data-ends-at={@ends_at}
+      data-seconds={left_words(:seconds, n: "{n}")}
+      data-minutes={left_words(:minutes, n: "{n}")}
+      data-hours={left_words(:hours, h: "{h}", m: "{m}")}
+      data-warn={@warn}
+      data-warning={@warning}
+      class={@class}
+      {@rest}
+    >{@left}</span>{@rest_text}
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".TimeLeft">
+      export function leftText(seconds, words) {
+        if (seconds < 60) return words.seconds.replace("{n}", seconds);
+        if (seconds < 3600) return words.minutes.replace("{n}", Math.floor((seconds + 59) / 60));
+        if (seconds >= 259200) return null;
+
+        const hours = Math.floor(seconds / 3600);
+        const minutes = Math.floor((seconds % 3600) / 60);
+        return words.hours.replace("{h}", hours).replace("{m}", minutes);
+      }
+
+      export default {
+        mounted() {
+          this.tick();
+          this.timer = setInterval(() => this.tick(), 1000);
+        },
+        updated() {
+          this.tick();
+        },
+        destroyed() {
+          clearInterval(this.timer);
+        },
+        tick() {
+          const ends = Date.parse(this.el.dataset.endsAt);
+          if (Number.isNaN(ends)) return;
+
+          const seconds = Math.max(0, Math.floor((ends - Date.now()) / 1000));
+          const warn = Number.parseInt(this.el.dataset.warn, 10);
+          this.el.toggleAttribute("data-warning", seconds < warn);
+
+          const text = leftText(seconds, this.el.dataset);
+          if (text !== null && text !== this.el.textContent) this.el.textContent = text;
+        },
+      };
+    </script>
+    """
   end
 
   @doc "The word of a step's effect in \"If you approve, this happens next\"."
@@ -476,7 +578,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   address the card keeps as `decision["job_path"]`, else nil and the button is not drawn. No card
   keeps one while Automation has no coding jobs.
   """
-  # TODO: link the coding job a card came from (its task page, by the job's id) once Automation has coding agents and their jobs
+  # credo:disable-for-next-line Credo.Check.Design.TagTODO
+  # TODO: link the coding job a card came from (its task page, by the job's id) once coding jobs exist
   @spec coding_job_path(map()) :: String.t() | nil
   def coding_job_path(%{decision: %{"job_path" => "/" <> _rest = path}}), do: path
   def coding_job_path(_card), do: nil

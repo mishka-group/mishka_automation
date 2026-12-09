@@ -164,7 +164,6 @@ SPDX-License-Identifier: Apache-2.0
               patch={address(@picks, %{"tab" => @tab && @tab.key, "card" => card.id})}
               site={deck.sites[card.site_id]}
               open_id={"open-" <> card.id}
-              now={@now}
               me={@current_user.id}
             />
             <div
@@ -231,7 +230,6 @@ SPDX-License-Identifier: Apache-2.0
             people={deck.people}
             streak={deck.streak}
             me={@current_user.id}
-            now={@now}
             choice={@choice}
             panels={@panels}
             card_actions={@card_actions}
