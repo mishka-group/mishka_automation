@@ -18,6 +18,12 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       the open editor takes as one undo step; the publish button and the version pill are read
       again, and the table again with the new version on top.
 
+  Above the table, **Compare two versions** (`MishkaAutomation.Builder.CompareVersions`): pick a
+  From and a To version, each a searchable list of the workflow's versions (`"v3 · what it
+  changed"`, read once when the tab opens and again after each compare and roll back), and the
+  tab lists what changed between them by name, read-only (`MishkaAutomationWeb.Builder.Parts.changes/1`).
+  It starts on the version before the newest and the newest.
+
   It is a `:sheet_tab` on `builder:sheet:tabs` (`MishkaAutomation.Hooks.BuilderSheetTabs`).
 
   ## Telemetry
@@ -29,6 +35,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Builder.{CompareVersions, Publishing}
   alias MishkaAutomation.Version
   alias MishkaAutomationWeb.Builder.{Parts, Snapshot}
   alias MishkaAutomationWeb.Routes
@@ -41,18 +48,66 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   @names [prefix: "bv", filters: [:workflow]]
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, rolling: nil, round: 0)}
+  def mount(socket), do: {:ok, assign(socket, rolling: nil, round: 0, compared: nil, picks: 0)}
 
   @impl true
-  def update(%{saved: record}, socket), do: {:ok, rolled_back(socket, record)}
+  def update(%{saved: %CompareVersions{} = record}, socket) do
+    new_socket =
+      socket
+      |> assign(:compared, record)
+      |> assign(:versions, versions(socket.assigns.ctx.id, socket.assigns.current_user))
+      |> update(:picks, &(&1 + 1))
+
+    {:ok, new_socket}
+  end
+
+  def update(%{saved: record}, socket) do
+    new_socket =
+      socket
+      |> rolled_back(record)
+      |> assign(:versions, versions(socket.assigns.ctx.id, socket.assigns.current_user))
+
+    {:ok, new_socket}
+  end
 
   def update(assigns, socket) do
     new_socket =
       socket
       |> assign(assigns)
       |> assign_new(:url_state, fn -> url_state(assigns.ctx.id) end)
+      |> assign_new(:versions, fn -> versions(assigns.ctx.id, assigns.current_user) end)
 
     {:ok, new_socket}
+  end
+
+  # The workflow's versions as the compare's choices, newest first, `{"v3 · note", id}`: the
+  # workflow and its versions read once each, only the columns the choices show.
+  defp versions(id, actor) do
+    with {:ok, workflow} <- Publishing.workflow(id, actor),
+         {:ok, found} <-
+           Version
+           |> Ash.Query.for_read(:for_workflow, %{workflow_id: id})
+           |> Ash.Query.select([:id, :number, :note])
+           |> Ash.read(actor: actor, tenant: workflow.site_id) do
+      Enum.map(found, &{choice(&1), &1.id})
+    else
+      _refused -> []
+    end
+  end
+
+  defp choice(%{number: number, note: note}) when is_binary(note) and note != "",
+    do: gettext("v%{n} · %{note}", n: number, note: note)
+
+  defp choice(%{number: number}), do: gettext("v%{n}", n: number)
+
+  defp compare_defaults(versions, id, myself) do
+    {newer, older} =
+      case versions do
+        [{_newest, newer}, {_before, older} | _rest] -> {newer, older}
+        _fewer -> {nil, nil}
+      end
+
+    %{workflow_id: id, versions: versions, older: older, newer: newer, notify: myself}
   end
 
   defp url_state(id),
@@ -141,6 +196,53 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
           </button>
         </div>
       </div>
+      <section
+        :if={length(@versions) > 1}
+        class="mb-3 rounded-[12px] border border-(--pb-border) bg-(--pb-subtle) p-3"
+        data-testid="builder-versions-compare"
+      >
+        <h4 class="m-0 text-[12.5px] font-bold text-(--pb-ink)">
+          {gettext("Compare two versions")}
+        </h4>
+        <p class="m-0 mb-1 text-[11.5px] font-medium text-(--pb-text-hint)">
+          {gettext("What changed from one version to another. Nothing is changed here.")}
+        </p>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={"#{@id}-compare-#{@picks}"}
+          resource={CompareVersions}
+          current_user={@current_user}
+          submit={:external}
+          defaults={compare_defaults(@versions, @ctx.id, {__MODULE__, @id})}
+        />
+        <div class="flex justify-end">
+          <button
+            type="submit"
+            form={"#{@id}-compare-#{@picks}-form"}
+            data-testid="builder-versions-compare-submit"
+            class="h-8 rounded-[9px] bg-(--pb-focus) px-3 text-[11.5px] font-bold text-(--pb-on-signal)"
+          >
+            {gettext("Compare")}
+          </button>
+        </div>
+        <div :if={@compared} class="mt-2" data-testid="builder-versions-compared">
+          <p class="m-0 mb-1 text-[11.5px] font-bold text-(--pb-text-2)">
+            {gettext("From v%{older} to v%{newer}",
+              older: @compared.older_number,
+              newer: @compared.newer_number
+            )}
+          </p>
+          <Parts.changes
+            changes={@compared.changes}
+            same={
+              gettext("v%{older} and v%{newer} are the same.",
+                older: @compared.older_number,
+                newer: @compared.newer_number
+              )
+            }
+          />
+        </div>
+      </section>
       <.live_component
         module={MishkaGervaz.Table.Web.Live}
         id={"#{@id}-table-#{@round}"}

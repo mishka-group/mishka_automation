@@ -56,6 +56,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.TryDraft
     resource MishkaAutomation.Builder.RenameWorkflow
     resource MishkaAutomation.Builder.TellOwner
+    resource MishkaAutomation.Builder.CompareVersions
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create
