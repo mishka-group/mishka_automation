@@ -32,6 +32,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it always" |
   | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
+  | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
+  | `script`: a group's Lua Done when expression is empty or not one expression | error | Groups and pipes | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
@@ -87,7 +89,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       unasked(found, to_do) ++
         empty ++
         to_do ++
-        outside_unasked(document) ++ ways_out(document, found, filled) ++ sandbox(ctx)
+        outside_unasked(document) ++
+        ways_out(document, found, filled) ++ scripts(draft, ctx) ++ sandbox(ctx)
 
     checklist(own) ++ own
   end
@@ -520,6 +523,86 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             fixes: []
           }
         end
+    end
+  end
+
+  # Lua (#94): a script step that cannot run on this site, or runs with limits it did not choose,
+  # and a group whose Lua Done when cannot be read. An empty code is `step_setting`'s already.
+  defp scripts(draft, ctx) do
+    script = Plugins.key(MishkaAutomation.StepType.Script)
+    steps = for step <- List.wrap(draft["steps"]), step["type"] == script, do: step
+
+    groups =
+      for group <- List.wrap(draft["groups"]),
+          get_in(group, ["rules", "join"]) == Plugins.key(MishkaAutomation.JoinRule.Script),
+          do: group
+
+    site_id = if steps == [], do: nil, else: Document.site_of(ctx)
+    site = if steps == [], do: nil, else: MishkaAutomation.Script.limits(site_id, nil, nil)
+    on? = steps == [] or MishkaAutomation.Script.enabled?(site_id)
+
+    Enum.flat_map(steps, &script_step(&1, on?, site)) ++ Enum.flat_map(groups, &script_group/1)
+  end
+
+  defp script_step(step, on?, site) do
+    settings = step["settings"] || %{}
+    asked_ms = settings["time_limit_ms"]
+    asked_mb = settings["memory_mb"]
+
+    [
+      {not on?, gettext("Lua is off on this site"),
+       gettext("This site turned Lua scripts off, so this step fails every time it runs."),
+       gettext("Turn \"Run Lua scripts\" on in Settings, or remove the step.")},
+      {on? and is_nil(asked_ms) and is_nil(asked_mb), gettext("No limits of its own"),
+       gettext("It runs with the site's limits: %{time} ms and %{mb} MB.",
+         time: site.ms,
+         mb: site.mb
+       ), gettext("Set a time and a memory limit that fit what the script does.")},
+      {on? and (above?(asked_ms, site.ms) or above?(asked_mb, site.mb)),
+       gettext("Asks for more than the site allows"),
+       gettext(
+         "It asks for more time or memory than this site allows, so it runs with %{time} ms and %{mb} MB.",
+         time: site.ms,
+         mb: site.mb
+       ), gettext("Lower its limits, or raise the site's in Settings.")}
+    ]
+    |> Enum.filter(&elem(&1, 0))
+    |> Enum.map(fn {true, message, detail, suggestion} ->
+      %{
+        rule: "script",
+        level: :warning,
+        group: steps_group(),
+        node: step["id"],
+        message: message,
+        detail: detail,
+        suggestion: suggestion,
+        fixes: []
+      }
+    end)
+  end
+
+  defp above?(asked, most), do: is_integer(asked) and asked > most
+
+  defp script_group(group) do
+    case MishkaAutomation.JoinRule.Script.check(
+           get_in(group, ["rules", "join_options", "expression"])
+         ) do
+      :ok ->
+        []
+
+      {:error, sentence} ->
+        [
+          %{
+            rule: "script",
+            level: :error,
+            group: groups_group(),
+            container: group["key"],
+            message: gettext("Its Lua Done when cannot be read"),
+            detail: sentence,
+            suggestion: gettext("Write one expression over the counts, like ok >= 2."),
+            fixes: []
+          }
+        ]
     end
   end
 

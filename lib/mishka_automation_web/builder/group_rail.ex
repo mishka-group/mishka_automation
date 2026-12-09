@@ -111,6 +111,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         on_failure: rules["on_failure"],
         join: rules["join"],
         count: rules["count"],
+        join_expression: get_in(rules, ["join_options", "expression"]),
         retry_times: retry["times"],
         retry_then: retry["then"],
         max_parallel: rules["max_parallel"],

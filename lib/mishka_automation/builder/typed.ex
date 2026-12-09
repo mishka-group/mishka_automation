@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Builder.Typed do
   alias MishkaAutomation.Plugins
 
   @unused_rules %{
-    "in_order" => ~w(items join count max_parallel max_items time_limit_seconds),
+    "in_order" => ~w(items join count join_options max_parallel max_items time_limit_seconds),
     "together" => ~w(items max_items)
   }
 
@@ -193,6 +193,26 @@ defmodule MishkaAutomation.Builder.Typed do
     put(id, ["settings"], %{"match" => blank(values["match"]) || "all", "rules" => rules})
   end
 
+  def ops(MishkaAutomation.Builder.ScriptSetup, id, values, defaults) do
+    was = texts(defaults[:settings] || %{})
+
+    code =
+      case values do
+        %{"code" => code} when is_binary(code) -> code
+        _unsent -> was["code"]
+      end
+
+    settings =
+      %{
+        "code" => code,
+        "time_limit_ms" => number(values["time_limit_ms"]),
+        "memory_mb" => number(values["memory_mb"])
+      }
+      |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
+
+    put(id, ["settings"], settings)
+  end
+
   def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
     put(id, ["timeout_seconds"], number(values["timeout_seconds"])) ++
       put(id, ["retry", "max_attempts"], number(values["attempts"]))
@@ -242,6 +262,15 @@ defmodule MishkaAutomation.Builder.Typed do
       for key <- unused,
           do: %{"kind" => "set_data", "id" => id, "path" => ["rules", key], "value" => nil}
 
+    expression =
+      case {"join" in unused, blank(values["join"]), blank(values["join_expression"])} do
+        {false, "script", expression} when is_binary(expression) ->
+          [{["join_options", "expression"], expression}]
+
+        _none ->
+          []
+      end
+
     retry =
       [
         {["retry", "times"], number(values["retry_times"])},
@@ -250,7 +279,7 @@ defmodule MishkaAutomation.Builder.Typed do
       |> Enum.reject(fn {_path, value} -> is_nil(value) end)
 
     put(id, ["mode"], mode) ++
-      Enum.flat_map(rules ++ numbers ++ retry, fn {path, value} ->
+      Enum.flat_map(rules ++ numbers ++ expression ++ retry, fn {path, value} ->
         put(id, ["rules" | path], value)
       end) ++ dropped ++ nest(id, values, defaults)
   end
@@ -389,6 +418,16 @@ defmodule MishkaAutomation.Builder.Typed do
     fields = settings |> Map.get("form") |> form_fields()
 
     %{answered_by: ids, form_fields: Enum.map(fields, &form_row/1)}
+  end
+
+  def setup_values(MishkaAutomation.Builder.ScriptSetup, settings) do
+    settings = texts(settings || %{})
+
+    %{
+      code: settings["code"],
+      time_limit_ms: settings["time_limit_ms"],
+      memory_mb: settings["memory_mb"]
+    }
   end
 
   def setup_values(_form, _settings), do: %{}

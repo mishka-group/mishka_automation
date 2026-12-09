@@ -12,7 +12,9 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   A field shows only in the modes that use it, as `Typed` keeps only those rules: "How many must
   succeed" needs a together or for-each group whose Done when takes a count (a join rule with
   `counted: true`, such as "A number of them" or "Enough approvals"), so a join left in the form by
-  an in-order group never shows it.
+  an in-order group never shows it. "Done when this Lua expression is true" shows only for the
+  `script` join rule (`MishkaAutomation.JoinRule.Script`) and is kept as the rule's
+  `join_options.expression`.
 
   Every choice comes from the group-rule plugins (`MishkaAutomation.Plugins.infos/1`): the core's
   and whatever another extension adds, never a fixed list. An empty rule takes the workflow's or
@@ -50,6 +52,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
             :on_failure,
             :join,
             :count,
+            :join_expression,
             :retry_times,
             :retry_then,
             :max_parallel,
@@ -132,6 +135,26 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           end
         end
 
+        field :join_expression, :textarea do
+          visible fn state ->
+            FormState.value(state, :mode, "in_order") != "in_order" and
+              FormState.value(state, :join, "all") == "script"
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Done when this Lua expression is true") end
+            rows 3
+            extra %{code: "lua"}
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It reads total, needed, ok, refused, failed and open, for example: ok >= 2 and failed == 0. Writing it needs the script permission."
+              )
+            end
+          end
+        end
+
         field :retry_times, :number do
           ui do
             label fn -> dgettext("mishka_gervaz", "Retry the group") end
@@ -210,6 +233,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         :on_failure,
         :join,
         :count,
+        :join_expression,
         :retry_times,
         :retry_then,
         :max_parallel,
@@ -229,6 +253,11 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     attribute :on_failure, :string, public?: true
     attribute :join, :string, public?: true
     attribute :count, :integer, public?: true
+
+    attribute :join_expression, :string,
+      public?: true,
+      constraints: [trim?: false, allow_empty?: true]
+
     attribute :retry_times, :integer, public?: true
     attribute :retry_then, :string, public?: true
     attribute :max_parallel, :integer, public?: true

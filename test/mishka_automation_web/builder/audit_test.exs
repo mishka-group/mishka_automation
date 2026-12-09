@@ -645,6 +645,64 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              Audit.fix("sandbox", "try", [], document(@draft), ctx)
   end
 
+  describe "Lua scripts (#94)" do
+    defp lua(id, settings),
+      do: %{
+        "id" => id,
+        "group" => "collect",
+        "type" => "script.lua",
+        "name" => id,
+        "settings" => Map.put(settings, "code", "return 1")
+      }
+
+    test "a script with no limits of its own, or asking above the site's, is a warning", ctx do
+      draft =
+        with_steps([
+          lua("bare", %{}),
+          lua("greedy", %{"time_limit_ms" => 5000}),
+          lua("fitting", %{"time_limit_ms" => 500, "memory_mb" => 8})
+        ])
+
+      found =
+        draft |> document() |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [%{node: "bare", level: :warning} = bare, %{node: "greedy", level: :warning}] =
+               ruled(found, "script")
+
+      assert bare.detail =~ "1000 ms and 16 MB"
+    end
+
+    test "a script on a site that turned Lua off says so, and nothing about its limits", ctx do
+      MishkaCmsCore.Settings.put(MishkaAutomation.Script.enabled_key(), false,
+        site_id: ctx.site.id
+      )
+
+      found =
+        with_steps([lua("off", %{"time_limit_ms" => 50_000})])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [%{node: "off", message: "Lua is off on this site"}] = ruled(found, "script")
+    end
+
+    test "a group whose Lua Done when does not parse is an error on the group", ctx do
+      groups = [
+        %{
+          "key" => "collect",
+          "name" => "Collect",
+          "x" => 40,
+          "y" => 40,
+          "mode" => "together",
+          "rules" => %{"join" => "script", "join_options" => %{"expression" => "ok >="}}
+        },
+        Enum.at(@draft["groups"], 1)
+      ]
+
+      found = @draft |> Map.put("groups", groups) |> document() |> Audit.findings(ctx(ctx))
+      assert [%{container: "collect", level: :error}] = ruled(found, "script")
+    end
+  end
+
   test "another extension's to-do item lands under its own heading and rule", ctx do
     plug_in(ToDo.event(), MishkaAutomation.Test.AuditToDoPlugin)
     found = @draft |> document() |> Audit.findings(ctx(ctx))

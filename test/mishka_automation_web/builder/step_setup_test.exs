@@ -107,6 +107,33 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a Lua script step's code and limits are kept as typed, under a code editor naming what it may call",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:script.lua", "container" => "main"})
+
+    view |> element("#pb-graph-node-lua") |> render_click()
+    assert has_element?(view, "#step-setup-lua-form textarea[name='form[code]']")
+    assert has_element?(view, "#step-setup-lua-form", "automation.runs.list")
+
+    code = "local data = input()\nreturn { n = 1 }"
+
+    view
+    |> form("#step-setup-lua-form", %{"form" => %{"code" => code, "time_limit_ms" => "300"}})
+    |> render_change()
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "lua"))
+
+    assert saved_step(workflow, "lua")["settings"] == %{"code" => code, "time_limit_ms" => 300}
+    assert has_element?(view, "#step-setup-lua-form [name='form[time_limit_ms]'][value='300']")
+
+    assert view |> element("#step-setup-lua-form textarea[name='form[code]']") |> render() =~
+             "input()"
+  end
+
   test "a trigger tile is pressed, never dragged, and says so when carried a little",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
