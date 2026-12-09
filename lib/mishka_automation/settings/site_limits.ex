@@ -248,7 +248,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         label: gettext_noop("A decision card ends after"),
         note:
           gettext_noop(
-            "then the run stops, it is never approved; the same value as in Decisions, \"Reminders and end times\""
+            "then the step does what it is set to do for no answer; the same value as in Decisions, \"Reminders and end times\""
           ),
         unit: gettext_noop("hours"),
         min: 1,

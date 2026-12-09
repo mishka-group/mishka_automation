@@ -172,7 +172,10 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             label fn -> dgettext("mishka_gervaz", "A card waits for at most") end
 
             description fn ->
-              dgettext("mishka_gervaz", "Then the run stops as \"nobody answered\".")
+              dgettext(
+                "mishka_gervaz",
+                "Then the step does what it is set to do for no answer."
+              )
             end
           end
         end

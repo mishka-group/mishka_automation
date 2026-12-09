@@ -444,7 +444,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @spec card_then_options() :: [{String.t(), String.t()}]
   def card_then_options do
     [
-      {gettext("Stop the run"), "stop"},
+      {gettext("End it. The step does what it is set to do for no answer"), "stop"},
       {gettext("Ask the next person"), "next"},
       {gettext("Ask the owner"), "owner"}
     ]

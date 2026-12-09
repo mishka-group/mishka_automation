@@ -857,7 +857,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             label fn -> dgettext("mishka_gervaz", "A card waits for at most") end
 
             description fn ->
-              dgettext("mishka_gervaz", "After that the run stops as \"nobody answered\".")
+              dgettext(
+                "mishka_gervaz",
+                "After that the step does what it is set to do for no answer."
+              )
             end
           end
         end
