@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.MapZoom
   alias MishkaAutomationWeb.Control.Trace
@@ -162,11 +163,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
         {index * 74 / max(last, 1), if(flat?, do: 14, else: 24 - count / top * 20)}
       end)
 
-    line = Enum.map_join(points, " ", fn {x, y} -> "#{f(x)},#{f(y)}" end)
+    line =
+      Enum.map_join(points, " ", fn {x, y} ->
+        "#{Helpers.one_decimal(x)},#{Helpers.one_decimal(y)}"
+      end)
+
     {_x, end_y} = List.last(points) || {74, 24}
     area = if flat?, do: nil, else: line <> " 74,26 0,26"
 
-    assigns = assign(assigns, line: line, area: area, end_y: f(end_y))
+    assigns = assign(assigns, line: line, area: area, end_y: Helpers.one_decimal(end_y))
 
     ~H"""
     <svg
@@ -187,8 +192,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
     </svg>
     """
   end
-
-  defp f(value), do: :erlang.float_to_binary(value / 1, decimals: 1)
 
   # A line that never moves above nought is drawn flat through the middle, with no area under
   # it, so a steady count does not read as a full block.
