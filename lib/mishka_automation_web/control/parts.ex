@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def vitals(assigns) do
     ~H"""
     <section
-      class="grid grid-cols-6 overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[1340px]:grid-cols-3 max-[640px]:grid-cols-2 max-[640px]:gap-2 max-[640px]:overflow-visible max-[640px]:border-0 max-[640px]:bg-transparent max-[640px]:shadow-none"
+      class="grid grid-cols-6 overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[1420px]:grid-cols-3 max-[640px]:grid-cols-2 max-[640px]:gap-2 max-[640px]:overflow-visible max-[640px]:border-0 max-[640px]:bg-transparent max-[640px]:shadow-none"
       data-testid="control-vitals"
     >
       <.link
@@ -88,7 +88,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         class={[
           "mk-row relative block min-w-0 px-4 pt-3.5 pb-3 text-inherit no-underline max-[640px]:rounded-[14px] max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white max-[640px]:px-[13px] max-[640px]:py-2.5",
           index > 0 && "border-l border-[#f0efea]",
-          index == 3 && "max-[1340px]:border-transparent",
+          index == 3 && "max-[1420px]:border-transparent",
           tile.phone == false && "max-[640px]:hidden",
           phone_order(tile.order)
         ]}
