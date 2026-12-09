@@ -75,6 +75,9 @@ defmodule MishkaAutomation.Run do
     * A run a person stops says so in its journal
       (`MishkaAutomation.Resources.Changes.JournalCancelled`); the engine writes every other line
       (`MishkaAutomation.Engine.Lines`).
+    * A run that fails, or is made `held`, tells its workflow's owner, in the bell and by email when
+      the workflow says so (`MishkaAutomation.Resources.Notifiers.TellOwner`); its start and its end
+      are entries of the core's activity log (`MishkaAutomation.Activity`).
   """
 
   use Ash.Resource,
@@ -83,7 +86,7 @@ defmodule MishkaAutomation.Run do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource, AshOban],
-    notifiers: [Ash.Notifier.PubSub],
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.TellOwner],
     fragments: [
       MishkaAutomation.Resources.Fragments.RunAdmin,
       MishkaAutomation.Resources.Fragments.RunNumber,
