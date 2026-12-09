@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Scope, Workflow}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
@@ -84,7 +85,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
           Phoenix.LiveView.Socket.t()
   def pause(socket, id, reason) do
     with_workflow(socket, id, fn workflow ->
-      case Scope.update(workflow, :pause, %{reason: blank(reason)}, actor(socket)) do
+      case Scope.update(workflow, :pause, %{reason: Value.blank(reason)}, actor(socket)) do
         {:ok, paused} ->
           toast(socket, :ok, gettext("\"%{name}\" is paused.", name: paused.name),
             undo: {:resume, [paused.id]}
@@ -299,7 +300,4 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp toast(socket, tone, text, opts \\ []), do: Toast.push(socket, tone, text, opts)
 
   defp actor(socket), do: socket.assigns.current_user
-
-  defp blank(""), do: nil
-  defp blank(text), do: text
 end

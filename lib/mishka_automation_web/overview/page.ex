@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, Run, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow.Page.Lanes
@@ -88,7 +89,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   """
   @spec squares(map()) :: [map()]
   def squares(user) do
-    opts = reader(user)
+    opts = Reads.reader(user)
 
     Workflow
     |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
@@ -200,7 +201,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
     zone = RunList.zone(user.site_id)
     starts = starts(span, now, zone)
     edges = Enum.zip(starts, tl(starts) ++ [DateTime.add(now, 1, :second)])
-    opts = reader(user)
+    opts = Reads.reader(user)
 
     aggregates =
       edges
@@ -276,7 +277,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
           cards: [map()]
         }
   def waiting(user, now \\ DateTime.utc_now()) do
-    opts = reader(user)
+    opts = Reads.reader(user)
     %{waiting: count, soonest_until: soonest_until} = RunList.cards(user, nil, :deck_waiting)
 
     cards =
@@ -318,7 +319,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   """
   @spec lanes(map()) :: [struct()]
   def lanes(user) do
-    opts = reader(user)
+    opts = Reads.reader(user)
 
     Workflow
     |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
@@ -376,7 +377,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   def drop(_user, _lanes), do: nil
 
   defp ledger_drop(user, workflow_id, since) do
-    opts = reader(user)
+    opts = Reads.reader(user)
     args = %{kind: :dropped, alone: true, since: since}
 
     LevelChange
@@ -452,7 +453,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   """
   @spec trust(map(), DateTime.t()) :: %{asks: non_neg_integer(), dropped: non_neg_integer()}
   def trust(user, now \\ DateTime.utc_now()) do
-    opts = reader(user)
+    opts = Reads.reader(user)
     today = RunList.since("today", now, RunList.zone(user.site_id))
 
     asks =
@@ -467,6 +468,4 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
     %{asks: asks, dropped: Map.get(TrustPage.ledger_counts(user, today), :dropped_alone, 0)}
   end
-
-  defp reader(user), do: [actor: user, tenant: user.site_id]
 end

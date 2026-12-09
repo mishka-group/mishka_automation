@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -87,12 +88,12 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
     do: AccessPermissions.match?(actor, %{}, permissions: [name])
 
   defp names?("role:" <> role, %{id: id}, changeset, members) when is_list(members) do
-    roles = role |> known_role() |> ProjectRole.answering(changeset.tenant)
+    roles = role |> Value.known_role() |> ProjectRole.answering(changeset.tenant)
     Enum.any?(members, &(&1.user_id == id and &1.role in roles and &1.may_answer))
   end
 
   defp names?("role:" <> role, actor, changeset, :read) do
-    roles = role |> known_role() |> ProjectRole.answering(changeset.tenant)
+    roles = role |> Value.known_role() |> ProjectRole.answering(changeset.tenant)
     run_id = changeset.data.run_id
 
     MishkaAutomation.ProjectMember
@@ -104,11 +105,6 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   end
 
   defp names?(_name, _actor, _changeset, _members), do: false
-
-  defp known_role(role) when role in ["viewer", "runner", "editor", "publisher"],
-    do: String.to_existing_atom(role)
-
-  defp known_role(_role), do: :publisher
 
   defp allowed(_changeset, true), do: :ok
 

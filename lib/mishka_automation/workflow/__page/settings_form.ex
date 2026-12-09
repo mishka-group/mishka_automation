@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
@@ -349,7 +350,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   def save(workflow, values, opts) do
     params =
       Map.new(@fields, fn field ->
-        {field, blank(Map.get(values, to_string(field), Map.get(values, field)))}
+        {field, Value.blank(Map.get(values, to_string(field), Map.get(values, field)))}
       end)
 
     current = %{
@@ -374,9 +375,6 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
              do: {:ok, true}
     end
   end
-
-  defp blank(""), do: nil
-  defp blank(value), do: value
 
   defmodule Save do
     @moduledoc "The settings form's create: it saves the workflow (`MishkaAutomation.Workflow.Page.SettingsForm.save/3`)."

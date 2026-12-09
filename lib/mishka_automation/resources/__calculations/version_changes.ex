@@ -15,6 +15,8 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
+
   @impl true
   def load(_query, _opts, _context), do: [:workflow_id, :number, :definition]
 
@@ -74,7 +76,7 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
   defp steps(definition) do
     definition
     |> list("steps")
-    |> Map.new(&{field(&1, "id"), Map.take(stringified(&1), ~w(name type settings group))})
+    |> Map.new(&{field(&1, "id"), Map.take(Value.string_keys(&1), ~w(name type settings group))})
   end
 
   defp list(map, key) do
@@ -86,6 +88,4 @@ defmodule MishkaAutomation.Resources.Calculations.VersionChanges do
 
   defp field(nil, _key), do: nil
   defp field(map, key), do: Map.get(map, key) || Map.get(map, String.to_existing_atom(key))
-
-  defp stringified(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
 end

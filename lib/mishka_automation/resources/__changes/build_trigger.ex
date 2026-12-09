@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Triggers.{Defaults, Secret}
 
@@ -75,10 +76,10 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
           %{}
       end
 
-    Map.merge(shipped, stringify(settings || %{}))
+    Map.merge(shipped, Value.string_keys(settings || %{}))
   end
 
-  defp given(settings, _changeset, _module), do: stringify(settings || %{})
+  defp given(settings, _changeset, _module), do: Value.string_keys(settings || %{})
 
   defp settings(nil, _given), do: {:ok, %{}}
 
@@ -86,14 +87,15 @@ defmodule MishkaAutomation.Resources.Changes.BuildTrigger do
     case module.builder(given) do
       {:ok, struct} ->
         {:ok,
-         struct |> Map.from_struct() |> stringify() |> Map.reject(fn {_k, v} -> is_nil(v) end)}
+         struct
+         |> Map.from_struct()
+         |> Value.string_keys()
+         |> Map.reject(fn {_k, v} -> is_nil(v) end)}
 
       {:error, errors} ->
         {:error, List.wrap(errors)}
     end
   end
-
-  defp stringify(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
 
   defp signed(changeset, module, %{"verify" => "none"}) do
     case Plugins.key(module) == "webhook" and changeset.action.name in @people and

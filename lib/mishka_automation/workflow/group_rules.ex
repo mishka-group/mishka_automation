@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Workflow.GroupRules do
   | `join_options`, `failure_options` | `%{}` | a plugin's own options |
   """
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Settings.Defaults
 
   @keys ~w(on_failure join count lane max_parallel max_items time_limit_seconds join_options failure_options)a
@@ -37,7 +38,7 @@ defmodule MishkaAutomation.Workflow.GroupRules do
 
     Map.new(@keys, fn key ->
       value =
-        first([
+        Value.first_non_nil([
           Map.get(own, key),
           Map.get(workflow, key) || Map.get(workflow, Atom.to_string(key)),
           limit(limits, key),
@@ -58,7 +59,7 @@ defmodule MishkaAutomation.Workflow.GroupRules do
 
     Map.new(@retry, fn {key, built_in} ->
       value =
-        first([
+        Value.first_non_nil([
           Map.get(group, key),
           Map.get(shared, Atom.to_string(key)),
           Map.get(app, key),
@@ -87,6 +88,4 @@ defmodule MishkaAutomation.Workflow.GroupRules do
 
   defp blank(key) when key in [:join_options, :failure_options], do: %{}
   defp blank(_key), do: nil
-
-  defp first(values), do: Enum.find(values, &(not is_nil(&1)))
 end

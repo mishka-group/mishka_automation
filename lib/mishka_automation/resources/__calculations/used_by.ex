@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Resources.Calculations.UsedBy do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Workflow
 
   @impl true
@@ -24,7 +25,7 @@ defmodule MishkaAutomation.Resources.Calculations.UsedBy do
 
   def calculate(connections, _opts, _context) do
     sites = connections |> Enum.map(& &1.site_id) |> Enum.uniq()
-    names = connections |> Enum.map(&lower(&1.name)) |> Enum.uniq()
+    names = connections |> Enum.map(&Value.downcased(&1.name)) |> Enum.uniq()
 
     counts =
       Workflow
@@ -39,8 +40,6 @@ defmodule MishkaAutomation.Resources.Calculations.UsedBy do
       |> Enum.flat_map(fn workflow -> Enum.map(workflow.connections, &{workflow.site_id, &1}) end)
       |> Enum.frequencies()
 
-    Enum.map(connections, &Map.get(counts, {&1.site_id, lower(&1.name)}, 0))
+    Enum.map(connections, &Map.get(counts, {&1.site_id, Value.downcased(&1.name)}, 0))
   end
-
-  defp lower(name), do: name |> to_string() |> String.trim() |> String.downcase()
 end

@@ -22,6 +22,8 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
+
   @states [:healthy, :failing, :waiting, :running, :paused, :draft]
 
   @doc "The shown states of a workflow that is not archived, as the chips list them."
@@ -70,7 +72,7 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
     |> String.split()
     |> Enum.take(8)
     |> Enum.reduce(query, fn word, query ->
-      like = "%" <> escape(word) <> "%"
+      like = "%" <> Value.escape_like(word) <> "%"
       started = kinds.(word)
 
       Ash.Query.filter(
@@ -81,8 +83,6 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
   end
 
   def search(query, _text, _kinds), do: query
-
-  defp escape(word), do: String.replace(word, ~r/([\\%_])/, "\\\\\\1")
 
   @doc "The number of workflows in each shown state, by its word, for the reader of `query`."
   @spec state_counts(Ash.Query.t()) :: %{String.t() => non_neg_integer()}

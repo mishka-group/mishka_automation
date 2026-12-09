@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{Alert, ConnectionCall, ProjectMember, Run, RunEvent, Scope, Wait}
   alias MishkaAutomation.Alert.Watch
   alias MishkaAutomation.Run.List, as: RunList
@@ -134,11 +135,11 @@ defmodule MishkaAutomationWeb.Control.Page do
 
     counts =
       Run
-      |> Ash.Query.for_read(RunList.read(user, :list), %{}, reader(user))
+      |> Ash.Query.for_read(RunList.read(user, :list), %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort, :load])
       |> since(from)
-      |> Ash.aggregate(aggregates, reader(user))
-      |> counted()
+      |> Ash.aggregate(aggregates, Reads.reader(user))
+      |> Reads.counted()
 
     %{
       started: for(index <- 0..(@spans - 1), do: Map.get(counts, :"started_#{index}") || 0),
@@ -201,10 +202,10 @@ defmodule MishkaAutomationWeb.Control.Page do
 
     counts =
       Wait
-      |> Ash.Query.for_read(:cards, %{}, reader(user))
+      |> Ash.Query.for_read(:cards, %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort])
-      |> Ash.aggregate(aggregates, reader(user))
-      |> counted()
+      |> Ash.aggregate(aggregates, Reads.reader(user))
+      |> Reads.counted()
 
     %{
       deck: deck,
@@ -246,7 +247,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   def per_project, do: @per_project
 
   defp work_counts(user) do
-    opts = reader(user)
+    opts = Reads.reader(user)
     kinds = Design.trigger_kinds()
     named = Enum.map(kinds -- [:manual], &to_string/1)
 
@@ -278,7 +279,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       |> Ash.Query.unset([:load, :sort])
       |> Ash.Query.filter(state != :archived)
       |> Ash.aggregate(aggregates, opts)
-      |> counted()
+      |> Reads.counted()
 
     count = &(Map.get(counts, &1) || 0)
 
@@ -326,7 +327,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     do: Ash.Query.filter(Workflow, trigger_kind == ^to_string(kind))
 
   defp shown_projects(user) do
-    opts = reader(user)
+    opts = Reads.reader(user)
 
     workflows =
       Workflow
@@ -371,11 +372,11 @@ defmodule MishkaAutomationWeb.Control.Page do
 
     numbers =
       Workflow
-      |> Ash.Query.for_read(:read_any, %{}, reader(user))
+      |> Ash.Query.for_read(:read_any, %{}, Reads.reader(user))
       |> Ash.Query.filter(id in ^ids)
       |> Ash.Query.select([:id])
       |> Ash.Query.load([:trigger_kind, :runs_today, :well_share])
-      |> Ash.read(reader(user))
+      |> Ash.read(Reads.reader(user))
       |> case do
         {:ok, rows} ->
           Map.new(rows, &{&1.id, Map.take(&1, [:trigger_kind, :runs_today, :well_share])})
@@ -452,9 +453,9 @@ defmodule MishkaAutomationWeb.Control.Page do
     ]
 
     MishkaAutomation.Connection
-    |> Ash.Query.for_read(Scope.action(user, :read), %{}, reader(user))
+    |> Ash.Query.for_read(Scope.action(user, :read), %{}, Reads.reader(user))
     |> Ash.Query.unset([:sort, :load])
-    |> Ash.aggregate(aggregates, reader(user))
+    |> Ash.aggregate(aggregates, Reads.reader(user))
     |> case do
       {:ok, counts} -> Map.new(aggregates, &{elem(&1, 0), Map.get(counts, elem(&1, 0)) || 0})
       {:error, _forbidden} -> nil
@@ -463,9 +464,9 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   defp asks(user) do
     Wait
-    |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, reader(user))
+    |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, Reads.reader(user))
     |> Ash.Query.unset([:sort])
-    |> Ash.count(reader(user))
+    |> Ash.count(Reads.reader(user))
     |> case do
       {:ok, count} -> count
       {:error, _error} -> 0
@@ -474,8 +475,8 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   defp people(user) do
     ProjectMember
-    |> Ash.Query.for_read(Scope.action(user, :read), %{}, reader(user))
-    |> Ash.aggregate([{:people, :count, field: :user_id, uniq?: true}], reader(user))
+    |> Ash.Query.for_read(Scope.action(user, :read), %{}, Reads.reader(user))
+    |> Ash.aggregate([{:people, :count, field: :user_id, uniq?: true}], Reads.reader(user))
     |> case do
       {:ok, %{people: count}} -> count || 0
       {:error, _error} -> 0
@@ -493,10 +494,10 @@ defmodule MishkaAutomationWeb.Control.Page do
   @spec alerts(map(), DateTime.t()) :: [map()]
   def alerts(user, now \\ DateTime.utc_now()) do
     Alert
-    |> Ash.Query.for_read(Scope.action(user, :list), %{}, reader(user))
+    |> Ash.Query.for_read(Scope.action(user, :list), %{}, Reads.reader(user))
     |> Ash.Query.load(alert_loads(user))
     |> Ash.Query.limit(@alerts)
-    |> Ash.read(reader(user))
+    |> Ash.read(Reads.reader(user))
     |> ok_list()
     |> with_counts(user, now)
   end
@@ -522,8 +523,8 @@ defmodule MishkaAutomationWeb.Control.Page do
       user
       |> log_query(%{since: since})
       |> Ash.Query.unset([:sort])
-      |> Ash.aggregate(aggregates, reader(user))
-      |> counted()
+      |> Ash.aggregate(aggregates, Reads.reader(user))
+      |> Reads.counted()
 
     for {alert, index} <- numbered do
       count = Map.get(counts, :"alert_#{index}") || 0
@@ -547,7 +548,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     user
     |> log_query(args)
     |> Ash.Query.load(log_loads() ++ loads)
-    |> Ash.read(reader(user) ++ [page: page])
+    |> Ash.read(Reads.reader(user) ++ [page: page])
     |> case do
       {:ok, %{results: lines, more?: more?}} -> {lines, more?, keyset(List.last(lines))}
       {:error, _error} -> {[], false, nil}
@@ -562,7 +563,7 @@ defmodule MishkaAutomationWeb.Control.Page do
     |> Ash.Query.filter(seq > ^seq)
     |> Ash.Query.load(log_loads())
     |> Ash.Query.limit(@page)
-    |> Ash.read(reader(user))
+    |> Ash.read(Reads.reader(user))
     |> case do
       {:ok, lines} -> lines
       {:error, _error} -> []
@@ -600,7 +601,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   defp log_query(user, args) do
     action = if Scope.master?(user), do: :master_log, else: :log
-    RunEvent |> Ash.Query.for_read(action, args, reader(user))
+    RunEvent |> Ash.Query.for_read(action, args, Reads.reader(user))
   end
 
   @doc """
@@ -635,8 +636,8 @@ defmodule MishkaAutomationWeb.Control.Page do
       user
       |> log_query(window)
       |> Ash.Query.unset([:sort])
-      |> Ash.aggregate([{:total, :count} | levels ++ sources], reader(user))
-      |> counted()
+      |> Ash.aggregate([{:total, :count} | levels ++ sources], Reads.reader(user))
+      |> Reads.counted()
 
     %{
       total: Map.get(counts, :total) || 0,
@@ -660,7 +661,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       |> Ash.Query.select([:seq, :at, :kind])
       |> Ash.Query.load([:level])
       |> Ash.Query.limit(5000)
-      |> Ash.read(reader(user))
+      |> Ash.read(Reads.reader(user))
       |> case do
         {:ok, lines} -> lines
         {:error, _error} -> []
@@ -730,9 +731,4 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   defp ok_list({:ok, rows}), do: rows
   defp ok_list({:error, _error}), do: []
-
-  defp counted({:ok, counts}), do: counts
-  defp counted({:error, _error}), do: %{}
-
-  defp reader(user), do: [actor: user, tenant: user.site_id]
 end

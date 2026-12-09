@@ -20,6 +20,7 @@ defmodule MishkaAutomation.PipeKind.Loop do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Settings.Defaults
 
   @impl true
@@ -27,15 +28,19 @@ defmodule MishkaAutomation.PipeKind.Loop do
 
   @impl true
   def apply(pipe, params, _ctx) do
-    cap = first([rounds(params["max_visits"]), pipe["max_visits"], Defaults.get().loops.default])
-    at_cap = first([params["at_cap"], pipe["at_cap"], "pipe"])
+    cap =
+      Value.first_non_nil([
+        rounds(params["max_visits"]),
+        pipe["max_visits"],
+        Defaults.get().loops.default
+      ])
+
+    at_cap = Value.first_non_nil([params["at_cap"], pipe["at_cap"], "pipe"])
 
     with :ok <- capped(cap, Defaults.loop_ceiling()), :ok <- after_cap(at_cap) do
       {:ok, %{max_visits: cap, at_cap: at_cap}}
     end
   end
-
-  defp first(values), do: Enum.find(values, &(not is_nil(&1)))
 
   defp capped(cap, ceiling) when is_integer(cap) and cap >= 1 and cap <= ceiling, do: :ok
 
