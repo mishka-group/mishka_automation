@@ -90,7 +90,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         journal_of: nil,
         all: false,
         form_round: 0,
-        run_open: false
+        run_open: false,
+        run_sandbox: false
       )
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
       |> stream(:log, [])
@@ -405,10 +406,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("run_again", _params, socket) do
+  def handle_event("run_again", params, socket) do
     new_socket =
       socket
-      |> assign(:run_open, true)
+      |> assign(run_open: true, run_sandbox: params["sandbox"] == "true")
       |> update(:form_round, &(&1 + 1))
       |> Windows.open(@run_window)
 
@@ -685,7 +686,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def run_form_id(assigns), do: "run-again-form-#{assigns.form_round}"
 
   @doc false
-  def run_defaults(run), do: Workflows.run_defaults(run.workflow)
+  def run_defaults(run, sandbox?),
+    do: MishkaAutomationWeb.Workflow.Actions.run_defaults(run.workflow, sandbox?, run.input)
 
   @doc false
   def run_note(level), do: Workflows.run_note(level)

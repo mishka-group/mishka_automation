@@ -116,6 +116,29 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-step-try]", "try 2")
   end
 
+  test "Try in the sandbox opens Run now with this run's input and the sandbox on, and starts it",
+       ctx do
+    run = run!(ctx, %{"topic" => "pricing", "limit" => 5})
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    view |> element("[data-testid=run-try-sandbox]") |> render_click()
+
+    form = "#run-again-form-1-form"
+    assert has_element?(view, ~s(#{form} input[value="pricing"]))
+    assert has_element?(view, ~s(#{form} input[value="5"]))
+    assert has_element?(view, ~s(#{form} input[type=checkbox][name$="[sandbox]"][checked]))
+
+    view |> form(form, %{"form" => %{"input" => %{"topic" => "refunds"}}}) |> render_submit()
+
+    [tried] =
+      MishkaAutomation.Run
+      |> Ash.Query.filter(workflow_id == ^run.workflow_id and id != ^run.id)
+      |> Ash.read!(ctx.opts)
+
+    assert tried.sandbox
+    assert tried.input["topic"] == "refunds"
+  end
+
   test "a finished run draws each step done, its panel, its facts and its journal", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)

@@ -203,20 +203,28 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) opens with for
   `workflow`: its id, the names of its input (its input shape's fields, or `input`) with each
   box's placeholder (`MishkaAutomation.Schema.input_rows/1`), and the
-  sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox").
+  sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). Given the
+  `input` of an earlier run, its values fill the boxes (a value that is not text as JSON), and a
+  name the input shape lacks gets a row of its own, so the person can change any of them first.
   """
-  @spec run_defaults(Workflow.t(), boolean()) :: map()
-  def run_defaults(workflow, sandbox? \\ false) do
+  @spec run_defaults(Workflow.t(), boolean(), map()) :: map()
+  def run_defaults(workflow, sandbox? \\ false, input \\ %{}) do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
     rows = MishkaAutomation.Schema.input_rows((definition || %{})["inputs"])
+    named = MapSet.new(rows, & &1.name)
+    more = for {name, _value} <- input, name not in named, do: %{name: name, placeholder: "value"}
 
     %{
       workflow_id: workflow.id,
       site_id: workflow.site_id,
       sandbox: sandbox? or workflow.state == :draft,
-      input_rows: rows
+      input_rows: rows ++ Enum.sort_by(more, & &1.name),
+      input: Map.new(input, fn {name, value} -> {name, boxed(value)} end)
     }
   end
+
+  defp boxed(value) when is_binary(value), do: value
+  defp boxed(value), do: JSON.encode!(value)
 
   @doc "The note under the \"Run now\" form: what the workflow's level lets a run do alone."
   @spec run_note(1..4) :: String.t()

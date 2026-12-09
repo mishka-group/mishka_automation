@@ -59,6 +59,16 @@
         {gettext("Run again")}
       </Components.action_button>
       <Components.action_button
+        :if={@may.run}
+        variant={:secondary}
+        icon="beaker"
+        phx-click="run_again"
+        phx-value-sandbox="true"
+        data-testid="run-try-sandbox"
+      >
+        {gettext("Try in the sandbox")}
+      </Components.action_button>
+      <Components.action_button
         :if={@params["follow"] == "newest"}
         phx-click="stay"
         data-testid="run-stay"
@@ -182,7 +192,12 @@
     id={run_window()}
     icon="play"
     title={@run && gettext("Run \"%{name}\" now", name: @run.workflow.name)}
-    sub={gettext("It starts by hand, as you, with the input below.")}
+    sub={
+      gettext(
+        "It starts by hand, as you, with the input of run %{number}. Change any value before it starts.",
+        number: @run && Words.number(@run)
+      )
+    }
     request_close={Windows.ask_close(run_window())}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
@@ -194,7 +209,7 @@
         current_user={@current_user}
         submit={:external}
         notify_dirty
-        defaults={run_defaults(@run)}
+        defaults={run_defaults(@run, @run_sandbox)}
       />
     </div>
     <:footer>
