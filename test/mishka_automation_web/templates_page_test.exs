@@ -420,6 +420,62 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     refute has_element?(view, "[data-testid=template-needs-warning]")
   end
 
+  describe "Connect checks the connection when it is saved" do
+    defp connect(ctx) do
+      {view, _html} = open(ctx, "?template=call_after_approval&step=2")
+      view |> element("[data-testid=template-need-connect]") |> render_click()
+      view
+    end
+
+    defp save(view) do
+      [form_id] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#template-connect-window form")
+        |> LazyHTML.attribute("id")
+
+      view
+      |> form("#" <> form_id)
+      |> render_submit(%{
+        "form" => %{"base_url" => @public, "secret" => "a-long-enough-secret"}
+      })
+
+      render(view)
+      render(view)
+    end
+
+    test "a refused check keeps the form open with the reason, and saves nothing", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 401, "token_expired"))
+      view = connect(ctx)
+
+      html = save(view)
+
+      assert has_element?(view, "#template-connect-window")
+      assert html =~ "The check failed"
+      assert html =~ "401"
+      refute html =~ "is connected"
+      assert [] == MishkaAutomation.list_connections!(actor: ctx.admin, tenant: ctx.site.id)
+      refute has_element?(view, "[data-testid=template-need-connected]")
+    end
+
+    test "a passing check saves it, closes the form and says the check passed", ctx do
+      stub_net(&Req.Test.json(&1, %{"ok" => true}))
+      view = connect(ctx)
+
+      html = save(view)
+
+      assert html =~ "The service is connected. The check passed."
+      refute has_element?(view, "#template-connect-window")
+      assert has_element?(view, "[data-testid=template-need-connected]")
+
+      assert [%{name: name}] =
+               MishkaAutomation.list_connections!(actor: ctx.admin, tenant: ctx.site.id)
+
+      assert to_string(name) == "The service"
+    end
+  end
+
   test "another extension draws a block in the setup panel", ctx do
     :ok = Installer.register!(MishkaAutomation.Test.TemplatesSetupPart, PageParts.event())
     {view, _html} = open(ctx, "?template=watch_site")

@@ -24,16 +24,24 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   A paused connection is not tested: the action is refused with the sentence a person reads, and
   so is one whose secret cannot be opened or whose kind no plugin knows.
 
+  On a create (`on_save: true`) it runs only when the `check` argument is true ("Connect" on the
+  Templates page, #34): the new connection is tested as it would be saved, before the
+  transaction. When it answers, it is saved and the test kept as above; when it is refused or
+  nothing comes back, nothing is saved and the save is refused under the secret with "The check
+  failed: " and what the service said.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_connection, :tested]` after a test, with the measurement `:ms`
-      and the metadata `:site_id`, `:connection_id` and `:outcome`.
+      and the metadata `:site_id`, `:connection_id` and `:outcome`; `:connection_id` is nil for a
+      check on save that failed, as nothing was saved.
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
+  alias Ash.Error.Changes.InvalidArgument
   alias MishkaAutomation.{Connection, ConnectionCall}
   alias MishkaAutomation.Resources.Actions.Sign
   alias MishkaAutomation.StepType.Net
@@ -46,8 +54,45 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   def tested_event, do: @tested
 
   @impl true
-  def change(changeset, _opts, context),
-    do: Changeset.before_transaction(changeset, &check(&1, context.actor))
+  def change(changeset, opts, context) do
+    case {opts[:on_save], Changeset.get_argument(changeset, :check)} do
+      {true, true} -> Changeset.before_transaction(changeset, &on_save(&1, context.actor))
+      {true, _unchecked} -> changeset
+      {_test, _check} -> Changeset.before_transaction(changeset, &check(&1, context.actor))
+    end
+  end
+
+  # A new connection checked on save: tested as it would be saved, and kept only when it passed.
+  defp on_save(%Changeset{valid?: false} = changeset, _actor), do: changeset
+
+  defp on_save(changeset, actor) do
+    {:ok, connection} = Changeset.apply_attributes(changeset)
+
+    case tried(%{connection | health: :ok}) do
+      {:ok, %{outcome: :answered} = test} ->
+        kept(changeset, actor, test)
+
+      {:ok, test} ->
+        tested(%{connection | id: nil, site_id: changeset.tenant}, test)
+        failed(changeset, failed_text(test))
+
+      {:error, sentence} ->
+        failed(changeset, sentence)
+    end
+  end
+
+  defp failed_text(%{outcome: :refused, status: status}),
+    do:
+      gettext("The check failed: the service answered %{status} and does not take this secret.",
+        status: status
+      )
+
+  defp failed_text(%{message: message}),
+    do: gettext("The check failed: %{why}", why: message)
+
+  defp failed(changeset, sentence),
+    do:
+      Changeset.add_error(changeset, InvalidArgument.exception(field: :secret, message: sentence))
 
   defp check(%Changeset{data: %Connection{paused_at: paused}} = changeset, _actor)
        when not is_nil(paused),

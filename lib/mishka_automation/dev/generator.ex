@@ -397,7 +397,7 @@ defmodule MishkaAutomation.Dev.Generator do
 
   @doc """
   A connection (`MishkaAutomation.Connection`, `:create`): a webhook signing secret unless another
-  `kind` is named, which needs no address, and a secret that never ends.
+  `kind` is named, which needs no address, a secret that never ends, and no check on save.
   """
   @spec connection(keyword()) :: Ash.Generator.stream_data()
   def connection(opts \\ []) do
@@ -412,6 +412,7 @@ defmodule MishkaAutomation.Dev.Generator do
         base_url: nil,
         secret: sequence(:automation_connection_secret, &"generated-secret-#{&1}"),
         ends_in: "never",
+        check: false,
         site_id: nil
       )
     )

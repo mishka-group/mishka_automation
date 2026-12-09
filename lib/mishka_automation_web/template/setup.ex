@@ -17,7 +17,10 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
     * `{:template_answers, form_id, answers}` while the questions are typed;
     * `{:form_saved, :create, %MishkaAutomation.Template.Page.AnswersForm{}}`: the answers are good;
-    * `{:form_saved, :create, %MishkaAutomation.Connection{}}`: a connection was made;
+    * `{:form_saved, :create, %MishkaAutomation.Connection{}}`: a connection was made, after its
+      check passed: "Connect" saves with `check: true`, so a refused or failed check keeps the form
+      open with "The check failed: " and what the service said under the secret, and saves
+      nothing (`MishkaAutomation.Resources.Changes.TestConnection`);
     * a broadcast of the try's run or its step runs (`MishkaAutomation.Topics.run/1`).
 
   It asks the page to put a step in the address with `{:templates_step, key, step}`, to open or
@@ -202,7 +205,12 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
     send(self(), {:templates_window, :close, @connect})
-    Toast.send_toast(:ok, gettext("%{name} is connected.", name: to_string(name)))
+
+    Toast.send_toast(
+      :ok,
+      gettext("%{name} is connected. The check passed.", name: to_string(name))
+    )
+
     assign(socket, needs: needs(socket, socket.assigns.answers), connecting: nil)
   end
 
@@ -789,7 +797,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         resource={Connection}
         current_user={@actor}
         submit={:external}
-        defaults={%{name: @name, kind: @kind}}
+        defaults={%{name: @name, kind: @kind, check: true}}
         notify_dirty
       />
       <:footer>
@@ -804,6 +812,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           variant={:primary}
           type="submit"
           form={@form_id <> "-form"}
+          phx-disable-with={gettext("Checking…")}
           data-testid="template-connect-save"
         >
           {gettext("Connect")}

@@ -7,7 +7,8 @@ defmodule MishkaAutomation.ConnectionHistoryTest do
   A connection's history (#72, "What changed"; #15): saving it, replacing its secret, testing,
   pausing, resuming and removing it each keep one row with who and when, and the reason given;
   the history outlives a removed connection, never holds the secret, is written by no person, and
-  a site reads only its own rows while a master reads any site's.
+  a site reads only its own rows while a master reads any site's. Saved with `check`, a
+  connection is tested first and a failed check saves nothing (#34).
   """
   # Req.Test's stub is shared with the processes the test's actions start.
   use MishkaAutomation.Test.Case, async: false
@@ -175,5 +176,34 @@ defmodule MishkaAutomation.ConnectionHistoryTest do
                ctx.opts
              )
              |> Ash.create()
+  end
+
+  describe "saved with check" do
+    defp checked(ctx, name) do
+      MishkaAutomation.create_connection(
+        %{name: name, kind: "api_key", base_url: @base, secret: @secret, check: true},
+        ctx.opts
+      )
+    end
+
+    test "a passing check saves it and keeps the test", ctx do
+      assert {:ok, %Connection{} = connection} = checked(ctx, "Mail API")
+
+      assert [%{kind: :tested, outcome: :answered}, %{kind: :added}] =
+               history(connection, ctx.opts)
+    end
+
+    test "a refused check saves nothing and says why", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 401, "token_expired"))
+      ref = watch_telemetry([MishkaAutomation.Resources.Changes.TestConnection.tested_event()])
+
+      assert {:error, %Ash.Error.Invalid{errors: [error | _rest]}} = checked(ctx, "Mail API")
+
+      assert_received {_event, ^ref, _measures, %{connection_id: nil, outcome: :refused}}
+      assert error.field == :secret
+      assert error.message =~ "The check failed"
+      assert error.message =~ "401"
+      assert [_only_the_first] = MishkaAutomation.list_connections!(ctx.opts)
+    end
   end
 end

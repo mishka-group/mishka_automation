@@ -27,7 +27,9 @@ defmodule MishkaAutomation.Connection do
   Every person's action leaves an entry in its history (`MishkaAutomation.ConnectionChange`,
   `MishkaAutomation.Resources.Changes.ConnectionHistory`): added, secret replaced, settings
   changed, tested, paused, resumed, removed, each with who, when and the `reason` an update or a
-  destroy was given.
+  destroy was given. Created with `check: true` it is tested before it is saved
+  (`MishkaAutomation.Resources.Changes.TestConnection`): a refused or failed check saves nothing
+  and says why under its secret.
 
   A secret that ends soon can be reminded of: `:remind_me` (`:master_remind_me`) keeps a reminder
   for the person who asks, `:forget_reminder` takes it back, and every minute the `:remind` trigger
@@ -123,6 +125,7 @@ defmodule MishkaAutomation.Connection do
       description "Saves a new connection of the person's own site, its secret sealed."
       primary? true
       accept [:name, :description, :kind, :options, :base_url]
+      allow_post_action_authorization? true
 
       argument :secret, :string do
         sensitive? true
@@ -135,8 +138,15 @@ defmodule MishkaAutomation.Connection do
         description ~s(When it ends: "never", or "30", "90", "365" days from now.)
       end
 
+      argument :check, :boolean do
+        default false
+
+        description "Test it before it is saved: a refused or failed check saves nothing and says why."
+      end
+
       validate {TenantContext, require_master: false}
       change Changes.ConnectionSetup
+      change {Changes.TestConnection, on_save: true}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
     end
@@ -144,6 +154,7 @@ defmodule MishkaAutomation.Connection do
     create :master_create do
       description "Saves a new connection of the site a master picks, its secret sealed."
       accept [:name, :description, :kind, :options, :base_url, :site_id]
+      allow_post_action_authorization? true
 
       argument :secret, :string do
         sensitive? true
@@ -156,10 +167,17 @@ defmodule MishkaAutomation.Connection do
         description ~s(When it ends: "never", or "30", "90", "365" days from now.)
       end
 
+      argument :check, :boolean do
+        default false
+
+        description "Test it before it is saved: a refused or failed check saves nothing and says why."
+      end
+
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.ConnectionSetup
+      change {Changes.TestConnection, on_save: true}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
     end
