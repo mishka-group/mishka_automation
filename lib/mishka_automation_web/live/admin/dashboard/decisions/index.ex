@@ -40,8 +40,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   One read of the deck (`deck/5`): the three tab counts, the tab's cards, the newest answered and
   ended cards for "Answered lately" (the tab's own cards when it is one of them), the names on
-  them (one query), and for the chosen card the people who may answer it
-  (`MishkaAutomation.Decisions.People.may_answer/2`, two queries). The Answered tab with no card
+  all of them (one query, none when no card names anyone), and for the chosen card the people who
+  may answer it (`MishkaAutomation.Decisions.People.may_answer/2`, three queries however many
+  people the site has). The Answered tab with no card
   chosen also reads how every answer went (`answer_kind` and `waited_seconds` only), for its
   summary.
 
@@ -145,6 +146,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     }
 
     cards = cards(tab, opts, older)
+    lately = lately(tab, cards, opts)
+    named = named(cards ++ lately, opts[:actor])
+    cards = Enum.map(cards, named)
     chosen = chosen(tab, cards, card_id, opts)
 
     %{
@@ -153,7 +157,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       chosen: chosen,
       people: people(chosen),
       streak: streak(chosen, opts),
-      lately: lately(tab, cards, opts),
+      lately: Enum.map(lately, named),
       summary: summary(tab, chosen, opts)
     }
   end
@@ -223,7 +227,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Ash.Query.for_read(action, %{}, Keyword.take(opts, [:actor, :tenant]))
     |> Ash.Query.limit(limit)
     |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
-    |> with_people(opts[:actor])
   end
 
   defp count(action, opts) do
@@ -253,16 +256,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # query (`MishkaAutomation.People.by_id/2`): the card's reader may answer it, and a master is
   # named as the reader may see them.
   defp with_people([], _actor), do: []
+  defp with_people(cards, actor), do: Enum.map(cards, named(cards, actor))
 
-  defp with_people(cards, actor) do
+  # Reads the people `cards` name, in one query, and gives back what names them on a card.
+  defp named(cards, actor) do
     people =
       cards
       |> Enum.flat_map(&[&1.given_to_id, &1.answered_by_id])
       |> MishkaAutomation.People.by_id(actor)
 
-    Enum.map(cards, fn card ->
+    fn card ->
       %{card | given_to: people[card.given_to_id], answered_by: people[card.answered_by_id]}
-    end)
+    end
   end
 
   ## The address
