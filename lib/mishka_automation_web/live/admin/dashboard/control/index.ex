@@ -1060,13 +1060,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   @doc false
-  def empty_text(filters, 0) do
+  def quiet?(%{counts: %{total: 0}}, args), do: not filtered?(args)
+  def quiet?(_log, _args), do: false
+
+  @doc false
+  def empty_text(filters, true) do
     gettext("No run wrote an event in %{window}. A run's events show here as it goes.",
       window: window_words(filters.window)
     )
   end
 
-  def empty_text(filters, _total) do
+  def empty_text(filters, false) do
     words = window_words(filters.window)
 
     first =

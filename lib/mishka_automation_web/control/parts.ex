@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
     * `vitals/1`: the six vital signs, each with its line of the last two minutes;
     * `live_map/1`: the focus chips and picks, the five columns of boxes joined by lines
       (`MishkaAutomationWeb.Control.Map`), each box with its hover card, and the legend;
-    * `stages/1`: the same map on a phone, one folding stage for each column;
+    * `stages/1`: the same map below 1420px and on a phone, one folding stage for each column;
     * `log_head/1`, `log_filters/1`, `log_bars/1`, `log_line/1` and `log_foot/1`: the events and
       their controls;
     * `trace/1`: one run as a trace (`MishkaAutomationWeb.Control.Trace`), and `trace_gone/1` in
@@ -70,7 +70,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
   @doc """
   The six vital signs. A tile is `%{key:, label:, value:, note:, ink:, fill:, spark:, href:,
   blink:, sample:, phone:, order:}`: `spark` the counts of its line, `sample` the words of its
-  Sample chip (nil for a real number), `phone` false for a tile the phone leaves out and `order`
+  Sample chip, a small tag in the tile's top corner that leaves its three lines as the design
+  draws them (nil for a real number), `phone` false for a tile the phone leaves out and `order`
   its place on a phone.
   """
   attr(:tiles, :list, required: true)
@@ -78,21 +79,27 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def vitals(assigns) do
     ~H"""
     <section
-      class="grid grid-cols-6 overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[1100px]:grid-cols-3 max-[640px]:grid-cols-2 max-[640px]:gap-2 max-[640px]:overflow-visible max-[640px]:border-0 max-[640px]:bg-transparent max-[640px]:shadow-none"
+      class="grid grid-cols-6 overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[1340px]:grid-cols-3 max-[640px]:grid-cols-2 max-[640px]:gap-2 max-[640px]:overflow-visible max-[640px]:border-0 max-[640px]:bg-transparent max-[640px]:shadow-none"
       data-testid="control-vitals"
     >
       <.link
         :for={{tile, index} <- Enum.with_index(@tiles)}
         navigate={tile.href}
         class={[
-          "mk-row block min-w-0 px-4 pt-3.5 pb-3 text-inherit no-underline max-[640px]:rounded-[14px] max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white max-[640px]:px-[13px] max-[640px]:py-2.5",
+          "mk-row relative block min-w-0 px-4 pt-3.5 pb-3 text-inherit no-underline max-[640px]:rounded-[14px] max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white max-[640px]:px-[13px] max-[640px]:py-2.5",
           index > 0 && "border-l border-[#f0efea]",
-          index == 3 && "max-[1100px]:border-transparent",
+          index == 3 && "max-[1340px]:border-transparent",
           tile.phone == false && "max-[640px]:hidden",
           phone_order(tile.order)
         ]}
         data-testid={"control-vital-#{tile.key}"}
       >
+        <Components.sample_chip
+          :if={tile.sample}
+          title={tile.sample}
+          class="absolute top-px right-1.5 !px-[5px] !py-0 !text-[8.5px] !leading-[10px] max-[640px]:-top-1.5"
+          testid="control-vital-sample"
+        />
         <div class="flex min-w-0 items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-[#5c5a54] max-[640px]:text-[9.5px] max-[640px]:leading-[13px] max-[640px]:tracking-[0.08em]">
           <span
             class={["h-1.5 w-1.5 flex-none rounded-full", tile.blink && "mk-blink"]}
@@ -100,12 +107,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
           ></span>
           <span class={["truncate", tile[:short] && "max-[640px]:hidden"]}>{tile.label}</span>
           <span :if={tile[:short]} class="hidden truncate max-[640px]:inline">{tile.short}</span>
-          <Components.sample_chip
-            :if={tile.sample}
-            title={tile.sample}
-            class="ml-auto normal-case !py-0 !text-[9px] !leading-[12px] max-[640px]:!leading-[11px]"
-            testid="control-vital-sample"
-          />
         </div>
         <div class="mt-[7px] flex items-end justify-between gap-2 max-[640px]:mt-[5px] max-[640px]:gap-1.5">
           <div class={[
@@ -118,7 +119,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           </div>
           <.spark counts={tile.spark} ink={tile.ink} fill={tile.fill} />
         </div>
-        <div class="mt-[7px] flex min-w-0 items-start gap-1.5 text-[11px] leading-[15px] font-medium text-[#6f6d68] max-[640px]:mt-[5px] max-[640px]:h-[14px] max-[640px]:items-center max-[640px]:text-[10.5px] max-[640px]:leading-[14px] max-[640px]:font-semibold">
+        <div class="mt-[7px] flex min-w-0 items-start gap-1.5 text-[11px] leading-[1.45] font-medium text-[#6f6d68] max-[640px]:mt-[5px] max-[640px]:h-[14px] max-[640px]:items-center max-[640px]:text-[10.5px] max-[640px]:leading-[14px] max-[640px]:font-semibold">
           <span
             class={[
               "line-clamp-2 min-w-0 max-[640px]:truncate",
@@ -218,7 +219,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
     ~H"""
     <section
       class={[
-        "rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[1100px]:hidden",
+        "rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[1420px]:hidden",
         @held && "cr-held"
       ]}
       data-testid="control-map"
@@ -409,7 +410,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
     </div>
     <.link
       navigate={MishkaAutomationWeb.Routes.templates_path()}
-      class="mt-2 inline-flex min-h-[30px] items-center text-[11.5px] font-bold text-[#4f4bcc] no-underline max-[1100px]:min-h-10"
+      class="mt-2 inline-flex min-h-[30px] items-center text-[11.5px] font-bold text-[#4f4bcc] no-underline max-[1420px]:min-h-10"
     >
       {gettext("Start one from a template")}
     </.link>
@@ -503,7 +504,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def phone_focus(assigns) do
     ~H"""
     <div
-      class="hidden gap-[7px] overflow-x-auto pb-0.5 [scrollbar-width:none] max-[1100px]:flex"
+      class="hidden gap-[7px] overflow-x-auto pb-0.5 [scrollbar-width:none] max-[1420px]:flex"
       data-testid="control-phone-focus"
     >
       <.focus_chip :for={chip <- focus_chips(@counts, @focus, @label, @lit)} chip={chip} />
@@ -829,8 +830,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
   ## The map on a phone
 
   @doc """
-  The map on a phone: one folding stage for each column, its boxes as rows, and under each the
-  lines that leave it to the right. Under a focus a stage keeps only its lit boxes, and the lines
+  The map where its five columns do not fit their labels (below 1420px) and on a phone: one
+  folding stage for each column, its boxes as rows, and under each the lines that leave it to the
+  right. Under a focus a stage keeps only its lit boxes, and the lines
   between lit boxes, as the design's phone does.
   """
   attr(:map, :map, required: true)
@@ -868,7 +870,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
     assigns = assign(assigns, :stages, stages)
 
     ~H"""
-    <div class="hidden flex-col max-[1100px]:flex" data-testid="control-stages">
+    <div class="hidden flex-col max-[1420px]:flex" data-testid="control-stages">
       <div :for={stage <- @stages}>
         <details
           class="cr-stage overflow-hidden rounded-[14px] border border-[#ecebe6] bg-white"
@@ -1550,9 +1552,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_icon(_system), do: "cog"
 
   @doc """
-  The log's foot: how many lines it shows of how many, "Show 40 more" while more wait, and "Load
-  older events", which reads an older window (`older`, the words of that window, nil at the
-  longest).
+  The log's foot: how many lines it shows of how many (left out while it shows none, where the
+  log's empty state speaks), "Show 40 more" while more wait, and "Load older events", which reads
+  an older window (`older`, the words of that window, nil at the longest).
   """
   attr(:shown, :integer, required: true)
   attr(:matched, :integer, required: true)
@@ -1569,7 +1571,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       data-testid="control-log-foot"
     >
       <div class="flex flex-wrap items-center gap-2 text-xs font-medium text-[#6f6d68]">
-        <span data-testid="control-log-count">
+        <span :if={@shown > 0} data-testid="control-log-count">
           {gettext("Showing %{shown} of %{matched} events · %{window} · %{total} before the filters",
             shown: min(@shown, @matched),
             matched: @matched,

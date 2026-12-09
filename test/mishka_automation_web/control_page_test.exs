@@ -494,6 +494,19 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert has_element?(view, "[data-testid=control-log-clear]")
   end
 
+  test "a filter over a window with no event says no event matches, and no count says 0 of 0",
+       ctx do
+    view = open(ctx.admin, @path <> "?q=nothing-has-this-word")
+
+    assert has_element?(view, "[data-testid=control-log-empty-title]", "No event matches")
+    assert has_element?(view, "[data-testid=control-log-clear]")
+    refute has_element?(view, "[data-testid=control-log-count]")
+
+    quiet = open(ctx.admin)
+    assert has_element?(quiet, "[data-testid=control-log-empty-title]", "Nothing happened yet")
+    refute has_element?(quiet, "[data-testid=control-log-clear]")
+  end
+
   test "a box on the phone's stage list opens its sheet, which focuses on it and shuts", ctx do
     workflow = workflow!(ctx, "Weekly digest")
     view = open(ctx.admin)
