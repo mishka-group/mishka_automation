@@ -202,6 +202,10 @@
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
     <div :if={@run && @run_open}>
+      <MishkaAutomationWeb.Builder.Parts.sandbox_lines
+        :if={@run_sandbox}
+        lines={sandbox_ready(@run)}
+      />
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
         id={run_form_id(assigns)}

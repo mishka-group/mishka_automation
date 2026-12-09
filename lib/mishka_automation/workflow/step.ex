@@ -37,6 +37,31 @@ defmodule MishkaAutomation.Workflow.Step do
     end
   end
 
+  defmodule Sandbox do
+    @moduledoc """
+    What a sandbox run does with the step, as its author picked it in the Builder's Sandbox chip:
+    `"record"` writes it down (the default for a step with an effect), `"answer"` answers with
+    `outcome` and `output` in its place, `"run"` runs it for real (only when its step type has
+    `sandbox_runs`). A run's own stand-ins win over it (`MishkaAutomation.Run`'s `stand_ins`).
+    """
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :mode, String.t(),
+        default: "record",
+        derives: "sanitize(trim, downcase) validate(enum=String[record::answer::run])"
+
+      field :outcome, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+        doc: ~s(For "answer": one of its step type's outcomes, or "error".)
+
+      field :output, map(),
+        default: %{},
+        derives: "validate(map)",
+        doc: ~s(For "answer": what the step hands on.)
+    end
+  end
+
   defmodule Position do
     @moduledoc "Where the Builder draws a step on its canvas."
     use GuardedStruct
@@ -84,6 +109,9 @@ defmodule MishkaAutomation.Workflow.Step do
       default: %{},
       doc: "Where the Builder draws it; built with `MishkaAutomation.Workflow.Step.Position`."
 
+    field :sandbox, map(),
+      doc: "What a sandbox run does with it; built with `MishkaAutomation.Workflow.Step.Sandbox`."
+
     field :group, String.t(),
       derives:
         "sanitize(trim, downcase) validate(optional=[string, max_len=24, regex=^[a-z][a-z0-9_]*$])",
@@ -111,9 +139,15 @@ defmodule MishkaAutomation.Workflow.Step do
   @doc false
   def check(attrs) do
     with {:ok, retry} <- Definition.part(attrs, :retry, Retry),
-         {:ok, position} <- Definition.part(attrs, :position, Position) do
-      checked = Map.merge(attrs, %{retry: retry, position: position})
+         {:ok, position} <- Definition.part(attrs, :position, Position),
+         {:ok, sandbox} <- sandbox(attrs) do
+      checked = Map.merge(attrs, %{retry: retry, position: position, sandbox: sandbox})
       {:ok, checked}
     end
   end
+
+  defp sandbox(%{sandbox: sandbox} = attrs) when is_map(sandbox),
+    do: Definition.part(attrs, :sandbox, Sandbox)
+
+  defp sandbox(_attrs), do: {:ok, nil}
 end

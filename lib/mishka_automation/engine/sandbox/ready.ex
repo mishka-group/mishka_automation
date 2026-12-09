@@ -1,0 +1,206 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Engine.Sandbox.Ready do
+  @moduledoc """
+  What an author should know before trying a workflow in the sandbox: one line per step the
+  sandbox does not run as a real run would (`MishkaAutomation.Engine.Sandbox`), in the order of
+  the steps, warnings first. The Builder's "Try the draft in the sandbox" window and a step's
+  Sandbox chip show them.
+
+  It reads a draft (`"pipes"`) or a definition (`"edges"`) as data with text keys, and the run's
+  own stand-ins when there are any (Run now). For each step it says:
+
+    * a step with an effect that is only written down: nothing is sent. A **warning** when a later
+      step or pipe reads its output (`steps.<id>.`) and its type gives no
+      `c:MishkaAutomation.StepType.sample/2`, since that step reads nothing real;
+    * a step that asks a person: the sandbox answers its first outcome at once;
+    * a step that waits on a timer: it waits for real;
+    * a step given an answer: which one, and a **warning** when it answers `"error"` and no pipe
+      follows its error path, so the run fails there;
+    * a step picked to run for real: a **warning** that it reaches outside for real;
+    * what its step type asks to set up (`c:MishkaAutomation.StepType.sandbox_warnings/2`).
+
+  A step whose type is not installed is left out: the draft's problems name it.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Plugins
+
+  @typedoc "One line: the step it is about (nil for the whole workflow), how strong, its words."
+  @type line :: %{
+          step: String.t() | nil,
+          name: String.t() | nil,
+          level: :warning | :info,
+          text: String.t()
+        }
+
+  @doc """
+  The lines for `workflow` (a draft or a definition as data). `opts`: `:stand_ins` (the run's,
+  step id to `%{"outcome", "output"}`) and `:site_id` (for a step type's own warnings).
+  """
+  @spec lines(map(), keyword()) :: [line()]
+  def lines(workflow, opts \\ []) do
+    steps = workflow["steps"] || []
+    pipes = workflow["edges"] || workflow["pipes"] || []
+    stand_ins = opts[:stand_ins] || %{}
+
+    lines =
+      for step <- steps,
+          {:ok, module} <- [Plugins.fetch(:step_types, step["type"])],
+          line <- step_lines(step, module, choice(step, stand_ins), steps, pipes, opts),
+          do: line
+
+    {warnings, infos} = Enum.split_with(lines, &(&1.level == :warning))
+    warnings ++ infos
+  end
+
+  @doc "The lines of the one step `id` of `workflow`, as `lines/2` gives them."
+  @spec step_lines(map(), String.t(), keyword()) :: [line()]
+  def step_lines(workflow, id, opts \\ []) do
+    workflow |> lines(opts) |> Enum.filter(&(&1.step == id))
+  end
+
+  defp choice(%{"id" => id} = step, stand_ins) do
+    case Map.get(stand_ins, id) do
+      %{} = given -> Map.put(given, "mode", "answer")
+      nil -> step["sandbox"] || %{"mode" => "record"}
+    end
+  end
+
+  defp step_lines(step, module, choice, steps, pipes, opts) do
+    info = Plugins.values(module)
+    lane = lane(info, choice)
+
+    [own(lane, step, info, choice, steps, pipes) | type_warnings(module, step, choice, opts)]
+    |> List.flatten()
+    |> Enum.map(&Map.merge(%{step: step["id"], name: step["name"] || step["id"]}, &1))
+  end
+
+  defp lane(info, %{"mode" => "answer"}), do: {:answer, info}
+  defp lane(info, %{"mode" => "run"}), do: {:run, info}
+  defp lane(%{kind: :human} = info, _choice), do: {:person, info}
+  defp lane(%{effect: :none, waits: true} = info, _choice), do: {:timer, info}
+  defp lane(%{effect: :none} = info, _choice), do: {:real, info}
+  defp lane(info, _choice), do: {:written, info}
+
+  defp own({:answer, _info}, step, _type, %{"outcome" => "error"}, _steps, pipes) do
+    case Enum.any?(pipes, &error_path?(&1, step)) do
+      true ->
+        info(
+          gettext("%{step} answers error in the sandbox: the run takes its error path.",
+            step: quoted(step)
+          )
+        )
+
+      false ->
+        warning(
+          gettext(
+            "%{step} answers error in the sandbox, and nothing follows its error path: the run fails there.",
+            step: quoted(step)
+          )
+        )
+    end
+  end
+
+  defp own({:answer, _info}, step, _type, choice, _steps, _pipes),
+    do: answered(step, choice)
+
+  defp own({:run, %{effect: :none}}, _step, _type, _choice, _steps, _pipes), do: []
+
+  defp own({:run, _info}, step, _type, _choice, _steps, _pipes),
+    do:
+      warning(
+        gettext("%{step} really runs in the sandbox: what it sends reaches outside for real.",
+          step: quoted(step)
+        )
+      )
+
+  defp own({:person, %{outcomes: [first | _]}}, step, _type, _choice, _steps, _pipes),
+    do:
+      info(
+        gettext(
+          "%{step} asks a person; the sandbox answers \"%{outcome}\" at once. Give it a sandbox answer to try another path.",
+          step: quoted(step),
+          outcome: first
+        )
+      )
+
+  defp own({:timer, _info}, step, _type, _choice, _steps, _pipes),
+    do:
+      info(
+        gettext(
+          "%{step} waits for real in the sandbox. Give it a sandbox answer to go on at once.",
+          step: quoted(step)
+        )
+      )
+
+  defp own({:real, _info}, _step, _type, _choice, _steps, _pipes), do: []
+
+  defp own({:written, _info}, step, module_info, _choice, steps, pipes),
+    do: written(step, module_info, steps, pipes)
+
+  defp error_path?(pipe, step) do
+    pipe["from"] in [step["id"], step["group"]] and
+      (pipe["on"] == "error" or (pipe["kind"] == "failure" and pipe["on"] in [nil, ""]))
+  end
+
+  defp answered(step, choice),
+    do:
+      info(
+        gettext("%{step} answers \"%{outcome}\" in the sandbox, with the output you gave.",
+          step: quoted(step),
+          outcome: choice["outcome"]
+        )
+      )
+
+  defp written(step, module_info, steps, pipes) do
+    read? = read_later?(step["id"], steps, pipes)
+
+    case read? and not sample?(module_info) do
+      true ->
+        warning(
+          gettext(
+            "%{step} is only written down, and a later step reads its output, which is empty in the sandbox. Give it a sandbox answer with the output they read.",
+            step: quoted(step)
+          )
+        )
+
+      false ->
+        info(gettext("%{step} is only written down: nothing is sent.", step: quoted(step)))
+    end
+  end
+
+  defp sample?(%{key: key}) do
+    {:ok, module} = Plugins.fetch(:step_types, key)
+    function_exported?(module, :sample, 2)
+  end
+
+  defp read_later?(id, steps, pipes) do
+    needle = "steps.#{id}."
+    others = Enum.reject(steps, &(&1["id"] == id))
+
+    Enum.any?(others ++ pipes, fn part ->
+      part |> Map.drop(["id", "position"]) |> JSON.encode!() |> String.contains?(needle)
+    end)
+  end
+
+  defp type_warnings(module, step, choice, opts) do
+    with true <- function_exported?(module, :sandbox_warnings, 2),
+         {:ok, settings} <- settings(Plugins.values(module).settings, step["settings"]) do
+      context = %{sandbox: choice["mode"] || "record", site_id: opts[:site_id]}
+      Enum.map(module.sandbox_warnings(settings, context), &%{level: :warning, text: &1})
+    else
+      _none -> []
+    end
+  end
+
+  defp settings(nil, _stored), do: {:ok, nil}
+  defp settings(module, stored), do: module.builder(stored || %{})
+
+  defp quoted(step), do: "\"#{step["name"] || step["id"]}\""
+  defp info(text), do: [%{level: :info, text: text}]
+  defp warning(text), do: [%{level: :warning, text: text}]
+end

@@ -56,9 +56,65 @@ defmodule MishkaAutomation.StepType do
     * `:risk_class`: the key of the `MishkaAutomation.RiskClass` a run of it falls in (a payment,
       a removal for good), so it waits for a person at every level whatever the workflow's level
       (`MishkaAutomation.Trust.Gate`). `nil` when not given.
+    * `:sandbox_runs`: `true` when a step of it may really run in a sandbox run, if its author
+      picks "Run it for real" in the step's Sandbox chip: a type that can reach a test place of
+      its own (a test chat, a test key). `false` when not given: a step with an effect is only
+      written down in the sandbox.
     * `:settings`: the guarded_struct module of its settings, or `nil` when it has none. The
       Definition builds a step's settings with it (`MishkaAutomation.Workflow.Definition`), and the
       Builder draws its form from it.
+
+  ## In the sandbox
+
+  A sandbox run (`MishkaAutomation.Engine.Sandbox`) reads for real and writes down every step with
+  an effect instead of running it. A step type helps the sandbox with these, each optional:
+
+    * `c:preview/2`: what the step would send, which the run page shows (no secret in it).
+    * `c:sample/2`: an output like a real one, so the steps after it read its fields in the
+      sandbox as they would in a real run. Without it a written-down step hands on only
+      `%{"recorded" => true, "would" => ...}`.
+    * `c:sandbox_warnings/2`: what the author should set up before a try, in its own words,
+      shown with the sandbox's own warnings (`MishkaAutomation.Engine.Sandbox.Ready`).
+    * `:sandbox_runs`: the step may really run in the sandbox when its author asks.
+
+  A Telegram step from an extension:
+
+      defmodule MyExtension.StepType.Telegram do
+        use MishkaAutomation.StepType,
+          key: "my_extension.telegram",
+          label: "Send a Telegram message",
+          summary: "Sends a message to a chat.",
+          kind: :tool,
+          effect: :outside,
+          outcomes: ["sent", "blocked"],
+          failures: ["blocked"],
+          sandbox_runs: true,
+          settings: MyExtension.StepType.Telegram.Settings
+
+        @impl MishkaAutomation.StepType
+        def preview(settings, _context), do: %{"chat" => settings.chat_id, "text" => settings.text}
+
+        @impl MishkaAutomation.StepType
+        def sample(settings, _context), do: %{"message_id" => 1, "chat_id" => settings.chat_id}
+
+        @impl MishkaAutomation.StepType
+        def sandbox_warnings(settings, _context) do
+          case settings.test_chat_id do
+            nil -> [gettext("No test chat is set: Run it for real would send to the real chat.")]
+            _set -> []
+          end
+        end
+
+        @impl Jido.Action
+        def run(%{settings: settings}, %{sandbox: true}), do: send_to(settings.test_chat_id, settings)
+        def run(%{settings: settings}, _context), do: send_to(settings.chat_id, settings)
+      end
+
+  Each step's author picks in its Sandbox chip in the Builder what a sandbox run does with it:
+  write it down (the default), answer with an outcome and output they give (any outcome of the
+  type, or `"error"` to try the failure path), or run it for real when the type allows. A step
+  that really runs in a sandbox sees `sandbox: true` in its context, so it can go to its test
+  place.
 
   ## Running
 
@@ -134,6 +190,11 @@ defmodule MishkaAutomation.StepType do
         "validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$])",
       doc: "The key of the `MishkaAutomation.RiskClass` a run of it falls in, or nil."
 
+    field :sandbox_runs, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether a step of it may really run in a sandbox run when its author asks."
+
     callback :check_settings, [settings :: struct()], :ok | {:error, String.t()},
       optional: true,
       doc: """
@@ -174,6 +235,22 @@ defmodule MishkaAutomation.StepType do
       What a step would send, as a sandbox run writes it down instead of running the step
       (`MishkaAutomation.Engine.Sandbox`): a map with string keys, with no secret. Without it the
       sandbox writes the step's settings, every value under a secret's name hidden.
+      """
+
+    callback :sample, [settings :: struct() | nil, context :: map()], map(),
+      optional: true,
+      doc: """
+      An output like a real run's, with string keys, which a step the sandbox writes down hands
+      on beside `"recorded"` and `"would"`, so the steps after it read its fields
+      (`MishkaAutomation.Engine.Sandbox`). `context` holds the run's data as `:data`.
+      """
+
+    callback :sandbox_warnings, [settings :: struct() | nil, context :: map()], [String.t()],
+      optional: true,
+      doc: """
+      What the author should set up before trying a step of it in the sandbox, as sentences, shown
+      with the sandbox's own warnings (`MishkaAutomation.Engine.Sandbox.Ready`). `context` holds the
+      step's `:sandbox` choice (`"record"`, `"answer"` or `"run"`) and the workflow's `:site_id`.
       """
 
     callback :output, [], module(),

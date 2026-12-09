@@ -18,9 +18,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   refuse it with their sentence.
 
   Stand-in answers (`stand_ins`, a step id to `%{"outcome" => ..., "output" => ...}`) are taken
-  only by a sandbox run. Each names a step of the definition and one of its step type's outcomes,
-  and its output is a map (empty when not given); anything else is refused on `stand_ins` with a
-  sentence that names the step. They are kept with text keys, as the sandbox reads them
+  only by a sandbox run. Each names a step of the definition and one of its step type's outcomes
+  or `"error"` (its failure path), and its output is a map (empty when not given); anything else
+  is refused on `stand_ins` with a sentence that names the step. They are kept with text keys, as the sandbox reads them
   (`MishkaAutomation.Engine.Sandbox`).
 
   A run begins at one start (`start_key`): the `start_key` argument (Preview, a run by hand), else
@@ -227,7 +227,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   defp given(answer, key), do: Map.get(answer, Atom.to_string(key), Map.get(answer, key))
 
-  defp outcomes(step), do: {:ok, Definition.step_type_info(step).outcomes}
+  defp outcomes(step), do: {:ok, Definition.step_type_info(step).outcomes ++ ["error"]}
 
   defp no_step(id), do: gettext("This workflow has no step %{step} to stand in for.", step: id)
 

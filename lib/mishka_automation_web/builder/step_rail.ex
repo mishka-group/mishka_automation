@@ -15,6 +15,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       (`MishkaAutomation.Builder.StepSetup`), saved as you type;
     * **Guard**: what the workflow's level means for this step, its timeout and its tries
       (`MishkaAutomation.Builder.StepGuard`), saved as you type;
+    * **Sandbox**: what a sandbox run does with the step (`MishkaAutomation.Builder.StepSandbox`),
+      saved as you type, under what to set up before a try
+      (`MishkaAutomation.Engine.Sandbox.Ready`);
     * **Logs**: what the step did in its latest runs (`MishkaAutomationWeb.Builder.StepLogs`).
 
   A step that is not set up yet opens on its Setup when it is chosen, whatever chip was open for the
@@ -44,6 +47,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomationWeb.Builder.Parts
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Engine.Sandbox
+  alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{GraphCanvas, KindHost}
@@ -138,9 +143,43 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           timeout_seconds: data["timeout_seconds"] || 300,
           attempts: get_in(data, ["retry", "max_attempts"]),
           round: round
-        })
+        }),
+      sandbox: base |> Map.merge(sandbox(info(step.type), data)) |> Map.put(:round, round)
     })
   end
+
+  defp sandbox(nil, _data), do: %{modes: [], outcomes: [], mode: "record"}
+
+  defp sandbox(info, data) do
+    choice = MishkaAutomation.Shapes.to_data(data["sandbox"] || %{})
+    answers = Sandbox.answers(info)
+
+    run =
+      for true <- [Sandbox.runs_for_real?(info) and info.effect != :none],
+          do: {gettext("Run it for real"), "run"}
+
+    %{
+      modes: [{usual(info), "record"}, {gettext("Answer with my outcome"), "answer"}] ++ run,
+      outcomes: Enum.map(answers, &{&1, &1}),
+      mode: choice["mode"] || "record",
+      outcome: choice["outcome"] || hd(answers),
+      output: choice["output"] || %{}
+    }
+  end
+
+  defp usual(%{kind: :human, outcomes: [first | _]}),
+    do: gettext(~s(Answer "%{outcome}" at once), outcome: first)
+
+  defp usual(%{effect: :none, waits: true}), do: gettext("Wait for real")
+  defp usual(%{effect: :none}), do: gettext("Run it as usual")
+  defp usual(_info), do: gettext("Write it down, send nothing")
+
+  defp ready(%{chip: "sandbox", step: step, session: session}) do
+    site_id = (session.meta || %{})[:site_id] || session.site_id
+    session.document |> Document.to_draft() |> Ready.step_lines(step.id, site_id: site_id)
+  end
+
+  defp ready(_assigns), do: []
 
   @doc "The site's run limit in words, what a workflow's own empty limit takes."
   @spec site_limit(map()) :: String.t()
@@ -378,7 +417,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       assign(assigns,
         info: info,
         group: group,
-        level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2
+        level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2,
+        ready: ready(assigns)
       )
 
     ~H"""
@@ -487,6 +527,18 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         />
       </div>
 
+      <div :if={@chip == "sandbox"} class="px-4 py-3" data-testid="step-sandbox">
+        <MishkaAutomationWeb.Builder.Parts.sandbox_lines lines={@ready} />
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={form_id("step-sandbox", @step.id, @kept.sandbox.looked, @kept.round)}
+          resource={MishkaAutomation.Builder.StepSandbox}
+          current_user={@current_user}
+          submit={:external}
+          defaults={@kept.sandbox}
+        />
+      </div>
+
       <div :if={@chip == "logs"} class="px-4 py-3">
         <.live_component
           module={MishkaAutomationWeb.Builder.StepLogs}
@@ -512,7 +564,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp chips do
-    [{"setup", gettext("Setup")}, {"guard", gettext("Guard")}, {"logs", gettext("Logs")}]
+    [
+      {"setup", gettext("Setup")},
+      {"guard", gettext("Guard")},
+      {"sandbox", gettext("Sandbox")},
+      {"logs", gettext("Logs")}
+    ]
   end
 
   defp info(type) do

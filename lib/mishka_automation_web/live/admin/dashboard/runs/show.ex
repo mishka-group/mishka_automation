@@ -686,6 +686,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def run_form_id(assigns), do: "run-again-form-#{assigns.form_round}"
 
   @doc false
+  def sandbox_ready(run),
+    do: MishkaAutomationWeb.Workflow.Actions.ready(run.workflow, stand_ins(run, true))
+
+  @doc false
   def run_defaults(run, sandbox?) do
     MishkaAutomationWeb.Workflow.Actions.run_defaults(
       run.workflow,

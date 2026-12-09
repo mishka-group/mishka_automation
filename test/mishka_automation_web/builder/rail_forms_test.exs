@@ -121,6 +121,43 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     refute get_in(data, ["retry", "max_attempts"])
   end
 
+  test "a step's Sandbox says what the sandbox does with it and keeps the answer typed",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    view |> element("#step-chip-sandbox") |> render_click()
+
+    assert view |> element("[data-testid=sandbox-ready]") |> render() =~ "waits for real"
+    refute has_element?(view, "[id^=step-sandbox-wait] [name='form[outcome]']")
+
+    view
+    |> form("[id^=step-sandbox-wait][id$=-form]", %{"form" => %{"mode" => "answer"}})
+    |> render_change()
+
+    view
+    |> form("[id^=step-sandbox-wait][id$=-form]", %{
+      "form" => %{"mode" => "answer", "outcome" => "ok", "output" => ~s({"waited": false})}
+    })
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    data = Enum.find(session.document.nodes, &(&1.id == "wait")).data
+
+    assert MishkaAutomation.Shapes.to_data(data["sandbox"]) == %{
+             "mode" => "answer",
+             "outcome" => "ok",
+             "output" => %{"waited" => false}
+           }
+
+    assert view |> element("[data-testid=sandbox-ready]") |> render() =~ "answers &quot;ok&quot;"
+
+    view
+    |> form("[id^=step-sandbox-wait][id$=-form]", %{"form" => %{"mode" => "record"}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    refute Enum.find(session.document.nodes, &(&1.id == "wait")).data["sandbox"]
+  end
+
   test "Rename opens the builder's name field over the Inspector's name, in the browser, no window",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))

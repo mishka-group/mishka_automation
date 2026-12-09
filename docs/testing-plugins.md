@@ -145,6 +145,28 @@ defmodule MyExtension.PingRunTest do
 end
 ```
 
+### In the sandbox
+
+A sandbox run writes down every step with an effect instead of running it
+(`MishkaAutomation.Engine.Sandbox`). A step type that talks to another system (a chat, a shop, a
+mail service) helps its users try it there with these, each optional (the "In the sandbox" part of
+`MishkaAutomation.StepType`'s docs has a Telegram example):
+
+| It gives | So that |
+|---|---|
+| `preview/2` | the run page shows what it would have sent, with no secret |
+| `sample/2` | later steps read an output like a real one (`steps.<id>.output.message_id`) |
+| `sandbox_warnings/2` | the Builder says what to set up before a try ("No test chat is set.") |
+| `sandbox_runs: true` | its author may pick "Run it for real", and its `run/2` sees `sandbox: true` to go to its test place |
+
+Each step's author picks in the Builder's Sandbox chip: write it down (the default), answer with an
+outcome and output (`"error"` tries the failure path), or run it for real. A test starts a sandbox
+run with `start_run!(%{workflow_id: id, sandbox: true}, opts)`, puts a step's choice in the draft
+(`"sandbox" => %{"mode" => "answer", "outcome" => "blocked", "output" => %{}}`), or gives the run
+its own answers (`stand_ins: %{"tell" => %{"outcome" => "error", "output" => %{"message" => "Bot kicked"}}}`).
+`MishkaAutomation.Engine.Sandbox.Ready.lines/2` says what the Builder will warn about. The
+sandbox's telemetry: `[:mishka_cms, :automation_sandbox, :recorded | :stand_in | :real]`.
+
 ## A trigger type
 
 A trigger type and its hook:

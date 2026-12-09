@@ -201,7 +201,7 @@ defmodule MishkaAutomation.Engine.Chunks do
             visit: 1,
             key: key,
             sandbox: state.run.sandbox || nil,
-            stand_in: MishkaAutomation.Engine.Walk.stand_in(state.run, id),
+            stand_in: MishkaAutomation.Engine.Walk.stand_in(state.run, step),
             stop: stop
           }
         }

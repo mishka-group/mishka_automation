@@ -239,6 +239,20 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp boxed(value) when is_binary(value), do: value
   defp boxed(value), do: JSON.encode!(value)
 
+  @doc """
+  What to set up before a sandbox run of `workflow` (`MishkaAutomation.Engine.Sandbox.Ready`), its
+  live version's steps or its draft's, with the run's `stand_ins` when it has any.
+  """
+  @spec ready(Workflow.t(), map()) :: [MishkaAutomation.Engine.Sandbox.Ready.line()]
+  def ready(workflow, stand_ins \\ %{}) do
+    %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
+
+    MishkaAutomation.Engine.Sandbox.Ready.lines(definition || %{},
+      stand_ins: stand_ins,
+      site_id: workflow.site_id
+    )
+  end
+
   @doc "The note under the \"Run now\" form: what the workflow's level lets a run do alone."
   @spec run_note(1..4) :: String.t()
   def run_note(1), do: gettext("Level 1: it asks before every action.")

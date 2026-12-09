@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   | Draft | Graph | Kept in `data` |
   |---|---|---|
   | a group (`key`, `name`, `mode`, `x`, `y`, `note`, `parent`, `place`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`, `parent`, `place`) | `mode`, `rules` |
-  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
+  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note`, `sandbox` |
   | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`, `route`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap`, `route` |
 
   A pipe's kind (`MishkaAutomation.PipeKind`) decides its tone and, when it has no name, the
@@ -432,7 +432,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "settings" => step["settings"] || %{},
         "timeout_seconds" => step["timeout_seconds"],
         "retry" => step["retry"] || %{},
-        "note" => step["note"]
+        "note" => step["note"],
+        "sandbox" => step["sandbox"]
       }
     }
   end
@@ -975,7 +976,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "settings" => data["settings"] || %{},
       "timeout_seconds" => data["timeout_seconds"],
       "retry" => data["retry"] || %{},
-      "note" => data["note"]
+      "note" => data["note"],
+      "sandbox" => data["sandbox"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end

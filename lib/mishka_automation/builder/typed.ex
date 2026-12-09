@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Builder.Typed do
   @moduledoc """
-  The builder's forms that save as you type (#33: "both are saved as you type"): the Setup and
-  Guard of a step, the rules of a group, and the workflow's own time limit for a run. Each is a gervaz form over a resource with no table,
+  The builder's forms that save as you type (#33: "both are saved as you type"): the Setup, Guard
+  and Sandbox of a step, the rules of a group, and the workflow's own time limit for a run. Each is a gervaz form over a resource with no table,
   which is never submitted: its `on_validate` hook (`changed/2`) turns what was typed into ops of
   the builder's graph and makes them in the open editor's session
   (`MishkaCmsBuilder.DocumentSession.apply_ops/4`), as one undo step. The form names the session
@@ -196,6 +196,30 @@ defmodule MishkaAutomation.Builder.Typed do
   def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
     put(id, ["timeout_seconds"], number(values["timeout_seconds"])) ++
       put(id, ["retry", "max_attempts"], number(values["attempts"]))
+  end
+
+  def ops(MishkaAutomation.Builder.StepSandbox, id, values, _defaults) do
+    case {blank(values["mode"]), json_map(values["output"])} do
+      {"answer", {:ok, output}} ->
+        sandbox = %{"mode" => "answer", "outcome" => blank(values["outcome"]), "output" => output}
+        [%{"kind" => "set_data", "id" => id, "path" => ["sandbox"], "value" => sandbox}]
+
+      {"answer", :error} ->
+        []
+
+      {"run", _output} ->
+        [
+          %{
+            "kind" => "set_data",
+            "id" => id,
+            "path" => ["sandbox"],
+            "value" => %{"mode" => "run"}
+          }
+        ]
+
+      _record ->
+        [%{"kind" => "set_data", "id" => id, "path" => ["sandbox"], "value" => nil}]
+    end
   end
 
   def ops(MishkaAutomation.Builder.GroupSetup, id, values, defaults) do
@@ -483,6 +507,18 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp rows(rows) when is_list(rows), do: rows
   defp rows(_none), do: []
+
+  defp json_map(%{} = map), do: {:ok, map}
+  defp json_map(blank) when blank in [nil, ""], do: {:ok, %{}}
+
+  defp json_map(text) when is_binary(text) do
+    case JSON.decode(text) do
+      {:ok, %{} = map} -> {:ok, map}
+      _not_a_map -> :error
+    end
+  end
+
+  defp json_map(_value), do: :error
 
   defp number(value) when is_integer(value), do: value
 

@@ -82,4 +82,34 @@ defmodule MishkaAutomationWeb.Builder.Parts do
     </button>
     """
   end
+
+  attr(:lines, :list, required: true, doc: "`MishkaAutomation.Engine.Sandbox.Ready` lines")
+
+  @doc """
+  What to set up before a sandbox try (`MishkaAutomation.Engine.Sandbox.Ready`), a warning marked
+  as one. Nothing when there are no lines.
+  """
+  def sandbox_lines(assigns) do
+    ~H"""
+    <ul
+      :if={@lines != []}
+      class="mb-3 flex list-none flex-col gap-1.5 p-0"
+      data-testid="sandbox-ready"
+    >
+      <li
+        :for={line <- @lines}
+        data-level={line.level}
+        class={[
+          "rounded-[8px] border px-2.5 py-1.5 text-[11.5px] font-medium",
+          (line.level == :warning &&
+             "border-(--pb-warning-line) bg-(--pb-warning-soft) text-(--pb-warning)") ||
+            "border-(--pb-border) bg-(--pb-float) text-(--pb-text-2)"
+        ]}
+      >
+        <span :if={line.level == :warning} class="font-bold">{gettext("Before you try:")}</span>
+        {line.text}
+      </li>
+    </ul>
+    """
+  end
 end

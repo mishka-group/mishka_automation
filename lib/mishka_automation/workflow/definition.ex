@@ -38,7 +38,8 @@ defmodule MishkaAutomation.Workflow.Definition do
       when left out, so a run by hand starts there (`start/1`);
     * at least one step, at most 500, ids unique;
     * every step's type is registered, and its settings build with that type's settings module
-      and pass its `check_settings/1`;
+      and pass its `check_settings/1`; its sandbox choice, if any, is one its type allows
+      (`MishkaAutomation.Engine.Sandbox.check_choice/2`);
     * every edge joins two steps that exist, on an outcome its step type has (or `error`), and
       one outcome of one step leads to one place, except from a `fan_out` step, whose edges all
       go on at once;
@@ -424,7 +425,8 @@ defmodule MishkaAutomation.Workflow.Definition do
   def build_step(raw) when is_map(raw) do
     with {:ok, step} <- Step.builder(raw),
          {:ok, module} <- step_type(step),
-         {:ok, settings} <- build_settings(Plugins.values(module).settings, module, step) do
+         {:ok, settings} <- build_settings(Plugins.values(module).settings, module, step),
+         :ok <- sandbox_check(module, step) do
       built = %{step | settings: settings}
       {:ok, built}
     end
@@ -473,6 +475,13 @@ defmodule MishkaAutomation.Workflow.Definition do
     with {:ok, settings} <- tag(settings_module.builder(step.settings || %{}), step: step.id),
          :ok <- type_check(own_check(module), settings, step) do
       {:ok, settings}
+    end
+  end
+
+  defp sandbox_check(module, step) do
+    case MishkaAutomation.Engine.Sandbox.check_choice(module, step.sandbox) do
+      :ok -> :ok
+      {:error, message} -> error(:steps, message, step: step.id, rule: "sandbox")
     end
   end
 

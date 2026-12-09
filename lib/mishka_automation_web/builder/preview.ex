@@ -143,7 +143,8 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
   @moduledoc """
   The window the workflow builder's Preview opens first (`preview form {:window, …}`): "Try the
   draft in the sandbox", the Gervaz form of `MishkaAutomation.Builder.TryDraft` (sample input,
-  why), the sandbox stated in its head. When the form saves, its input and reason go to the
+  why), the sandbox stated in its head, and over it what to set up before the try
+  (`MishkaAutomation.Engine.Sandbox.Ready`), warnings first. When the form saves, its input and reason go to the
   builder (`MishkaCmsBuilderWeb.Live.KindHost.preview/1`), which starts the preview.
   """
   use Phoenix.LiveComponent
@@ -171,6 +172,7 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
     assigns =
       assign(assigns,
         form_id: "#{assigns.id}-try",
+        ready: ready(assigns.session),
         defaults:
           assigns.session |> Preview.defaults() |> Map.put(:notify, {__MODULE__, assigns.id})
       )
@@ -194,6 +196,7 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
           )
         }
       >
+        <MishkaAutomationWeb.Builder.Parts.sandbox_lines lines={@ready} />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}
@@ -205,5 +208,13 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
       </Frame.frame>
     </div>
     """
+  end
+
+  defp ready(session) do
+    site_id = (session.meta || %{})[:site_id] || session.site_id
+
+    session.document
+    |> MishkaAutomationWeb.Builder.Document.to_draft()
+    |> MishkaAutomation.Engine.Sandbox.Ready.lines(site_id: site_id)
   end
 end

@@ -95,6 +95,18 @@ defmodule MishkaAutomation.StepType.Signal do
     %{"signal" => settings.name, "data" => filled(settings.data, context[:data] || %{})}
   end
 
+  @impl MishkaAutomation.StepType
+  def sandbox_warnings(%{name: name}, _context) do
+    [
+      gettext(
+        ~s(The workflows that listen for "%{name}" do not start in the sandbox. Try each of them on its own.),
+        name: name
+      )
+    ]
+  end
+
+  def sandbox_warnings(_settings, _context), do: []
+
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
     with {:ok, run} <- run_of(context[:run_id]),

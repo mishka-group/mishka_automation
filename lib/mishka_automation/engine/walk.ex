@@ -227,7 +227,7 @@ defmodule MishkaAutomation.Engine.Walk do
       data: owner.given(state),
       resume: resume,
       sandbox: state.run.sandbox,
-      stand_in: stand_in(state.run, step["id"]),
+      stand_in: stand_in(state.run, step),
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
@@ -538,13 +538,16 @@ defmodule MishkaAutomation.Engine.Walk do
     retry = piece.step["retry"]
 
     again(
-      piece.attempt < retry["max_attempts"],
+      piece.attempt < retry["max_attempts"] and not answered_error?(piece),
       retry,
       message,
       piece,
       Map.put(state, :failed, step_run)
     )
   end
+
+  defp answered_error?(%{sandbox: true, stand_in: %{"outcome" => "error"}}), do: true
+  defp answered_error?(_piece), do: false
 
   defp done(recorded?, outcome, output, step_run, piece, state) do
     settled =
@@ -908,10 +911,21 @@ defmodule MishkaAutomation.Engine.Walk do
   defp wait_ms(until), do: max(DateTime.diff(until, DateTime.utc_now(), :millisecond), 0)
 
   @doc """
-  The stand-in a sandbox run gave step `id` (`MishkaAutomation.Run`'s `stand_ins`), which the
-  sandbox answers in its place; nil for a real run or a step with none.
+  What a sandbox run does with `step` instead of the default (`MishkaAutomation.Engine.Sandbox`):
+  the run's own stand-in for it (`MishkaAutomation.Run`'s `stand_ins`), else the answer its author
+  picked in the Builder (`%{"outcome" => ..., "output" => ...}`) or `%{"mode" => "run"}` for "Run
+  it for real". Nil for a real run, or a step left to the default.
   """
-  @spec stand_in(map(), String.t()) :: map() | nil
-  def stand_in(%{sandbox: true, stand_ins: %{} = stand_ins}, id), do: Map.get(stand_ins, id)
-  def stand_in(_run, _id), do: nil
+  @spec stand_in(map(), map()) :: map() | nil
+  def stand_in(%{sandbox: true} = run, %{"id" => id} = step) do
+    Map.get(run.stand_ins || %{}, id) || choice(step["sandbox"])
+  end
+
+  def stand_in(_run, _step), do: nil
+
+  defp choice(%{"mode" => "answer"} = choice),
+    do: %{"outcome" => choice["outcome"], "output" => choice["output"] || %{}}
+
+  defp choice(%{"mode" => "run"}), do: %{"mode" => "run"}
+  defp choice(_choice), do: nil
 end
