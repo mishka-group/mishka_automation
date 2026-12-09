@@ -55,6 +55,7 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
 - **Layout** (details and a map per repo kind in `references/structure.md`):
   - Unix style: one module per concern, related code kept together in one file, shallow folders.
   - Code used by only one part sits beside it in core's double-underscore folders, e.g. `resources/__changes/x.ex` → `…Resources.Changes.X`, `workers/__helpers/x.ex` → `…Workers.Helpers.X`.
+  - A function written the same way in two modules moves to a helper in the closest folder that holds every caller: `_helpers.ex` (`…Engine.Helpers`) while it is small, `__helpers/<topic>.ex` once it grows. Pure functions only, each with `@doc`, `@spec` and a test; rules in `references/structure.md`.
   - Thin wrapper modules get merged away.
 - **Names:**
   - Elixir naming, and one fixed vocabulary per repo: never two words for one idea.

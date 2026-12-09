@@ -277,6 +277,12 @@ Before writing a new piece, find the same shape already built and follow it:
     plugin or pattern that already does it. When it exists, call it. When it does not, take the
     idea and the shape from how they solved the nearest problem, so ours reads like theirs. The
     commit or the handoff names what you checked (`deps/oban/lib/oban/...`).
+26. **One copy of each helper, in the closest folder of its callers**: a function written the same
+    way in two modules moves to `_helpers.ex` of the closest folder that holds every caller
+    (`lib/mishka_automation/_helpers.ex` → `MishkaAutomation.Helpers` for the whole project,
+    `engine/_helpers.ex` → `MishkaAutomation.Engine.Helpers` for one folder), and to
+    `__helpers/<topic>.ex` once that file grows. Pure functions with `@doc`, `@spec` and a test; the
+    full rules are in the `mishka-code-design` skill, `references/structure.md`.
 
 ## Planning
 
