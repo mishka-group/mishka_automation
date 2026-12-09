@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Topics
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.{Page, Parts, Sample}
@@ -88,20 +89,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   @impl true
   def handle_params(params, _uri, socket) do
     floors = floors(socket.assigns)
-    pulse = pick(params["pulse"], Page.pulses(), "24h")
+    pulse = Helpers.pick(params["pulse"], Page.pulses(), "24h")
 
     new_socket =
       socket
       |> assign(params: Map.take(params, ~w(floor state pulse)))
-      |> assign(floor: pick(params["floor"], floors, "project"))
+      |> assign(floor: Helpers.pick(params["floor"], floors, "project"))
       |> assign(lit: lit(params["state"]))
       |> read_pulse(pulse)
       |> put_view()
 
     {:noreply, new_socket}
   end
-
-  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
 
   defp lit(state) when state in @states, do: String.to_existing_atom(state)
   defp lit(_state), do: :all

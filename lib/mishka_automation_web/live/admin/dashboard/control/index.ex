@@ -54,11 +54,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   use MishkaCmsCore.ExtensionLiveView
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Alert, Scope}
   alias MishkaAutomation.Alert.Watch
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Topics
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Control.{Alerts, MapZoom, Page, Parts, Sample, Trace}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
@@ -146,15 +148,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     params = Map.take(params, @params)
 
     filters = %{
-      level: pick(params["level"], Enum.map(Log.levels(), &to_string/1), "info"),
+      level: Helpers.pick(params["level"], Enum.map(Log.levels(), &to_string/1), "info"),
       source: Log.source_list(params["source"]),
       q: String.slice(params["q"] || "", 0, 120),
-      by: pick(params["by"], ["engine", "person"], ""),
+      by: Helpers.pick(params["by"], ["engine", "person"], ""),
       site: site_param(params["site"], socket.assigns.sites),
       box: box_param(params["box"]),
-      trace: uuid(params["trace"]),
-      only?: params["only"] == "1" and uuid(params["trace"]) != nil,
-      window: pick(params["window"], Enum.map(Log.windows(), &elem(&1, 0)), "hour")
+      trace: Helpers.uuid(params["trace"]),
+      only?: params["only"] == "1" and Helpers.uuid(params["trace"]) != nil,
+      window: Helpers.pick(params["window"], Enum.map(Log.windows(), &elem(&1, 0)), "hour")
     }
 
     new_socket =
@@ -167,8 +169,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
     {:noreply, new_socket}
   end
-
-  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
 
   defp focus(state) when state in @states, do: {:state, String.to_existing_atom(state)}
   defp focus("node:" <> id) when byte_size(id) in 1..80, do: {:node, id}
@@ -185,15 +185,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   defp box_param(_id), do: nil
-
-  defp uuid(value) when is_binary(value) do
-    case Ecto.UUID.cast(value) do
-      {:ok, id} -> id
-      :error -> nil
-    end
-  end
-
-  defp uuid(_value), do: nil
 
   defp page_path(socket, changes) do
     query =
@@ -361,9 +352,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     %{
       level: filters.level,
       source: Enum.join(filters.source, ","),
-      q: blank(filters.q),
-      by: blank(filters.by),
-      site_id: blank(filters.site),
+      q: Value.blank(filters.q),
+      by: Value.blank(filters.by),
+      site_id: Value.blank(filters.site),
       run_id: if(filters.only?, do: filters.trace),
       window: filters.window
     }
@@ -374,9 +365,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp box_args(nil), do: %{}
   defp box_args(box), do: MapLayout.events(box)
-
-  defp blank(""), do: nil
-  defp blank(value), do: value
 
   defp read_args(args), do: args |> Map.delete(:window) |> Map.put(:since, since(args))
 
@@ -625,7 +613,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def handle_event("trace", %{"run" => run_id}, socket) do
     current = socket.assigns.filters.trace
 
-    case uuid(run_id) do
+    case Helpers.uuid(run_id) do
       id when is_nil(id) or id == current -> patch(socket, %{"trace" => nil, "only" => nil})
       id -> patch(socket, %{"trace" => id})
     end

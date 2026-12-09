@@ -79,6 +79,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Wait
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.Parts
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCore.Accounts.AdminSite
@@ -145,21 +146,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     %{current_user: user, master?: master?, reads_all?: reads_all?} = assigns
 
     %{
-      "site" => is_nil(user.site_id) && uuid(params["site"]),
-      "workflow" => master? && uuid(params["workflow"]),
+      "site" => is_nil(user.site_id) && Helpers.uuid(params["site"]),
+      "workflow" => master? && Helpers.uuid(params["workflow"]),
       "mine" => reads_all? && params["mine"] == "1" && "1"
     }
     |> Map.reject(fn {_key, value} -> value in [nil, false] end)
   end
-
-  defp uuid(value) when is_binary(value) do
-    case Ecto.UUID.cast(value) do
-      {:ok, id} -> id
-      :error -> nil
-    end
-  end
-
-  defp uuid(_value), do: nil
 
   ## Reading
 

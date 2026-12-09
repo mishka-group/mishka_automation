@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   alias MishkaAutomation.People.AccessForm
   alias MishkaAutomation.Topics
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
@@ -79,32 +80,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     new_socket =
       socket
       |> assign(params: Map.take(params, ~w(q project kind)))
-      |> assign(q: words(params["q"]), project: uuid(params["project"]))
-      |> assign(kind: pick(params["kind"], @kinds, "all"))
+      |> assign(q: Helpers.search_text(params["q"]), project: Helpers.uuid(params["project"]))
+      |> assign(kind: Helpers.pick(params["kind"], @kinds, "all"))
       |> read()
 
     {:noreply, new_socket}
   end
-
-  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
-
-  defp words(text) when is_binary(text) do
-    case String.trim(text) do
-      "" -> nil
-      text -> String.slice(text, 0, 120)
-    end
-  end
-
-  defp words(_text), do: nil
-
-  defp uuid(value) when is_binary(value) do
-    case Ecto.UUID.cast(value) do
-      {:ok, id} -> id
-      :error -> nil
-    end
-  end
-
-  defp uuid(_value), do: nil
 
   defp page_path(socket, changes) do
     socket.assigns.params
@@ -247,9 +228,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_info({:people_q, text}, socket) do
     new_socket =
-      case words(text) == socket.assigns.q do
+      case Helpers.search_text(text) == socket.assigns.q do
         true -> socket
-        false -> go(socket, %{"q" => words(text)})
+        false -> go(socket, %{"q" => Helpers.search_text(text)})
       end
 
     {:noreply, new_socket}
@@ -257,9 +238,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_info({:people_project, project}, socket) do
     new_socket =
-      case uuid(project) == socket.assigns.project do
+      case Helpers.uuid(project) == socket.assigns.project do
         true -> socket
-        false -> go(socket, %{"project" => uuid(project)})
+        false -> go(socket, %{"project" => Helpers.uuid(project)})
       end
 
     {:noreply, new_socket}
