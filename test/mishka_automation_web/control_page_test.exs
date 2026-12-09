@@ -898,36 +898,61 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       |> Ash.read!(authorize?: false, tenant: ctx.site.id)
     end
 
-    test "makes a CSV of the lines the filters keep, downloads it and keeps its link in the bell",
-         ctx do
-      ref =
-        :telemetry_test.attach_event_handlers(self(), [
-          [:mishka_cms, :automation_log_export, :made]
-        ])
+    defp export_form(view) do
+      view |> element("[data-testid=control-export]") |> render_click()
+      [form] = all(view, "[id^=control-export-form-] form", "id")
+      form
+    end
 
-      errors = Enum.filter(events(ctx), &(Log.level_of(&1.kind) == :error))
+    defp export!(view, values) do
+      form = export_form(view)
+      view |> form("#" <> form) |> render_submit(%{"form" => values})
+      drain()
+      view
+    end
+
+    defp downloaded(user, view) do
+      build_conn_for_host()
+      |> log_in(user)
+      |> get(download_src(view))
+      |> response(200)
+      |> csv()
+    end
+
+    test "Make the file writes the lines the filters keep in the background, then downloads it",
+         ctx do
+      ref = watch_telemetry([[:mishka_cms, :automation_log_export, :made]])
+      count = ctx |> events() |> Enum.count(&(Log.level_of(&1.kind) == :error))
 
       view = open(ctx.admin, @path <> "?level=error")
-      view |> element("[data-testid=control-export]") |> render_click()
+      form = export_form(view)
 
-      count = length(errors)
+      assert text(view, "label:has(input[value=filters])") =~ "#{count} events now"
+      assert text(view, "[data-testid=control-export-note]") =~ "Events of "
+
+      view |> form("#" <> form) |> render_submit(%{"form" => %{"format" => "csv"}})
+
+      assert has_element?(view, "[data-testid=control-export-make][disabled]")
+      refute has_element?(view, "[data-testid=control-log-download]")
+
+      drain()
 
       assert_received {[:mishka_cms, :automation_log_export, :made], ^ref, %{lines: ^count},
-                       _meta}
+                       %{format: :csv}}
 
-      assert render(view) =~ "#{count} events as a CSV file"
+      assert render(view) =~ "The file is ready: automation-events.csv with #{count} events."
 
       src = download_src(view)
       conn = build_conn_for_host() |> log_in(ctx.admin) |> get(src)
       [header | rows] = conn |> response(200) |> csv()
 
-      assert header == "when,level,source,kind,workflow,run,step,message,by,took,trace"
+      assert header == "when,level,source,kind,workflow,run,step,by,took,trace"
       assert length(rows) == count
       assert Enum.all?(rows, &(&1 =~ ",error,"))
       assert Enum.any?(rows, &(&1 =~ "Restock shelves"))
       refute Enum.any?(rows, &(&1 =~ "Weekly digest"))
       assert [disposition] = get_resp_header(conn, "content-disposition")
-      assert disposition =~ "log-"
+      assert disposition =~ "automation-events.csv"
 
       assert [%{link: ^src} = notice] = notices(ctx)
       assert MishkaCmsCore.Notify.download?(notice)
@@ -938,11 +963,21 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert_error_sent(404, fn -> build_conn_for_host() |> log_in(stranger) |> get(src) end)
     end
 
-    test "with no line to export says there is nothing to export and makes no file", ctx do
-      view = open(ctx.admin, @path <> "?q=nothing-says-this")
-      view |> element("[data-testid=control-export]") |> render_click()
+    test "the form refuses no level and a choice with no line, each with a plain sentence",
+         ctx do
+      view = open(ctx.admin)
+      form = export_form(view)
 
-      assert render(view) =~ "There is nothing to export."
+      html = view |> form("#" <> form) |> render_submit(%{"form" => %{"levels" => [""]}})
+      assert html =~ "Pick at least one level."
+
+      view = open(ctx.admin, @path <> "?q=nothing-says-this")
+      form = export_form(view)
+
+      html = view |> form("#" <> form) |> render_submit(%{"form" => %{"format" => "csv"}})
+      assert html =~ "There is nothing to export."
+
+      drain()
       refute has_element?(view, "[data-testid=control-log-download]")
       assert [] = Ash.read!(MishkaAutomation.LogExport, opts(ctx))
       assert [] = notices(ctx)
@@ -963,59 +998,43 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       ran!(%{site: other, admin: other_admin}, theirs)
 
-      own = MishkaAutomation.make_log_export!(%{level: "debug"}, opts(ctx))
-      assert own.count == length(events(ctx))
-      refute own.body =~ "Theirs"
+      every = %{"format" => "csv", "levels" => ~w(debug info warn error)}
 
-      assert {:error, %Ash.Error.Invalid{} = error} =
-               MishkaAutomation.make_log_export(%{}, actor: ctx.admin, tenant: other.id)
-
-      assert Exception.message(error) =~ "only the log of your own site"
+      view = export!(open(ctx.admin, @path <> "?level=debug"), every)
+      [_header | rows] = downloaded(ctx.admin, view)
+      assert length(rows) == length(events(ctx))
+      refute Enum.any?(rows, &(&1 =~ "Theirs"))
 
       master = create_user_with_permissions!(["admin:dashboard:*"])
       view = open(master, @path <> "?level=debug")
-      view |> element("[data-testid=control-export]") |> render_click()
+      form = export_form(view)
+      assert text(view, "[data-testid=control-export-note]") =~ "every site"
+      view |> form("#" <> form) |> render_submit(%{"form" => every})
+      drain()
 
-      [header | rows] =
-        build_conn_for_host()
-        |> log_in(master)
-        |> get(download_src(view))
-        |> response(200)
-        |> csv()
+      [header | rows] = downloaded(master, view)
 
       assert String.starts_with?(header, "site,when,")
       assert Enum.any?(rows, &String.starts_with?(&1, "elsewhere,"))
       assert Enum.any?(rows, &(&1 =~ "Theirs"))
 
-      view = open(master, @path <> "?level=debug&site=#{other.id}")
-      view |> element("[data-testid=control-export]") |> render_click()
-
-      [_header | rows] =
-        build_conn_for_host()
-        |> log_in(master)
-        |> get(download_src(view))
-        |> response(200)
-        |> csv()
-
+      view = export!(open(master, @path <> "?level=debug&site=#{other.id}"), every)
+      [_header | rows] = downloaded(master, view)
       assert Enum.all?(rows, &String.starts_with?(&1, "elsewhere,"))
 
       :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
-      view = open(master, @path <> "?level=debug")
-      view |> element("[data-testid=control-export]") |> render_click()
-
-      [header | _rows] =
-        build_conn_for_host()
-        |> log_in(master)
-        |> get(download_src(view))
-        |> response(200)
-        |> csv()
+      view = export!(open(master, @path <> "?level=debug"), every)
+      [header | rows] = downloaded(master, view)
 
       refute header =~ "site"
+      assert length(rows) == length(events(ctx))
+      refute Enum.any?(rows, &(&1 =~ "Theirs"))
     end
 
     test "a file is swept after 7 days", ctx do
       kept = MishkaAutomation.make_log_export!(%{}, opts(ctx))
       old = MishkaAutomation.make_log_export!(%{}, opts(ctx))
+      drain()
       Ash.Seed.update!(old, %{expires_at: DateTime.add(DateTime.utc_now(), -1, :minute)})
 
       AshOban.Test.schedule_and_run_triggers({MishkaAutomation.LogExport, :sweep},

@@ -678,7 +678,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Trigger, :fire},
     {Trigger, :signal},
     {Signal, :store},
-    {Signal, :refused}
+    {Signal, :refused},
+    {LogExport, :build},
+    {LogExport, :fail}
   ]
 
   defp fresh(world, resource, id),

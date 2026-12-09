@@ -21,9 +21,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       connection calls (`MishkaAutomationWeb.Control.Trace`). A run the reader cannot see (gone, or
       not of their site) says so in its place, as One run's page does.
 
-  "Export the log" makes a CSV file of the log as its filters keep it, at once
-  (`MishkaAutomation.LogExport`); the page downloads it in a hidden frame and the bell keeps its
-  link for 7 days. With no line to export it says so and makes no file.
+  "Export the log" opens the export's form (`MishkaAutomationWeb.Control.Export`,
+  `MishkaAutomation.LogExport`): which events (what the filters show now, with its count, the
+  last hour or the last 24 hours), the format (JSON lines, CSV, OpenTelemetry), the levels and
+  whether to leave out the text. With no line to export the form says so and keeps no request.
+  A saved request is written by its job; the page follows it (`MishkaAutomation.Topics.log_export/1`),
+  shows how far it got in the window, then says "The file is ready: automation-events.<format>
+  with <n> events." and downloads it in a hidden frame. The bell keeps its link for 7 days.
 
   The focus, the filters, the window and the trace are in the address (`focus`, `level`,
   `source`, `q`, `by`, `site`, `box`, `trace`, `only`, `window`).
@@ -54,17 +58,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   use MishkaCmsCore.ExtensionLiveView
 
-  alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.{Alert, Scope}
+  alias MishkaAutomation.{Alert, LogExport, Scope}
   alias MishkaAutomation.Alert.Watch
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Topics
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Control.{Alerts, MapZoom, Page, Parts, Sample, Trace}
+  alias MishkaAutomationWeb.Control.{Alerts, Export, MapZoom, Page, Parts, Sample, Trace}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Accounts.AdminSite
@@ -117,6 +121,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
       |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil)
       |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
+      |> assign(export_round: 0, export_defaults: nil, writing: nil)
       |> assign(alerting?: false, alert_round: 0, alert_open: nil)
       |> assign(sites: sites(socket.assigns))
       |> stream_configure(:lines, dom_id: &"line-#{&1.seq}")
@@ -434,6 +439,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   ## Live
 
   @impl true
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "automation:log_export:" <> _id} = message,
+        socket
+      ),
+      do: {:noreply, exported(socket, message)}
+
   def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
     part = if String.starts_with?(topic, "automation:run_event:"), do: :log, else: :top
 
@@ -461,6 +472,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:form_saved, :create, %LogExport{} = export}, socket) do
+    Enum.each(Topics.log_export(export.id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+    writing = %{id: export.id, written: 0, count: export.count}
+    {:noreply, assign(socket, :writing, writing)}
+  end
+
+  def handle_info({:form_cancelled, LogExport}, socket),
+    do: {:noreply, Windows.close(socket, Export.window_id())}
 
   def handle_info({:form_cancelled, Alert}, socket),
     do: {:noreply, socket |> Windows.close(Alerts.window_id()) |> assign(:alerting?, false)}
@@ -491,6 +511,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The job of the export this page asked for: how far it got, then its file or why there is none.
+  defp exported(
+         %{assigns: %{writing: %{id: id} = writing}} = socket,
+         %{event: "progress", payload: %{id: id, written: written}}
+       ),
+       do: assign(socket, :writing, %{writing | written: written})
+
+  defp exported(socket, %{event: event, payload: %{id: id, state: :ready} = ended})
+       when event in ["build", "fail"] do
+    Enum.each(Topics.log_export(id), &Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, &1))
+
+    socket
+    |> ended(id)
+    |> assign(:download, Routes.log_export_path(id))
+    |> MishkaGervaz.Toast.push(:ok, Export.ready_text(ended), ms: 7000)
+  end
+
+  defp exported(socket, %{event: event, payload: %{id: id} = ended})
+       when event in ["build", "fail"] do
+    Enum.each(Topics.log_export(id), &Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, &1))
+
+    socket
+    |> ended(id)
+    |> MishkaGervaz.Toast.push(:error, Export.failed_text(ended), ms: 8000)
+  end
+
+  defp exported(socket, _message), do: socket
+
+  defp ended(%{assigns: %{writing: %{id: id}}} = socket, id) do
+    socket
+    |> Windows.close(Export.window_id())
+    |> assign(writing: nil, export_defaults: nil)
+  end
+
+  defp ended(socket, _other_id), do: socket
 
   # One read for every part a burst changed: the vital signs and the map, the lines newer than the
   # newest shown, and a trace whose run still goes.
@@ -638,26 +694,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     end
   end
 
-  def handle_event("export", _params, %{assigns: %{args: args}} = socket) when is_map(args) do
-    user = socket.assigns.current_user
+  def handle_event("export", _params, %{assigns: %{args: args, log: %{counts: counts}}} = socket)
+      when is_map(args) do
+    defaults = Export.defaults(read_args(args), args[:level] || "debug", matched(counts, args))
 
     new_socket =
-      case MishkaAutomation.make_log_export(export_args(args), actor: user, tenant: user.site_id) do
-        {:ok, export} ->
-          text =
-            ngettext(
-              "The log was exported: 1 event as a CSV file. A link is in your notifications.",
-              "The log was exported: %{count} events as a CSV file. A link is in your notifications.",
-              export.count
-            )
-
-          socket
-          |> assign(:download, Routes.log_export_path(export.id))
-          |> MishkaGervaz.Toast.push(:info, text, ms: 7000)
-
-        {:error, error} ->
-          MishkaGervaz.Toast.push(socket, :error, refusal(error), ms: 8000)
-      end
+      socket
+      |> assign(export_defaults: defaults, writing: nil)
+      |> update(:export_round, &(&1 + 1))
+      |> Windows.open(Export.window_id())
 
     {:noreply, new_socket}
   end
@@ -704,21 +749,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
-
-  defp export_args(args) do
-    read = read_args(args)
-
-    read
-    |> Map.take([:since, :level, :source, :q, :by, :run_id, :workflow_id, :project_id])
-    |> Map.put(:event_site_id, read[:site_id])
-    |> Map.put(:started_by, read[:started_by] && to_string(read[:started_by]))
-  end
-
-  defp refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]})
-       when is_binary(message),
-       do: message
-
-  defp refusal(_error), do: gettext("It could not be done.")
 
   ## What the template draws
 
@@ -808,6 +838,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       Map.merge(words, %{events: events, window: window_words(window)})
     )
   end
+
+  @doc false
+  def export_where(%{all_sites: true}),
+    do: gettext("Events of every site, each with its site's name.")
+
+  def export_where(%{current_user: user}),
+    do: gettext("Events of %{site}.", site: site_name(user.site_id))
 
   defp site_name(site_id) do
     case SiteState.get(site_id) do
@@ -904,7 +941,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         phone: true,
         order: 2
       },
-      # TODO: the spend's line of the last two minutes comes with the AI steps plugin's usage rows
       %{
         key: "spend",
         label: gettext("Spend this month"),

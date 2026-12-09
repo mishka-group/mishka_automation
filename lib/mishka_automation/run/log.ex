@@ -29,8 +29,8 @@ defmodule MishkaAutomation.Run.Log do
   The sources an AI step writes (models, tools, checks, channels, coding agents) are listed so the
   page draws their chips, and count nothing until a plugin writes their kinds.
 
-  `filter/2` keeps the lines the read's arguments name; each adds up: `since` (the window),
-  `level` (this level and up), `source` (one or more), `q` (the message, the workflow's name, the run's number
+  `filter/2` keeps the lines the read's arguments name; each adds up: `since` and `until` (the
+  window), `level` (this level and up), `levels` (only these levels, an export's choice), `source` (one or more), `q` (the message, the workflow's name, the run's number
   with or without `#` and its thousands comma, or a trace id, `tr-` and the end of the run's id),
   `by` (`"engine"` or `"person"`), `site_id` (one site of a master's All sites), and the entity a
   box of the map names: `run_id`, `workflow_id`, `project_id` or `started_by` (a run's
@@ -152,7 +152,9 @@ defmodule MishkaAutomation.Run.Log do
   def filter(query, args) do
     query
     |> since(args[:since])
+    |> until(args[:until])
     |> keep_levels(args[:level])
+    |> only_levels(args[:levels])
     |> keep_source(args[:source])
     |> search(args[:q])
     |> by(args[:by])
@@ -165,6 +167,14 @@ defmodule MishkaAutomation.Run.Log do
 
   defp since(query, %DateTime{} = since), do: Ash.Query.filter(query, at >= ^since)
   defp since(query, _since), do: query
+
+  defp until(query, %DateTime{} = until), do: Ash.Query.filter(query, at <= ^until)
+  defp until(query, _until), do: query
+
+  defp only_levels(query, [_level | _more] = levels),
+    do: Ash.Query.filter(query, level in ^Enum.map(levels, &level_atom/1))
+
+  defp only_levels(query, _every_level), do: query
 
   @doc "Keeps the lines of `level` and up."
   @spec keep_levels(Ash.Query.t(), atom() | String.t() | nil) :: Ash.Query.t()

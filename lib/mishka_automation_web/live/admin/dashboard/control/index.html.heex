@@ -216,6 +216,15 @@ SPDX-License-Identifier: Apache-2.0
 
   <Alerts.window :if={@alerting?} round={@alert_round} user={@current_user} />
 
+  <Export.window
+    :if={@export_defaults}
+    round={@export_round}
+    user={@current_user}
+    defaults={@export_defaults}
+    writing={@writing}
+    where={export_where(assigns)}
+  />
+
   <Alerts.drawer entry={Alerts.entry(@data, @alert_open)} user={@current_user} zone={@zone} />
   <Ask.window question={@question} />
 
