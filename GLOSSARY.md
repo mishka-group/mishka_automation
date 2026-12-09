@@ -85,8 +85,8 @@ _Avoid_: join (a join waits for branches), merge, link
 
 **Pipe kind**:
 What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, failure, loop, meet,
-or one an extension adds); its tone
-colours the drawn edge and its outcomes say which way out of a group it takes.
+or one an extension adds); its tone colours the drawn edge and its outcomes say which way out of
+a group it takes.
 _Avoid_: edge type, link type, connector
 
 **Script writer**:
