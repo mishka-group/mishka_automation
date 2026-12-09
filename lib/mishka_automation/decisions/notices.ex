@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Decisions.Notices do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.{Mail, Notify}
   alias MishkaCmsCore.Notify.Delivery
@@ -115,7 +116,7 @@ defmodule MishkaAutomation.Decisions.Notices do
 
   defp email(wait, type, title, audience) do
     site_id = wait.site_id
-    url = card_url(wait)
+    url = Email.address(SiteState.get(site_id), card_path(wait))
     people = recipients(wait, type, audience)
     Enum.each(people, &send_email(&1, wait, type, title, url))
 
@@ -156,11 +157,8 @@ defmodule MishkaAutomation.Decisions.Notices do
       Mail.email(wait.site_id,
         to: to_string(person.email),
         subject: subject,
-        html: """
-        <p>#{escape(wait.title)}</p>
-        <p><a href="#{escape(url)}">#{escape(open)}</a></p>
-        """,
-        text: "#{wait.title}\n\n#{open}: #{url}\n"
+        html: Email.html(wait.title, url, open),
+        text: Email.text(wait.title, url, open)
       )
 
     Mail.deliver(email,
@@ -170,19 +168,6 @@ defmodule MishkaAutomation.Decisions.Notices do
       idempotency_key: key
     )
   end
-
-  defp card_url(wait) do
-    case SiteState.get(wait.site_id) do
-      {:ok, %{host: host}} when is_binary(host) ->
-        MishkaCmsCore.Helpers.site_url(host, card_path(wait))
-
-      _no_host ->
-        card_path(wait)
-    end
-  end
-
-  defp escape(text),
-    do: text |> to_string() |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 
   # The people a card names: users by id, permission holders of its site, and the members of the
   # run's project holding at least the role.

@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaCmsCore.{Mail, Notify, Settings}
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -172,14 +173,18 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
            Ash.get(MishkaCmsCore.Accounts.User, owner_id, authorize?: false) do
       {_type, title, _severity, _icon} = Map.fetch!(@kinds, kind)
       subject = Gettext.gettext(MishkaCmsCore.Gettext, title)
-      link = address(run)
+
+      link =
+        Email.address(SiteState.get(run.site_id), MishkaAutomationWeb.Routes.run_path(run.id))
+
+      open = gettext("Open the run")
 
       run.site_id
       |> Mail.email(
         to: to_string(address),
         subject: subject,
-        html: "<p>#{escape(body)}</p><p><a href=\"#{escape(link)}\">#{escape(link)}</a></p>",
-        text: body <> "\n\n" <> link
+        html: Email.html(body, link, open),
+        text: Email.text(body, link, open)
       )
       |> Mail.deliver(
         site_id: run.site_id,
@@ -195,19 +200,4 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
   end
 
   defp email(_admin_or_chat, _run, _kind, _type, _body, _owner_id), do: false
-
-  # The run's page on its site's own address, so the link in the email opens where the bell's does.
-  defp address(run) do
-    path = MishkaAutomationWeb.Routes.run_path(run.id)
-
-    case SiteState.get!(run.site_id) do
-      %{host: host} when is_binary(host) and host != "" ->
-        MishkaCmsCore.Helpers.site_url(host, path)
-
-      _gone ->
-        path
-    end
-  end
-
-  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 end
