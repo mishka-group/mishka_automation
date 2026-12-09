@@ -15,6 +15,36 @@ defmodule MishkaAutomation.ScriptTest.AddsApi do
     do: {:reply, %{data | modules: modules ++ [MishkaAutomation.ScriptTest.Greeter, String]}}
 end
 
+defmodule MishkaAutomation.ScriptTest.Maker do
+  @moduledoc false
+  use Lua.API, scope: "maker"
+
+  alias MishkaAutomation.Script
+
+  deflua project(name), lua do
+    %{input: %{"actor" => actor, "site_id" => site_id}} = Script.given(lua)
+
+    project =
+      MishkaAutomation.create_project!(%{name: name},
+        actor: actor,
+        tenant: site_id,
+        context: %{warn_on_transaction_hooks?: false}
+      )
+
+    project.id
+  end
+
+  deflua trying(), lua do
+    Script.given(lua).try?
+  end
+end
+
+defmodule MishkaAutomation.ScriptTest.AddsMaker do
+  @moduledoc false
+  def call(%{modules: modules} = data),
+    do: {:reply, %{data | modules: modules ++ [MishkaAutomation.ScriptTest.Maker]}}
+end
+
 defmodule MishkaAutomation.ScriptTest do
   @moduledoc """
   The Lua sandbox (#94): the sandbox refuses the OS, the time and the memory limits stop a script
@@ -192,6 +222,116 @@ defmodule MishkaAutomation.ScriptTest do
 
     assert result == %{"name" => "Ada", "limit" => 500}
     assert log == ["hello Ada", "printed"]
+  end
+
+  describe "a Test run" do
+    @tried [:mishka_cms, :automation_script, :tried]
+    @start [:mishka_cms, :automation_script, :start]
+
+    test "answers what the script returns on the sample input, and says so", ctx do
+      ref = watch_telemetry([@tried])
+      site_id = ctx.site.id
+
+      assert {:ok, %{result: %{"hello" => "Ada"}, log: ["got Ada"]}} =
+               Script.test_run(
+                 ~s|local n = input().input.name\nlog("got " .. n)\nreturn { hello = n }|,
+                 site_id: site_id,
+                 actor: ctx.admin,
+                 input: %{"input" => %{"name" => "Ada"}},
+                 workflow_id: "w",
+                 step_id: "lua"
+               )
+
+      assert_received {@tried, ^ref, %{duration: duration},
+                       %{
+                         site_id: ^site_id,
+                         workflow_id: "w",
+                         step_id: "lua",
+                         outcome: :ok,
+                         reason: nil
+                       }}
+
+      assert duration > 0
+    end
+
+    test "shows a compile error in plain words", ctx do
+      ref = watch_telemetry([@tried])
+
+      assert {:error, %{reason: :compile, message: message}} =
+               Script.test_run("return (1 +", site_id: ctx.site.id, actor: ctx.admin)
+
+      assert message =~ "The script does not compile"
+      assert_received {@tried, ^ref, _measures, %{outcome: :failed, reason: :compile}}
+    end
+
+    test "stops at the step's time limit", ctx do
+      assert {:error, %{reason: :time, message: message}} =
+               Script.test_run("while true do end",
+                 site_id: ctx.site.id,
+                 actor: ctx.admin,
+                 time_ms: 100
+               )
+
+      assert message =~ "100 ms"
+    end
+
+    test "refuses a person who may not write Lua, and runs nothing", ctx do
+      ref = watch_telemetry([@tried, @start])
+
+      reader =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      for actor <- [reader, nil] do
+        assert {:error, %{reason: :refused, message: message}} =
+                 Script.test_run("return 1", site_id: ctx.site.id, actor: actor)
+
+        assert message =~ "script permission"
+        assert_received {@tried, ^ref, _measures, %{outcome: :refused}}
+      end
+
+      refute_received {@start, ^ref, _measures, _meta}
+    end
+
+    test "keeps nothing a script wrote, where a real run keeps it", ctx do
+      plug_in(MishkaAutomation.Events.script_api(), MishkaAutomation.ScriptTest.AddsMaker)
+      input = %{"actor" => ctx.admin, "site_id" => ctx.site.id}
+      code = ~s|return { id = maker.project("Made by a script"), trying = maker.trying() }|
+
+      assert {:ok, %{result: %{"id" => id, "trying" => true}}} =
+               Script.test_run(code, site_id: ctx.site.id, actor: ctx.admin, input: input)
+
+      assert {:error, _not_found} = MishkaAutomation.get_project(id, opts(ctx))
+
+      assert {:ok, %{result: %{"id" => kept, "trying" => false}}} =
+               Script.run(code, site_id: ctx.site.id, actor: ctx.admin, input: input)
+
+      assert {:ok, _project} = MishkaAutomation.get_project(kept, opts(ctx))
+    end
+
+    test "reads only the person's own site", ctx do
+      own = create_workflow!([project_id: ctx.project.id, name: "Ours"], opts(ctx))
+      other = automation_site(%{})
+      theirs = create_workflow!([project_id: other.project.id, name: "Theirs"], opts(other))
+
+      code = """
+      local ids = {}
+      for _, w in ipairs(assert(automation.workflows.list({ fields = { "id" } }))) do
+        ids[#ids + 1] = w.id
+      end
+      return ids
+      """
+
+      assert {:ok, %{result: ids}} =
+               Script.test_run(code, site_id: ctx.site.id, actor: ctx.admin)
+
+      assert own.id in ids
+      refute theirs.id in ids
+
+      assert {:ok, %{result: []}} =
+               Script.test_run(code, site_id: other.site.id, actor: ctx.admin)
+    end
   end
 
   defp wait_draft,

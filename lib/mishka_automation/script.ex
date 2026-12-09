@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Script do
   @moduledoc """
   Runs one Lua script in a sandbox (#94): the `lua` VM with its own sandbox kept on (no `io`,
   `file`, `os.execute`, `load` or `require`), in a process of its own, as the run's actor on the
-  run's site. A script step (`MishkaAutomation.StepType.Script`) and the Builder's try run it here.
+  run's site. A script step (`MishkaAutomation.StepType.Script`) and the Builder's try run it here,
+  and the Builder's Test run of one script (`test_run/2`), which keeps nothing it wrote.
 
   ## What a script may call
 
@@ -18,7 +19,8 @@ defmodule MishkaAutomation.Script do
     * every `Lua.API` module another extension adds on `"automation:script_api"`, handed
       `%{site_id: site_id, modules: []}` and answering the modules to add. A site that switched
       that extension's package off on the Settings page (`MishkaAutomation.Settings.Installed.off/1`)
-      runs its scripts without them.
+      runs its scripts without them. A function that writes or reaches outside the database reads
+      `given(lua).try?` and does nothing on a Test run, which only rolls the database back.
 
   What each of these is, for a person writing a script, is `MishkaAutomation.Script.Help`.
 
@@ -48,6 +50,15 @@ defmodule MishkaAutomation.Script do
   The process is a task of `MishkaAutomation.Script.Tasks`, watched with a monitor, so a script
   killed for its time or its memory is a message, never an exception, and nothing is rescued.
 
+  ## A Test run
+
+  `test_run/2` runs a script the person is writing, before it is saved, on sample input: only for
+  a person who may write Lua (`MishkaAutomation.Resources.Validations.ScriptWriter.writer?/2`), as
+  them, on their site, with the step's limits under the site's. It runs `dry`: the script runs in
+  a database transaction that is always rolled back, with the notifications of what it wrote
+  dropped, so a script that calls an action that writes leaves nothing behind. A script stopped
+  by its time or its memory ends its process, and the database drops the open transaction with it.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_script, :start | :stop]`, a span around each script, with
@@ -56,12 +67,16 @@ defmodule MishkaAutomation.Script do
     * `[:mishka_cms, :automation_script, :failed]` when a script failed, with the measurement
       `:duration` and the span's metadata plus `:reason` (`:off`, `:time`, `:memory`, `:compile`,
       `:script` or `:crashed`) and `:limit`.
+    * `[:mishka_cms, :automation_script, :tried]` after each Test run (`test_run/2`), with the
+      measurement `:duration` and `:site_id`, `:workflow_id`, `:step_id`, `:outcome` (`:ok`,
+      `:failed` or `:refused`), `:reason` and `:limit`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Logger
 
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.{Defaults, Installed}
   alias MishkaCmsCore.Settings
 
@@ -69,6 +84,7 @@ defmodule MishkaAutomation.Script do
   @event MishkaAutomation.Events.script_api()
   @span [:mishka_cms, :automation_script]
   @failed [:mishka_cms, :automation_script, :failed]
+  @tried [:mishka_cms, :automation_script, :tried]
   @manifest {__MODULE__, :manifest}
   @tasks MishkaAutomation.Script.Tasks
   @private __MODULE__
@@ -79,7 +95,7 @@ defmodule MishkaAutomation.Script do
   @message_bytes 300
 
   @typedoc "Why a script failed."
-  @type reason :: :off | :time | :memory | :compile | :script | :crashed
+  @type reason :: :off | :time | :memory | :compile | :script | :crashed | :refused
 
   @typedoc "A failed script: why, the limit it hit, and the sentence the step fails with."
   @type failure :: %{
@@ -139,7 +155,8 @@ defmodule MishkaAutomation.Script do
     * `:time_ms`, `:memory_mb`: what the step asks for (`limits/3`);
     * `:run_id`, `:step_id`: for the telemetry and the log;
     * `:instructions`: the VM's instruction budget, `:infinity` to leave only the clock (a test
-      of the time limit); 20,000 a millisecond of the limit when not given.
+      of the time limit); 20,000 a millisecond of the limit when not given;
+    * `:dry`: `true` rolls back whatever the script wrote (a Test run, `test_run/2`).
   """
   @spec run(String.t(), keyword()) :: {:ok, done()} | {:error, failure()}
   def run(code, opts) when is_binary(code) do
@@ -191,19 +208,80 @@ defmodule MishkaAutomation.Script do
       |> Lua.new()
       |> Lua.put_private(@private, %{
         input: opts[:input] || %{},
-        settings: opts[:settings] || %{}
+        settings: opts[:settings] || %{},
+        try?: opts[:dry] == true
       })
 
     lua = Enum.reduce(apis, lua, &Lua.load_api(&2, &1))
 
-    AshLua.Eval.run(code,
-      manifest: manifest(),
-      actor: opts[:actor],
-      tenant: opts[:site_id],
-      lua: lua,
-      source: "script.lua"
-    )
+    eval = fn ->
+      AshLua.Eval.run(code,
+        manifest: manifest(),
+        actor: opts[:actor],
+        tenant: opts[:site_id],
+        context: context(opts[:dry]),
+        lua: lua,
+        source: "script.lua"
+      )
+    end
+
+    dry(opts[:dry], eval)
   end
+
+  # A Test run's actions run inside its own transaction on purpose.
+  defp context(true), do: %{warn_on_transaction_hooks?: false}
+  defp context(_wet), do: %{}
+
+  # The script's answer is sent to this same process before the transaction is rolled back, so
+  # it is in the mailbox when the transaction returns. Every resource writes through the CMS's
+  # one repo, so one resource's transaction covers them all.
+  defp dry(true, eval) do
+    Ash.transact(MishkaAutomation.Run, fn ->
+      send(self(), {@private, eval.()})
+      {:error, :rolled_back}
+    end)
+
+    receive do
+      {@private, answer} -> answer
+    end
+  end
+
+  defp dry(_wet, eval), do: eval.()
+
+  @doc """
+  The Builder's Test run of a script (`MishkaAutomation.Builder.ScriptTry`): runs `code` as
+  `run/2` does, dry, so nothing it writes is kept, and only for an `:actor` who may write Lua;
+  anyone else is refused (`reason: :refused`) and nothing runs. `opts` are `run/2`'s, plus
+  `:workflow_id` for the telemetry.
+  """
+  @spec test_run(String.t(), keyword()) :: {:ok, done()} | {:error, failure()}
+  def test_run(code, opts) when is_binary(code) do
+    started = System.monotonic_time()
+
+    answer =
+      case ScriptWriter.writer?(opts[:actor]) do
+        true -> run(code, Keyword.put(opts, :dry, true))
+        false -> {:error, %{reason: :refused, limit: nil, message: ScriptWriter.try_refusal()}}
+      end
+
+    :telemetry.execute(@tried, %{duration: System.monotonic_time() - started}, %{
+      site_id: opts[:site_id],
+      workflow_id: opts[:workflow_id],
+      step_id: opts[:step_id],
+      outcome: tried(answer),
+      reason: reason(answer),
+      limit: limit(answer)
+    })
+
+    answer
+  end
+
+  defp tried({:ok, _done}), do: :ok
+  defp tried({:error, %{reason: :refused}}), do: :refused
+  defp tried({:error, _failure}), do: :failed
+
+  defp reason({:error, %{reason: reason}}), do: reason
+  defp reason(_answer), do: nil
 
   defp compiled({:error, %{reason: :script} = failure} = failed, code) do
     case Lua.parse_chunk(code) do
@@ -352,13 +430,13 @@ defmodule MishkaAutomation.Script do
 
   @doc """
   What `input()` and `settings()` read inside a script: the data this module put in the VM's
-  private storage before the script ran.
+  private storage before the script ran, and `try?`, whether it is a Test run (`test_run/2`).
   """
-  @spec given(Lua.t()) :: %{input: map(), settings: map()}
+  @spec given(Lua.t()) :: %{input: map(), settings: map(), try?: boolean()}
   def given(lua) do
     case Lua.get_private(lua, @private) do
       {:ok, %{} = given} -> given
-      :error -> %{input: %{}, settings: %{}}
+      :error -> %{input: %{}, settings: %{}, try?: false}
     end
   end
 

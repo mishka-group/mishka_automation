@@ -69,6 +69,14 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
         "Writing or changing a Lua script needs the script permission (admin:dashboard:automation:script)."
       )
 
+  @doc "The sentence a person without the script permission is refused a Test run with."
+  @spec try_refusal() :: String.t()
+  def try_refusal,
+    do:
+      gettext(
+        "A Test run needs the script permission (admin:dashboard:automation:script): it runs the script as you."
+      )
+
   @doc """
   The Lua a draft holds, by its place: `{:step, id}` for a script step's code and `{:group, key}`
   for a group whose join rule is `script`. A draft with none, or no draft, holds `%{}`.

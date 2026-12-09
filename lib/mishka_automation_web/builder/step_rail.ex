@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
     * **Setup**: the step type's own settings, a gervaz form drawn from the type's guarded_struct
       (`MishkaAutomation.Builder.StepSetup`), saved as you type; a Run a Lua script step adds
-      the help of what a script may call (`MishkaAutomationWeb.Builder.ScriptHelp`);
+      the help of what a script may call (`MishkaAutomationWeb.Builder.ScriptHelp`) and its Test
+      run (`MishkaAutomationWeb.Builder.ScriptTryPart`);
     * **Guard**: what the workflow's level means for this step, its timeout and its tries
       (`MishkaAutomation.Builder.StepGuard`), saved as you type;
     * **Sandbox**: what a sandbox run does with the step (`MishkaAutomation.Builder.StepSandbox`),
@@ -522,6 +523,14 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           id={"script-help-#{@step.id}"}
           place={:script}
           site_id={@kept.setup.site_id}
+          current_user={@current_user}
+        />
+        <.live_component
+          :if={@step.type == "script.lua"}
+          module={MishkaAutomationWeb.Builder.ScriptTryPart}
+          id={"script-try-#{@step.id}"}
+          step={@step}
+          session={@session}
           current_user={@current_user}
         />
       </div>
