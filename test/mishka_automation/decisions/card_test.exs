@@ -95,7 +95,8 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
     assert CardClass.classify(%{step: %{type: "question"}, after: [permanent]}) == "ask"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [out, permanent]}) == "risk"
-    assert CardClass.classify(%{step: %{type: "approval"}, after: [publish, out]}) == "out"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [publish, out]}) == "pub"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [out, own]}) == "out"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own, publish]}) == "pub"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}) == "out"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "risk") == "risk"
@@ -173,6 +174,14 @@ defmodule MishkaAutomation.Decisions.CardTest do
     payment = card!(ctx, [ask("ask"), strict.(%{"risk_class" => "payments"})], after_ask)
     public = card!(ctx, [ask("ask"), strict.(%{"publishes" => true})], after_ask)
     outside = card!(ctx, [ask("ask"), strict.(%{"effect" => "outside"})], after_ask)
+
+    both =
+      card!(
+        ctx,
+        [ask("ask"), strict.(%{"publishes" => true}), http("send")],
+        after_ask ++ [%{"from" => "then", "to" => "send"}]
+      )
+
     noted = card!(ctx, [ask("ask"), strict.(%{"note" => "a risky action"})], after_ask)
     plain = card!(ctx, [ask("ask"), check("then")], after_ask)
 
@@ -183,6 +192,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
     assert {public.card_class, hd(public.decision["next"])["effect"]} == {"pub", "public"}
     assert {outside.card_class, hd(outside.decision["next"])["effect"]} == {"out", "outside"}
+    assert both.card_class == "pub"
     assert noted.decision["next"] |> hd() |> Map.get("effect") == "own"
     assert plain.decision["next"] |> hd() |> Map.get("effect") == "own"
     assert is_nil(plain.decision["risk_class"])

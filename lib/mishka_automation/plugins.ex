@@ -115,7 +115,7 @@ defmodule MishkaAutomation.Plugins do
     card_classes: %{
       event: Events.card_classes(),
       behaviour: CardClass,
-      core: [CardClass.Ask, CardClass.Risk, CardClass.Out, CardClass.Pub, CardClass.Level]
+      core: [CardClass.Ask, CardClass.Risk, CardClass.Pub, CardClass.Out, CardClass.Level]
     },
     connection_kinds: %{
       event: Events.connection_kinds(),
