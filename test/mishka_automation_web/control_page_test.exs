@@ -465,6 +465,36 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   end
 
   @tag :capture_log
+  test "a step that waits for its time draws its bar from its start to the run's now", ctx do
+    delay = %{
+      "id" => "later",
+      "type" => "delay",
+      "name" => "Wait",
+      "settings" => %{"seconds" => 60}
+    }
+
+    run = ran!(ctx, workflow!(ctx, "Check later", [work("a"), delay]))
+    now = DateTime.utc_now()
+    Ash.Seed.update!(run, %{inserted_at: DateTime.add(now, -10, :second)})
+
+    for step <- step_runs(run, tenant: ctx.site.id, authorize?: false) do
+      at = DateTime.add(now, if(step.step_id == "a", do: -9, else: -8), :second)
+      done = step.finished_at && DateTime.add(at, 1, :second)
+      Ash.Seed.update!(step, %{inserted_at: at, finished_at: done})
+    end
+
+    assert {:ok, read} = Page.trace(ctx.admin, run.id)
+    built = Trace.build(read)
+
+    waiting = Enum.find(built.rows, &(&1.name == "2. Wait"))
+    assert waiting.state == :wait
+    assert_in_delta waiting.left + waiting.width, 100.0, 0.1
+
+    work = Enum.find(built.rows, &(&1.name == "1. Work a"))
+    assert work.left <= waiting.left
+  end
+
+  @tag :capture_log
   test "a trace's chips are the design's: a running run against its usual time, usage as Sample",
        ctx do
     workflow = workflow!(ctx, "Weekly digest")

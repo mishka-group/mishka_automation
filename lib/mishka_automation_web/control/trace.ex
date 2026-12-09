@@ -121,7 +121,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
     tries = step.attempts
     from = tries |> Enum.map(& &1.inserted_at) |> Enum.min(DateTime, fn -> nil end)
     last = List.last(tries) || step.step_run
-    to = (last && last.finished_at) || if(step.state in [:run, :wait], do: finish)
+    to = step_end(step.state, last, finish)
 
     bar =
       case from do
@@ -147,6 +147,12 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
     [row | kids]
   end
+
+  # A step that still runs or waits ends at the timeline's end, even when its try closed as it
+  # parked (a wait for a person or for its time), so its bar reaches the run's now.
+  defp step_end(state, _last, finish) when state in [:run, :wait], do: finish
+  defp step_end(_state, %{finished_at: %DateTime{} = at}, _finish), do: at
+  defp step_end(_state, _last, _finish), do: nil
 
   defp tries_note(note, tries) when tries > 1,
     do: gettext("%{note} · %{count} tries", note: note, count: tries)
