@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.CardClass
+  alias MishkaAutomation.Decisions.Card
 
   defmodule Payment do
     use MishkaAutomation.CardClass,
@@ -98,9 +99,17 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert CardClass.classify(%{step: %{type: "approval"}, after: [publish, out]}) == "pub"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [out, own]}) == "out"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own, publish]}) == "pub"
-    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}) == "out"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "risk") == "risk"
-    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "nope") == "out"
+  end
+
+  test "an approval with only the site's own steps after it is an Approval, never an Outside action" do
+    own = %{key: "note", effect: :none}
+    change = %{key: "tag", effect: :undoable}
+
+    assert CardClass.classify(%{step: %{type: "approval"}, after: []}) == "approval"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [own, change]}) == "approval"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "nope") == "approval"
+    assert CardClass.fetch("gone") == CardClass.Approval
   end
 
   test "a card's time ago reads just now, then minutes, hours, days and the day" do
@@ -130,7 +139,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert wait.decision["subject"] == "Send it?"
     assert [%{"text" => "Send send", "effect" => "outside"}] = wait.decision["next"]
     assert [%{"id" => "first"}] = wait.decision["back_to"]
-    assert wait.decision["why"] =~ "level"
+    refute wait.decision["why"] =~ "level"
     assert wait.decision["step_number"] == 2
     assert wait.remind_at
   end
@@ -152,7 +161,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     wait = card!(ctx, [ask("ask")], [], %{}, %{"card" => card})
 
     assert wait.title == "Approve the post \"Hello\""
-    assert wait.card_class == "out"
+    assert wait.card_class == "approval"
     assert wait.decision["subject"] == "Hello"
     assert wait.decision["body"] == "A short post."
     assert wait.decision["chips"] == ["4 min read"]
@@ -238,6 +247,116 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
     assert wait.card_class == "test.payment"
     assert CardClass.fetch("test.payment") == Payment
-    assert CardClass.fetch("gone") == MishkaAutomation.CardClass.Out
+    assert CardClass.fetch("gone") == MishkaAutomation.CardClass.Approval
+  end
+
+  test "a step's card says the workflow asks a person there, never that its level asks", ctx do
+    wait =
+      card!(ctx, [ask("ask"), check("then")], [
+        %{"from" => "ask", "to" => "then", "on" => "approved"}
+      ])
+
+    assert wait.card_class == "approval"
+    refute wait.decision["why"] =~ "level"
+    refute wait.decision["why"] =~ "outside"
+  end
+
+  describe "what a rejection does" do
+    defp teams!(ctx) do
+      draft = %{
+        "meta" => %{"name" => "Three teams"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [
+          %{
+            "key" => "teams",
+            "name" => "Teams",
+            "mode" => "together",
+            "rules" => %{"join" => "approvals", "count" => 2}
+          }
+        ],
+        "steps" =>
+          Enum.map(1..3, fn n ->
+            "ask_#{n}"
+            |> ask("approval", %{"answered_by" => ["role:admin"]})
+            |> Map.put("group", "teams")
+          end),
+        "pipes" => []
+      }
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      drain()
+
+      cards =
+        ctx
+        |> opts()
+        |> MishkaAutomation.list_waits!()
+        |> Enum.filter(&(&1.run_id == run.id and &1.kind == :decision))
+        |> Enum.sort_by(& &1.step_id)
+
+      {run, cards}
+    end
+
+    defp reject!(ctx, card) do
+      done =
+        MishkaAutomation.answer_wait!(
+          card,
+          %{"answer" => "rejected", "note" => "Not this one."},
+          opts(ctx, ctx.admin)
+        )
+
+      drain()
+      done
+    end
+
+    test "in a group that counts its answers, the group decides and the run goes on waiting",
+         ctx do
+      {run, [one | _rest] = cards} = teams!(ctx)
+
+      assert length(cards) == 3
+      assert Enum.all?(cards, &(&1.card_class == "approval"))
+      assert one.decision["on_reject"] == "group"
+      assert one.decision["reject_rule"] == "approvals"
+      refute Card.reject_text(one.decision) =~ "stops"
+      refute Card.reject_label(one.decision) =~ "stop"
+
+      done = reject!(ctx, one)
+
+      assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :waiting
+      refute done.then_text =~ "Stopped"
+      refute Card.rejected_text(done.decision) =~ "stopped"
+    end
+
+    test "a lone approval with nothing after it stops the run", ctx do
+      wait = card!(ctx, [ask("ask")], [])
+
+      assert wait.decision["on_reject"] == "stop"
+      assert Card.reject_text(wait.decision) =~ "stops"
+      assert Card.reject_label(wait.decision) =~ "stop"
+
+      done = reject!(ctx, wait)
+
+      assert MishkaAutomation.get_run!(wait.run_id, opts(ctx)).state == :cancelled
+      assert done.then_text =~ "Stopped"
+    end
+
+    test "an approval with a pipe for a rejection takes that path", ctx do
+      wait =
+        card!(ctx, [ask("ask"), check("other")], [
+          %{"from" => "ask", "to" => "other", "on" => "rejected"}
+        ])
+
+      assert wait.decision["on_reject"] == "path"
+      assert wait.decision["reject_to"] == "Check other"
+      assert Card.reject_text(wait.decision) =~ "Check other"
+      refute Card.reject_label(wait.decision) =~ "stop"
+
+      done = reject!(ctx, wait)
+
+      run = MishkaAutomation.get_run!(wait.run_id, opts(ctx))
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "other")
+      refute done.then_text =~ "Stopped"
+    end
   end
 end

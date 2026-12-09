@@ -472,7 +472,7 @@ SPDX-License-Identifier: Apache-2.0
     id={window_ids().reject}
     icon="x"
     title={gettext("Reject this card")}
-    sub={gettext("The run stops here. Nothing after this step happens.")}
+    sub={reject_words(@window_card, &Card.reject_text/1)}
     request_close={Windows.ask_close(window_ids().reject)}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
@@ -501,7 +501,7 @@ SPDX-License-Identifier: Apache-2.0
         class="px-[18px]!"
         data-testid="reject-submit"
       >
-        {gettext("Reject and stop the run")}
+        {reject_words(@window_card, &Card.reject_label/1)}
       </Components.action_button>
     </:footer>
   </UIAdapter.window>

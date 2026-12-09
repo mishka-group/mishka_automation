@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
-  alias MishkaAutomation.Decisions.{RejectForm, RulesForm, Settings}
+  alias MishkaAutomation.Decisions.{Card, RejectForm, RulesForm, Settings}
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Wait
@@ -456,7 +456,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: with_card(socket, id, &answer(socket, &1, form))
 
   def handle_info({:form_saved, :create, %RejectForm{} = done}, socket) do
-    words = gettext("Rejected. The run was stopped and the reason was kept.")
+    words = reject_words(socket.assigns.window_card, &Card.answered_text(&1, :rejected))
     {:noreply, after_answer(socket, done, "rejected", words)}
   end
 
@@ -533,7 +533,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp approve(socket, card) do
     answered(socket, card, %{"answer" => "approved"}, fn ->
-      gettext("Approved. The run goes on.")
+      Card.answered_text(card.decision, :approved)
     end)
   end
 
@@ -882,8 +882,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
-  defp lately_then(%{state: :expired}),
-    do: gettext("Stopped. An expired card is never approved")
+  defp lately_then(%{state: :expired, decision: decision}) do
+    case Card.on_reject(decision) do
+      {"group", _to, _rule} -> gettext("Counted by the group. An expired card is never approved")
+      _stop -> gettext("Stopped. An expired card is never approved")
+    end
+  end
 
   defp lately_then(card), do: card.then_text
 
@@ -1641,6 +1645,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # The card the window `window` was opened for, as a list of one to draw its form with.
   defp window_card({window, card}, window), do: [card]
   defp window_card(_other, _window), do: []
+
+  # The words of the Reject window for the card it was opened for (`Card.reject_text/1` and the
+  # like), from what the card already holds; a card that says nothing reads as one that stops.
+  defp reject_words({_window, card}, words), do: words.(card.decision)
+  defp reject_words(_none, words), do: words.(nil)
 
   # What "Ask for changes" opens with: the card, its steps it may go back to, the first chosen.
   defp changes_defaults(card) do

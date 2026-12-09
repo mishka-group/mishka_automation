@@ -184,7 +184,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=chosen-title]", "Approve the first post")
     assert has_element?(view, "[data-testid=deck-tabs-waiting]", "2")
 
-    assert view |> element("[data-testid=deck-card]", "first post") |> render() =~
+    assert view |> element("[data-testid=deck-card]", "first post") |> render() =~ "Approval"
+
+    refute view |> element("[data-testid=deck-card]", "first post") |> render() =~
              "Outside action"
 
     view |> element("[data-testid=deck-tabs-answered]") |> render_click()
@@ -403,6 +405,48 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     view |> element("[data-testid=chosen-option]", "Reference") |> render_click()
     approve(view)
     assert render(view) =~ "Answered: &quot;Reference&quot;. The run goes on."
+  end
+
+  test "a card in a group that counts approvals says the group decides, and rejecting it leaves the run waiting",
+       ctx do
+    draft = %{
+      "meta" => %{"name" => "Three teams"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [
+        %{
+          "key" => "teams",
+          "name" => "Teams",
+          "mode" => "together",
+          "rules" => %{"join" => "approvals", "count" => 2}
+        }
+      ],
+      "steps" => for(n <- 1..3, do: "team_#{n}" |> ask("Team #{n}") |> Map.put("group", "teams")),
+      "pipes" => []
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    refute has_element?(view, "[data-testid=card-kind]", "Outside action")
+
+    view |> element("[data-testid=chosen-reject]") |> render_click()
+    assert has_element?(view, "[data-testid=reject-submit]", "Reject")
+    refute has_element?(view, "[data-testid=reject-submit]", "stop")
+    assert render(view) =~ "Enough approvals"
+    refute render(view) =~ "Nothing after this step happens"
+
+    reject(view, %{"note" => "Not this team.", "reason_kind" => "not_now"})
+    refute render(view) =~ "The run was stopped"
+    drain()
+    assert reload_run(ctx, run).state == :waiting
+
+    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    view |> element("[data-testid=lately-row]") |> render_click()
+    refute has_element?(view, "[data-testid=drawer-answer]", "Stopped")
+    assert has_element?(view, "[data-testid=drawer-answer]", "Counted by the group")
   end
 
   test "a question with its own fields is answered through its gervaz form", ctx do

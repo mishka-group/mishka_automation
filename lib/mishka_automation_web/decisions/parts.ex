@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.CardClass
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
 
@@ -394,11 +395,17 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     String.upcase(first) <> rest
   end
 
-  defp done_text(%{answer_kind: :approved}),
-    do: gettext("The run is going on. Follow it from \"Open the run\".")
+  defp done_text(%{answer_kind: :approved, decision: decision}) do
+    case Card.on_reject(decision) do
+      {"group", _to, _rule} ->
+        gettext("The group counted this approval. Follow the run from \"Open the run\".")
 
-  defp done_text(%{answer_kind: :rejected}),
-    do: gettext("The run was stopped. Nothing after this step happened.")
+      _run ->
+        gettext("The run is going on. Follow it from \"Open the run\".")
+    end
+  end
+
+  defp done_text(%{answer_kind: :rejected, decision: decision}), do: Card.rejected_text(decision)
 
   defp done_text(%{answer_kind: :changes}),
     do: gettext("The run went back. It asks again when it is ready.")

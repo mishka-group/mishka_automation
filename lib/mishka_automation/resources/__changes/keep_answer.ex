@@ -6,13 +6,17 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   @moduledoc """
   Keeps how a card was answered (#30) on its wait's `:answer`: the kind of answer (`approved`,
   `rejected` or `answered`), the kind of reason of a refusal, where it was answered (`admin`
-  unless the answer says), how long the run waited, and one sentence of what the run does next (a
-  refusal kept as a lesson, `"lesson"` on the answer, says so).
+  unless the answer says), how long the run waited, and one sentence of what the run does next, read from the card
+  (`MishkaAutomation.Decisions.Card.then_text/3`: the run went on or stopped, took its path for a
+  rejection, or the group counted it; a refusal kept as a lesson, `"lesson"` on the answer, says
+  so).
   The answer itself stays the map the step is handed.
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Decisions.Card
 
   @reasons %{
     "wrong" => :wrong,
@@ -54,14 +58,9 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp then_text(%{purpose: :level}, :rejected, _answer),
     do: gettext("Refused. The level stays and the reason is in the ledger")
 
-  defp then_text(_wait, kind, answer), do: then_text(kind, answer)
+  defp then_text(%{decision: decision}, kind, answer) when kind in [:approved, :rejected],
+    do: Card.then_text(decision, kind, answer["lesson"] == true)
 
-  defp then_text(:approved, _answer), do: gettext("The run went on")
-
-  defp then_text(:rejected, %{"lesson" => true}),
-    do: gettext("Stopped. The reason became a lesson to review")
-
-  defp then_text(:rejected, _answer), do: gettext("Stopped. The reason was kept")
-  defp then_text(:answered, _answer), do: gettext("The run went on with the answer")
-  defp then_text(:changes, _answer), do: gettext("Went back with the words")
+  defp then_text(_wait, :answered, _answer), do: gettext("The run went on with the answer")
+  defp then_text(_wait, :changes, _answer), do: gettext("Went back with the words")
 end
