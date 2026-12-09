@@ -14,7 +14,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   soon or paused. Four numbers follow, then the tabs:
 
     * **Overview**: the facts (kind, where it may be sent, when it was last used), the calls of
-      the last 24 hours and what changed, from the connection's own dates;
+      the last 24 hours and what changed: its history (`MishkaAutomation.ConnectionChange`, one
+      read with the connection, `MishkaAutomationWeb.Settings.Connections.history/2`), each entry
+      with who, when and why;
     * **Used by**: the workflows and teams that use it;
     * **Calls**: its latest uses, all or the refused ones, each opening a drawer;
     * **Settings**: the connection's gervaz form (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`)
@@ -23,6 +25,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   The connection is real (`MishkaAutomation.Connection`): its health, its dates, Pause, Resume,
   Remove and every change go through its actions, a master's on All sites, where the head also
   names the connection's site (`MishkaCmsCore.Runtime.States.SiteState`, read from memory).
+  Pause and Remove ask why first (`MishkaCmsCoreWeb.Live.Admin.Ask`, a needed reason), and
+  Replace the secret asks why in its form (`MishkaAutomation.Settings.SecretForm`, filled in for
+  a secret that ended or ends soon); the reason is kept in the history and shown there.
 
   What uses it and its calls are read from what its steps kept (`MishkaAutomation.Connection.Calls`):
   the numbers in one aggregate query, Used by in one query (and its count), and Calls a page at a
@@ -87,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         call: nil,
         numbers: nil,
         used: %{workflows: [], count: 0},
+        history: [],
         calls_for: nil,
         calls_shown: 0,
         calls_more?: false,
@@ -130,6 +136,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       connection: connection,
       page_title: to_string(connection.name),
       site: site_of(socket.assigns.current_user, connection.site_id),
+      history: Connections.history(socket.assigns.current_user, connection),
       gone?: false
     )
     |> read_use()
@@ -292,11 +299,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         ),
       tone: :warn,
       confirm_label: gettext("Pause it"),
-      cancel_label: gettext("Cancel")
+      cancel_label: gettext("Cancel"),
+      reason: [
+        label: gettext("Why (the others see it)"),
+        placeholder: gettext("The service is down for maintenance"),
+        required: true
+      ]
     ]
 
-    {:noreply, Ask.ask(socket, confirm, nil, &paused(&1, true))}
+    {:noreply, Ask.ask(socket, confirm, nil, "do_pause")}
   end
+
+  def handle_event("do_pause", params, socket),
+    do: {:noreply, paused(socket, true, reason(params))}
 
   def handle_event("remove", _params, socket) do
     %{connection: connection, used: used} = socket.assigns
@@ -310,11 +325,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         ),
       tone: :danger,
       confirm_label: gettext("Remove it"),
-      cancel_label: gettext("Keep it")
+      cancel_label: gettext("Keep it"),
+      reason: [
+        label: gettext("Why (kept in its history)"),
+        placeholder: gettext("We moved to another service"),
+        required: true
+      ]
     ]
 
-    {:noreply, Ask.ask(socket, confirm, nil, &removed/1)}
+    {:noreply, Ask.ask(socket, confirm, nil, "do_remove")}
   end
+
+  def handle_event("do_remove", params, socket),
+    do: {:noreply, removed(socket, reason(params))}
 
   def handle_event("secret", _params, socket) do
     new_socket =
@@ -381,11 +404,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp paused(socket, on?) do
+  defp reason(%{"reason" => reason}) when is_binary(reason) and reason != "", do: reason
+  defp reason(_params), do: nil
+
+  defp paused(socket, on?, reason \\ nil) do
     %{connection: connection, current_user: actor} = socket.assigns
     name = to_string(connection.name)
 
-    case Connections.change(actor, connection, %{paused: on?}) do
+    case Connections.change(actor, connection, %{paused: on?, reason: reason}) do
       {:ok, changed} when on? ->
         socket
         |> put(changed)
@@ -401,10 +427,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  defp removed(socket) do
+  defp removed(socket, reason) do
     %{connection: connection, current_user: actor} = socket.assigns
 
-    case Connections.remove(actor, connection) do
+    case Connections.remove(actor, connection, reason) do
       :ok ->
         socket
         |> put_flash(
@@ -693,6 +719,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         connection={@connection}
         kind={@kind}
         numbers={@numbers}
+        history={@history}
+        user={@current_user}
       />
       <.used :if={@tab == "used"} used={@used} connection={@connection} />
       <.calls
@@ -731,7 +759,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           current_user={@current_user}
           submit={:external}
           notify_dirty
-          defaults={%{connection_id: @connection.id}}
+          defaults={%{connection_id: @connection.id, reason: replace_reason(@connection.health)}}
         />
         <:footer>
           <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
@@ -1037,6 +1065,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   attr(:connection, Connection, required: true)
   attr(:kind, :string, required: true)
   attr(:numbers, :map, required: true)
+  attr(:history, :list, required: true)
+  attr(:user, :map, required: true)
 
   defp overview(assigns) do
     assigns =
@@ -1137,15 +1167,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           sub={gettext("Every change to a connection is kept.")}
         >
           <div class="mt-3 flex flex-col gap-1.5" data-testid="connection-changes">
-            <div
-              :for={{text, at, tone} <- changes(@connection)}
-              class="flex items-center justify-between gap-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-2"
+            <p
+              :if={@history == []}
+              class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
+              data-testid="connection-changes-empty"
             >
-              <span class="flex items-center gap-[9px] text-[12.5px] font-semibold text-[#17161a]">
-                <span class={["h-2 w-2 rounded-full", dot(tone)]}></span>
-                {text}
+              {gettext("Nothing was changed yet.")}
+            </p>
+            <div
+              :for={change <- @history}
+              class="flex items-start justify-between gap-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-2"
+              data-testid="connection-change"
+              data-kind={change.kind}
+            >
+              <span class="flex min-w-0 items-start gap-[9px]">
+                <span class={["mt-[5px] h-2 w-2 shrink-0 rounded-full", dot(change_tone(change))]}></span>
+                <span class="flex min-w-0 flex-col gap-0.5">
+                  <span class="text-[12.5px] font-semibold text-[#17161a]">
+                    {change_text(change)}
+                  </span>
+                  <span class="text-[11.5px] font-medium text-[#6f6d68]">
+                    {who(change, @user)}
+                  </span>
+                  <span
+                    :if={change.reason}
+                    class="text-[11.5px] font-medium break-words text-[#3a382f]"
+                    data-testid="connection-change-reason"
+                  >
+                    {gettext("Why: %{reason}", reason: change.reason)}
+                  </span>
+                </span>
               </span>
-              <span class="text-[11.5px] font-medium text-[#6f6d68]">{at}</span>
+              <span class="shrink-0 text-[11.5px] font-medium text-[#6f6d68]">
+                {day(change.inserted_at) <> ", " <> Helpers.hour_minute(change.inserted_at)}
+              </span>
             </div>
           </div>
         </Frame.part>
@@ -1474,20 +1529,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  defp changes(connection) do
-    [
-      {gettext("Added"), day(connection.inserted_at), :n},
-      connection.updated_at != connection.inserted_at &&
-        {gettext("Changed"), day(connection.updated_at), :n},
-      connection.paused_at && {gettext("Paused"), day(connection.paused_at), :warn},
-      connection.refused_at &&
-        {gettext("Refused by the other side"),
-         day(connection.refused_at) <> ", " <> Helpers.hour_minute(connection.refused_at), :bad},
-      connection.ends_at && {gettext("Its secret ends"), day(connection.ends_at), :warn}
-    ]
-    |> Enum.filter(& &1)
-    |> Enum.reverse()
-  end
+  # Why a secret that ended or ends soon is replaced goes without saying: the form fills it in.
+  defp replace_reason(:ended), do: gettext("The old secret ended.")
+  defp replace_reason(:ends_soon), do: gettext("The old secret ends soon.")
+  defp replace_reason(_health), do: nil
+
+  defp change_text(%{kind: :added}), do: gettext("Added")
+  defp change_text(%{kind: :secret_replaced}), do: gettext("Secret replaced")
+  defp change_text(%{kind: :changed}), do: gettext("Settings changed")
+  defp change_text(%{kind: :tested, outcome: :answered}), do: gettext("Tested: it works")
+  defp change_text(%{kind: :tested, outcome: :refused}), do: gettext("Tested: refused")
+  defp change_text(%{kind: :tested}), do: gettext("Tested: no answer")
+  defp change_text(%{kind: :paused}), do: gettext("Paused")
+  defp change_text(%{kind: :resumed}), do: gettext("Resumed")
+  defp change_text(%{kind: :removed}), do: gettext("Removed")
+
+  defp change_tone(%{kind: kind}) when kind in [:secret_replaced, :resumed], do: :ok
+  defp change_tone(%{kind: :tested, outcome: :answered}), do: :ok
+  defp change_tone(%{kind: :tested, outcome: :refused}), do: :bad
+  defp change_tone(%{kind: :tested}), do: :warn
+  defp change_tone(%{kind: :paused}), do: :warn
+  defp change_tone(%{kind: :removed}), do: :bad
+  defp change_tone(_change), do: :n
+
+  defp who(%{by_id: id}, %{id: id}) when not is_nil(id), do: gettext("by you")
+  defp who(%{by_text: text}, _user) when is_binary(text), do: gettext("by %{who}", who: text)
+  defp who(_change, _user), do: gettext("by itself")
 
   defp dot(:ok), do: "bg-[#1f9d6b]"
   defp dot(:warn), do: "bg-[#d99a2b]"

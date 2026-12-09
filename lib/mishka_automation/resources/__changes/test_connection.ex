@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   connection's `refused_at` is set by a 401 or 403 and cleared by any other answer (a call that got
   no answer leaves it as it was), and the call is written as a `MishkaAutomation.ConnectionCall`
   (`source: :test`, with who pressed it), so it is on top of the page's Calls. The record answered
-  carries what came back in its metadata `:test`: `%{outcome:, status:, ms:, message:}`.
+  carries what came back in its metadata `:test`: `%{outcome:, status:, ms:, message:}`, and so
+  does the changeset's context (`:connection_test`), for the connection's history
+  (`MishkaAutomation.Resources.Changes.ConnectionHistory`).
 
   A paused connection is not tested: the action is refused with the sentence a person reads, and
   so is one whose secret cannot be opened or whose kind no plugin knows.
@@ -54,23 +56,31 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   defp check(%Changeset{data: connection} = changeset, actor) do
     connection = Ash.load!(connection, :health, authorize?: false, lazy?: true)
 
+    case tried(connection) do
+      {:ok, test} -> kept(changeset, actor, test)
+      {:error, sentence} -> refuse(changeset, sentence)
+    end
+  end
+
+  defp tried(connection) do
     case Sign.for_test(connection) do
       {:ok, :not_sent} ->
-        kept(changeset, actor, %{
-          outcome: :answered,
-          status: nil,
-          ms: nil,
-          message: gettext("Its secret opens. It only checks what arrives, so nothing was sent.")
-        })
+        {:ok,
+         %{
+           outcome: :answered,
+           status: nil,
+           ms: nil,
+           message: gettext("Its secret opens. It only checks what arrives, so nothing was sent.")
+         }}
 
       {:ok, %{url: url, attach: attach}} ->
         started = System.monotonic_time(:millisecond)
         answer = Net.request(%{method: "GET", url: url, attach: attach, timeout_ms: 10_000})
         ms = System.monotonic_time(:millisecond) - started
-        kept(changeset, actor, result(answer, ms))
+        {:ok, result(answer, ms)}
 
       {:error, _why, sentence} ->
-        refuse(changeset, sentence)
+        {:error, sentence}
     end
   end
 
@@ -91,6 +101,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
   defp kept(changeset, actor, test) do
     changeset
+    |> Changeset.set_context(%{connection_test: test})
     |> refused(test.outcome)
     |> Changeset.after_action(fn _changeset, connection ->
       record!(connection, test, actor)

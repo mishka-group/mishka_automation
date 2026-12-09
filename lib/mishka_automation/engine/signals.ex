@@ -40,6 +40,10 @@ defmodule MishkaAutomation.Engine.Signals do
       lowered or dropped by itself, a request to raise it was refused (a level card answered
       with a refusal, `MishkaAutomation.Wait`), or the answer to such a request was taken back. `MishkaAutomation.LevelChange :record` keeps it as
       an entry of the ledger, inline.
+    * `:connection_changed`: a `MishkaAutomation.Connection` was added, tested, paused, resumed or
+      removed, or its secret or its settings changed
+      (`MishkaAutomation.Resources.Changes.ConnectionHistory`). `MishkaAutomation.ConnectionChange
+      :record` keeps it as an entry of the connection's history, inline.
 
   The engine's lock order is gate, then branch rows, then the run (ADR 0005). A listener that
   would take them the other way round runs after commit (`delivery: {AshOban.Signals, queue:
@@ -122,6 +126,26 @@ defmodule MishkaAutomation.Engine.Signals do
 
       argument :evidence, :map, description: "The evidence on record at that moment."
       argument :until, :utc_datetime_usec, description: "When a raise ends."
+    end
+
+    signal :connection_changed do
+      description "Something happened to a connection; its history keeps it, never its secret."
+      argument :connection_id, :uuid, allow_nil?: false
+      argument :name, :string, allow_nil?: false, description: "Its name at that moment."
+
+      argument :kind, :atom,
+        allow_nil?: false,
+        constraints: [
+          one_of: [:added, :secret_replaced, :changed, :tested, :paused, :resumed, :removed]
+        ]
+
+      argument :reason, :string, description: "Why, in the words of the person who did it."
+
+      argument :outcome, :atom,
+        constraints: [one_of: [:answered, :refused, :failed]],
+        description: "How a test ended."
+
+      argument :by_id, :uuid, description: "Who did it; nil when nobody did."
     end
   end
 end

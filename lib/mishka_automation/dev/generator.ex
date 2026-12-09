@@ -436,7 +436,8 @@ defmodule MishkaAutomation.Dev.Generator do
           base_url: connection.base_url,
           secret: nil,
           ends_in: "keep",
-          paused: nil
+          paused: nil,
+          reason: nil
         ],
         connection
       )

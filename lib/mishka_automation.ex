@@ -196,6 +196,8 @@ defmodule MishkaAutomation do
       define :record_connection_call, action: :record
     end
 
+    resource MishkaAutomation.ConnectionChange
+
     resource MishkaAutomation.BlockRule do
       define :block_step, action: :create, args: [:pattern, :why]
     end

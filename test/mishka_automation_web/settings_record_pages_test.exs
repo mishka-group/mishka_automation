@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert kept.sealed_secret == ctx.connection.sealed_secret
     end
 
-    test "Replace the secret needs a secret, seals only it and leaves the settings as they are",
+    test "Replace the secret needs a secret and why, seals only it and keeps why in What changed",
          ctx do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection.id))
       view |> element("[data-testid=connection-secret]") |> render_click()
@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       html =
         view
         |> form("#connection-secret-form-1-form")
-        |> render_submit(%{"form" => %{"secret" => ""}})
+        |> render_submit(%{"form" => %{"secret" => "", "reason" => ""}})
 
       refute html =~ "are saved."
       refute settled(view) =~ "is sealed."
@@ -88,12 +88,47 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       view
       |> form("#connection-secret-form-1-form")
-      |> render_submit(%{"form" => %{"secret" => "wh-new-secret-for-the-page"}})
+      |> render_submit(%{"form" => %{"secret" => "wh-new-secret-for-the-page", "reason" => ""}})
 
-      assert settled(view) =~ "The new secret of &quot;Help desk&quot; is sealed."
+      refute settled(view) =~ "is sealed."
+      kept = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
+      assert kept.sealed_secret == ctx.connection.sealed_secret
+
+      view
+      |> form("#connection-secret-form-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "secret" => "wh-new-secret-for-the-page",
+          "reason" => "Rotated after the audit"
+        }
+      })
+
+      html = settled(view)
+      assert html =~ "The new secret of &quot;Help desk&quot; is sealed."
+      refute html =~ "wh-new-secret-for-the-page"
       sealed = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
       refute sealed.sealed_secret == ctx.connection.sealed_secret
       assert {sealed.name, sealed.kind} == {ctx.connection.name, ctx.connection.kind}
+
+      assert has_element?(
+               view,
+               "[data-testid=connection-change][data-kind=secret_replaced]",
+               "Rotated after the audit"
+             )
+    end
+
+    test "Replace the secret of an ended secret says why on its own", ctx do
+      ended =
+        Ash.Seed.update!(ctx.connection, %{ends_at: DateTime.add(DateTime.utc_now(), -1, :day)})
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ended.id))
+      view |> element("[data-testid=connection-secret]") |> render_click()
+
+      assert has_element?(
+               view,
+               "#connection-secret-form-1-form textarea",
+               "The old secret ended."
+             )
     end
 
     test "Pause asks first, and Undo turns it on again", ctx do
@@ -103,9 +138,22 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert settled(view) =~ "Pause &quot;Help desk&quot;?"
       render_submit(view, "question_confirm", %{})
 
+      assert settled(view) =~ "Please say why, in a few words."
+      refute MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts).paused_at
+
+      render_submit(view, "question_confirm", %{"reason" => "The desk moves to a new tool"})
+
       assert settled(view) =~ "&quot;Help desk&quot; is paused."
       paused = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
       assert paused.paused_at
+
+      assert has_element?(
+               view,
+               "[data-testid=connection-change][data-kind=paused]",
+               "The desk moves to a new tool"
+             )
+
+      assert has_element?(view, "[data-testid=connection-change][data-kind=paused]", "by you")
 
       send(view.pid, {:toast_undo, :resume})
       settled(view)
@@ -120,8 +168,22 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert settled(view) =~ "Remove &quot;Help desk&quot;?"
       render_submit(view, "question_confirm", %{})
 
+      assert settled(view) =~ "Please say why, in a few words."
+      assert [_kept] = MishkaAutomation.list_connections!(ctx.opts)
+
+      render_submit(view, "question_confirm", %{"reason" => "Moved to the new desk"})
+
       assert_redirect(view, MishkaAutomationWeb.Routes.settings_path("connections"))
       assert MishkaAutomation.list_connections!(ctx.opts) == []
+
+      assert [%{kind: :removed, reason: "Moved to the new desk"} | _rest] =
+               MishkaAutomation.ConnectionChange
+               |> Ash.Query.for_read(
+                 :of_connection,
+                 %{connection_id: ctx.connection.id},
+                 ctx.opts
+               )
+               |> Ash.read!()
     end
 
     test "Remind me keeps a reminder the band shows; Undo and Cancel it take it back", ctx do

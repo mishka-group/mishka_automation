@@ -10,8 +10,8 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   "New connection", whose window holds the gervaz form
   (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`). A row opens the connection's own page
   (`MishkaAutomationWeb.Live.Admin.Dashboard.Automation.Settings.Connection`), where it is
-  changed, paused and removed; `fetch/2`, `change/3` and `remove/2` are how that page reads and
-  writes it.
+  changed, paused and removed; `fetch/2`, `change/3`, `remove/3` and `history/2` are how that
+  page reads and writes it.
 
   A connection belongs to one site. On All sites a master sees every site's connections, each
   with its site, and picks the site of a new one in the form's Site field; reads and writes go
@@ -37,6 +37,7 @@ defmodule MishkaAutomationWeb.Settings.Connections do
 
   @window "connection-window"
   @table "connections-table"
+  @history 20
 
   @doc "The id of the part's window."
   @spec window() :: String.t()
@@ -116,13 +117,45 @@ defmodule MishkaAutomationWeb.Settings.Connections do
         load: [:health]
       )
 
-  @doc "Removes `connection` as `actor`, as `fetch/2` reads it."
-  @spec remove(map(), Connection.t()) :: :ok | {:error, term()}
-  def remove(%{site_id: nil} = actor, connection),
-    do: Ash.destroy(connection, action: :master_destroy, actor: actor)
+  @doc "Removes `connection` as `actor`, as `fetch/2` reads it, keeping `reason` in its history."
+  @spec remove(map(), Connection.t(), String.t() | nil) :: :ok | {:error, term()}
+  def remove(actor, connection, reason \\ nil)
 
-  def remove(actor, connection),
-    do: MishkaAutomation.destroy_connection(connection, actor: actor, tenant: actor.site_id)
+  def remove(%{site_id: nil} = actor, connection, reason) do
+    connection
+    |> Ash.Changeset.for_destroy(:master_destroy, %{reason: reason}, actor: actor)
+    |> Ash.destroy()
+  end
+
+  def remove(actor, connection, reason),
+    do:
+      MishkaAutomation.destroy_connection(connection, %{reason: reason},
+        actor: actor,
+        tenant: actor.site_id
+      )
+
+  @doc """
+  The latest entries of `connection`'s history (`MishkaAutomation.ConnectionChange`), newest
+  first, with who did each as `actor` may see them, in one read: a master's through
+  `:master_of_connection`. Nothing when `actor` may not read them.
+  """
+  @spec history(map(), Connection.t()) :: [MishkaAutomation.ConnectionChange.t()]
+  def history(actor, %Connection{id: id, site_id: site_id}) do
+    {action, tenant} =
+      case actor do
+        %{site_id: nil} -> {:master_of_connection, nil}
+        _site_user -> {:of_connection, site_id}
+      end
+
+    MishkaAutomation.ConnectionChange
+    |> Ash.Query.for_read(action, %{connection_id: id}, actor: actor, tenant: tenant)
+    |> Ash.Query.load(:by_text)
+    |> Ash.read(page: [limit: @history])
+    |> case do
+      {:ok, %{results: changes}} -> changes
+      {:error, _refused} -> []
+    end
+  end
 
   defp form_id(round), do: "connection-form-#{round}"
 

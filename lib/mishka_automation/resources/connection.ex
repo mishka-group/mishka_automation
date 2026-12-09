@@ -24,6 +24,11 @@ defmodule MishkaAutomation.Connection do
     * `health` reads `paused` (switched off), `ended` (its end date passed), `refused` (the other
       side refused it the last time: 401 or 403), `ends_soon` (it ends within 7 days) or `ok`.
 
+  Every person's action leaves an entry in its history (`MishkaAutomation.ConnectionChange`,
+  `MishkaAutomation.Resources.Changes.ConnectionHistory`): added, secret replaced, settings
+  changed, tested, paused, resumed, removed, each with who, when and the `reason` an update or a
+  destroy was given.
+
   A secret that ends soon can be reminded of: `:remind_me` (`:master_remind_me`) keeps a reminder
   for the person who asks, `:forget_reminder` takes it back, and every minute the `:remind` trigger
   sends the notes whose time has come (`MishkaAutomation.Resources.Changes.ConnectionRemind`).
@@ -132,6 +137,8 @@ defmodule MishkaAutomation.Connection do
 
       validate {TenantContext, require_master: false}
       change Changes.ConnectionSetup
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     create :master_create do
@@ -153,6 +160,8 @@ defmodule MishkaAutomation.Connection do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.ConnectionSetup
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     update :update do
@@ -175,8 +184,15 @@ defmodule MishkaAutomation.Connection do
         description "Switched off: no step can use it until it is switched on again."
       end
 
+      argument :reason, :string do
+        constraints max_length: 500
+        description "Why, kept in its history (`MishkaAutomation.ConnectionChange`)."
+      end
+
       validate {TenantContext, require_master: false}
       change Changes.ConnectionSetup
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     update :master_update do
@@ -199,23 +215,47 @@ defmodule MishkaAutomation.Connection do
         description "Switched off: no step can use it until it is switched on again."
       end
 
+      argument :reason, :string do
+        constraints max_length: 500
+        description "Why, kept in its history (`MishkaAutomation.ConnectionChange`)."
+      end
+
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.ConnectionSetup
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     destroy :destroy do
       description "Removes a connection of the person's own site. A step that names it fails with a plain sentence."
       primary? true
+      require_atomic? false
+
+      argument :reason, :string do
+        constraints max_length: 500
+        description "Why, kept in its history (`MishkaAutomation.ConnectionChange`)."
+      end
+
       validate {TenantContext, require_master: false}
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     destroy :master_destroy do
       description "Removes a connection of any site: a master. A step that names it fails with a plain sentence."
       require_atomic? false
       multitenancy :bypass
+
+      argument :reason, :string do
+        constraints max_length: 500
+        description "Why, kept in its history (`MishkaAutomation.ConnectionChange`)."
+      end
+
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     read :sendable do
@@ -235,6 +275,8 @@ defmodule MishkaAutomation.Connection do
       accept []
       validate {TenantContext, require_master: false}
       change Changes.TestConnection
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     update :master_test do
@@ -245,6 +287,8 @@ defmodule MishkaAutomation.Connection do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.TestConnection
+      emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
+      change Changes.ConnectionHistory
     end
 
     action :sign, :map do
