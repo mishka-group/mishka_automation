@@ -1,0 +1,787 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.CrossSiteTest do
+  @moduledoc """
+  Nothing of one site reaches another (#44), for every resource of the domain with rows of a site:
+  the list is read from `Ash.Domain.Info.resources(MishkaAutomation)`, so a resource added later
+  is covered here, and fails until `world!/0` makes a row of it.
+
+  Two sites, A and B, get a row of every resource each, made through the resources' own actions
+  (`MishkaAutomation.Test.Factory`, `MishkaAutomation.Dev.Generator`, a run the engine drains up
+  to its card); a third site has none. Then:
+
+    * the empty site reads `[]` and counts 0 through every read of every resource, given A's ids;
+    * site B, given A's ids (a run, a workflow, a gate, a search that matches), reads none of A's
+      rows through any read, under its own tenant and under none;
+    * each site reads its own rows, and a master reads them on every site and all at once
+      (a person's export stays that person's);
+    * site B's admin, and a master on site B, cannot write a row that names a row or a person of
+      site A, while the same write naming site B's own is made (`references/0`); every write that
+      takes another row's id is in that list or is the engine's own, which no person may run.
+
+  The module seeds once (`module_sandbox/0`); a write is tried in a transaction that is rolled
+  back, so every test reads the rows the seed made.
+  """
+  use MishkaAutomation.Test.Case, async: false
+
+  @moduletag :capture_log
+
+  require Ash.Query
+
+  alias MishkaAutomation.Dev.Generator
+
+  alias MishkaAutomation.{
+    Alert,
+    Branch,
+    Connection,
+    ConnectionCall,
+    LevelChange,
+    LogExport,
+    ProjectMember,
+    Removal,
+    Run,
+    RunEvent,
+    SavedTemplate,
+    Scope,
+    Signal,
+    StepRun,
+    Trigger,
+    Version,
+    Wait,
+    Workflow,
+    WorkflowDraft
+  }
+
+  @all ["admin:dashboard:automation:*"]
+  @engine %{private: %{ash_oban?: true}}
+
+  # A file a person asked for is read by that person only, a master included.
+  @personal [
+    MishkaAutomation.RunExport,
+    MishkaAutomation.LedgerExport,
+    MishkaAutomation.LogExport
+  ]
+
+  @draft %{
+    "meta" => %{"name" => "Every row"},
+    "triggers" => [%{"type" => "manual"}],
+    "groups" => [
+      %{"key" => "share", "name" => "Share", "mode" => "together"},
+      %{"key" => "ask", "name" => "Ask"}
+    ],
+    "steps" => [
+      %{
+        "id" => "one",
+        "group" => "share",
+        "type" => "condition",
+        "name" => "One",
+        "settings" => %{"rules" => [%{"path" => "trigger.type", "op" => "not_empty"}]}
+      },
+      %{
+        "id" => "two",
+        "group" => "share",
+        "type" => "condition",
+        "name" => "Two",
+        "settings" => %{"rules" => [%{"path" => "trigger.type", "op" => "not_empty"}]}
+      },
+      %{
+        "id" => "ask",
+        "group" => "ask",
+        "type" => "approval",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+      }
+    ],
+    "pipes" => [%{"from" => "share", "to" => "ask"}]
+  }
+
+  setup_all do
+    context = module_sandbox()
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    empty = create_site!()
+    stranger = create_user_with_permissions!(@all, site_id: empty.id)
+
+    Map.merge(context, %{
+      master: master,
+      a: world!(),
+      b: world!(),
+      empty: %{site: empty, admin: stranger}
+    })
+  end
+
+  defp world! do
+    site = create_site!()
+    admin = create_user_with_permissions!(@all, site_id: site.id)
+    helper = create_user_with_permissions!(@all, site_id: site.id)
+
+    leaver =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: site.id)
+
+    newcomer =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: site.id)
+
+    opts = [actor: admin, tenant: site.id]
+
+    project = create_project!(Keyword.put(opts, :name, "Shared"))
+    spare = create_project!(Keyword.put(opts, :name, "Spare"))
+
+    member =
+      [project_id: project.id, user_id: helper.id]
+      |> Keyword.merge(opts)
+      |> Generator.project_member()
+      |> Generator.generate()
+
+    removal =
+      [user_id: leaver.id, reason: "Left"]
+      |> Keyword.merge(opts)
+      |> Generator.removal()
+      |> Generator.generate()
+
+    workflow = published_workflow!(%{project_id: project.id, draft: @draft}, opts)
+    run = start_run!(%{workflow_id: workflow.id}, opts)
+    drain()
+
+    [trigger] = MishkaAutomation.list_triggers!(workflow.id, opts)
+
+    {:ok, _signal} =
+      MishkaAutomation.store_refused_signal(
+        %{
+          source: "webhook",
+          kind: "manual",
+          note: "Bad signature",
+          payload: %{},
+          trigger_id: trigger.id,
+          workflow_id: workflow.id
+        },
+        tenant: site.id,
+        context: @engine
+      )
+
+    {:ok, _draft} =
+      MishkaAutomation.save_draft_as(
+        %{workflow_id: workflow.id, name: "Before", draft: @draft},
+        opts
+      )
+
+    connection =
+      opts |> Keyword.put(:name, "Shop") |> Generator.connection() |> Generator.generate()
+
+    [connection_id: connection.id, workflow_id: workflow.id, run_id: run.id, tenant: site.id]
+    |> Generator.connection_call()
+    |> Generator.generate()
+
+    opts |> Generator.block_rule() |> Generator.generate()
+    {:ok, _off} = MishkaAutomation.turn_step_type_off("http", "Not here", opts)
+    {:ok, _lowered} = MishkaAutomation.lower_workflow_level(workflow, 1, "Asks first", opts)
+
+    level_card =
+      MishkaAutomation.Wait
+      |> Ash.Changeset.for_create(
+        :open_level,
+        %{workflow_id: workflow.id, title: "Go up", decision: %{}},
+        tenant: site.id,
+        context: @engine,
+        authorize?: false
+      )
+      |> Ash.create!()
+
+    MishkaAutomation.create_alert!(
+      %{name: "Errors", source: "step", level: "error", more_than: 2, within: 5},
+      opts
+    )
+
+    MishkaAutomation.make_run_export!(%{range: :today}, opts)
+    MishkaAutomation.make_ledger_export!(%{}, opts)
+    MishkaAutomation.make_log_export!(%{}, opts)
+
+    {:ok, _saved} =
+      MishkaAutomation.save_template(%{workflow_id: workflow.id, name: "Home", who: :site}, opts)
+
+    {:ok, _featured} = MishkaAutomation.feature_template("check_addresses", opts)
+
+    %{
+      site: site,
+      admin: admin,
+      helper: helper,
+      newcomer: newcomer,
+      opts: opts,
+      project: project,
+      spare: spare,
+      level_card: level_card,
+      member: member,
+      removal: removal,
+      workflow: workflow,
+      run: run
+    }
+    |> with_rows()
+  end
+
+  # Every row the site holds, and the ids a read or a write is given to reach them.
+  defp with_rows(%{site: site} = world) do
+    rows = Map.new(tenant_resources(), &{&1, rows(&1, site.id)})
+    [branch | _branches] = rows[MishkaAutomation.Branch]
+
+    ids = %{
+      site_id: site.id,
+      project_id: world.project.id,
+      workflow_id: world.workflow.id,
+      run_id: world.run.id,
+      gate_id: branch.gate_id,
+      branch_id: branch.id,
+      step_run_id: hd(rows[MishkaAutomation.StepRun]).id,
+      connection_id: hd(rows[MishkaAutomation.Connection]).id,
+      draft_id: hd(rows[MishkaAutomation.WorkflowDraft]).id,
+      version_id: hd(rows[MishkaAutomation.Version]).id
+    }
+
+    Map.merge(world, %{rows: rows, ids: ids})
+  end
+
+  # Every resource of the domain with rows of a site, read from the domain so a new one is
+  # covered here (and has to be seeded by `world!/0`) the day it is added.
+  defp tenant_resources do
+    for resource <- Ash.Domain.Info.resources(MishkaAutomation),
+        Ash.DataLayer.data_layer(resource) == AshPostgres.DataLayer,
+        Ash.Resource.Info.multitenancy_strategy(resource) == :attribute,
+        do: resource
+  end
+
+  defp rows(resource, site_id),
+    do: Ash.read!(resource, tenant: site_id, authorize?: false)
+
+  defp reads(resource),
+    do: resource |> Ash.Resource.Info.actions() |> Enum.filter(&(&1.type == :read))
+
+  # The value a read is given for each argument: another site's ids, a search that matches its
+  # rows, and a plain value for the rest. A required argument missing here fails the test that
+  # needs it, so a new read is never skipped.
+  @plain %{
+    visit: 0,
+    seq: 0,
+    step_id: "ask",
+    key: "approval",
+    name: "Shop",
+    type: "manual",
+    step_types: ["approval"],
+    trigger_types: ["manual"],
+    every: true,
+    only_mine: false,
+    q: "Every",
+    per_state: 5
+  }
+
+  defp args(resource, action, world, which) do
+    for argument <- action.arguments,
+        which == :all or not argument.allow_nil?,
+        {:ok, value} <- [value(argument.name, resource, world)],
+        into: %{},
+        do: {argument.name, value}
+  end
+
+  defp value(:id, resource, world), do: {:ok, hd(world.rows[resource]).id}
+  defp value(name, _resource, world) when is_map_key(world.ids, name), do: {:ok, world.ids[name]}
+  defp value(name, _resource, _world) when is_map_key(@plain, name), do: {:ok, @plain[name]}
+  defp value(_name, _resource, _world), do: :none
+
+  defp missing(resource, action, world) do
+    for argument <- action.arguments,
+        not argument.allow_nil?,
+        value(argument.name, resource, world) == :none,
+        do: {resource, action.name, argument.name}
+  end
+
+  defp read(resource, action, args, opts) do
+    query = Ash.Query.for_read(resource, action, args, opts)
+
+    case Ash.read(query, opts) do
+      {:ok, %{results: results}} -> {:ok, results}
+      other -> other
+    end
+  end
+
+  defp count(resource, action, args, opts),
+    do: resource |> Ash.Query.for_read(action, args, opts) |> Ash.count(opts)
+
+  test "every resource of a site has rows on both sites; the one table of no site refuses everyone",
+       ctx do
+    for resource <- tenant_resources(), world <- [ctx.a, ctx.b] do
+      assert world.rows[resource] != [],
+             "#{inspect(resource)} has no row on a seeded site: make one in world!/0"
+    end
+
+    others =
+      for resource <- Ash.Domain.Info.resources(MishkaAutomation),
+          Ash.DataLayer.data_layer(resource) == AshPostgres.DataLayer,
+          resource not in tenant_resources(),
+          do: resource
+
+    assert others == [MishkaAutomation.DurableRecord],
+           "a table with no site: say here who may read it, as DurableRecord does"
+
+    for actor <- [ctx.a.admin, ctx.master] do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Ash.read(MishkaAutomation.DurableRecord, actor: actor)
+    end
+  end
+
+  test "a site with no rows reads, searches and counts nothing of the others", ctx do
+    opts = [actor: ctx.empty.admin, tenant: ctx.empty.site.id]
+
+    for resource <- tenant_resources() do
+      assert {:ok, []} = Ash.read(resource, opts)
+      assert {:ok, 0} = Ash.count(resource, opts)
+
+      for action <- reads(resource), missing(resource, action, ctx.a) == [] do
+        given = args(resource, action, ctx.a, :all)
+
+        case read(resource, action.name, given, opts) do
+          {:ok, found} ->
+            assert found == [], "#{inspect(resource)} #{action.name} read another site's rows"
+            assert {:ok, 0} = count(resource, action.name, given, opts)
+
+          {:error, _refused} ->
+            :ok
+        end
+      end
+    end
+  end
+
+  test "a site given another site's ids reads, searches and counts none of its rows", ctx do
+    assert [] =
+             Enum.flat_map(
+               tenant_resources(),
+               &Enum.flat_map(reads(&1), fn action -> missing(&1, action, ctx.a) end)
+             )
+
+    for tenant <- [ctx.b.site.id, nil],
+        resource <- tenant_resources(),
+        action <- reads(resource) do
+      opts = [actor: ctx.b.admin, tenant: tenant]
+      given = args(resource, action, ctx.a, :all)
+
+      with {:ok, found} <- read(resource, action.name, given, opts) do
+        leaked = Enum.filter(found, &(&1.site_id == ctx.a.site.id))
+
+        assert leaked == [],
+               "#{inspect(resource)} #{action.name} (tenant #{inspect(tenant)}) read another site's rows"
+      end
+    end
+  end
+
+  test "a site reads its own rows; a master reads them on every site, and all at once", ctx do
+    for resource <- tenant_resources(), world <- [ctx.a, ctx.b] do
+      own = keys(world.rows[resource])
+
+      assert {:ok, found} = Ash.read(resource, world.opts)
+      assert keys(found) == own, "#{inspect(resource)}: the site's admin reads its rows"
+
+      assert {:ok, found} = Ash.read(resource, actor: ctx.master, tenant: world.site.id)
+
+      case resource in @personal do
+        true -> assert found == [], "#{inspect(resource)} is read only by the person who made it"
+        false -> assert keys(found) == own, "#{inspect(resource)}: a master on one site"
+      end
+
+      for action <- reads(resource), master_read?(action) do
+        assert_master_reads(resource, action, world, ctx.master)
+      end
+    end
+  end
+
+  # A master's get reads each row of the site by its key; a master's list on All sites holds every
+  # row the site's own twin shows.
+  defp assert_master_reads(resource, %{get?: true} = action, world, master) do
+    for record <- world.rows[resource] do
+      key = Map.take(record, Ash.Resource.Info.primary_key(resource))
+
+      assert {:ok, _found} = Ash.get(resource, key, action: action.name, actor: master),
+             "#{inspect(resource)} #{action.name}: a master cannot get a site's row"
+    end
+  end
+
+  defp assert_master_reads(resource, action, world, master) do
+    given = args(resource, action, world, :required)
+    site_twin = site_twin(resource, action)
+    assert {:ok, shown} = read(resource, site_twin, given, world.opts)
+    assert {:ok, all} = read(resource, action.name, given, actor: master)
+
+    assert MapSet.subset?(keys(shown), keys(all)),
+           "#{inspect(resource)} #{action.name}: a master on All sites misses a site's rows"
+  end
+
+  defp keys(records) do
+    MapSet.new(records, &Map.take(&1, Ash.Resource.Info.primary_key(&1.__struct__)))
+  end
+
+  defp master_read?(%{name: name, multitenancy: multitenancy}),
+    do:
+      multitenancy in [:bypass, :bypass_all] and
+        (String.starts_with?(Atom.to_string(name), "master_") or name == :every_site)
+
+  # The site's own read a master's read stands for: `:master_list` for `:list`, the primary read
+  # when there is none.
+  defp site_twin(resource, %{name: name}) do
+    site = name |> Atom.to_string() |> String.replace_prefix("master_", "")
+
+    case Enum.find(reads(resource), &(Atom.to_string(&1.name) == site and &1.name != name)) do
+      nil -> :read
+      action -> action.name
+    end
+  end
+
+  # The writes a person makes that name another row by its id. Each is tried by site B's admin,
+  # and by a master on site B, naming a row of site A (refused) and the same row of site B (made),
+  # so a refusal is known to be about the site and not about the input.
+  defp references do
+    [
+      {ProjectMember, [:add, :master_add], "adds to a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           ProjectMember,
+           :add,
+           %{project_id: there.project.id, user_id: home.newcomer.id, role: :viewer},
+           actor,
+           home.site.id
+         )
+       end},
+      {ProjectMember, [:add, :master_add], "adds a person of another site",
+       fn actor, home, there ->
+         Scope.create(
+           ProjectMember,
+           :add,
+           %{project_id: home.project.id, user_id: there.newcomer.id, role: :viewer},
+           actor,
+           home.site.id
+         )
+       end},
+      {Removal, [:remove, :master_remove], "takes a person of another site out",
+       fn actor, home, there ->
+         Scope.create(
+           Removal,
+           :remove,
+           %{user_id: there.newcomer.id, reason: "Left"},
+           actor,
+           home.site.id
+         )
+       end},
+      {Workflow, [:create, :master_create], "makes a workflow in a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           Workflow,
+           :create,
+           %{project_id: there.project.id, name: "Here"},
+           actor,
+           home.site.id
+         )
+       end},
+      {Workflow, [:create, :master_create], "gives a new workflow an owner of another site",
+       fn actor, home, there ->
+         Scope.create(
+           Workflow,
+           :create,
+           %{project_id: home.project.id, name: "Here", owner_id: there.helper.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {Workflow, [:create, :master_create], "lets a person of another site answer its cards",
+       fn actor, home, there ->
+         Scope.create(
+           Workflow,
+           :create,
+           %{project_id: home.project.id, name: "Here", answered_by: [there.helper.id]},
+           actor,
+           home.site.id
+         )
+       end},
+      {Workflow, [:restore, :master_restore], "restores a version of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, Workflow, home.workflow.id),
+           :restore,
+           %{version_id: there.ids.version_id},
+           actor
+         )
+       end},
+      {Workflow, [:move, :master_move], "moves into a project of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, Workflow, home.workflow.id),
+           :move,
+           %{project_id: there.spare.id},
+           actor
+         )
+       end},
+      {Workflow, [:update_settings, :master_update_settings],
+       "hands a workflow to a person of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, Workflow, home.workflow.id),
+           :update_settings,
+           %{owner_id: there.helper.id},
+           actor
+         )
+       end},
+      {Workflow, [:duplicate, :master_duplicate], "copies a workflow of another site",
+       fn actor, home, there ->
+         Scope.create(
+           Workflow,
+           :duplicate,
+           %{workflow_id: there.workflow.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {Workflow, [:create_from_template, :master_create_from_template],
+       "makes a workflow from a template in a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           Workflow,
+           :create_from_template,
+           %{template: "check_addresses", answers: %{}, project_id: there.project.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {Workflow, [:ask_level, :master_ask_level],
+       "asks a person of another site to raise a level",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, Workflow, home.workflow.id),
+           :ask_level,
+           %{to_id: there.helper.id, reason: "Weeks without a wrong action."},
+           actor
+         )
+       end, control: false},
+      {Run, [:start, :master_start], "starts a workflow of another site",
+       fn actor, home, there ->
+         Scope.create(Run, :start, %{workflow_id: there.workflow.id}, actor, home.site.id)
+       end},
+      {Run, [:start_from, :master_start_from], "starts again from a run of another site",
+       fn actor, home, there ->
+         Scope.create(Run, :start_from, %{run_id: there.run.id}, actor, home.site.id)
+       end, control: false},
+      {Wait, [:give, :master_give], "gives a card to a person of another site",
+       fn actor, home, there ->
+         Scope.update(card(home), :give, %{to_id: there.helper.id, note: "Yours"}, actor)
+       end},
+      {Wait, [:put_evidence, :master_put_evidence], "puts a person of another site on record",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, Wait, home.level_card.id),
+           :put_evidence,
+           %{
+             line: hd(MishkaAutomation.Workflow.Trust.person_lines()),
+             text: "Seen.",
+             by_id: there.helper.id
+           },
+           actor
+         )
+       end},
+      {WorkflowDraft, [:save_as, :master_save_as], "saves a draft of a workflow of another site",
+       fn actor, home, there ->
+         Scope.create(
+           WorkflowDraft,
+           :save_as,
+           %{workflow_id: there.workflow.id, name: "Copy", draft: @draft},
+           actor,
+           home.site.id
+         )
+       end},
+      {WorkflowDraft, [:fork, :master_fork], "copies a named draft of another site",
+       fn actor, home, there ->
+         Scope.create(
+           WorkflowDraft,
+           :fork,
+           %{draft_id: there.ids.draft_id, workflow_id: home.workflow.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {Alert, [:create, :master_create], "tells a person of another site",
+       fn actor, home, there ->
+         Scope.create(
+           Alert,
+           :create,
+           %{
+             name: "Errors",
+             source: "step",
+             level: "error",
+             more_than: 2,
+             within: 5,
+             people: [there.helper.id]
+           },
+           actor,
+           home.site.id
+         )
+       end},
+      {Trigger, [:add, :master_add], "adds a trigger to a workflow of another site",
+       fn actor, home, there ->
+         Scope.create(
+           Trigger,
+           :add,
+           %{workflow_id: there.workflow.id, type: "signal", settings: %{"name" => "x"}},
+           actor,
+           home.site.id
+         )
+       end},
+      {SavedTemplate, [:save_from_workflow, :master_save_from_workflow],
+       "saves a workflow of another site as a template",
+       fn actor, home, there ->
+         Scope.create(
+           SavedTemplate,
+           :save_from_workflow,
+           %{workflow_id: there.workflow.id, name: "Theirs", who: :site},
+           actor,
+           home.site.id
+         )
+       end},
+      {LogExport, [:make], "exports the log of a run, a workflow or a project of another site",
+       fn actor, home, there ->
+         MishkaAutomation.make_log_export(
+           %{run_id: there.run.id, workflow_id: there.workflow.id, project_id: there.project.id},
+           Scope.opts(actor, home.site.id)
+         )
+       end, only: :site}
+    ]
+  end
+
+  # The writes only the engine (or a job, a signal of ours) makes: a person is refused them, so
+  # an id of another site never reaches them from a page, a tool or the hub.
+  @engine_only [
+    {ProjectMember, :first},
+    {Workflow, :hand_over},
+    {Run, :wake},
+    {Run, :progress},
+    {StepRun, :record},
+    {StepRun, :open_gate},
+    {StepRun, :keep},
+    {Branch, :open},
+    {Branch, :wake},
+    {Branch, :progress},
+    {Branch, :park},
+    {Branch, :finish},
+    {Wait, :open},
+    {Wait, :open_level},
+    {Version, :create},
+    {RunEvent, :write},
+    {Connection, :sign},
+    {ConnectionCall, :record},
+    {LevelChange, :record},
+    {Trigger, :sync},
+    {Trigger, :hear},
+    {Trigger, :fire},
+    {Trigger, :signal},
+    {Signal, :store},
+    {Signal, :refused}
+  ]
+
+  defp fresh(world, resource, id),
+    do: Ash.get!(resource, id, tenant: world.site.id, authorize?: false)
+
+  defp card(world) do
+    Wait
+    |> Ash.Query.filter(purpose != :level and state == :open)
+    |> Ash.read_one!(tenant: world.site.id, authorize?: false)
+  end
+
+  # Tries `fun` and takes back what it wrote, so every site keeps the rows the reads above count.
+  defp tried(fun) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+
+    case repo.transaction(fn -> repo.rollback({:tried, fun.()}) end) do
+      {:error, {:tried, result}} -> result
+      {:error, refused} -> {:error, refused}
+    end
+  end
+
+  test "a site's write cannot name another site's row; a master's cannot join two sites", ctx do
+    problems =
+      for {resource, _actions, what, fun, given} <- Enum.map(references(), &with_defaults/1),
+          actor <- actors(ctx, given),
+          problem <- [
+            refused(tried(fn -> fun.(actor, ctx.b, ctx.a) end), resource, what, actor),
+            given[:control] != false &&
+              made(tried(fn -> fun.(actor, ctx.b, ctx.b) end), resource, what, actor)
+          ],
+          problem not in [nil, false],
+          do: problem
+
+    assert problems == [], Enum.join(problems, "\n")
+  end
+
+  defp with_defaults({resource, actions, what, fun}), do: {resource, actions, what, fun, []}
+  defp with_defaults(reference), do: reference
+
+  defp actors(ctx, given) do
+    case given[:only] do
+      :site -> [ctx.b.admin]
+      nil -> [ctx.b.admin, ctx.master]
+    end
+  end
+
+  defp who(actor), do: if(Scope.master?(actor), do: "a master on site B", else: "site B's admin")
+
+  defp refused({:error, _refused}, _resource, _what, _actor), do: nil
+
+  defp refused({:ok, _made}, resource, what, actor),
+    do: "#{inspect(resource)}: #{who(actor)} #{what}"
+
+  defp made({:ok, _made}, _resource, _what, _actor), do: nil
+
+  defp made({:error, error}, resource, what, actor),
+    do:
+      "#{inspect(resource)}: #{who(actor)} is refused on their own site (#{what}): #{Exception.message(Ash.Error.to_error_class(error))}"
+
+  test "a person, a master too, is refused the engine's own writes", ctx do
+    for {resource, name} <- @engine_only, actor <- [ctx.b.admin, ctx.master] do
+      subject =
+        case Ash.Resource.Info.action(resource, name).type do
+          :update -> hd(ctx.b.rows[resource])
+          _create_or_action -> resource
+        end
+
+      assert {:ok, false} = Ash.can({subject, name}, actor, tenant: ctx.b.site.id),
+             "#{inspect(resource)} #{name}: #{who(actor)} may run the engine's write"
+    end
+  end
+
+  test "every write that names another row is tried here" do
+    referenced =
+      for {resource, actions, _what, _fun, _given} <- Enum.map(references(), &with_defaults/1),
+          action <- actions,
+          do: {resource, action}
+
+    tried = MapSet.new(referenced ++ @engine_only)
+
+    untried =
+      for resource <- tenant_resources(),
+          action <- Ash.Resource.Info.actions(resource),
+          action.type in [:create, :update, :destroy, :action],
+          names_a_row?(resource, action),
+          {resource, action.name} not in tried,
+          do: {resource, action.name}
+
+    assert untried == [],
+           "these writes take another row's id, add each to references/0 or @engine_only: #{inspect(untried)}"
+  end
+
+  # A write names another row when it takes an id other than the site's own: an attribute or an
+  # argument of a UUID type, or one whose name ends in `_id`.
+  defp names_a_row?(resource, action) do
+    accepted =
+      for name <- Map.get(action, :accept) || [],
+          attribute = Ash.Resource.Info.attribute(resource, name),
+          do: {attribute.name, attribute.type}
+
+    arguments = for argument <- action.arguments, do: {argument.name, argument.type}
+
+    Enum.any?(accepted ++ arguments, fn {name, type} ->
+      name != :site_id and
+        (type in [Ash.Type.UUID, Ash.Type.UUIDv7, {:array, Ash.Type.UUID}] or
+           String.ends_with?(Atom.to_string(name), "_id"))
+    end)
+  end
+end
