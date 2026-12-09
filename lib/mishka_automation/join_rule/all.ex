@@ -3,7 +3,15 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.JoinRule.All do
-  @moduledoc "The core join rule `all` (the default): the group is done when every branch succeeded."
+  @moduledoc """
+  The core join rule `all` (the default): the group is done when every branch has finished.
+
+  A branch a person refused (a rejected or ended card with no pipe for that answer) has finished
+  too: it ends only itself, and the group goes on once the others finished, with the refusal in
+  the join's output (`refused`). A failed branch is for the group's failure rule
+  (`MishkaAutomation.FailureRule`): "fail" closes the group as failed at once, carrying on lets it
+  finish. To let a refusal fail the group, use `approvals` ("Enough approvals").
+  """
   use MishkaAutomation.JoinRule,
     key: "all",
     label: "Every branch",

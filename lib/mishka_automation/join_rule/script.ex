@@ -6,9 +6,12 @@ defmodule MishkaAutomation.JoinRule.Script do
   @moduledoc """
   The core join rule `script` (#94): a together or for-each group is done when a short Lua
   expression, written in the group's Done when, says true. The expression reads the gate's counts
-  as globals, `total`, `needed`, `ok`, `refused`, `failed` and `open`, and answers true or false:
+  as globals, `total`, `needed`, `ok`, `refused`, `failed` and `open`, and answers true or false.
+  `ok` counts every branch that finished well, the ones a person refused among them (`refused`),
+  so `ok - refused` is the branches that succeeded and nobody refused:
 
       ok >= 2 and failed == 0
+      ok - refused >= 2
       ok * 2 > total
 
   It is kept in the group's `join_options` as `expression`. When every branch ended and it still

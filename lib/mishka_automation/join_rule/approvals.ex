@@ -20,14 +20,14 @@ defmodule MishkaAutomation.JoinRule.Approvals do
       "Done once that many branches were approved; fails as soon as that can no longer happen.",
     counted: true
 
-  @impl true
-  def met?(counts, _options), do: approved(counts) >= counts.needed
+  alias MishkaAutomation.JoinRule
 
   @impl true
-  def lost?(counts, _options), do: approved(counts) + counts.open < counts.needed
+  def met?(counts, _options), do: JoinRule.approved(counts) >= counts.needed
+
+  @impl true
+  def lost?(counts, _options), do: JoinRule.approved(counts) + counts.open < counts.needed
 
   @impl true
   def unmet(_counts, _options), do: :failed
-
-  defp approved(%{ok: ok} = counts), do: ok - Map.get(counts, :refused, 0)
 end

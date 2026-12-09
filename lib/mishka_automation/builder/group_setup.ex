@@ -122,7 +122,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "When the group counts as done: once every branch has finished, once a number of them succeeded (1 is any one), or once a number of them were approved."
+                "When the group counts as done: once every branch has finished (a refused one too), once a number of them succeeded (1 is any one; a refused one never counts), or once a number of them were approved (too many refused fails the group)."
               )
             end
           end
@@ -153,7 +153,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "It reads total, needed, ok, refused, failed and open, for example: ok >= 2 and failed == 0. Writing it needs the script permission."
+                "It reads total, needed, ok, refused, failed and open; ok counts the refused ones too, so ok - refused is the ones that succeeded. For example: ok - refused >= 2 and failed == 0. Writing it needs the script permission."
               )
             end
           end

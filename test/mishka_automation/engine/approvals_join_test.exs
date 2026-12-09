@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Engine.ApprovalsJoinTest do
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.JoinRule.Approvals
+  alias MishkaAutomation.JoinRule
+  alias MishkaAutomation.JoinRule.{Approvals, Count}
 
   setup :automation_site
 
@@ -132,15 +133,43 @@ defmodule MishkaAutomation.Engine.ApprovalsJoinTest do
     assert run.error =~ "1 of 5 were refused, 5 needed"
   end
 
-  test "\"A number of them\" still counts a rejected card as ended", ctx do
+  test "\"A number of them\" never counts a rejected card as one that succeeded", ctx do
     run = run!(ctx, %{"join" => "count", "count" => 2})
-    [one, two | _open] = cards(ctx, run)
+    [one, two, three, four | _open] = cards(ctx, run)
 
     answer!(ctx, one, "rejected")
     answer!(ctx, two, "rejected")
     run = reload(ctx, run)
+    assert run.state == :waiting
+    refute run.current_step_id == "publish"
+
+    answer!(ctx, three, "approved")
+    answer!(ctx, four, "approved")
+    run = reload(ctx, run)
     assert run.current_step_id == "publish"
-    assert %{"ok" => 2, "refused" => 2} = join_output(run)
+    assert %{"ok" => 4, "approved" => 2, "refused" => 2, "skipped" => 1} = join_output(run)
+  end
+
+  test "\"Every branch\" waits for every branch to finish, a refused one too, and goes on",
+       ctx do
+    run = run!(ctx, %{"join" => "all"})
+    [one | rest] = cards(ctx, run)
+
+    answer!(ctx, one, "rejected")
+    assert reload(ctx, run).state == :waiting
+
+    Enum.each(rest, &answer!(ctx, &1, "approved"))
+    run = reload(ctx, run)
+    assert run.current_step_id == "publish"
+    assert %{"ok" => 5, "approved" => 4, "refused" => 1, "skipped" => 0} = join_output(run)
+  end
+
+  test "\"A number of them\" counts the branches that succeeded and nobody refused" do
+    counts = %{total: 5, needed: 2, ok: 3, refused: 2, failed: 0, open: 2}
+    refute Count.met?(counts, %{})
+    assert Count.met?(%{counts | ok: 4}, %{})
+    assert Count.met?(%{counts | refused: 0, ok: 2}, %{})
+    assert JoinRule.approved(counts) == 1
   end
 
   test "the rule's answers" do

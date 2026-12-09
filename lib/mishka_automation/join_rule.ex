@@ -30,7 +30,8 @@ defmodule MishkaAutomation.JoinRule do
 
   `refused` counts the branches among `ok` that ended because a person said no (a rejected or
   ended card with no pipe for that answer): they finished, but what they asked for was refused. A
-  rule that counts approvals, such as the core's `approvals`, takes them out.
+  rule that counts the branches that succeeded, such as the core's `count` and `approvals`, takes
+  them out (`approved/1`); `all` waits for every branch to finish, a refused one too.
 
   ## How many it needs
 
@@ -71,4 +72,11 @@ defmodule MishkaAutomation.JoinRule do
         "Whether the group can no longer be done while branches are still open; it then closes as `unmet/2`. False when not given.",
       optional: true
   end
+
+  @doc """
+  The branches of `counts` that succeeded and that no person refused: `ok - refused`. A rule that
+  counts successes reads this, so a rejected card never counts as one.
+  """
+  @spec approved(counts()) :: integer()
+  def approved(%{ok: ok} = counts), do: ok - Map.get(counts, :refused, 0)
 end
