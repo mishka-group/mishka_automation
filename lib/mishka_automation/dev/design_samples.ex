@@ -581,7 +581,7 @@ defmodule MishkaAutomation.Dev.DesignSamples do
     today = today(made, site_id, midnight)
 
     runs =
-      (today_runs(made, today, today_hours) ++ older_runs(made, today, today_hours, older_hours))
+      (today_runs(made, today, today_hours) ++ older_runs(made, today, older_hours))
       |> newest_failures()
       |> Enum.filter(fn {_at, _entry, kind} -> Map.has_key?(templates, kind) end)
 
@@ -603,6 +603,31 @@ defmodule MishkaAutomation.Dev.DesignSamples do
       repo().query!("ANALYZE mishka_automation_#{table}", [], timeout: :infinity)
     end
   end
+
+  @doc """
+  How many runs the samples write on each day before today, by date, for a fill at `now` whose
+  day began at `midnight`, over `days` days.
+
+  A whole day holds about the board's runs of today (8,496), more or less as the 7-day pulse
+  draws it, whatever the hour of the fill: today holds all of the board's runs even when it is
+  an hour old, so a day before it is a whole day of the 24-hour pulse, not today's hours.
+  """
+  @spec runs_per_day(DateTime.t(), DateTime.t(), pos_integer()) :: %{
+          Date.t() => non_neg_integer()
+        }
+  def runs_per_day(now, midnight, days) do
+    now
+    |> DateTime.add(-days * @day, :second)
+    |> hours(now)
+    |> Enum.filter(&(DateTime.compare(&1.from, midnight) == :lt))
+    |> Enum.group_by(&DateTime.to_date(&1.from))
+    |> Map.new(fn {date, hours} -> {date, older_total(hours)} end)
+  end
+
+  # The runs over hours before today: the board's runs of today for each whole day's weight of the
+  # 24-hour pulse.
+  defp older_total(hours),
+    do: round(@board.today.runs * Enum.sum(Enum.map(hours, & &1.weight)) / Enum.sum(@hours))
 
   # The site's hours over the span, each with its share of the board's pulse: the last 24 by the
   # hours of the 24-hour pulse, the older ones by the six-hour bars of the 7-day pulse.
@@ -686,9 +711,8 @@ defmodule MishkaAutomation.Dev.DesignSamples do
       runs(today.ok, nil, working(made, :today), hours)
   end
 
-  defp older_runs(made, today, today_hours, hours) do
-    scale = @board.today.runs / max(Enum.sum(Enum.map(today_hours, & &1.weight)), 1)
-    total = round(scale * Enum.sum(Enum.map(hours, & &1.weight)))
+  defp older_runs(made, today, hours) do
+    total = older_total(hours)
     failed = @board.week.failed - @board.today.failed
     asked = @board.week.asked - @board.today.asked
     stopped = round(total * today.stopped / max(today.total, 1))
