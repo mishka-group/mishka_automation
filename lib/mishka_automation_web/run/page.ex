@@ -7,8 +7,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   What One run's page (#57) knows about its run, read once and worked out without another query:
 
     * `read/2`, the run as the person may read it, with its workflow, version, site, who started
-      and stopped it, its step runs outside any branch (a group's gate counts its branches), its
-      open decision cards and how many newer runs of its workflow started since (`loads/0`);
+      and stopped it, its own step runs and those of the branches of its "together" groups (a
+      for-each group's gate counts its items' branches), its open decision cards, how each of
+      its people's cards ended (`card_ends`) and how many newer runs of its workflow started
+      since (`loads/0`);
     * `steps/1`, the steps of the definition the run follows, in order, and `lane/1`, each with
       its state in the run: `:done`, `:kept`, `:run`, `:wait`, `:fail`, `:stopped`, `:skipped` or
       `:todo` (not reached), the step run it shows and the meta line under it;
@@ -37,7 +39,9 @@ defmodule MishkaAutomationWeb.Run.Page do
   def loads do
     step_runs =
       StepRun
-      |> Ash.Query.filter(is_nil(branch_id))
+      |> Ash.Query.filter(
+        is_nil(branch_id) or (is_nil(branch.parent_id) and branch.gate.type == "fan_out")
+      )
       |> Ash.Query.sort(inserted_at: :asc)
 
     waits = Ash.Query.filter(Wait, state == :open)
@@ -48,6 +52,7 @@ defmodule MishkaAutomationWeb.Run.Page do
       :current_step_name,
       :newer_count,
       :newest_id,
+      :card_ends,
       workflow: [:actor_role, :trigger_kind, :live_version],
       version: [:number],
       site: [:name],
@@ -107,7 +112,7 @@ defmodule MishkaAutomationWeb.Run.Page do
         state: state,
         step_run: last,
         attempts: tries,
-        meta: meta(state, last, run)
+        meta: answered_meta(last, tries) || meta(state, last, run)
       }
     end
   end
@@ -115,8 +120,11 @@ defmodule MishkaAutomationWeb.Run.Page do
   defp step_runs(%{step_runs: rows}) when is_list(rows), do: rows
   defp step_runs(_run), do: []
 
-  # A step inside a side-by-side group runs in its branches, so the run's own rows hold only the
-  # group's gate: such a step shows its gate's state and counts, by the group it sits in.
+  # The run's own step runs, outside any branch: what the run took, made and kept.
+  defp own_step_runs(run), do: run |> step_runs() |> Enum.filter(&is_nil(&1.branch_id))
+
+  # A step of a "together" group shows its own branch's step runs (`loads/0`); a step of a
+  # for-each group runs once per item, so it shows its gate's state and counts, by its group.
   defp gates(run) do
     groups = Map.new(steps(run), &{&1["id"], &1["group"]})
 
@@ -158,6 +166,47 @@ defmodule MishkaAutomationWeb.Run.Page do
   def meta(:fail, _step_run, _run), do: gettext("stopped")
   def meta(:skipped, _step_run, _run), do: gettext("condition was false")
   def meta(_state, _step_run, _run), do: nil
+
+  # A person's step that woke says how its card ended and how long it waited for the answer, from
+  # the try that sent the card to the one that woke.
+  defp answered_meta(%{state: :succeeded} = last, tries) do
+    case answer_word(last) do
+      nil ->
+        nil
+
+      word ->
+        sent = Enum.find(tries, last, &(&1.key == last.key))
+
+        gettext("%{answer} · %{time}",
+          answer: word,
+          time: took(%{inserted_at: sent.inserted_at, finished_at: last.finished_at})
+        )
+    end
+  end
+
+  defp answered_meta(_last, _tries), do: nil
+
+  @doc """
+  How the step run of a person's step ended, as the lane and "What each step did" say it:
+  "Approved", "Rejected", "Answered", "Changes asked" or "Ended, no answer"; nil for any other.
+  """
+  @spec answer_word(map() | nil) :: String.t() | nil
+  def answer_word(%{state: :succeeded, type: type} = step_run) do
+    case Library.kind(type) do
+      :human -> answer_of(step_run)
+      _other -> nil
+    end
+  end
+
+  def answer_word(_step_run), do: nil
+
+  defp answer_of(%{output: %{"timeout" => true}}), do: gettext("Ended, no answer")
+  defp answer_of(%{outcome: "timed_out"}), do: gettext("Ended, no answer")
+  defp answer_of(%{outcome: "approved"}), do: gettext("Approved")
+  defp answer_of(%{outcome: "rejected"}), do: gettext("Rejected")
+  defp answer_of(%{outcome: "answered"}), do: gettext("Answered")
+  defp answer_of(%{outcome: "changes"}), do: gettext("Changes asked")
+  defp answer_of(_step_run), do: nil
 
   defp waits_for(:human), do: gettext("a person")
   defp waits_for(_kind), do: gettext("its time")
@@ -245,7 +294,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   """
   @spec made(Run.t()) :: [map()]
   def made(run) do
-    for %{output: %{"made" => lines}} <- step_runs(run),
+    for %{output: %{"made" => lines}} <- own_step_runs(run),
         is_list(lines),
         %{"text" => text} = line when is_binary(text) <- lines,
         do: %{text: text, detail: line["detail"]}
@@ -255,20 +304,60 @@ defmodule MishkaAutomationWeb.Run.Page do
   @spec took_all(Run.t()) :: String.t()
   def took_all(run) do
     run
-    |> step_runs()
+    |> own_step_runs()
     |> Enum.reject(&(&1.state == :kept))
     |> Enum.reduce(0, &((took_ms(&1) || 0) + &2))
     |> ms()
   end
 
-  @doc "Whether a person asked a step of the run, in the finished sentence."
-  @spec asked?(Run.t()) :: boolean()
-  def asked?(%{asked: true}), do: true
-  def asked?(run), do: Enum.any?(step_runs(run), &(Library.kind(&1.type) == :human))
+  @doc """
+  What its people did, in the finished sentence: how many of its cards were approved, answered,
+  sent back, rejected and ended with no answer, in every branch (`card_ends`); "A person was
+  asked." when it asked one with none of those, or "Nobody had to be asked."
+  """
+  @spec asked_text(Run.t()) :: String.t()
+  def asked_text(run) do
+    counts = Enum.frequencies(Map.get(run, :card_ends) || [])
+
+    said =
+      for kind <- [:approved, :answered, :changes, :rejected, nil],
+          count = Map.get(counts, kind, 0),
+          count > 0,
+          do: card_end(kind, count)
+
+    case {said, asked?(run)} do
+      {[], true} -> gettext("A person was asked.")
+      {[], false} -> gettext("Nobody had to be asked.")
+      {said, _asked?} -> Enum.join(said, " ")
+    end
+  end
+
+  defp card_end(:approved, count),
+    do: ngettext("One step was approved.", "%{count} steps were approved.", count)
+
+  defp card_end(:answered, count),
+    do: ngettext("One question was answered.", "%{count} questions were answered.", count)
+
+  defp card_end(:changes, count),
+    do:
+      ngettext(
+        "One step was sent back for changes.",
+        "%{count} steps were sent back for changes.",
+        count
+      )
+
+  defp card_end(:rejected, count),
+    do: ngettext("One step was rejected.", "%{count} steps were rejected.", count)
+
+  defp card_end(nil, count),
+    do: ngettext("One card ended with no answer.", "%{count} cards ended with no answer.", count)
+
+  defp asked?(%{asked: true}), do: true
+  defp asked?(run), do: Enum.any?(step_runs(run), &(Library.kind(&1.type) == :human))
 
   @doc "How many steps run again after the step a run was started again from."
   @spec kept_count(Run.t()) :: non_neg_integer()
-  def kept_count(run), do: Enum.count(step_runs(run), &(&1.state == :kept))
+  def kept_count(run), do: Enum.count(own_step_runs(run), &(&1.state == :kept))
 
   @doc "The open decision card of a waiting run, or nil."
   @spec card(Run.t()) :: map() | nil

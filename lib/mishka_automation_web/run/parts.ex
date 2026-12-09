@@ -312,16 +312,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
     do: gettext("Finished well %{ago}", ago: Page.ago(at))
 
   defp finished_text(run, lane) do
-    asked =
-      case Page.asked?(run) do
-        true -> gettext("A person approved one step.")
-        false -> gettext("Nobody had to be asked.")
-      end
-
     gettext("It took %{took} and cost %{cost}. %{asked}",
       took: Page.took_all(run),
       cost: Sample.run_budget(lane).spent,
-      asked: asked
+      asked: Page.asked_text(run)
     )
   end
 
@@ -898,7 +892,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp result_tone(_state), do: "text-[#3a382f]"
 
   defp result(%{state: :succeeded, recorded: true}, _newest?), do: gettext("Recorded, not done")
-  defp result(%{state: :succeeded}, _newest?), do: gettext("Handed on its result")
+
+  defp result(%{state: :succeeded} = row, _newest?),
+    do: Page.answer_word(row) || gettext("Handed on its result")
+
   defp result(%{state: :kept}, _newest?), do: gettext("Kept from the run before")
   defp result(%{state: :running}, true), do: gettext("Working…")
 
