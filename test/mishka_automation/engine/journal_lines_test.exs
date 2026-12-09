@@ -97,7 +97,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
   end
 
   @tag :capture_log
-  test "a retried step has two step runs and its second says round 2", ctx do
+  test "a retried step has two step runs, its second says round 2, and its error ends in one period", ctx do
     calls = :counters.new(1, [])
 
     stub_net(fn conn ->
@@ -132,7 +132,8 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     kinds = ctx |> journal(run) |> Enum.map(&{&1.kind, &1.message})
     assert {"step_retried", retried} = Enum.find(kinds, &(elem(&1, 0) == "step_retried"))
-    assert retried =~ "Try 2"
+    assert retried =~ "The server answered 500. Try 2 starts in"
+    refute retried =~ ".."
 
     assert Enum.any?(kinds, fn {kind, message} ->
              kind == "step_started" and message =~ "try 2"

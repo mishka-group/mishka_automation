@@ -125,7 +125,7 @@ defmodule MishkaAutomation.Engine.Lines do
         "%{step} failed: %{error}. Try %{try} starts in %{count} seconds.",
         seconds,
         step: name(step),
-        error: error,
+        error: trim(error),
         try: step_run.attempt + 1
       )
 
