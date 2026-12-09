@@ -11,7 +11,8 @@ defmodule MishkaAutomation.JoinRule.Count do
   use MishkaAutomation.JoinRule,
     key: "count",
     label: "A number of them",
-    summary: "Done once that many branches succeeded; the rest are skipped."
+    summary: "Done once that many branches succeeded; the rest are skipped.",
+    counted: true
 
   @impl true
   def met?(%{ok: ok, needed: needed}, _options), do: ok >= needed

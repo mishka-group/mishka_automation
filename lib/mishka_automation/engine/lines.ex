@@ -171,15 +171,11 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc "The run's cursor joined a group whose gate closed."
   @spec gate_closed(map(), map(), map(), map()) :: :ok
   def gate_closed(run, step, join_step_run, gate) do
-    message =
-      gettext("%{step}: %{ok} of %{total} branches ended well",
-        step: name(step),
-        ok: gate.branches_ok,
-        total: gate.branches_total
-      )
+    message = gate_sentence(step, gate)
 
     meta = %{
       "ok" => gate.branches_ok,
+      "refused" => gate.branches_refused,
       "failed" => gate.branches_failed,
       "total" => gate.branches_total,
       "closed_as" => to_string(gate.closed_as)
@@ -187,6 +183,23 @@ defmodule MishkaAutomation.Engine.Lines do
 
     write(run, "gate_closed", message, join_step_run, meta, once("gate_closed", join_step_run))
   end
+
+  defp gate_sentence(step, %{branches_refused: refused} = gate) when refused > 0,
+    do:
+      gettext("%{step}: %{approved} of %{total} branches approved, %{refused} refused",
+        step: name(step),
+        approved: gate.branches_ok - refused,
+        refused: refused,
+        total: gate.branches_total
+      )
+
+  defp gate_sentence(step, gate),
+    do:
+      gettext("%{step}: %{ok} of %{total} branches ended well",
+        step: name(step),
+        ok: gate.branches_ok,
+        total: gate.branches_total
+      )
 
   @doc "A step of a for-each's chunk ran over its `count` items, `failed` of them failed."
   @spec chunk_step(map(), map(), map(), non_neg_integer(), non_neg_integer()) :: :ok

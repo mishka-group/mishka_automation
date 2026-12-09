@@ -92,6 +92,7 @@ defmodule MishkaAutomation.Engine.Signals do
       description "A branch ended; its gate counts its items."
       argument :gate_id, :uuid, allow_nil?: false
       argument :ok, :integer, allow_nil?: false
+      argument :refused, :integer, allow_nil?: false, default: 0
       argument :failed, :integer, allow_nil?: false
     end
 

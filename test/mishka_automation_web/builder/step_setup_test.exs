@@ -383,6 +383,11 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     assert has_element?(
              view,
+             "#{form} select[name='form[settings][join]'] option[value=approvals]"
+           )
+
+    assert has_element?(
+             view,
              "#{form} select[name='form[settings][on_failure]'] option[value=continue]"
            )
 

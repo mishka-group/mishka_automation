@@ -19,7 +19,7 @@ defmodule MishkaAutomation.StepRun do
   The step run of a `fan_out` or `for_each` step is its group's gate (ADR 0005): it keeps how many
   branches it opened (`branches_total`), how many must succeed (`branches_needed`, the join's
   `count`), how many may run at once (`window`), what a failure does (`on_failure`), the counts so
-  far (`branches_ok`, `branches_failed`), and how and when it closed (`closed_as`, `closed_at`).
+  far (`branches_ok`, of them `branches_refused` a person said no to, and `branches_failed`), and how and when it closed (`closed_as`, `closed_at`).
   """
 
   use Ash.Resource,
@@ -168,8 +168,10 @@ defmodule MishkaAutomation.StepRun do
       description "A branch ended (`:branch_ended`, inline, under the gate's lock): two atomic adds, then the gate's rule."
       require_atomic? false
       argument :ok, :integer, allow_nil?: false
+      argument :refused, :integer, allow_nil?: false, default: 0
       argument :failed, :integer, allow_nil?: false
       change atomic_update(:branches_ok, expr(branches_ok + ^arg(:ok)))
+      change atomic_update(:branches_refused, expr(branches_refused + ^arg(:refused)))
       change atomic_update(:branches_failed, expr(branches_failed + ^arg(:failed)))
       emit Signals, :slot_freed, dynamic?: true
       change Changes.CloseGate
@@ -342,6 +344,13 @@ defmodule MishkaAutomation.StepRun do
     attribute :branches_needed, :integer, allow_nil?: false, default: 0, public?: true
     attribute :branches_ok, :integer, allow_nil?: false, default: 0, public?: true
     attribute :branches_failed, :integer, allow_nil?: false, default: 0, public?: true
+
+    attribute :branches_refused, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      description: "Of `branches_ok`, the ones a person refused (`MishkaAutomation.JoinRule`)."
+
     attribute :window, :integer, allow_nil?: false, default: 0, public?: true
 
     attribute :join, :string do
@@ -440,7 +449,7 @@ defmodule MishkaAutomation.StepRun do
 
   signals_in do
     from Signals do
-      on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :failed]
+      on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :refused, :failed]
       on :gate_closed, :skip, read_action: :open_in_gate, args: [:gate_id]
 
       on :gate_closed, :cancel_inner_gates,

@@ -10,8 +10,9 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   take. Saved as you type (`MishkaAutomation.Builder.Typed`).
 
   A field shows only in the modes that use it, as `Typed` keeps only those rules: "How many must
-  succeed" needs a together or for-each group whose Done when is a number of them, so a join left
-  in the form by an in-order group never shows it.
+  succeed" needs a together or for-each group whose Done when takes a count (a join rule with
+  `counted: true`, such as "A number of them" or "Enough approvals"), so a join left in the form by
+  an in-order group never shows it.
 
   Every choice comes from the group-rule plugins (`MishkaAutomation.Plugins.infos/1`): the core's
   and whatever another extension adds, never a fixed list. An empty rule takes the workflow's or
@@ -114,7 +115,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "When the group counts as done: once every branch has finished, or once a number of them succeeded (1 is any one)."
+                "When the group counts as done: once every branch has finished, once a number of them succeeded (1 is any one), or once a number of them were approved."
               )
             end
           end
@@ -123,7 +124,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         field :count, :number do
           visible fn state ->
             FormState.value(state, :mode, "in_order") != "in_order" and
-              FormState.value(state, :join, "all") == "count"
+              GroupSetup.counted?(FormState.value(state, :join, "all"))
           end
 
           ui do
@@ -188,6 +189,15 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   @doc "The choices of one kind of group rule, `{label, key}`, from its plugins."
   @spec choices(Plugins.kind()) :: [{String.t(), String.t()}]
   def choices(kind), do: Enum.map(Plugins.infos(kind), &{&1.label, &1.key})
+
+  @doc "Whether the join rule `key` takes the group's count (\"How many must succeed\")."
+  @spec counted?(String.t() | nil) :: boolean()
+  def counted?(key) do
+    case Plugins.fetch(:join_rules, key) do
+      {:ok, module} -> Plugins.values(module).counted
+      :error -> false
+    end
+  end
 
   actions do
     defaults [:read]

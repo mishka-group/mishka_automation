@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Plugins do
   |---|---|---|---|
   | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover` |
   | `:group_modes` | `"automation:group_modes"` | `MishkaAutomation.GroupMode` | `in_order`, `together`, `for_each` |
-  | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count` |
+  | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count`, `approvals` |
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
   | `:fallbacks` | `"automation:fallbacks"` | `MishkaAutomation.Fallback` | `pipe`, `carry_on`, `fail`, `ask` |
   | `:step_families` | `"automation:step_families"` | `MishkaAutomation.StepFamily` | `triggers`, `ai`, `logic`, `actions`, `people` |
@@ -90,7 +90,7 @@ defmodule MishkaAutomation.Plugins do
     join_rules: %{
       event: Events.join_rules(),
       behaviour: JoinRule,
-      core: [JoinRule.All, JoinRule.Count]
+      core: [JoinRule.All, JoinRule.Count, JoinRule.Approvals]
     },
     failure_rules: %{
       event: Events.failure_rules(),

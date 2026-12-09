@@ -15,11 +15,12 @@ defmodule MishkaAutomation.Resources.Changes.CloseGate do
 
   The gate keeps the keys of its join rule (`MishkaAutomation.JoinRule`) and failure rule
   (`MishkaAutomation.FailureRule`), found through `MishkaAutomation.Plugins`. With the counts
-  `%{total, needed, ok, failed, open}`:
+  `%{total, needed, ok, refused, failed, open}`:
 
   1. a branch failed and the failure rule's `on_failed/2` answers `:close`: closes as failed;
   2. the join rule's `met?/2`: closes as succeeded;
-  3. no branch is open: closes as the join rule's `unmet/2` (`:succeeded` when it has none);
+  3. no branch is open, or the join rule's `lost?/2` says it can never be met: closes as the join
+     rule's `unmet/2` (`:succeeded` when it has none);
   4. otherwise it stays open.
 
   A rule no plugin offers any more (turned off mid-run) is replaced by `all` or `fail`.
@@ -54,6 +55,7 @@ defmodule MishkaAutomation.Resources.Changes.CloseGate do
       total: gate.branches_total,
       needed: gate.branches_needed,
       ok: gate.branches_ok,
+      refused: gate.branches_refused,
       failed: gate.branches_failed,
       open: gate.branches_total - gate.branches_ok - gate.branches_failed
     }
@@ -66,9 +68,13 @@ defmodule MishkaAutomation.Resources.Changes.CloseGate do
       failed_now and failure.on_failed(counts, options(gate, "failure")) == :close -> :failed
       join.met?(counts, join_options) -> :succeeded
       counts.open <= 0 -> unmet(join, counts, join_options)
+      lost?(join, counts, join_options) -> unmet(join, counts, join_options)
       true -> nil
     end
   end
+
+  defp lost?(join, counts, options),
+    do: function_exported?(join, :lost?, 2) and join.lost?(counts, options)
 
   defp options(%{rule_options: %{} = options}, key), do: Map.get(options, key) || %{}
   defp options(_gate, _key), do: %{}
