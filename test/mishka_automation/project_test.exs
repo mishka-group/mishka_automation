@@ -203,6 +203,27 @@ defmodule MishkaAutomation.ProjectTest do
     assert moved.project_id == ctx.support.id
   end
 
+  test "a workflow never moves into a project of another site, a master's move included", ctx do
+    workflow = workflow!(ctx, ctx.content)
+    stranger = create_user_with_permissions!([@workflow, @project], site_id: ctx.other.id)
+
+    there =
+      MishkaAutomation.create_project!(%{name: "There"}, actor: stranger, tenant: ctx.other.id)
+
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             MishkaAutomation.move_workflow(workflow, there.id, opts(ctx, ctx.manager))
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             MishkaAutomation.Scope.update(workflow, :move, %{project_id: there.id}, master)
+
+    assert {:ok, %{project_id: project_id}} =
+             MishkaAutomation.get_workflow(workflow.id, opts(ctx, ctx.manager))
+
+    assert project_id == ctx.content.id
+  end
+
   test "lowering a level never raises it, and keeps why", ctx do
     workflow = workflow!(ctx, ctx.content)
     publisher = ctx.people.publisher

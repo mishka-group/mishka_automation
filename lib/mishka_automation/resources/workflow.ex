@@ -503,6 +503,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: false}
       argument :project_id, :uuid, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
+      change set_attribute(:project_id, arg(:project_id))
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -510,7 +511,6 @@ defmodule MishkaAutomation.Workflow do
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
       validate MishkaAutomation.Resources.Validations.PublisherOfTarget
-      change set_attribute(:project_id, arg(:project_id))
     end
 
     update :master_move do
@@ -521,6 +521,7 @@ defmodule MishkaAutomation.Workflow do
       change TenantFromSite
       argument :project_id, :uuid, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
+      change set_attribute(:project_id, arg(:project_id))
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -528,7 +529,6 @@ defmodule MishkaAutomation.Workflow do
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
       validate MishkaAutomation.Resources.Validations.PublisherOfTarget
-      change set_attribute(:project_id, arg(:project_id))
     end
 
     update :lower_level do
