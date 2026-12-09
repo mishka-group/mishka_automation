@@ -241,6 +241,7 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
@@ -316,6 +317,7 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
@@ -332,6 +334,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: false}
       argument :draft, :map, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
     end
 
@@ -343,6 +346,7 @@ defmodule MishkaAutomation.Workflow do
       change TenantFromSite
       argument :draft, :map, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
     end
 

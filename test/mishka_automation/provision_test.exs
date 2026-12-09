@@ -27,7 +27,8 @@ defmodule MishkaAutomation.ProvisionTest do
 
     assert Provision.manifest().app == :mishka_automation
     assert names == Enum.map(Provision.permissions(), &elem(&1, 0))
-    assert length(names) == 16
+    assert length(names) == 18
+    assert "admin:dashboard:automation:script" in names and "admin:api:automation:script" in names
     assert "admin:dashboard:automation:*" in names and "admin:api:automation:*" in names
   end
 
