@@ -27,6 +27,10 @@ defmodule MishkaAutomation.RunEvent do
   again, a card sent, a group opened or joined) is written once, with its step run: the step's
   log and the run's journal both read it.
 
+  A run's start and end (`MishkaAutomation.Activity.kinds/0`) are entries of the core's activity log
+  too (`MishkaAutomation.Activity`), read newest first through two partial indexes on `at`: one per
+  site, one over every site for a master.
+
   A line written with a `key` is written once per run: a job that runs again (a retry after a
   crash) writes the same line with the same key, and the second write adds nothing (identity
   `:one_per_key`).
@@ -74,6 +78,15 @@ defmodule MishkaAutomation.RunEvent do
       index [:run_id, :seq]
       index [:step_run_id, :seq]
       index [:site_id, :at]
+
+      index [:at],
+        name: "mishka_automation_run_events_site_activity_index",
+        where: "kind IN ('run_started', 'run_finished', 'run_failed', 'run_cancelled')"
+
+      index [:at],
+        name: "mishka_automation_run_events_activity_index",
+        where: "kind IN ('run_started', 'run_finished', 'run_failed', 'run_cancelled')",
+        all_tenants?: true
     end
   end
 

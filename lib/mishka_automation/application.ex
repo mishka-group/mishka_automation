@@ -68,6 +68,9 @@ defmodule MishkaAutomation.Application do
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
   @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
+  # Runs in the core's activity log (`activity:sources`).
+  @activity_sources [MishkaAutomation.Activity]
+
   @doc """
   Every mishka_installer hook this extension ships, all of which `start/2` supervises. A hook
   left out of it never registers, so the event it listens on never reaches it. The builder's (the
@@ -92,6 +95,7 @@ defmodule MishkaAutomation.Application do
         @runs_page ++
         @templates_page ++
         @projects_page ++
+        @activity_sources ++
         builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."

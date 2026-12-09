@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Engine.Journal do
       a crash) adds nothing, sends nothing and answers `{:ok, :kept}`
 
   The line is written in AshOban's private context, the only one `:write` allows, and broadcast on
-  `automation:run_event:<run_id>`.
+  `automation:run_event:<run_id>`. A run's start or end tells the core's open activity logs too
+  (`MishkaAutomation.Activity.written/1`).
 
   ## Telemetry
 
@@ -77,7 +78,9 @@ defmodule MishkaAutomation.Engine.Journal do
 
   defp written({:ok, :kept} = kept, _run_id, _kind, _step_run_id), do: kept
 
-  defp written({:ok, _event} = written, run_id, kind, step_run_id) do
+  defp written({:ok, event} = written, run_id, kind, step_run_id) do
+    :ok = MishkaAutomation.Activity.written(event)
+
     :telemetry.execute(@written, %{count: 1}, %{
       run_id: run_id,
       kind: kind,
