@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Rounds in one AI agent step | `automation.ai.max_rounds` | rounds | the AI plugin, still to come |
   | Items in one loop | `automation.groups.max_items` | items | a workflow as it is published, for a group that sets none |
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
-  | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; a workflow's own limit wins |
+  | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |

@@ -7,9 +7,9 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   The Workflow tab of the workflow builder's rail (#33): what the rail shows while nothing is
   chosen on the canvas. It lists the workflow's starts, the main one first, each with its start
   group's name and how it starts, and a press that chooses its trigger to set it up; how long one
-  run may take (the workflow's own limit, or the site's when it has none); for a workflow made from
-  a template, "Made from <template>" with a link to it in the gallery
-  (`MishkaAutomationWeb.Template.Origin`); and how the canvas is used. Choosing a step, a group or a pipe opens its own tab in this one's place.
+  run may take (the workflow's own limit while it is shorter than the site's, else the site's,
+  with why); for a workflow made from a template, "Made from <template>" with a link to it in the
+  gallery (`MishkaAutomationWeb.Template.Origin`); and how the canvas is used. Choosing a step, a group or a pipe opens its own tab in this one's place.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -53,10 +53,32 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
     }
   end
 
-  defp limit(seconds, _session) when is_integer(seconds),
-    do: %{words: StepRail.duration(seconds), own?: true}
+  # The limit a run keeps: the workflow's own while it is shorter, else the site's, which then
+  # says why (`MishkaAutomation.Settings.Defaults.run_limit/2`).
+  defp limit(own, session) do
+    site_id = (session.meta || %{})[:site_id] || session.site_id
+    site = MishkaAutomation.Settings.Defaults.get(site_id).runs.max_seconds
 
-  defp limit(nil, session), do: %{words: StepRail.site_limit(session), own?: false}
+    case {own, site} do
+      {nil, site} ->
+        %{words: StepRail.duration(site), held: :site}
+
+      {own, site} when site > 0 and (own == 0 or own > site) ->
+        %{words: StepRail.duration(site), held: :capped}
+
+      {own, _site} ->
+        %{words: StepRail.duration(own), held: :own}
+    end
+  end
+
+  defp limit_note(%{held: :own}),
+    do: gettext("This workflow's own limit. Change it where the main trigger is set up.")
+
+  defp limit_note(%{held: :site}),
+    do: gettext("The site's limit. Give this workflow its own where the main trigger is set up.")
+
+  defp limit_note(%{held: :capped, words: words}),
+    do: gettext("Your site stops runs after %{time}, so runs end then.", time: words)
 
   defp counts(graph) do
     %{
@@ -138,13 +160,11 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
           <p class="m-0 text-[12.5px] font-semibold text-(--pb-ink)" data-testid="workflow-rail-limit">
             {@limit.words}
           </p>
-          <p class="m-0 mt-1 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-hint)">
-            {if @limit.own?,
-              do: gettext("This workflow's own limit. Change it where the main trigger is set up."),
-              else:
-                gettext(
-                  "The site's limit. Give this workflow its own where the main trigger is set up."
-                )}
+          <p
+            class="m-0 mt-1 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-hint)"
+            data-testid="workflow-rail-limit-note"
+          >
+            {limit_note(@limit)}
           </p>
         </section>
 

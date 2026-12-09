@@ -770,6 +770,59 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).card_wait_hours == nil
     end
 
+    test "the run limit says when the site's shorter limit ends runs first, and only then", ctx do
+      MishkaCmsCore.Settings.put(
+        MishkaAutomation.Settings.Defaults.setting_keys().max_seconds,
+        3600,
+        site_id: ctx.site.id
+      )
+
+      field = "[id^=workflow-settings][id$=-field-max_run_seconds]"
+      note = "Your site stops runs after 1 hour, so runs end then."
+      with_own = fn own -> ctx |> live!() |> Ash.Seed.update!(%{max_run_seconds: own}) end
+
+      for {own, shown?} <- [{86_400, true}, {0, true}, {600, false}, {nil, false}] do
+        view = settings(ctx.conn, with_own.(own))
+        assert has_element?(view, field, note) == shown?, "own limit #{inspect(own)}"
+      end
+
+      view = settings(ctx.conn, with_own.(600))
+
+      view
+      |> form("[id^=workflow-settings] form")
+      |> render_change(%{"form" => %{"max_run_seconds" => "0"}})
+
+      assert has_element?(view, field, note)
+
+      MishkaCmsCore.Settings.put(
+        MishkaAutomation.Settings.Defaults.setting_keys().max_seconds,
+        0,
+        site_id: ctx.site.id
+      )
+
+      refute has_element?(settings(ctx.conn, with_own.(0)), field, "Your site stops runs")
+    end
+
+    test "a card wait says when the run's time ends it first, as the site counts waiting", ctx do
+      keys = MishkaAutomation.Settings.Defaults.setting_keys()
+      MishkaCmsCore.Settings.put(keys.max_seconds, 3600, site_id: ctx.site.id)
+      field = "[id^=workflow-settings][id$=-field-card_wait_hours]"
+
+      note =
+        "Your site counts time waiting for a person, so a card ends when its run's 1 hour runs out."
+
+      workflow =
+        MishkaAutomation.update_workflow_settings!(live!(ctx), %{card_wait_hours: 24}, ctx.opts)
+
+      refute has_element?(settings(ctx.conn, workflow), field, note)
+
+      MishkaCmsCore.Settings.put(keys.count_waiting, true, site_id: ctx.site.id)
+      assert has_element?(settings(ctx.conn, workflow), field, note)
+
+      hour = MishkaAutomation.update_workflow_settings!(workflow, %{card_wait_hours: 1}, ctx.opts)
+      refute has_element?(settings(ctx.conn, hour), field, note)
+    end
+
     test "a tab change while the settings hold changes asks first", ctx do
       workflow = live!(ctx)
       view = settings(ctx.conn, workflow)

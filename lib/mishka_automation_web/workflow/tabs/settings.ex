@@ -51,10 +51,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   end
 
   defp choices(site_id) do
+    runs = Defaults.get(site_id).runs
     cards = MishkaAutomation.Decisions.Settings.get(site_id)
 
     %{
-      site_limit: Defaults.get(site_id).runs.max_seconds,
+      site_limit: runs.max_seconds,
+      count_waiting: runs.count_waiting,
       card_hours: cards.ends_after,
       remind_minutes: cards.remind_after
     }
@@ -198,8 +200,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
 
   @doc """
   What the settings form opens with for `workflow`, with the choices read for it: the site's run
-  limit (`site_limit`) and its cards' wait and reminder (`card_hours`, `remind_minutes`) under
-  `site`, so the form names the site's defaults.
+  limit (`site_limit`), whether it counts time waiting for a person (`count_waiting`), and its
+  cards' wait and reminder (`card_hours`, `remind_minutes`) under `site`, so the form names the
+  site's defaults and says when the site's limit ends a run or a card first.
   """
   @spec defaults(map(), map()) :: map()
   def defaults(workflow, choices) do

@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Workflow.Tabs.Settings, as: Tab
@@ -177,10 +178,13 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "A card waits for at most") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Unless its step sets its own. Then the step does what it is set to do for no answer."
+            description fn state ->
+              with_note(
+                dgettext(
+                  "mishka_gervaz",
+                  "Unless its step sets its own. Then the step does what it is set to do for no answer."
+                ),
+                card_note(state)
               )
             end
           end
@@ -246,10 +250,13 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "A run may take at most") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Also set in the builder, beside the trigger: both are the same value."
+            description fn state ->
+              with_note(
+                dgettext(
+                  "mishka_gervaz",
+                  "Also set in the builder, beside the trigger: both are the same value."
+                ),
+                run_note(state)
               )
             end
           end
@@ -315,9 +322,84 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     end
   end
 
+  @doc """
+  The note under "A run may take at most" when the site's limit ends a run before the one picked
+  (a longer time, or "No limit"): `nil` when the pick holds. The pick is the form's, as typed, so
+  the note follows a change before it is saved.
+  """
+  @spec run_note(map()) :: String.t() | nil
+  def run_note(state) do
+    case {picked(state, :max_run_seconds), site(state)[:site_limit]} do
+      {own, limit}
+      when is_integer(own) and is_integer(limit) and limit > 0 and (own == 0 or own > limit) ->
+        dgettext("mishka_gervaz", "Your site stops runs after %{time}, so runs end then.",
+          time: Tab.duration(limit)
+        )
+
+      _holds ->
+        nil
+    end
+  end
+
+  @doc """
+  The note under "A card waits for at most" when the site counts time waiting for a person and the
+  run's limit (`run_note/1`'s, as picked) ends before the card's wait (as picked, else the site's):
+  the card ends with its run then. `nil` when the wait holds.
+  """
+  @spec card_note(map()) :: String.t() | nil
+  def card_note(state) do
+    site = site(state)
+    hours = picked(state, :card_wait_hours) || site[:card_hours]
+    own = picked(state, :max_run_seconds)
+    limit = Defaults.run_limit(own, %{runs: %{max_seconds: site[:site_limit]}})
+
+    case site[:count_waiting] == true and is_integer(limit) and is_integer(hours) and
+           limit < hours * 3600 do
+      true ->
+        dgettext(
+          "mishka_gervaz",
+          "Your site counts time waiting for a person, so a card ends when its run's %{time} runs out.",
+          time: Tab.duration(limit)
+        )
+
+      false ->
+        nil
+    end
+  end
+
   @doc false
   @spec site(map()) :: map()
   def site(state), do: (state.defaults || %{})[:site] || %{}
+
+  # The form's value of `field` as typed, else what it opened with; empty is nil.
+  defp picked(state, field) do
+    typed =
+      case state do
+        %{form: %Phoenix.HTML.Form{} = form} -> Phoenix.HTML.Form.input_value(form, field)
+        _no_form -> nil
+      end
+
+    case typed do
+      nil -> number((state.defaults || %{})[field])
+      typed -> number(typed)
+    end
+  end
+
+  defp number(value) when is_integer(value), do: value
+
+  defp number(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {number, ""} -> number
+      _blank -> nil
+    end
+  end
+
+  defp number(_none), do: nil
+
+  @doc false
+  @spec with_note(String.t(), String.t() | nil) :: String.t()
+  def with_note(text, nil), do: text
+  def with_note(text, note), do: text <> " " <> note
 
   @doc """
   The site's default in words for the first choice of `field` (`:card_wait_hours` or

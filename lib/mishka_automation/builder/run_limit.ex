@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Builder.RunLimit do
   @moduledoc """
   The workflow's own time limit for a run (`limits.max_run_seconds`), set where its trigger is
-  set up and saved as you type (`MishkaAutomation.Builder.Typed`). Empty takes the site's
-  Automation setting (`MishkaAutomation.Settings.Defaults.run_limit/2`); `0` is no limit.
+  set up and saved as you type (`MishkaAutomation.Builder.Typed`). Empty or `0` takes the site's
+  Automation setting, which also caps a longer one (`MishkaAutomation.Settings.Defaults.run_limit/2`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Builder.RunLimit do
             description fn state ->
               dgettext(
                 "mishka_gervaz",
-                "Empty takes the site's: %{site}. 0 is no limit. At most 30 days (2592000).",
+                "Empty or 0 takes the site's: %{site}. Its own may only be shorter. At most 30 days (2592000).",
                 site: state.defaults[:site_limit]
               )
             end
