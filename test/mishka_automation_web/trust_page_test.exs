@@ -365,6 +365,12 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     view = open(as(ctx.admin))
 
     assert has_element?(view, "[data-testid=trust-budget-month]")
+
+    assert has_element?(
+             view,
+             "[data-testid=trust-budget-month] [data-testid=trust-budget-month-sample]"
+           )
+
     view |> element("[data-testid=trust-budget-view-today]") |> render_click()
     assert has_element?(view, "[data-testid=trust-budget-today]")
     view |> element("[data-testid=trust-new-budget]") |> render_click()

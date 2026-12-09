@@ -691,6 +691,15 @@ defmodule MishkaAutomationWeb.Trust.Parts do
               <span class="mk-tick">{Sample.money(@month.used)}</span>
             </span>
             <span class={muted()}>{gettext("of %{cap}", cap: Sample.money(@month.cap, 0))}</span>
+            <Components.sample_chip
+              title={
+                gettext(
+                  "Budgets and spend come with the AI steps. Every number here is a sample until then."
+                )
+              }
+              class="self-center"
+              testid="trust-budget-month-sample"
+            />
           </div>
           <div class="mt-1 text-[11.5px] font-bold text-[#177a53]">{@month.forecast}</div>
           <button
