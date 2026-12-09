@@ -30,19 +30,12 @@ defmodule MishkaAutomation.RunExport do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
+    fragments: [MishkaAutomation.Resources.Fragments.PersonalFile],
     extensions: [AshOban, MishkaGervaz.Resource]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
-  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-
-  @areas [
-    "admin:dashboard:automation:run",
-    "admin:api:automation:run",
-    "admin:dashboard:automation:workflow",
-    "admin:api:automation:workflow"
-  ]
 
   postgres do
     table "mishka_automation_run_exports"
@@ -217,20 +210,14 @@ defmodule MishkaAutomation.RunExport do
   end
 
   policies do
-    bypass [action([:engine_read, :build, :fail, :sweep]), AshOban.Checks.AshObanInteraction] do
-      authorize_if always()
-    end
-
-    policy action([:engine_read, :build, :fail, :sweep]) do
-      forbid_if always()
-    end
-
     policy action(:make) do
-      authorize_if {AccessPermissions, permissions: @areas}
-    end
-
-    policy action(:read) do
-      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
+                    permissions: [
+                      "admin:dashboard:automation:run",
+                      "admin:api:automation:run",
+                      "admin:dashboard:automation:workflow",
+                      "admin:api:automation:workflow"
+                    ]}
     end
   end
 
@@ -278,18 +265,5 @@ defmodule MishkaAutomation.RunExport do
 
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
-  end
-
-  relationships do
-    belongs_to :site, MishkaCmsCore.Runtime.Site do
-      domain MishkaCmsCore.Runtime
-      public? true
-    end
-
-    belongs_to :user, MishkaCmsCore.Accounts.User do
-      domain MishkaCmsCore.Accounts
-      allow_nil? false
-      public? true
-    end
   end
 end
