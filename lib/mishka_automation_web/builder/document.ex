@@ -61,7 +61,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
-  made; `problems/2` is what the draft as it stands would not publish with. A line drawn from one
+  made, and refuses a change that adds a Lua script or changes one (a Run a Lua script step's
+  code, a group's Lua expression) for a person without the script permission, in the sentence the
+  save would refuse it with (`MishkaAutomation.Resources.Validations.ScriptWriter`); `problems/2` is what the draft as it stands would not publish with. A line drawn from one
   trigger's line into another's is a pipe that joins another line (`MishkaAutomation.PipeKind.Meet`),
   and a line leaves to another line once. A trigger is never moved by hand; the main start is
   never removed, and another start only from its Step tab (`TriggerPart.remove_start/2`, whose
@@ -112,6 +114,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
   alias MishkaAutomation.Settings.Defaults
@@ -1142,14 +1145,88 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @impl true
-  def check(%{kind: :remove_node, id: id} = op, document, ctx) do
+  def check(op, document, ctx) do
+    with :ok <- lua_rule(op, document, ctx), do: op_rule(op, document, ctx)
+  end
+
+  defp op_rule(%{kind: :remove_node, id: id} = op, document, ctx) do
     case trigger_node(document, id) do
       nil -> rule(op, document)
       node -> remove_trigger_rule(node, ctx)
     end
   end
 
-  def check(op, document, _ctx), do: rule(op, document)
+  defp op_rule(op, document, _ctx), do: rule(op, document)
+
+  # Lua is written only with the script permission (`ScriptWriter`): a change that adds a script
+  # or changes one is refused before it lands, in the workflow's own sentence; moving, renaming or
+  # removing one is anyone's who edits the workflow.
+  defp lua_rule(op, document, ctx) do
+    {before, after_op} = lua(op, document)
+
+    case ScriptWriter.written?(after_op, before) and not ScriptWriter.writer?(ctx[:actor]) do
+      true -> {:error, ScriptWriter.refusal()}
+      false -> :ok
+    end
+  end
+
+  # The Lua the parts an op adds, changes or puts in place hold, before it and after it.
+  defp lua(%{kind: :add_node, item: item}, _document), do: {%{}, part_lua(:node, item)}
+  defp lua(%{kind: :add_container, item: item}, _document), do: {%{}, part_lua(:container, item)}
+
+  defp lua(%{kind: :set_data, id: id, path: [_ | _] = path, value: value}, document) do
+    case part(document, id) do
+      nil ->
+        {%{}, %{}}
+
+      {kind, item} ->
+        data = item |> Helpers.field(:data) |> stored() |> data_at(path, Shapes.to_data(value))
+        {part_lua(kind, item), part_lua(kind, Map.put(plain(item), "data", data))}
+    end
+  end
+
+  defp lua(%{kind: :replace, graph: graph}, document),
+    do: {graph_lua(document), graph_lua(graph)}
+
+  defp lua(_op, _document), do: {%{}, %{}}
+
+  defp part(document, id) do
+    case Enum.find(document.nodes, &(Helpers.field(&1, :id) == id)) do
+      nil ->
+        case Enum.find(document.containers, &(Helpers.field(&1, :id) == id)) do
+          nil -> nil
+          container -> {:container, container}
+        end
+
+      node ->
+        {:node, node}
+    end
+  end
+
+  defp part_lua(:node, node), do: ScriptWriter.scripts(%{"steps" => [step(node)]})
+  defp part_lua(:container, group), do: ScriptWriter.scripts(%{"groups" => [group(group, %{})]})
+
+  defp graph_lua(graph) do
+    ScriptWriter.scripts(%{
+      "steps" => graph |> Helpers.field(:nodes) |> List.wrap() |> Enum.map(&step/1),
+      "groups" => graph |> Helpers.field(:containers) |> List.wrap() |> Enum.map(&group(&1, %{}))
+    })
+  end
+
+  # `MishkaCmsBuilder.Graph.Op`'s `:set_data`: `value` at `path` in an item's data, `nil` taking
+  # the key out.
+  defp data_at(data, [key], nil), do: Map.delete(data, key)
+  defp data_at(data, [key], value), do: Map.put(data, key, value)
+
+  defp data_at(data, [key | rest], value) do
+    inner =
+      case Map.get(data, key) do
+        %{} = map -> map
+        _other -> %{}
+      end
+
+    Map.put(data, key, data_at(inner, rest, value))
+  end
 
   # The main start stays; another start goes only from its Step tab, whose ops name it.
   defp remove_trigger_rule(node, ctx) do

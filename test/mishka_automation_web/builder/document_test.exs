@@ -723,6 +723,64 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert sentence == ScriptWriter.refusal()
       refute sentence =~ "Validation failed"
     end
+
+    test "check/3 refuses a new script, a changed one or a Lua join to a person without it",
+         %{plain: plain, graph: graph, editor: editor} do
+      refused = {:error, ScriptWriter.refusal()}
+      ctx = %{actor: editor}
+      add = %{kind: :add_node, container: "collect", item: lua_node("lua", "return 1")}
+
+      assert Document.check(add, plain, ctx) == refused
+      assert Document.check(add, plain, %{}) == refused
+
+      {:ok, op} = Op.build(add)
+      {:ok, with_lua, _focus} = Op.apply_to(op, graph)
+      lua = Graph.dump(with_lua)
+      code = %{kind: :set_data, id: "lua", path: ["settings", "code"], value: "return 2"}
+
+      assert Document.check(code, lua, ctx) == refused
+      assert Document.check(%{code | value: "return 1"}, lua, ctx) == :ok
+
+      assert Document.check(%{code | path: ["settings", "time_limit_ms"], value: 9}, lua, ctx) ==
+               :ok
+
+      join = %{kind: :set_data, id: "decide", path: ["rules"], value: %{"join" => "script"}}
+      assert Document.check(join, plain, ctx) == refused
+
+      assert Document.check(%{kind: :replace, graph: with_lua}, plain, ctx) == refused
+      assert Document.check(%{kind: :replace, graph: with_lua}, lua, ctx) == :ok
+
+      group = %{
+        kind: :add_container,
+        item: %{
+          "id" => "gate",
+          "label" => "Gate",
+          "data" => %{"rules" => %{"join" => "script", "join_options" => %{"expression" => "ok"}}}
+        }
+      }
+
+      assert Document.check(group, plain, ctx) == refused
+    end
+
+    test "check/3 lets the same person move or remove a script, and a writer write one",
+         %{plain: plain, graph: graph, editor: editor, admin: admin} do
+      add = %{kind: :add_node, container: "collect", item: lua_node("lua", "return 1")}
+      {:ok, op} = Op.build(add)
+      {:ok, with_lua, _focus} = Op.apply_to(op, graph)
+      lua = Graph.dump(with_lua)
+
+      for op <- [
+            %{kind: :move_node, id: "lua", container: "decide", index: 1},
+            %{kind: :remove_node, id: "lua"},
+            %{kind: :rename, id: "lua", label: "Count"}
+          ],
+          do: assert(Document.check(op, lua, %{actor: editor}) == :ok)
+
+      assert Document.check(add, plain, %{actor: admin}) == :ok
+
+      code = %{kind: :set_data, id: "lua", path: ["settings", "code"], value: "return 2"}
+      assert Document.check(code, lua, %{actor: admin}) == :ok
+    end
   end
 
   describe "new_edge/4, a line dragged between groups" do
