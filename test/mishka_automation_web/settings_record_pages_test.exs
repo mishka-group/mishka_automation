@@ -298,6 +298,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.conn, path(ctx.connection, site: true))
       assert has_element?(view, "[data-testid=connection-page] h1", "Help desk")
       assert has_element?(view, "[data-testid=connection-site]", ctx.site.name)
+      assert has_element?(view, "[data-testid=connection-change][data-kind=added]", "Added")
 
       {:ok, view, _html} = live(ctx.conn, path(theirs, site: true))
       assert has_element?(view, "[data-testid=connection-site]", "shop")

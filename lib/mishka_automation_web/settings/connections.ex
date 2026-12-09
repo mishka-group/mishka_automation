@@ -188,19 +188,14 @@ defmodule MishkaAutomationWeb.Settings.Connections do
 
   @doc """
   The latest entries of `connection`'s history (`MishkaAutomation.ConnectionChange`), newest
-  first, with who did each as `actor` may see them, in one read: a master's through
-  `:master_of_connection`. Nothing when `actor` may not read them.
+  first, with who did each as `actor` may see them, in one read in the connection's own site
+  (`:of_connection`), a master's too: who did each (`by_text`) is loaded in that site, which a
+  read across sites cannot do. Nothing when `actor` may not read them.
   """
   @spec history(map(), Connection.t()) :: [MishkaAutomation.ConnectionChange.t()]
   def history(actor, %Connection{id: id, site_id: site_id}) do
-    {action, tenant} =
-      case actor do
-        %{site_id: nil} -> {:master_of_connection, nil}
-        _site_user -> {:of_connection, site_id}
-      end
-
     MishkaAutomation.ConnectionChange
-    |> Ash.Query.for_read(action, %{connection_id: id}, actor: actor, tenant: tenant)
+    |> Ash.Query.for_read(:of_connection, %{connection_id: id}, actor: actor, tenant: site_id)
     |> Ash.Query.load(:by_text)
     |> Ash.read(page: [limit: @history])
     |> case do
