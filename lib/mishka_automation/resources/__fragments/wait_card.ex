@@ -41,6 +41,11 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
   actor may answer (`MishkaAutomation.Resources.Preparations.MayAnswer`, in the database). The
   Decisions page counts each tab with the same read. With no tenant they read every site's cards,
   for a master on All sites; a site user still reads only their own site's.
+
+  Their arguments narrow the deck (#124): `site_id` and `workflow_id`, the master's site and
+  workflow picks (`MishkaAutomation.Resources.Preparations.DeckPicks`; a site user's `site_id` for
+  another site reads nothing), and `only_mine`, "Assigned to me" for someone who reads more than
+  the cards that name them (`MayAnswer.reads_all?/1`): only those cards.
   """
 
   use Spark.Dsl.Fragment,
@@ -107,27 +112,63 @@ defmodule MishkaAutomation.Resources.Fragments.WaitCard do
 
     read :deck_waiting do
       multitenancy :allow_global
+
+      argument :site_id, :uuid,
+        description: "Only this site's cards; a site user's own site only."
+
+      argument :workflow_id, :uuid, description: "Only this workflow's cards."
+
+      argument :only_mine, :boolean,
+        allow_nil?: false,
+        default: false,
+        description: "Only the cards that name the actor, for someone who reads more."
+
       description "The cards waiting for an answer that the actor may answer, oldest first."
       filter expr(kind == :decision and state == :open)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
+      prepare MishkaAutomation.Resources.Preparations.DeckPicks
       prepare build(sort: [inserted_at: :asc, id: :asc])
       pagination keyset?: true, offset?: true, required?: false, default_limit: 50
     end
 
     read :deck_answered do
       multitenancy :allow_global
+
+      argument :site_id, :uuid,
+        description: "Only this site's cards; a site user's own site only."
+
+      argument :workflow_id, :uuid, description: "Only this workflow's cards."
+
+      argument :only_mine, :boolean,
+        allow_nil?: false,
+        default: false,
+        description: "Only the cards that name the actor, for someone who reads more."
+
       description "The answered cards the actor may answer, newest answer first."
       filter expr(kind == :decision and state == :answered)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
+      prepare MishkaAutomation.Resources.Preparations.DeckPicks
       prepare build(sort: [answered_at: :desc, id: :desc])
       pagination keyset?: true, offset?: true, required?: false, default_limit: 20
     end
 
     read :deck_expired do
       multitenancy :allow_global
+
+      argument :site_id, :uuid,
+        description: "Only this site's cards; a site user's own site only."
+
+      argument :workflow_id, :uuid, description: "Only this workflow's cards."
+
+      argument :only_mine, :boolean,
+        allow_nil?: false,
+        default: false,
+        description: "Only the cards that name the actor, for someone who reads more."
+
       description "The cards that ended with no answer, that the actor may answer, newest first."
       filter expr(kind == :decision and state == :expired)
       prepare MishkaAutomation.Resources.Preparations.MayAnswer
+      prepare MishkaAutomation.Resources.Preparations.DeckPicks
       prepare build(sort: [until: :desc, id: :desc])
       pagination keyset?: true, offset?: true, required?: false, default_limit: 20
     end

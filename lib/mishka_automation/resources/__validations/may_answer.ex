@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   Who may answer a decision: a person named in its `answered_by` as `user:<id>`, a member of the
   run's project holding at least `role:<role>` whose membership lets the project's cards reach
   them (`MishkaAutomation.ProjectMember`'s `may_answer`), or a holder of `permission:<name>`. A
-  master and a person holding all of Automation may answer any. A level card (a request to raise a workflow's
+  master and a person holding all of Automation may answer any; a site's full admin in the CMS
+  (`*`, `admin:*` or `admin:dashboard:*`, `MishkaCmsCore.Accounts.Helper.full_admin?/2`) holds it
+  through the wildcard, so they answer any card of their own site. A level card (a request to raise a workflow's
   level) only a person who may raise the workflow that far answers
   (`MishkaAutomation.Workflow.Trust.may_raise/3`: the owner, a master, or a publisher of its
   project whose ceiling reaches the level asked for), whoever it names, and the refusal says why. The membership is read as the actor, through
