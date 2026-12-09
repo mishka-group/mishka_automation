@@ -227,6 +227,7 @@ defmodule MishkaAutomation.Engine.Walk do
       data: owner.given(state),
       resume: resume,
       sandbox: state.run.sandbox,
+      stand_in: stand_in(state.run, step["id"]),
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
@@ -905,4 +906,12 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp wait_ms(nil), do: 0
   defp wait_ms(until), do: max(DateTime.diff(until, DateTime.utc_now(), :millisecond), 0)
+
+  @doc """
+  The stand-in a sandbox run gave step `id` (`MishkaAutomation.Run`'s `stand_ins`), which the
+  sandbox answers in its place; nil for a real run or a step with none.
+  """
+  @spec stand_in(map(), String.t()) :: map() | nil
+  def stand_in(%{sandbox: true, stand_ins: %{} = stand_ins}, id), do: Map.get(stand_ins, id)
+  def stand_in(_run, _id), do: nil
 end

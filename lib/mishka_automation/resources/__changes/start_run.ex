@@ -17,6 +17,12 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   start (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins) may
   refuse it with their sentence.
 
+  Stand-in answers (`stand_ins`, a step id to `%{"outcome" => ..., "output" => ...}`) are taken
+  only by a sandbox run. Each names a step of the definition and one of its step type's outcomes,
+  and its output is a map (empty when not given); anything else is refused on `stand_ins` with a
+  sentence that names the step. They are kept with text keys, as the sandbox reads them
+  (`MishkaAutomation.Engine.Sandbox`).
+
   A run begins at one start (`start_key`): the `start_key` argument (Preview, a run by hand), else
   the one its trigger fired (`MishkaAutomation.Resources.Changes.PutTriggerStart`), else the main
   one. Its cursor (`current_step_id`) is put on that start's entry, and `steps_total` counts the
@@ -59,7 +65,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
          {:ok, input} <-
-           input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}) do
+           input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}),
+         {:ok, stand_ins} <-
+           stand_ins(Changeset.get_attribute(changeset, :stand_ins) || %{}, sandbox, definition) do
       Changeset.force_change_attributes(changeset, %{
         version_id: version_id,
         definition: snapshot(version_id, definition),
@@ -69,7 +77,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         steps_total: definition |> Definition.line(key) |> MapSet.size(),
         deadline_at: deadline(workflow.max_run_seconds, defaults),
         waiting_counts: defaults.runs.count_waiting,
-        input: input
+        input: input,
+        stand_ins: stand_ins
       })
       |> held(workflow, sandbox)
     else
@@ -184,6 +193,50 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   defp pinned(_workflow, _sandbox, _draft?),
     do: {:error, :workflow_id, gettext("An archived workflow starts nothing.")}
+
+  defp stand_ins(given, _sandbox, _definition) when map_size(given) == 0, do: {:ok, %{}}
+
+  defp stand_ins(_given, false, _definition),
+    do: {:error, :stand_ins, gettext("Stand-in answers are for a sandbox run only.")}
+
+  defp stand_ins(given, true, definition) do
+    Enum.reduce_while(given, {:ok, %{}}, fn {id, answer}, {:ok, kept} ->
+      case stand_in(to_string(id), answer, definition) do
+        {:ok, checked} -> {:cont, {:ok, Map.put(kept, to_string(id), checked)}}
+        {:error, message} -> {:halt, {:error, :stand_ins, message}}
+      end
+    end)
+  end
+
+  defp stand_in(id, answer, definition) when is_map(answer) do
+    outcome = answer |> given(:outcome) |> then(&(&1 && to_string(&1)))
+    output = given(answer, :output) || %{}
+
+    with %{} = step <- Enum.find(definition.steps, &(&1.id == id)) || {:error, no_step(id)},
+         {:ok, outcomes} <- outcomes(step),
+         true <- outcome in outcomes || {:error, no_outcome(id, outcomes)},
+         true <-
+           is_map(output) ||
+             {:error, gettext("The stand-in output of %{step} must be a map.", step: id)} do
+      {:ok, %{"outcome" => outcome, "output" => output}}
+    end
+  end
+
+  defp stand_in(id, _answer, _definition),
+    do: {:error, gettext("The stand-in of %{step} must give an outcome and an output.", step: id)}
+
+  defp given(answer, key), do: Map.get(answer, Atom.to_string(key), Map.get(answer, key))
+
+  defp outcomes(step), do: {:ok, Definition.step_type_info(step).outcomes}
+
+  defp no_step(id), do: gettext("This workflow has no step %{step} to stand in for.", step: id)
+
+  defp no_outcome(id, outcomes),
+    do:
+      gettext("The stand-in of %{step} must answer one of: %{outcomes}.",
+        step: id,
+        outcomes: Enum.join(outcomes, ", ")
+      )
 
   defp built({:ok, definition}), do: {:ok, definition}
 

@@ -201,7 +201,7 @@ defmodule MishkaAutomation.Run do
     create :start do
       description "Starts a run of a workflow of the person's own site by hand, with its input, optionally in the sandbox."
       primary? true
-      accept [:workflow_id, :input, :sandbox, :reason]
+      accept [:workflow_id, :input, :sandbox, :reason, :stand_ins]
 
       argument :draft, :boolean do
         default false
@@ -230,7 +230,7 @@ defmodule MishkaAutomation.Run do
 
     create :master_start do
       description "Starts a run of a workflow of the site `site_id` (the workflow's) by hand: a master."
-      accept [:workflow_id, :input, :sandbox, :reason, :site_id]
+      accept [:workflow_id, :input, :sandbox, :reason, :stand_ins, :site_id]
 
       argument :draft, :boolean do
         default false
@@ -517,6 +517,14 @@ defmodule MishkaAutomation.Run do
     end
 
     attribute :input, :map, allow_nil?: false, default: %{}, public?: true
+
+    attribute :stand_ins, :map do
+      allow_nil? false
+      default %{}
+      public? true
+
+      description "A sandbox run's stand-in answers: a step id to `%{\"outcome\" => ..., \"output\" => ...}`, answered in that step's place (`MishkaAutomation.Engine.Sandbox`)."
+    end
 
     attribute :data, :map do
       allow_nil? false

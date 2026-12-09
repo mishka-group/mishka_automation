@@ -16,11 +16,18 @@ defmodule MishkaAutomation.Engine.Sandbox do
     * A step that asks a person (`kind: :human`) does not open a card: the sandbox answers it at
       once with its first outcome (an approval is approved), and its output says so.
     * Everything else runs as in a real run: a condition, a delay, a fan-out, a read with no effect.
+    * A step the run gave a stand-in for (`MishkaAutomation.Run`'s `stand_ins`, its step id to
+      `%{"outcome" => ..., "output" => ...}`) answers that outcome and output before any of the
+      above, for a read too, for each item of a fan-out and for a person's step: the sandbox tries
+      the path a real answer would take. Its step run is marked `recorded`, and its output carries
+      `"stand_in" => true`.
 
   ## Telemetry
 
   `[:mishka_cms, :automation_sandbox, :recorded]` for each step the sandbox wrote down instead of
   running, with `:run_id`, `:step_id`, `:type` and `:why` (`:effect` or `:person`).
+  `[:mishka_cms, :automation_sandbox, :stand_in]` for each step answered by its stand-in, with
+  `:run_id`, `:step_id`, `:type` and `:outcome`.
   """
 
   alias MishkaAutomation.Engine.Lines
@@ -32,6 +39,24 @@ defmodule MishkaAutomation.Engine.Sandbox do
   piece's context; `:run` when it runs for real (not a sandbox run, or a step with no effect).
   """
   @spec instead(module(), struct() | nil, map()) :: :run | {:ok, map()}
+  def instead(
+        module,
+        _settings,
+        %{sandbox: true, stand_in: %{"outcome" => outcome} = given} = context
+      ) do
+    %{key: type} = Plugins.values(module)
+
+    :telemetry.execute([:mishka_cms, :automation_sandbox, :stand_in], %{}, %{
+      run_id: context[:run_id],
+      step_id: context[:step_id],
+      type: type,
+      outcome: outcome
+    })
+
+    output = given |> Map.get("output", %{}) |> Map.put("stand_in", true)
+    {:ok, %{outcome: outcome, output: output, recorded: true}}
+  end
+
   def instead(module, settings, %{sandbox: true} = context) do
     Plugins.values(module) |> why() |> answer(module, settings, context)
   end

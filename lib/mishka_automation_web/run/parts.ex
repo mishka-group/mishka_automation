@@ -206,7 +206,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             :if={step.step_run && step.step_run.recorded}
             class="text-[12.5px] font-semibold"
           >
-            ✓ {gettext("\"%{step}\" would have run: recorded, not done", step: step.name)}
+            ✓ {would(step)}
           </li>
           <li :for={line <- @made} class="text-[12.5px] font-semibold">✓ {line.text}</li>
         </ul>
@@ -409,8 +409,17 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <div class="flex flex-wrap items-center gap-2">
         <Stepper.pill state={@step.state} testid="run-record-state" />
         <Components.chip testid="run-record-time">{time_chip(@step)}</Components.chip>
-        <Components.chip :if={@step.step_run && @step.step_run.recorded} testid="run-record-recorded">
+        <Components.chip
+          :if={@step.step_run && @step.step_run.recorded && not stand_in?(@step.step_run)}
+          testid="run-record-recorded"
+        >
           {gettext("recorded, not done")}
+        </Components.chip>
+        <Components.chip
+          :if={@step.step_run && stand_in?(@step.step_run)}
+          testid="run-record-stand-in"
+        >
+          {gettext("stand-in answer")}
         </Components.chip>
         <Components.action_button
           :if={@picked}
@@ -524,6 +533,23 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp line_meta(%{meta: %{"ms" => ms}}) when is_integer(ms), do: Page.ms(ms)
   defp line_meta(%{meta: %{"real" => false}}), do: gettext("recorded, not done")
   defp line_meta(_line), do: nil
+
+  # A step the sandbox answered with the stand-in the run was given (`MishkaAutomation.Engine.Sandbox`).
+  defp stand_in?(%{recorded: true, output: %{"stand_in" => true}}), do: true
+  defp stand_in?(_step_run), do: false
+
+  defp would(%{step_run: step_run, name: name}) do
+    case stand_in?(step_run) do
+      true ->
+        gettext("\"%{step}\" answered its stand-in: %{outcome}",
+          step: name,
+          outcome: step_run.outcome
+        )
+
+      false ->
+        gettext("\"%{step}\" would have run: recorded, not done", step: name)
+    end
+  end
 
   @doc "The Input and output tab: what the attempt received and what it handed on, cut when long."
   attr(:part, :any, default: nil)

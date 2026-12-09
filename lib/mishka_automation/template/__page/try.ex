@@ -156,7 +156,7 @@ defmodule MishkaAutomation.Template.Page.Try do
       StepRun
       |> Ash.Query.filter(run_id == ^run.id)
       |> Ash.Query.sort(inserted_at: :asc)
-      |> Ash.Query.select([:step_id, :state, :recorded, :output, :error, :type])
+      |> Ash.Query.select([:step_id, :state, :recorded, :outcome, :output, :error, :type])
       |> Ash.read!(opts)
       |> Enum.group_by(& &1.step_id)
 
@@ -172,6 +172,9 @@ defmodule MishkaAutomation.Template.Page.Try do
       |> Map.put(:detail, detail(found.status, latest, Map.get(settings, step.id, %{})))
     end)
   end
+
+  defp detail(_status, %{output: %{"stand_in" => true}, outcome: outcome}, _settings),
+    do: gettext("Answered by its stand-in: %{outcome}.", outcome: outcome)
 
   defp detail(:answered, _step_run, %{"prompt" => prompt} = settings) do
     gettext("The card: \"%{prompt}\" It would ask %{who}.",
@@ -236,12 +239,36 @@ defmodule MishkaAutomation.Template.Page.Try do
   defp status(%{state: :failed, error: error}, _step, _ended),
     do: %{status: :failed, error: error || gettext("The step failed.")}
 
+  defp status(%{output: %{"stand_in" => true}}, _step, _ended), do: %{status: :done, error: nil}
+
   defp status(%{output: %{"answered_by" => "sandbox"}}, _step, _ended),
     do: %{status: :answered, error: nil}
 
   defp status(%{recorded: true}, _step, _ended), do: %{status: :written, error: nil}
   defp status(%{state: :skipped}, _step, _ended), do: %{status: :skipped, error: nil}
   defp status(_step_run, _step, _ended), do: %{status: :done, error: nil}
+
+  @doc """
+  The stand-ins that send the try `workflow` down its not-well path ("Try the not-well path"):
+  its first step whose type has a failure outcome answers that outcome (a check is unhealthy, an
+  approval is rejected), and what comes after runs as it would. Empty when no step can fail.
+  """
+  @spec not_well(Workflow.t() | nil) :: map()
+  def not_well(%Workflow{draft: %{"steps" => steps}}) when is_list(steps),
+    do: Enum.find_value(steps, %{}, &failure/1)
+
+  def not_well(_workflow), do: %{}
+
+  defp failure(%{"id" => id, "type" => type}) do
+    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
+         [outcome | _rest] <- module.info().failures do
+      %{id => %{"outcome" => outcome, "output" => %{}}}
+    else
+      _no_failure -> nil
+    end
+  end
+
+  defp failure(_step), do: nil
 
   @doc "Whether `run` has ended, and how: `:none` (not started), `:running`, `:ok` or `:failed`."
   @spec outcome(Run.t() | nil) :: :none | :running | :ok | :failed

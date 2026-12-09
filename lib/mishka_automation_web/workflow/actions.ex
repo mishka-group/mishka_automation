@@ -206,9 +206,10 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). Given the
   `input` of an earlier run, its values fill the boxes (a value that is not text as JSON), and a
   name the input shape lacks gets a row of its own, so the person can change any of them first.
+  `stand_ins` (an earlier run's step answers) fill "Stand-in outputs", which a sandbox run takes.
   """
-  @spec run_defaults(Workflow.t(), boolean(), map()) :: map()
-  def run_defaults(workflow, sandbox? \\ false, input \\ %{}) do
+  @spec run_defaults(Workflow.t(), boolean(), map(), map()) :: map()
+  def run_defaults(workflow, sandbox? \\ false, input \\ %{}, stand_ins \\ %{}) do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
     rows = input_rows((definition || %{})["inputs"], input)
     named = MapSet.new(rows, & &1.name)
@@ -221,7 +222,11 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
       input_rows: rows ++ Enum.sort_by(more, & &1.name),
       input: Map.new(input, fn {name, value} -> {name, boxed(value)} end)
     }
+    |> stand_ins(stand_ins)
   end
+
+  defp stand_ins(defaults, stand_ins) when map_size(stand_ins) == 0, do: defaults
+  defp stand_ins(defaults, stand_ins), do: Map.put(defaults, :stand_ins, stand_ins)
 
   defp input_rows(%{"fields" => [_ | _]} = shape, _input),
     do: MishkaAutomation.Schema.input_rows(shape)

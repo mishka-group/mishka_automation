@@ -140,6 +140,43 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert tried.input["topic"] == "refunds"
   end
 
+  test "Try in the sandbox fills Stand-in outputs with this run's answers; Run again has none",
+       ctx do
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    form = "#run-again-form-1-form"
+
+    view |> element("[data-testid=run-again]") |> render_click()
+    refute has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]))
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    view |> element("[data-testid=run-try-sandbox]") |> render_click()
+    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]), ~s("outcome"))
+    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]), ~s("a"))
+    assert render(view) =~ "Stand-in outputs"
+
+    view
+    |> form(form, %{
+      "form" => %{"stand_ins" => ~s({"b": {"outcome": "ok", "output": {"made": 1}}})}
+    })
+    |> render_submit()
+
+    [tried] =
+      MishkaAutomation.Run
+      |> Ash.Query.filter(workflow_id == ^run.workflow_id and id != ^run.id)
+      |> Ash.read!(ctx.opts)
+
+    assert tried.stand_ins == %{"b" => %{"outcome" => "ok", "output" => %{"made" => 1}}}
+    drain()
+    {:ok, tried_view, _html} = live(ctx.conn, @root <> tried.id)
+
+    assert has_element?(
+             tried_view,
+             "[data-testid=run-would]",
+             ~s("Step b" answered its stand-in: ok)
+           )
+  end
+
   test "a finished run draws each step done, its panel, its facts and its journal", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)

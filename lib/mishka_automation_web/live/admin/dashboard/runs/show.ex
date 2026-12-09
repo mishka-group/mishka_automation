@@ -686,8 +686,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def run_form_id(assigns), do: "run-again-form-#{assigns.form_round}"
 
   @doc false
-  def run_defaults(run, sandbox?),
-    do: MishkaAutomationWeb.Workflow.Actions.run_defaults(run.workflow, sandbox?, run.input)
+  def run_defaults(run, sandbox?) do
+    MishkaAutomationWeb.Workflow.Actions.run_defaults(
+      run.workflow,
+      sandbox?,
+      run.input,
+      stand_ins(run, sandbox?)
+    )
+  end
+
+  # What the run's own steps answered, as stand-ins of a sandbox run started from it: the steps
+  # a person placed (not those the engine made, `__` in their id), each with its outcome and output.
+  defp stand_ins(%{data: %{"steps" => %{} = steps}}, true) do
+    for {id, %{"outcome" => outcome} = step} <- steps,
+        not String.contains?(id, "__"),
+        into: %{},
+        do:
+          {id, %{"outcome" => outcome, "output" => Map.delete(step["output"] || %{}, "stand_in")}}
+  end
+
+  defp stand_ins(_run, _sandbox?), do: %{}
 
   @doc false
   def run_note(level), do: Workflows.run_note(level)

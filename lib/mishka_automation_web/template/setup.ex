@@ -298,6 +298,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   def handle_event("try", _params, socket), do: {:noreply, start_try(socket)}
 
+  def handle_event("try_not_well", _params, socket), do: {:noreply, try_not_well(socket)}
+
   def handle_event("create", _params, socket), do: {:noreply, create(socket)}
 
   defp next(%{assigns: %{context: %{site_id: nil}}} = socket) do
@@ -338,18 +340,30 @@ defmodule MishkaAutomationWeb.Template.Setup do
   end
 
   defp start_try(%{assigns: %{entry: entry, answers: answers, workflow: workflow}} = socket) do
-    case Try.start(entry, answers, workflow, [meta: socket.assigns.meta] ++ opts(socket)) do
-      {:ok, workflow, run} ->
-        send(self(), {:templates_follow, run.id})
-
-        socket
-        |> assign(workflow: workflow, run: run, try_error: nil)
-        |> read_try(run.id)
-
-      {:error, workflow, error} ->
-        assign(socket, workflow: workflow, try_error: sentence(error, MishkaAutomation.Run))
-    end
+    entry
+    |> Try.start(answers, workflow, [meta: socket.assigns.meta] ++ opts(socket))
+    |> tried(socket)
   end
+
+  defp try_not_well(%{assigns: %{entry: entry, workflow: workflow}} = socket)
+       when workflow != nil do
+    entry
+    |> Try.again(workflow, %{stand_ins: Try.not_well(workflow)}, opts(socket))
+    |> tried(socket)
+  end
+
+  defp try_not_well(socket), do: socket
+
+  defp tried({:ok, workflow, run}, socket) do
+    send(self(), {:templates_follow, run.id})
+
+    socket
+    |> assign(workflow: workflow, run: run, try_error: nil)
+    |> read_try(run.id)
+  end
+
+  defp tried({:error, workflow, error}, socket),
+    do: assign(socket, workflow: workflow, try_error: sentence(error, MishkaAutomation.Run))
 
   defp create(%{assigns: %{workflow: workflow, entry: entry}} = socket) when workflow != nil do
     case Try.create(workflow, opts(socket)) do
@@ -550,14 +564,36 @@ defmodule MishkaAutomationWeb.Template.Setup do
           {gettext("Open the whole run")}
         </.link>
         <div
-          :if={@outcome == :ok and not @created}
+          :if={@outcome in [:ok, :failed] and not @created and not_well?(@run)}
+          class="mk-in mt-2.5 rounded-xl border border-[#f2dfb8] bg-[#fdf7ea] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#8a5a12]"
+          data-testid="template-try-not-well-done"
+        >
+          {gettext(
+            "This try took the not-well path: the step marked \"stand-in\" answered as if it went wrong, and the rest ran as it would."
+          )}
+        </div>
+        <button
+          :if={
+            @outcome in [:ok, :failed] and not @created and not not_well?(@run) and
+              Try.not_well(@workflow) != %{}
+          }
+          type="button"
+          phx-click="try_not_well"
+          phx-target={@myself}
+          data-testid="template-try-not-well"
+          class="mt-2.5 inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+        >
+          {gettext("Try the not-well path")}
+        </button>
+        <div
+          :if={@outcome == :ok and not @created and not not_well?(@run)}
           class="mk-in mt-2.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#177a53]"
           data-testid="template-try-worked"
         >
           {gettext("It worked. Nothing left the site: the outside actions were only written down.")}
         </div>
         <div
-          :if={@outcome == :failed and not @created}
+          :if={@outcome == :failed and not @created and not not_well?(@run)}
           class="mk-in mt-2.5 rounded-xl border border-[#f0c9d2] bg-[#fbeef1] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#a23a52]"
           data-testid="template-try-failed"
         >
@@ -632,6 +668,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp area(2), do: "connect"
   defp area(3), do: "fill"
   defp area(4), do: "try"
+
+  defp not_well?(%{stand_ins: stand_ins}) when map_size(stand_ins) > 0, do: true
+  defp not_well?(_run), do: false
 
   defp try_text(:none),
     do:

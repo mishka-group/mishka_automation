@@ -86,6 +86,7 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:ran_ms) => integer(),
           optional(:timeout_ms) => pos_integer(),
           optional(:sandbox) => boolean(),
+          optional(:stand_in) => map() | nil,
           optional(:input) => map()
         }
 
@@ -167,7 +168,8 @@ defmodule MishkaAutomation.Engine.Piece do
           key: key(scope(piece), step_id, visit),
           resume: Map.get(piece, :resume),
           checkpoint: Map.get(piece, :checkpoint),
-          sandbox: sandbox(piece)
+          sandbox: sandbox(piece),
+          stand_in: Map.get(piece, :stand_in)
         }
       },
       source: "/mishka/automation",

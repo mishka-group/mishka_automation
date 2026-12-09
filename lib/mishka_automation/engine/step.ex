@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Engine.Step do
   with that sentence and the step type is not called (`MishkaAutomation.Engine.Chunks`).
 
   In a sandbox run (`:sandbox` in the context) `MishkaAutomation.Engine.Sandbox` answers first:
-  a step with an outside effect, or one that asks a person, is written down instead of run.
+  a step with an outside effect, or one that asks a person, is written down instead of run, and a
+  step the run gave a stand-in for (`:stand_in`) answers it.
 
   Every piece runs this same Action, and the step type is called by name, so the piece's Flow and
   its fingerprint do not change when a step type's code does: a deploy strands nothing but a step
@@ -63,10 +64,22 @@ defmodule MishkaAutomation.Engine.Step do
   end
 
   defp context_key(key)
-       when key in [:run_id, :step_id, :visit, :key, :resume, :checkpoint, :now, :sandbox, :stop],
+       when key in [
+              :run_id,
+              :step_id,
+              :visit,
+              :key,
+              :resume,
+              :checkpoint,
+              :now,
+              :sandbox,
+              :stand_in,
+              :stop
+            ],
        do: key
 
   defp context_key("sandbox"), do: :sandbox
+  defp context_key("stand_in"), do: :stand_in
   defp context_key("stop"), do: :stop
 
   defp context_key("checkpoint"), do: :checkpoint

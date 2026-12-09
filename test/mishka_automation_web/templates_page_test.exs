@@ -810,4 +810,41 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       assert has_element?(view, "[data-testid=template-cost]", "no model cost, it has no AI step")
     end
   end
+
+  test "Try the not-well path runs the try again with its check answering unhealthy", ctx do
+    stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+    {view, _html} = open(ctx, "?template=watch_site&step=3")
+
+    view
+    |> element("[data-testid=template-questions] form")
+    |> render_submit(%{
+      "form" => %{"answers" => %{"address" => @public, "approver" => "role:editor"}}
+    })
+
+    view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
+    drain()
+    assert has_element?(view, "[data-testid=template-try-tell]", "not needed this time")
+
+    view |> element("[data-testid=template-try-not-well]") |> render_click()
+    drain()
+
+    assert has_element?(
+             view,
+             "[data-testid=template-try-check] [data-testid=template-try-detail]",
+             "Answered by its stand-in: unhealthy."
+           )
+
+    assert has_element?(
+             view,
+             "[data-testid=template-try-tell] [data-testid=template-try-detail]",
+             "It would ask role:editor."
+           )
+
+    assert has_element?(view, "[data-testid=template-try-not-well-done]")
+    refute has_element?(view, "[data-testid=template-try-not-well]")
+
+    view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+    assert [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    refute workflow.template_try
+  end
 end

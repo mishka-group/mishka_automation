@@ -82,6 +82,25 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
           end
         end
 
+        field :stand_ins, :json do
+          visible fn state ->
+            MishkaAutomationWeb.FormState.value(state, :sandbox, "false") == "true"
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Stand-in outputs") end
+            rows 6
+            placeholder ~s({"check": {"outcome": "unhealthy", "output": {"status": 503}}})
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A step named here answers this outcome and output instead of running, so the sandbox can try the path a real answer would take."
+              )
+            end
+          end
+        end
+
         field :reason, :text do
           max_length 120
 

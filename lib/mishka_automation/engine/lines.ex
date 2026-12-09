@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Engine.Lines do
   |---|---|---|
   | `run_started` | the run's first job | "Run started by {who}" (" in the sandbox") |
   | `step_started` | a piece is about to run | "{step}: started" ("try {n}" from the second attempt) |
-  | `step_done` | a step answered | "{step}: done"; in the sandbox "recorded, not done", or "answered by the sandbox" for a person's step |
+  | `step_done` | a step answered | "{step}: done"; in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
   | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
   | `step_waiting` | a step waits for a timer | "{step}: waits until {time}" |
@@ -91,6 +91,12 @@ defmodule MishkaAutomation.Engine.Lines do
   def step_done(run, step, step_run, outcome, recorded?, ran_ms) do
     message =
       case {recorded?, step_run.output} do
+        {true, %{"stand_in" => true}} ->
+          gettext("%{step}: answered by its stand-in: %{outcome}",
+            step: name(step),
+            outcome: outcome
+          )
+
         {true, %{"answered_by" => "sandbox"}} ->
           gettext("%{step}: answered by the sandbox: %{outcome}",
             step: name(step),
