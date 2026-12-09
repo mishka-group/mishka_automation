@@ -234,6 +234,16 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert workflow_card.decision["expires_at"] == DateTime.to_iso8601(workflow_card.until)
   end
 
+  test "a card of a workflow that keeps the site default waits the site's time", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().ends_after, 4, site_id: ctx.site.id)
+
+    site_card = card!(ctx, [ask("ask")], [])
+    back_card = card!(ctx, [ask("ask")], [], %{}, %{}, %{card_wait_hours: nil})
+
+    assert_in_delta DateTime.diff(site_card.until, DateTime.utc_now()), 4 * 3600, 60
+    assert_in_delta DateTime.diff(back_card.until, DateTime.utc_now()), 4 * 3600, 60
+  end
+
   test "a card is first reminded when its workflow says, never, or when its site says", ctx do
     MishkaCmsCore.Settings.put(Settings.keys().remind_after, 120, site_id: ctx.site.id)
 

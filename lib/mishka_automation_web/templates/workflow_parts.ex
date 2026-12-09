@@ -429,10 +429,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     end
   end
 
-  @doc "How long a card waits."
+  @doc "How long a card waits: the site's default first (empty), then the workflow's own."
   @spec card_wait_options() :: [{String.t(), String.t()}]
   def card_wait_options do
     [
+      {gettext("The site default"), ""},
       {gettext("1 hour"), "1h"},
       {gettext("4 hours"), "4h"},
       {gettext("24 hours"), "24h"},

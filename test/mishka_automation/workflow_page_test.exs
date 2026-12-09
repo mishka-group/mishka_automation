@@ -70,6 +70,30 @@ defmodule MishkaAutomation.WorkflowPageTest do
       refute get_in(ctx.workflow.draft, ["metadata", "cards"])
     end
 
+    test "a card wait left to the site is empty, and a set one goes back to the site's", ctx do
+      plain =
+        create_workflow!(
+          %{
+            name: "Plain",
+            project_id: ctx.workflow.project_id,
+            trigger_type: "manual",
+            card_wait: ""
+          },
+          opts(ctx, ctx.publisher)
+        )
+
+      assert plain.card_wait_hours == nil
+
+      back =
+        MishkaAutomation.update_workflow_settings!(
+          ctx.workflow,
+          %{card_wait_hours: nil},
+          opts(ctx, ctx.publisher)
+        )
+
+      assert back.card_wait_hours == nil
+    end
+
     test "are saved with its name and sentence, which its draft follows", ctx do
       assert {:ok, saved} =
                MishkaAutomation.update_workflow_settings(

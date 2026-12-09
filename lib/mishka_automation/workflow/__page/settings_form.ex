@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.Tabs.Settings, as: Tab
 
   @fields [
     :name,
@@ -137,9 +138,11 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :remind_after_minutes, :select do
-          options fn ->
+          options fn state ->
             [
-              {dgettext("mishka_gervaz", "The site default, 30 minutes"), ""},
+              {dgettext("mishka_gervaz", "The site default, %{time}",
+                 time: site_default(site(state), :remind_after_minutes)
+               ), ""},
               {dgettext("mishka_gervaz", "15 minutes"), "15"},
               {dgettext("mishka_gervaz", "2 hours"), "120"},
               {dgettext("mishka_gervaz", "Never"), "0"}
@@ -159,8 +162,11 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :card_wait_hours, :select do
-          options fn ->
+          options fn state ->
             [
+              {dgettext("mishka_gervaz", "The site default, %{time}",
+                 time: site_default(site(state), :card_wait_hours)
+               ), ""},
               {dgettext("mishka_gervaz", "1 hour"), "1"},
               {dgettext("mishka_gervaz", "4 hours"), "4"},
               {dgettext("mishka_gervaz", "24 hours"), "24"},
@@ -174,7 +180,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Then the step does what it is set to do for no answer."
+                "Unless its step sets its own. Then the step does what it is set to do for no answer."
               )
             end
           end
@@ -308,6 +314,29 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       description "Whether the save changed anything."
     end
   end
+
+  @doc false
+  @spec site(map()) :: map()
+  def site(state), do: (state.defaults || %{})[:site] || %{}
+
+  @doc """
+  The site's default in words for the first choice of `field` (`:card_wait_hours` or
+  `:remind_after_minutes`), from what the page read for the site (`site` of its `defaults`).
+  """
+  @spec site_default(map() | nil, atom()) :: String.t()
+  def site_default(%{card_hours: hours}, :card_wait_hours) when is_integer(hours),
+    do: Tab.duration(hours * 3600)
+
+  def site_default(%{remind_minutes: 0}, :remind_after_minutes),
+    do: dgettext("mishka_gervaz", "never")
+
+  def site_default(%{remind_minutes: minutes}, :remind_after_minutes) when is_integer(minutes),
+    do: Tab.duration(minutes * 60)
+
+  def site_default(_unread, field),
+    do: site_default(MishkaAutomation.Decisions.Settings.defaults() |> site_values(), field)
+
+  defp site_values(cards), do: %{card_hours: cards.ends_after, remind_minutes: cards.remind_after}
 
   @doc "The fields `:update_settings` saves, every one but the project."
   @spec fields() :: [atom()]

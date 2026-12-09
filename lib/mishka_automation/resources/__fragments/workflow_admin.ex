@@ -850,7 +850,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         field :card_wait, :select do
           virtual true
-          default "24h"
+          default ""
           options &WorkflowParts.card_wait_options/0
 
           ui do

@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       `:save_draft` moves it here (`MishkaAutomation.Resources.Changes.SaveDraft`);
     * `remind_after_minutes`: when the people who answer its cards are reminded, empty for the
       site's, `0` for never;
-    * `card_wait_hours` and `card_then`: how long one of its cards waits, and what happens then;
+    * `card_wait_hours` and `card_then`: how long one of its cards waits (empty for the site's
+      `automation.cards.ends_after`; a step's own `timeout_hours` wins over both), and what happens
+      then;
     * `tell_owner`: how its owner hears about failures and held runs;
     * `max_parallel_runs`, `step_retries` and `keep_days`: runs at the same time, the tries of a
       step that is safe to repeat, and how long run records are kept.
@@ -334,11 +336,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     end
 
     attribute :card_wait_hours, :integer do
-      allow_nil? false
       public? true
-      default 24
       constraints min: 1, max: 720
-      description "How long one of its cards waits for an answer."
+
+      description "How long one of its cards waits for an answer, unless its step says; empty for the site's."
     end
 
     attribute :card_then, :atom do

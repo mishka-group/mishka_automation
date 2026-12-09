@@ -741,6 +741,35 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       refute has_element?(view, field, "starts at once")
     end
 
+    test "a card waits for the site default first, named with the site's own hours, saved empty",
+         ctx do
+      MishkaCmsCore.Settings.put(MishkaAutomation.Decisions.Settings.keys().ends_after, 4,
+        site_id: ctx.site.id
+      )
+
+      MishkaCmsCore.Settings.put(MishkaAutomation.Decisions.Settings.keys().remind_after, 120,
+        site_id: ctx.site.id
+      )
+
+      workflow =
+        MishkaAutomation.update_workflow_settings!(live!(ctx), %{card_wait_hours: 72}, ctx.opts)
+
+      view = settings(ctx.conn, workflow)
+      wait = "[id^=workflow-settings][id$=-field-card_wait_hours]"
+
+      assert has_element?(view, wait <> " option[value='']", "The site default, 4 hours")
+      assert has_element?(view, wait <> " option[value='72'][selected]")
+
+      assert has_element?(
+               view,
+               "[id^=workflow-settings][id$=-field-remind_after_minutes] option[value='']",
+               "The site default, 2 hours"
+             )
+
+      save_settings(view, %{"card_wait_hours" => ""})
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).card_wait_hours == nil
+    end
+
     test "a tab change while the settings hold changes asks first", ctx do
       workflow = live!(ctx)
       view = settings(ctx.conn, workflow)

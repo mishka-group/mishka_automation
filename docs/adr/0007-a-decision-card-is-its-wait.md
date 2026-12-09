@@ -25,8 +25,8 @@ need to be kept in step with it in every one of those moves.
    card, `approval` for a card none of them claims, and `level` for a request to go up; an
    extension's classes are asked first, and a step type may name its card's class.
 4. **The end time is the step's, else the workflow's, else the site's** (owner, 2026-12-02):
-   `timeout_hours` on the step, `limits.card_hours` on the workflow, `automation.cards.ends_after`
-   in the site's settings, 24 hours unless set.
+   `timeout_hours` on the step, `card_wait_hours` on the workflow (its Settings tab),
+   `automation.cards.ends_after` in the site's settings, 24 hours unless set.
 5. **The deck reads only the cards a person may answer.** The rule of
    `Validations.MayAnswer` is also a read filter (`Preparations.MayAnswer`), so the page never
    filters in Elixir.
