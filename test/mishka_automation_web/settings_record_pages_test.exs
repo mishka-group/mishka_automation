@@ -386,6 +386,39 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute has_element?(view, "[data-testid=connection-replaced]")
       refute has_element?(view, "[data-testid=connection-change][data-kind=tested]")
     end
+
+    test "its times are said in the site's time zone", ctx do
+      {:ok, _values} =
+        MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
+          "timezone" => "Asia/Tokyo"
+        })
+
+      [added] =
+        MishkaAutomation.ConnectionChange
+        |> Ash.Query.for_read(:of_connection, %{connection_id: ctx.connection.id}, ctx.opts)
+        |> Ash.read!()
+
+      {:ok, local} = DateTime.shift_zone(added.inserted_at, "Asia/Tokyo")
+      shown = Calendar.strftime(local, "%d %b %Y, %H:%M")
+      refute shown == Calendar.strftime(added.inserted_at, "%d %b %Y, %H:%M")
+
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
+      assert has_element?(view, "[data-testid=connection-change][data-kind=added]", shown)
+
+      {:ok, view, _html} = live(ctx.conn, path(ctx.connection, site: true))
+      assert has_element?(view, "[data-testid=connection-change][data-kind=added]", shown)
+
+      tested = MishkaAutomation.test_connection!(ctx.connection, ctx.opts)
+      {:ok, at} = DateTime.shift_zone(tested.updated_at, "Asia/Tokyo")
+      {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, tab: "calls"))
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=connection-call-line]",
+               Calendar.strftime(at, "%H:%M")
+             )
+    end
   end
 
   describe "one provider" do
