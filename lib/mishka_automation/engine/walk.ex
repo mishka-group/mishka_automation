@@ -739,6 +739,8 @@ defmodule MishkaAutomation.Engine.Walk do
   defp step_name(%{"name" => name}) when is_binary(name) and name != "", do: name
   defp step_name(%{"id" => id}), do: id
 
+  defp named(state, id), do: step_name(state.steps[id] || %{"id" => id})
+
   defp take(edge, state) do
     key = "#{edge.from}>#{edge.to}:#{edge.on}"
     taken = (get_in(state.data, ["edges", key]) || 0) + 1
@@ -752,7 +754,10 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp over(true, %{exhausted_to: nil} = edge, _key, _taken, state) do
     message =
-      gettext("The loop from %{from} to %{to} reached its limit.", from: edge.from, to: edge.to)
+      gettext("The loop from %{from} to %{to} reached its limit.",
+        from: named(state, edge.from),
+        to: named(state, edge.to)
+      )
 
     fail(state, message)
   end

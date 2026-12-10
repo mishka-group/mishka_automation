@@ -114,6 +114,16 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
     assert run.error =~ "limit"
   end
 
+  test "the limit's sentence names the pipe and the step, not their ids", ctx do
+    run = run!(ctx, draft("fail"))
+    assert run.error =~ "from Pipe 1 to Check"
+    refute run.error =~ "pipe__1"
+
+    named = put_in(draft("fail"), ["pipes", Access.at(0), "label"], "Again")
+    run = run!(ctx, named)
+    assert run.error =~ "from Again to Check"
+  end
+
   test "a loop with no condition ends its path at its cap when its cap takes the next pipe",
        ctx do
     run = run!(ctx, plain(draft("pipe")))
