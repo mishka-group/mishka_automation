@@ -359,5 +359,23 @@ defmodule MishkaAutomation.SchemaTest do
 
       assert Schema.input_rows(nil) == [%{name: "input", placeholder: "value"}]
     end
+
+    test "a field with a default shows the default, text as it is and the rest as JSON" do
+      shape = %{
+        "fields" => [
+          %{"name" => "lang", "type" => "string", "default" => "en"},
+          %{"name" => "count", "type" => "integer", "default" => 3},
+          %{"name" => "tags", "type" => "list", "default" => ["a"]},
+          %{"name" => "note", "type" => "string", "default" => nil}
+        ]
+      }
+
+      assert Schema.input_rows(shape) == [
+               %{name: "lang", placeholder: "en"},
+               %{name: "count", placeholder: "3"},
+               %{name: "tags", placeholder: ~s(["a"])},
+               %{name: "note", placeholder: "value"}
+             ]
+    end
   end
 end

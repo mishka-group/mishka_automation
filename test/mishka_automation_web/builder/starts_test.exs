@@ -229,6 +229,53 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     assert starts == ["trigger", "trigger_2"]
   end
 
+  describe "the Preview's try window" do
+    defp try_window(view) do
+      render_hook(view, "preview_toggle", %{})
+      assert has_element?(view, "[data-testid=builder-preview-window]")
+      view
+    end
+
+    defp start_chosen?(view, key),
+      do:
+        has_element?(
+          view,
+          "[data-testid=builder-preview-window] select[name='form[start_key]'] option[selected][value=#{key}]"
+        )
+
+    test "opens on the start of the chosen trigger or start group, else the main one", ctx do
+      workflow = workflow!(ctx, two_starts([]))
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+
+      choose(view, "trigger_2")
+      assert view |> try_window() |> start_chosen?("trigger_2")
+
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, group: "back"))
+      assert view |> try_window() |> start_chosen?("trigger_2")
+
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "refund"))
+      assert view |> try_window() |> start_chosen?("trigger")
+    end
+
+    test "a name of the input with a default shows it as the placeholder", ctx do
+      draft =
+        Map.put(two_starts([]), "inputs", %{
+          "fields" => [
+            %{"name" => "amount", "type" => "integer", "label" => "Amount", "default" => 25}
+          ]
+        })
+
+      workflow = workflow!(ctx, draft)
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+
+      assert view
+             |> try_window()
+             |> has_element?(
+               "[data-testid=builder-preview-window] input[name='form[input][amount]'][placeholder='25']"
+             )
+    end
+  end
+
   test "the Preview begins its run at the start it is given", ctx do
     workflow = workflow!(ctx, two_starts([]))
     {:ok, _view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))

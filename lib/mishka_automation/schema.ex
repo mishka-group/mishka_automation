@@ -85,15 +85,22 @@ defmodule MishkaAutomation.Schema do
 
   @doc """
   The rows a "Run now" or sandbox form asks for a stored input shape (`%{"fields" => [...]}`, as a
-  draft or a version keeps it): each field's name and the placeholder of its box. A list or a
-  group is typed as JSON, so its placeholder shows the shape, such as `[{"address": "…"}]`; `cast/2`
-  reads that text back. With no shape, one row named `input`.
+  draft or a version keeps it): each field's name and the placeholder of its box. A field with a
+  `default` shows it (text as it is, anything else as JSON), the value an empty box runs with. A
+  list or a group without one is typed as JSON, so its placeholder shows the shape, such as
+  `[{"address": "…"}]`; `cast/2` reads that text back. With no shape, one row named `input`.
   """
   @spec input_rows(map() | nil) :: [%{name: String.t(), placeholder: String.t()}]
   def input_rows(%{"fields" => [_ | _] = fields}),
     do: for(field <- fields, do: %{name: field["name"], placeholder: placeholder(field)})
 
   def input_rows(_shape), do: [%{name: "input", placeholder: "value"}]
+
+  defp placeholder(%{"default" => default}) when is_binary(default) and default != "",
+    do: default
+
+  defp placeholder(%{"default" => default}) when not is_nil(default) and default != "",
+    do: JSON.encode!(default)
 
   defp placeholder(%{"type" => "list", "fields" => [_ | _] = inner}),
     do: "[" <> example(inner) <> "]"
