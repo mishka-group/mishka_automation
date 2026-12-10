@@ -35,11 +35,10 @@ Branch `deps/jido-main-2026-12-08`, PR mishka-group/mishka_automation#123 (open,
 - Receipts: no `meta` stored; global or no-site receipts not saved; cap is app config; receipts are a parallel log source, so export and the 2-minute bars cover runs only; plain filters instead of gervaz; a run step's receipt row is not built.
 - Countdown minutes round down. Tell the owner has no chat option. "If it still fails" only in in-order groups (together groups decide through their join rule). A builder note op. Credo TagTODO (disabled per line). Slug fill on existing installs.
 - Projects search is not kept in the address (no `url_sync`).
-- #92 m9: which page "Find one among the extensions" opens, and which permission shows it.
-- #92 stale-stamp save: an Automation draft stamp + core `save/2` ctx + builder handoff carrying it, or leave it.
+- Whether `:restore` (and the level actions) should also bump `draft_revision`; today only a draft save does.
 - Lua: allow-list is the `lua` dep's sandbox; a call through another name (`local e = os.execute`) is not caught by the Audit (the run still refuses it).
 
 ## Next
 
 1. Owner review on :4030, then merge core#180, builder#68, automation#123, host#108.
-2. #94 is done (only `mix ci`, waiting on guarded_struct, and the parked AI Assistant part remain); #92 M6 is built (tick after merges); #92 m7 and m11 are done on builder#68; m9 (which install page) and the stale-stamp save (three-repo design) wait for the owner; m16 is a later feature. AI parts stay Sample + TODO.md.
+2. #94 is done (only `mix ci`, waiting on guarded_struct, and the parked AI Assistant part remain); #92 M6 is built (tick after merges); #92 m7, m11 and the stale-draft check are done (`draft_revision` stamp, core#180 contract, builder#68 carries it; host migration `automation_workflow_draft_revision`); m9 stays hidden until an install page exists; m16 is a later feature. AI parts stay Sample + TODO.md.
