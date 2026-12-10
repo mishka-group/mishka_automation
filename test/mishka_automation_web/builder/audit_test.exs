@@ -757,6 +757,21 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert ruled(found, "script") == []
     end
 
+    test "a script with no code is its setting's finding alone, with nothing about its calls",
+         ctx do
+      found =
+        with_steps([coded("empty", "")])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [%{node: "empty", level: :error, group: "Steps", message: message}] =
+               ruled(found, "step_setting")
+
+      assert message =~ "code"
+
+      assert ruled(found, "script") == []
+    end
+
     test "a Done when that calls anything is a warning on the group's expression", ctx do
       found =
         @draft

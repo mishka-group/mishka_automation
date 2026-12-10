@@ -369,6 +369,63 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(again, "[data-testid=run-fact-restarted_from]")
   end
 
+  describe "a Lua script step" do
+    defp script_run!(ctx, code) do
+      draft = %{
+        "meta" => %{"name" => "Count stock"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "count",
+            "group" => "main",
+            "type" => "script.lua",
+            "name" => "Count stock",
+            "settings" => %{"code" => code},
+            "retry" => %{"max_attempts" => 1}
+          }
+        ]
+      }
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+      run = start_run!(%{workflow_id: workflow.id, input: %{"items" => 3}}, ctx.opts)
+      drain()
+      run
+    end
+
+    test "shows what the script handed on and the lines it logged", ctx do
+      code = """
+      local data = input()
+      log('counted')
+      return { total = data.input.items * 2 }
+      """
+
+      run = script_run!(ctx, code)
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=count&tab=io")
+
+      assert has_element?(view, "[data-testid=run-lane-step-count][data-state=done]")
+      assert has_element?(view, "[data-testid=run-io-output]", ~s("total": 6))
+      assert has_element?(view, "[data-testid=run-io-output]", "counted")
+    end
+
+    @tag :capture_log
+    test "a script that raised says why in one sentence, never the VM's dump", ctx do
+      run = script_run!(ctx, "error('no stock left')")
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+      assert has_element?(view, "[data-testid=run-panel][data-panel=failed]", "Failed at")
+      assert has_element?(view, "[data-testid=run-lane-step-count][data-state=fail]")
+
+      assert has_element?(
+               view,
+               "[data-testid=run-error-detail]",
+               "The script failed: Lua runtime error: no stock left"
+             )
+
+      refute has_element?(view, "[data-testid=run-error-detail]", "lua_error")
+    end
+  end
+
   test "Stop asks first, then the run is stopped by the person", ctx do
     workflow = workflow!(ctx, ["a", "b"])
     run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
