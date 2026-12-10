@@ -281,4 +281,76 @@ defmodule MishkaAutomationWeb.Builder.ScriptWriterTest do
       assert code(workflow, "lua") == "return 2"
     end
   end
+
+  describe "an unsaved session catching up with a script someone else saved" do
+    defp leave(view) do
+      ref = Process.monitor(view.pid)
+      GenServer.stop(view.pid)
+      assert_receive {:DOWN, ^ref, :process, _pid, _reason}
+    end
+
+    # `user` leaves the builder with an unsaved change; the owner then saves a new script code.
+    defp behind(ctx, user) do
+      conn = signed_in(user)
+      {:ok, view, _html} = live(conn, Routes.builder_path(ctx.workflow.id))
+      token = session(ctx.workflow).token
+      leave(view)
+
+      {:ok, _session} =
+        DocumentSession.apply_op(
+          token,
+          %{"kind" => "rename", "id" => "wait", "label" => "Wait a bit"},
+          actor: user
+        )
+
+      owner = %{actor: ctx.admin, id: ctx.workflow.id}
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(owner)
+      written = graph |> MishkaCmsBuilder.Graph.dump() |> coded("lua", "return 2")
+      assert {:ok, %{stamp: newer}} = Document.save(written, Map.put(owner, :stamp, stamp))
+
+      {:ok, back, _html} = live(conn, Routes.builder_path(ctx.workflow.id))
+      {back, newer}
+    end
+
+    defp coded(document, id, code) do
+      nodes =
+        Enum.map(document.nodes, fn
+          %{id: ^id, data: data} = node ->
+            %{node | data: put_in(data, ["settings", "code"], code)}
+
+          node ->
+            node
+        end)
+
+      %{document | nodes: nodes}
+    end
+
+    for {who, permissions} <- [
+          {"without", ["admin:dashboard:automation:workflow"]},
+          {"with", ["admin:dashboard:automation:workflow", "admin:dashboard:automation:script"]}
+        ] do
+      test "an editor #{who} the script permission takes it as one undo step and saves after",
+           ctx do
+        user = editor(ctx, unquote(permissions))
+        {back, newer} = behind(ctx, user)
+        workflow = ctx.workflow
+
+        assert code(workflow, "lua") == "return 2"
+        assert session(workflow).stamp == newer
+        refute render(back) =~ "could not be brought in"
+
+        assert {:ok, %{stamp: _next}} =
+                 Document.save(dumped(workflow), %{
+                   actor: user,
+                   id: workflow.id,
+                   stamp: session(workflow).stamp
+                 })
+
+        render_hook(back, "undo", %{})
+
+        assert Enum.find(session(workflow).document.nodes, &(&1.id == "wait")).label ==
+                 "Wait a bit"
+      end
+    end
+  end
 end

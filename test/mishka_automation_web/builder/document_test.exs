@@ -801,6 +801,12 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert Document.check(%{kind: :replace, graph: with_lua}, plain, ctx) == refused
       assert Document.check(%{kind: :replace, graph: with_lua}, lua, ctx) == :ok
 
+      assert Document.check(
+               %{kind: :replace, graph: with_lua},
+               plain,
+               Map.put(ctx, :catch_up, false)
+             ) == refused
+
       group = %{
         kind: :add_container,
         item: %{
@@ -851,6 +857,23 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       }
 
       assert Document.check(add, plain, ctx) == refused
+    end
+
+    test "check/3 lets a catch-up bring in a script someone else saved, to a person without it, " <>
+           "while the workflow still refuses that person's own script",
+         %{plain: plain, graph: graph, editor: editor, workflow: workflow} do
+      add = %{kind: :add_node, container: "collect", item: lua_node("lua", "return 1")}
+      {:ok, op} = Op.build(add)
+      {:ok, with_lua, _focus} = Op.apply_to(op, graph)
+      caught_up = %{actor: editor, catch_up: true}
+
+      assert Document.check(%{kind: :replace, graph: Graph.dump(with_lua)}, plain, caught_up) ==
+               :ok
+
+      assert {:error, sentence} =
+               Document.save(Graph.dump(with_lua), %{actor: editor, id: workflow.id})
+
+      assert sentence == ScriptWriter.refusal()
     end
 
     test "check/3 lets the same person move or remove a script, and a writer write one",

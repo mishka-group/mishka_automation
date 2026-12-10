@@ -1195,7 +1195,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   # Lua is written only with the script permission (`ScriptWriter`): a change that adds a script
   # or changes one is refused before it lands, in the workflow's own sentence; moving, renaming or
-  # removing one is anyone's who edits the workflow.
+  # removing one is anyone's who edits the workflow. A catch-up (`ctx.catch_up`) puts in place a
+  # draft the workflow already holds, another person's saved one, so its scripts are not this
+  # person's writing; the workflow's `:save_draft` still refuses a script that differs from it.
+  defp lua_rule(_op, _document, %{catch_up: true}), do: :ok
+
   defp lua_rule(op, document, ctx) do
     {before, after_op} = lua(op, document)
 
