@@ -30,12 +30,10 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:selected?, :boolean, default: false)
   attr(:overlay, :map, default: %{})
   attr(:tree?, :boolean, default: false)
-  attr(:marks, :list, default: [])
 
   @doc """
   A step: its tile, its name, its small line (a step whose type no installed extension runs says
-  "Missing step type: {type}" on a warning tile, with `data-missing`), the marks of where lines meet
-  (`MishkaAutomationWeb.Builder.Document.marks/2`) and its dot. The dot shows only while a run is
+  "Missing step type: {type}" on a warning tile, with `data-missing`), and its dot. The dot shows only while a run is
   drawn over the canvas, so a card with no run carries only the builder's problem marker. On a
   Layers row (`tree?`) the dot is left out: the row draws its own run dot beside it. What it shows is held as `face`, never
   written back over `node`: the canvas hands `node` with its earlier value as the change to compare
@@ -80,7 +78,6 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         >
           {@face.line}
         </span>
-        <.marks marks={@marks} />
       </span>
       <span
         :if={!@tree? and @ran?}
@@ -138,11 +135,10 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:container, :map, required: true)
   attr(:inside, :string, default: nil, doc: "the name of the group it sits inside, if any")
   attr(:selected?, :boolean, default: false)
-  attr(:marks, :list, default: [])
 
   @doc """
-  A group's header: the grip, the name, the badge of its mode and, on a group with no steps yet
-  that another line enters, where the lines meet. The badge's title and accessible name say
+  A group's header: the grip, the name and the badge of its mode (the builder draws where lines
+  meet, `MishkaAutomationWeb.Builder.Document.marks/2`). The badge's title and accessible name say
   what the mode does (its `summary`), for a group inside another that it runs as one step
   of that group, and the rules it sets (`MishkaAutomationWeb.Builder.GroupRail.rule_words/1`).
   A group's free note (the draft's group `note`, set in the Group tab) is drawn as the dashed
@@ -179,7 +175,6 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       <span class="min-w-0 flex-1 truncate font-['Space_Grotesk',sans-serif] text-[14px] font-semibold text-(--pb-ink)">
         {@container.label}
       </span>
-      <.marks marks={@marks} class="flex-none" />
       <span
         data-testid="group-mode"
         title={@hint}
@@ -219,24 +214,6 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
   defp badge_name(badge, ""), do: badge
   defp badge_name(badge, hint), do: "#{badge}: #{hint}"
-
-  attr(:marks, :list, required: true)
-  attr(:class, :string, default: "mt-1")
-
-  # Where lines meet: one small pill a mark.
-  defp marks(assigns) do
-    ~H"""
-    <span :if={@marks != []} class={["flex flex-wrap gap-1", @class]}>
-      <span
-        :for={mark <- @marks}
-        data-testid="node-mark"
-        class="truncate rounded-md bg-(--pb-focus-soft-5) px-1.5 py-px text-[10px] font-bold text-(--pb-focus)"
-      >
-        {mark}
-      </span>
-    </span>
-    """
-  end
 
   attr(:edge, :map, required: true)
   attr(:selected?, :boolean, default: false)

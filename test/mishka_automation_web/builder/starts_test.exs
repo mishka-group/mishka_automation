@@ -303,10 +303,10 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
        ctx do
     workflow = workflow!(ctx, two_starts([%{"from" => "main", "to" => "back", "kind" => "meet"}]))
     {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
-    mark = "#pb-graph-stage [data-step=refund] [data-testid=node-mark]"
+    mark = "#pb-graph-stage #pb-graph-marks-refund[data-testid=node-mark]"
 
     assert view |> element(mark) |> render() =~ "Main joins here"
-    refute has_element?(view, "#pb-graph-stage [data-step=wait] [data-testid=node-mark]")
+    refute has_element?(view, "#pb-graph-stage #pb-graph-marks-wait")
 
     [edge] = session(workflow).document.edges
 
