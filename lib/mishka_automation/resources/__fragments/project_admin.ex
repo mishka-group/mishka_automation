@@ -172,7 +172,9 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
         max_page_size 50
       end
 
-      empty_state message: dgettext_noop("mishka_gervaz", "No project yet"), icon: "folder"
+      empty_state message: dgettext_noop("mishka_gervaz", "No project yet"),
+                  filtered_message: dgettext_noop("mishka_gervaz", "No project matches"),
+                  icon: "folder"
 
       error_state message: dgettext_noop("mishka_gervaz", "The projects could not be read."),
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
