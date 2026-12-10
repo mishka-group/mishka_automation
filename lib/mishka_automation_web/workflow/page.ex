@@ -524,7 +524,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
   def banner(%{shown_state: :failing, latest_run: run} = workflow, _viewer) do
-    failed = workflow |> lane() |> Enum.find(&(&1.state == :fail))
+    failed = failed_step(lane(workflow), run)
     step = failed && failed.name
 
     %{
@@ -633,6 +633,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   # What the failed step wrote, for the dark box under the failing banner: its output as indented
   # JSON, else its own error, at most `@detail_lines` lines.
+  # The step the run failed at, as the Workflows list names it: the run's own step, else the
+  # first step of the lane that failed.
+  defp failed_step(lane, %{current_step_id: id}) when is_binary(id),
+    do: Enum.find(lane, &(&1.id == id)) || failed_step(lane, nil)
+
+  defp failed_step(lane, _run), do: Enum.find(lane, &(&1.state == :fail))
+
   defp detail(%{output: output, error: error}) do
     case MishkaAutomationWeb.Run.Parts.json(output) || error do
       nil -> nil

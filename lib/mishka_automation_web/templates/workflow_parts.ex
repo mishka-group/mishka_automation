@@ -20,8 +20,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   import Phoenix.Component, only: [sigil_H: 2, link: 1]
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.{Design, Pickers}
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -153,11 +153,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def latest_line(%{shown_state: :waiting, latest_run: run}, _viewer, _now),
     do: gettext("Waiting for you at \"%{step}\"", step: step(run))
 
-  def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, _now),
+  def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, now),
     do:
       gettext("Failed at \"%{step}\" · %{time}",
         step: step(run),
-        time: Helpers.hour_minute(run.updated_at)
+        time: Words.clock(run.finished_at || run.updated_at, now)
       )
 
   def latest_line(%{shown_state: :draft, latest_run: run}, _viewer, now),
@@ -227,6 +227,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   not loaded, or "n/a" before one finished, as `well/1`.
   """
   @spec cost(map()) :: String.t()
+  # credo:disable-for-next-line Credo.Check.Design.TagTODO
   # TODO: connect the real cost of a run once runs record what their models and tools cost
   def cost(%{well_share: share, live_version: %{definition: %{"steps" => steps}}})
       when is_float(share) and is_list(steps),

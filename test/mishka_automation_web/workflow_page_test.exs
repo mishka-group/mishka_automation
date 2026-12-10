@@ -293,6 +293,46 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-error-detail]", ~s("status": 500))
   end
 
+  test "failing: the list's line and the banner name the run's own failed step and when it ended",
+       ctx do
+    workflow = live!(ctx)
+    now = DateTime.utc_now()
+    finished = DateTime.add(now, -2, :hour)
+
+    run =
+      run!(ctx, workflow, %{
+        state: "failed",
+        current_step_id: "ask",
+        finished_at: DateTime.to_naive(finished),
+        updated_at: DateTime.to_naive(DateTime.add(now, -1, :minute))
+      })
+
+    step_run =
+      Ash.create!(
+        MishkaAutomation.StepRun,
+        %{run_id: run.id, step_id: "fetch", type: "http", key: "fetch", execution_id: run.id},
+        action: :record,
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+
+    Repo.query!("UPDATE mishka_automation_step_runs SET state = 'failed' WHERE id = $1", [
+      Ecto.UUID.dump!(step_run.id)
+    ])
+
+    at = MishkaAutomationWeb.Run.Words.clock(finished)
+
+    view = open(ctx.conn, workflow)
+    banner = view |> element("[data-testid=workflow-banner]") |> render()
+    assert banner =~ "stopped at &quot;Ask&quot; · #{at}"
+
+    {:ok, list, _html} = live(ctx.conn, @root)
+    render_async(list)
+    render_async(list)
+    line = list |> element("[data-testid=workflow-latest]") |> render()
+    assert line =~ "Failed at &quot;Ask&quot; · #{at}"
+  end
+
   test "paused: Turn on again instead of Run now and Pause; Pause asks, and Undo turns it on",
        ctx do
     workflow = live!(ctx)
