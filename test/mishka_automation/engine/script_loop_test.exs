@@ -96,6 +96,19 @@ defmodule MishkaAutomation.Engine.ScriptLoopTest do
     assert run.error =~ "limit"
   end
 
+  test "a Lua loop with no next pipe ends its path at its cap, as a false answer does", ctx do
+    draft =
+      draft("true", 2)
+      |> Map.update!("groups", &Enum.take(&1, 1))
+      |> Map.update!("steps", &Enum.take(&1, 1))
+      |> Map.update!("pipes", &Enum.take(&1, 1))
+
+    run = run!(ctx, draft)
+
+    assert run.state == :succeeded
+    assert run.data["visits"]["check"] == 3
+  end
+
   test "an expression that calls what the sandbox refuses fails the run with a short sentence",
        ctx do
     run = run!(ctx, draft("os.execute('ls') == nil"))

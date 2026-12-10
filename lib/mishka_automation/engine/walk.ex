@@ -59,7 +59,8 @@ defmodule MishkaAutomation.Engine.Walk do
       edge, or the cursor fails with the step's error. A step that said another try would fail
       the same way (`MishkaAutomation.Engine.Piece`'s `{:final, message}`) is not tried again.
     * An edge with `max_visits` is taken at most that many times; one more goes to its
-      `exhausted_to`, or fails the cursor when it has none.
+      `exhausted_to`, ends the cursor when it says `ends_at_cap` (as a step with no edge onwards
+      does), or else fails it.
     * A step that answers the outcome `"changes"` with `"back_to"` in its output (a person asked
       for changes) sends the cursor back to that step, when it has no `changes` edge of its own.
       A run is sent back at most `loops.default` times (`MishkaAutomation.Settings.Defaults`, 2 unless
@@ -78,7 +79,7 @@ defmodule MishkaAutomation.Engine.Walk do
   successor, with `:site_id`, `:run_id`, `:branch_id` and `:step_id`; measurement `:steps_done`.
 
   `[:mishka_cms, :automation_loop, :exhausted]` when a loop's cap is used up and the cursor takes
-  its `exhausted_to`, with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
+  its `exhausted_to` (nil when its path ends there), with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
 
   `[:mishka_cms, :automation_level_gate, :checked]` when the level gate decides about a step that
   acts, with `:site_id`, `:run_id`, `:step_id`, `:level`, `:kind`, `:risk_class` and `:way`
@@ -744,6 +745,11 @@ defmodule MishkaAutomation.Engine.Walk do
     over(edge.max_visits && taken > edge.max_visits, edge, key, taken, state)
   end
 
+  defp over(true, %{exhausted_to: nil, ends_at_cap: true} = edge, _key, _taken, state) do
+    exhausted(state, edge)
+    state.owner.ended(state, nil)
+  end
+
   defp over(true, %{exhausted_to: nil} = edge, _key, _taken, state) do
     message =
       gettext("The loop from %{from} to %{to} reached its limit.", from: edge.from, to: edge.to)
@@ -752,14 +758,7 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp over(true, edge, _key, _taken, state) do
-    :telemetry.execute([:mishka_cms, :automation_loop, :exhausted], %{}, %{
-      site_id: state.run.site_id,
-      run_id: state.run.id,
-      from: edge.from,
-      to: edge.to,
-      exhausted_to: edge.exhausted_to
-    })
-
+    exhausted(state, edge)
     move(state, edge.exhausted_to)
   end
 
@@ -767,6 +766,16 @@ defmodule MishkaAutomation.Engine.Walk do
     state
     |> put_in_data(["edges", key], taken)
     |> move(edge.to)
+  end
+
+  defp exhausted(state, edge) do
+    :telemetry.execute([:mishka_cms, :automation_loop, :exhausted], %{}, %{
+      site_id: state.run.site_id,
+      run_id: state.run.id,
+      from: edge.from,
+      to: edge.to,
+      exhausted_to: edge.exhausted_to
+    })
   end
 
   defp move(state, to) do

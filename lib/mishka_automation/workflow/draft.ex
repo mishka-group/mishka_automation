@@ -250,7 +250,7 @@ defmodule MishkaAutomation.Workflow.Draft do
         default: "pipe",
         derives: "sanitize(trim, downcase) validate(enum=String[pipe::fail])",
         doc:
-          "When its rounds are used up: `pipe` takes the next pipe of its group on the same result, `fail` fails the run."
+          "When its rounds are used up: `pipe` takes the next pipe of its group on the same result, or ends the run's path there when it has none (as a condition that does not hold would), `fail` fails the run."
 
       field :script, String.t(),
         derives: "validate(optional=[string, max_len=2000])",
@@ -1614,10 +1614,10 @@ defmodule MishkaAutomation.Workflow.Draft do
         into = entered(from, check.id, from_on, n)
 
         out =
-          taken(check.id, by_key[pipe.to].entry,
-            pipe: n,
-            max_visits: pipe.max_visits,
-            exhausted_to: at_cap(pipe, next)
+          taken(
+            check.id,
+            by_key[pipe.to].entry,
+            [pipe: n, max_visits: pipe.max_visits] ++ at_cap(pipe, next)
           )
 
         {[check | steps], out ++ into ++ edges, {check.id, "false"}}
@@ -1627,7 +1627,8 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     plain_edges =
       for {pipe, n} <- plain, from != nil, by_key[pipe.to].entry != nil do
-        Parts.edge(from, by_key[pipe.to].entry, from_on, pipe: n, max_visits: pipe.max_visits)
+        origin = [pipe: n, max_visits: pipe.max_visits] ++ at_cap(pipe, nil)
+        Parts.edge(from, by_key[pipe.to].entry, from_on, origin)
       end
 
     {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
@@ -1654,9 +1655,13 @@ defmodule MishkaAutomation.Workflow.Draft do
     Enum.drop(checks, 1) ++ [fallback]
   end
 
-  defp at_cap(%{max_visits: nil}, _next), do: nil
-  defp at_cap(%{at_cap: "pipe"}, next), do: next
-  defp at_cap(_pipe, _next), do: nil
+  # What a capped pipe's edge does once its rounds are used up: "Take the next pipe" goes to
+  # `next`, or ends the path where there is none, as a condition that does not hold would;
+  # "Fail the run" leaves the edge with neither, so the run fails.
+  defp at_cap(%{max_visits: nil}, _next), do: []
+  defp at_cap(%{at_cap: "pipe"}, nil), do: [ends_at_cap: true]
+  defp at_cap(%{at_cap: "pipe"}, next), do: [exhausted_to: next]
+  defp at_cap(_pipe, _next), do: []
 
   # A pipe a run takes only when something holds: its condition, or its Lua expression.
   defp conditional?(%{script: script}) when is_binary(script), do: true

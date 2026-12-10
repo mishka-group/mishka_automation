@@ -6,7 +6,8 @@ defmodule MishkaAutomation.PipeKind.Loop do
   @moduledoc """
   The core pipe kind `loop`: a pipe back to a group a run already passed, taken at most
   `max_visits` times (`params["max_visits"]`, else the pipe's, else the app's default); when its
-  rounds are used up the run takes the next pipe or fails (`at_cap`, `pipe` or `fail`).
+  rounds are used up the run takes the next pipe or fails (`at_cap`, `pipe` or `fail`). With no
+  next pipe, `pipe` ends the run's path there, as a condition that does not hold would.
   """
   use MishkaAutomation.PipeKind,
     key: "loop",
