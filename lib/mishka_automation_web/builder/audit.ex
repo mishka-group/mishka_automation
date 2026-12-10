@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `step_check`: the step type refuses its settings | error | Steps | — |
   | `rule_path`: a Choose a path rule reads a path no run holds, one row per rule | error | Steps | — |
   | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
+  | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
@@ -113,14 +114,17 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # it where they can); its warnings when it builds.
   defp problems(draft) do
     case Draft.definition(draft) do
-      {:ok, _definition} -> draft |> Draft.warnings() |> Enum.map(&warning/1)
+      {:ok, definition} -> draft |> Draft.warnings(definition) |> Enum.map(&warning/1)
       {:error, errors} -> Enum.flat_map(errors, &listed/1)
     end
   end
 
   defp warning(found),
     do:
-      found |> Value.string_keys() |> Map.merge(%{"warning" => true, "rule" => "retry_permanent"})
+      found
+      |> Value.string_keys()
+      |> Map.put("warning", true)
+      |> Map.put_new("rule", "retry_permanent")
 
   defp listed(error) do
     rule = error[:rule]
@@ -368,6 +372,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         suggestion:
           gettext(
             "Read a step every trigger's line passes, or move the read before the lines meet."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "inner_read", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: steps_group(),
+        detail:
+          gettext(
+            "A for-each group runs its steps once per item and keeps each item's answers apart, so a step outside it finds none of them under the step's own name."
+          ),
+        suggestion:
+          gettext(
+            "Read the group's list of items through its last step, as the sentence says, or move the read into the group."
           ),
         fixes: []
       })
