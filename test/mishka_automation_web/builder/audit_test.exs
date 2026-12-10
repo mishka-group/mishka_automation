@@ -472,6 +472,26 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              "Choose reads Fetch the page, but runs from Refunds never pass Fetch the page."
   end
 
+  test "a start no installed trigger type runs is a warning on it, and the draft still publishes",
+       ctx do
+    draft =
+      Map.put(@draft, "triggers", [%{"type" => "chat", "settings" => %{"channel" => "support"}}])
+
+    doc = document(draft)
+    found = Audit.findings(doc, ctx(ctx))
+
+    assert [%{node: node, level: :warning, group: "Before you publish", message: message}] =
+             ruled(found, "trigger_type")
+
+    nodes = Enum.map(doc.nodes, &MishkaAutomationWeb.Builder.Helpers.field(&1, :id))
+    assert node in (nodes -- ["fetch", "approve"])
+    assert message == "No installed trigger type runs this start: it will not fire."
+    assert @draft |> document() |> Audit.findings(ctx(ctx)) |> ruled("trigger_type") == []
+
+    assert [%{"warning" => true, "trigger" => 1, "rule" => "trigger_type"}] =
+             MishkaAutomation.Resources.Changes.Draft.problems(draft)
+  end
+
   describe "a read of a step inside a for-each group" do
     defp each_draft(mode, pipe) do
       choose = %{

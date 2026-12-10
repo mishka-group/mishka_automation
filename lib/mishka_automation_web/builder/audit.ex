@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `line_read`: after lines meet, a step (or a pipe's condition, or a for-each list) reads a step its start's line never passes, one row per start | error | Steps | — |
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
+  | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
@@ -388,6 +389,19 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           gettext(
             "Read the group's list of items through its last step, as the sentence says, or move the read into the group."
           ),
+        fixes: []
+      })
+
+  defp described(found, "trigger_type", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "Each kind of start is run by an installed extension; with none for this one, nothing starts a run from it."
+          ),
+        suggestion:
+          gettext("Install the extension it comes from, or change the start to another kind."),
         fixes: []
       })
 

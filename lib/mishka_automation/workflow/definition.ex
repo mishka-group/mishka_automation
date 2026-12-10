@@ -716,9 +716,24 @@ defmodule MishkaAutomation.Workflow.Definition do
       sentence names `steps.<join>.output`, the group's list of every item, as the way to read it.
       A for-each inside another is judged by the outermost one the reader is not in. A together
       group's steps are read from outside like any step, so they are never warned about.
+    * `rule: "trigger_type"`: a start whose trigger type no installed extension runs
+      (`MishkaAutomation.Plugins.fetch(:trigger_types, type)`) never fires, since nothing makes
+      its trigger row; shown on the trigger (`:trigger`, its place from 1).
   """
   @spec warnings(t()) :: [map()]
-  def warnings(%__MODULE__{} = definition), do: inner_reads(definition)
+  def warnings(%__MODULE__{} = definition),
+    do: inner_reads(definition) ++ unrun_starts(definition.triggers)
+
+  defp unrun_starts(triggers) do
+    for {%{type: type}, n} <- Enum.with_index(triggers, 1),
+        Plugins.fetch(:trigger_types, type) == :error do
+      %{
+        trigger: n,
+        rule: "trigger_type",
+        message: gettext("No installed trigger type runs this start: it will not fire.")
+      }
+    end
+  end
 
   defp inner_reads(%{steps: steps} = definition) do
     groups = definition.groups || []
