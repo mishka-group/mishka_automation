@@ -940,6 +940,30 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert sentence == ScriptWriter.refusal()
     end
 
+    test "a save adding a second Lua loop between the same groups is refused to a person without it",
+         %{plain: plain, editor: editor, admin: admin, workflow: workflow} do
+      loop = Enum.find(plain.edges, &(&1.from == "decide"))
+      scripted = %{loop | data: Map.put(loop.data || %{}, "script", "round < 1")}
+
+      held = %{
+        plain
+        | edges: Enum.map(plain.edges, &if(&1.id == loop.id, do: scripted, else: &1))
+      }
+
+      assert {:ok, %{stamp: stamp}} = Document.save(held, %{actor: admin, id: workflow.id})
+
+      added = %{scripted | id: "p9", data: Map.put(scripted.data, "script", "os.time() > 0")}
+      twice = %{held | edges: [added | held.edges]}
+
+      assert {:error, sentence} =
+               Document.save(twice, %{actor: editor, id: workflow.id, stamp: stamp})
+
+      assert sentence == ScriptWriter.refusal()
+
+      assert Document.check(%{kind: :replace, graph: twice}, held, %{actor: editor}) ==
+               {:error, ScriptWriter.refusal()}
+    end
+
     test "check/3 lets the same person move or remove a script, and a writer write one",
          %{plain: plain, graph: graph, editor: editor, admin: admin} do
       add = %{kind: :add_node, container: "collect", item: lua_node("lua", "return 1")}

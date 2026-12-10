@@ -137,7 +137,25 @@ defmodule MishkaAutomation.Engine.ScriptLoopTest do
       ]
     }
 
-    assert ScriptWriter.scripts(draft) == %{{:step, "c"} => "round < 1", {:pipe, "b>a"} => "true"}
+    assert ScriptWriter.scripts(draft) == %{
+             {:step, "c"} => "round < 1",
+             {:pipe, "b>a"} => ["true"]
+           }
+  end
+
+  test "a second Lua loop between the same groups is a write, whichever order the pipes are in" do
+    held = %{"from" => "b", "to" => "a", "script" => "true", "max_visits" => 2}
+    added = %{held | "script" => "os.time() > 0"}
+    before = ScriptWriter.scripts(%{"pipes" => [held]})
+
+    assert ScriptWriter.written?(ScriptWriter.scripts(%{"pipes" => [added, held]}), before)
+    assert ScriptWriter.written?(ScriptWriter.scripts(%{"pipes" => [held, added]}), before)
+    assert ScriptWriter.written?(ScriptWriter.scripts(%{"pipes" => [held, held]}), before)
+
+    both = ScriptWriter.scripts(%{"pipes" => [held, added]})
+    refute ScriptWriter.written?(ScriptWriter.scripts(%{"pipes" => [added, held]}), both)
+    refute ScriptWriter.written?(ScriptWriter.scripts(%{"pipes" => [added]}), both)
+    refute ScriptWriter.written?(%{}, both)
   end
 
   test "the help of a Lua loop's expression lists what it reads, and nothing to call" do

@@ -61,11 +61,16 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
 
   @doc """
   Whether the Lua `after_save` holds (`scripts/1`) adds a script or changes one `before` holds.
-  A script taken away is not a write.
+  A script taken away is not a write. Pipes with the same ends are counted one by one, so one
+  more pipe, or one whose expression changed, is a write even when another pipe between the same
+  groups holds the expression `before` had.
   """
   @spec written?(map(), map()) :: boolean()
   def written?(after_save, before),
-    do: Enum.any?(after_save, fn {place, code} -> Map.get(before, place) != code end)
+    do: Enum.any?(after_save, fn {place, code} -> new?(code, Map.get(before, place)) end)
+
+  defp new?(codes, held) when is_list(codes), do: codes -- List.wrap(held) != []
+  defp new?(code, held), do: code != held
 
   @doc "The sentence a person without the script permission is refused with."
   @spec refusal() :: String.t()
@@ -86,9 +91,14 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
   @doc """
   The Lua a draft holds, by its place: `{:step, id}` for a script step's code or a Choose a path
   step's expression, `{:group, key}` for a group whose join rule is `script`, and
-  `{:pipe, "from>to"}` for a pipe's expression. A draft with none, or no draft, holds `%{}`.
+  `{:pipe, "from>to"}` for the expressions of the pipes between two groups, a list in the pipes'
+  order (a draft's pipe has no id of its own, and two pipes may join the same groups). A draft
+  with none, or no draft, holds `%{}`.
   """
-  @spec scripts(map() | nil) :: %{{:step | :group | :pipe, String.t()} => String.t()}
+  @spec scripts(map() | nil) :: %{
+          {:step | :group, String.t()} => String.t(),
+          {:pipe, String.t()} => [String.t()]
+        }
   def scripts(%{} = draft) do
     steps =
       for step <- List.wrap(value(draft, "steps")),
@@ -101,9 +111,10 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
       for pipe <- List.wrap(value(draft, "pipes")),
           is_map(pipe),
           script = value(pipe, "script"),
-          is_binary(script),
-          into: %{},
-          do: {{:pipe, "#{value(pipe, "from")}>#{value(pipe, "to")}"}, script}
+          is_binary(script) do
+        {{:pipe, "#{value(pipe, "from")}>#{value(pipe, "to")}"}, script}
+      end
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
     groups =
       for group <- List.wrap(value(draft, "groups")),
