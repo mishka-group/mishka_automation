@@ -98,6 +98,57 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:ok, %{saved_at: ^saved}} = Document.load(ctx(ctx))
   end
 
+  describe "the draft stamp" do
+    test "an older session's save is refused and the workflow keeps the newer draft", ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      from_a = graph |> Graph.dump() |> named("fetch", "From A")
+      from_b = graph |> Graph.dump() |> named("fetch", "From B")
+
+      assert {:ok, %{stamp: newer}} = Document.save(from_b, stamped(ctx, stamp))
+      assert newer == stamp + 1
+
+      assert {:error, "Someone saved a newer draft; reload to see it."} =
+               Document.save(from_a, stamped(ctx, stamp))
+
+      assert {:ok, %{document: kept, stamp: ^newer}} = Document.load(ctx(ctx))
+      assert Graph.get(kept, "fetch").label == "From B"
+
+      assert {:ok, %{stamp: next}} = Document.save(from_a, stamped(ctx, newer))
+      assert next == newer + 1
+    end
+
+    test "a publish or a pause between two saves leaves the stamp, so the next save goes through",
+         %{admin: admin, workflow: workflow} = ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      document = Graph.dump(graph)
+
+      assert {:ok, published} =
+               MishkaAutomation.Scope.update(workflow, :publish, %{note: "First"}, admin)
+
+      assert {:ok, %{stamp: ^stamp}} = Document.load(ctx(ctx))
+      assert {:ok, %{stamp: saved}} = Document.save(document, stamped(ctx, stamp))
+
+      assert {:ok, _paused} = MishkaAutomation.Scope.update(published, :pause, %{}, admin)
+      assert {:ok, %{stamp: ^saved}} = Document.load(ctx(ctx))
+      assert {:ok, %{stamp: _next}} = Document.save(document, stamped(ctx, saved))
+    end
+
+    test "a save handed no stamp writes over what the workflow holds", ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))
+      assert {:ok, %{stamp: written}} = Document.save(Graph.dump(graph), ctx(ctx))
+      assert written == stamp + 2
+    end
+  end
+
+  defp stamped(ctx, stamp), do: Map.put(ctx(ctx), :stamp, stamp)
+
+  defp named(document, id, label),
+    do: %{
+      document
+      | nodes: Enum.map(document.nodes, &if(&1.id == id, do: %{&1 | label: label}, else: &1))
+    }
+
   test "a draft read back from the graph is the draft that was stored", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
     draft = Document.to_draft(graph)

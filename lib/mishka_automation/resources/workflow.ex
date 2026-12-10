@@ -13,6 +13,12 @@ defmodule MishkaAutomation.Workflow do
   saved it, as data, which may still be incomplete; `:save_draft` keeps it and records what
   compiling and building it says (`MishkaAutomation.Workflow.Draft.definition/1`) in
   `draft_problems`, so the Builder shows the problems without blocking a save.
+
+  `draft_revision` is the draft's stamp: `:save_draft` bumps it in the same `UPDATE` that keeps
+  the draft. Handed the `stamp` its draft descends from, that `UPDATE` only matches a workflow
+  still holding that stamp, so a save made from an older draft is refused
+  (`Ash.Error.Changes.StaleRecord`) instead of writing over a newer one, with no read before the
+  write to race. A rename, a publish or any other action leaves the stamp as it is.
   `:publish` builds the draft and makes the next `MishkaAutomation.Version` from it, which then
   runs; a draft that does not build is refused with the same problems. `:restore` publishes an
   earlier version again as a new one, so the history only grows.
@@ -369,6 +375,13 @@ defmodule MishkaAutomation.Workflow do
       validate attribute_does_not_equal(:state, :archived)
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
+
+      argument :stamp, :integer do
+        description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
+      end
+
+      change filter(expr(draft_revision == ^arg(:stamp))), where: present(:stamp)
+      change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
     update :master_save_draft do
@@ -381,6 +394,13 @@ defmodule MishkaAutomation.Workflow do
       validate attribute_does_not_equal(:state, :archived)
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
+
+      argument :stamp, :integer do
+        description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
+      end
+
+      change filter(expr(draft_revision == ^arg(:stamp))), where: present(:stamp)
+      change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
     update :publish do
@@ -718,6 +738,14 @@ defmodule MishkaAutomation.Workflow do
       default []
 
       description "What `Draft.definition/1` says about the draft: `message`, and `group`, `step` or `pipe`."
+    end
+
+    attribute :draft_revision, :integer do
+      allow_nil? false
+      public? true
+      default 0
+
+      description "The draft stamp: how many times `:save_draft` kept the draft. Nothing else moves it."
     end
 
     attribute :level_reason, :string, public?: true

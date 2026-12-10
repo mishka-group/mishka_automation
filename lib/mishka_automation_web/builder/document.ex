@@ -7,6 +7,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The workflow builder's document (`MishkaCmsCore.Builder.Kind.Document`): how the builder reads,
   checks and writes one workflow's draft (`MishkaAutomation.Workflow.Draft`).
 
+  The draft's stamp is the workflow's `draft_revision`: `load/1` answers it as `stamp`, `save/2`
+  writes from the one in `ctx.stamp` and answers the next. A session holding an older draft than
+  the record's is refused with "Someone saved a newer draft; reload to see it.", and its edits stay
+  unsaved in the builder. A rename or a publish leaves the stamp, so neither makes a save stale.
+
   The builder edits a `MishkaCmsBuilder.Graph`; a workflow draft is groups, steps and pipes. Each
   maps to one part of the graph and back, ids kept, so a step's `steps.<id>.output` paths stay true:
 
@@ -200,6 +205,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       crumbs: [{gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
       saved_at: workflow.updated_at,
+      stamp: workflow.draft_revision,
       meta: %{
         workflow_id: workflow.id,
         site_id: workflow.site_id,
@@ -857,9 +863,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @impl true
-  def save(document, %{id: id, actor: actor}) do
+  def save(document, %{id: id, actor: actor} = ctx) do
     :telemetry.span([:mishka_cms, :automation_builder, :save], %{workflow_id: id}, fn ->
-      result = write(document, id, actor)
+      result = write(document, id, actor, ctx[:stamp])
       {result, stop_meta(result, id)}
     end)
   end
@@ -869,17 +875,35 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp stop_meta(_refused, id), do: %{workflow_id: id, outcome: :refused, problems: 0}
 
-  defp write(document, id, actor) do
-    draft = to_draft(document)
+  # THE SAVE DESCENDS FROM THE SESSION'S STAMP: `:save_draft` writes only over a workflow that
+  # still holds it, so a draft someone saved since is refused, never written over.
+  defp write(document, id, actor, stamp) do
+    params = descended(%{draft: to_draft(document)}, stamp)
 
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
-         {:ok, saved} <-
-           MishkaAutomation.Scope.update(workflow, :save_draft, %{draft: draft}, actor) do
-      {:ok, %{saved_at: saved.updated_at, problems: Audit.pinned(saved.draft_problems, document)}}
+         {:ok, saved} <- MishkaAutomation.Scope.update(workflow, :save_draft, params, actor) do
+      {:ok,
+       %{
+         saved_at: saved.updated_at,
+         stamp: saved.draft_revision,
+         problems: Audit.pinned(saved.draft_problems, document)
+       }}
     else
-      {:error, error} -> {:error, MishkaGervaz.Errors.extract_error_message(error, Workflow)}
+      {:error, error} -> {:error, refusal(error)}
     end
   end
+
+  defp descended(params, stamp) when is_integer(stamp), do: Map.put(params, :stamp, stamp)
+  defp descended(params, _no_stamp), do: params
+
+  defp refusal(%Ash.Error.Invalid{errors: errors} = error) do
+    case Enum.any?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
+      true -> gettext("Someone saved a newer draft; reload to see it.")
+      false -> MishkaGervaz.Errors.extract_error_message(error, Workflow)
+    end
+  end
+
+  defp refusal(error), do: MishkaGervaz.Errors.extract_error_message(error, Workflow)
 
   @doc """
   Each start of `document` with the name a person knows it by, the main one first: `{key, name}`,
