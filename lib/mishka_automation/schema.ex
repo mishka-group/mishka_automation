@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Schema do
 
     * A form sends text, and an API or a trigger may send typed values; both end as the field's
       type. A form sends a list as a map keyed `"0"`, `"1"`…, read in the order of its keys.
+    * A number (`float`) typed whole stays whole (`"20"` is `20`), and one typed with a point or
+      an exponent is a decimal (`"20.5"`, `"20.0"`), so a body sent on carries what was typed.
     * A key is read as given, or as an atom only when that atom already exists, so no lookup ever
       makes one.
     * Dates and times are kept as ISO text; their check is the parse, since the `date` and
@@ -207,8 +209,14 @@ defmodule MishkaAutomation.Schema do
 
   defp coerce(%{type: "float"}, raw, _path) when is_number(raw), do: {:ok, raw}
 
-  defp coerce(%{type: "float"} = field, raw, path) when is_binary(raw),
-    do: parsed(Float.parse(String.trim(raw)), field, path)
+  defp coerce(%{type: "float"} = field, raw, path) when is_binary(raw) do
+    text = String.trim(raw)
+
+    case Integer.parse(text) do
+      {whole, ""} -> {:ok, whole}
+      _decimal -> parsed(Float.parse(text), field, path)
+    end
+  end
 
   defp coerce(%{type: "boolean"}, raw, _path) when is_boolean(raw), do: {:ok, raw}
   defp coerce(%{type: "boolean"}, raw, _path) when raw in ["true", "on", "1"], do: {:ok, true}
