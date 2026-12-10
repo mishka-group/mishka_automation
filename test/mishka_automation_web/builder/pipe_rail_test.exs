@@ -176,6 +176,30 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     refute cleared["condition"]
   end
 
+  test "a group's pipe list reads a Lua loop as its expression, not as no condition", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+    pick(view, %{"kind" => "script_loop", "max_visits" => "2", "at_cap" => "pipe", "name" => ""})
+
+    pick(view, %{
+      "kind" => "script_loop",
+      "max_visits" => "2",
+      "at_cap" => "pipe",
+      "script" => "round < 3 and steps.fetch.output.score < 8",
+      "name" => ""
+    })
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "call"))
+    line = view |> element("#group-pipe-#{loop.id}") |> render()
+
+    assert line =~ "while: round &lt; 3"
+    refute line =~ "no condition"
+  end
+
   test "a pipe is made the failure path, the success path and always, one undo step each", %{
     conn: conn,
     workflow: workflow

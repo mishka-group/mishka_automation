@@ -296,8 +296,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   @doc """
   What a pipe's card shows: its id, tone, the group it goes to (`to`, by name), the words on its
-  pill, its rule in words and a loop's cap; `from` is the group it leaves, by id. A tone of a pipe
-  kind's own (`MishkaAutomation.PipeKind` `colours`) brings its `colours` for the pill.
+  pill, its rule in words (a Lua loop's "while: <expression>", cut short) and a loop's cap;
+  `from` is the group it leaves, by id. A tone of a pipe kind's own (`MishkaAutomation.PipeKind` `colours`) brings its `colours` for the pill.
   """
   @spec describe(Graph.t(), Graph.Edge.t()) :: map()
   def describe(graph, edge) do
@@ -328,6 +328,13 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp pill_words(_edge, %{"name" => name}) when is_binary(name), do: name
   defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
   defp pill_words(_edge, _data), do: gettext("Always")
+
+  defp rule(%{"script" => script}, cap) when is_binary(script) and script != "",
+    do:
+      with_cap(
+        gettext("while: %{expression}", expression: PipeKind.fit(String.trim(script))),
+        cap
+      )
 
   defp rule(%{"condition" => %{"value" => _value} = condition}, cap),
     do: with_cap(PipeRule.text(condition), cap)
