@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Routes do
        :index},
       {:live, "/automation/settings/connections",
        MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index, :connections},
-      {:live, "/automation/settings/connections/:id",
+      {:live, "/automation/settings/connections/:slug",
        MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection, :show},
       {:live, "/automation/settings/providers/:id",
        MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider, :show},
@@ -179,10 +179,33 @@ defmodule MishkaAutomationWeb.Routes do
   def settings_path(section),
     do: "/admin/dashboard/automation/settings?" <> URI.encode_query(%{"section" => section})
 
-  @doc "The address of one connection's page, on its tab `tab` when one is given."
-  @spec connection_path(String.t(), String.t() | nil) :: String.t()
-  def connection_path(id, tab \\ nil),
-    do: with_tab("/admin/dashboard/automation/settings/connections/#{id}", tab)
+  @doc """
+  The address of one connection's page, by its slug (`/settings/connections/warehouse-api`).
+
+    * `tab:` opens it on that tab (`?tab=calls`);
+    * `site: true` names the connection's site (`?site=<site_id>`), for a reader who sees every
+      site (a master on All sites, a note in a bell): two sites may hold the same slug, and the page
+      reads it in the site the link names. A site user's page reads only its own site whatever
+      the link says.
+
+  An address with the connection's id in place of its slug still opens it, at its slug.
+  """
+  @spec connection_path(%{slug: String.t(), site_id: String.t() | nil}, keyword()) :: String.t()
+  def connection_path(%{slug: slug, site_id: site_id}, opts \\ []) do
+    path =
+      "/admin/dashboard/automation/settings/connections/" <>
+        URI.encode(slug, &URI.char_unreserved?/1)
+
+    query =
+      Enum.reject([tab: opts[:tab], site: opts[:site] == true && site_id], fn {_key, value} ->
+        value in [nil, false]
+      end)
+
+    case query do
+      [] -> path
+      query -> path <> "?" <> URI.encode_query(query)
+    end
+  end
 
   @doc "The address of one model provider's page, on its tab `tab` when one is given."
   @spec provider_path(String.t(), String.t() | nil) :: String.t()

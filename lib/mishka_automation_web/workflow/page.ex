@@ -38,6 +38,39 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @doc "What `read/2` loads."
   @spec loads() :: list()
   def loads do
+    cards =
+      Wait
+      |> Ash.Query.filter(state == :open and kind == :decision)
+      |> Ash.Query.sort(inserted_at: :desc)
+
+    [
+      :shown_state,
+      :actor_role,
+      :run_count,
+      :open_run_count,
+      :runs_today,
+      :well_share,
+      :to_do,
+      :recent,
+      :trigger,
+      :start_count,
+      :step_count,
+      :owner_text,
+      :paused_by_text,
+      :evidence,
+      :open_request_id,
+      site: [:name],
+      project: [:name],
+      owner: [:email, :name],
+      paused_by: [:email, :name],
+      live_version: [:number, :published_at, :definition],
+      latest_run: run_loads(),
+      open_runs: [:number, :shown_state, :current_step_name, waits: cards]
+    ]
+  end
+
+  # What a run the lane shows loads: its step records and the card it waits on.
+  defp run_loads do
     step_runs =
       StepRun
       |> Ash.Query.select([
@@ -60,34 +93,85 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       |> Ash.Query.sort(inserted_at: :desc)
 
     [
+      :number,
       :shown_state,
-      :actor_role,
-      :run_count,
-      :runs_today,
-      :well_share,
-      :to_do,
-      :recent,
-      :trigger,
-      :start_count,
-      :step_count,
-      :owner_text,
-      :paused_by_text,
-      :evidence,
-      :open_request_id,
-      site: [:name],
-      project: [:name],
-      owner: [:email, :name],
-      paused_by: [:email, :name],
-      live_version: [:number, :published_at, :definition],
-      latest_run: [
-        :number,
-        :shown_state,
-        :current_step_name,
-        :started_by_text,
-        step_runs: step_runs,
-        waits: cards
-      ]
+      :current_step_name,
+      :started_by_text,
+      step_runs: step_runs,
+      waits: cards
     ]
+  end
+
+  @doc """
+  `workflow` with the run `run_id` in place of its newest run, so the lane, its steps and their
+  drawers show that run; the newest run stays in the record's metadata as `:newest_run`. The run
+  is read only when it is one of this workflow's and not already the newest; any other `run_id`
+  (nil, unknown, another workflow's) leaves `workflow` as it is.
+  """
+  @spec pick_run(Workflow.t(), String.t() | nil, map()) :: Workflow.t()
+  def pick_run(%{latest_run: %{id: id}} = workflow, id, _actor), do: workflow
+  def pick_run(workflow, run_id, _actor) when not is_binary(run_id), do: workflow
+
+  def pick_run(workflow, run_id, actor) do
+    Run
+    |> Ash.Query.filter(id == ^run_id and workflow_id == ^workflow.id)
+    |> Ash.Query.load(run_loads())
+    |> Ash.read_one(actor: actor, tenant: workflow.site_id)
+    |> case do
+      {:ok, %Run{} = run} ->
+        workflow
+        |> Ash.Resource.put_metadata(:newest_run, workflow.latest_run)
+        |> Map.put(:latest_run, run)
+
+      _none ->
+        workflow
+    end
+  end
+
+  @doc """
+  The runs the lane can show, for the choice above it: the newest run and every run that has not
+  ended (the newest 5), each once and newest first, with the one shown marked, and `more`, how many
+  other runs have not ended. There is nothing to choose when it holds one run.
+  """
+  @spec lane_runs(Workflow.t()) :: %{choices: [map()], more: non_neg_integer()}
+  def lane_runs(workflow) do
+    shown = workflow.latest_run
+    newest = Map.get(workflow.__metadata__, :newest_run, shown)
+    open = if is_list(workflow.open_runs), do: workflow.open_runs, else: []
+
+    choices =
+      [newest | open]
+      |> Enum.reject(&is_nil/1)
+      |> Enum.uniq_by(& &1.id)
+      |> Enum.sort_by(& &1.number, :desc)
+      |> Enum.map(fn run ->
+        %{
+          id: run.id,
+          number: Words.number(run),
+          state: run.shown_state,
+          newest?: newest && run.id == newest.id,
+          shown?: shown && run.id == shown.id
+        }
+      end)
+
+    choices =
+      if shown && not Enum.any?(choices, & &1.shown?) do
+        [
+          %{
+            id: shown.id,
+            number: Words.number(shown),
+            state: shown.shown_state,
+            newest?: false,
+            shown?: true
+          }
+          | choices
+        ]
+      else
+        choices
+      end
+
+    open_count = workflow.open_run_count || 0
+    %{choices: choices, more: max(open_count - length(open), 0)}
   end
 
   @doc "Its runs on each of the last 14 days, failed apart (the Activity block), in one read."
@@ -430,10 +514,17 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def card(%{latest_run: %{waits: [card | _rest]}}), do: card
   def card(_workflow), do: nil
 
+  # The run the waiting banner names: the newest run with an open card, as the card may be on an
+  # older run while a newer one runs.
+  defp asking_run(%{open_runs: runs, latest_run: newest}) when is_list(runs),
+    do: Enum.find(runs, newest, &match?([_ | _], &1.waits))
+
+  defp asking_run(%{latest_run: newest}), do: newest
+
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
   def banner(%{shown_state: :failing, latest_run: run} = workflow, _viewer) do
-    failed = workflow |> lane() |> Enum.find(&(&1.state == :fail))
+    failed = failed_step(lane(workflow), run)
     step = failed && failed.name
 
     %{
@@ -451,8 +542,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     }
   end
 
-  def banner(%{shown_state: :waiting, latest_run: run} = workflow, _viewer) do
-    card = card(workflow)
+  def banner(%{shown_state: :waiting} = workflow, _viewer) do
+    run = asking_run(workflow)
+    card = card(%{latest_run: run})
     step = run.current_step_name || gettext("a step")
 
     %{
@@ -541,6 +633,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   # What the failed step wrote, for the dark box under the failing banner: its output as indented
   # JSON, else its own error, at most `@detail_lines` lines.
+  # The step the run failed at, as the Workflows list names it: the run's own step, else the
+  # first step of the lane that failed.
+  defp failed_step(lane, %{current_step_id: id}) when is_binary(id),
+    do: Enum.find(lane, &(&1.id == id)) || failed_step(lane, nil)
+
+  defp failed_step(lane, _run), do: Enum.find(lane, &(&1.state == :fail))
+
   defp detail(%{output: output, error: error}) do
     case MishkaAutomationWeb.Run.Parts.json(output) || error do
       nil -> nil

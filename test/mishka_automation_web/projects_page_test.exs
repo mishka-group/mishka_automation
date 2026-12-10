@@ -82,6 +82,17 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert has_element?(view, "[data-testid=project-people]", "1 person")
   end
 
+  test "a search no project matches says so, not that there is no project yet", ctx do
+    view = open(ctx.admin_conn)
+
+    view |> form("#projects-table_projects-filter") |> render_change(%{"q" => "nothing-has-this"})
+    render_async(view)
+
+    assert names(view) == []
+    assert has_element?(view, "[data-testid=table-empty]", "No project matches")
+    refute has_element?(view, "[data-testid=table-empty]", "No project yet")
+  end
+
   test "New project makes one, with the person as its first publisher", ctx do
     view = open(ctx.admin_conn)
 

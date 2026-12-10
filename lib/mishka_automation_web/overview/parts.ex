@@ -13,15 +13,20 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   Below 640px the page is the design's phone screen: four numbers in the band, the cards waiting
   and the lanes as cards.
+
+  A block whose read failed is `failed/1`: what could not be read, and "Try again", which reads
+  only that block again (`"retry"` with its `panel`).
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.{Components, Design, Routes}
+  alias MishkaAutomationWeb.{Components, Design, Helpers, Routes}
+  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Overview.Sample
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -50,6 +55,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     paused: "bg-[#a8a5a0]",
     draft: "bg-[#d6d3cb]"
   }
+  # A lit chip greys every square of another state, in the browser: the floor holds the lit state
+  # in `data-lit` (`light/1`), and each rule greys the squares that are not of it.
+  @dim "[&[data-lit=healthy]_[data-role=square]:not([data-state=healthy])]:bg-[#efeeea] [&[data-lit=running]_[data-role=square]:not([data-state=running])]:bg-[#efeeea] [&[data-lit=waiting]_[data-role=square]:not([data-state=waiting])]:bg-[#efeeea] [&[data-lit=failing]_[data-role=square]:not([data-state=failing])]:bg-[#efeeea] [&[data-lit=paused]_[data-role=square]:not([data-state=paused])]:bg-[#efeeea] [&[data-lit=draft]_[data-role=square]:not([data-state=draft])]:bg-[#efeeea] [&:not([data-lit=all])_[data-role=square]]:animate-none"
   @lane_dot %{
     failing: "bg-[#c8546d]",
     waiting: "bg-[#e0a23a]",
@@ -86,6 +94,43 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     rounded = Float.round(value * 100, 1)
     shown = if rounded == Float.round(rounded), do: trunc(rounded), else: rounded
     "#{shown}%"
+  end
+
+  ## A block that could not be read
+
+  @doc """
+  The short error of one block whose read failed: what could not be read, that the rest of the
+  page is still correct, and "Try again", which reads that block again (`"retry"`, `panel`).
+  """
+  attr(:panel, :string, required: true)
+  attr(:title, :string, required: true)
+  attr(:class, :any, default: nil)
+
+  def failed(assigns) do
+    ~H"""
+    <section
+      role="alert"
+      class={[
+        "mk-in box-border flex flex-col items-center justify-center gap-2 rounded-2xl border border-[#f0d5dc] bg-[#fdf4f6] px-5 py-4 text-center",
+        @class
+      ]}
+      data-testid={"overview-#{@panel}-error"}
+    >
+      <span class="text-[12.5px] font-bold text-[#a23a52]">{@title}</span>
+      <span class="text-[11.5px] font-medium text-[#5c5a54]">
+        {gettext("The rest of the page is still correct.")}
+      </span>
+      <button
+        type="button"
+        phx-click="retry"
+        phx-value-panel={@panel}
+        class="mk-b2 inline-flex h-[30px] cursor-pointer items-center rounded-[10px] border border-[#f0d5dc] bg-white px-[13px] text-xs font-bold text-[#a23a52]"
+        data-testid={"overview-#{@panel}-retry"}
+      >
+        {gettext("Try again")}
+      </button>
+    </section>
+    """
   end
 
   ## The band
@@ -139,7 +184,15 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         ]}>
           <span class={["h-1.5 w-1.5 flex-none rounded-full", tile.dot, tile[:blink] && "mk-blink"]}></span>
           <span class={["min-w-0", tile[:phone_note] && "max-[640px]:hidden"]} data-role="note">
-            {tile.note}
+            <DecisionParts.time_left
+              :if={tile[:until]}
+              id={"overview-band-#{tile.key}-left"}
+              until={tile.until}
+              text={tile.note}
+            />
+            <%= if !tile[:until] do %>
+              {tile.note}
+            <% end %>
           </span>
           <span :if={tile[:phone_note]} class="hidden min-w-0 max-[640px]:inline">
             {tile.phone_note}
@@ -154,8 +207,10 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   @doc """
   The floor: one square for each workflow, grouped by project, level or site. A chip lights only
-  the squares of its state; a group opens its workflows (a site, for a master on All sites, is
-  picked). The first failing workflow is named under it, with a link to the others.
+  the squares of its state, in the browser with no call to the server (`light/1`); `lit` is the
+  state the address names when the page opens. A group opens its workflows (a site, for a master
+  on All sites, is picked). The first failing workflow is named under it, with a link to the
+  others.
   """
   attr(:floor, :string, required: true)
   attr(:floors, :list, required: true)
@@ -173,10 +228,13 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       |> assign(:title, @title)
       |> assign(:cols, cols(assigns.floor))
       |> assign(:per_row, per_row(assigns.floor))
+      |> assign(:dim, @dim)
 
     ~H"""
     <section
-      class={[@card, "flex flex-col p-5 max-[640px]:hidden"]}
+      id="overview-floor"
+      class={[@card, @dim, "flex flex-col p-5 max-[640px]:hidden"]}
+      data-lit={@lit}
       data-testid="overview-floor"
     >
       <div class="flex flex-wrap items-center justify-between gap-2.5">
@@ -207,15 +265,11 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         <button
           :for={chip <- chips(@counts, @total)}
           type="button"
-          phx-click="lit"
-          phx-value-state={chip.key}
+          phx-click={light(chip.key)}
           aria-pressed={to_string(@lit == chip.key)}
+          data-chip={chip.key}
           data-testid={"overview-floor-state-#{chip.key}"}
-          class={[
-            "inline-flex h-[30px] cursor-pointer items-center gap-[7px] rounded-[9px] border px-[11px] text-[11.5px] font-bold transition-[background] duration-150",
-            @lit == chip.key && "border-[#17161a] bg-[#17161a] text-white",
-            @lit != chip.key && "border-[#ecebe6] bg-white text-[#3a382f]"
-          ]}
+          class="inline-flex h-[30px] cursor-pointer items-center gap-[7px] rounded-[9px] border border-[#ecebe6] bg-white px-[11px] text-[11.5px] font-bold text-[#3a382f] transition-[background] duration-150 aria-pressed:border-[#17161a] aria-pressed:bg-[#17161a] aria-pressed:text-white"
         >
           <span class={["h-2 w-2 rounded-[2px]", chip.dot]}></span>
           {chip.label}
@@ -257,7 +311,6 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           :for={group <- @groups}
           group={group}
           floor={@floor}
-          lit={@lit}
           per_row={@per_row}
         />
       </div>
@@ -307,7 +360,6 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   attr(:group, :map, required: true)
   attr(:floor, :string, required: true)
-  attr(:lit, :atom, required: true)
   attr(:per_row, :string, required: true)
 
   defp floor_group(assigns) do
@@ -328,12 +380,12 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         <span
           :for={square <- @group.squares}
           title={square.name}
+          data-role="square"
           data-state={square.state}
           class={[
             "h-[9px] rounded-[2px] transition-[background] duration-500",
-            lit?(@lit, square.state) && square_class(square.state),
-            lit?(@lit, square.state) && square.state == :running && "mk-blink",
-            !lit?(@lit, square.state) && "bg-[#efeeea]"
+            square_class(square.state),
+            square.state == :running && "mk-blink"
           ]}
         ></span>
       </span>
@@ -397,8 +449,17 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       {"40%", "54px"}
     ]
 
-  defp lit?(:all, _state), do: true
-  defp lit?(lit, state), do: lit == state
+  @doc """
+  What a state chip of the floor does, in the browser: the floor lights `state` (`data-lit`, which
+  greys the squares of every other state) and the chip is the one pressed. `:all` lights them all.
+  """
+  @spec light(atom()) :: JS.t()
+  def light(state) do
+    {"data-lit", to_string(state)}
+    |> JS.set_attribute(to: "#overview-floor")
+    |> JS.set_attribute({"aria-pressed", "false"}, to: "#overview-floor [data-chip]")
+    |> JS.set_attribute({"aria-pressed", "true"})
+  end
 
   defp square_class(state), do: Map.get(@square, state, "bg-[#e4e2dc]")
   defp share_class(state), do: Map.fetch!(@share, state)
@@ -449,7 +510,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   attr(:failed?, :boolean, default: false)
 
   def pulse(assigns) do
-    range = if assigns.pulse == "7d", do: "week", else: "today"
+    range = MishkaAutomationWeb.Overview.Page.pulse_range(assigns.pulse)
 
     assigns =
       assigns
@@ -527,7 +588,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         </span>
         <button
           type="button"
-          phx-click="pulse_retry"
+          phx-click="retry"
+          phx-value-panel="pulse"
           class="mk-b2 inline-flex h-[30px] cursor-pointer items-center rounded-[10px] border border-[#f0d5dc] bg-white px-[13px] text-xs font-bold text-[#a23a52]"
           data-testid="overview-pulse-retry"
         >
@@ -731,18 +793,17 @@ defmodule MishkaAutomationWeb.Overview.Parts do
               {card.from}
             </span>
           </span>
-          <span
-            :if={card.left}
+          <DecisionParts.time_left
+            :if={card.until}
+            id={"overview-left-" <> card.id}
+            until={card.until}
+            warn={DecisionParts.warn()}
             class={[
-              "flex-none rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-semibold whitespace-nowrap max-[640px]:px-2 max-[640px]:py-0.5 max-[640px]:text-[10px]",
-              Components.mono_font(),
-              card.hot? && "bg-[#fdf3dc] text-[#8a5a00]",
-              !card.hot? && "bg-[#f2f1ec] text-[#3a382f]"
+              "flex-none rounded-[20px] bg-[#f2f1ec] px-[9px] py-[3px] text-[10.5px] font-semibold whitespace-nowrap text-[#3a382f] data-[warning]:bg-[#fdf3dc] data-[warning]:text-[#8a5a00] max-[640px]:px-2 max-[640px]:py-0.5 max-[640px]:text-[10px]",
+              Components.mono_font()
             ]}
             data-role="left"
-          >
-            {card.left}
-          </span>
+          />
         </.link>
 
         <div
@@ -948,7 +1009,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   defp lane_where(workflow, all_sites?) do
     project = (workflow.project && workflow.project.name) || gettext("No project")
-    starts = workflow |> WorkflowParts.starts() |> lower_first()
+    starts = workflow |> WorkflowParts.starts() |> Helpers.lower_first()
 
     site =
       case all_sites? and match?(%{name: _name}, workflow.site) do
@@ -958,9 +1019,6 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
     Enum.join(site ++ [project, starts], " · ")
   end
-
-  defp lower_first(<<first::utf8, rest::binary>>), do: String.downcase(<<first::utf8>>) <> rest
-  defp lower_first(text), do: text
 
   ## The trust ladder
 

@@ -53,7 +53,10 @@ defmodule MishkaAutomation.Workflow.Parts do
     }
   end
 
-  @doc "Every member at once, after a made `fan_out` step, gathered by a made `join` step."
+  @doc """
+  Every member at once, after a made `fan_out` step, gathered by a made `join` step, named after
+  its join rule unless it waits for every branch.
+  """
   @spec together(map(), [map()], map()) :: MishkaAutomation.GroupMode.part()
   def together(group, members, join_settings \\ %{}) do
     links = Enum.map(members, &link/1)
@@ -68,7 +71,7 @@ defmodule MishkaAutomation.Workflow.Parts do
 
     join =
       group
-      |> made_step("join", "join", gettext("%{group}: wait for all", group: group.name))
+      |> made_step("join", "join", join_name(group, join_settings, :together))
       |> settings(join_settings)
 
     edges =
@@ -99,7 +102,7 @@ defmodule MishkaAutomation.Workflow.Parts do
 
     join =
       group
-      |> made_step("join", "join", gettext("%{group}: gather the items", group: group.name))
+      |> made_step("join", "join", join_name(group, join_settings, :for_each))
       |> settings(join_settings)
 
     links = Enum.map([each | members] ++ [join], &link/1)
@@ -119,6 +122,21 @@ defmodule MishkaAutomation.Workflow.Parts do
     |> Enum.chunk_every(2, 1, :discard)
     |> Enum.map(fn [from, to] -> edge(from.exit, to.entry, from.on, group: key) end)
   end
+
+  # A join that waits for every branch says so; one with another join rule is named after it, so
+  # the journal's line of the join names the rule that decided ("Teams: Enough approvals: …").
+  defp join_name(group, settings, mode) do
+    case Plugins.fetch(:join_rules, Map.get(settings, "join") || "all") do
+      {:ok, module} when module != MishkaAutomation.JoinRule.All ->
+        gettext("%{group}: %{rule}", group: group.name, rule: module.info().label)
+
+      _all ->
+        every(group, mode)
+    end
+  end
+
+  defp every(group, :together), do: gettext("%{group}: wait for all", group: group.name)
+  defp every(group, :for_each), do: gettext("%{group}: gather the items", group: group.name)
 
   defp settings(step, settings) when settings == %{}, do: step
   defp settings(step, settings), do: Map.put(step, :settings, settings)

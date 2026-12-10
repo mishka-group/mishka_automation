@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   All / Needs a look / Paused segments on one row, then one row per connection with its tile, name,
   kind, the workflows that use it, "sealed ••••", when it was last used and its health
   ("Refused since 12:45", "Ends in 6 days"). A row opens the connection's own page
-  (`MishkaAutomationWeb.Routes.connection_path/1`); a master on All sites sees each row's site.
+  (`MishkaAutomationWeb.Routes.connection_path/2`, by its slug); a master on All sites sees each
+  row's site, and its link names that site.
 
   The search and the segments are the table's own `:q` and `:look` filters, sent to the table as
   its `"filter"` event. While a read that starts the list afresh runs, the rows fade and after
@@ -30,6 +31,7 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
 
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
@@ -59,8 +61,8 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       |> assign(:grid, @grid)
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:skeleton, @skeleton)
-      |> assign(:q, filter(state, :q))
-      |> assign(:look, filter(state, :look) || "all")
+      |> assign(:q, Helpers.filter_value(state, :q))
+      |> assign(:look, Helpers.filter_value(state, :look) || "all")
       |> assign(:counts, Map.get(state.filter_counts || %{}, :look) || %{})
       |> assign(:segments, @segments)
 
@@ -207,13 +209,15 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
     look = ConnectionCells.look_of(record)
     service = ConnectionCells.service(record)
 
+    all_sites? = SiteCell.shown?(assigns.state)
+
     assigns =
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(record))
-      |> assign(:path, MishkaAutomationWeb.Routes.connection_path(record.id))
+      |> assign(:path, MishkaAutomationWeb.Routes.connection_path(record, site: all_sites?))
       |> assign(:look, look)
       |> assign(:service, service.label)
-      |> assign(:site, SiteCell.shown?(assigns.state) && SiteCell.name(record))
+      |> assign(:site, all_sites? && SiteCell.name(record))
       |> assign(:used, record.used_by || 0)
       |> assign(:health, ConnectionCells.health_entry(record))
 
@@ -325,13 +329,6 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
       <.skeleton_row :for={width <- @skeleton} grid={@grid} width={width} />
     </div>
     """
-  end
-
-  defp filter(state, name) do
-    case state.filter_values do
-      %{^name => value} when is_binary(value) and value != "" -> value
-      _none -> nil
-    end
   end
 
   defp filtered?(q, look), do: not is_nil(q) or look != "all"

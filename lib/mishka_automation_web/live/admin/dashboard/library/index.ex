@@ -36,6 +36,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Tools, Topics}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage}
@@ -74,19 +76,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     new_socket =
       assign(socket,
         params: Map.take(params, @keys),
-        q: words(params["q"]),
-        risk: pick(params["risk"], @risks, "all"),
-        pol: pick(params["pol"], @pols, "all"),
+        q: Helpers.search_text(params["q"]),
+        risk: Helpers.pick(params["risk"], @risks, "all"),
+        pol: Helpers.pick(params["pol"], @pols, "all"),
         source: source(params["source"], socket.assigns.tools),
         page: number(params["page"]),
-        cat: pick(params["cat"], @cats, "all"),
+        cat: Helpers.pick(params["cat"], @cats, "all"),
         all?: params["all"] == "yes"
       )
 
     {:noreply, new_socket}
   end
-
-  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
 
   defp source(value, tools) when is_binary(value) do
     if Enum.any?(tools, &(&1.source == value)), do: value, else: "all"
@@ -102,15 +102,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   end
 
   defp number(_value), do: 1
-
-  defp words(text) when is_binary(text) do
-    case String.trim(text) do
-      "" -> nil
-      text -> String.slice(text, 0, 120)
-    end
-  end
-
-  defp words(_text), do: nil
 
   defp page_path(socket, changes) do
     socket.assigns.params
@@ -244,7 +235,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       )
 
   defp ask_policy(socket, tool, policy) do
-    looser? = rank(policy) < rank(tool.policy)
+    looser? = LibraryHelpers.rank(policy) < LibraryHelpers.rank(tool.policy)
     use = tool.use
 
     lead =
@@ -275,10 +266,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   # TODO: count the steps and bots that use a tool once AI steps and bots exist
   defp use_line(use),
     do: gettext("%{who} use it now.", who: Parts.used_text(use))
-
-  defp rank(:alone), do: 0
-  defp rank(:ask), do: 1
-  defp rank(:never), do: 2
 
   defp set_policy(socket, nil, _policy, _undo?),
     do: Toast.push(socket, :warn, gettext("This tool is not installed any more."))
@@ -329,9 +316,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   def handle_info({:library_q, text}, socket) do
     new_socket =
-      case words(text) == socket.assigns.q do
+      case Helpers.search_text(text) == socket.assigns.q do
         true -> socket
-        false -> go(socket, %{"q" => words(text), "page" => nil})
+        false -> go(socket, %{"q" => Helpers.search_text(text), "page" => nil})
       end
 
     {:noreply, new_socket}

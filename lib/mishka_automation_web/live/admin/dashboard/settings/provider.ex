@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   end
 
   def handle_event("key", _params, %{assigns: %{keys: [key | _rest]}} = socket),
-    do: {:noreply, push_navigate(socket, to: Routes.connection_path(key.id))}
+    do: {:noreply, push_navigate(socket, to: Routes.connection_path(key))}
 
   def handle_event("key", params, socket), do: handle_event("add_key", params, socket)
 
@@ -568,7 +568,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           <div :if={@keys != []} class="mt-3">
             <Components.action_button
               icon="key"
-              navigate={Routes.connection_path(hd(@keys).id)}
+              navigate={Routes.connection_path(hd(@keys))}
               class="h-8!"
               data-testid="provider-connection"
             >
@@ -803,7 +803,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
             </div>
             <.link
               :for={{key, at} <- Enum.with_index(@keys)}
-              navigate={Routes.connection_path(key.id)}
+              navigate={Routes.connection_path(key)}
               class="mk-row grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_110px_150px] items-center gap-3 border-b border-[#f0efea] px-5 py-[13px] text-inherit no-underline"
               data-testid="provider-key-row"
             >

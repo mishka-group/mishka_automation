@@ -7,7 +7,13 @@ defmodule MishkaAutomation.Builder.AddPipe do
   "Add a condition and a pipe" and "Add a loop" (#33), one form: a green pipe from one group to
   another, taken when a value an earlier step handed on fits; or, opened with `loop: true` in its
   defaults, an amber pipe back to an earlier group (or the same one) with a cap of 1 to 5 rounds,
-  after which the run takes the group's other pipe.
+  after which the run takes the group's next pipe, or its path ends there when there is none.
+
+  A loop goes round again when a value compares (`while` `"value"`, a `loop` pipe) or while a Lua
+  expression is true (`while` `"lua"`, a `script_loop` pipe with that `script`, which asks for no
+  value). The Lua choice is offered only to a person with the script permission
+  (`script_writer?` in `defaults`, `offers_lua?/1`); the editor's session refuses Lua from anyone
+  else in any case.
   """
   use Ash.Resource,
     domain: MishkaAutomation,
@@ -16,7 +22,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Edits
+  alias MishkaAutomation.Builder.{AddPipe, Edits, Typed}
   alias MishkaAutomation.Builder.Edits.{Compared, Make}
   alias MishkaAutomation.StepType.Condition
   alias Phoenix.LiveView.JS
@@ -40,7 +46,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
       groups do
         group :pipe do
-          fields [:from, :to, :value, :is, :compared_with, :name, :rounds]
+          fields [:from, :to, :while, :value, :is, :compared_with, :script, :name, :rounds]
 
           ui do
             columns 2
@@ -67,9 +73,27 @@ defmodule MishkaAutomation.Builder.AddPipe do
           end
         end
 
+        field :while, :select do
+          virtual true
+
+          options fn ->
+            [
+              {dgettext("mishka_gervaz", "A value compares"), "value"},
+              {dgettext("mishka_gervaz", "A Lua expression is true"), "lua"}
+            ]
+          end
+
+          visible &AddPipe.offers_lua?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Go round again when") end
+          end
+        end
+
         field :value, :select do
           virtual true
           options &Edits.choices(&1, :steps)
+          visible fn state -> not AddPipe.lua?(state) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "When this value") end
@@ -83,6 +107,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
         field :is, :select do
           virtual true
           options fn -> Condition.operators() end
+          visible fn state -> not AddPipe.lua?(state) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Is") end
@@ -91,11 +116,35 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
         field :compared_with, :text do
           virtual true
-          visible fn state -> Condition.valued?(FormState.value(state, :is, "eq")) end
+
+          visible fn state ->
+            not AddPipe.lua?(state) and Condition.valued?(FormState.value(state, :is, "eq"))
+          end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Compared with") end
             placeholder fn -> dgettext("mishka_gervaz", "approved") end
+          end
+        end
+
+        field :script, :textarea do
+          virtual true
+          visible &AddPipe.lua?/1
+
+          ui do
+            label fn ->
+              dgettext("mishka_gervaz", "Go round again while this Lua expression is true")
+            end
+
+            rows 3
+            extra %{code: "lua", completions: :loop}
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It reads round (the rounds already gone, 0 the first time) and the run's input, steps and trigger, and calls nothing. For example: round < 3 and steps.check.output.score < 8."
+              )
+            end
           end
         end
 
@@ -122,7 +171,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Every loop needs a cap. After it, the run takes the other pipe or asks a person."
+                "Every loop needs a cap. After it, the run takes the group's next pipe, or its path ends there when there is none."
               )
             end
           end
@@ -154,6 +203,8 @@ defmodule MishkaAutomation.Builder.AddPipe do
       argument :is, :string, default: "eq"
       argument :compared_with, :string
       argument :rounds, :integer
+      argument :while, :string, default: "value"
+      argument :script, :string
       manual {Make, form: :add_pipe}
 
       validate string_length(:name, max: 28),
@@ -171,7 +222,27 @@ defmodule MishkaAutomation.Builder.AddPipe do
         where: [present(:rounds)],
         message: dgettext_noop("mishka_gervaz", "At least 1, at most 5.")
 
-      validate Compared
+      validate one_of(:while, ["value", "lua"]),
+        message: dgettext_noop("mishka_gervaz", "Choose a value or a Lua expression.")
+
+      validate present(:script),
+        where: [argument_equals(:while, "lua")],
+        message:
+          dgettext_noop("mishka_gervaz", "Write the Lua expression the loop goes round while.")
+
+      validate Compared, where: [argument_does_not_equal(:while, "lua")]
     end
   end
+
+  @doc """
+  Whether the form offers a loop that goes round while a Lua expression is true: only "Add a
+  loop" (`loop: true`), and only to a person who may write Lua (`Typed.lua_read_only?/1`).
+  """
+  @spec offers_lua?(map()) :: boolean()
+  def offers_lua?(%{defaults: %{loop: true}} = state), do: not Typed.lua_read_only?(state)
+  def offers_lua?(_state), do: false
+
+  @doc "Whether the loop being added goes round while a Lua expression is true."
+  @spec lua?(map()) :: boolean()
+  def lua?(state), do: offers_lua?(state) and FormState.value(state, :while, "value") == "lua"
 end

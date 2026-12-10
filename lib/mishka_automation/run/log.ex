@@ -14,23 +14,23 @@ defmodule MishkaAutomation.Run.Log do
 
   | Level | Kinds |
   |---|---|
-  | error | `run_failed`, `step_failed` |
-  | warn | `step_retried`, `run_cancelled`, `wait_opened`, `card_passed` |
-  | debug | `step_started`, `step_done`, `step_kept`, `chunk_step`, `gate_opened` |
+  | error | `run_failed`, `step_failed`, `log_error` |
+  | warn | `step_retried`, `run_cancelled`, `wait_opened`, `card_passed`, `log_warn` |
+  | debug | `step_started`, `step_done`, `step_kept`, `chunk_step`, `gate_opened`, `log_debug` |
   | info | every other kind |
 
   | Source | Kinds |
   |---|---|
   | run | `run_*` |
   | decision | `wait_opened`, `card_passed` |
-  | step | `step_*`, `gate_*`, `chunk_step`, `log` |
+  | step | `step_*`, `gate_*`, `chunk_step`, `log`, `log_*` |
   | system | an extension's kind (`name.kind`) |
 
   The sources an AI step writes (models, tools, checks, channels, coding agents) are listed so the
   page draws their chips, and count nothing until a plugin writes their kinds.
 
-  `filter/2` keeps the lines the read's arguments name; each adds up: `since` (the window),
-  `level` (this level and up), `source` (one or more), `q` (the message, the workflow's name, the run's number
+  `filter/2` keeps the lines the read's arguments name; each adds up: `since` and `until` (the
+  window), `level` (this level and up), `levels` (only these levels, an export's choice), `source` (one or more), `q` (the message, the workflow's name, the run's number
   with or without `#` and its thousands comma, or a trace id, `tr-` and the end of the run's id),
   `by` (`"engine"` or `"person"`), `site_id` (one site of a master's All sites), and the entity a
   box of the map names: `run_id`, `workflow_id`, `project_id` or `started_by` (a run's
@@ -40,16 +40,20 @@ defmodule MishkaAutomation.Run.Log do
   require Ash.Expr
   require Ash.Query
 
-  @errors ~w(run_failed step_failed)
-  @warns ~w(step_retried run_cancelled wait_opened card_passed)
-  @debugs ~w(step_started step_done step_kept chunk_step gate_opened)
+  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Run.Helpers
+
+  @errors ~w(run_failed step_failed log_error)
+  @warns ~w(step_retried run_cancelled wait_opened card_passed log_warn)
+  @debugs ~w(step_started step_done step_kept chunk_step gate_opened log_debug)
   @decision_kinds ~w(wait_opened card_passed)
-  @step_kinds ~w(step_started step_done step_retried step_failed step_kept step_waiting gate_opened gate_closed chunk_step log)
+  @step_kinds ~w(step_started step_done step_retried step_failed step_kept step_waiting gate_opened gate_closed chunk_step log log_debug log_info log_warn log_error)
   @person_kinds ~w(run_resumed run_restarted)
   @started_by [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
 
   @levels [:debug, :info, :warn, :error]
   @sources [:run, :step, :model, :tool, :check, :decision, :channel, :agent, :system]
+  @log_sources @sources ++ [:receipt]
   @windows [{"hour", 60 * 60}, {"day", 24 * 60 * 60}, {"week", 7 * 24 * 60 * 60}]
 
   @doc "The kinds of error lines."
@@ -80,9 +84,16 @@ defmodule MishkaAutomation.Run.Log do
   @spec levels() :: [atom()]
   def levels, do: @levels
 
-  @doc "The sources, in the order the page draws their chips."
+  @doc "The sources of the runs' lines, in the order the page draws their chips."
   @spec sources() :: [atom()]
   def sources, do: @sources
+
+  @doc """
+  Every source of the log, in the order the page draws their chips: the runs' lines and `:receipt`,
+  the saved receipts (`MishkaAutomation.Receipts.Log`).
+  """
+  @spec log_sources() :: [atom()]
+  def log_sources, do: @log_sources
 
   @doc "The windows of the log, shortest first, each `{word, seconds}`."
   @spec windows() :: [{String.t(), pos_integer()}]
@@ -137,7 +148,7 @@ defmodule MishkaAutomation.Run.Log do
 
   @doc "The source a word names, nil for any other."
   @spec source_atom(term()) :: atom() | nil
-  def source_atom(word), do: Enum.find(@sources, &(to_string(&1) == to_string(word)))
+  def source_atom(word), do: Enum.find(@log_sources, &(to_string(&1) == to_string(word)))
 
   @doc "The trace id of a run: `tr-` and the last eight characters of its id."
   @spec trace_id(String.t() | nil) :: String.t() | nil
@@ -149,7 +160,9 @@ defmodule MishkaAutomation.Run.Log do
   def filter(query, args) do
     query
     |> since(args[:since])
+    |> until(args[:until])
     |> keep_levels(args[:level])
+    |> only_levels(args[:levels])
     |> keep_source(args[:source])
     |> search(args[:q])
     |> by(args[:by])
@@ -163,6 +176,14 @@ defmodule MishkaAutomation.Run.Log do
   defp since(query, %DateTime{} = since), do: Ash.Query.filter(query, at >= ^since)
   defp since(query, _since), do: query
 
+  defp until(query, %DateTime{} = until), do: Ash.Query.filter(query, at <= ^until)
+  defp until(query, _until), do: query
+
+  defp only_levels(query, [_level | _more] = levels),
+    do: Ash.Query.filter(query, level in ^Enum.map(levels, &level_atom/1))
+
+  defp only_levels(query, _every_level), do: query
+
   @doc "Keeps the lines of `level` and up."
   @spec keep_levels(Ash.Query.t(), atom() | String.t() | nil) :: Ash.Query.t()
   def keep_levels(query, level) when level in [nil, "", :debug, "debug"], do: query
@@ -174,14 +195,21 @@ defmodule MishkaAutomation.Run.Log do
 
   @doc """
   Keeps the lines of `sources`: one source, a list of them, or their words joined by commas
-  (`"run,step"`). nil, or no source it knows, keeps every source.
+  (`"run,step"`). nil, or no source it knows, keeps every source; `receipt` alone keeps no run's
+  line (a receipt is not one).
   """
   @spec keep_source(Ash.Query.t(), atom() | String.t() | [atom() | String.t()] | nil) ::
           Ash.Query.t()
   def keep_source(query, sources) do
     case source_list(sources) do
-      [] -> query
-      sources -> Ash.Query.filter(query, source in ^sources)
+      [] ->
+        query
+
+      picked ->
+        case picked -- [:receipt] do
+          [] -> Ash.Query.filter(query, false)
+          sources -> Ash.Query.filter(query, source in ^sources)
+        end
     end
   end
 
@@ -208,30 +236,19 @@ defmodule MishkaAutomation.Run.Log do
   def search(query, _text), do: query
 
   defp word("tr-" <> tail, query) when byte_size(tail) >= 4 do
-    like = "%" <> escape(String.downcase(tail))
+    like = "%" <> Value.escape_like(String.downcase(tail))
     Ash.Query.filter(query, like(fragment("(?)::text", run_id), ^like))
   end
 
   defp word(word, query) do
-    like = "%" <> escape(word) <> "%"
+    like = "%" <> Value.escape_like(word) <> "%"
     text = Ash.Expr.expr(ilike(message, ^like) or ilike(workflow_name, ^like))
 
-    case number(word) do
+    case Helpers.run_number(word) do
       nil -> Ash.Query.filter(query, ^text)
       number -> Ash.Query.filter(query, run_number == ^number or ^text)
     end
   end
-
-  defp number(word) do
-    digits = word |> String.trim_leading("#") |> String.replace(",", "")
-
-    case Integer.parse(digits) do
-      {number, ""} when number >= 0 and number < 2_147_483_648 -> number
-      _other -> nil
-    end
-  end
-
-  defp escape(word), do: String.replace(word, ~r/([\\%_])/, "\\\\\\1")
 
   defp by(query, "person"), do: Ash.Query.filter(query, by_person)
   defp by(query, "engine"), do: Ash.Query.filter(query, not by_person)

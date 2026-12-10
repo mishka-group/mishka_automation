@@ -111,6 +111,23 @@ defmodule MishkaAutomation.Engine.CardEndTest do
     assert reload(ctx, run).state == :cancelled
   end
 
+  test "a card given on is reminded when its workflow says", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().remind_after, 120, site_id: ctx.site.id)
+    run = run!(ctx, %{card_then: "owner"})
+
+    run.workflow_id
+    |> MishkaAutomation.get_workflow!(opts(ctx, ctx.owner))
+    |> MishkaAutomation.update_workflow_settings!(
+      %{remind_after_minutes: 15},
+      opts(ctx, ctx.owner)
+    )
+
+    passed = expire!(ctx, card(ctx, run))
+
+    assert passed.given_to_id == ctx.owner.id
+    assert_in_delta DateTime.diff(passed.remind_at, DateTime.utc_now()), 15 * 60, 60
+  end
+
   test "the site's next person: an ended card goes down the list, then ends", ctx do
     MishkaCmsCore.Settings.put(Settings.keys().on_end, "next", site_id: ctx.site.id)
     run = run!(ctx, %{})

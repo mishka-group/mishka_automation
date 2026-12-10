@@ -25,6 +25,9 @@ defmodule MishkaAutomation.Provision do
     * `…:project`: projects and who is a member of them.
     * `…:run`, `…:decision`, `…:template`, `…:library`, `…:settings`: the Runs, Decisions,
       Templates, step type and Settings pages (the workflow area opens all but Settings too).
+    * `…:script`: writing or changing a Lua script in a workflow (a Run a Lua script step, a
+      group done by a Lua expression), on top of `…:workflow`
+      (`MishkaAutomation.Resources.Validations.ScriptWriter`).
 
   What a person may do with one workflow is then their role in its project
   (`MishkaAutomation.Checks.ProjectRole`).
@@ -62,6 +65,8 @@ defmodule MishkaAutomation.Provision do
     {"admin:dashboard:automation:library",
      "The step types and what they hold, on the dashboard."},
     {"admin:dashboard:automation:settings", "Automation's settings of a site, on the dashboard."},
+    {"admin:dashboard:automation:script",
+     "Writing or changing a Lua script in a workflow, on the dashboard, on top of editing it."},
     {"admin:api:automation:*", "All of Automation over the admin API."},
     {"admin:api:automation:workflow", "Workflows and their versions over the admin API."},
     {"admin:api:automation:project", "Projects and their members over the admin API."},
@@ -69,7 +74,9 @@ defmodule MishkaAutomation.Provision do
     {"admin:api:automation:decision", "The decision cards a run waits on, over the admin API."},
     {"admin:api:automation:template", "Templates and starting from one, over the admin API."},
     {"admin:api:automation:library", "The step types and what they hold, over the admin API."},
-    {"admin:api:automation:settings", "Automation's settings of a site, over the admin API."}
+    {"admin:api:automation:settings", "Automation's settings of a site, over the admin API."},
+    {"admin:api:automation:script",
+     "Writing or changing a Lua script in a workflow over the admin API, on top of editing it."}
   ]
 
   @required ["admin:dashboard:runtime:site"]

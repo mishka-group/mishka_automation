@@ -20,7 +20,7 @@ defmodule MishkaAutomation.StepType do
           settings: MyExtension.StepType.Ping.Settings
 
         @impl Jido.Action
-        def run(%{settings: settings}, context), do: …
+        def run(%{settings: settings}, %{site_id: site_id, actor: actor} = context), do: …
       end
 
   The `use` line also makes the module a `Jido.Action` (named `automation_<key>`) and brings
@@ -56,17 +56,88 @@ defmodule MishkaAutomation.StepType do
     * `:risk_class`: the key of the `MishkaAutomation.RiskClass` a run of it falls in (a payment,
       a removal for good), so it waits for a person at every level whatever the workflow's level
       (`MishkaAutomation.Trust.Gate`). `nil` when not given.
+    * `:sandbox_runs`: `true` when a step of it may really run in a sandbox run, if its author
+      picks "Run it for real" in the step's Sandbox chip: a type that can reach a test place of
+      its own (a test chat, a test key). `false` when not given: a step with an effect is only
+      written down in the sandbox.
     * `:settings`: the guarded_struct module of its settings, or `nil` when it has none. The
       Definition builds a step's settings with it (`MishkaAutomation.Workflow.Definition`), and the
       Builder draws its form from it.
 
+  ## In the sandbox
+
+  A sandbox run (`MishkaAutomation.Engine.Sandbox`) reads for real and writes down every step with
+  an effect instead of running it. A step type helps the sandbox with these, each optional:
+
+    * `c:preview/2`: what the step would send, which the run page shows (no secret in it).
+    * `c:sample/2`: an output like a real one, so the steps after it read its fields in the
+      sandbox as they would in a real run. Without it a written-down step hands on only
+      `%{"recorded" => true, "would" => ...}`.
+    * `c:sandbox_warnings/2`: what the author should set up before a try, in its own words,
+      shown with the sandbox's own warnings (`MishkaAutomation.Engine.Sandbox.Ready`).
+    * `:sandbox_runs`: the step may really run in the sandbox when its author asks.
+
+  A Telegram step from an extension:
+
+      defmodule MyExtension.StepType.Telegram do
+        use MishkaAutomation.StepType,
+          key: "my_extension.telegram",
+          label: "Send a Telegram message",
+          summary: "Sends a message to a chat.",
+          kind: :tool,
+          effect: :outside,
+          outcomes: ["sent", "blocked"],
+          failures: ["blocked"],
+          sandbox_runs: true,
+          settings: MyExtension.StepType.Telegram.Settings
+
+        @impl MishkaAutomation.StepType
+        def preview(settings, _context), do: %{"chat" => settings.chat_id, "text" => settings.text}
+
+        @impl MishkaAutomation.StepType
+        def sample(settings, _context), do: %{"message_id" => 1, "chat_id" => settings.chat_id}
+
+        @impl MishkaAutomation.StepType
+        def sandbox_warnings(settings, _context) do
+          case settings.test_chat_id do
+            nil -> [gettext("No test chat is set: Run it for real would send to the real chat.")]
+            _set -> []
+          end
+        end
+
+        @impl Jido.Action
+        def run(%{settings: settings}, %{sandbox: true}), do: send_to(settings.test_chat_id, settings)
+        def run(%{settings: settings}, _context), do: send_to(settings.chat_id, settings)
+      end
+
+  Each step's author picks in its Sandbox chip in the Builder what a sandbox run does with it:
+  write it down (the default), answer with an outcome and output they give (any outcome of the
+  type, or `"error"` to try the failure path), or run it for real when the type allows. A step
+  that really runs in a sandbox sees `sandbox: true` in its context, so it can go to its test
+  place.
+
   ## Running
 
   The engine runs the Action as one step of a piece, a `Jido.Flow` started with
-  `Jido.Durable.start/4` (ADR 0004), with `%{settings: built_settings, input: map}` and a context that carries `:run_id`, `:step_id`, `:visit` and `:key`, the stable
-  `run:step:visit` key a step with an outside effect sends so a repeat does nothing. It returns:
+  `Jido.Durable.start/4` (ADR 0004), with `%{settings: built_settings, input: map}` and a context
+  (`MishkaAutomation.Engine.Step.given/2`) that carries:
+
+    * `:run_id`, `:step_id`, `:visit`, and `:key`, the stable `run:step:visit` key a step with an
+      outside effect sends so a repeat does nothing;
+    * `:site_id`, the run's site: the tenant of every read and write the step makes;
+    * `:actor`, the person who started the run, with their permissions, or nil for a run nobody
+      started. A step acts as them, never as more: pass `tenant: context.site_id, actor:
+      context.actor` to every Ash call, so the CMS's policies hold for the step as they hold for
+      the person. Both are there for every step, with no query of the step's own; a run whose
+      person is gone fails its step instead of handing it no actor;
+    * `:resume` after a wait, and `:sandbox` in a sandbox run.
+
+  It returns:
 
     * `{:ok, %{outcome: "ok", output: map}}`: done, follow the edges named `outcome`.
+      It may add `log: [%{level: "info", message: text}]`: lines the engine writes in the step's
+      log and the run's journal at that level (`debug`, `info`, `warn` or `error`), kept once per
+      attempt (`MishkaAutomation.Engine.Lines.step_log/4`); a step never writes them itself.
     * `{:ok, %{wait: %{until: DateTime.t()}}}`: wake again at that time.
     * `{:ok, %{wait: %{decision: map}}}`: stop until a person answers (`MishkaAutomation.Decision`
       in #11); the answer becomes the outcome. Besides `prompt`, `answered_by`, `form` and
@@ -76,6 +147,9 @@ defmodule MishkaAutomation.StepType do
       `code:`, the exact thing the run will use), `next` (`[%{text:, effect:}]`, else read from
       the steps after it), `why` and `card_class` (a key of a `MishkaAutomation.CardClass`).
     * `{:error, reason}`: the step failed; retries follow the step's policy, then `"error"`.
+      A failure another try would repeat (a limit it hit, code that does not compile, a feature
+      the site turned off) says so with Jido's retry hint, `{:error, %{message: sentence,
+      retryable: false}}` (`Jido.Error.retryable?/1`): the step takes `"error"` at once.
 
   A wait ends the piece: the engine keeps it in its own row, and the next piece calls the step
   again with `:resume` in the context: `%{}` after a timer, the
@@ -134,6 +208,11 @@ defmodule MishkaAutomation.StepType do
         "validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$])",
       doc: "The key of the `MishkaAutomation.RiskClass` a run of it falls in, or nil."
 
+    field :sandbox_runs, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether a step of it may really run in a sandbox run when its author asks."
+
     callback :check_settings, [settings :: struct()], :ok | {:error, String.t()},
       optional: true,
       doc: """
@@ -176,6 +255,22 @@ defmodule MishkaAutomation.StepType do
       sandbox writes the step's settings, every value under a secret's name hidden.
       """
 
+    callback :sample, [settings :: struct() | nil, context :: map()], map(),
+      optional: true,
+      doc: """
+      An output like a real run's, with string keys, which a step the sandbox writes down hands
+      on beside `"recorded"` and `"would"`, so the steps after it read its fields
+      (`MishkaAutomation.Engine.Sandbox`). `context` holds the run's data as `:data`.
+      """
+
+    callback :sandbox_warnings, [settings :: struct() | nil, context :: map()], [String.t()],
+      optional: true,
+      doc: """
+      What the author should set up before trying a step of it in the sandbox, as sentences, shown
+      with the sandbox's own warnings (`MishkaAutomation.Engine.Sandbox.Ready`). `context` holds the
+      step's `:sandbox` choice (`"record"`, `"answer"` or `"run"`) and the workflow's `:site_id`.
+      """
+
     callback :output, [], module(),
       optional: true,
       doc: """
@@ -183,6 +278,15 @@ defmodule MishkaAutomation.StepType do
       `output`, which a later step reads by the step's output name. The One step type page shows
       it as code (`MishkaAutomation.StepType.Output`); without it the page says the type does not
       tell.
+      """
+
+    callback :timeout_outcome, [settings :: struct() | nil], String.t() | :error,
+      optional: true,
+      doc: """
+      For a step that asks a person: the outcome it ends with when nobody answered in time
+      (`%{"timeout" => true}`), or `:error` when it then fails. Its card reads it when it opens,
+      so the Decisions page says what follows an ended card (`MishkaAutomation.Decisions.Card`).
+      Without it, `"rejected"`.
       """
 
     callback :seed, [], map(),

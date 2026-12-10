@@ -67,6 +67,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
       argument :link, :string, constraints: [max_length: 120]
       argument :until, :utc_datetime_usec
       argument :off, :boolean, default: false
+      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :by_id}
       change MishkaAutomation.Resources.Changes.PutEvidence
     end
 
@@ -83,6 +84,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
       argument :link, :string, constraints: [max_length: 120]
       argument :until, :utc_datetime_usec
       argument :off, :boolean, default: false
+      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :by_id}
       change MishkaAutomation.Resources.Changes.PutEvidence
     end
 

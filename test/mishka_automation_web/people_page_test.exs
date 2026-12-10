@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
@@ -33,6 +34,11 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   end
 
   defp as(user), do: log_in(build_conn_for_host(), user)
+
+  defp rename!(from, to) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    Ecto.Adapters.SQL.query!(repo, "ALTER TABLE #{from} RENAME TO #{to}")
+  end
 
   defp open(conn, path \\ @path) do
     {:ok, view, _html} = live(conn, path)
@@ -128,6 +134,37 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=people-wait]", "Send the newsletter")
       assert has_element?(view, "[data-testid=people-stat-waiting] [data-role=value]", "1")
       assert has_element?(view, "[data-testid=people-role-viewer]", "1 person")
+    end
+
+    test "shows the loading look until its read lands, and Try again after a failed read",
+         ctx do
+      {:ok, view, html} = live(as(ctx.admin), @path)
+      refute html =~ "0 of 0 people"
+      refute html =~ "0 people"
+      assert html =~ ~s(data-role="count-loading")
+
+      render_async(view)
+      assert has_element?(view, "[data-testid=people-foot]", "people")
+      assert has_element?(view, "[data-testid=people-roles] [data-role=count]")
+      refute has_element?(view, "[data-role=count-loading]")
+
+      rename!("mishka_automation_projects", "mishka_automation_projects_gone")
+      capture_log(fn -> send(self(), {:view, open(as(ctx.admin))}) end)
+      assert_received {:view, view}
+
+      assert has_element?(view, "[data-testid=people-error]", "could not be read")
+      refute has_element?(view, "[data-testid=people-foot]")
+      refute has_element?(view, "[data-testid=people-loading]")
+      refute has_element?(view, "[data-testid=people-stats-loading]")
+      refute has_element?(view, "[data-role=count-loading]")
+
+      rename!("mishka_automation_projects_gone", "mishka_automation_projects")
+      view |> element("[data-testid=people-retry]") |> render_click()
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=people-error]")
+      assert has_element?(view, "[data-testid=people-foot]", "people")
+      assert has_element?(view, "[data-testid=people-roles] [data-role=count]")
     end
 
     test "is kept by kind and by words, and says so when nobody matches", ctx do

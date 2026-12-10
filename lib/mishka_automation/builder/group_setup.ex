@@ -7,15 +7,24 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   How a group runs and its rules for the whole group (#33's Group tab, `GROUP-SETTINGS.md`):
   its mode, the group it sits inside, what a failed step does, when a together or for-each group is done, retrying the
   group and what then, how many run at once, how long a list may be and how long the group may
-  take. Saved as you type (`MishkaAutomation.Builder.Typed`).
+  take, and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
+  group `note`). Saved as you type (`MishkaAutomation.Builder.Typed`).
 
   A field shows only in the modes that use it, as `Typed` keeps only those rules: "How many must
-  succeed" needs a together or for-each group whose Done when is a number of them, so a join left
-  in the form by an in-order group never shows it.
+  succeed" needs a together or for-each group whose Done when takes a count (a join rule with
+  `counted: true`, such as "A number of them" or "Enough approvals"), so a join left in the form by
+  an in-order group never shows it. "Done when this Lua expression is true" shows only for the
+  `script` join rule (`MishkaAutomation.JoinRule.Script`) and is kept as the rule's
+  `join_options.expression`. For a person without the script permission the expression is
+  read-only and Done when offers no Lua expression (`join_choices/1`).
 
   Every choice comes from the group-rule plugins (`MishkaAutomation.Plugins.infos/1`): the core's
   and whatever another extension adds, never a fixed list. An empty rule takes the workflow's or
   the app's value (`MishkaAutomation.Workflow.GroupRules.resolve/3`).
+
+  The form is drawn in the Inspector rail: the choices with long words (how its steps run, what a
+  failed step does, Done when with its count and its Lua expression) take the rail's whole width,
+  and the short numbers share a line two by two.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -41,14 +50,15 @@ defmodule MishkaAutomation.Builder.GroupSetup do
 
       groups do
         group :how do
-          fields [:mode, :items, :parent]
+          fields [:mode, :items, :parent, :on_failure]
+        end
+
+        group :done do
+          fields [:join, :count, :join_expression]
         end
 
         group :rules do
           fields [
-            :on_failure,
-            :join,
-            :count,
             :retry_times,
             :retry_then,
             :max_parallel,
@@ -59,6 +69,10 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           ui do
             columns 2
           end
+        end
+
+        group :about do
+          fields [:note]
         end
       end
 
@@ -105,29 +119,45 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         field :join, :select do
-          options fn -> GroupSetup.choices(:join_rules) end
+          options &GroupSetup.join_choices/1
           visible fn state -> FormState.value(state, :mode, "in_order") != "in_order" end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Done when") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "When the group counts as done: once every branch has finished, or once a number of them succeeded (1 is any one)."
-              )
-            end
+            description &GroupSetup.join_words/1
           end
         end
 
         field :count, :number do
           visible fn state ->
             FormState.value(state, :mode, "in_order") != "in_order" and
-              FormState.value(state, :join, "all") == "count"
+              GroupSetup.counted?(FormState.value(state, :join, "all"))
           end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "How many must succeed") end
+          end
+        end
+
+        field :join_expression, :textarea do
+          readonly &Typed.lua_read_only?/1
+
+          visible fn state ->
+            FormState.value(state, :mode, "in_order") != "in_order" and
+              FormState.value(state, :join, "all") == "script"
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Done when this Lua expression is true") end
+            rows 3
+            extra %{code: "lua", completions: :expression}
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It reads total, needed, ok, refused, failed and open; ok counts the refused ones too, so ok - refused is the ones that succeeded. For example: ok - refused >= 2 and failed == 0. Writing it needs the script permission."
+              )
+            end
           end
         end
 
@@ -173,6 +203,25 @@ defmodule MishkaAutomation.Builder.GroupSetup do
             end
           end
         end
+
+        field :note, :textarea do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Note") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Checks fail: redo the draft, at most 2 times")
+            end
+
+            rows 2
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Shown on the group in the canvas. At most 200 characters."
+              )
+            end
+          end
+        end
       end
 
       hooks do
@@ -189,6 +238,54 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   @spec choices(Plugins.kind()) :: [{String.t(), String.t()}]
   def choices(kind), do: Enum.map(Plugins.infos(kind), &{&1.label, &1.key})
 
+  @doc """
+  Done when's choices, `{label, key}`. A person who may not write Lua
+  (`MishkaAutomation.Builder.Typed.lua_read_only?/1`) is not offered "A Lua expression"
+  (`MishkaAutomation.JoinRule.Script`), unless the group already ends by one, so the form still
+  shows what the group holds.
+  """
+  @spec join_choices(map()) :: [{String.t(), String.t()}]
+  def join_choices(state) do
+    script = Plugins.key(MishkaAutomation.JoinRule.Script)
+
+    case Typed.lua_read_only?(state) and state.defaults[:join] != script do
+      true -> Enum.reject(choices(:join_rules), &(elem(&1, 1) == script))
+      false -> choices(:join_rules)
+    end
+  end
+
+  @doc "Done when's note, which tells a person who may not write Lua why it offers none."
+  @spec join_words(map()) :: String.t()
+  def join_words(state) do
+    words =
+      dgettext(
+        "mishka_gervaz",
+        "When the group counts as done: once every branch has finished (a refused one too), once a number of them succeeded (1 is any one; a refused one never counts), or once a number of them were approved (too many refused fails the group)."
+      )
+
+    case Typed.lua_read_only?(state) do
+      true ->
+        words <>
+          " " <>
+          dgettext(
+            "mishka_gervaz",
+            "A Lua expression needs the script permission (admin:dashboard:automation:script)."
+          )
+
+      false ->
+        words
+    end
+  end
+
+  @doc "Whether the join rule `key` takes the group's count (\"How many must succeed\")."
+  @spec counted?(String.t() | nil) :: boolean()
+  def counted?(key) do
+    case Plugins.fetch(:join_rules, key) do
+      {:ok, module} -> Plugins.values(module).counted
+      :error -> false
+    end
+  end
+
   actions do
     defaults [:read]
 
@@ -200,11 +297,13 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         :on_failure,
         :join,
         :count,
+        :join_expression,
         :retry_times,
         :retry_then,
         :max_parallel,
         :max_items,
-        :time_limit_seconds
+        :time_limit_seconds,
+        :note
       ]
 
       manual Typed.Kept
@@ -219,10 +318,16 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     attribute :on_failure, :string, public?: true
     attribute :join, :string, public?: true
     attribute :count, :integer, public?: true
+
+    attribute :join_expression, :string,
+      public?: true,
+      constraints: [trim?: false, allow_empty?: true]
+
     attribute :retry_times, :integer, public?: true
     attribute :retry_then, :string, public?: true
     attribute :max_parallel, :integer, public?: true
     attribute :max_items, :integer, public?: true
     attribute :time_limit_seconds, :integer, public?: true
+    attribute :note, :string, public?: true, constraints: [max_length: 200]
   end
 end

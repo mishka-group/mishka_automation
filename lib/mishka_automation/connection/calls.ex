@@ -30,6 +30,7 @@ defmodule MishkaAutomation.Connection.Calls do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Connection, ConnectionCall, Workflow}
 
   @called [:mishka_cms, :automation_connection, :called]
@@ -171,7 +172,7 @@ defmodule MishkaAutomation.Connection.Calls do
     id = connection.id
 
     Workflow
-    |> Ash.Query.for_read(:holding_connection, %{name: lower(connection.name)},
+    |> Ash.Query.for_read(:holding_connection, %{name: Value.downcased(connection.name)},
       tenant: connection.site_id,
       authorize?: false
     )
@@ -217,18 +218,16 @@ defmodule MishkaAutomation.Connection.Calls do
   """
   @spec steps(map(), Connection.t()) :: [{String.t(), String.t()}]
   def steps(%{draft: %{} = draft}, %Connection{name: name}) do
-    name = lower(name)
+    name = Value.downcased(name)
 
     for step <- List.wrap(draft["steps"]),
         is_map(step),
         named = get_in(step, ["settings", "connection"]),
-        is_binary(named) and lower(named) == name,
+        is_binary(named) and Value.downcased(named) == name,
         do: {step["name"] || step["id"], step["type"]}
   end
 
   def steps(_workflow, _connection), do: []
-
-  defp lower(name), do: name |> to_string() |> String.trim() |> String.downcase()
 
   @doc """
   A page of `connection`'s calls, newest first, after `offset`: `%{calls: [call], more?: bool}`.

@@ -52,6 +52,18 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
     }
   end
 
+  # the loop is the group's only pipe, and nothing follows its group
+  defp last(draft) do
+    draft
+    |> Map.update!("groups", &Enum.take(&1, 1))
+    |> Map.update!("steps", &Enum.take(&1, 1))
+    |> Map.update!("pipes", &Enum.take(&1, 1))
+  end
+
+  defp plain(draft) do
+    Map.update!(last(draft), "pipes", fn [loop] -> [Map.delete(loop, "condition")] end)
+  end
+
   defp run!(ctx, draft) do
     workflow =
       %{project_id: ctx.project.id, draft: draft}
@@ -79,6 +91,50 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
 
   test "a loop whose cap fails the run fails it at its cap", ctx do
     run = run!(ctx, draft("fail"))
+    assert run.state == :failed
+    assert run.error =~ "limit"
+  end
+
+  test "a loop with no next pipe ends its path at its cap, as a false answer does", ctx do
+    ref = watch_telemetry([[:mishka_cms, :automation_loop, :exhausted]])
+    run = run!(ctx, last(draft("pipe")))
+
+    assert run.state == :succeeded
+    assert run.data["visits"]["check"] == 3
+    run_id = run.id
+
+    assert_received {[:mishka_cms, :automation_loop, :exhausted], ^ref, _,
+                     %{run_id: ^run_id, from: "pipe__1", to: "check", exhausted_to: nil}}
+  end
+
+  test "a loop with no next pipe whose cap fails the run still fails it", ctx do
+    run = run!(ctx, last(draft("fail")))
+
+    assert run.state == :failed
+    assert run.error =~ "limit"
+  end
+
+  test "the limit's sentence names the pipe and the step, not their ids", ctx do
+    run = run!(ctx, draft("fail"))
+    assert run.error =~ "from Pipe 1 to Check"
+    refute run.error =~ "pipe__1"
+
+    named = put_in(draft("fail"), ["pipes", Access.at(0), "label"], "Again")
+    run = run!(ctx, named)
+    assert run.error =~ "from Again to Check"
+  end
+
+  test "a loop with no condition ends its path at its cap when its cap takes the next pipe",
+       ctx do
+    run = run!(ctx, plain(draft("pipe")))
+
+    assert run.state == :succeeded
+    assert run.data["visits"]["check"] == 3
+  end
+
+  test "a loop with no condition whose cap fails the run fails it", ctx do
+    run = run!(ctx, plain(draft("fail")))
+
     assert run.state == :failed
     assert run.error =~ "limit"
   end

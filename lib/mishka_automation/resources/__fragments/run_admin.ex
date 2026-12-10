@@ -16,6 +16,10 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
   its input shape's fields, a list or a group typed as JSON, or `input` when it has none), which
   become the rows of the Input field (`MishkaAutomationWeb.FieldTypes.RunInput`). The page draws
   its buttons in the window's footer bar (`submit={:external}`).
+
+  "Stand-in outputs" (`stand_ins`) shows only while the sandbox is on; a run page fills it from its
+  run's answers (`stand_ins` in `defaults`). A run sent with the sandbox off starts without them,
+  whatever the field held before it was hidden.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -82,6 +86,25 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
           end
         end
 
+        field :stand_ins, :json do
+          visible fn state ->
+            MishkaAutomationWeb.FormState.value(state, :sandbox, "false") == "true"
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Stand-in outputs") end
+            rows 6
+            placeholder ~s({"check": {"outcome": "unhealthy", "output": {"status": 503}}})
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A step named here answers this outcome and output instead of running, so the sandbox can try the path a real answer would take."
+              )
+            end
+          end
+        end
+
         field :reason, :text do
           max_length 120
 
@@ -96,6 +119,15 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
         create do
           label fn -> dgettext("mishka_gervaz", "Start the run") end
           loading_label fn -> dgettext("mishka_gervaz", "Starting…") end
+        end
+      end
+
+      hooks do
+        before_save fn %{"form" => values} = params, _state ->
+          case values["sandbox"] in ["true", true] do
+            true -> params
+            false -> Map.put(params, "form", Map.put(values, "stand_ins", %{}))
+          end
         end
       end
 

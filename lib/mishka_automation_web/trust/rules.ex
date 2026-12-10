@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
   alias MishkaAutomation.{BlockRule, Plugins, Scope, StepRun, Tools, Wait}
   alias MishkaAutomation.Trust.Gate
+  alias MishkaAutomationWeb.Helpers
 
   import MishkaAutomationWeb.Overview.Parts, only: [number: 1]
 
@@ -142,7 +143,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
         rule: rule.pattern,
         why: rule.why,
         site_id: rule.site_id,
-        site: site_name(rule),
+        site: Helpers.site_name(rule),
         refused: count,
         hits: hits(count)
       }
@@ -178,9 +179,6 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
   defp hits(count),
     do: ngettext("refused 1 time this month", "refused %{count} times this month", count)
-
-  defp site_name(%{site: %{name: name}}) when is_binary(name), do: name
-  defp site_name(_rule), do: nil
 
   @doc """
   The last three steps `rule` (one of `blocked/2`) refused, the newest first, as the drawer lists

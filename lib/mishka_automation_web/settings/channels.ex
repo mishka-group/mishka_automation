@@ -47,10 +47,10 @@ defmodule MishkaAutomationWeb.Settings.Channels do
     found =
       MishkaAutomation.Connection
       |> Ash.Query.filter(name in ^names)
-      |> Ash.Query.select([:id, :name])
+      |> Ash.Query.select([:id, :name, :slug, :site_id])
       |> Ash.read!(tenant: site_id, authorize?: false, page: false)
 
-    assign(socket, :connections, Map.new(found, &{to_string(&1.name), &1.id}))
+    assign(socket, :connections, Map.new(found, &{to_string(&1.name), &1}))
   end
 
   defp read(%{assigns: %{connections: nil}} = socket), do: assign(socket, :connections, %{})
@@ -181,7 +181,7 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   defp channel_path(%{connection: name}, connections) do
     case connections[name] do
       nil -> Routes.settings_path("connections")
-      id -> Routes.connection_path(id)
+      connection -> Routes.connection_path(connection)
     end
   end
 end

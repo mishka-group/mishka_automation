@@ -12,7 +12,7 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomationWeb.Builder.Code
+  alias MishkaAutomationWeb.Builder.{Code, Document}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.States.EditorSessionState
@@ -121,6 +121,109 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     refute get_in(data, ["retry", "max_attempts"])
   end
 
+  test "a group's note is saved in the draft as it is typed and shows on the group in the canvas",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+
+    view
+    |> form("[id^=group-setup-main][id$=-form]", %{"form" => %{"note" => "  Checks fail: redo  "}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    assert [%{"note" => "Checks fail: redo"}] = Document.to_draft(session.document)["groups"]
+
+    assert view |> element("#pb-graph-container-main [data-testid=group-note]") |> render() =~
+             "Checks fail: redo"
+
+    view
+    |> form("[id^=group-setup-main][id$=-form]", %{"form" => %{"note" => ""}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    refute Map.has_key?(hd(Document.to_draft(session.document)["groups"]), "note")
+    refute has_element?(view, "[data-testid=group-note]")
+  end
+
+  test "a group's rules show in words in its tab and on its badge as they are chosen",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))
+    refute has_element?(view, "[data-testid=group-own-rules]")
+
+    view
+    |> form("[id^=group-setup-main][id$=-form]", %{
+      "form" => %{"retry_times" => "2", "retry_then" => "ask"}
+    })
+    |> render_change()
+
+    own = view |> element("[data-testid=group-own-rules]") |> render()
+    assert own =~ "retry 2"
+    assert own =~ "then ask a person"
+    assert has_element?(view, "[data-testid=group-mode][title*='retry 2']")
+  end
+
+  test "a step's If it still fails is saved in the draft, and set back to its group's rules",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    view |> element("#step-chip-guard") |> render_click()
+
+    assert has_element?(
+             view,
+             "[id^=step-guard-wait] select[name='form[fallback]'] option[value=ask]"
+           )
+
+    view
+    |> form("[id^=step-guard-wait][id$=-form]", %{"form" => %{"fallback" => "carry_on"}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    assert Enum.find(session.document.nodes, &(&1.id == "wait")).data["fallback"] == "carry_on"
+    assert [%{"fallback" => "carry_on"}] = Document.to_draft(session.document)["steps"]
+
+    view
+    |> form("[id^=step-guard-wait][id$=-form]", %{"form" => %{"fallback" => ""}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    refute Enum.find(session.document.nodes, &(&1.id == "wait")).data["fallback"]
+  end
+
+  test "a step's Sandbox says what the sandbox does with it and keeps the answer typed",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    view |> element("#step-chip-sandbox") |> render_click()
+
+    assert view |> element("[data-testid=sandbox-ready]") |> render() =~ "waits for real"
+    refute has_element?(view, "[id^=step-sandbox-wait] [name='form[outcome]']")
+
+    view
+    |> form("[id^=step-sandbox-wait][id$=-form]", %{"form" => %{"mode" => "answer"}})
+    |> render_change()
+
+    view
+    |> form("[id^=step-sandbox-wait][id$=-form]", %{
+      "form" => %{"mode" => "answer", "outcome" => "ok", "output" => ~s({"waited": false})}
+    })
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    data = Enum.find(session.document.nodes, &(&1.id == "wait")).data
+
+    assert MishkaAutomation.Shapes.to_data(data["sandbox"]) == %{
+             "mode" => "answer",
+             "outcome" => "ok",
+             "output" => %{"waited" => false}
+           }
+
+    assert view |> element("[data-testid=sandbox-ready]") |> render() =~ "answers &quot;ok&quot;"
+
+    view
+    |> form("[id^=step-sandbox-wait][id$=-form]", %{"form" => %{"mode" => "record"}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    refute Enum.find(session.document.nodes, &(&1.id == "wait")).data["sandbox"]
+  end
+
   test "Rename opens the builder's name field over the Inspector's name, in the browser, no window",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
@@ -143,5 +246,17 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
 
     render_hook(view, "tree_rename", %{"type" => "node", "id" => "wait", "value" => "Pause"})
     assert has_element?(view, "#pb-kind-inspector-name", "Pause")
+  end
+
+  test "the publish window lists what the publish changes and the Audit's warnings before it asks",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    render_hook(view, "stage_publish", %{})
+
+    window = view |> element("[data-testid=builder-publish-window]") |> render()
+    assert window =~ "Nothing is live yet"
+    assert window =~ "Adds 1 step: Wait"
+    assert window =~ "Never tried in the sandbox"
+    assert window =~ "What changed"
   end
 end

@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Scope, Workflow}
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
@@ -84,7 +85,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
           Phoenix.LiveView.Socket.t()
   def pause(socket, id, reason) do
     with_workflow(socket, id, fn workflow ->
-      case Scope.update(workflow, :pause, %{reason: blank(reason)}, actor(socket)) do
+      case Scope.update(workflow, :pause, %{reason: Value.blank(reason)}, actor(socket)) do
         {:ok, paused} ->
           toast(socket, :ok, gettext("\"%{name}\" is paused.", name: paused.name),
             undo: {:resume, [paused.id]}
@@ -194,28 +195,69 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
         do: workflow.id
   end
 
-  @doc "Says a refused action in a toast, in gervaz's words for the error."
+  @doc """
+  Says a refused action in a toast, in gervaz's plain sentence for the error; `:not_found` (a
+  record that is gone) says "This record is no longer here."
+  """
   @spec refused(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
+  def refused(socket, :not_found),
+    do: refused(socket, %Ash.Error.Query.NotFound{resource: Workflow})
+
   def refused(socket, error),
-    do: Toast.push(socket, :error, MishkaGervaz.Errors.format_flash_message(error, Workflow))
+    do: Toast.push(socket, :error, MishkaGervaz.Errors.extract_error_message(error, Workflow))
 
   @doc """
   What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) opens with for
   `workflow`: its id, the names of its input (its input shape's fields, or `input`) with each
   box's placeholder (`MishkaAutomation.Schema.input_rows/1`), and the
-  sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox").
+  sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). Given the
+  `input` of an earlier run, its values fill the boxes (a value that is not text as JSON), and a
+  name the input shape lacks gets a row of its own, so the person can change any of them first.
+  `stand_ins` (an earlier run's step answers) fill "Stand-in outputs", which a sandbox run takes.
   """
-  @spec run_defaults(Workflow.t(), boolean()) :: map()
-  def run_defaults(workflow, sandbox? \\ false) do
+  @spec run_defaults(Workflow.t(), boolean(), map(), map()) :: map()
+  def run_defaults(workflow, sandbox? \\ false, input \\ %{}, stand_ins \\ %{}) do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
-    rows = MishkaAutomation.Schema.input_rows((definition || %{})["inputs"])
+    rows = input_rows((definition || %{})["inputs"], input)
+    named = MapSet.new(rows, & &1.name)
+    more = for {name, _value} <- input, name not in named, do: %{name: name, placeholder: "value"}
 
     %{
       workflow_id: workflow.id,
       site_id: workflow.site_id,
       sandbox: sandbox? or workflow.state == :draft,
-      input_rows: rows
+      input_rows: rows ++ Enum.sort_by(more, & &1.name),
+      input: Map.new(input, fn {name, value} -> {name, boxed(value)} end)
     }
+    |> stand_ins(stand_ins)
+  end
+
+  defp stand_ins(defaults, stand_ins) when map_size(stand_ins) == 0, do: defaults
+  defp stand_ins(defaults, stand_ins), do: Map.put(defaults, :stand_ins, stand_ins)
+
+  defp input_rows(%{"fields" => [_ | _]} = shape, _input),
+    do: MishkaAutomation.Schema.input_rows(shape)
+
+  defp input_rows(shape, input) when map_size(input) == 0,
+    do: MishkaAutomation.Schema.input_rows(shape)
+
+  defp input_rows(_shape, _input), do: []
+
+  defp boxed(value) when is_binary(value), do: value
+  defp boxed(value), do: JSON.encode!(value)
+
+  @doc """
+  What to set up before a sandbox run of `workflow` (`MishkaAutomation.Engine.Sandbox.Ready`), its
+  live version's steps or its draft's, with the run's `stand_ins` when it has any.
+  """
+  @spec ready(Workflow.t(), map()) :: [MishkaAutomation.Engine.Sandbox.Ready.line()]
+  def ready(workflow, stand_ins \\ %{}) do
+    %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
+
+    MishkaAutomation.Engine.Sandbox.Ready.lines(definition || %{},
+      stand_ins: stand_ins,
+      site_id: workflow.site_id
+    )
   end
 
   @doc "The note under the \"Run now\" form: what the workflow's level lets a run do alone."
@@ -264,7 +306,4 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp toast(socket, tone, text, opts \\ []), do: Toast.push(socket, tone, text, opts)
 
   defp actor(socket), do: socket.assigns.current_user
-
-  defp blank(""), do: nil
-  defp blank(text), do: text
 end

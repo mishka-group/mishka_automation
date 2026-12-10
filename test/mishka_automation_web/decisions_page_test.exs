@@ -35,8 +35,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
   require Ash.Query
 
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index
   alias MishkaCmsCore.Test.Installer
-  alias MishkaCmsCoreWeb.Live.Admin.PageParts
+  alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
   defmodule Refund do
     use MishkaAutomation.CardClass,
@@ -153,7 +154,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     MishkaAutomation.Wait
     |> Ash.Query.filter(run_id == ^soon.id)
     |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
-    |> Ash.Seed.update!(%{until: DateTime.add(DateTime.utc_now(), 600)})
+    |> Ash.Seed.update!(%{until: DateTime.add(DateTime.utc_now(), 630)})
 
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
@@ -184,7 +185,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(view, "[data-testid=chosen-title]", "Approve the first post")
     assert has_element?(view, "[data-testid=deck-tabs-waiting]", "2")
 
-    assert view |> element("[data-testid=deck-card]", "first post") |> render() =~
+    assert view |> element("[data-testid=deck-card]", "first post") |> render() =~ "Approval"
+
+    refute view |> element("[data-testid=deck-card]", "first post") |> render() =~
              "Outside action"
 
     view |> element("[data-testid=deck-tabs-answered]") |> render_click()
@@ -405,6 +408,82 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert render(view) =~ "Answered: &quot;Reference&quot;. The run goes on."
   end
 
+  test "a card in a group that counts approvals says the group decides, and rejecting it leaves the run waiting",
+       ctx do
+    draft = %{
+      "meta" => %{"name" => "Three teams"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [
+        %{
+          "key" => "teams",
+          "name" => "Teams",
+          "mode" => "together",
+          "rules" => %{"join" => "approvals", "count" => 2}
+        }
+      ],
+      "steps" => for(n <- 1..3, do: "team_#{n}" |> ask("Team #{n}") |> Map.put("group", "teams")),
+      "pipes" => []
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    refute has_element?(view, "[data-testid=card-kind]", "Outside action")
+
+    view |> element("[data-testid=chosen-reject]") |> render_click()
+    assert has_element?(view, "[data-testid=reject-submit]", "Reject")
+    refute has_element?(view, "[data-testid=reject-submit]", "stop")
+    assert render(view) =~ "Enough approvals"
+    refute render(view) =~ "Nothing after this step happens"
+
+    reject(view, %{"note" => "Not this team.", "reason_kind" => "not_now"})
+    refute render(view) =~ "The run was stopped"
+    drain()
+    assert reload_run(ctx, run).state == :waiting
+
+    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    view |> element("[data-testid=lately-row]") |> render_click()
+    refute has_element?(view, "[data-testid=drawer-answer]", "Stopped")
+    assert has_element?(view, "[data-testid=drawer-answer]", "Counted by the group")
+  end
+
+  test "an ended card of a step set to approve says the run went on, in its row and its drawer",
+       ctx do
+    step = put_in(ask("ask", "Approve the late post"), ["settings", "on_timeout"], "approve")
+
+    run =
+      run!(ctx, "Late", [step, check("then")], [
+        %{"from" => "ask", "to" => "then", "on" => "approved"}
+      ])
+
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(run_id == ^run.id and state == :open)
+    |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+    |> Ash.Changeset.for_update(:expire, %{},
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}},
+      authorize?: false
+    )
+    |> Ash.update!()
+
+    drain()
+    assert reload_run(ctx, run).state == :succeeded
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    view |> element("[data-testid=deck-tabs-answered]") |> render_click()
+    render_async(view)
+    assert has_element?(view, "[data-testid=lately-row]", "The run went on")
+    refute has_element?(view, "[data-testid=lately-row]", "Stopped")
+
+    view |> element("[data-testid=lately-row]") |> render_click()
+    assert has_element?(view, "[data-testid=drawer-expired-then]", "The run went on")
+    refute has_element?(view, "[data-testid=drawer-expired]", "stopped")
+  end
+
   test "a question with its own fields is answered through its gervaz form", ctx do
     run = run!(ctx, "Briefs", [brief("brief")])
     {:ok, view, _html} = live(ctx.conn, @path)
@@ -463,6 +542,87 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     _ = render(view)
 
     refute has_element?(view, "[data-testid=deck-card]", "Approve the first post")
+  end
+
+  describe "the time left counts down in the browser (#76)" do
+    test "the page sets no timer but the admin sidebar's: the time left is the hook's, from its end",
+         ctx do
+      run!(ctx, "Soon", [ask("ask", "Approve the soon post")])
+      session = :trace.session_create(:decisions_timers, self(), [])
+      on_exit(fn -> :trace.session_destroy(session) end)
+      _ = :trace.function(session, {:erlang, :send_after, :_}, true, [])
+      _ = :trace.function(session, {:erlang, :start_timer, :_}, true, [])
+      _ = :trace.process(session, :new_processes, true, [:call])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      _ = render(view)
+
+      ref = :trace.delivered(session, view.pid)
+      assert_receive {:trace_delivered, _pid, ^ref}
+      assert timers_of(view.pid) -- [:sidebar_status_tick] == []
+
+      [left] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=card-left]")
+        |> Enum.to_list()
+
+      assert LazyHTML.attribute(left, "phx-hook") == ["Countdown"]
+      assert [_iso] = LazyHTML.attribute(left, "datetime")
+      assert has_element?(view, "[data-testid=chosen-status]", ~r/Waiting · \d+ h \d+ min left/)
+      assert has_element?(view, "[data-testid=chosen-status] [phx-hook=Countdown][datetime]")
+    end
+
+    for role <- [:site_admin, :master] do
+      test "a card that ends through its job leaves an open page (#{role})", ctx do
+        run = run!(ctx, "Late", [ask("ask", "Approve the late post")])
+        run!(ctx, "Kept", [ask("ask", "Approve the kept post")])
+
+        MishkaAutomation.Wait
+        |> Ash.Query.filter(run_id == ^run.id and state == :open)
+        |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+        |> Ash.Seed.update!(%{until: DateTime.add(DateTime.utc_now(), -60)})
+
+        {:ok, view, _html} = live(conn_of(ctx, unquote(role)), @path)
+        render_async(view)
+        assert has_element?(view, "[data-testid=deck-card]", "Approve the late post")
+        ref = watch_telemetry([LivePage.settled_event()])
+
+        AshOban.Test.schedule_and_run_triggers({MishkaAutomation.Wait, :expire})
+
+        assert_receive {_event, ^ref, _measurements, %{page: Index}}
+        render_async(view)
+        refute has_element?(view, "[data-testid=deck-card]", "Approve the late post")
+        assert has_element?(view, "[data-testid=deck-card]", "Approve the kept post")
+        assert has_element?(view, "[data-testid=deck-tabs-expired]", "1")
+      end
+    end
+
+    defp conn_of(ctx, :site_admin), do: ctx.conn
+
+    defp conn_of(_ctx, :master) do
+      master =
+        create_admin("m#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      log_in(build_conn_for_host(), master)
+    end
+
+    # The messages the page's process set a timer to send itself, from the trace in the mailbox.
+    defp timers_of(pid) do
+      receive do
+        {:trace, ^pid, :call, {:erlang, _timer, [_time, ^pid, message | _]}} ->
+          [message | timers_of(pid)]
+
+        {:trace, _other, :call, _call} ->
+          timers_of(pid)
+      after
+        0 -> []
+      end
+    end
   end
 
   test "another extension's panel is drawn on the chosen card", ctx do
@@ -620,6 +780,237 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     given = Ash.get!(MishkaAutomation.Wait, id, tenant: ctx.site.id, authorize?: false)
     assert given.given_to_id == mate.id
+  end
+
+  describe "who sees which card (#124)" do
+    defp asked(id, name, by),
+      do: put_in(ask(id, name), ["settings", "answered_by"], by)
+
+    defp person!(site_id, permissions) do
+      create_admin("p#{System.unique_integer([:positive])}@example.com", site_id, permissions)
+    end
+
+    defp titles(view) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=deck-card] .mt-\\[7px\\]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+      |> Enum.sort()
+    end
+
+    defp open(conn, path \\ @path) do
+      {:ok, view, _html} = live(conn, path)
+      render_async(view)
+      view
+    end
+
+    defp other_site!(ctx) do
+      other = automation_site(%{})
+      cache_site(other.site)
+      Map.merge(ctx, Map.put(other, :opts, actor: other.admin, tenant: other.site.id))
+    end
+
+    test "a person named by user:, role: or permission: sees and answers only their own card",
+         ctx do
+      by_user = person!(ctx.site.id, ["admin:dashboard:automation:decision"])
+
+      by_role = person!(ctx.site.id, ["admin:dashboard:automation:decision"])
+
+      Ash.Seed.seed!(MishkaAutomation.ProjectMember, %{
+        site_id: ctx.site.id,
+        project_id: ctx.project.id,
+        user_id: by_role.id,
+        role: :publisher,
+        may_answer: true
+      })
+
+      by_permission =
+        person!(ctx.site.id, ["admin:dashboard:automation:decision", "admin:dashboard:blog:*"])
+
+      run!(ctx, "User", [asked("ask", "For the user", ["user:" <> by_user.id])])
+      run!(ctx, "Role", [ask("ask", "For the publishers")])
+
+      run!(ctx, "Permission", [
+        asked("ask", "For the blog", ["permission:admin:dashboard:blog:post"])
+      ])
+
+      other = other_site!(ctx)
+      run!(other, "Elsewhere", [asked("ask", "Another site's", ["user:" <> by_user.id])])
+
+      for {person, title} <- [
+            {by_user, "For the user"},
+            {by_role, "For the publishers"},
+            {by_permission, "For the blog"}
+          ] do
+        conn = log_in(build_conn_for_host(), person)
+
+        view =
+          open(conn, @path <> "?site=#{other.site.id}&mine=1&workflow=#{Ash.UUID.generate()}")
+
+        assert titles(view) == [title]
+        assert has_element?(view, "[data-testid=deck-tabs-waiting]", "1")
+        refute has_element?(view, "[data-testid=deck-picks]")
+        refute has_element?(view, "[data-testid=deck-mine]")
+        refute has_element?(view, "[data-testid=card-site]")
+
+        approve(view)
+        assert render(view) =~ "Approved. The run goes on."
+      end
+    end
+
+    test "a site's full admin sees every card of their site with no Automation grant, and Assigned to me",
+         ctx do
+      full = person!(ctx.site.id, ["admin:dashboard:*"])
+      run!(ctx, "Theirs", [asked("ask", "For the admin", ["user:" <> full.id])])
+      run!(ctx, "Role", [ask("ask", "For the publishers")])
+      other = other_site!(ctx)
+      run!(other, "Elsewhere", [asked("ask", "Another site's", ["user:" <> full.id])])
+
+      view = open(log_in(build_conn_for_host(), full))
+
+      assert titles(view) == ["For the admin", "For the publishers"]
+      assert has_element?(view, "[data-testid=deck-tabs-waiting]", "2")
+      refute has_element?(view, "[data-testid=deck-picks]")
+      refute has_element?(view, "[data-testid=card-site]")
+      assert has_element?(view, "[data-testid=deck-mine-all][aria-current=true]")
+
+      view |> element("[data-testid=deck-mine-mine]") |> render_click()
+      assert_patch(view, Index.address(%{"mine" => "1", "tab" => "waiting"}))
+      render_async(view)
+
+      assert titles(view) == ["For the admin"]
+      assert has_element?(view, "[data-testid=deck-tabs-waiting]", "1")
+      assert has_element?(view, "[data-testid=deck-mine-mine][aria-current=true]")
+
+      view |> element("[data-testid=deck-mine-all]") |> render_click()
+      assert_patch(view, Index.address(%{"tab" => "waiting"}))
+      render_async(view)
+      assert has_element?(view, "[data-testid=chosen-title]", "For the admin")
+      approve(view)
+      assert render(view) =~ "Approved. The run goes on."
+      assert has_element?(view, "[data-testid=chosen-title]", "For the publishers")
+      approve(view)
+      assert render(view) =~ "Approved. The run goes on."
+    end
+
+    test "a master sees each card's site, picks a site and a workflow, and Assigned to me", ctx do
+      master =
+        create_admin("m#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      conn = log_in(build_conn_for_host(), master)
+      other = other_site!(ctx)
+
+      here = run!(ctx, "Here", [ask("ask", "Approve here")])
+      run!(ctx, "Mine", [asked("ask", "Approve mine", ["user:" <> master.id])])
+      run!(other, "There", [ask("ask", "Approve there")])
+
+      view = open(conn)
+      assert titles(view) == ["Approve here", "Approve mine", "Approve there"]
+
+      for {title, site} <- [{"Approve here", ctx.site.name}, {"Approve there", other.site.name}],
+          do: assert(view |> element("[data-testid=deck-card]", title) |> render() =~ site)
+
+      assert has_element?(view, "[data-testid=chosen-site]", ctx.site.name)
+
+      picker = "[id^=search-select-deck-picks-form][id$=-site_id]"
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "site_id"})
+      assert has_element?(view, "#{picker} [role=option]", "All sites")
+      assert has_element?(view, "#{picker} [role=option]", other.site.name)
+
+      view
+      |> element(picker)
+      |> render_hook("relation_select", %{
+        "filter" => "site_id",
+        "id" => other.site.id,
+        "label" => other.site.name
+      })
+
+      assert_patch(view, Index.address(%{"site" => other.site.id, "tab" => "waiting"}))
+      render_async(view)
+      assert titles(view) == ["Approve there"]
+      assert has_element?(view, "[data-testid=deck-tabs-waiting]", "1")
+      approve(view)
+      assert render(view) =~ "Approved. The run goes on."
+
+      view = open(conn, Index.address(%{"workflow" => here.workflow_id}))
+      assert titles(view) == ["Approve here"]
+
+      workflows = "[id^=search-select-deck-picks-form][id$=-workflow_id]"
+      view |> element(workflows) |> render_hook("relation_focus", %{"filter" => "workflow_id"})
+      assert has_element?(view, "#{workflows} [role=option]", "Here · #{ctx.site.name}")
+      assert has_element?(view, "#{workflows} [role=option]", "There · #{other.site.name}")
+
+      view = open(conn, Index.address(%{"mine" => "1", "site" => "not-an-id"}))
+      assert titles(view) == ["Approve mine"]
+      assert has_element?(view, "[data-testid=deck-tabs-waiting]", "1")
+    end
+
+    test "a deck narrowed to nothing says what it was narrowed by and leads back to every card",
+         ctx do
+      full = person!(ctx.site.id, ["admin:dashboard:*"])
+      run!(ctx, "Role", [ask("ask", "For the publishers")])
+      conn = log_in(build_conn_for_host(), full)
+
+      view = open(conn, Index.address(%{"mine" => "1"}))
+      html = render(view)
+
+      assert has_element?(view, "[data-testid=deck-empty]", "Nothing assigned to you")
+      assert has_element?(view, "[data-testid=card-none]", "Nothing assigned to you")
+      assert has_element?(view, "[data-testid=lately-empty]", "Nothing assigned to you")
+
+      for unsaid <- ["Nothing waits for you", "Every card is answered", "No run is waiting"],
+          do: refute(html =~ unsaid)
+
+      view |> element("[data-testid=deck-empty-everything]") |> render_click()
+      assert_patch(view, Index.address(%{"tab" => "waiting"}))
+      render_async(view)
+      assert titles(view) == ["For the publishers"]
+
+      master =
+        create_admin("n#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      other = other_site!(ctx)
+      there = run!(other, "There", [ask("ask", "Approve there")])
+      picks = %{"site" => ctx.site.id, "workflow" => there.workflow_id}
+      view = open(log_in(build_conn_for_host(), master), Index.address(picks))
+
+      assert has_element?(
+               view,
+               "[data-testid=deck-empty]",
+               "No card matches this site and workflow"
+             )
+
+      refute render(view) =~ "Nothing waits for you"
+
+      view |> element("[data-testid=card-none-everything]") |> render_click()
+      assert_patch(view, Index.address(%{"tab" => "waiting"}))
+      render_async(view)
+      assert titles(view) == ["Approve there", "For the publishers"]
+    end
+
+    test "the picks and Assigned to me add no query to the deck", ctx do
+      master =
+        create_admin("q#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      here = run!(ctx, "Here", [asked("ask", "Approve here", ["user:" <> master.id])])
+      run!(ctx, "Two", [ask("ask", "Approve two")])
+
+      deck = fn picks -> Index.deck(master, nil, "waiting", nil, 0, picks) end
+      {%{cards: [_, _], sites: sites}, plain} = queries(fn -> deck.(%{}) end)
+
+      picks = %{"site" => ctx.site.id, "workflow" => here.workflow_id, "mine" => "1"}
+      {%{cards: [_one]}, picked} = queries(fn -> deck.(picks) end)
+
+      assert sites == %{ctx.site.id => ctx.site.name}
+      assert length(picked) == length(plain)
+    end
   end
 
   defp approve(view), do: view |> element("[data-testid=chosen-approve]") |> render_click()

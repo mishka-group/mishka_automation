@@ -130,6 +130,7 @@ defmodule MishkaAutomation.Engine.GateTest do
           branches_total: unquote(total),
           branches_needed: unquote(needed),
           branches_ok: unquote(ok),
+          branches_refused: 0,
           branches_failed: unquote(failed)
         }
 
@@ -152,6 +153,7 @@ defmodule MishkaAutomation.Engine.GateTest do
         branches_total: 2,
         branches_needed: 2,
         branches_ok: 0,
+        branches_refused: 0,
         branches_failed: 1
       }
 

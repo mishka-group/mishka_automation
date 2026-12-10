@@ -43,6 +43,8 @@ defmodule MishkaAutomation.Events do
   | `step_after_run/0` | `"automation:step:after_run"` | `MishkaAutomation.Engine.Hooks` |
   | `step_on_error/0` | `"automation:step:on_error"` | `MishkaAutomation.Engine.Hooks` |
   | `tool_risks/0` | `"automation:tool_risks"` | `MishkaAutomation.Tools` |
+  | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
+  | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
 
   ## Page keys
 
@@ -51,6 +53,7 @@ defmodule MishkaAutomation.Events do
 
   | Function | Key | Page |
   |---|---|---|
+  | `overview_page/0` | `"automation.overview"` | The Overview |
   | `workflow_page/0` | `"automation.workflow"` | One workflow |
   | `workflow_runs_page/0` | `"automation.workflow.runs"` | One workflow's Runs tab |
   | `runs_page/0` | `"automation.runs"` | Runs |
@@ -117,6 +120,14 @@ defmodule MishkaAutomation.Events do
   @spec tool_risks() :: String.t()
   def tool_risks, do: "automation:tool_risks"
 
+  @doc ~s(The `Lua.API` modules a Lua script may call besides Automation's own: `"automation:script_api"`.)
+  @spec script_api() :: String.t()
+  def script_api, do: "automation:script_api"
+
+  @doc ~s(The page of the record a saved receipt names: `"automation:receipt:links"`.)
+  @spec receipt_links() :: String.t()
+  def receipt_links, do: "automation:receipt:links"
+
   @doc ~s(The engine's limits and defaults, changed by code: `"automation:limits"`.)
   @spec limits() :: String.t()
   def limits, do: "automation:limits"
@@ -156,6 +167,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(When a step failed: `"automation:step:on_error"`.)
   @spec step_on_error() :: String.t()
   def step_on_error, do: "automation:step:on_error"
+
+  @doc ~s(The page key of the Overview: `"automation.overview"`.)
+  @spec overview_page() :: String.t()
+  def overview_page, do: "automation.overview"
 
   @doc ~s(The page key of One workflow: `"automation.workflow"`.)
   @spec workflow_page() :: String.t()

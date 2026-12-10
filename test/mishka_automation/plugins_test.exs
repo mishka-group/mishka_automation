@@ -108,7 +108,7 @@ defmodule MishkaAutomation.PluginsTest do
 
   test "the core's modules are there with no plugin, each answering its contract" do
     assert Enum.map(Plugins.infos(:group_modes), & &1.key) == ~w(in_order together for_each)
-    assert Enum.map(Plugins.infos(:join_rules), & &1.key) == ~w(all count)
+    assert Enum.map(Plugins.infos(:join_rules), & &1.key) == ~w(all count approvals script)
     assert Enum.map(Plugins.infos(:failure_rules), & &1.key) == ~w(fail continue)
 
     for kind <- [:group_modes, :join_rules, :failure_rules], info <- Plugins.infos(kind) do
@@ -117,9 +117,9 @@ defmodule MishkaAutomation.PluginsTest do
   end
 
   describe "pipe kinds" do
-    test "the core's six come first, each answering its contract" do
+    test "the core's seven come first, each answering its contract" do
       assert Enum.map(Plugins.infos(:pipe_kinds), & &1.key) ==
-               ~w(always condition success failure loop meet)
+               ~w(always condition success failure loop script_loop meet)
 
       for module <- Plugins.all(:pipe_kinds) do
         info = module.info()
@@ -188,7 +188,7 @@ defmodule MishkaAutomation.PluginsTest do
 
     assert {:ok, StrictAll} = Plugins.fetch(:join_rules, "all")
     assert :error = Plugins.fetch(:join_rules, "count")
-    assert Enum.map(Plugins.infos(:join_rules), & &1.key) == ["all"]
+    assert Enum.map(Plugins.infos(:join_rules), & &1.key) == ["all", "approvals", "script"]
   end
 
   test "an extension's modes and rules come through their events, after the core's" do

@@ -29,6 +29,7 @@ defmodule MishkaAutomation.LedgerExport do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
+    fragments: [MishkaAutomation.Resources.Fragments.PersonalFile],
     extensions: [AshOban]
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -91,20 +92,8 @@ defmodule MishkaAutomation.LedgerExport do
   end
 
   policies do
-    bypass [action([:engine_read, :sweep]), AshOban.Checks.AshObanInteraction] do
-      authorize_if always()
-    end
-
-    policy action([:engine_read, :sweep]) do
-      forbid_if always()
-    end
-
     policy action(:make) do
       authorize_if {AccessPermissions, permissions: @areas}
-    end
-
-    policy action(:read) do
-      authorize_if expr(user_id == ^actor(:id))
     end
   end
 
@@ -146,18 +135,5 @@ defmodule MishkaAutomation.LedgerExport do
     attribute :expires_at, :utc_datetime_usec, allow_nil?: false, public?: true
 
     create_timestamp :inserted_at, public?: true
-  end
-
-  relationships do
-    belongs_to :site, MishkaCmsCore.Runtime.Site do
-      domain MishkaCmsCore.Runtime
-      public? true
-    end
-
-    belongs_to :user, MishkaCmsCore.Accounts.User do
-      domain MishkaCmsCore.Accounts
-      allow_nil? false
-      public? true
-    end
   end
 end

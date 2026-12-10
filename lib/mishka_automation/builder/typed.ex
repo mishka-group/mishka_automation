@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Builder.Typed do
   @moduledoc """
-  The builder's forms that save as you type (#33: "both are saved as you type"): the Setup and
-  Guard of a step, the rules of a group, and the workflow's own time limit for a run. Each is a gervaz form over a resource with no table,
+  The builder's forms that save as you type (#33: "both are saved as you type"): the Setup, Guard
+  and Sandbox of a step, the rules of a group, and the workflow's own time limit for a run. Each is a gervaz form over a resource with no table,
   which is never submitted: its `on_validate` hook (`changed/2`) turns what was typed into ops of
   the builder's graph and makes them in the open editor's session
   (`MishkaCmsBuilder.DocumentSession.apply_ops/4`), as one undo step. The form names the session
@@ -27,11 +27,12 @@ defmodule MishkaAutomation.Builder.Typed do
   alias MishkaAutomation.Plugins
 
   @unused_rules %{
-    "in_order" => ~w(items join count max_parallel max_items time_limit_seconds),
+    "in_order" => ~w(items join count join_options max_parallel max_items time_limit_seconds),
     "together" => ~w(items max_items)
   }
 
   alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
   alias MishkaGervaz.Form.Types.Field.KeyMap
 
@@ -40,7 +41,9 @@ defmodule MishkaAutomation.Builder.Typed do
   params unchanged, so gervaz still checks what was typed. A form opened on a snapshot the
   builder only shows (`defaults`, `looked`, `MishkaAutomationWeb.Builder.Snapshot.looked/1`)
   makes nothing: the draft is not what is on the canvas then. Nor does a form on a page that may
-  not change the draft (`locked?/1`): it only watches, looks at a version or runs a preview.
+  not change the draft (`locked?/1`): it only watches, looks at a version or runs a preview. A
+  change the session refuses (the kind's `check/3`, such as Lua typed by a person without the
+  script permission) is said as an error toast on the builder page, in the refusal's sentence.
   """
   @spec changed(map(), map()) :: map()
   def changed(params, %{defaults: %{looked: looked}}) when is_binary(looked), do: params
@@ -79,10 +82,25 @@ defmodule MishkaAutomation.Builder.Typed do
         workflow_id: defaults[:workflow_id],
         outcome: if(match?({:ok, _}, outcome), do: :made, else: :refused)
       })
+
+      said(outcome)
     end
 
     params
   end
+
+  defp said({:error, sentence}) when is_binary(sentence), do: KindHost.flash(:error, sentence)
+  defp said(_made), do: :ok
+
+  @doc """
+  Whether a form is drawn for a person who may not write Lua: its rail said so in `defaults`
+  (`script_writer?`, read once when the part was chosen,
+  `MishkaAutomation.Resources.Validations.ScriptWriter.writer?/2`). A script's code and a group's
+  Lua expression are then read-only, and Done when offers no Lua expression.
+  """
+  @spec lua_read_only?(map()) :: boolean()
+  def lua_read_only?(%{defaults: %{script_writer?: false}}), do: true
+  def lua_read_only?(_state), do: false
 
   @doc "The History's words for a change these forms make, one undo step each."
   @spec label() :: String.t()
@@ -94,16 +112,17 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc """
   How an item's `data` stands against the `mark` its rail's forms opened with: `:same`;
-  `:typed`, changed by one of these forms (the session's newest step is theirs, `label/0`), so the
-  form keeps what is being typed; or `:moved`, changed from anywhere else (the code drawer, undo,
-  redo, a step of the History, a plugin), so the form opens again on the new values.
+  `:typed`, changed by one of these forms (the session's newest step is theirs, its History words
+  are `typed`, `label/0` unless the rail's forms say others), so the form keeps what is being
+  typed; or `:moved`, changed from anywhere else (the code drawer, undo, redo, a step of the
+  History, a plugin), so the form opens again on the new values.
   """
-  @spec edited(map(), non_neg_integer(), map() | nil) :: :same | :typed | :moved
-  def edited(session, mark, data) do
+  @spec edited(map(), non_neg_integer(), map() | nil, String.t()) :: :same | :typed | :moved
+  def edited(session, mark, data, typed \\ label()) do
     case {mark(data) == mark, Map.get(session, :last_entry)} do
       {true, _entry} -> :same
-      {false, %{label: label}} -> if label == label(), do: :typed, else: :moved
-      {false, _undone} -> :moved
+      {false, %{label: ^typed}} -> :typed
+      {false, _elsewhere_or_undone} -> :moved
     end
   end
 
@@ -133,12 +152,46 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp opped(rule), do: rule
 
-  defp with_picks(%{"answered_by" => _sent} = values, _state), do: values
-
   defp with_picks(values, %{static: %{resource: MishkaAutomation.Builder.AskSetup}} = state),
-    do: Map.put(values, "answered_by", Map.get(state.field_values || %{}, :answered_by, []))
+    do: picked(values, state, :answered_by)
+
+  defp with_picks(values, %{static: %{resource: MishkaAutomation.Builder.NotifySetup}} = state),
+    do: picked(values, state, :to)
 
   defp with_picks(values, _state), do: values
+
+  # The people picked in a form's people picker, which its params do not send.
+  defp picked(values, state, field) do
+    case Map.has_key?(values, Atom.to_string(field)) do
+      true ->
+        values
+
+      false ->
+        Map.put(values, Atom.to_string(field), Map.get(state.field_values || %{}, field, []))
+    end
+  end
+
+  # The settings of a form with a people picker: what its other keys typed, with the people under
+  # `key`. Each one picked is `user:<id>`; a `role:` or `permission:` the step named is kept.
+  defp with_people(values, was, key, keys) do
+    rest =
+      case values["settings"] do
+        %{} = typed -> KeyMap.parse_params(typed, %{keys: keys})
+        _none -> Map.delete(was, key)
+      end
+
+    picked =
+      case values do
+        %{^key => ids} ->
+          ids |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.map(&("user:" <> &1))
+
+        _unsent ->
+          Enum.filter(List.wrap(was[key]), &String.starts_with?(&1, "user:"))
+      end
+
+    named = Enum.reject(List.wrap(was[key]), &String.starts_with?(&1, "user:"))
+    Map.put(rest, key, Enum.uniq(named ++ picked))
+  end
 
   @doc "The ops a form's typed values make, for its resource."
   @spec ops(module(), String.t(), map(), map()) :: [map()]
@@ -158,28 +211,16 @@ defmodule MishkaAutomation.Builder.Typed do
   def ops(MishkaAutomation.Builder.AskSetup, id, values, %{settings: settings} = defaults) do
     was = texts(settings)
 
-    rest =
-      case values["settings"] do
-        %{} = typed -> KeyMap.parse_params(typed, %{keys: ask_keys(defaults)})
-        _none -> Map.delete(was, "answered_by")
-      end
-
-    picked =
-      case values do
-        %{"answered_by" => ids} ->
-          ids |> List.wrap() |> Enum.reject(&(&1 in [nil, ""])) |> Enum.map(&("user:" <> &1))
-
-        _unsent ->
-          Enum.filter(List.wrap(was["answered_by"]), &String.starts_with?(&1, "user:"))
-      end
-
-    named = Enum.reject(List.wrap(was["answered_by"]), &String.starts_with?(&1, "user:"))
-
     settings =
-      rest
-      |> Map.put("answered_by", Enum.uniq(named ++ picked))
+      values
+      |> with_people(was, "answered_by", ask_keys(defaults))
       |> with_form(values, was)
 
+    put(id, ["settings"], settings)
+  end
+
+  def ops(MishkaAutomation.Builder.NotifySetup, id, values, %{settings: settings} = defaults) do
+    settings = with_people(values, texts(settings), "to", people_keys(defaults, :to))
     put(id, ["settings"], settings)
   end
 
@@ -193,9 +234,54 @@ defmodule MishkaAutomation.Builder.Typed do
     put(id, ["settings"], %{"match" => blank(values["match"]) || "all", "rules" => rules})
   end
 
+  def ops(MishkaAutomation.Builder.ScriptSetup, id, values, defaults) do
+    was = texts(defaults[:settings] || %{})
+
+    code =
+      case values do
+        %{"code" => code} when is_binary(code) -> code
+        _unsent -> was["code"]
+      end
+
+    settings =
+      %{
+        "code" => code,
+        "time_limit_ms" => number(values["time_limit_ms"]),
+        "memory_mb" => number(values["memory_mb"])
+      }
+      |> Map.reject(fn {_key, value} -> value in [nil, ""] end)
+
+    put(id, ["settings"], settings)
+  end
+
   def ops(MishkaAutomation.Builder.StepGuard, id, values, _defaults) do
     put(id, ["timeout_seconds"], number(values["timeout_seconds"])) ++
-      put(id, ["retry", "max_attempts"], number(values["attempts"]))
+      put(id, ["retry", "max_attempts"], number(values["attempts"])) ++
+      fallback(id, values)
+  end
+
+  def ops(MishkaAutomation.Builder.StepSandbox, id, values, _defaults) do
+    case {blank(values["mode"]), json_map(values["output"])} do
+      {"answer", {:ok, output}} ->
+        sandbox = %{"mode" => "answer", "outcome" => blank(values["outcome"]), "output" => output}
+        [%{"kind" => "set_data", "id" => id, "path" => ["sandbox"], "value" => sandbox}]
+
+      {"answer", :error} ->
+        []
+
+      {"run", _output} ->
+        [
+          %{
+            "kind" => "set_data",
+            "id" => id,
+            "path" => ["sandbox"],
+            "value" => %{"mode" => "run"}
+          }
+        ]
+
+      _record ->
+        [%{"kind" => "set_data", "id" => id, "path" => ["sandbox"], "value" => nil}]
+    end
   end
 
   def ops(MishkaAutomation.Builder.GroupSetup, id, values, defaults) do
@@ -218,6 +304,15 @@ defmodule MishkaAutomation.Builder.Typed do
       for key <- unused,
           do: %{"kind" => "set_data", "id" => id, "path" => ["rules", key], "value" => nil}
 
+    expression =
+      case {"join" in unused, blank(values["join"]), blank(values["join_expression"])} do
+        {false, "script", expression} when is_binary(expression) ->
+          [{["join_options", "expression"], expression}]
+
+        _none ->
+          []
+      end
+
     retry =
       [
         {["retry", "times"], number(values["retry_times"])},
@@ -226,9 +321,9 @@ defmodule MishkaAutomation.Builder.Typed do
       |> Enum.reject(fn {_path, value} -> is_nil(value) end)
 
     put(id, ["mode"], mode) ++
-      Enum.flat_map(rules ++ numbers ++ retry, fn {path, value} ->
+      Enum.flat_map(rules ++ numbers ++ expression ++ retry, fn {path, value} ->
         put(id, ["rules" | path], value)
-      end) ++ dropped ++ nest(id, values, defaults)
+      end) ++ dropped ++ nest(id, values, defaults) ++ group_note(id, values)
   end
 
   def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
@@ -334,7 +429,8 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   # A choice left out of the settings is its default (a guarded `default`, which `GuardedKeys`
-  # gives as the key's placeholder), so its select opens on it rather than on "Choose".
+  # gives as the key's placeholder), so its select opens on it rather than on "Choose"; an option
+  # may be a value or `{label, value}`.
   defp chosen(settings, nil), do: settings
 
   defp chosen(settings, settings_module) do
@@ -342,12 +438,15 @@ defmodule MishkaAutomation.Builder.Typed do
 
     for %{type: :select, name: name, placeholder: default, options: options} <-
           Enum.map(GuardedKeys.keys(settings_module), &Map.new/1),
-        default in options,
+        default in Enum.map(options, &option_value/1),
         texts[to_string(name)] in [nil, ""],
         reduce: texts do
       acc -> Map.put(acc, to_string(name), default)
     end
   end
+
+  defp option_value({_label, value}), do: value
+  defp option_value(value), do: value
 
   @doc """
   What a Setup form starts with, from the step's `settings`, whose keys are text in a draft and
@@ -367,6 +466,21 @@ defmodule MishkaAutomation.Builder.Typed do
     %{answered_by: ids, form_fields: Enum.map(fields, &form_row/1)}
   end
 
+  def setup_values(MishkaAutomation.Builder.NotifySetup, settings) do
+    settings = texts(settings)
+    %{to: for("user:" <> id <- List.wrap(settings["to"]), do: id)}
+  end
+
+  def setup_values(MishkaAutomation.Builder.ScriptSetup, settings) do
+    settings = texts(settings || %{})
+
+    %{
+      code: settings["code"],
+      time_limit_ms: settings["time_limit_ms"],
+      memory_mb: settings["memory_mb"]
+    }
+  end
+
   def setup_values(_form, _settings), do: %{}
 
   @doc """
@@ -376,7 +490,15 @@ defmodule MishkaAutomation.Builder.Typed do
   """
   @spec ask_keys(map()) :: [keyword()]
   def ask_keys(defaults),
-    do: defaults |> setup_keys() |> Enum.reject(&(&1[:name] in [:answered_by, :form]))
+    do: defaults |> people_keys(:answered_by) |> Enum.reject(&(&1[:name] == :form))
+
+  @doc """
+  The keys of a Setup with a people picker (`MishkaAutomation.Builder.AskSetup`,
+  `MishkaAutomation.Builder.NotifySetup`): its `setup_keys/1` but `field`, which the picker holds.
+  """
+  @spec people_keys(map(), atom()) :: [keyword()]
+  def people_keys(defaults, field),
+    do: defaults |> setup_keys() |> Enum.reject(&(&1[:name] == field))
 
   @doc """
   The keys of a Setup form, from its `defaults`: the step type's own (`setup_keys/1` of
@@ -467,6 +589,21 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp nest(_id, _values, _defaults), do: []
 
+  # A group's free note, kept in its data as the draft's group `note`, at most 200 characters.
+  defp group_note(id, %{"note" => typed}) when is_binary(typed) do
+    note = typed |> String.trim() |> String.slice(0, 200) |> blank()
+    [%{"kind" => "set_data", "id" => id, "path" => ["note"], "value" => note}]
+  end
+
+  defp group_note(_id, _values), do: []
+
+  # A step's "If it still fails": its fallback's key, or none (its group decides), as the form
+  # holds it, the way the Sandbox's mode is written.
+  defp fallback(id, %{"fallback" => typed}),
+    do: [%{"kind" => "set_data", "id" => id, "path" => ["fallback"], "value" => blank(typed)}]
+
+  defp fallback(_id, _values), do: []
+
   defp put(_id, _path, nil), do: []
 
   defp put(id, path, value),
@@ -483,6 +620,18 @@ defmodule MishkaAutomation.Builder.Typed do
 
   defp rows(rows) when is_list(rows), do: rows
   defp rows(_none), do: []
+
+  defp json_map(%{} = map), do: {:ok, map}
+  defp json_map(blank) when blank in [nil, ""], do: {:ok, %{}}
+
+  defp json_map(text) when is_binary(text) do
+    case JSON.decode(text) do
+      {:ok, %{} = map} -> {:ok, map}
+      _not_a_map -> :error
+    end
+  end
+
+  defp json_map(_value), do: :error
 
   defp number(value) when is_integer(value), do: value
 

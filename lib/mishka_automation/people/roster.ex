@@ -38,6 +38,7 @@ defmodule MishkaAutomation.People.Roster do
   require Ash.Query
   import Ash.Expr
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{LevelChange, ProjectMember, Removal, Run, Version, Wait, Workflow}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -476,7 +477,7 @@ defmodule MishkaAutomation.People.Roster do
 
   defp names?("role:" <> role, %{project_id: project_id} = card, %{id: id}, members)
        when is_binary(project_id) do
-    roles = role |> known_role() |> ProjectRole.answering(card.site_id)
+    roles = role |> Value.known_role() |> ProjectRole.answering(card.site_id)
 
     Enum.any?(
       members,
@@ -488,9 +489,4 @@ defmodule MishkaAutomation.People.Roster do
     do: AccessPermissions.match?(person.user, %{}, permissions: [name])
 
   defp names?(_name, _card, _person, _members), do: false
-
-  defp known_role(role) when role in ["viewer", "runner", "editor", "publisher"],
-    do: String.to_existing_atom(role)
-
-  defp known_role(_role), do: :publisher
 end

@@ -83,6 +83,23 @@ A pipe of the `meet` kind from the last group of one line into a group of anothe
 there without waiting for the other line. A line meets another at most once.
 _Avoid_: join (a join waits for branches), merge, link
 
+**Pipe kind**:
+What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, failure, loop,
+script_loop (a loop that goes round while a Lua expression says true), meet,
+or one an extension adds); its tone colours the drawn edge and its outcomes say which way out of
+a group it takes.
+_Avoid_: edge type, link type, connector
+
+**Script writer**:
+A person who holds the Lua permission (`ScriptWriter.writer?/2`); only they may add a Lua step or
+change its code. Anyone who may edit the workflow still edits the rest, and sees the code read-only.
+_Avoid_: Lua admin, developer, coder
+
+**Watcher**:
+A person with a workflow's builder open while someone else holds the edit; they see who is editing
+and their own changes are refused with that sentence until the edit is free.
+_Avoid_: viewer, read-only user, observer
+
 ## Running
 
 **Run**:
@@ -100,6 +117,26 @@ _Avoid_: approval step, manual step
 **Decision card**:
 What a person sees and answers for a human step; it survives restarts and can expire.
 _Avoid_: task card, approval request, ticket
+
+**Held spell**:
+The stretch from a workflow's first held run until none of its runs is held; its owner hears once
+per spell, not once per held run.
+_Avoid_: backlog, queue (the engine's queue is another thing)
+
+**Approved branch**:
+A branch of a group that finished and was not refused (`JoinRule.approved/1`: finished well minus
+refused); join rules that count approvals count only these.
+_Avoid_: successful branch, passed branch
+
+**Refused branch**:
+A branch whose person's step ended in a rejection, or whose card ended with no answer. It counts as
+finished, never as approved.
+_Avoid_: failed branch (a failed branch is an error), skipped branch
+
+**Card ended with no answer**:
+A decision card whose wait ran out (`expire`); its step then does what it is set to do for no answer
+(`on_expire`), and a group counts its branch as refused.
+_Avoid_: timed out, expired approval, auto-rejected
 
 ## Trust
 

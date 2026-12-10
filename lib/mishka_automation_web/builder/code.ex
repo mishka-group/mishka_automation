@@ -663,7 +663,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   defp ops({:container, key}, data, current) do
     data_ops =
-      for field <- ~w(mode rules place),
+      for field <- ~w(mode rules place note),
           Map.get(data, field) != Map.get(current, field),
           do: %{
             "kind" => "set_data",
@@ -700,7 +700,12 @@ defmodule MishkaAutomationWeb.Builder.Code do
     edge_ops = if edge == %{}, do: [], else: [%{"kind" => "set_edge", "id" => id, "item" => edge}]
 
     data_ops =
-      for {field, key} <- [{"label", "name"}, {"condition", "condition"}, {"at_cap", "at_cap"}],
+      for {field, key} <- [
+            {"label", "name"},
+            {"condition", "condition"},
+            {"script", "script"},
+            {"at_cap", "at_cap"}
+          ],
           Map.get(data, field) != Map.get(current, field),
           do: %{
             "kind" => "set_data",

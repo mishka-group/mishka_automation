@@ -24,8 +24,10 @@ defmodule MishkaAutomationWeb.Control.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.MapZoom
+  alias MishkaAutomationWeb.Control.Sample
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
@@ -162,11 +164,15 @@ defmodule MishkaAutomationWeb.Control.Parts do
         {index * 74 / max(last, 1), if(flat?, do: 14, else: 24 - count / top * 20)}
       end)
 
-    line = Enum.map_join(points, " ", fn {x, y} -> "#{f(x)},#{f(y)}" end)
+    line =
+      Enum.map_join(points, " ", fn {x, y} ->
+        "#{Helpers.one_decimal(x)},#{Helpers.one_decimal(y)}"
+      end)
+
     {_x, end_y} = List.last(points) || {74, 24}
     area = if flat?, do: nil, else: line <> " 74,26 0,26"
 
-    assigns = assign(assigns, line: line, area: area, end_y: f(end_y))
+    assigns = assign(assigns, line: line, area: area, end_y: Helpers.one_decimal(end_y))
 
     ~H"""
     <svg
@@ -187,8 +193,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
     </svg>
     """
   end
-
-  defp f(value), do: :erlang.float_to_binary(value / 1, decimals: 1)
 
   # A line that never moves above nought is drawn flat through the middle, with no area under
   # it, so a steady count does not read as a full block.
@@ -539,7 +543,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp line(""), do: "M0 0"
   defp line(path), do: path
 
-  defp sample_why(_caption), do: MishkaAutomationWeb.Control.Sample.why(:uses)
+  defp sample_why(_caption), do: Sample.why(:uses)
 
   @doc "The Live pill: Live while the page follows its site, Paused while it is held."
   attr(:held, :any, default: nil)
@@ -924,11 +928,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp mini_title(:held), do: gettext("A bot: held")
   defp mini_title(_asleep), do: gettext("A bot: asleep")
 
-  defp sample_title(%{id: "team:" <> _rest}), do: MishkaAutomationWeb.Control.Sample.why(:bots)
-  defp sample_title(%{id: "mach:" <> _rest}), do: MishkaAutomationWeb.Control.Sample.why(:bots)
-  defp sample_title(%{id: "budget"}), do: MishkaAutomationWeb.Control.Sample.why(:spend)
-  defp sample_title(%{col: 4}), do: MishkaAutomationWeb.Control.Sample.why(:guards)
-  defp sample_title(_node), do: MishkaAutomationWeb.Control.Sample.why(:uses)
+  defp sample_title(%{id: "team:" <> _rest}), do: Sample.why(:bots)
+  defp sample_title(%{id: "mach:" <> _rest}), do: Sample.why(:bots)
+  defp sample_title(%{id: "budget"}), do: Sample.why(:spend)
+  defp sample_title(%{col: 4}), do: Sample.why(:guards)
+  defp sample_title(_node), do: Sample.why(:uses)
 
   defp state_text(%{held?: true}), do: gettext("Held")
   defp state_text(node), do: tone(node.state).label
@@ -1450,7 +1454,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
             icon_size={12}
             phx-click="trace"
             phx-value-run={@line.run_id}
+            phx-value-open="true"
             class="!h-[30px] !border-[#c3c1f0] !px-2.5 !text-[11px] !text-[#4f4bcc] max-[640px]:!h-10 max-[640px]:!text-xs"
+            data-testid="control-line-trace"
           >
             {gettext("Show the whole run as a trace")}
           </Components.action_button>
@@ -1494,6 +1500,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_label(:decision), do: gettext("Decisions")
   def source_label(:channel), do: gettext("Channels")
   def source_label(:agent), do: gettext("Coding agents")
+  def source_label(:receipt), do: gettext("Receipts")
   def source_label(_system), do: gettext("System")
 
   @doc "The word of one line's source, as a phone row says it."
@@ -1506,6 +1513,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_word(:decision), do: gettext("Decision")
   def source_word(:channel), do: gettext("Channel")
   def source_word(:agent), do: gettext("Coding agent")
+  def source_word(:receipt), do: gettext("Receipt")
   def source_word(_system), do: gettext("System")
 
   @doc "The icon of a source."
@@ -1518,6 +1526,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_icon(:decision), do: "user"
   def source_icon(:channel), do: "chat"
   def source_icon(:agent), do: "code"
+  def source_icon(:receipt), do: "checkc"
   def source_icon(_system), do: "cog"
 
   @doc """
@@ -1590,7 +1599,12 @@ defmodule MishkaAutomationWeb.Control.Parts do
       <div class="text-[13.5px] font-bold text-[#17161a]" data-testid="control-log-empty-title">
         {if @quiet?, do: gettext("Nothing happened yet"), else: gettext("No event matches")}
       </div>
-      <div class="max-w-[420px] text-xs font-medium text-[#6f6d68]">{@text}</div>
+      <div
+        class="min-w-0 max-w-[min(420px,100%)] text-xs font-medium text-[#6f6d68] [overflow-wrap:anywhere]"
+        data-testid="control-log-empty-text"
+      >
+        {@text}
+      </div>
       <Components.action_button
         :if={!@quiet?}
         phx-click="clear_filters"

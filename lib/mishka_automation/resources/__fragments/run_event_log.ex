@@ -44,7 +44,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
     read :log do
       description "One site's lines, newest first, for the Control room's log."
       argument :since, :utc_datetime_usec
+      argument :until, :utc_datetime_usec
       argument :level, :string
+      argument :levels, {:array, :atom}, constraints: [items: [one_of: Log.levels()]]
       argument :source, :string
       argument :q, :string
       argument :by, :string
@@ -61,7 +63,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
       description "Every site's lines, newest first, for the Control room's log: a master on All sites."
       multitenancy :bypass
       argument :since, :utc_datetime_usec
+      argument :until, :utc_datetime_usec
       argument :level, :string
+      argument :levels, {:array, :atom}, constraints: [items: [one_of: Log.levels()]]
       argument :source, :string
       argument :q, :string
       argument :by, :string

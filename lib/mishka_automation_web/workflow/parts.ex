@@ -438,7 +438,9 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
 
   @doc """
   The "Run now" window (#56): the run form of `MishkaAutomation.Run` (its input, the sandbox and
-  why), opened with the sandbox on for a draft and from "Try it", and the level's note under it.
+  why), opened with the sandbox on for a draft and from "Try it", then with what to set up before a
+  sandbox try over it (`MishkaAutomationWeb.Workflow.Actions.ready/2`), and the level's note under
+  it.
   """
   attr(:workflow, :map, default: nil)
   attr(:sandbox, :boolean, default: false)
@@ -458,6 +460,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       class="sm:w-[min(640px,calc(100vw-48px))]"
     >
       <div :if={@workflow}>
+        <MishkaAutomationWeb.Builder.Parts.sandbox_lines
+          :if={@sandbox or @workflow.state == :draft}
+          lines={Actions.ready(@workflow)}
+        />
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}

@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Resources.Changes.WakeJoin do
   ## Telemetry
 
   `[:mishka_cms, :automation_gate, :closed]` once the gate closed, with `:site_id`, `:run_id`,
-  `:gate_id` and `:closed_as`; measurements `:total`, `:ok` and `:failed`.
+  `:gate_id` and `:closed_as`; measurements `:total`, `:ok`, `:refused` and `:failed`.
   """
 
   use Ash.Resource.Change
@@ -26,7 +26,12 @@ defmodule MishkaAutomation.Resources.Changes.WakeJoin do
       with :ok <- wake(gate, changeset) do
         :telemetry.execute(
           [:mishka_cms, :automation_gate, :closed],
-          %{total: gate.branches_total, ok: gate.branches_ok, failed: gate.branches_failed},
+          %{
+            total: gate.branches_total,
+            ok: gate.branches_ok,
+            refused: gate.branches_refused,
+            failed: gate.branches_failed
+          },
           %{
             site_id: gate.site_id,
             run_id: gate.run_id,

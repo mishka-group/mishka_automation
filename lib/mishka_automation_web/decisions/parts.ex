@@ -21,8 +21,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.CardClass
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @page MishkaAutomation.Events.decisions_page()
   @areas [
@@ -193,7 +195,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   {name}" first when it was given). An answered card shows its answer in the pill, how long it
   waited and who answered; an ended one "Ended" and "nobody answered". The chosen one has the
   purple edge from 900px up (below it no card is open beside the list); one that just arrived is
-  washed once.
+  washed once. A master sees its site's name (`site`).
 
   Below 900px, where the list has the screen to itself, pressing a card follows `patch` (the
   page's address with the card in it, `phone_open/1`), so every card opens on its own view.
@@ -204,8 +206,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   attr(:event, :string, default: "pick")
   attr(:patch, :string, default: nil)
   attr(:open_id, :string, default: nil, doc: "the id of the link `patch` draws")
-  attr(:now, DateTime, required: true)
   attr(:me, :string, default: nil)
+  attr(:site, :string, default: nil, doc: "the card's site's name, shown to a master")
 
   def deck_card(assigns) do
     ~H"""
@@ -228,19 +230,17 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
       >
         <span class="flex items-center justify-between gap-2">
           <.tag entry={card_tag(@card)} testid="card-kind" />
-          <span
+          <.time_left
             :if={@card.state == :open && @card.until}
+            id={"card-left-" <> @card.id}
+            until={@card.until}
+            warn={warn()}
             class={[
-              "text-[11px] font-semibold leading-[1.32]",
-              Components.mono_font(),
-              hot?(@card, @now) && "text-[#8a5a00]",
-              !hot?(@card, @now) && "text-[#5c5a54]"
+              "text-[11px] font-semibold leading-[1.32] text-[#5c5a54] data-[warning]:text-[#8a5a00]",
+              Components.mono_font()
             ]}
-            data-warning={hot?(@card, @now)}
             data-testid="card-left"
-          >
-            {left(@card.until, @now)}
-          </span>
+          />
           <span
             :if={@card.state == :answered}
             class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
@@ -259,6 +259,13 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         <span class="mt-[7px] block text-[13px] font-bold text-[#17161a]">{@card.title}</span>
         <span class="mt-0.5 block text-[11.5px] font-medium text-[#6f6d68]" data-testid="card-from">
           {deck_from(@card, @me)}
+        </span>
+        <span
+          :if={@site}
+          class="mt-1 block truncate text-[11px] font-semibold text-[#4f4bcc]"
+          data-testid="card-site"
+        >
+          {@site}
         </span>
       </button>
       <.phone_open :if={@patch} id={@open_id} patch={@patch} label={@card.title} />
@@ -386,11 +393,17 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     String.upcase(first) <> rest
   end
 
-  defp done_text(%{answer_kind: :approved}),
-    do: gettext("The run is going on. Follow it from \"Open the run\".")
+  defp done_text(%{answer_kind: :approved, decision: decision}) do
+    case Card.on_reject(decision) do
+      {"group", _to, _rule} ->
+        gettext("The group counted this approval. Follow the run from \"Open the run\".")
 
-  defp done_text(%{answer_kind: :rejected}),
-    do: gettext("The run was stopped. Nothing after this step happened.")
+      _run ->
+        gettext("The run is going on. Follow it from \"Open the run\".")
+    end
+  end
+
+  defp done_text(%{answer_kind: :rejected, decision: decision}), do: Card.rejected_text(decision)
 
   defp done_text(%{answer_kind: :changes}),
     do: gettext("The run went back. It asks again when it is ready.")
@@ -423,22 +436,86 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   def risk(_decision), do: nil
 
-  @doc ~s(How long is left until `until`, as the design says it: "45 s", "52 min", "2 h 10 min", "50 h 3 min", and whole days from three days on: "3 days".)
+  @whole_days 259_200
+
+  @doc ~s(How long is left until `until`, as the design says it, in whole units counted down: "45 s", "52 min", "2 h 10 min", "50 h 3 min", and whole days from three days on: "3 days".)
   @spec left(DateTime.t(), DateTime.t()) :: String.t()
   def left(%DateTime{} = until, now \\ DateTime.utc_now()) do
     case max(DateTime.diff(until, now), 0) do
       seconds when seconds < 60 ->
-        gettext("%{n} s", n: seconds)
+        left_words(:seconds, n: seconds)
 
       seconds when seconds < 3600 ->
-        gettext("%{n} min", n: div(seconds + 59, 60))
+        left_words(:minutes, n: div(seconds, 60))
 
-      seconds when seconds < 259_200 ->
-        gettext("%{h} h %{m} min", h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
+      seconds when seconds < @whole_days ->
+        left_words(:hours, h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
 
       seconds ->
         ngettext("1 day", "%{count} days", div(seconds, 86_400))
     end
+  end
+
+  defp left_words(:seconds, bindings), do: gettext("%{n} s", bindings)
+  defp left_words(:minutes, bindings), do: gettext("%{n} min", bindings)
+  defp left_words(:hours, bindings), do: gettext("%{h} h %{m} min", bindings)
+
+  @doc """
+  The time left until `until` that counts down in the browser, in the words of `left/2`: the
+  core's countdown (`MishkaCmsCoreWeb.Live.Admin.LivePage.countdown/1`), which every admin page
+  ticks with the core's `Countdown` hook, so the host imports nothing for Automation. The server
+  draws `left/2`'s text, so the first paint (and a page with no JavaScript) says what it always
+  said; the hook rewrites it every second from the end time, with no message from the server, in
+  `left/2`'s own translations handed as the countdown's `seconds`, `minutes` and `hours` (no
+  `days`, so hours count past a day, "50 h 3 min", as `left/2` does). From three days on `left/2`
+  says whole days, a plural the browser cannot pick for every language, so the countdown's
+  `within` keeps that text until less than three days are left. When the server moves the end,
+  the new end is read on the next patch.
+
+  `text` is the translated sentence the time sits in, with `%{left}` where it goes
+  (`gettext("Soonest: %{time} left", time: "%{left}")`); only the time ticks. `warn` is a number
+  of seconds: while less is left the element carries `data-warning` (its `data-[warning]:`
+  classes turn on as it ticks).
+
+      <Parts.time_left id={"card-left-" <> card.id} until={card.until} warn={Parts.warn()} />
+  """
+  attr(:id, :string, required: true)
+  attr(:until, DateTime, required: true)
+
+  attr(:text, :string,
+    default: "%{left}",
+    doc: "the translated sentence the time sits in, `%{left}` where it goes"
+  )
+
+  attr(:warn, :integer, default: nil, doc: "seconds left under which it carries `data-warning`")
+  attr(:class, :any, default: nil)
+  attr(:rest, :global)
+
+  @spec time_left(map()) :: Phoenix.LiveView.Rendered.t()
+  def time_left(assigns) do
+    [before, rest_text] = String.split(assigns.text, "%{left}", parts: 2)
+
+    assigns =
+      assign(assigns,
+        before: before,
+        rest_text: rest_text,
+        left: left(assigns.until),
+        within: @whole_days
+      )
+
+    ~H"""
+    {@before}<LivePage.countdown
+      id={@id}
+      at={@until}
+      warn={@warn}
+      seconds={left_words(:seconds, n: "%{s}")}
+      minutes={left_words(:minutes, n: "%{m}")}
+      hours={left_words(:hours, h: "%{h}", m: "%{m}")}
+      within={@within}
+      class={@class}
+      {@rest}
+    >{@left}</LivePage.countdown>{@rest_text}
+    """
   end
 
   @doc "The word of a step's effect in \"If you approve, this happens next\"."
@@ -461,7 +538,8 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   address the card keeps as `decision["job_path"]`, else nil and the button is not drawn. No card
   keeps one while Automation has no coding jobs.
   """
-  # TODO: link the coding job a card came from (its task page, by the job's id) once Automation has coding agents and their jobs
+  # credo:disable-for-next-line Credo.Check.Design.TagTODO
+  # TODO: link the coding job a card came from (its task page, by the job's id) once coding jobs exist
   @spec coding_job_path(map()) :: String.t() | nil
   def coding_job_path(%{decision: %{"job_path" => "/" <> _rest = path}}), do: path
   def coding_job_path(_card), do: nil

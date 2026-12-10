@@ -7,6 +7,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   The Decisions page (#30) at `/admin/dashboard/automation/decisions?tab=&card=`: the deck of the
   cards runs wait on, one card at a time, and the answers given lately.
 
+  Who sees which card is the deck reads' rule (`MishkaAutomation.Resources.Preparations.MayAnswer`):
+  a person the cards that name them, a site's admin every card of their site, a master every card
+  of every site. A master sees each card's site, and narrows the deck by site (on All sites only)
+  and by workflow (`MishkaAutomation.Decisions.DeckForm`, `?site=&workflow=`); someone who reads
+  more than the cards that name them switches between "Everything I can see" and "Assigned to me"
+  (`?mine=1`), and the tab counts follow it (#124). A deck so narrowed to nothing says what
+  narrowed it ("Nothing assigned to you", "No card matches this site and workflow"), never that
+  nothing waits, and "See every card" opens the same tab with no pick.
+
   The page is thin. A card is its wait (ADR 0007); the deck reads only the cards the person may
   answer (`MishkaAutomation.Wait`'s `:deck_waiting`, `:deck_answered`, `:deck_expired`), counted
   with the same reads, in one block that reads by itself (`MishkaCmsCoreWeb.Live.Admin.Panel`).
@@ -32,9 +41,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   Live: it follows the site's cards (`MishkaAutomation.Topics.cards/1`). A change reads the deck
   once for a burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
-  with "Open it"; one answered elsewhere leaves. The time left is said as the design says it
-  ("54 min", "2 h 59 min") and moves with the page's clock (`:tick`, every 15 seconds, every
-  second while a card has less than two minutes left), which reads nothing.
+  with "Open it"; one answered elsewhere leaves, and so does one that ended (its `:expire` job
+  broadcasts on the same topic). The time left is said as the design says it ("54 min",
+  "2 h 59 min") and counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`),
+  so the page keeps no clock and sends nothing while it waits.
 
   ## Queries
 
@@ -65,14 +75,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   require Ash.Query
 
   alias MishkaAutomation.CardClass
-  alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, GiveForm, People}
-  alias MishkaAutomation.Decisions.{RejectForm, RulesForm, Settings}
+  alias MishkaAutomation.Decisions.{AnswerForm, ChangesForm, DeckForm, GiveForm, People}
+  alias MishkaAutomation.Decisions.{Card, RejectForm, RulesForm, Settings}
+  alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Wait
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.Parts
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaAutomationWeb.UIAdapter
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
@@ -94,18 +111,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     new_socket =
       socket
-      |> assign(page_title: gettext("Decisions"), context: context, params: %{})
+      |> assign(page_title: gettext("Decisions"), context: context, params: %{}, picks: %{})
+      |> assign(master?: AdminSite.master?(user), reads_all?: MayAnswer.reads_all?(user))
       |> assign(tabs: PageParts.all(@page, :tab, context), tab: nil, card_id: nil, from_card: nil)
       |> assign(panels: PageParts.all(@page, :panel, context))
       |> assign(card_actions: PageParts.all(@page, :card_action, context))
       |> assign(choice: nil, older: 0, fresh: MapSet.new(), drawer: nil)
-      |> assign(now: DateTime.utc_now())
       |> assign(window_card: nil, answerers: [], rules: nil, round: 0)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
-
-    if connected?(socket), do: Process.send_after(self(), :tick, 15_000)
 
     {:ok, new_socket}
   end
@@ -118,6 +133,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     new_socket =
       socket
       |> assign(params: Map.take(params, ["tab", "card"]), tab: tab, card_id: card_id)
+      |> assign(:picks, picks(socket.assigns, params))
       |> assign(from_card: if(is_nil(card_id), do: socket.assigns.card_id))
       |> assign(choice: if(card_id == socket.assigns.card_id, do: socket.assigns.choice))
       |> read_deck()
@@ -125,19 +141,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     {:noreply, new_socket}
   end
 
+  # The deck's picks in the address, as the page keeps them: `site` for a master on All sites,
+  # `workflow` for a master, `mine` for someone who reads more than the cards that name them.
+  # Anything else, or an id that is not one, is dropped.
+  defp picks(assigns, params) do
+    %{current_user: user, master?: master?, reads_all?: reads_all?} = assigns
+
+    %{
+      "site" => is_nil(user.site_id) && Helpers.uuid(params["site"]),
+      "workflow" => master? && Helpers.uuid(params["workflow"]),
+      "mine" => reads_all? && params["mine"] == "1" && "1"
+    }
+    |> Map.reject(fn {_key, value} -> value in [nil, false] end)
+  end
+
   ## Reading
 
   defp read_deck(socket) do
-    %{current_user: user, tab: tab, card_id: card_id, older: older} = socket.assigns
+    %{current_user: user, tab: tab, card_id: card_id, older: older, picks: picks} = socket.assigns
     tenant = user.site_id
     key = tab && tab.key
 
-    Panel.read(socket, :deck, fn -> {:ok, deck(user, tenant, key, card_id, older)} end)
+    Panel.read(socket, :deck, fn -> {:ok, deck(user, tenant, key, card_id, older, picks)} end)
   end
 
   @doc false
-  def deck(user, tenant, tab, card_id, older) do
-    opts = [actor: user, tenant: tenant]
+  def deck(user, tenant, tab, card_id, older, picks \\ %{}) do
+    user = AccessPermissions.with_permissions(user)
+    opts = [actor: user, tenant: tenant, args: arguments(picks)]
 
     counts = %{
       waiting: count(:deck_waiting, opts),
@@ -158,8 +189,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       people: people(chosen),
       streak: streak(chosen, opts),
       lately: Enum.map(lately, named),
-      summary: summary(tab, chosen, opts)
+      summary: summary(tab, chosen, opts),
+      sites: sites(user, cards ++ lately ++ List.wrap(chosen))
     }
+  end
+
+  # The deck reads' arguments for the page's picks.
+  defp arguments(picks) do
+    %{
+      site_id: picks["site"],
+      workflow_id: picks["workflow"],
+      only_mine: picks["mine"] == "1"
+    }
+  end
+
+  # The name of each card's site, for a master (who always sees whose a card is), from the
+  # sites the node keeps in memory (`SiteState`): no query.
+  defp sites(user, cards) do
+    case AdminSite.master?(user) do
+      true ->
+        for site_id <- cards |> Enum.map(& &1.site_id) |> Enum.uniq(),
+            {:ok, %{name: name}} <- [SiteState.get(site_id)],
+            into: %{},
+            do: {site_id, name}
+
+      false ->
+        %{}
+    end
+  end
+
+  defp query(action, opts) do
+    Ash.Query.for_read(Wait, action, opts[:args] || %{}, Keyword.take(opts, [:actor, :tenant]))
   end
 
   defp cards("waiting", opts, _older), do: read!(:deck_waiting, opts, 50)
@@ -187,7 +247,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Ash.Query.load(:evidence)
     |> Ash.read_one(Keyword.take(opts, [:actor, :tenant]))
     |> case do
-      {:ok, %{evidence: evidence}} -> MishkaAutomation.Workflow.Trust.numbers(evidence).streak
+      {:ok, %{evidence: evidence}} -> Trust.numbers(evidence).streak
       _not_read -> nil
     end
   end
@@ -207,8 +267,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # answer, and the time half of them were answered within.
   defp summary("answered", nil, opts) do
     answers =
-      Wait
-      |> Ash.Query.for_read(:deck_answered, %{}, Keyword.take(opts, [:actor, :tenant]))
+      :deck_answered
+      |> query(opts)
       |> Ash.Query.select([:answer_kind, :waited_seconds])
       |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
 
@@ -223,15 +283,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp summary(_tab, _chosen, _opts), do: nil
 
   defp read!(action, opts, limit) do
-    Wait
-    |> Ash.Query.for_read(action, %{}, Keyword.take(opts, [:actor, :tenant]))
+    action
+    |> query(opts)
     |> Ash.Query.limit(limit)
     |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
   end
 
   defp count(action, opts) do
-    Wait
-    |> Ash.Query.for_read(action, %{}, Keyword.take(opts, [:actor, :tenant]))
+    action
+    |> query(opts)
     |> Ash.count!(Keyword.take(opts, [:actor, :tenant]))
   end
 
@@ -243,8 +303,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp chosen(_tab, cards, card_id, opts) do
     Enum.find(cards, &(&1.id == card_id)) ||
       Enum.find_value([:deck_waiting, :deck_answered, :deck_expired], fn action ->
-        Wait
-        |> Ash.Query.for_read(action, %{}, Keyword.take(opts, [:actor, :tenant]))
+        action
+        |> query(opts)
         |> Ash.Query.filter(id == ^card_id)
         |> Ash.read!(Keyword.take(opts, [:actor, :tenant]) ++ [page: false])
         |> with_people(opts[:actor])
@@ -274,11 +334,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   @impl true
   def handle_event("tab", %{"tab" => tab}, socket),
-    do: {:noreply, push_patch(socket, to: address(%{"tab" => tab}))}
+    do: {:noreply, push_patch(socket, to: address(socket.assigns.picks, %{"tab" => tab}))}
 
   def handle_event("pick", %{"id" => id}, socket) do
     tab = socket.assigns.tab && socket.assigns.tab.key
-    {:noreply, push_patch(socket, to: address(%{"tab" => tab, "card" => id}))}
+    to = address(socket.assigns.picks, %{"tab" => tab, "card" => id})
+    {:noreply, push_patch(socket, to: to)}
   end
 
   def handle_event("choose", %{"option" => value}, socket),
@@ -384,11 +445,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
 
+  def handle_info({:deck_pick, pick, id}, socket) do
+    tab = socket.assigns.tab && socket.assigns.tab.key
+    picks = Map.put(socket.assigns.picks, pick, id)
+    picks = if pick == "site", do: Map.delete(picks, "workflow"), else: picks
+    {:noreply, push_patch(socket, to: address(picks, %{"tab" => tab}))}
+  end
+
   def handle_info({:form_saved, :create, %AnswerForm{card_id: id, answer: form}}, socket),
     do: with_card(socket, id, &answer(socket, &1, form))
 
   def handle_info({:form_saved, :create, %RejectForm{} = done}, socket) do
-    words = gettext("Rejected. The run was stopped and the reason was kept.")
+    words = reject_words(socket.assigns.window_card, &Card.answered_text(&1, :rejected))
     {:noreply, after_answer(socket, done, "rejected", words)}
   end
 
@@ -412,32 +480,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_info({:toast_undo, {:take_back, id}}, socket),
     do: {:noreply, take_back(socket, id)}
 
-  def handle_info(:tick, socket) do
-    Process.send_after(self(), :tick, tick_after(socket))
-    {:noreply, assign(socket, :now, DateTime.utc_now())}
-  end
-
   def handle_info(_message, socket), do: {:noreply, socket}
-
-  # Every second while a card has less than two minutes left, else every 15 seconds.
-  defp tick_after(%{assigns: %{deck: %{ok?: true, result: %{cards: cards}}}}) do
-    now = DateTime.utc_now()
-
-    soon? =
-      Enum.any?(cards, fn card ->
-        card.state == :open and card.until != nil and DateTime.diff(card.until, now) < 120
-      end)
-
-    if soon?, do: 1000, else: 15_000
-  end
-
-  defp tick_after(_socket), do: 15_000
 
   # A change heard live reads the deck in place (no skeleton): a waiting card that was not on it
   # is washed once and told in a toast.
   defp refresh(socket) do
-    %{current_user: user, tab: tab, card_id: card_id, older: older} = socket.assigns
-    deck = deck(user, user.site_id, tab && tab.key, card_id, older)
+    %{current_user: user, tab: tab, card_id: card_id, older: older, picks: picks} = socket.assigns
+    deck = deck(user, user.site_id, tab && tab.key, card_id, older, picks)
     shown = shown(socket)
     new = Enum.reject(deck.cards, &(&1.state != :open or &1.id in shown))
 
@@ -456,7 +505,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp tell_new(socket, [card | _]) do
     Toast.push(socket, :warn, gettext("A new decision waits: %{title}", title: card.title),
-      patch: address(%{"tab" => "waiting", "card" => card.id}),
+      patch: address(socket.assigns.picks, %{"tab" => "waiting", "card" => card.id}),
       link_label: gettext("Open it")
     )
   end
@@ -465,7 +514,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp approve(socket, card) do
     answered(socket, card, %{"answer" => "approved"}, fn ->
-      gettext("Approved. The run goes on.")
+      Card.answered_text(card.decision, :approved)
     end)
   end
 
@@ -502,7 +551,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Windows.close(@changes)
     |> assign(:choice, nil)
     |> Toast.push(:ok, words, follow(done))
-    |> push_patch(to: address(%{"tab" => "waiting", "card" => next}), replace: true)
+    |> push_patch(
+      to: address(socket.assigns.picks, %{"tab" => "waiting", "card" => next}),
+      replace: true
+    )
   end
 
   # Where the answer's toast leads: the run, or the workflow's level for a level card.
@@ -641,18 +693,79 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp pick_event(%{state: :answered, answered_by_id: me}, me), do: "pick"
   defp pick_event(_card, _me), do: "open_card"
 
+  # A deck the picks narrowed (Assigned to me, a site, a workflow) says what narrowed it, never
+  # that nothing waits anywhere: cards outside the picks may well wait.
+  defp narrowed?(picks), do: map_size(picks) > 0
+
+  defp narrowed_title(%{"mine" => "1"}), do: gettext("Nothing assigned to you")
+
+  defp narrowed_title(%{"site" => _site, "workflow" => _workflow}),
+    do: gettext("No card matches this site and workflow")
+
+  defp narrowed_title(%{"workflow" => _workflow}), do: gettext("No card matches this workflow")
+  defp narrowed_title(_picks), do: gettext("No card matches this site")
+
+  defp narrowed_text, do: gettext("Only the cards that match what you picked show here.")
+
+  # The deck's address on the same tab with no pick: every card the person may see.
+  defp everything_address(tab), do: address(%{"tab" => tab && tab.key})
+
+  defp empty_list_title(tab, picks) do
+    case narrowed?(picks) do
+      true -> narrowed_title(picks)
+      false -> empty_list_title(tab)
+    end
+  end
+
   defp empty_list_title(%{key: "answered"}), do: gettext("You answered nothing yet today")
   defp empty_list_title(%{key: "expired"}), do: gettext("No card ended without an answer")
   defp empty_list_title(_tab), do: gettext("Nothing waits for you")
+
+  defp empty_list_text(tab, picks) do
+    case narrowed?(picks) do
+      true -> narrowed_text()
+      false -> empty_list_text(tab)
+    end
+  end
 
   defp empty_list_text(%{key: "answered"}),
     do: gettext("Cards you answer show here with what happened next.")
 
   defp empty_list_text(%{key: "expired"}),
-    do: gettext("A card that ends with no answer shows here. It is never approved.")
+    do: gettext("A card that ends with no answer shows here, with what followed.")
 
   defp empty_list_text(_tab),
     do: gettext("Every card is answered. New ones show here the moment a run asks.")
+
+  defp none_narrowed?(deck, picks), do: deck.cards == [] and narrowed?(picks)
+
+  defp none_title(tab, deck, picks) do
+    case none_narrowed?(deck, picks) do
+      true -> narrowed_title(picks)
+      false -> none_title(tab, deck)
+    end
+  end
+
+  defp none_text(tab, deck, picks) do
+    case none_narrowed?(deck, picks) do
+      true -> narrowed_text()
+      false -> none_text(tab, deck)
+    end
+  end
+
+  defp lately_empty_title(picks) do
+    case narrowed?(picks) do
+      true -> narrowed_title(picks)
+      false -> gettext("Nothing was answered yet")
+    end
+  end
+
+  defp lately_empty_text(picks) do
+    case narrowed?(picks) do
+      true -> narrowed_text()
+      false -> gettext("Cards show here with what happened next once they are answered.")
+    end
+  end
 
   defp none_title(%{key: "expired"}, deck),
     do:
@@ -676,7 +789,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp none_text(%{key: "expired"}, _deck),
     do:
       gettext(
-        "Press one on the left to see what happened. An ended card is never approved, and its run was stopped."
+        "Press one on the left to see what followed: each step says what it does when nobody answers."
       )
 
   defp none_text(%{key: "answered"}, %{summary: %{kinds: kinds, half: half}}) do
@@ -750,8 +863,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp lately_waited(card), do: Parts.waited(card.waited_seconds)
 
-  defp lately_then(%{state: :expired}),
-    do: gettext("Stopped. An expired card is never approved")
+  defp lately_then(%{state: :expired, decision: decision}), do: Card.expired_text(decision)
 
   defp lately_then(card), do: card.then_text
 
@@ -849,11 +961,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     <div class="flex flex-col gap-[18px]" data-testid="drawer-expired">
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
-          {gettext(
-            "Nobody answered in time: it ended %{ago}, after %{waited}. The run was stopped. An ended card is never approved, so nothing it asked for was done.",
+          {gettext("Nobody answered in time: it ended %{ago}, after %{waited}.",
             ago: Parts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
+          <span data-testid="drawer-expired-then">{Card.expired_text(@card.decision)}.</span>
         </p>
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Who was asked")}>
@@ -912,6 +1024,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:tab, :map, default: nil)
   attr(:card_id, :string, required: true)
   attr(:at, :any, default: nil)
+  attr(:picks, :map, default: %{})
 
   # Below 900px a card opened from the list has the whole screen: this row above it leads back to
   # the list, and a waiting card says where it stands in the deck. Hidden from 900px up, where the
@@ -925,7 +1038,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     >
       <.link
         id={"phone-back-" <> @card_id}
-        patch={address(%{"tab" => @tab && @tab.key})}
+        patch={address(@picks, %{"tab" => @tab && @tab.key})}
         phx-mounted={JS.focus()}
         class="-ms-1 inline-flex h-11 items-center gap-1 rounded-[10px] px-1 text-[13px] font-bold text-[#4f4bcc] no-underline outline-none focus-visible:ring-2 focus-visible:ring-[#c3c1f0]"
         data-testid="phone-back"
@@ -1073,10 +1186,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   attr(:card, :map, required: true)
+  attr(:site, :string, default: nil, doc: "the card's site's name, shown to a master")
   attr(:people, :list, default: [])
   attr(:streak, :integer, default: nil)
   attr(:me, :string, required: true)
-  attr(:now, DateTime, required: true)
   attr(:choice, :string, default: nil)
   attr(:panels, :list, default: [])
   attr(:card_actions, :list, default: [])
@@ -1115,6 +1228,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             {@card.title}
           </h2>
           <div class="mt-0.5 text-[12px] font-medium text-[#6f6d68]">{Parts.from(@card)}</div>
+          <div
+            :if={@site}
+            class="mt-0.5 text-[12px] font-semibold text-[#6f6d68]"
+            data-testid="chosen-site"
+          >
+            {gettext("Site: %{site}", site: @site)}
+          </div>
         </div>
         <Components.action_button
           :if={@card.run_id}
@@ -1146,7 +1266,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           data-testid="chosen-status"
         >
           <span class="mk-pulse-a h-1.5 w-1.5 rounded-full bg-[#e0a23a]"></span>
-          {status_left(@card, @now)}
+          <Parts.time_left
+            :if={@card.until}
+            id={"chosen-left-" <> @card.id}
+            until={@card.until}
+            text={gettext("Waiting · %{left} left", left: "%{left}")}
+          />
+          <span :if={!@card.until}>{gettext("Waiting")}</span>
         </span>
         <Components.pill
           :if={!@open}
@@ -1456,17 +1582,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # Under a level card: what approving it does. Under a run's card: how many of its cards in a row
   # were approved, and the rule its workflow earns the next level by.
-  defp tired(%{purpose: :level}, _streak),
-    do:
-      gettext(
-        "Approving raises it one level until the day on record. Refusing keeps the reason in the ledger."
-      )
+  defp tired(%{purpose: :level} = card, _streak) do
+    case Trust.until((card.decision || %{})["evidence"]) do
+      %DateTime{} = until ->
+        gettext(
+          "Approving raises it one level until %{day}. Refusing keeps the reason in the ledger.",
+          day: TrustPage.day(until)
+        )
+
+      nil ->
+        gettext(
+          "Approving raises it one level until its expiry date, which is not on record yet. Refusing keeps the reason in the ledger."
+        )
+    end
+  end
 
   defp tired(_card, streak) do
     rule =
       gettext(
         "Tired of this card? When its last %{n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
-        n: MishkaAutomation.Workflow.Trust.rule().in_a_row
+        n: Trust.rule().in_a_row
       )
 
     case streak do
@@ -1482,11 +1617,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     end
   end
 
-  defp status_left(%{until: %DateTime{} = until}, now),
-    do: gettext("Waiting · %{left} left", left: Parts.left(until, now))
-
-  defp status_left(_card, _now), do: gettext("Waiting")
-
   defp proof_tone("warn"), do: :warn
   defp proof_tone("bad"), do: :bad
   defp proof_tone(_ok), do: :ok
@@ -1500,6 +1630,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # The card the window `window` was opened for, as a list of one to draw its form with.
   defp window_card({window, card}, window), do: [card]
   defp window_card(_other, _window), do: []
+
+  # The words of the Reject window for the card it was opened for (`Card.reject_text/1` and the
+  # like), from what the card already holds; a card that says nothing reads as one that stops.
+  defp reject_words({_window, card}, words), do: words.(card.decision)
+  defp reject_words(_none, words), do: words.(nil)
 
   # What "Ask for changes" opens with: the card, its steps it may go back to, the first chosen.
   defp changes_defaults(card) do
@@ -1518,6 +1653,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       params |> Enum.reject(fn {_key, value} -> value in [nil, ""] end) |> URI.encode_query()
 
     if query == "", do: @path, else: @path <> "?" <> query
+  end
+
+  @doc false
+  def address(picks, params), do: address(Map.merge(picks, params))
+
+  # The address of the deck with "Assigned to me" on (`true`) or off.
+  defp mine_address(picks, tab, mine?) do
+    picks = if mine?, do: Map.put(picks, "mine", "1"), else: Map.delete(picks, "mine")
+    address(picks, %{"tab" => tab && tab.key})
   end
 
   @doc false

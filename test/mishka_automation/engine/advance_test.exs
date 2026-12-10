@@ -242,7 +242,13 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     workflow =
       workflow!(ctx, [http("fetch"), check], [
         %{"from" => "fetch", "to" => "check"},
-        %{"from" => "check", "to" => "fetch", "on" => "false", "max_visits" => 2}
+        %{
+          "from" => "check",
+          "to" => "fetch",
+          "on" => "false",
+          "max_visits" => 2,
+          "at_cap" => "fail"
+        }
       ])
 
     run = run!(ctx, workflow)

@@ -25,14 +25,16 @@ config :mishka_automation, ecto_repos: [MishkaAutomation.Repo]
 # The document's own resources reach into accounts and runtime — a post belongs to a site and is written
 # by a user — so the schema this extension tests against has to include those domains, not just its
 # own. Listing them here is what makes `mix ash.codegen` emit their tables into this extension's
-# migrations.
+# migrations. The builder's are listed because its editor history is a branch of the core's activity
+# log, which reads every installed source's table in one query.
 config :mishka_automation,
   ash_domains: [
     MishkaAutomation,
     MishkaCmsCore.Runtime,
     MishkaCmsCore.Accounts,
     MishkaCmsCore.Notify,
-    MishkaCmsCore.Mail
+    MishkaCmsCore.Mail,
+    MishkaCmsBuilder
   ]
 
 config :mishka_automation, MishkaAutomation.TestEndpoint,

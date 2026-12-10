@@ -25,8 +25,12 @@ defmodule MishkaAutomation.StepType.Condition do
     outcomes: ["true", "false"],
     settings: MishkaAutomation.StepType.Condition.Settings
 
+  require Logger
+
+  alias MishkaAutomation.Script.Expression
+
   defmodule Settings do
-    @moduledoc "The rules of a condition step: at least one."
+    @moduledoc "The rules of a condition step, at least one, or the Lua expression of a loop's pipe."
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -48,10 +52,16 @@ defmodule MishkaAutomation.StepType.Condition do
 
         field :value, any()
       end
+
+      field :script, String.t(),
+        derives: "validate(optional=[string, max_len=2000])",
+        doc:
+          "A Lua expression that holds when it answers true, in place of the rules (`MishkaAutomation.Script.Expression`)."
     end
 
     @doc false
     def check(%{rules: [_ | _]} = attrs), do: {:ok, attrs}
+    def check(%{script: script} = attrs) when is_binary(script), do: {:ok, attrs}
 
     def check(_attrs),
       do: {:error, %{field: :rules, action: :rules, message: gettext("Add at least one rule.")}}
@@ -102,6 +112,24 @@ defmodule MishkaAutomation.StepType.Condition do
   def output, do: Output
 
   @impl Jido.Action
+  def run(%{settings: %{script: script}} = params, context) when is_binary(script) do
+    data = Map.get(params, :input) || %{}
+
+    globals = [
+      round: max((context[:visit] || 1) - 1, 0),
+      input: data["input"],
+      steps: data["steps"],
+      trigger: data["trigger"],
+      item: data["item"],
+      index: data["index"]
+    ]
+
+    case Expression.run(script, globals) do
+      {:ok, holds} -> {:ok, %{outcome: to_string(holds), output: %{"holds" => holds}}}
+      {:error, reason} -> {:error, %{message: failed(reason, script), retryable: false}}
+    end
+  end
+
   def run(%{settings: settings} = params, _context) do
     data = Map.get(params, :input) || %{}
     results = Enum.map(settings.rules || [], &holds?(&1, data))
@@ -113,6 +141,28 @@ defmodule MishkaAutomation.StepType.Condition do
       end
 
     {:ok, %{outcome: to_string(holds), output: %{"holds" => holds}}}
+  end
+
+  defp failed(:empty, _script), do: gettext("The Lua expression is empty.")
+
+  defp failed(:too_long, _script),
+    do:
+      gettext("A Lua expression is at most %{count} characters, with no Lua comment (--).",
+        count: Expression.longest()
+      )
+
+  defp failed(:unreadable, _script), do: gettext("The Lua expression is not one Lua expression.")
+
+  defp failed(exception, script) do
+    Logger.warning("A Lua expression failed: " <> Exception.message(exception))
+
+    case Expression.refused_calls(script) do
+      {:ok, [%{call: call} | _rest]} ->
+        gettext("The Lua expression calls %{call}, which it may not call.", call: call)
+
+      _none ->
+        gettext("The Lua expression could not run.")
+    end
   end
 
   @doc """

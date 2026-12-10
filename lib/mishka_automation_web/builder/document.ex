@@ -7,13 +7,20 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The workflow builder's document (`MishkaCmsCore.Builder.Kind.Document`): how the builder reads,
   checks and writes one workflow's draft (`MishkaAutomation.Workflow.Draft`).
 
+  The draft's stamp is the workflow's `draft_revision`: `load/1` answers it as `stamp`, `save/2`
+  writes from the one in `ctx.stamp` and answers the next. A session holding an older draft than
+  the record's is refused with "Someone saved a newer draft; reload to see it.", and its edits stay
+  unsaved in the builder. A restore moves the stamp; a rename, a level change or a publish leaves
+  it, so none of them makes a save stale, and a save writes the workflow's own `meta` (its name
+  and what it does), so it never puts back the name a rename replaced.
+
   The builder edits a `MishkaCmsBuilder.Graph`; a workflow draft is groups, steps and pipes. Each
   maps to one part of the graph and back, ids kept, so a step's `steps.<id>.output` paths stay true:
 
   | Draft | Graph | Kept in `data` |
   |---|---|---|
-  | a group (`key`, `name`, `mode`, `x`, `y`, `note`, `parent`, `place`) | a container (`id`, `label`, `badge`, `x`, `y`, `note`, `parent`, `place`) | `mode`, `rules` |
-  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note` |
+  | a group (`key`, `name`, `mode`, `x`, `y`, `note`, `parent`, `place`) | a container (`id`, `label`, `badge`, `x`, `y`, `parent`, `place`) | `mode`, `rules`, `note` (the canvas draws it, `MishkaAutomationWeb.Builder.Nodes.group/1`) |
+  | a step (`id`, `type`, `name`, `group`) | a node (`id`, `type`, `label`, `container`) | `settings`, `timeout_seconds`, `retry`, `note`, `sandbox`, `fallback` |
   | a pipe (`from`, `to`, `on`, `label`, `kind`, `tone`, `max_visits`, `route`) | an edge (its kept `id`, `from`, `to`, `on`, `tone`, `max_visits`; `label` the words on its badge) | `kind`, `name`, `condition`, `at_cap`, `route` |
 
   A pipe's kind (`MishkaAutomation.PipeKind`) decides its tone and, when it has no name, the
@@ -61,7 +68,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   `save/2` writes the draft through the workflow's `:save_draft` as the actor, so every policy and
   every rule stays the workflow's, and hands back what `MishkaAutomation.Workflow.Draft.definition/1`
   found, each problem on its step or pipe. `check/3` holds #33's rules on a change before it is
-  made; `problems/2` is what the draft as it stands would not publish with. A line drawn from one
+  made, and refuses a change that adds a Lua script or changes one (a Run a Lua script step's
+  code, a group's Lua expression) for a person without the script permission, in the sentence the
+  save would refuse it with (`MishkaAutomation.Resources.Validations.ScriptWriter`); `problems/2` is what the draft as it stands would not publish with. A line drawn from one
   trigger's line into another's is a pipe that joins another line (`MishkaAutomation.PipeKind.Meet`),
   and a line leaves to another line once. A trigger is never moved by hand; the main start is
   never removed, and another start only from its Step tab (`TriggerPart.remove_start/2`, whose
@@ -111,10 +120,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
+  alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
   alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
@@ -190,11 +202,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp opened(workflow, graph) do
     %{
-      document: placed(graph, stringified(workflow.draft)),
+      document: placed(graph, Value.string_keys(workflow.draft)),
       title: workflow.name,
       crumbs: [{gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
       saved_at: workflow.updated_at,
+      stamp: workflow.draft_revision,
       meta: %{
         workflow_id: workflow.id,
         site_id: workflow.site_id,
@@ -223,8 +236,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec to_graph(map()) :: map()
   def to_graph(draft) when is_map(draft) do
-    stored_steps = Enum.map(list(draft, "steps"), &stringified/1)
-    trigger_keys = for start <- Draft.starts(stringified(draft)), start.key, do: start.key
+    stored_steps = Enum.map(list(draft, "steps"), &Value.string_keys/1)
+    trigger_keys = for start <- Draft.starts(Value.string_keys(draft)), start.key, do: start.key
     rekeyed = rekeyed(list(draft, "groups"), stored_steps, trigger_keys)
     groups = Enum.map(list(draft, "groups"), &rekey(&1, rekeyed, ["key", "parent"]))
     keys = MapSet.new(groups, &text(&1, "key"))
@@ -237,7 +250,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         false -> groups
       end
 
-    plain_draft = draft |> stringified() |> rekey_triggers(rekeyed)
+    plain_draft = draft |> Value.string_keys() |> rekey_triggers(rekeyed)
     {triggers, groups} = trigger_nodes(plain_draft, groups)
 
     taken =
@@ -360,7 +373,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp rekey(item, renamed, fields) do
-    Enum.reduce(fields, stringified(item), fn field, item ->
+    Enum.reduce(fields, Value.string_keys(item), fn field, item ->
       case Map.fetch(renamed, item[field]) do
         {:ok, key} -> Map.put(item, field, key)
         :error -> item
@@ -377,17 +390,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec with_run_limit(map()) :: map()
   def with_run_limit(%{draft: draft, max_run_seconds: seconds}) do
-    limits = draft |> stringified() |> Map.get("limits") || %{}
+    limits = draft |> Value.string_keys() |> Map.get("limits") || %{}
 
     Map.put(
-      stringified(draft),
+      Value.string_keys(draft),
       "limits",
-      Map.put(stringified(limits), "max_run_seconds", seconds)
+      Map.put(Value.string_keys(limits), "max_run_seconds", seconds)
     )
   end
 
   defp homed(step, keys) do
-    step = stringified(step)
+    step = Value.string_keys(step)
 
     case MapSet.member?(keys, step["group"]) do
       true -> step
@@ -398,7 +411,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # A parent that is not a group of the draft is left out; the draft's problems name it. A group's
   # place counts its parent's steps, a container's its parent's nodes, a trigger first among them.
   defp container(group, keys, leads) do
-    group = stringified(group)
+    group = Value.string_keys(group)
     mode = group["mode"] || "in_order"
     parent = if MapSet.member?(keys, group["parent"]), do: group["parent"]
     {x, y} = Layout.clamp(round(group["x"] || 0), round(group["y"] || 0))
@@ -409,13 +422,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
       place: parent && shifted(group["place"], leads[parent] || 0),
       label: group["name"] || group["key"],
       badge: mode_label(mode),
-      note: group["note"],
       x: x,
       y: y,
-      data: %{
-        "mode" => mode,
-        "rules" => group["rules"] || %{}
-      }
+      data:
+        Map.reject(
+          %{"mode" => mode, "rules" => group["rules"] || %{}, "note" => group["note"]},
+          fn {_key, value} -> is_nil(value) end
+        )
     }
   end
 
@@ -432,7 +445,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "settings" => step["settings"] || %{},
         "timeout_seconds" => step["timeout_seconds"],
         "retry" => step["retry"] || %{},
-        "note" => step["note"]
+        "note" => step["note"],
+        "sandbox" => step["sandbox"],
+        "fallback" => step["fallback"]
       }
     }
   end
@@ -440,7 +455,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # A pipe opens with its kind (read from what it holds when it names none), drawn in its kind's
   # tone, its words its name or else its kind's badge.
   defp edge(pipe, id, places) do
-    pipe = stringified(pipe)
+    pipe = Value.string_keys(pipe)
     place = Map.get(places, pipe["from"], place(nil, nil))
     kind = PipeKind.read_kind(pipe, place.failures)
     pipe = Map.put(pipe, "kind", kind)
@@ -457,6 +472,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "kind" => kind,
         "name" => pipe["label"],
         "condition" => pipe["condition"],
+        "script" => pipe["script"],
         "at_cap" => pipe["at_cap"],
         "route" => pipe["route"]
       }
@@ -527,8 +543,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec pipe_ctx(map(), String.t(), map()) :: map()
   def pipe_ctx(document, id, extra \\ %{}) do
-    edge = Enum.find(document.edges, &(field(&1, :id) == id)) || %{}
-    from = field(edge, :from)
+    edge = Enum.find(document.edges, &(Helpers.field(&1, :id) == id)) || %{}
+    from = Helpers.field(edge, :from)
 
     document
     |> place_of(from)
@@ -537,7 +553,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       back?: back?(document, edge),
       meets?: meets?(document, edge),
       document: document,
-      step_ids: Enum.map(document.nodes, &field(&1, :id))
+      step_ids: Enum.map(document.nodes, &Helpers.field(&1, :id))
     })
     |> Map.merge(extra)
   end
@@ -545,32 +561,40 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp place_of(document, from) do
     mode =
       Enum.find_value(document.containers, fn container ->
-        if field(container, :id) == from, do: stored(field(container, :data))["mode"]
+        if Helpers.field(container, :id) == from,
+          do: stored(Helpers.field(container, :data))["mode"]
       end)
 
     last =
       document.nodes
-      |> Enum.filter(&(field(&1, :container) == from and not TriggerPart.trigger?(plain(&1))))
+      |> Enum.filter(
+        &(Helpers.field(&1, :container) == from and not TriggerPart.trigger?(plain(&1)))
+      )
       |> List.last()
 
-    place(mode, last && field(last, :type))
+    place(mode, last && Helpers.field(last, :type))
   end
 
   defp back?(_document, edge) when edge == %{}, do: false
 
   defp back?(document, edge) do
-    {from, to} = {field(edge, :from), field(edge, :to)}
+    {from, to} = {Helpers.field(edge, :from), Helpers.field(edge, :to)}
 
     forward =
-      Enum.reject(document.edges, &(field(&1, :id) == field(edge, :id) or loop?(&1)))
+      Enum.reject(
+        document.edges,
+        &(Helpers.field(&1, :id) == Helpers.field(edge, :id) or loop?(&1))
+      )
 
     from == to or
-      forward |> Enum.group_by(&field(&1, :from), &field(&1, :to)) |> leads_to?(to, from)
+      forward
+      |> Enum.group_by(&Helpers.field(&1, :from), &Helpers.field(&1, :to))
+      |> leads_to?(to, from)
   end
 
   defp loop?(edge) do
-    is_integer(field(edge, :max_visits)) or back_kind?(stored(field(edge, :data))["kind"]) or
-      to_string(field(edge, :tone)) == "loop"
+    is_integer(Helpers.field(edge, :max_visits)) or
+      back_kind?(stored(Helpers.field(edge, :data))["kind"])
   end
 
   defp back_kind?(key) when is_binary(key) do
@@ -585,9 +609,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp meets?(_document, edge) when edge == %{}, do: false
 
   defp meets?(document, edge) do
-    id = field(edge, :id)
-    without = %{document | edges: Enum.reject(document.edges, &(field(&1, :id) == id))}
-    crosses?(lines(without), field(edge, :from), field(edge, :to))
+    id = Helpers.field(edge, :id)
+    without = %{document | edges: Enum.reject(document.edges, &(Helpers.field(&1, :id) == id))}
+    crosses?(lines(without), Helpers.field(edge, :from), Helpers.field(edge, :to))
   end
 
   # Each start's line of `document` as the draft reads it (`MishkaAutomation.Workflow.Draft.lines/1`):
@@ -609,7 +633,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @doc "Whether the edge `edge` is a pipe that joins another line (`MishkaAutomation.PipeKind.meets?/1`)."
   @spec meet?(map()) :: boolean()
   def meet?(edge) do
-    case Plugins.fetch(:pipe_kinds, stored(field(edge, :data))["kind"] || "always") do
+    case Plugins.fetch(:pipe_kinds, stored(Helpers.field(edge, :data))["kind"] || "always") do
       {:ok, kind} -> PipeKind.meets?(kind)
       :error -> false
     end
@@ -617,28 +641,32 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The pipe the edge `id` of `document` is, as the pipe kinds read it: `from`, `to`, `on`,
-  `condition`, `max_visits`, `at_cap`, its name as `label`, and its `kind`.
+  `condition`, `script`, `max_visits`, `at_cap`, its name as `label`, and its `kind`.
   """
   @spec pipe_of(map(), String.t()) :: map() | nil
   def pipe_of(document, id) do
-    case Enum.find(document.edges, &(field(&1, :id) == id)) do
-      nil ->
-        nil
-
-      edge ->
-        data = stored(field(edge, :data))
-
-        %{
-          "from" => field(edge, :from),
-          "to" => field(edge, :to),
-          "on" => field(edge, :on),
-          "max_visits" => field(edge, :max_visits),
-          "label" => data["name"],
-          "condition" => data["condition"],
-          "at_cap" => data["at_cap"],
-          "kind" => data["kind"] || "always"
-        }
+    case Enum.find(document.edges, &(Helpers.field(&1, :id) == id)) do
+      nil -> nil
+      edge -> pipe_of(edge)
     end
+  end
+
+  @doc "The pipe `edge` is, as `pipe_of/2` reads it, for a caller already walking the edges."
+  @spec pipe_of(map()) :: map()
+  def pipe_of(edge) do
+    data = stored(Helpers.field(edge, :data))
+
+    %{
+      "from" => Helpers.field(edge, :from),
+      "to" => Helpers.field(edge, :to),
+      "on" => Helpers.field(edge, :on),
+      "max_visits" => Helpers.field(edge, :max_visits),
+      "label" => data["name"],
+      "condition" => data["condition"],
+      "script" => data["script"],
+      "at_cap" => data["at_cap"],
+      "kind" => data["kind"] || "always"
+    }
   end
 
   @doc """
@@ -686,6 +714,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
           "label" => name,
           "on" => fields[:on],
           "condition" => fields[:condition],
+          "script" => fields[:script],
           "max_visits" => fields[:max_visits],
           "at_cap" => fields[:at_cap]
         })
@@ -763,6 +792,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
           {path, value} <- [
             {"kind", next["kind"]},
             {"condition", next["condition"]},
+            {"script", next["script"]},
             {"at_cap", next["at_cap"]},
             {"name", next["label"]}
           ],
@@ -773,10 +803,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp made_words(was, kind) do
     case was == Plugins.key(kind) do
-      true -> gettext("Changed the pipe")
+      true -> pipe_changed()
       false -> PipeKind.made_words(kind)
     end
   end
+
+  @doc "The History's words for a change of a pipe that keeps its kind (`convert/5`)."
+  @spec pipe_changed() :: String.t()
+  def pipe_changed, do: gettext("Changed the pipe")
 
   @doc """
   Says on telemetry that a pipe was made another kind, once the session stored it: `result` is
@@ -838,9 +872,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @impl true
-  def save(document, %{id: id, actor: actor}) do
+  def save(document, %{id: id, actor: actor} = ctx) do
     :telemetry.span([:mishka_cms, :automation_builder, :save], %{workflow_id: id}, fn ->
-      result = write(document, id, actor)
+      result = write(document, id, actor, ctx[:stamp])
       {result, stop_meta(result, id)}
     end)
   end
@@ -850,17 +884,39 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp stop_meta(_refused, id), do: %{workflow_id: id, outcome: :refused, problems: 0}
 
-  defp write(document, id, actor) do
-    draft = to_draft(document)
-
+  # THE SAVE DESCENDS FROM THE SESSION'S STAMP: `:save_draft` writes only over a workflow that
+  # still holds it, so a draft someone saved since is refused, never written over. The draft's
+  # `meta` (its name and what it does) is the workflow's, never the session's copy: the builder
+  # does not edit it, and a rename writes it at once without moving the stamp.
+  defp write(document, id, actor, stamp) do
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
-         {:ok, saved} <-
-           MishkaAutomation.Scope.update(workflow, :save_draft, %{draft: draft}, actor) do
-      {:ok, %{saved_at: saved.updated_at, problems: Audit.pinned(saved.draft_problems, document)}}
+         params = descended(%{draft: held_meta(to_draft(document), workflow)}, stamp),
+         {:ok, saved} <- MishkaAutomation.Scope.update(workflow, :save_draft, params, actor) do
+      {:ok,
+       %{
+         saved_at: saved.updated_at,
+         stamp: saved.draft_revision,
+         problems: Audit.pinned(saved.draft_problems, document)
+       }}
     else
-      {:error, error} -> {:error, MishkaGervaz.Errors.format_flash_message(error, Workflow)}
+      {:error, error} -> {:error, refusal(error)}
     end
   end
+
+  defp held_meta(draft, %{draft: %{"meta" => %{} = meta}}), do: Map.put(draft, "meta", meta)
+  defp held_meta(draft, _workflow), do: draft
+
+  defp descended(params, stamp) when is_integer(stamp), do: Map.put(params, :stamp, stamp)
+  defp descended(params, _no_stamp), do: params
+
+  defp refusal(%Ash.Error.Invalid{errors: errors} = error) do
+    case Enum.any?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do
+      true -> gettext("Someone saved a newer draft; reload to see it.")
+      false -> MishkaGervaz.Errors.extract_error_message(error, Workflow)
+    end
+  end
+
+  defp refusal(error), do: MishkaGervaz.Errors.extract_error_message(error, Workflow)
 
   @doc """
   Each start of `document` with the name a person knows it by, the main one first: `{key, name}`,
@@ -885,7 +941,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     metadata =
       Map.merge(kept["metadata"] || %{}, %{
         "placed" => true,
-        "pipe_ids" => Enum.map(document.edges, &field(&1, :id))
+        "pipe_ids" => Enum.map(document.edges, &Helpers.field(&1, :id))
       })
 
     {triggers, nodes} = Enum.split_with(document.nodes, &TriggerPart.trigger?(plain(&1)))
@@ -896,7 +952,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     steps =
       for container <- document.containers,
-          node <- Enum.filter(nodes, &(field(&1, :container) == field(container, :id))),
+          node <-
+            Enum.filter(nodes, &(Helpers.field(&1, :container) == Helpers.field(container, :id))),
           do: step(node)
 
     kept
@@ -941,58 +998,61 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp main_group(trigger, group, _first), do: Map.put(trigger, "group", group)
 
   # How many trigger nodes lead each group, by its key.
-  defp leads(triggers), do: Enum.frequencies_by(triggers, &field(&1, :container))
+  defp leads(triggers), do: Enum.frequencies_by(triggers, &Helpers.field(&1, :container))
 
   defp shifted(nil, _by), do: nil
   defp shifted(place, by), do: max(place + by, 0)
 
   defp group(container, leads) do
-    data = stored(field(container, :data))
-    parent = field(container, :parent)
+    data = stored(Helpers.field(container, :data))
+    parent = Helpers.field(container, :parent)
 
     %{
-      "key" => field(container, :id),
-      "name" => field(container, :label),
+      "key" => Helpers.field(container, :id),
+      "name" => Helpers.field(container, :label),
       "mode" => data["mode"] || "in_order",
-      "x" => field(container, :x),
-      "y" => field(container, :y),
-      "note" => field(container, :note),
+      "x" => Helpers.field(container, :x),
+      "y" => Helpers.field(container, :y),
+      "note" => data["note"],
       "parent" => parent,
-      "place" => parent && shifted(field(container, :place), -(leads[parent] || 0)),
+      "place" => parent && shifted(Helpers.field(container, :place), -(leads[parent] || 0)),
       "rules" => data["rules"] || %{}
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
   defp step(node) do
-    data = stored(field(node, :data))
+    data = stored(Helpers.field(node, :data))
 
     %{
-      "id" => field(node, :id),
-      "type" => field(node, :type),
-      "name" => field(node, :label),
-      "group" => field(node, :container),
+      "id" => Helpers.field(node, :id),
+      "type" => Helpers.field(node, :type),
+      "name" => Helpers.field(node, :label),
+      "group" => Helpers.field(node, :container),
       "settings" => data["settings"] || %{},
       "timeout_seconds" => data["timeout_seconds"],
       "retry" => data["retry"] || %{},
-      "note" => data["note"]
+      "note" => data["note"],
+      "sandbox" => data["sandbox"],
+      "fallback" => data["fallback"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
   defp pipe(edge) do
-    data = stored(field(edge, :data))
+    data = stored(Helpers.field(edge, :data))
 
     %{
-      "from" => field(edge, :from),
-      "to" => field(edge, :to),
-      "on" => field(edge, :on),
+      "from" => Helpers.field(edge, :from),
+      "to" => Helpers.field(edge, :to),
+      "on" => Helpers.field(edge, :on),
       "label" => data["name"],
       "kind" => data["kind"] || "always",
-      "tone" => edge |> field(:tone) |> to_string(),
-      "max_visits" => field(edge, :max_visits),
+      "tone" => edge |> Helpers.field(:tone) |> to_string(),
+      "max_visits" => Helpers.field(edge, :max_visits),
       "at_cap" => data["at_cap"],
       "condition" => data["condition"],
+      "script" => data["script"],
       "route" => route(data["route"])
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
@@ -1022,13 +1082,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     for edge <- document.edges,
         meet?(edge),
-        key = line_key(lines, field(edge, :from)),
+        key = line_key(lines, Helpers.field(edge, :from)),
         is_binary(key),
-        is_binary(line_key(lines, field(edge, :to))),
+        is_binary(line_key(lines, Helpers.field(edge, :to))),
         reduce: %{} do
       marks ->
         words = gettext("%{start} joins here", start: names[key])
-        Map.update(marks, landing(draft, field(edge, :to)), [words], &(&1 ++ [words]))
+        Map.update(marks, landing(draft, Helpers.field(edge, :to)), [words], &(&1 ++ [words]))
     end
   end
 
@@ -1040,6 +1100,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def fix(rule, fix, targets, document, ctx), do: Audit.fix(rule, fix, targets, document, ctx)
 
   @doc """
+  The tones of the installed pipe kinds that are their own, with their colours
+  (`MishkaAutomation.PipeKind.edge_colours/0`), so the canvas draws an extension's kind of pipe
+  in its own colour beside the workflow's four tones.
+  """
+  @impl true
+  defdelegate edge_colours(), to: PipeKind
+
+  @doc """
   Whether the group `container` goes with its last step when that step is deleted (the builder's
   `MishkaCmsBuilderWeb.Live.GraphCanvas.removal/3`): every group but a start group
   (`MishkaAutomationWeb.Builder.Audit.start_groups/1`). A group added empty stays until it is
@@ -1047,7 +1115,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec remove_emptied?(map(), map(), map()) :: boolean()
   def remove_emptied?(container, document, _ctx),
-    do: not MapSet.member?(Audit.start_groups(document), field(container, :id))
+    do: not MapSet.member?(Audit.start_groups(document), Helpers.field(container, :id))
 
   @doc """
   What the group `id` of `document` holds at any depth: its steps, a start's trigger not counted,
@@ -1060,7 +1128,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     steps =
       Enum.count(document.nodes, fn node ->
-        MapSet.member?(within, field(node, :container)) and not TriggerPart.trigger?(plain(node))
+        MapSet.member?(within, Helpers.field(node, :container)) and
+          not TriggerPart.trigger?(plain(node))
       end)
 
     %{steps: steps, groups: length(inner)}
@@ -1074,8 +1143,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def inner_groups(document, id) do
     kids =
       for container <- document.containers,
-          field(container, :parent) == id,
-          do: field(container, :id)
+          Helpers.field(container, :parent) == id,
+          do: Helpers.field(container, :id)
 
     kids ++ Enum.flat_map(kids, &inner_groups(document, &1))
   end
@@ -1091,7 +1160,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     start? =
       Enum.any?(
         document.nodes,
-        &(field(&1, :container) == id and TriggerPart.trigger?(plain(&1)))
+        &(Helpers.field(&1, :container) == id and TriggerPart.trigger?(plain(&1)))
       )
 
     case {held(document, id), start?} do
@@ -1120,18 +1189,106 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   @impl true
-  def check(%{kind: :remove_node, id: id} = op, document, ctx) do
+  def check(op, document, ctx) do
+    with :ok <- lua_rule(op, document, ctx), do: op_rule(op, document, ctx)
+  end
+
+  defp op_rule(%{kind: :remove_node, id: id} = op, document, ctx) do
     case trigger_node(document, id) do
       nil -> rule(op, document)
       node -> remove_trigger_rule(node, ctx)
     end
   end
 
-  def check(op, document, _ctx), do: rule(op, document)
+  defp op_rule(op, document, _ctx), do: rule(op, document)
+
+  # Lua is written only with the script permission (`ScriptWriter`): a change that adds a script
+  # or changes one is refused before it lands, in the workflow's own sentence; moving, renaming or
+  # removing one is anyone's who edits the workflow. A catch-up (`ctx.catch_up`) puts in place a
+  # draft the workflow already holds, another person's saved one, so its scripts are not this
+  # person's writing; the workflow's `:save_draft` still refuses a script that differs from it.
+  defp lua_rule(_op, _document, %{catch_up: true}), do: :ok
+
+  defp lua_rule(op, document, ctx) do
+    {before, after_op} = lua(op, document)
+
+    case ScriptWriter.written?(after_op, before) and not ScriptWriter.writer?(ctx[:actor]) do
+      true -> {:error, ScriptWriter.refusal()}
+      false -> :ok
+    end
+  end
+
+  # The Lua the parts an op adds, changes or puts in place hold, before it and after it.
+  defp lua(%{kind: :add_node, item: item}, _document), do: {%{}, part_lua(:node, item)}
+  defp lua(%{kind: :add_container, item: item}, _document), do: {%{}, part_lua(:container, item)}
+  defp lua(%{kind: :add_edge, item: item}, _document), do: {%{}, part_lua(:edge, item)}
+
+  defp lua(%{kind: :set_data, id: id, path: [_ | _] = path, value: value}, document) do
+    case part(document, id) do
+      nil ->
+        {%{}, %{}}
+
+      {kind, item} ->
+        data = item |> Helpers.field(:data) |> stored() |> data_at(path, Shapes.to_data(value))
+        {part_lua(kind, item), part_lua(kind, Map.put(plain(item), "data", data))}
+    end
+  end
+
+  defp lua(%{kind: :replace, graph: graph}, document),
+    do: {graph_lua(document), graph_lua(graph)}
+
+  defp lua(_op, _document), do: {%{}, %{}}
+
+  defp part(document, id) do
+    case Enum.find(document.nodes, &(Helpers.field(&1, :id) == id)) do
+      nil ->
+        case Enum.find(document.containers, &(Helpers.field(&1, :id) == id)) do
+          nil -> edge_part(document, id)
+          container -> {:container, container}
+        end
+
+      node ->
+        {:node, node}
+    end
+  end
+
+  defp edge_part(document, id) do
+    case Enum.find(document.edges, &(Helpers.field(&1, :id) == id)) do
+      nil -> nil
+      edge -> {:edge, edge}
+    end
+  end
+
+  defp part_lua(:node, node), do: ScriptWriter.scripts(%{"steps" => [step(node)]})
+  defp part_lua(:container, group), do: ScriptWriter.scripts(%{"groups" => [group(group, %{})]})
+  defp part_lua(:edge, edge), do: ScriptWriter.scripts(%{"pipes" => [pipe(edge)]})
+
+  defp graph_lua(graph) do
+    ScriptWriter.scripts(%{
+      "steps" => graph |> Helpers.field(:nodes) |> List.wrap() |> Enum.map(&step/1),
+      "groups" => graph |> Helpers.field(:containers) |> List.wrap() |> Enum.map(&group(&1, %{})),
+      "pipes" => graph |> Helpers.field(:edges) |> List.wrap() |> Enum.map(&pipe/1)
+    })
+  end
+
+  # `MishkaCmsBuilder.Graph.Op`'s `:set_data`: `value` at `path` in an item's data, `nil` taking
+  # the key out.
+  defp data_at(data, [key], nil), do: Map.delete(data, key)
+  defp data_at(data, [key], value), do: Map.put(data, key, value)
+
+  defp data_at(data, [key | rest], value) do
+    inner =
+      case Map.get(data, key) do
+        %{} = map -> map
+        _other -> %{}
+      end
+
+    Map.put(data, key, data_at(inner, rest, value))
+  end
 
   # The main start stays; another start goes only from its Step tab, whose ops name it.
   defp remove_trigger_rule(node, ctx) do
-    id = field(node, :id)
+    id = Helpers.field(node, :id)
 
     cond do
       TriggerPart.main?(plain(node)) -> {:error, TriggerPart.main_stays()}
@@ -1141,7 +1298,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp trigger_node(document, id) do
-    Enum.find(document.nodes, &(field(&1, :id) == id and TriggerPart.trigger?(plain(&1))))
+    Enum.find(document.nodes, &(Helpers.field(&1, :id) == id and TriggerPart.trigger?(plain(&1))))
   end
 
   defp rule(%{kind: :rename, id: id, label: label}, document) do
@@ -1214,7 +1371,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp first_rule(%{container: container, index: 0}, document) when is_binary(container) do
     case Enum.any?(
            document.nodes,
-           &(TriggerPart.trigger?(plain(&1)) and field(&1, :container) == container)
+           &(TriggerPart.trigger?(plain(&1)) and Helpers.field(&1, :container) == container)
          ) do
       true -> {:error, gettext("The trigger stays first in its group. Put the step after it.")}
       false -> :ok
@@ -1226,7 +1383,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # A trigger begins a group of its own on the canvas, which holds nothing yet.
   defp start_rule(%{container: container}, document) when is_binary(container) do
     case top_group?(document, container) and
-           not Enum.any?(document.nodes, &(field(&1, :container) == container)) do
+           not Enum.any?(document.nodes, &(Helpers.field(&1, :container) == container)) do
       true -> :ok
       false -> {:error, start_refusal()}
     end
@@ -1244,13 +1401,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # pipes and holds no trigger, and groups sit at most `max_depth` deep.
   defp nest_rule(id, parent, document) do
     parents =
-      Map.new(document.containers, &{field(&1, :id), field(&1, :parent)}) |> Map.put(id, parent)
+      Map.new(document.containers, &{Helpers.field(&1, :id), Helpers.field(&1, :parent)})
+      |> Map.put(id, parent)
 
-    deepest = document.containers |> Enum.map(&depth(field(&1, :id), parents)) |> Enum.max()
+    deepest =
+      document.containers |> Enum.map(&depth(Helpers.field(&1, :id), parents)) |> Enum.max()
+
     max = Defaults.get() |> then(&min(&1.groups.max_depth, &1.ceilings.max_depth))
 
     cond do
-      Enum.any?(document.edges, &(field(&1, :from) == id or field(&1, :to) == id)) ->
+      Enum.any?(document.edges, &(Helpers.field(&1, :from) == id or Helpers.field(&1, :to) == id)) ->
         {:error,
          gettext(
            "A group with pipes stays on the canvas: a group inside a group has no pipes; its result goes back to its parent."
@@ -1258,7 +1418,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       Enum.any?(
         document.nodes,
-        &(TriggerPart.trigger?(plain(&1)) and field(&1, :container) == id)
+        &(TriggerPart.trigger?(plain(&1)) and Helpers.field(&1, :container) == id)
       ) ->
         {:error,
          gettext("The group the workflow starts in stays on the canvas. Its trigger is there.")}
@@ -1305,11 +1465,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
       )
 
   defp top_group?(document, id),
-    do: Enum.any?(document.containers, &(field(&1, :id) == id and is_nil(field(&1, :parent))))
+    do:
+      Enum.any?(
+        document.containers,
+        &(Helpers.field(&1, :id) == id and is_nil(Helpers.field(&1, :parent)))
+      )
 
   # A pipe's kind is one installed on `automation:pipe_kinds`.
   defp kind_rule(%{"data" => %{} = data}) do
-    case stringified(data) do
+    case Value.string_keys(data) do
       %{"kind" => kind} when is_binary(kind) ->
         case Plugins.fetch(:pipe_kinds, kind) do
           {:ok, _kind} -> :ok
@@ -1324,7 +1488,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp kind_rule(_pipe), do: :ok
 
   defp edge_of(document, id) do
-    case Enum.find(document.edges, &(field(&1, :id) == id)) do
+    case Enum.find(document.edges, &(Helpers.field(&1, :id) == id)) do
       nil -> %{}
       edge -> Map.take(plain(edge), ~w(from to max_visits data))
     end
@@ -1359,15 +1523,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp joins(same, same, _id, _document), do: :own
 
   defp joins(from, to, id, document) do
-    others = Enum.reject(document.edges, &(id != nil and field(&1, :id) == id))
+    others = Enum.reject(document.edges, &(id != nil and Helpers.field(&1, :id) == id))
 
     cond do
-      Enum.any?(others, &(field(&1, :from) == from and field(&1, :to) == to)) ->
+      Enum.any?(others, &(Helpers.field(&1, :from) == from and Helpers.field(&1, :to) == to)) ->
         :taken
 
       others
       |> Enum.reject(&loop?/1)
-      |> Enum.group_by(&field(&1, :from), &field(&1, :to))
+      |> Enum.group_by(&Helpers.field(&1, :from), &Helpers.field(&1, :to))
       |> leads_to?(to, from) ->
         :back
 
@@ -1393,7 +1557,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # meet is not one), the edge `id` left out.
   defp last_rule(%{"from" => from} = pipe, id, document) do
     others =
-      Enum.filter(document.edges, &(field(&1, :from) == from and field(&1, :id) != id))
+      Enum.filter(
+        document.edges,
+        &(Helpers.field(&1, :from) == from and Helpers.field(&1, :id) != id)
+      )
 
     clash =
       case {meet?(pipe), onward?(pipe)} do
@@ -1411,7 +1578,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # A pipe a run may take onwards: not a loop, a failure path or a pipe that joins another line.
   defp onward?(edge) do
     not loop?(edge) and
-      case Plugins.fetch(:pipe_kinds, stored(field(edge, :data))["kind"] || "always") do
+      case Plugins.fetch(:pipe_kinds, stored(Helpers.field(edge, :data))["kind"] || "always") do
         {:ok, kind} -> not PipeKind.meets?(kind) and kind.info().tone != "no"
         :error -> true
       end
@@ -1419,7 +1586,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp last_refusal(group, document) do
     name =
-      Enum.find_value(document.containers, group, &(field(&1, :id) == group && field(&1, :label)))
+      Enum.find_value(
+        document.containers,
+        group,
+        &(Helpers.field(&1, :id) == group && Helpers.field(&1, :label))
+      )
 
     gettext(
       "A line joins another line from its last group, and %{group} has other pipes onwards.",
@@ -1433,8 +1604,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
     taken =
       Enum.any?(document.edges, fn edge ->
-        field(edge, :id) != id and meet?(edge) and
-          line_key(lines, field(edge, :from)) == line
+        Helpers.field(edge, :id) != id and meet?(edge) and
+          line_key(lines, Helpers.field(edge, :from)) == line
       end)
 
     case line != nil and taken do
@@ -1495,7 +1666,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp container?(document, id), do: Enum.any?(document.containers, &(field(&1, :id) == id))
+  defp container?(document, id),
+    do: Enum.any?(document.containers, &(Helpers.field(&1, :id) == id))
 
   @doc """
   The pipe a line dragged on the canvas from the group `from` to the group `to` makes. Forwards it
@@ -1569,6 +1741,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: reaches?(next, Map.get(next, id, []) ++ rest, target, Map.put(seen, id, true))
 
   @impl true
+  def new_node(%{locked: sentence}, _document, _ctx) when is_binary(sentence),
+    do: {:error, sentence}
+
   def new_node(%{copy_of: from} = node, document, _ctx),
     do: node |> plain() |> Map.put("id", from) |> copy(document)
 
@@ -1608,7 +1783,10 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       false ->
         taken =
-          MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
+          MapSet.new(
+            document.containers ++ document.nodes ++ document.edges,
+            &Helpers.field(&1, :id)
+          )
 
         label = gettext("%{name} copy", name: node["label"] || node["id"])
 
@@ -1639,7 +1817,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
       |> String.trim("_")
       |> String.slice(0, 30)
 
-    taken = MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
+    taken =
+      MapSet.new(document.containers ++ document.nodes ++ document.edges, &Helpers.field(&1, :id))
+
     free_name(base, taken)
   end
 
@@ -1683,7 +1863,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     edge = plain(edge)
 
     cond do
-      is_integer(edge["max_visits"]) or to_string(edge["tone"]) == "loop" ->
+      loop?(edge) ->
         {:error, gettext("Put the step in a group of the loop instead.")}
 
       match?(%{trigger: _}, entry_or_node) or match?(%{start: true}, entry_or_node) or
@@ -1732,13 +1912,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp splice_step(id, document, _ctx) when is_binary(id) do
-    case Enum.find(document.nodes, &(field(&1, :id) == id)) do
+    case Enum.find(document.nodes, &(Helpers.field(&1, :id) == id)) do
       nil ->
         {:error, gettext("That is no longer on the canvas.")}
 
       node ->
         {:ok, [%{"kind" => "move_node", "id" => id}],
-         %{"id" => id, "label" => field(node, :label)}}
+         %{"id" => id, "label" => Helpers.field(node, :label)}}
     end
   end
 
@@ -1753,7 +1933,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp splice_key(step, document) do
-    taken = MapSet.new(document.containers ++ document.nodes ++ document.edges, &field(&1, :id))
+    taken =
+      MapSet.new(document.containers ++ document.nodes ++ document.edges, &Helpers.field(&1, :id))
 
     step["id"]
     |> to_string()
@@ -1763,7 +1944,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   end
 
   defp between(document, from, to) do
-    places = Map.new(document.containers, &{field(&1, :id), {field(&1, :x), field(&1, :y)}})
+    places =
+      Map.new(
+        document.containers,
+        &{Helpers.field(&1, :id), {Helpers.field(&1, :x), Helpers.field(&1, :y)}}
+      )
+
     {ax, ay} = Map.get(places, from, {0, 0})
     {bx, by} = Map.get(places, to, {ax + 660, ay})
     halfway = Layout.clamp(div(ax + bx, 2), div(ay + by, 2))
@@ -1787,8 +1973,6 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp field(%{} = item, key), do: Map.get(item, key) || Map.get(item, Atom.to_string(key))
-
   defp list(map, key) do
     case Map.get(map, key) || Map.get(map, String.to_existing_atom(key)) do
       list when is_list(list) -> list
@@ -1796,14 +1980,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
-  defp text(map, key), do: stringified(map)[key]
+  defp text(map, key), do: Value.string_keys(map)[key]
 
   defp stored(data), do: data |> plain() |> Shapes.to_data()
 
   defp plain(nil), do: %{}
-  defp plain(%_{} = struct), do: struct |> Map.from_struct() |> stringified()
-  defp plain(map) when is_map(map), do: stringified(map)
-
-  defp stringified(map) when is_map(map),
-    do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
+  defp plain(%_{} = struct), do: struct |> Map.from_struct() |> Value.string_keys()
+  defp plain(map) when is_map(map), do: Value.string_keys(map)
 end

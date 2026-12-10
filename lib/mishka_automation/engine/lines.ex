@@ -13,11 +13,12 @@ defmodule MishkaAutomation.Engine.Lines do
   |---|---|---|
   | `run_started` | the run's first job | "Run started by {who}" (" in the sandbox") |
   | `step_started` | a piece is about to run | "{step}: started" ("try {n}" from the second attempt) |
-  | `step_done` | a step answered | "{step}: done"; in the sandbox "recorded, not done", or "answered by the sandbox" for a person's step |
+  | `step_done` | a step answered | "{step}: done"; a person's step says the answer ("{step}: approved", "rejected", "answered", "changes asked") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
   | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
   | `step_waiting` | a step waits for a timer | "{step}: waits until {time}" |
-  | `wait_opened` | a step asks a person | "A card was sent. The run is parked." |
+  | `log_debug`, `log_info`, `log_warn`, `log_error` | a step answered lines to write (`log:`, `MishkaAutomation.StepType.Log`) | "{step}: {its line}", at the level it named |
+  | `wait_opened` | a step asks a person | "{step}: a card was sent. The run is parked." |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
   | `gate_opened`, `gate_closed` | a group opens its branches, its join reads them | "{step}: {n} branches started", "{step}: {ok} of {n} branches ended well" |
   | `run_resumed` | a person sends the run back to a step | "Sent back to {step}" |
@@ -86,11 +87,53 @@ defmodule MishkaAutomation.Engine.Lines do
     write(run, "step_started", message, step_run, at(step_run), once("step_started", step_run))
   end
 
-  @doc "A step answered `outcome`; `recorded?` when the sandbox only wrote down what it would do."
-  @spec step_done(map(), map(), map(), String.t(), boolean(), integer() | nil) :: :ok
-  def step_done(run, step, step_run, outcome, recorded?, ran_ms) do
+  @levels ~w(debug info warn error)
+
+  @doc """
+  The lines a step answered under `log:` (`%{level:, message:}`, a level among `debug`, `info`,
+  `warn` and `error`, `info` for any other), each written on `step_run` as `log_<level>`, so its
+  step's log and the run's journal list it. Each is kept once per step run.
+  """
+  @spec step_log(map(), map(), map(), [map()]) :: :ok
+  def step_log(run, step, step_run, lines) when is_list(lines) do
+    lines
+    |> Enum.with_index()
+    |> Enum.each(fn {line, index} ->
+      level = level(line_value(line, :level))
+      message = gettext("%{step}: %{line}", step: name(step), line: line_value(line, :message))
+      meta = Map.put(at(step_run), "level", level)
+      write(run, "log_" <> level, message, step_run, meta, once("log_#{index}", step_run))
+    end)
+  end
+
+  def step_log(_run, _step, _step_run, _lines), do: :ok
+
+  defp line_value(line, key) when is_map(line),
+    do: to_string(Map.get(line, key, Map.get(line, Atom.to_string(key))) || "")
+
+  defp level(level) when level in @levels, do: level
+  defp level(_level), do: "info"
+
+  @typedoc """
+  How a person's step woke: `{:answered, outcome}` after a person's answer, `{:expired, then}`
+  when nobody answered its card in time (`then`, what followed, or nil), nil for any other step.
+  """
+  @type answer :: {:answered, String.t()} | {:expired, String.t() | nil} | nil
+
+  @doc """
+  A step answered `outcome`; `recorded?` when the sandbox only wrote down what it would do; a
+  person's step says its `answer` instead of "done".
+  """
+  @spec step_done(map(), map(), map(), String.t(), boolean(), integer() | nil, answer()) :: :ok
+  def step_done(run, step, step_run, outcome, recorded?, ran_ms, answer \\ nil) do
     message =
       case {recorded?, step_run.output} do
+        {true, %{"stand_in" => true}} ->
+          gettext("%{step}: answered by its stand-in: %{outcome}",
+            step: name(step),
+            outcome: outcome
+          )
+
         {true, %{"answered_by" => "sandbox"}} ->
           gettext("%{step}: answered by the sandbox: %{outcome}",
             step: name(step),
@@ -101,7 +144,7 @@ defmodule MishkaAutomation.Engine.Lines do
           gettext("%{step}: recorded, not done", step: name(step))
 
         {false, _output} ->
-          gettext("%{step}: done", step: name(step))
+          done_sentence(step, answer)
       end
 
     meta =
@@ -109,6 +152,30 @@ defmodule MishkaAutomation.Engine.Lines do
 
     write(run, "step_done", message, step_run, meta, once("step_done", step_run))
   end
+
+  defp done_sentence(step, {:expired, then}) when is_binary(then),
+    do:
+      gettext("%{step}: the card ended with no answer. %{then}.",
+        step: name(step),
+        then: trim(then)
+      )
+
+  defp done_sentence(step, {:expired, nil}),
+    do: gettext("%{step}: the card ended with no answer", step: name(step))
+
+  defp done_sentence(step, {:answered, "approved"}),
+    do: gettext("%{step}: approved", step: name(step))
+
+  defp done_sentence(step, {:answered, "rejected"}),
+    do: gettext("%{step}: rejected", step: name(step))
+
+  defp done_sentence(step, {:answered, "answered"}),
+    do: gettext("%{step}: answered", step: name(step))
+
+  defp done_sentence(step, {:answered, "changes"}),
+    do: gettext("%{step}: changes asked", step: name(step))
+
+  defp done_sentence(step, _answer), do: gettext("%{step}: done", step: name(step))
 
   @doc "A step failed and its next attempt starts after `seconds`."
   @spec step_retried(map(), map(), map(), String.t(), non_neg_integer()) :: :ok
@@ -119,7 +186,7 @@ defmodule MishkaAutomation.Engine.Lines do
         "%{step} failed: %{error}. Try %{try} starts in %{count} seconds.",
         seconds,
         step: name(step),
-        error: error,
+        error: trim(error),
         try: step_run.attempt + 1
       )
 
@@ -135,8 +202,8 @@ defmodule MishkaAutomation.Engine.Lines do
 
   @doc "A step waits: for a timer until `until`, or for a person's answer."
   @spec waiting(map(), map(), map(), :timer | :decision, DateTime.t() | nil) :: :ok
-  def waiting(run, _step, step_run, :decision, until) do
-    message = gettext("A card was sent. The run is parked.")
+  def waiting(run, step, step_run, :decision, until) do
+    message = gettext("%{step}: a card was sent. The run is parked.", step: name(step))
     meta = Map.put(at(step_run), "until", until)
     write(run, "wait_opened", message, step_run, meta, once("wait_opened", step_run))
   end
@@ -165,15 +232,11 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc "The run's cursor joined a group whose gate closed."
   @spec gate_closed(map(), map(), map(), map()) :: :ok
   def gate_closed(run, step, join_step_run, gate) do
-    message =
-      gettext("%{step}: %{ok} of %{total} branches ended well",
-        step: name(step),
-        ok: gate.branches_ok,
-        total: gate.branches_total
-      )
+    message = gate_sentence(step, gate)
 
     meta = %{
       "ok" => gate.branches_ok,
+      "refused" => gate.branches_refused,
       "failed" => gate.branches_failed,
       "total" => gate.branches_total,
       "closed_as" => to_string(gate.closed_as)
@@ -181,6 +244,23 @@ defmodule MishkaAutomation.Engine.Lines do
 
     write(run, "gate_closed", message, join_step_run, meta, once("gate_closed", join_step_run))
   end
+
+  defp gate_sentence(step, %{branches_refused: refused} = gate) when refused > 0,
+    do:
+      gettext("%{step}: %{approved} of %{total} branches approved, %{refused} refused",
+        step: name(step),
+        approved: gate.branches_ok - refused,
+        refused: refused,
+        total: gate.branches_total
+      )
+
+  defp gate_sentence(step, gate),
+    do:
+      gettext("%{step}: %{ok} of %{total} branches ended well",
+        step: name(step),
+        ok: gate.branches_ok,
+        total: gate.branches_total
+      )
 
   @doc "A step of a for-each's chunk ran over its `count` items, `failed` of them failed."
   @spec chunk_step(map(), map(), map(), non_neg_integer(), non_neg_integer()) :: :ok

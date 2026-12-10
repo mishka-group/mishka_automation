@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Trust.Gate do
   them.
   """
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Plugins
 
   @order %{none: 0, undoable: 1, outside: 2, permanent: 3}
@@ -82,7 +83,7 @@ defmodule MishkaAutomation.Trust.Gate do
       kind: Map.get(info, :kind),
       effect: stronger(type_effect(info, step), own_effect(field(step, :effect))),
       publishes: Map.get(info, :publishes) == true or field(step, :publishes) == true,
-      risk_class: Map.get(info, :risk_class) || blank(field(step, :risk_class))
+      risk_class: Map.get(info, :risk_class) || Value.blank(field(step, :risk_class))
     }
   end
 
@@ -230,9 +231,6 @@ defmodule MishkaAutomation.Trust.Gate do
   defp own_effect(effect) when is_atom(effect) and is_map_key(@order, effect), do: effect
   defp own_effect(effect) when is_binary(effect), do: Map.get(@effects, effect)
   defp own_effect(_effect), do: nil
-
-  defp blank(value) when value in [nil, ""], do: nil
-  defp blank(value), do: value
 
   defp field(nil, _name), do: nil
   defp field(%{} = step, name) when is_map_key(step, name), do: Map.get(step, name)

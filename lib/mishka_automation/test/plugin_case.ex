@@ -16,8 +16,8 @@ defmodule MishkaAutomation.Test.PluginCase do
   its `info/0` and checks that its settings module builds, then the behaviour of its code
   callbacks by kind:
 
-    * `:join_rules`: `met?/2` answers a boolean and `unmet/2` (when given) `:succeeded` or
-      `:failed`, for a spread of counts, a thousand times with no database query, since the gate
+    * `:join_rules`: `met?/2` and `lost?/2` (when given) answer a boolean and `unmet/2` (when
+      given) `:succeeded` or `:failed`, for a spread of counts, a thousand times with no database query, since the gate
       asks it under its row lock.
     * `:failure_rules`: `on_failed/2` answers `:close` or `:open` the same way.
     * `:group_modes`: `compile/3` of a group of two steps answers a part whose entry and exit are
@@ -83,11 +83,13 @@ defmodule MishkaAutomation.Test.PluginCase do
 
   @counts for total <- [1, 3, 5],
               ok <- 0..total,
+              refused <- 0..ok,
               failed <- 0..(total - ok),
               do: %{
                 total: total,
                 needed: max(div(total, 2), 1),
                 ok: ok,
+                refused: refused,
                 failed: failed,
                 open: total - ok - failed
               }
@@ -99,6 +101,9 @@ defmodule MishkaAutomation.Test.PluginCase do
 
       if function_exported?(plugin, :unmet, 2),
         do: assert(plugin.unmet(counts, %{}) in [:succeeded, :failed])
+
+      if function_exported?(plugin, :lost?, 2),
+        do: assert(is_boolean(plugin.lost?(counts, %{})))
     end)
   end
 

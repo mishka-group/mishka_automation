@@ -53,6 +53,22 @@ defmodule MishkaAutomationWeb.Template.Parts do
   def usual_cost(assigns), do: ~H""
 
   @doc """
+  What a run of a template costs, as the panel and the Use window say it: its developer's words
+  (`usual_cost`), else "no model cost, it has no AI step" when none of its steps calls a model;
+  nil (nothing shown) for a template with an AI step whose developer said nothing, as a sample
+  figure would not be true.
+  """
+  @spec cost_of(map()) :: String.t() | nil
+  def cost_of(%{usual_cost: cost}) when is_binary(cost), do: cost
+
+  def cost_of(%{steps: steps}) do
+    case Enum.any?(steps, &(&1.kind in [:ai, :agent])) do
+      true -> nil
+      false -> gettext("no model cost, it has no AI step")
+    end
+  end
+
+  @doc """
   "On {site}", the site a master sets the template up on, from the site cache (no query); nothing
   for a site admin, who works only in their own, or before a site is picked.
   """
@@ -465,6 +481,24 @@ defmodule MishkaAutomationWeb.Template.Parts do
     """
   end
 
+  @doc """
+  When the try's draft starts on its own next, in its time zone ("Starts on its own next at
+  10:45, Etc/UTC"); nothing for a draft started by hand.
+  """
+  attr(:next, :any, required: true)
+
+  def next_start(%{next: {at, zone}} = assigns) do
+    assigns = assign(assigns, at: Calendar.strftime(at, "%Y-%m-%d %H:%M"), zone: zone)
+
+    ~H"""
+    <p class="m-0 mt-2.5 text-[11.5px] font-semibold text-[#3a382f]" data-testid="template-next-start">
+      {gettext("Once published, it starts on its own next at %{at} (%{zone}).", at: @at, zone: @zone)}
+    </p>
+    """
+  end
+
+  def next_start(assigns), do: ~H""
+
   @doc "A row of the sandbox try: a circle, the step's name and what it did."
   attr(:step, :map, required: true)
   attr(:target, :any, required: true)
@@ -498,6 +532,13 @@ defmodule MishkaAutomationWeb.Template.Parts do
           {word(@step.status)}
         </span>
       </div>
+      <p
+        :if={@step[:detail] && @step.status != :failed}
+        class="m-0 mt-1 pl-[27px] text-[11.5px] font-medium text-[#5c5a54]"
+        data-testid="template-try-detail"
+      >
+        {@step.detail}
+      </p>
       <div :if={@step.status == :failed} class="mt-1.5 flex items-start gap-2 pl-[27px]">
         <p class="m-0 flex-auto text-[11.5px] font-semibold" data-testid="template-try-error">
           {@step.error}

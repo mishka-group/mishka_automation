@@ -185,7 +185,7 @@ defmodule MishkaAutomation.Dev.Generator do
     changeset_generator(
       subject(workflow, opts),
       twin(Workflow, :save_draft, opts),
-      options(opts, [draft: nil], workflow)
+      options(opts, [draft: nil, stamp: nil], workflow)
     )
   end
 
@@ -297,6 +297,7 @@ defmodule MishkaAutomation.Dev.Generator do
         workflow_id: nil,
         input: %{},
         sandbox: false,
+        stand_ins: %{},
         reason: nil,
         draft: false,
         start_key: nil,
@@ -397,7 +398,7 @@ defmodule MishkaAutomation.Dev.Generator do
 
   @doc """
   A connection (`MishkaAutomation.Connection`, `:create`): a webhook signing secret unless another
-  `kind` is named, which needs no address, and a secret that never ends.
+  `kind` is named, which needs no address, a secret that never ends, and no check on save.
   """
   @spec connection(keyword()) :: Ash.Generator.stream_data()
   def connection(opts \\ []) do
@@ -412,6 +413,7 @@ defmodule MishkaAutomation.Dev.Generator do
         base_url: nil,
         secret: sequence(:automation_connection_secret, &"generated-secret-#{&1}"),
         ends_in: "never",
+        check: false,
         site_id: nil
       )
     )
@@ -436,7 +438,8 @@ defmodule MishkaAutomation.Dev.Generator do
           base_url: connection.base_url,
           secret: nil,
           ends_in: "keep",
-          paused: nil
+          paused: nil,
+          reason: nil
         ],
         connection
       )

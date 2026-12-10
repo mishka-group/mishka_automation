@@ -123,6 +123,33 @@ defmodule MishkaAutomation.ConnectionTest do
     assert is_nil(back.ends_at)
   end
 
+  test "its slug is made from its name, unique in its site, and kept on a rename", ctx do
+    {:ok, first} = create(ctx, %{})
+    assert first.slug == "warehouse-api"
+
+    {:ok, twin} = create(ctx, %{name: "Warehouse-API"})
+    assert twin.slug == "warehouse-api-2"
+
+    other = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+    {:ok, theirs} = create(%{ctx | opts: [actor: admin, tenant: other.id]}, %{})
+    assert theirs.slug == "warehouse-api"
+
+    renamed = MishkaAutomation.update_connection!(first, %{name: "Stock API"}, ctx.opts)
+    assert {to_string(renamed.name), renamed.slug} == {"Stock API", "warehouse-api"}
+
+    assert {:ok, %{id: id}} =
+             MishkaAutomation.get_connection_by_slug("warehouse-api", ctx.opts)
+
+    assert id == first.id
+
+    assert {:error, _not_here} =
+             MishkaAutomation.get_connection_by_slug("warehouse-api-2",
+               actor: admin,
+               tenant: other.id
+             )
+  end
+
   test "the settings area writes; a workflow builder reads the names; another site sees nothing",
        ctx do
     {:ok, _connection} = create(ctx, %{})

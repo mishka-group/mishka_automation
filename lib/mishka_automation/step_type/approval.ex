@@ -66,6 +66,12 @@ defmodule MishkaAutomation.StepType.Approval do
 
   def check_settings(_settings), do: :ok
 
+  @impl MishkaAutomation.StepType
+  @doc "Nobody answering in time approves, rejects or fails, as `on_timeout` says (`run/2`)."
+  def timeout_outcome(%{on_timeout: "approve"}), do: "approved"
+  def timeout_outcome(%{on_timeout: "fail"}), do: :error
+  def timeout_outcome(_settings), do: "rejected"
+
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: resume}), do: answer(resume, settings)
 

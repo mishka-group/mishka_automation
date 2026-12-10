@@ -18,13 +18,16 @@ defmodule MishkaAutomation.Decisions.Settings do
   | `automation.cards.ends_after` | hours a card waits before it ends | `24` (owner, 2026-12-02) |
   | `automation.cards.on_end` | `stop` the run, ask the `next` person, or ask the `owner` | `stop` |
   | `automation.cards.channels` | where cards and reminders go: `admin`, `email` | `["admin"]` |
-  | `automation.cards.quiet_hours` | no reminder between 22:00 and 07:00 (UTC); the end keeps counting | `true` |
+  | `automation.cards.quiet_hours` | no reminder between 22:00 and 07:00 in the site's time zone; the end keeps counting | `true` |
 
-  A step's own `timeout_hours` wins over the workflow's `limits.card_hours`, which wins over
-  `ends_after` (`card_hours/3`). `MishkaAutomation.Hooks.CardSettings` registers the keys with
-  the Settings page; the Decisions page writes them with the person as the actor.
+  A workflow's own settings win over its site's for its cards (`get/2`): `card_wait_hours` over
+  `ends_after`, and `remind_after_minutes` over `remind_after` when it is set. A step's own
+  `timeout_hours` wins over both ends (`MishkaAutomation.Resources.Changes.PutCard`).
+  `MishkaAutomation.Hooks.CardSettings` registers the keys with the Settings page; the Decisions
+  page writes them with the person as the actor.
   """
 
+  alias MishkaAutomation.Alert.Watch
   alias MishkaCmsCore.Settings
 
   @built_in %{
@@ -99,21 +102,52 @@ defmodule MishkaAutomation.Decisions.Settings do
   defp valid(_unset, _name, default), do: default
 
   @doc """
-  How long a card waits, in hours: the step's own, else the workflow's `card_hours`, else the
-  site's `ends_after`.
+  The card defaults of a workflow's cards: its site's, with the workflow's own wait
+  (`card_wait_hours`) and reminder (`remind_after_minutes`, empty for the site's, `0` never)
+  where it set them. With no workflow, the site's.
   """
-  @spec card_hours(pos_integer() | nil, pos_integer() | nil, t()) :: pos_integer()
-  def card_hours(step, workflow, defaults), do: step || workflow || defaults.ends_after
-
-  @doc "Whether `at` falls in the quiet hours (22:00 to 07:00, UTC) of `defaults`."
-  @spec quiet?(DateTime.t(), t()) :: boolean()
-  def quiet?(_at, %{quiet_hours: false}), do: false
-  def quiet?(%DateTime{hour: hour}, _defaults), do: hour >= 22 or hour < 7
-
-  @doc "The end of the quiet hours that hold `at`: the next 07:00 (UTC)."
-  @spec quiet_end(DateTime.t()) :: DateTime.t()
-  def quiet_end(%DateTime{hour: hour} = at) do
-    day = if hour >= 22, do: Date.add(DateTime.to_date(at), 1), else: DateTime.to_date(at)
-    DateTime.new!(day, ~T[07:00:00], "Etc/UTC")
+  @spec get(String.t() | nil, map() | nil) :: t()
+  def get(site_id, %{card_wait_hours: hours, remind_after_minutes: minutes}) do
+    site = get(site_id)
+    %{site | ends_after: hours || site.ends_after, remind_after: minutes || site.remind_after}
   end
+
+  def get(site_id, _no_workflow), do: get(site_id)
+
+  @doc """
+  Whether `at` falls in the quiet hours of `defaults`: 22:00 to 07:00 in `zone`, the site's time
+  zone (`MishkaAutomation.Run.List.zone/1`), as an alert's quiet hours
+  (`MishkaAutomation.Alert.Watch.quiet_hour?/2`).
+  """
+  @spec quiet?(DateTime.t(), t(), String.t()) :: boolean()
+  def quiet?(_at, %{quiet_hours: false}, _zone), do: false
+  def quiet?(at, _defaults, zone), do: Watch.quiet_hour?(at, zone)
+
+  @doc """
+  The end of the quiet hours that hold `at`: the next 07:00 in `zone`, in UTC. A zone the server
+  does not know is read as UTC; a 07:00 that a clock change skips is the first moment after it.
+  """
+  @spec quiet_end(DateTime.t(), String.t()) :: DateTime.t()
+  def quiet_end(at, zone) do
+    local =
+      case DateTime.shift_zone(at, zone) do
+        {:ok, local} -> local
+        {:error, _unknown} -> at
+      end
+
+    day =
+      case local.hour >= 22 do
+        true -> local |> DateTime.to_date() |> Date.add(1)
+        false -> DateTime.to_date(local)
+      end
+
+    day
+    |> DateTime.new(~T[07:00:00], local.time_zone)
+    |> morning()
+    |> DateTime.shift_zone!("Etc/UTC")
+  end
+
+  defp morning({:ok, at}), do: at
+  defp morning({:ambiguous, first, _second}), do: first
+  defp morning({:gap, _before, just_after}), do: just_after
 end

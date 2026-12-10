@@ -21,6 +21,8 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
 
     assert %{section: "people"} = Enum.find(entries, &(&1[:type] == "approval"))
     assert %{section: "logic"} = Enum.find(entries, &(&1[:type] == "condition"))
+    assert %{section: "logic", icon: "doc"} = Enum.find(entries, &(&1[:type] == "flow.log"))
+    assert %{section: "actions", icon: "bell"} = Enum.find(entries, &(&1[:type] == "cms.notify"))
   end
 
   test "the Triggers family sets how the workflow starts, pressed at once, never a step" do
@@ -54,6 +56,19 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
       assert entry.svg =~ ~r/^[ML]/
       assert String.length(entry.line) > 0
     end
+  end
+
+  test "Run a Lua script is pressed, never dragged, and says why to a person who may not write Lua" do
+    lua = fn ctx -> Enum.find(Library.steps(ctx), &(&1[:type] == "script.lua")) end
+    sentence = MishkaAutomation.Resources.Validations.ScriptWriter.refusal()
+
+    assert %{pick: false, locked: ^sentence, line: ^sentence, drag_tip: ^sentence} = lua.(%{})
+    assert lua.(%{}).ink == "var(--pb-text-disabled)"
+
+    writer = %{permissions: [%{name: "admin:dashboard:automation:script"}]}
+    offered = lua.(%{actor: writer})
+    refute Map.has_key?(offered, :locked)
+    refute Map.has_key?(offered, :pick)
   end
 
   test "the families are plugins, the core's five first" do

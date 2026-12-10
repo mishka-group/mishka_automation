@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     drain()
     {:ok, [card]} = MishkaAutomation.deck_waiting(actor: admin, tenant: site.id)
 
-    %{card: card}
+    %{card: card, workflow: workflow}
   end
 
   defp remind!(ctx, card, now) do
@@ -80,6 +80,37 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     assert DateTime.compare(held.remind_at, ~U[2026-12-03 07:00:00Z]) == :eq
     assert held.until == ctx.card.until
     assert_receive {[:mishka_cms, :automation_card, :held], ^ref, %{count: 1}, _meta}
+  end
+
+  test "the quiet hours are the night of the site's time zone", ctx do
+    MishkaCmsCore.Settings.put(MishkaAutomation.Triggers.Defaults.key("timezone"), "Asia/Tokyo",
+      site_id: ctx.site.id
+    )
+
+    morning_there = remind!(ctx, ctx.card, ~U[2026-12-02 23:30:00Z])
+    assert morning_there.reminders_sent == 1
+
+    night_there = remind!(ctx, morning_there, ~U[2026-12-03 14:00:00Z])
+    assert night_there.reminders_sent == 1
+    assert DateTime.compare(night_there.remind_at, ~U[2026-12-03 22:00:00Z]) == :eq
+  end
+
+  test "the next reminder comes when the card's workflow says, or never", ctx do
+    MishkaAutomation.update_workflow_settings!(ctx.workflow, %{remind_after_minutes: 15},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    day = ~U[2026-12-02 12:00:00Z]
+    sent = remind!(ctx, ctx.card, day)
+    assert DateTime.compare(sent.remind_at, ~U[2026-12-02 12:15:00Z]) == :eq
+
+    MishkaAutomation.update_workflow_settings!(ctx.workflow, %{remind_after_minutes: 0},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    assert is_nil(remind!(ctx, sent, ~U[2026-12-02 12:15:00Z]).remind_at)
   end
 
   test "the menu count follows the open cards of the site", ctx do
@@ -135,8 +166,12 @@ defmodule MishkaAutomation.Decisions.RemindTest do
     refute CardSettings.channels?([])
     refute CardSettings.channels?(["chat"])
     assert Settings.defaults().ends_after == 24
-    assert Settings.card_hours(nil, nil, Settings.defaults()) == 24
-    assert Settings.card_hours(nil, 2, Settings.defaults()) == 2
-    assert Settings.card_hours(5, 2, Settings.defaults()) == 5
+    assert Settings.get(nil, nil) == Settings.get()
+
+    assert %{ends_after: 1, remind_after: 15} =
+             Settings.get(nil, %{card_wait_hours: 1, remind_after_minutes: 15})
+
+    assert %{remind_after: 30} =
+             Settings.get(nil, %{card_wait_hours: 4, remind_after_minutes: nil})
   end
 end

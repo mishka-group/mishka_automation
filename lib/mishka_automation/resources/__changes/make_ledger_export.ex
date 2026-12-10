@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Trust.LedgerFile
 
   @made [:mishka_cms, :automation_ledger_export, :made]
@@ -26,7 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
   def change(changeset, _opts, context) do
     actor = context.actor
 
-    case own_site?(actor, changeset.tenant) do
+    case Helpers.own_site?(actor, changeset.tenant) do
       false ->
         Ash.Changeset.add_error(changeset,
           field: :kind,
@@ -42,10 +43,6 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
         end)
     end
   end
-
-  defp own_site?(nil, _tenant), do: false
-  defp own_site?(%{site_id: nil}, _tenant), do: true
-  defp own_site?(%{site_id: site_id}, tenant), do: site_id == tenant
 
   defp made(changeset, actor) do
     {:ok, export} = Ash.Changeset.apply_attributes(changeset)

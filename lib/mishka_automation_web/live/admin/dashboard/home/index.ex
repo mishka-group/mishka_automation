@@ -7,9 +7,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   The Overview (#27, board 2) at `/admin/dashboard/automation?floor=&state=&pulse=`, the page the
   sidebar entry opens: a live summary of the workflows, their runs and the decisions they wait for.
 
-  The page is thin. It reads everything once, off its first paint (`start_async/3`), through
-  `MishkaAutomationWeb.Overview.Page`, whose reads are the ones the linked pages use, so each
-  number is the one its page shows and opens it filtered as it counts:
+  The page is thin. It reads each part on its own, off its first paint (`start_async/3`), through
+  `MishkaAutomationWeb.Overview.Page.fetch/4`, whose reads are the ones the linked pages use, so
+  each number is the one its page shows and opens it filtered as it counts:
 
     * the band: the workflows and how many are healthy (Workflows), the runs going now, today's
       runs and their share that finished well, the runs that failed today and in how many
@@ -24,7 +24,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     * the cards waiting, the lanes that need the reader first (the first rows of the Workflows
       list) and the trust ladder with its note (Trust and budgets).
 
-  The grouping of the floor, the state it lights and the span of the pulse are in the address.
+  The grouping of the floor and the span of the pulse are in the address, and so is the state the
+  floor lights when the page opens (`state=`). A state chip lights its squares in the browser
+  (`Phoenix.LiveView.JS`, `MishkaAutomationWeb.Overview.Parts.light/1`) with no call to the
+  server: every square is already on the page, so nothing is read again.
+
+  ## Each block on its own
+
+  A block shows its skeleton until the parts it draws arrive (the band: the floor, today's runs
+  and the cards waiting; the lanes and the ladder also the floor, for their totals). A part that
+  cannot be read turns each block that draws it into a short error with "Try again", which reads
+  only that block's failed parts again; the other blocks stay as they are. A part read again
+  behind a live change that fails keeps what is on the screen.
+
+  Another extension adds a block under the trust ladder: a `:panel` part of the page
+  `"automation.overview"` (`MishkaAutomation.Events.overview_page/0`) on the core's
+  `"dashboard:page_parts"` event (`MishkaCmsCoreWeb.Live.Admin.PageParts`), drawn with the
+  `:context` of the page (`:actor`, `:site_id`).
   What nothing records yet (the spend of the month, its parts, the bots and a run's cost) comes
   from `MishkaAutomationWeb.Overview.Sample` with the "Sample" chip.
 
@@ -36,25 +52,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   Live: it follows the site's runs, workflows and cards (`MishkaAutomation.Topics`); a burst of
   changes reads the page once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), off the process
   (`start_async/3`). The Live pill of the pulse holds the page and lets it go
-  (`LivePage.hold/1`).
+  (`LivePage.hold/1`). The time left of the cards waiting and of the band's soonest one counts
+  down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`), with no clock here.
 
   ## Telemetry
 
-    * `[:mishka_cms, :automation_overview, :read]` once the page's read is shown, with the
-      measurements `:workflows` (how many it counted), `:failed` (the runs failed today) and
-      `:waiting` (the cards waiting for the reader), and the metadata `:site_id` (nil for every
-      site): a test or a dashboard waits on it.
+    * `[:mishka_cms, :automation_overview, :read]` once every part asked for has arrived or
+      failed, with the measurements `:workflows` (how many it counted), `:failed` (the runs failed
+      today) and `:waiting` (the cards waiting for the reader), each only when its part was read,
+      and the metadata `:site_id` (nil for every site): a test or a dashboard waits on it.
+    * `[:mishka_cms, :automation_overview, :read_failed]` when a part could not be read, with the
+      measurement `:count` (1) and the metadata `:part` (`:floor`, `:runs`, `:pulse`, `:waiting`,
+      `:lanes` or `:trust`) and `:site_id`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
 
-  alias MishkaAutomation.Run.List, as: RunList
+  require Logger
+
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Overview.{Page, Parts, Sample}
   alias MishkaCmsCore.Accounts.AdminSite
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
   on_mount(
     {MishkaCmsCore.LiveUserAuth,
@@ -65,19 +86,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   @states ~w(healthy running waiting failing paused draft)
   @read_event [:mishka_cms, :automation_overview, :read]
+  @failed_event [:mishka_cms, :automation_overview, :read_failed]
+  @page MishkaAutomation.Events.overview_page()
+
+  @panels %{
+    band: [:floor, :runs, :waiting],
+    floor: [:floor],
+    pulse: [:pulse],
+    waiting: [:waiting],
+    lanes: [:lanes, :floor],
+    ladder: [:floor, :trust]
+  }
 
   @doc "The telemetry event of the page's read, see the moduledoc."
   @spec read_event() :: [atom()]
   def read_event, do: @read_event
 
+  @doc "The telemetry event of a part that could not be read, see the moduledoc."
+  @spec read_failed_event() :: [atom()]
+  def read_failed_event, do: @failed_event
+
   @impl true
   def mount(_params, _session, socket) do
+    context = %{actor: socket.assigns.current_user, site_id: socket.assigns.current_user.site_id}
+
     new_socket =
       socket
       |> assign(page_title: gettext("Automation"), params: %{})
       |> assign(floor: "project", lit: :all, pulse: "24h")
-      |> assign(data: nil, view: nil, pulse_loading?: false, pulse_failed?: false)
+      |> assign(data: %{}, reads: Map.new(Page.reads(), &{&1, :loading}), pending: MapSet.new())
+      |> assign(started?: false, view: nil)
+      |> assign(context: context, blocks: PageParts.all(@page, :panel, context))
       |> LivePage.follow(&topics/1)
+      |> put_view()
 
     {:ok, new_socket}
   end
@@ -88,20 +129,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   @impl true
   def handle_params(params, _uri, socket) do
     floors = floors(socket.assigns)
-    pulse = pick(params["pulse"], Page.pulses(), "24h")
+    pulse = Helpers.pick(params["pulse"], Page.pulses(), "24h")
 
     new_socket =
       socket
       |> assign(params: Map.take(params, ~w(floor state pulse)))
-      |> assign(floor: pick(params["floor"], floors, "project"))
+      |> assign(floor: Helpers.pick(params["floor"], floors, "project"))
       |> assign(lit: lit(params["state"]))
-      |> read_pulse(pulse)
+      |> read_first(pulse)
       |> put_view()
 
     {:noreply, new_socket}
   end
-
-  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
 
   defp lit(state) when state in @states, do: String.to_existing_atom(state)
   defp lit(_state), do: :all
@@ -124,75 +163,102 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   ## Reading
 
-  defp read(socket) do
-    user = socket.assigns.current_user
-    pulse = socket.assigns.pulse
-    start_async(socket, :read, fn -> Page.read(user, pulse) end)
-  end
-
-  # The first address reads the whole page, once connected; a new span then reads only the pulse
-  # and its numbers.
-  defp read_pulse(%{assigns: %{data: nil}} = socket, pulse) do
+  # The first connected address reads every part; a new span then reads only the pulse, its
+  # numbers and the week's runs.
+  defp read_first(%{assigns: %{started?: false}} = socket, pulse) do
     socket = assign(socket, pulse: pulse)
 
-    case connected?(socket) and not Map.get(socket.assigns, :reading?, false) do
-      true -> socket |> assign(reading?: true) |> read()
+    case connected?(socket) do
+      true -> socket |> assign(started?: true) |> loading(Page.reads())
       false -> socket
     end
   end
 
-  defp read_pulse(%{assigns: %{pulse: pulse}} = socket, pulse), do: socket
+  defp read_first(%{assigns: %{pulse: pulse}} = socket, pulse), do: socket
 
-  defp read_pulse(socket, pulse) do
+  defp read_first(socket, pulse), do: socket |> assign(pulse: pulse) |> loading([:pulse])
+
+  # The parts the person waits for: drawn as their skeleton until they arrive.
+  defp loading(socket, parts) do
+    reads = Map.merge(socket.assigns.reads, Map.new(parts, &{&1, :loading}))
+    Enum.reduce(parts, assign(socket, reads: reads), &start_read(&2, &1))
+  end
+
+  defp start_read(socket, part) do
     user = socket.assigns.current_user
+    pulse = socket.assigns.pulse
 
     socket
-    |> assign(pulse: pulse, pulse_loading?: true, pulse_failed?: false)
-    |> start_async(:pulse, fn -> pulse_read(user, pulse) end)
+    |> update(:pending, &MapSet.put(&1, part))
+    |> start_async({:read, part}, fn -> Page.fetch(part, user, pulse) end)
   end
 
-  defp pulse_read(user, "7d"),
-    do: %{pulse: Page.pulse(user, "7d"), week: RunList.run_counts(user, "week")}
-
-  defp pulse_read(user, span), do: %{pulse: Page.pulse(user, span), week: nil}
+  # A change heard live reads every part again, the page kept as it is until each arrives.
+  defp refresh(socket), do: Enum.reduce(Page.reads(), socket, &start_read(&2, &1))
 
   @impl true
-  def handle_async(:read, {:ok, data}, socket) do
-    :telemetry.execute(
-      @read_event,
-      %{workflows: length(data.floor), failed: data.runs.failed, waiting: data.waiting.count},
-      %{
-        site_id: socket.assigns.current_user.site_id
-      }
-    )
-
+  def handle_async({:read, part}, {:ok, {:ok, value}}, socket) do
     new_socket =
       socket
-      |> assign(data: data)
+      |> update(:data, &Map.put(&1, part, value))
+      |> update(:reads, &Map.put(&1, part, :ok))
+      |> settled(part)
       |> put_view()
 
     {:noreply, new_socket}
   end
 
-  def handle_async(:pulse, {:ok, %{pulse: bars, week: week}}, %{assigns: %{data: %{}}} = socket) do
-    new_socket =
-      socket
-      |> update(:data, &%{&1 | pulse: bars, week: week})
-      |> assign(pulse_loading?: false)
-      |> put_view()
+  def handle_async({:read, part}, {:ok, {:error, reason}}, socket),
+    do: {:noreply, failed(socket, part, reason)}
 
-    {:noreply, new_socket}
+  def handle_async({:read, part}, {:exit, reason}, socket),
+    do: {:noreply, failed(socket, part, reason)}
+
+  # A part the person waits for shows its error and "Try again"; a part read again behind a live
+  # change keeps what is on the screen.
+  defp failed(socket, part, reason) do
+    Logger.warning("The Overview could not read its #{part}: #{inspect(reason, limit: 8)}")
+
+    :telemetry.execute(@failed_event, %{count: 1}, %{
+      part: part,
+      site_id: socket.assigns.current_user.site_id
+    })
+
+    shown = if socket.assigns.reads[part] == :ok, do: :ok, else: :failed
+
+    socket
+    |> update(:reads, &Map.put(&1, part, shown))
+    |> settled(part)
+    |> put_view()
   end
 
-  def handle_async(:pulse, {:ok, _pulse}, socket),
-    do: {:noreply, socket |> assign(pulse_loading?: false) |> read()}
+  defp settled(socket, part) do
+    pending = MapSet.delete(socket.assigns.pending, part)
+    socket = assign(socket, pending: pending)
 
-  def handle_async(:pulse, {:exit, _reason}, socket),
-    do: {:noreply, assign(socket, pulse_loading?: false, pulse_failed?: true)}
+    case MapSet.size(pending) do
+      0 -> read_done(socket)
+      _more -> socket
+    end
+  end
 
-  def handle_async(:read, {:exit, _reason}, socket), do: {:noreply, socket}
+  defp read_done(%{assigns: %{data: data}} = socket) do
+    measurements =
+      Map.reject(
+        %{
+          workflows: data[:floor] && length(data.floor),
+          failed: data[:runs] && data.runs.failed,
+          waiting: data[:waiting] && data.waiting.count
+        },
+        fn {_key, value} -> is_nil(value) end
+      )
 
-  defp refresh(socket), do: read(socket)
+    :telemetry.execute(@read_event, measurements, %{
+      site_id: socket.assigns.current_user.site_id
+    })
+
+    socket
+  end
 
   ## What the person presses
 
@@ -207,24 +273,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     end
   end
 
-  def handle_event("lit", %{"state" => state}, socket) do
-    picked = if lit(state) == socket.assigns.lit, do: nil, else: state
-    {:noreply, push_patch(socket, to: page_path(socket, %{"state" => picked}), replace: true)}
-  end
-
   def handle_event("pulse", %{"pulse" => pulse}, socket) when pulse in ["24h", "7d"],
     do: {:noreply, push_patch(socket, to: page_path(socket, %{"pulse" => pulse}), replace: true)}
 
-  def handle_event("pulse_retry", _params, socket) do
-    user = socket.assigns.current_user
-    pulse = socket.assigns.pulse
+  def handle_event("retry", %{"panel" => panel}, socket) do
+    case Enum.find(Map.keys(@panels), &(Atom.to_string(&1) == panel)) do
+      nil ->
+        {:noreply, socket}
 
-    new_socket =
-      socket
-      |> assign(pulse_loading?: true, pulse_failed?: false)
-      |> start_async(:pulse, fn -> pulse_read(user, pulse) end)
-
-    {:noreply, new_socket}
+      panel ->
+        failed = Enum.filter(@panels[panel], &(socket.assigns.reads[&1] == :failed))
+        {:noreply, socket |> loading(failed) |> put_view()}
+    end
   end
 
   def handle_event("site", %{"site" => site_id}, socket) do
@@ -244,26 +304,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   ## What the template draws
 
-  defp put_view(%{assigns: %{data: nil}} = socket), do: socket
-  defp put_view(socket), do: assign(socket, view: view(socket.assigns.data, socket.assigns))
+  defp put_view(socket) do
+    %{data: data, reads: reads} = socket.assigns
+    panels = Map.new(@panels, fn {panel, parts} -> {panel, status(reads, parts)} end)
+    assign(socket, panels: panels, view: view(data, panels, socket.assigns))
+  end
 
-  defp view(data, assigns) do
-    counts = Page.state_counts(data.floor)
-    total = data.floor |> length()
-    runs = if assigns.pulse == "7d" and data.week, do: data.week, else: data.runs
+  defp status(reads, parts) do
+    states = Enum.map(parts, &Map.fetch!(reads, &1))
+
+    cond do
+      :failed in states -> :failed
+      :loading in states -> :loading
+      true -> :ok
+    end
+  end
+
+  defp view(data, panels, assigns) do
+    floor = if assigns.reads.floor == :ok, do: data.floor, else: []
+    counts = Page.state_counts(floor)
+    total = length(floor)
 
     %{
       counts: counts,
       total: total,
-      head: head(data.floor, total, assigns),
-      band: band(data, counts, total),
-      groups: Page.groups(data.floor, assigns.floor),
-      failing: failing(data, counts),
+      head: panels.floor == :ok && head(floor, total, assigns),
+      band: panels.band == :ok && band(data, counts, total),
+      groups: Page.groups(floor, assigns.floor),
+      failing: assigns.reads.lanes == :ok && failing(data.lanes, counts),
       floors: floor_options(assigns),
-      levels: Page.level_counts(data.floor),
-      pulse_runs: runs
+      levels: Page.level_counts(floor),
+      bars: (panels.pulse == :ok && data.pulse.bars) || [],
+      pulse_runs: pulse_runs(data)
     }
   end
+
+  defp pulse_runs(%{pulse: %{runs: %{} = runs}}), do: runs
+  defp pulse_runs(_data), do: nil
 
   defp head(_floor, total, %{all_sites: true}) do
     ngettext(
@@ -314,6 +391,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         label: gettext("Waiting for you"),
         value: Parts.number(waiting.count),
         note: waiting_note(waiting),
+        until: waiting.count > 0 && waiting.soonest_until,
         fg: "text-[#f0b453]",
         dot: "bg-[#f0b453]",
         blink: waiting.count > 0,
@@ -358,8 +436,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   defp waiting_note(%{count: 0}), do: gettext("All answered")
 
-  defp waiting_note(%{soonest_until: %DateTime{} = until}),
-    do: gettext("Soonest: %{time} left", time: DecisionParts.left(until))
+  defp waiting_note(%{soonest_until: %DateTime{}}),
+    do: gettext("Soonest: %{time} left", time: "%{left}")
 
   defp waiting_note(_waiting), do: gettext("No end time")
 
@@ -372,17 +450,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   defp today_note(runs, _wide),
     do: gettext("%{share} finished well", share: Parts.share(runs.well / runs.total))
 
-  defp failing(%{lanes: [%{shown_state: :failing} = first | _rest]} = data, counts) do
+  defp failing(%{lanes: [%{shown_state: :failing} = first | _rest]} = lanes, counts) do
     %{
       id: first.id,
       name: first.name,
       project: (first.project && first.project.name) || gettext("No project"),
-      line: Page.failing_line(first, data.drop),
+      line: Page.failing_line(first, lanes.drop),
       more: max(counts.failing - 1, 0)
     }
   end
 
-  defp failing(_data, _counts), do: nil
+  defp failing(_lanes, _counts), do: nil
 
   defp floor_options(assigns) do
     labels = %{

@@ -15,7 +15,7 @@ defmodule MishkaAutomation.Builder.Edits do
   |---|---|---|
   | `MishkaAutomation.Builder.Rename` | `:rename` | `:rename` of the step or the group (`of`) |
   | `MishkaAutomation.Builder.MoveStep` | `:move` | `:move_node` to the end of the group |
-  | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, a `condition` pipe (green), or a `loop` with its cap (`rounds`) |
+  | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, a `condition` pipe (green), or a `loop` with its cap (`rounds`), a `script_loop` when it goes round while a Lua expression is true (`while`, `script`) |
 
   The form is opened with `defaults` naming what it edits: `subject` (a step or group id), `from`
   (the group it starts on), `name` (the current name), and the choices `groups` and `steps`
@@ -66,7 +66,7 @@ defmodule MishkaAutomation.Builder.Edits do
   end
 
   def made(:add_loop, args) do
-    item = pipe(args, "loop", args.rounds)
+    item = pipe(args, loop_kind(args), args.rounds)
 
     %{
       op: %{"kind" => "add_edge", "item" => item},
@@ -83,11 +83,14 @@ defmodule MishkaAutomation.Builder.Edits do
 
   defp added(_item), do: gettext("The pipe was added to the draft.")
 
+  defp loop_kind(%{while: "lua"}), do: "script_loop"
+  defp loop_kind(_args), do: "loop"
+
   # A pipe of the kind `kind` (`MishkaAutomation.PipeKind`): "+ Condition" a `condition` pipe
-  # (`always` when it was given no condition), "+ Loop" a `loop` with its cap; drawn in its
-  # kind's tone.
+  # (`always` when it was given no condition), "+ Loop" a `loop` with its cap, or a
+  # `script_loop` with its cap and Lua expression; drawn in its kind's tone.
   defp pipe(args, kind, cap) do
-    condition = condition(args)
+    {condition, script} = holds(kind, args)
     kind = if kind == "condition" and is_nil(condition), do: "always", else: kind
     {:ok, module} = MishkaAutomation.Plugins.fetch(:pipe_kinds, kind)
 
@@ -107,11 +110,15 @@ defmodule MishkaAutomation.Builder.Edits do
         "kind" => kind,
         "name" => args[:name],
         "at_cap" => cap && "pipe",
-        "condition" => condition
+        "condition" => condition,
+        "script" => script
       }
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
+
+  defp holds("script_loop", args), do: {nil, args[:script]}
+  defp holds(_kind, args), do: {condition(args), nil}
 
   defp condition(%{value: value} = args) when is_binary(value) and value != "" do
     %{"value" => value, "is" => args[:is] || "eq", "compared_with" => args[:compared_with]}

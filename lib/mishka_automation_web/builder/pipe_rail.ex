@@ -12,12 +12,15 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   The Inspector's head names the pipe; the tab opens the group it leaves and the one it goes to. Then what
   the pipe is (`MishkaAutomation.Builder.PipeSetup`, a gervaz form): a switch of the kinds it may
   be where it stands (`MishkaAutomationWeb.Builder.Document.pipe_kinds/3`), the kind's own fields
-  and the name on the pipe; for an `always` or a `condition` pipe the "When" line
+  and the name on the pipe, with what a Lua loop's expression reads under it
+  (`MishkaAutomationWeb.Builder.ScriptHelp`); for an `always` or a `condition` pipe the "When" line
   (`MishkaAutomation.Builder.PipeRule`), typing which makes it a condition and clearing which
   makes it always; then Remove. Each change is one step of the editor's undo history.
 
-  The kind's form is drawn again when the pipe's kind, outcome or cap changes (an undo, the right
-  press menu), and not while its name is typed. The rule's form keeps its first line while the
+  The kind's form is drawn again when the pipe's kind, outcome or cap changes (the right press
+  menu), and whenever what it shows changes outside it (undo, redo, a step of the History, another
+  tab: `round`, as the Step and Group tabs do), so a Lua loop's code box shows the expression as
+  it stands; not while the form itself is typed in. The rule's form keeps its first line while the
   same pipe is chosen, so a save that comes back from the session does not start it over under
   the person typing.
 
@@ -26,11 +29,13 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
+  alias MishkaAutomation.Builder.{PipeRule, PipeSetup, Typed}
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
-  alias MishkaAutomationWeb.Builder.{Document, Parts}
+  alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
   alias MishkaCmsBuilder.Graph
+  alias MishkaCmsCore.Builder.Kind.Info
 
   @impl true
   def update(assigns, socket) do
@@ -42,6 +47,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       |> assign(:pipe, chosen(assigns.session))
       |> assign(:names, Map.new(graph.containers, &{&1.id, &1.label}))
       |> keep_rule()
+      |> keep_round()
       |> setup()
 
     {:ok, new_socket}
@@ -70,8 +76,32 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     })
   end
 
+  # How many times what the kind's form shows changed outside it (`round`), against the mark of
+  # what it showed (`Typed.edited/4`); its own typing, saved as "Changed the pipe", keeps it.
+  defp keep_round(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :kept, nil)
+
+  defp keep_round(
+         %{assigns: %{pipe: %{id: id}, kept: %{subject: id} = kept, session: session}} = socket
+       ) do
+    shown = shown(session.document, id)
+
+    case Typed.edited(session, kept.mark, shown, Document.pipe_changed()) do
+      :same -> socket
+      :typed -> assign(socket, :kept, %{kept | mark: Typed.mark(shown)})
+      :moved -> assign(socket, :kept, %{kept | mark: Typed.mark(shown), round: kept.round + 1})
+    end
+  end
+
+  defp keep_round(%{assigns: %{pipe: pipe, session: session}} = socket) do
+    mark = Typed.mark(shown(session.document, pipe.id))
+    assign(socket, :kept, %{subject: pipe.id, mark: mark, round: 0})
+  end
+
+  defp shown(graph, id),
+    do: graph |> Document.pipe_of(id) |> Map.take(~w(kind on max_visits at_cap script label))
+
   # The kind's form: its values and choices, and the id it is drawn under, which follows what the
-  # pipe is (not its name), so a change from elsewhere draws it again.
+  # pipe is (not its name) and `round`, so a change from elsewhere draws it again.
   defp setup(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :setup, nil)
 
   defp setup(%{assigns: %{pipe: pipe, session: session} = assigns} = socket) do
@@ -96,6 +126,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       on: stored["on"],
       max_visits: stored["max_visits"],
       at_cap: stored["at_cap"] || "pipe",
+      script: stored["script"],
+      script_writer?: ScriptWriter.writer?(assigns[:current_user]),
       name: stored["label"],
       kinds: Enum.map(infos, &%{label: &1.label, value: &1.key, description: &1.summary}),
       outcomes:
@@ -113,7 +145,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
     assign(socket, :setup, %{
       defaults: defaults,
-      id: "pipe-setup-" <> form_id,
+      id: "pipe-setup-#{form_id}-r#{assigns.kept.round}",
       kind: stored["kind"]
     })
   end
@@ -219,6 +251,14 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
           submit={:external}
           defaults={@setup.defaults}
         />
+        <.live_component
+          :if={@setup.kind == PipeSetup.script_loop()}
+          module={MishkaAutomationWeb.Builder.ScriptHelp}
+          id={"script-help-pipe-#{@pipe.id}"}
+          place={:loop}
+          site_id={(@session.meta || %{})[:site_id] || @session.site_id}
+          current_user={@current_user}
+        />
       </div>
 
       <div
@@ -254,7 +294,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   @doc """
   What a pipe's card shows: its id, tone, the group it goes to (`to`, by name), the words on its
-  pill, its rule in words and a loop's cap; `from` is the group it leaves, by id.
+  pill, its rule in words and a loop's cap; `from` is the group it leaves, by id. A tone of a pipe
+  kind's own (`MishkaAutomation.PipeKind` `colours`) brings its `colours` for the pill.
   """
   @spec describe(Graph.t(), Graph.Edge.t()) :: map()
   def describe(graph, edge) do
@@ -266,6 +307,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       from: edge.from,
       to: edge.to,
       tone: edge.tone,
+      colours: own_colours(edge.tone),
       to_name: names[edge.to] || edge.to,
       pill: pill_words(edge, data),
       rule: rule(data["condition"], edge.max_visits),
@@ -274,7 +316,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     }
   end
 
-  defp pill_words(%{tone: :loop}, %{"name" => name}) when is_binary(name),
+  defp own_colours(tone) when is_binary(tone), do: Info.edge_tones(WorkflowKind)[tone]
+  defp own_colours(_workflow_tone), do: nil
+
+  defp pill_words(%{max_visits: cap}, %{"name" => name}) when is_integer(cap) and is_binary(name),
     do: gettext("%{name} (loop)", name: name)
 
   defp pill_words(_edge, %{"name" => name}) when is_binary(name), do: name
@@ -304,7 +349,12 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       class="mb-2 rounded-[11px] border border-(--pb-border) bg-(--pb-float) px-3 py-2"
     >
       <div class="flex items-center gap-2">
-        <span class={["rounded-full px-2 py-0.5 text-[10.5px] font-bold", pill(@pipe.tone)]}>
+        <span
+          class={["rounded-full px-2 py-0.5 text-[10.5px] font-bold", pill(@pipe.tone)]}
+          style={pill_style(@pipe[:colours])}
+          data-testid="group-pipe-pill"
+          data-tone={@pipe.tone}
+        >
           {@pipe.pill}
         </span>
         <span class="min-w-0 flex-1 truncate text-[12px] font-bold text-(--pb-ink)">
@@ -358,4 +408,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp pill(:no), do: "bg-(--pb-danger-soft-6) text-(--pb-danger)"
   defp pill(:loop), do: "bg-(--pb-warning-soft-5) text-(--pb-warning-6)"
   defp pill(_plain), do: "bg-(--pb-fill) text-(--pb-text-3)"
+
+  defp pill_style(%{fill: fill, ink: ink}), do: "background-color:#{fill}; color:#{ink}"
+  defp pill_style(_workflow_tone), do: nil
 end

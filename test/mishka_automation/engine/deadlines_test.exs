@@ -76,10 +76,16 @@ defmodule MishkaAutomation.Engine.DeadlinesTest do
   defp waits(ctx, run),
     do: ctx |> opts() |> MishkaAutomation.list_waits!() |> Enum.filter(&(&1.run_id == run.id))
 
-  test "a run has its limit's deadline, and 0 is no limit", ctx do
+  test "a run has its limit's deadline, and 0 is no limit only on a site with none", ctx do
     main = [%{"key" => "main", "name" => "Main"}]
     run = start!(ctx, main, [work("one", "main")], %{"max_run_seconds" => 600})
     assert DateTime.diff(run.deadline_at, DateTime.utc_now(), :second) in 590..600
+
+    run = start!(ctx, main, [work("one", "main")], %{"max_run_seconds" => 0})
+    assert DateTime.diff(run.deadline_at, DateTime.utc_now(), :second) in 86_390..86_400
+
+    max_seconds = MishkaAutomation.Settings.Defaults.setting_keys().max_seconds
+    MishkaCmsCore.Settings.put(max_seconds, 0, site_id: ctx.site.id)
 
     run = start!(ctx, main, [work("one", "main")], %{"max_run_seconds" => 0})
     assert run.deadline_at == nil

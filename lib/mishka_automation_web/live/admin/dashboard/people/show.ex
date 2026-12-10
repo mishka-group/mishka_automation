@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   alias MishkaAutomation.People.{AccessForm, Roster}
   alias MishkaAutomation.{Removal, Scope, Topics}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
@@ -86,15 +87,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   def handle_params(%{"id" => id} = params, _uri, socket) do
     new_socket =
       socket
-      |> assign(tab: pick(params["tab"], @tabs, "overview"))
-      |> assign(act: pick(params["act"], Page.kinds(), "all"))
+      |> assign(tab: Helpers.pick(params["tab"], @tabs, "overview"))
+      |> assign(act: Helpers.pick(params["act"], Page.kinds(), "all"))
       |> read_person(id)
       |> read_acts()
 
     {:noreply, new_socket}
   end
-
-  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
 
   defp page_path(socket, changes) do
     %{tab: tab, act: act, id: id} = socket.assigns
@@ -259,7 +258,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   def handle_event("act", %{"act" => act}, socket),
     do:
       {:noreply,
-       push_patch(socket, to: page_path(socket, %{"act" => pick(act, Page.kinds(), "all")}))}
+       push_patch(socket,
+         to: page_path(socket, %{"act" => Helpers.pick(act, Page.kinds(), "all")})
+       )}
 
   def handle_event("cards_more", _params, %{assigns: %{found: %{} = found}} = socket) do
     %{current_user: user, cards_shown: shown} = socket.assigns

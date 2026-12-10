@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
   # the sandbox.
   use MishkaAutomation.ConnCase, async: false
 
+  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
@@ -24,6 +25,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index
   alias MishkaAutomationWeb.Overview.Page
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
+  alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   @path "/admin/dashboard/automation"
 
@@ -92,14 +94,39 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     |> List.first()
   end
 
+  defp all(view, selector, attribute) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(attribute)
+  end
+
+  defp click_ops(view, testid) do
+    [click] = all(view, "[data-testid=#{testid}]", "phx-click")
+    JSON.decode!(click)
+  end
+
+  # A table renamed inside the test's transaction: every read of it fails until it is named back,
+  # and the rollback at the end of the test undoes both.
+  defp rename!(from, to) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    Ecto.Adapters.SQL.query!(repo, "ALTER TABLE #{from} RENAME TO #{to}")
+  end
+
   defp lanes_query(user) do
     Workflow
     |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, actor: user, tenant: user.site_id)
   end
 
+  defp squares(user) do
+    {:ok, squares} = Page.squares(user)
+    squares
+  end
+
   defp floor_counts(user) do
     user
-    |> Page.squares()
+    |> squares()
     |> Page.state_counts()
     |> Map.new(fn {state, count} -> {to_string(state), count} end)
   end
@@ -121,7 +148,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     test "the floor's chips and ladder are the Workflows list's and Trust's", ctx do
       assert floor_counts(ctx.admin) == Lanes.state_counts(lanes_query(ctx.admin))
 
-      assert Page.level_counts(Page.squares(ctx.admin)) == TrustPage.ladder(ctx.admin)
+      assert Page.level_counts(squares(ctx.admin)) == TrustPage.ladder(ctx.admin)
 
       assert %{"healthy" => 1, "failing" => 1, "waiting" => 1, "draft" => 1} =
                floor_counts(ctx.admin)
@@ -164,7 +191,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert href(view, "overview-band-waiting") == "/admin/dashboard/automation/decisions"
 
       assert href(view, "overview-pulse-asked") ==
-               "/admin/dashboard/automation/runs?state=asked&range=today"
+               "/admin/dashboard/automation/runs?state=asked&range=24h"
 
       assert href(view, "overview-ladder-1") ==
                "/admin/dashboard/automation/workflows?level=1"
@@ -192,30 +219,58 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     end
 
     test "the pulse counts today's runs in this hour's bar", ctx do
-      bars = Page.pulse(ctx.admin, "24h")
+      {:ok, bars} = Page.pulse(ctx.admin, "24h")
       assert length(bars) == 24
       assert %{now?: true, ok: 1, asked: 1, failed: 1} = List.last(bars)
 
-      week = Page.pulse(ctx.admin, "7d")
+      {:ok, week} = Page.pulse(ctx.admin, "7d")
       assert length(week) == 28
       assert Enum.sum(Enum.map(week, & &1.failed)) == 1
     end
 
-    test "the floor's chip lights its state, the grouping and the span are in the address", ctx do
+    test "the three numbers under the bars count the runs the bars draw, in either span", ctx do
+      start = RunList.since("24h", DateTime.utc_now(), RunList.zone(ctx.site.id))
+      run!(ctx, ctx.failing, %{state: :failed, inserted_at: start})
+      run!(ctx, ctx.healthy, %{state: :succeeded, asked: true, inserted_at: start})
+
+      for span <- ["24h", "7d"] do
+        {:ok, %{bars: bars, runs: runs}} = Page.fetch(:pulse, ctx.admin, span)
+        assert runs.failed == Enum.sum(Enum.map(bars, & &1.failed)), span
+        assert runs.asked == Enum.sum(Enum.map(bars, & &1.asked)), span
+        assert runs.failed == 2
+      end
+
+      view = open(ctx.admin)
+      assert value(view, "overview-pulse-asked") == "2"
+
+      assert href(view, "overview-pulse-failed") ==
+               "/admin/dashboard/automation/runs?state=failed&range=24h"
+    end
+
+    test "a state chip lights its squares in the browser, with no call to the server", ctx do
       view = open(ctx.admin)
 
-      view |> element("[data-testid=overview-floor-state-failing]") |> render_click()
-      assert_patch(view, @path <> "?state=failing")
+      ops = click_ops(view, "overview-floor-state-failing")
+      assert ["set_attr", %{"attr" => ["data-lit", "failing"], "to" => "#overview-floor"}] in ops
+      assert ["set_attr", %{"attr" => ["aria-pressed", "true"]}] in ops
+      refute Enum.any?(ops, &match?(["push", _args], &1))
 
-      lit =
-        view
-        |> render()
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query("[data-testid=overview-floor-groups] [data-state]")
-        |> Enum.map(&LazyHTML.attribute(&1, "class"))
-        |> List.flatten()
+      assert ["set_attr", %{"attr" => ["data-lit", "all"], "to" => "#overview-floor"}] in click_ops(
+               view,
+               "overview-floor-state-all"
+             )
 
-      assert Enum.count(lit, &(&1 =~ "bg-[#c8546d]")) == 1
+      squares = all(view, "[data-testid=overview-floor-groups] [data-role=square]", "data-state")
+      assert Enum.sort(squares) == ~w(draft failing healthy waiting)
+    end
+
+    test "the address lights a state when the page opens, the grouping and the span stay in it",
+         ctx do
+      view = open(ctx.admin, @path <> "?state=failing")
+
+      assert all(view, "[data-testid=overview-floor]", "data-lit") == ["failing"]
+      assert all(view, "[data-testid=overview-floor-state-failing]", "aria-pressed") == ["true"]
+      assert all(view, "[data-testid=overview-floor-state-all]", "aria-pressed") == ["false"]
 
       view |> element("[data-testid=overview-floor-by-level]") |> render_click()
       assert_patch(view, @path <> "?floor=level&state=failing")
@@ -227,6 +282,64 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       assert href(view, "overview-pulse-failed") ==
                "/admin/dashboard/automation/runs?state=failed&range=week"
+    end
+  end
+
+  describe "a block that cannot be read" do
+    setup ctx do
+      workflow!(ctx, "Restock shelves")
+      :ok
+    end
+
+    test "shows its own error with Try again, which reads only that block again", ctx do
+      ref = watch_telemetry([Index.read_failed_event()])
+      rename!("mishka_automation_projects", "mishka_automation_projects_gone")
+
+      log = capture_log(fn -> send(self(), {:view, open(ctx.admin)}) end)
+      assert_received {:view, view}
+      assert log =~ "The Overview could not read its floor"
+
+      assert_received {_event, ^ref, %{count: 1}, %{part: :floor}}
+      assert has_element?(view, "[data-testid=overview-floor-error]", "could not be read")
+      assert has_element?(view, "[data-testid=overview-lanes-error]")
+      refute has_element?(view, "[data-testid=overview-floor-loading]")
+      refute has_element?(view, "[data-testid=overview-lanes-loading]")
+      assert has_element?(view, "[data-testid=overview-waiting]")
+      assert has_element?(view, "[data-testid=overview-pulse-bars]")
+
+      rename!("mishka_automation_projects_gone", "mishka_automation_projects")
+
+      view |> element("[data-testid=overview-floor-retry]") |> render_click()
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=overview-floor-error]")
+      assert has_element?(view, "[data-testid=overview-floor-groups]")
+      assert value(view, "overview-band-workflows") == "1"
+      assert has_element?(view, "[data-testid=overview-lanes-error]")
+
+      view |> element("[data-testid=overview-lanes-retry]") |> render_click()
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=overview-lanes-error]")
+      assert has_element?(view, "[data-testid=overview-lane]", "Restock shelves")
+    end
+  end
+
+  describe "another extension's block" do
+    test "shows under the ladder with the page's context", ctx do
+      :ok = plug_in(PageParts.event(), MishkaAutomation.Test.Hooks.OverviewBlocks)
+
+      view = open(ctx.admin)
+
+      assert has_element?(
+               view,
+               "[data-testid=overview-blocks] [data-testid=test-shipping-block]",
+               "Shipping for #{ctx.site.id}"
+             )
+    end
+
+    test "draws nothing when no extension adds one", ctx do
+      refute has_element?(open(ctx.admin), "[data-testid=overview-blocks]")
     end
   end
 
@@ -339,7 +452,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     test "says the soonest end of every card waiting, the one the Runs tile says", ctx do
       for name <- ~w(One Two Three Four), do: asking!(ctx, "Publish #{name}")
       now = DateTime.utc_now()
-      soonest = DateTime.add(now, 54 * 60 - 30)
+      soonest = DateTime.add(now, 54 * 60 + 30)
 
       [first, second, third, last] = waits(ctx)
       Ash.Seed.update!(first, %{until: nil})

@@ -41,11 +41,13 @@ defmodule MishkaAutomation.PipeKindsTest do
 
   alias MishkaAutomation.Hooks.PipeMenu
   alias MishkaAutomation.{PipeKind, Plugins}
+  alias MishkaAutomation.Test.Hooks.ColouredPipes
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Builder.{Audit, Document, PipeRail, WorkflowKind}
   alias MishkaCmsBuilder.Graph
   alias MishkaCmsBuilder.Graph.Op
   alias MishkaCmsBuilderWeb.Live.KindParts
+  alias MishkaCmsCore.Builder.Kind.Info
 
   defmodule Otherwise do
     use MishkaAutomation.PipeKind,
@@ -239,6 +241,25 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert PipeKind.Loop.badge(%{"max_visits" => 2}, %{}) == "Go back, max 2"
     end
 
+    test "a Lua loop is a loop that keeps its Lua expression, or starts with none" do
+      assert {:ok, %{max_visits: 2, at_cap: "pipe", script: ""}} =
+               PipeKind.ScriptLoop.apply(%{}, %{}, %{back?: true})
+
+      assert {:ok, %{max_visits: 3, script: "round < 2"}} =
+               PipeKind.ScriptLoop.apply(%{"script" => "round < 2"}, %{"max_visits" => "3"}, %{})
+
+      assert {:ok, %{script: "round < 1"}} =
+               PipeKind.ScriptLoop.apply(
+                 %{"script" => "round < 2"},
+                 %{"script" => "round < 1"},
+                 %{}
+               )
+
+      assert {:error, _sentence} = PipeKind.ScriptLoop.apply(%{}, %{"max_visits" => "99"}, %{})
+      assert PipeKind.ScriptLoop.badge(%{"max_visits" => 2}, %{}) == "Go back, max 2"
+      assert PipeKind.read_kind(%{"script" => "true", "max_visits" => 2}, []) == "script_loop"
+    end
+
     test "always writes nothing and has no badge" do
       assert {:ok, fields} = PipeKind.Always.apply(%{"on" => "x"}, %{}, %{})
       assert fields == %{}
@@ -251,9 +272,9 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       for kind <- Plugins.all(:pipe_kinds), not PipeKind.meets?(kind) do
         {forward, ctx} =
-          case Plugins.key(kind) do
-            "loop" -> {back, %{ctx | back?: true}}
-            _other -> {%{"from" => "ask", "to" => "ship"}, ctx}
+          case PipeKind.back?(kind) do
+            true -> {back, %{ctx | back?: true}}
+            false -> {%{"from" => "ask", "to" => "ship"}, ctx}
           end
 
         params =
@@ -284,7 +305,7 @@ defmodule MishkaAutomation.PipeKindsTest do
         }
 
         pipes =
-          if Plugins.key(kind) == "loop",
+          if PipeKind.back?(kind),
             do: [
               %{"from" => "ask", "to" => "ship"},
               %{"from" => "ask", "to" => "fix", "on" => "rejected"},
@@ -347,11 +368,11 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert Enum.map(again.edges, & &1.data["kind"]) == ~w(always failure loop)
     end
 
-    test "a forward pipe is offered every kind but the loop; a pipe back only the loop" do
+    test "a forward pipe is offered every kind but the loops; a pipe back only the loops" do
       offered = &Enum.map(Document.pipe_kinds(graph(), &1), fn kind -> Plugins.key(kind) end)
 
       assert offered.("go") == ~w(always condition success failure)
-      assert offered.("back") == ~w(loop)
+      assert offered.("back") == ~w(loop script_loop)
     end
 
     test "making a pipe another kind is one change: its outcome, tone, badge and kind" do
@@ -374,6 +395,32 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       edge = failed |> applied(Document.convert(failed, "go", "always", %{})) |> Graph.get("go")
       assert {edge.on, edge.tone, edge.label, edge.data["kind"]} == {nil, :plain, nil, "always"}
+    end
+
+    test "a pipe back made a Lua loop keeps its expression in its data; made a loop again drops it" do
+      graph = graph()
+
+      lua =
+        applied(
+          graph,
+          Document.convert(graph, "back", "script_loop", %{"script" => "round < 1"})
+        )
+
+      edge = Graph.get(lua, "back")
+
+      assert {edge.data["kind"], edge.data["script"], edge.max_visits} ==
+               {"script_loop", "round < 1", 2}
+
+      assert [%{"kind" => "script_loop", "script" => "round < 1"}] =
+               lua
+               |> Graph.dump()
+               |> Document.to_draft()
+               |> Map.fetch!("pipes")
+               |> Enum.filter(&(&1["from"] == "fix"))
+
+      again = applied(lua, Document.convert(lua, "back", "loop", %{}))
+      assert Graph.get(again, "back").data["script"] == nil
+      assert {:error, _sentence} = Document.convert(graph, "go", "script_loop", %{})
     end
 
     test "a name replaces the badge's words; a kind the pipe cannot be says why" do
@@ -438,10 +485,13 @@ defmodule MishkaAutomation.PipeKindsTest do
     test "an item makes the pressed pipe its kind" do
       document = Graph.dump(graph())
 
-      assert {:ops, _ops, "Made it the failure path"} =
-               PipeMenu.failure(%{target: {:edge, "go"}, document: document, ctx: %{}})
+      press = %{action: "pipe_kind:failure", document: document, ctx: %{}}
 
-      assert :none = PipeMenu.failure(%{target: {:node, "wait"}, document: document, ctx: %{}})
+      assert {:ops, _ops, "Made it the failure path"} =
+               PipeMenu.run(Map.put(press, :target, {:edge, "go"}))
+
+      assert :none = PipeMenu.run(Map.put(press, :target, {:node, "wait"}))
+      assert Enum.all?(PipeMenu.entries(), &(&1.run == {PipeMenu, :run}))
     end
 
     test "the item of the kind the pipe already is changes nothing and says so" do
@@ -449,7 +499,7 @@ defmodule MishkaAutomation.PipeKindsTest do
       payload = %{target: {:edge, "go"}, document: document, ctx: %{}}
 
       assert %{"kind" => kind} = Document.pipe_of(document, "go")
-      assert {:error, said} = apply(PipeMenu, String.to_existing_atom(kind), [payload])
+      assert {:error, said} = PipeMenu.run(Map.put(payload, :action, "pipe_kind:" <> kind))
       assert said =~ "already"
     end
 
@@ -552,5 +602,91 @@ defmodule MishkaAutomation.PipeKindsTest do
 
     draft = graph |> applied(answer) |> Graph.dump() |> Document.to_draft()
     assert {:ok, _definition} = Draft.definition(draft)
+  end
+
+  describe "an extension's kind in a tone of its own" do
+    setup do
+      :ok = plug_in(:pipe_kinds, ColouredPipes)
+    end
+
+    test "the canvas draws its pipe in its own colours, beside the workflow's four, after a reload too" do
+      tones = Info.edge_tones(WorkflowKind)
+
+      assert tones["late"] == %{
+               line: "#0e7490",
+               fill: "#ecfeff",
+               border: "#0e7490",
+               ink: "#155e75"
+             }
+
+      assert tones["redo"] == %{
+               line: "#7c3aed",
+               fill: "#ffffff",
+               border: "#7c3aed",
+               ink: "#7c3aed"
+             }
+
+      assert Enum.all?([:plain, :ok, :no, :loop], &Map.has_key?(tones, &1))
+
+      graph = graph()
+      late = applied(graph, Document.convert(graph, "go", "test.late", %{"on" => "error"}))
+      edge = Graph.get(late, "go")
+
+      assert {edge.tone, edge.on, edge.label, edge.data["kind"]} ==
+               {"late", "error", "If late", "test.late"}
+
+      assert PipeRail.describe(late, edge).colours == tones["late"]
+
+      draft = late |> Graph.dump() |> Document.to_draft()
+      assert {:ok, _definition} = Draft.definition(draft)
+      {:ok, again} = draft |> Document.to_graph() |> Graph.builder()
+
+      assert Enum.find(again.edges, &(&1.data["kind"] == "test.late")).tone == "late"
+    end
+
+    test "its outcome choices are the kind's own, and an outcome outside them is refused" do
+      graph = graph()
+      ctx = Document.pipe_ctx(Graph.dump(graph), "go")
+
+      assert PipeKind.outcomes(ColouredPipes.Late, ctx) == ["rejected", "error"]
+
+      edge = graph |> applied(Document.convert(graph, "go", "test.late", %{})) |> Graph.get("go")
+      assert edge.on == "rejected"
+      assert {:error, said} = Document.convert(graph, "go", "test.late", %{"on" => "approved"})
+      assert said =~ "rejected, error"
+    end
+
+    test "the right-press menu says its words and leaves its pipe back out" do
+      labels = Map.new(PipeMenu.entries(), &{&1.key, &1.label})
+
+      assert labels["pipe_kind:test.late"] == "Make it the late path"
+      refute Map.has_key?(labels, "pipe_kind:test.redo")
+
+      press = %{action: "pipe_kind:test.late", target: {:edge, "go"}, ctx: %{}}
+
+      assert {:ops, _ops, "Made it the late path"} =
+               PipeMenu.run(Map.put(press, :document, Graph.dump(graph())))
+
+      assert Document.pipe_kinds(graph(), "back") |> Enum.map(&Plugins.key/1) ==
+               ~w(loop script_loop test.redo)
+    end
+
+    test "the Audit caps its pipe back and keeps it its own kind, in its own tone" do
+      pipes = [hd(@draft["pipes"]), Enum.at(@draft["pipes"], 1)]
+      redo = %{"from" => "fix", "to" => "fix", "kind" => "test.redo"}
+
+      {:ok, graph} =
+        %{@draft | "pipes" => pipes ++ [redo]} |> Document.to_graph() |> Graph.builder()
+
+      document = Graph.dump(graph)
+
+      assert [%{edge: id, fixes: [%{fix: "cap"}]}] =
+               document |> Audit.findings(%{}) |> Enum.filter(&(&1.rule == "loop_cap"))
+
+      assert {:ops, ops, _label} = Audit.fix("loop_cap", "cap", [{:edge, id}], document, %{})
+      edge = graph |> applied({:ops, ops, nil}) |> Graph.get(id)
+
+      assert {edge.data["kind"], edge.tone, edge.max_visits} == {"test.redo", "redo", 2}
+    end
   end
 end

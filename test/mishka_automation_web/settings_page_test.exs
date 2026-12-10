@@ -75,7 +75,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     view = open(ctx.site_conn, @path <> "?section=nope")
 
     assert has_element?(view, "[data-testid=settings-menu-models][aria-selected=true]")
-    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "12")
+    assert has_element?(view, "[data-testid=settings-menu-limits-count]", "16")
     assert has_element?(view, "[data-testid=settings-models]")
 
     Installer.register!(MishkaAutomation.Test.NotesSection, PageParts.event())
@@ -404,6 +404,24 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert settled(view) =~ "The limits are back to their defaults."
       assert %{max_seconds: 86_400, count_waiting: false} = Defaults.get(ctx.site.id).runs
+    end
+
+    test "a switch that is on by default turns off, is saved off and reads back off", ctx do
+      view = open(ctx.site_conn, @limits)
+      switch = "[data-testid=settings-limit-scripts_on-input]"
+      assert has_element?(view, switch <> "[checked]")
+
+      typed = %{"form" => %{"limits" => %{"scripts_on" => "false"}}}
+      limits_form(view) |> render_change(typed)
+
+      refute has_element?(view, switch <> "[checked]")
+      assert has_element?(view, "[data-testid=settings-limits-dirty]")
+
+      limits_form(view) |> render_submit(typed)
+      assert settled(view) =~ "The limits are saved."
+      refute MishkaAutomation.Script.enabled?(ctx.site.id)
+
+      refute has_element?(open(ctx.site_conn, @limits), switch <> "[checked]")
     end
 
     test "a number left empty is refused under its row, says nothing was saved and keeps the value",

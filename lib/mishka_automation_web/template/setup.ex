@@ -17,15 +17,28 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
     * `{:template_answers, form_id, answers}` while the questions are typed;
     * `{:form_saved, :create, %MishkaAutomation.Template.Page.AnswersForm{}}`: the answers are good;
-    * `{:form_saved, :create, %MishkaAutomation.Connection{}}`: a connection was made;
+    * `{:form_saved, :create, %MishkaAutomation.Connection{}}`: a connection was made, after its
+      check passed: "Connect" saves with `check: true`, so a refused or failed check keeps the form
+      open with "The check failed: " and what the service said under the secret, and saves
+      nothing (`MishkaAutomation.Resources.Changes.TestConnection`);
     * a broadcast of the try's run or its step runs (`MishkaAutomation.Topics.run/1`).
 
   It asks the page to put a step in the address with `{:templates_step, key, step}`, to open or
   close its windows with `{:templates_window, :open | :close, id}` and to follow a run with
   `{:templates_follow, run_id}`.
 
-  The Pick step shows the template's usual cost as "Usual cost: ..." when its developer declared
-  one (`MishkaAutomation.Template`, `usual_cost`), and nothing when not.
+  The Pick step says what the template does with the answers so far
+  (`MishkaAutomation.Template.describe/2`), and shows the template's usual cost as "Usual cost:
+  ..." when its developer declared one (`MishkaAutomation.Template`, `usual_cost`), "No model
+  cost: it has no AI step" when its steps call no model, and nothing else. It also reads, once,
+  the projects the person may add a workflow to
+  (`MishkaAutomation.Resources.Changes.FromTemplate.projects/3`): with none, it says to make one
+  there and goes no further, as the workflow could not be made at the end.
+
+  The Fill in step holds the workflow's name and project beside the template's questions
+  (`MishkaAutomation.Template.Page.AnswersForm`). An answer, name or project changed after a try
+  drops that try (`MishkaAutomation.Template.Page.Try.drop/2`): "Create the workflow" only ever
+  keeps a workflow made from the answers shown.
 
   A master on All sites picks the site last in the Pick step (`MishkaAutomation.Template.Page.SiteForm`), as the
   Connect step after it lists that site's connections; the page hears the pick and gives the panel
@@ -43,6 +56,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Connection, Template}
+  alias MishkaAutomation.Resources.Changes.FromTemplate
   alias MishkaAutomation.Template.Page.{AnswersForm, SiteForm, Try}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Template.Parts
@@ -65,6 +79,8 @@ defmodule MishkaAutomationWeb.Template.Setup do
        step: 1,
        done: [],
        answers: %{},
+       meta: %{},
+       projects: [],
        round: 0,
        connecting: nil,
        needs: [],
@@ -110,7 +126,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
         try_steps: Try.steps(entry, nil, [])
       )
 
-    assign(new_socket, :needs, needs(new_socket, new_socket.assigns.answers))
+    new_socket
+    |> assign(:needs, needs(new_socket, new_socket.assigns.answers))
+    |> projects()
   end
 
   defp placed(socket, context), do: assign(socket, :context, context)
@@ -134,7 +152,19 @@ defmodule MishkaAutomationWeb.Template.Setup do
     )
     |> assign(:needs, Template.needs(entry, site_id(socket), socket.assigns.context.actor))
     |> assign(:try_steps, Try.steps(entry, nil, []))
+    |> assign(:meta, %{name: entry.name, project_id: nil})
+    |> projects()
   end
+
+  # The projects the person may add the workflow to, read once per template and site; the one
+  # picked so far stays when it is still one of them.
+  defp projects(%{assigns: %{entry: %{} = entry, context: context, meta: meta}} = socket) do
+    {projects, first} = FromTemplate.projects(context[:site_id], entry.group, context.actor)
+    kept = Enum.find_value(projects, fn {_name, id} -> id == meta[:project_id] && id end)
+    assign(socket, projects: projects, meta: Map.put(meta, :project_id, kept || first))
+  end
+
+  defp projects(socket), do: socket
 
   # A step opened from the address counts the steps before it as done; with no site yet, the
   # panel goes back to Pick, where a master picks one.
@@ -154,15 +184,33 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp heard(socket, {:template_answers, _form_id, answers}),
     do: answered(socket, Map.merge(socket.assigns.answers, answers))
 
-  defp heard(socket, {:form_saved, :create, %AnswersForm{answers: answers}}) do
+  defp heard(socket, {:template_meta, _form_id, given}) do
+    meta = %{
+      name: Map.get(given, "name", socket.assigns.meta[:name]),
+      project_id: blank_nil(Map.get(given, "project_id", socket.assigns.meta[:project_id]))
+    }
+
+    socket |> stale(meta != socket.assigns.meta) |> assign(:meta, meta)
+  end
+
+  defp heard(socket, {:form_saved, :create, %AnswersForm{} = form}) do
+    meta = %{name: form.name, project_id: blank_nil(form.project_id)}
+
     socket
-    |> answered(answers || %{})
+    |> stale(meta != socket.assigns.meta)
+    |> assign(:meta, meta)
+    |> answered(AnswersForm.merged(form.answers, form.more))
     |> go(4)
   end
 
   defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
     send(self(), {:templates_window, :close, @connect})
-    Toast.send_toast(:ok, gettext("%{name} is connected.", name: to_string(name)))
+
+    Toast.send_toast(
+      :ok,
+      gettext("%{name} is connected. The check passed.", name: to_string(name))
+    )
+
     assign(socket, needs: needs(socket, socket.assigns.answers), connecting: nil)
   end
 
@@ -184,13 +232,35 @@ defmodule MishkaAutomationWeb.Template.Setup do
     end
 
     renewed = wanted.(answers) != wanted.(socket.assigns.answers)
-    new_socket = assign(socket, :answers, answers)
+
+    new_socket =
+      socket
+      |> stale(answers != socket.assigns.answers)
+      |> assign(:answers, answers)
 
     case renewed do
       true -> assign(new_socket, :needs, needs(new_socket, answers))
       false -> new_socket
     end
   end
+
+  # A try made from other answers, name or project is dropped, so the workflow kept at the end is
+  # always made from what the form shows; one already created stays.
+  defp stale(%{assigns: %{workflow: %{}, created: false}} = socket, true) do
+    Try.drop(socket.assigns.workflow, opts(socket))
+
+    assign(socket,
+      workflow: nil,
+      run: nil,
+      try_error: nil,
+      try_steps: Try.steps(socket.assigns.entry, nil, [])
+    )
+  end
+
+  defp stale(socket, _changed), do: socket
+
+  defp blank_nil(""), do: nil
+  defp blank_nil(value), do: value
 
   defp needs(socket, answers),
     do:
@@ -236,10 +306,17 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   def handle_event("try", _params, socket), do: {:noreply, start_try(socket)}
 
+  def handle_event("try_not_well", _params, socket), do: {:noreply, try_not_well(socket)}
+
   def handle_event("create", _params, socket), do: {:noreply, create(socket)}
 
   defp next(%{assigns: %{context: %{site_id: nil}}} = socket) do
     Toast.send_toast(:info, gettext("Pick the site to set it up on first."))
+    socket
+  end
+
+  defp next(%{assigns: %{projects: []}} = socket) do
+    Toast.send_toast(:info, gettext("Make a project first: a workflow belongs to one."))
     socket
   end
 
@@ -271,18 +348,30 @@ defmodule MishkaAutomationWeb.Template.Setup do
   end
 
   defp start_try(%{assigns: %{entry: entry, answers: answers, workflow: workflow}} = socket) do
-    case Try.start(entry, answers, workflow, opts(socket)) do
-      {:ok, workflow, run} ->
-        send(self(), {:templates_follow, run.id})
-
-        socket
-        |> assign(workflow: workflow, run: run, try_error: nil)
-        |> read_try(run.id)
-
-      {:error, workflow, error} ->
-        assign(socket, workflow: workflow, try_error: sentence(error, MishkaAutomation.Run))
-    end
+    entry
+    |> Try.start(answers, workflow, [meta: socket.assigns.meta] ++ opts(socket))
+    |> tried(socket)
   end
+
+  defp try_not_well(%{assigns: %{entry: entry, workflow: workflow}} = socket)
+       when workflow != nil do
+    entry
+    |> Try.again(workflow, %{stand_ins: Try.not_well(workflow)}, opts(socket))
+    |> tried(socket)
+  end
+
+  defp try_not_well(socket), do: socket
+
+  defp tried({:ok, workflow, run}, socket) do
+    send(self(), {:templates_follow, run.id})
+
+    socket
+    |> assign(workflow: workflow, run: run, try_error: nil)
+    |> read_try(run.id)
+  end
+
+  defp tried({:error, workflow, error}, socket),
+    do: assign(socket, workflow: workflow, try_error: sentence(error, MishkaAutomation.Run))
 
   defp create(%{assigns: %{workflow: workflow, entry: entry}} = socket) when workflow != nil do
     case Try.create(workflow, opts(socket)) do
@@ -302,15 +391,15 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   defp create(socket), do: socket
 
-  # The sentences of a refused action, without the error's own heading; the whole error otherwise.
+  # The sentences of a refused action; gervaz's sentence for an error that carries none.
   defp sentence(%{errors: [_ | _] = errors} = error, resource) do
     case errors |> Enum.map(&Map.get(&1, :message)) |> Enum.filter(&is_binary/1) do
-      [] -> MishkaGervaz.Errors.format_flash_message(error, resource)
+      [] -> MishkaGervaz.Errors.extract_error_message(error, resource)
       messages -> messages |> Enum.uniq() |> Enum.join(" ")
     end
   end
 
-  defp sentence(error, resource), do: MishkaGervaz.Errors.format_flash_message(error, resource)
+  defp sentence(error, resource), do: MishkaGervaz.Errors.extract_error_message(error, resource)
 
   defp site_id(socket), do: socket.assigns.context[:site_id]
 
@@ -355,17 +444,18 @@ defmodule MishkaAutomationWeb.Template.Setup do
       <Parts.marks step={@step} done={@done} created={@created} target={@myself} />
 
       <div :if={@step == 1} class="mk-in" data-testid="template-step-pick">
-        <p class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]">
-          {@entry.description}
+        <p
+          class="mt-4 mb-0 text-[12.5px] font-medium leading-[1.6] text-[#3a382f]"
+          data-testid="template-describe"
+        >
+          {Template.describe(@entry, @answers)}
         </p>
         <div class="mt-3.5 text-[10.5px] font-bold text-[#6f6d68]">{gettext("Its steps")}</div>
         <div class="mt-2 flex flex-col gap-1.5" data-testid="template-steps">
           <Parts.step_row :for={{step, n} <- Enum.with_index(@entry.steps, 1)} step={step} n={n} />
         </div>
         <div class="mt-3.5">
-          <Parts.usual_cost cost={
-            @entry.usual_cost || MishkaAutomationWeb.Workflow.Sample.usual_cost(@entry.steps)
-          } />
+          <Parts.usual_cost cost={Parts.cost_of(@entry)} />
         </div>
         <Components.soft class="mt-3.5 px-[11px] py-[9px]">
           <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Starts at")}</div>
@@ -373,6 +463,16 @@ defmodule MishkaAutomationWeb.Template.Setup do
             {gettext("Level 1, asks every time")}
           </div>
         </Components.soft>
+        <div
+          :if={@projects == [] and @context.site_id != nil}
+          class="mt-3.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
+          data-testid="template-no-project"
+        >
+          {gettext("A workflow belongs to a project, and you have none here yet.")}
+          <.link navigate={Routes.projects_path()} class="font-extrabold text-[#4f4bcc]">
+            {gettext("Make a project first")}
+          </.link>
+        </div>
         <div :if={@master} class="mt-3.5" data-testid="template-site-picker">
           <.live_component
             module={MishkaGervaz.Form.Web.Live}
@@ -432,7 +532,11 @@ defmodule MishkaAutomationWeb.Template.Setup do
                 template: @entry.key,
                 site_id: @context[:site_id],
                 actor: @context.actor,
-                answers: @answers
+                answers: @answers,
+                more: @answers,
+                name: @meta[:name],
+                project_id: @meta[:project_id],
+                projects: @projects
               }
             }
           />
@@ -458,15 +562,46 @@ defmodule MishkaAutomationWeb.Template.Setup do
         <div class="mt-3 flex flex-col gap-1.5" data-testid="template-try-steps">
           <Parts.try_row :for={step <- @try_steps} step={step} target={@myself} />
         </div>
+        <Parts.next_start :if={@workflow} next={Try.next_start(@workflow)} />
+        <.link
+          :if={@run}
+          navigate={Routes.run_path(@run.id)}
+          class="mt-2 inline-block text-[11.5px] font-extrabold text-[#4f4bcc] no-underline"
+          data-testid="template-try-run"
+        >
+          {gettext("Open the whole run")}
+        </.link>
         <div
-          :if={@outcome == :ok and not @created}
+          :if={@outcome in [:ok, :failed] and not @created and not_well?(@run)}
+          class="mk-in mt-2.5 rounded-xl border border-[#f2dfb8] bg-[#fdf7ea] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#8a5a12]"
+          data-testid="template-try-not-well-done"
+        >
+          {gettext(
+            "This try took the not-well path: the step marked \"stand-in\" answered as if it went wrong, and the rest ran as it would."
+          )}
+        </div>
+        <button
+          :if={
+            @outcome in [:ok, :failed] and not @created and not not_well?(@run) and
+              Try.not_well(@workflow) != %{}
+          }
+          type="button"
+          phx-click="try_not_well"
+          phx-target={@myself}
+          data-testid="template-try-not-well"
+          class="mt-2.5 inline-flex h-9 items-center gap-2 rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#3a382f] hover:bg-[#faf9f6]"
+        >
+          {gettext("Try the not-well path")}
+        </button>
+        <div
+          :if={@outcome == :ok and not @created and not not_well?(@run)}
           class="mk-in mt-2.5 rounded-xl border border-[#cfe9dc] bg-[#f3f8f4] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#177a53]"
           data-testid="template-try-worked"
         >
           {gettext("It worked. Nothing left the site: the outside actions were only written down.")}
         </div>
         <div
-          :if={@outcome == :failed and not @created}
+          :if={@outcome == :failed and not @created and not not_well?(@run)}
           class="mk-in mt-2.5 rounded-xl border border-[#f0c9d2] bg-[#fbeef1] px-3 py-2.5 text-[12.5px] font-semibold leading-normal text-[#a23a52]"
           data-testid="template-try-failed"
         >
@@ -522,7 +657,13 @@ defmodule MishkaAutomationWeb.Template.Setup do
         />
       </div>
 
-      <.connect_window :if={@connecting} name={@connecting} round={@round} actor={@context.actor} />
+      <.connect_window
+        :if={@connecting}
+        name={@connecting}
+        kind={need_kind(@needs, @connecting)}
+        round={@round}
+        actor={@context.actor}
+      />
     </section>
     """
   end
@@ -535,6 +676,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp area(2), do: "connect"
   defp area(3), do: "fill"
   defp area(4), do: "try"
+
+  defp not_well?(%{stand_ins: stand_ins}) when map_size(stand_ins) > 0, do: true
+  defp not_well?(_run), do: false
 
   defp try_text(:none),
     do:
@@ -609,7 +753,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       class="flex-[2_1_0]"
       data-testid="template-next"
     >
-      {next_word(@step)}
+      {next_word(@step, @entry)}
     </Components.action_button>
     """
   end
@@ -618,11 +762,20 @@ defmodule MishkaAutomationWeb.Template.Setup do
   defp main_word(:running), do: gettext("Running…")
   defp main_word(_ended), do: gettext("Create the workflow")
 
-  defp next_word(1), do: gettext("Next: connect")
-  defp next_word(2), do: gettext("Next: fill in")
-  defp next_word(_three), do: gettext("Next: try it once")
+  defp next_word(1, %{needs: []}), do: gettext("Next: fill in")
+  defp next_word(1, _entry), do: gettext("Next: connect")
+  defp next_word(2, _entry), do: gettext("Next: fill in")
+  defp next_word(_three, _entry), do: gettext("Next: try it once")
+
+  # The kind a need signs in with, so "Connect" opens the form for it.
+  defp need_kind(needs, name) do
+    Enum.find_value(needs, "bearer", fn need ->
+      need[:name] == name && need[:connection_kind]
+    end)
+  end
 
   attr(:name, :string, required: true)
+  attr(:kind, :string, required: true)
   attr(:round, :integer, required: true)
   attr(:actor, :map, required: true)
 
@@ -644,7 +797,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
         resource={Connection}
         current_user={@actor}
         submit={:external}
-        defaults={%{name: @name, kind: "bearer"}}
+        defaults={%{name: @name, kind: @kind, check: true}}
         notify_dirty
       />
       <:footer>
@@ -659,6 +812,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
           variant={:primary}
           type="submit"
           form={@form_id <> "-form"}
+          phx-disable-with={gettext("Checking…")}
           data-testid="template-connect-save"
         >
           {gettext("Connect")}

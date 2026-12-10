@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.CardClass
+  alias MishkaAutomation.Decisions.{Card, Settings}
 
   defmodule Payment do
     use MishkaAutomation.CardClass,
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     %{runner: runner}
   end
 
-  defp card!(ctx, steps, paths, limits \\ %{}, input \\ %{}) do
+  defp card!(ctx, steps, paths, limits \\ %{}, input \\ %{}, settings \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Cards"},
       "triggers" => [%{"type" => "manual"}],
@@ -54,6 +55,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     workflow =
       %{project_id: ctx.project.id, draft: draft}
       |> published_workflow!(opts(ctx, ctx.admin))
+      |> settings!(ctx, settings)
 
     run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx, ctx.runner))
     drain()
@@ -61,6 +63,11 @@ defmodule MishkaAutomation.Decisions.CardTest do
     MishkaAutomation.list_waits!(opts(ctx, ctx.admin))
     |> Enum.find(&(&1.run_id == run.id and &1.state == :open))
   end
+
+  defp settings!(workflow, _ctx, settings) when map_size(settings) == 0, do: workflow
+
+  defp settings!(workflow, ctx, settings),
+    do: MishkaAutomation.update_workflow_settings!(workflow, settings, opts(ctx, ctx.admin))
 
   defp ask(id, type \\ "approval", settings \\ %{}),
     do: %{
@@ -98,9 +105,17 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert CardClass.classify(%{step: %{type: "approval"}, after: [publish, out]}) == "pub"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [out, own]}) == "out"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own, publish]}) == "pub"
-    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}) == "out"
     assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "risk") == "risk"
-    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "nope") == "out"
+  end
+
+  test "an approval with only the site's own steps after it is an Approval, never an Outside action" do
+    own = %{key: "note", effect: :none}
+    change = %{key: "tag", effect: :undoable}
+
+    assert CardClass.classify(%{step: %{type: "approval"}, after: []}) == "approval"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [own, change]}) == "approval"
+    assert CardClass.classify(%{step: %{type: "approval"}, after: [own]}, "nope") == "approval"
+    assert CardClass.fetch("gone") == CardClass.Approval
   end
 
   test "a card's time ago reads just now, then minutes, hours, days and the day" do
@@ -130,7 +145,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert wait.decision["subject"] == "Send it?"
     assert [%{"text" => "Send send", "effect" => "outside"}] = wait.decision["next"]
     assert [%{"id" => "first"}] = wait.decision["back_to"]
-    assert wait.decision["why"] =~ "level"
+    refute wait.decision["why"] =~ "level"
     assert wait.decision["step_number"] == 2
     assert wait.remind_at
   end
@@ -152,7 +167,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
     wait = card!(ctx, [ask("ask")], [], %{}, %{"card" => card})
 
     assert wait.title == "Approve the post \"Hello\""
-    assert wait.card_class == "out"
+    assert wait.card_class == "approval"
     assert wait.decision["subject"] == "Hello"
     assert wait.decision["body"] == "A short post."
     assert wait.decision["chips"] == ["4 min read"]
@@ -207,17 +222,38 @@ defmodule MishkaAutomation.Decisions.CardTest do
     assert {wait.card_class, hd(wait.decision["next"])["effect"]} == {"out", "outside"}
   end
 
-  test "a card ends after the site's hours unless the workflow or the step says", ctx do
-    site_card = card!(ctx, [ask("ask")], [])
-    workflow_card = card!(ctx, [ask("ask")], [], %{"card_hours" => 2})
+  test "a card waits as long as its workflow says: the step's own first, the site's last", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().ends_after, 4, site_id: ctx.site.id)
+    hour = %{card_wait_hours: 1}
 
-    step_card =
-      card!(ctx, [ask("ask", "approval", %{"timeout_hours" => 5})], [], %{"card_hours" => 2})
+    workflow_card = card!(ctx, [ask("ask")], [], %{}, %{}, hour)
+    step_card = card!(ctx, [ask("ask", "approval", %{"timeout_hours" => 5})], [], %{}, %{}, hour)
 
-    assert_in_delta DateTime.diff(site_card.until, DateTime.utc_now()), 24 * 3600, 60
-    assert_in_delta DateTime.diff(workflow_card.until, DateTime.utc_now()), 2 * 3600, 60
+    assert_in_delta DateTime.diff(workflow_card.until, DateTime.utc_now()), 3600, 60
     assert_in_delta DateTime.diff(step_card.until, DateTime.utc_now()), 5 * 3600, 60
-    assert site_card.decision["expires_at"] == DateTime.to_iso8601(site_card.until)
+    assert workflow_card.decision["expires_at"] == DateTime.to_iso8601(workflow_card.until)
+  end
+
+  test "a card of a workflow that keeps the site default waits the site's time", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().ends_after, 4, site_id: ctx.site.id)
+
+    site_card = card!(ctx, [ask("ask")], [])
+    back_card = card!(ctx, [ask("ask")], [], %{}, %{}, %{card_wait_hours: nil})
+
+    assert_in_delta DateTime.diff(site_card.until, DateTime.utc_now()), 4 * 3600, 60
+    assert_in_delta DateTime.diff(back_card.until, DateTime.utc_now()), 4 * 3600, 60
+  end
+
+  test "a card is first reminded when its workflow says, never, or when its site says", ctx do
+    MishkaCmsCore.Settings.put(Settings.keys().remind_after, 120, site_id: ctx.site.id)
+
+    quarter = card!(ctx, [ask("ask")], [], %{}, %{}, %{remind_after_minutes: 15})
+    never = card!(ctx, [ask("ask")], [], %{}, %{}, %{remind_after_minutes: 0})
+    site = card!(ctx, [ask("ask")], [])
+
+    assert_in_delta DateTime.diff(quarter.remind_at, DateTime.utc_now()), 15 * 60, 60
+    assert is_nil(never.remind_at)
+    assert_in_delta DateTime.diff(site.remind_at, DateTime.utc_now()), 120 * 60, 60
   end
 
   test "a question's card is a Question", ctx do
@@ -238,6 +274,228 @@ defmodule MishkaAutomation.Decisions.CardTest do
 
     assert wait.card_class == "test.payment"
     assert CardClass.fetch("test.payment") == Payment
-    assert CardClass.fetch("gone") == MishkaAutomation.CardClass.Out
+    assert CardClass.fetch("gone") == MishkaAutomation.CardClass.Approval
+  end
+
+  test "a step's card says the workflow asks a person there, never that its level asks", ctx do
+    wait =
+      card!(ctx, [ask("ask"), check("then")], [
+        %{"from" => "ask", "to" => "then", "on" => "approved"}
+      ])
+
+    assert wait.card_class == "approval"
+    refute wait.decision["why"] =~ "level"
+    refute wait.decision["why"] =~ "outside"
+  end
+
+  describe "what a rejection does" do
+    defp teams!(ctx) do
+      draft = %{
+        "meta" => %{"name" => "Three teams"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [
+          %{
+            "key" => "teams",
+            "name" => "Teams",
+            "mode" => "together",
+            "rules" => %{"join" => "approvals", "count" => 2}
+          }
+        ],
+        "steps" =>
+          Enum.map(1..3, fn n ->
+            "ask_#{n}"
+            |> ask("approval", %{"answered_by" => ["role:admin"]})
+            |> Map.put("group", "teams")
+          end),
+        "pipes" => []
+      }
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
+      drain()
+
+      cards =
+        ctx
+        |> opts()
+        |> MishkaAutomation.list_waits!()
+        |> Enum.filter(&(&1.run_id == run.id and &1.kind == :decision))
+        |> Enum.sort_by(& &1.step_id)
+
+      {run, cards}
+    end
+
+    defp reject!(ctx, card) do
+      done =
+        MishkaAutomation.answer_wait!(
+          card,
+          %{"answer" => "rejected", "note" => "Not this one."},
+          opts(ctx, ctx.admin)
+        )
+
+      drain()
+      done
+    end
+
+    test "in a group that counts its answers, the group decides and the run goes on waiting",
+         ctx do
+      {run, [one | _rest] = cards} = teams!(ctx)
+
+      assert length(cards) == 3
+      assert Enum.all?(cards, &(&1.card_class == "approval"))
+      assert one.decision["on_reject"] == "group"
+      assert one.decision["reject_rule"] == "approvals"
+      refute Card.reject_text(one.decision) =~ "stops"
+      refute Card.reject_label(one.decision) =~ "stop"
+
+      done = reject!(ctx, one)
+
+      assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :waiting
+      refute done.then_text =~ "Stopped"
+      refute Card.rejected_text(done.decision) =~ "stopped"
+    end
+
+    test "a lone approval with nothing after it stops the run", ctx do
+      wait = card!(ctx, [ask("ask")], [])
+
+      assert wait.decision["on_reject"] == "stop"
+      assert Card.reject_text(wait.decision) =~ "stops"
+      assert Card.reject_label(wait.decision) =~ "stop"
+
+      done = reject!(ctx, wait)
+
+      assert MishkaAutomation.get_run!(wait.run_id, opts(ctx)).state == :cancelled
+      assert done.then_text =~ "Stopped"
+    end
+
+    test "an approval with a pipe for a rejection takes that path", ctx do
+      wait =
+        card!(ctx, [ask("ask"), check("other")], [
+          %{"from" => "ask", "to" => "other", "on" => "rejected"}
+        ])
+
+      assert wait.decision["on_reject"] == "path"
+      assert wait.decision["reject_to"] == "Check other"
+      assert Card.reject_text(wait.decision) =~ "Check other"
+      refute Card.reject_label(wait.decision) =~ "stop"
+
+      done = reject!(ctx, wait)
+
+      run = MishkaAutomation.get_run!(wait.run_id, opts(ctx))
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "other")
+      refute done.then_text =~ "Stopped"
+    end
+  end
+
+  describe "what an expired card does" do
+    defp expire!(ctx, wait) do
+      expired =
+        wait
+        |> Ash.Changeset.for_update(:expire, %{},
+          tenant: ctx.site.id,
+          context: %{private: %{ash_oban?: true}},
+          authorize?: false
+        )
+        |> Ash.update!()
+
+      drain()
+      {expired, MishkaAutomation.get_run!(wait.run_id, opts(ctx))}
+    end
+
+    test "with no pipe for it, the run stops", ctx do
+      wait = card!(ctx, [ask("ask")], [])
+
+      assert wait.decision["on_expire"] == "stop"
+      assert Card.expired_text(wait.decision) =~ "Stopped"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :cancelled
+    end
+
+    test "an approval set to approve when nobody answers goes on, never says it stopped", ctx do
+      wait =
+        card!(ctx, [ask("ask", "approval", %{"on_timeout" => "approve"}), check("then")], [
+          %{"from" => "ask", "to" => "then", "on" => "approved"}
+        ])
+
+      assert wait.decision["on_reject"] == "stop"
+      assert wait.decision["on_expire"] == "approve"
+      assert Card.expired_text(wait.decision) =~ "went on"
+      refute Card.expired_text(wait.decision) =~ "Stopped"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "then")
+    end
+
+    test "an approval with a pipe for a rejection takes it when nobody answers", ctx do
+      wait =
+        card!(ctx, [ask("ask"), check("other")], [
+          %{"from" => "ask", "to" => "other", "on" => "rejected"}
+        ])
+
+      assert wait.decision["on_expire"] == "path"
+      assert wait.decision["expire_to"] == "Check other"
+      assert Card.expired_text(wait.decision) =~ "Check other"
+      refute Card.expired_text(wait.decision) =~ "Stopped"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "other")
+    end
+
+    test "a question takes its pipe for no answer, while a rejection of it stops the run", ctx do
+      form = %{"fields" => [%{"name" => "tag", "type" => "string", "label" => "Tag"}]}
+
+      wait =
+        card!(ctx, [ask("ask", "question", %{"form" => form}), check("other")], [
+          %{"from" => "ask", "to" => "other", "on" => "timed_out"}
+        ])
+
+      assert wait.decision["on_reject"] == "stop"
+      assert wait.decision["on_expire"] == "path"
+      assert Card.expired_text(wait.decision) =~ "Check other"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "other")
+    end
+
+    test "an approval set to fail takes its failure path once its tries are used up",
+         ctx do
+      wait =
+        card!(
+          ctx,
+          [
+            "ask"
+            |> ask("approval", %{"on_timeout" => "fail"})
+            |> Map.put("retry", %{"max_attempts" => 1}),
+            check("other")
+          ],
+          [%{"from" => "ask", "to" => "other", "on" => "error"}]
+        )
+
+      assert wait.decision["on_expire"] == "fail"
+      assert wait.decision["expire_to"] == "Check other"
+      assert Card.expired_text(wait.decision) =~ "Check other"
+      refute Card.expired_text(wait.decision) =~ "Stopped"
+
+      {_expired, run} = expire!(ctx, wait)
+      assert run.state == :succeeded
+      assert Map.has_key?(run.data["steps"], "other")
+    end
+
+    test "in a group, only its branch ends and the group counts it as refused", ctx do
+      {run, [one | _rest]} = teams!(ctx)
+
+      assert one.decision["on_expire"] == "group"
+      assert one.decision["expire_rule"] == "approvals"
+      assert Card.expired_text(one.decision) =~ "group"
+      refute Card.expired_text(one.decision) =~ "Stopped"
+
+      {_expired, after_expiry} = expire!(ctx, one)
+      assert after_expiry.id == run.id
+      assert after_expiry.state == :waiting
+    end
   end
 end

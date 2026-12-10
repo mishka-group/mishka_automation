@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Builder.TriggerPart
@@ -137,7 +138,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     }
 
   defp started(:add_loop, _item, home, _groups),
-    do: %{loop: true, from: home, to: home, is: "eq", name: gettext("Redo"), rounds: 2}
+    do: %{
+      loop: true,
+      from: home,
+      to: home,
+      while: "value",
+      is: "eq",
+      name: gettext("Redo"),
+      rounds: 2
+    }
 
   defp other(groups, home) do
     Enum.find_value(groups, home, fn {_label, id} -> id != home && id end)
@@ -158,6 +167,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
           assigns.form
           |> defaults(graph, assigns.subject)
           |> Map.merge(ends(assigns.params))
+          |> Map.put(:script_writer?, ScriptWriter.writer?(assigns[:current_user]))
           |> Map.put(:notify, {assigns.module, assigns.id}),
         alone?: assigns.form == :move_step and not match?([_, _ | _], graph.containers),
         pipe?: assigns.form in [:add_pipe, :add_loop]
@@ -512,13 +522,17 @@ end
 defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   @moduledoc """
   The window the builder's stage opens before it publishes a workflow (`stage publish {:window,
-  …}` of `MishkaAutomationWeb.Builder.WorkflowKind`): "Publish v{n}", what changed
+  …}` of `MishkaAutomationWeb.Builder.WorkflowKind`): "Publish v{n}", what the publish changes
+  since the live version, by name (`MishkaAutomation.Builder.Publishing.changes/1`; every step is
+  new before the first publish), the Audit's warnings of the open draft (an error stops the
+  builder before the window opens), the note of what changed
   (`MishkaAutomation.Builder.PublishNote`), and at its foot whether a run is in flight, which
   finishes on the live version (a sandbox run tries the draft, so it is not counted). When the form saves, the note goes to the builder
   (`MishkaCmsBuilderWeb.Live.KindHost.publish/1`), which runs its gates and publishes. The form
   starts again with the note that was sent, so a publish the builder refuses leaves the window
-  with what the person typed. The workflow's stage and its runs in flight are read once, when
-  the window opens.
+  with what the person typed. The workflow with its live version and newest number
+  (`MishkaAutomation.Builder.Publishing.read/1`), its runs in flight and the Audit are read once,
+  when the window opens.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -527,6 +541,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
+  alias MishkaAutomationWeb.Builder.Parts
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
 
@@ -543,25 +558,46 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       socket
       |> assign(assigns)
       |> assign_new(:note, fn -> nil end)
-      |> assign_new(:stage, fn -> Publishing.stage(ctx) end)
-      |> assign_new(:running, fn -> in_flight(ctx) end)
+      |> assign_new(:read, fn -> Publishing.read(ctx) end)
+      |> assign_new(:warnings, fn -> warnings(assigns.session, assigns.current_user) end)
 
-    {:ok, new_socket}
+    read = new_socket.assigns.read
+
+    final_socket =
+      new_socket
+      |> assign_new(:stage, fn -> Map.take(read, [:live, :next, :changed?]) end)
+      |> assign_new(:changes, fn -> Publishing.changes(read.workflow) end)
+      |> assign_new(:running, fn -> in_flight(read.workflow, assigns.current_user) end)
+
+    {:ok, final_socket}
   end
 
-  defp in_flight(%{id: id, actor: actor}) do
-    with {:ok, workflow} <- Publishing.workflow(id, actor),
-         {:ok, count} <-
-           MishkaAutomation.Run
-           |> Ash.Query.filter(
-             workflow_id == ^id and sandbox == false and state in [:queued, :running, :waiting]
-           )
-           |> Ash.count(actor: actor, tenant: workflow.site_id) do
-      count
-    else
+  defp in_flight(%MishkaAutomation.Workflow{id: id, site_id: site_id}, actor) do
+    MishkaAutomation.Run
+    |> Ash.Query.filter(
+      workflow_id == ^id and sandbox == false and state in [:queued, :running, :waiting]
+    )
+    |> Ash.count(actor: actor, tenant: site_id)
+    |> case do
+      {:ok, count} -> count
       _unread -> 0
     end
   end
+
+  defp in_flight(_workflow, _actor), do: 0
+
+  # The Audit's warnings of the draft the builder has open, as its Audit lists them
+  # (`MishkaAutomationWeb.Builder.Document.problems/2`); none without an open document.
+  defp warnings(%{document: %{} = document, document_module: module} = session, actor) do
+    ctx = KindHost.ctx(actor, %{"id" => session.resource_id}, Map.get(session, :token))
+
+    document
+    |> module.dump()
+    |> MishkaAutomationWeb.Builder.Document.problems(ctx)
+    |> Enum.filter(&(&1.level == :warning))
+  end
+
+  defp warnings(_session, _actor), do: []
 
   @doc """
   Whether a run is in flight when `stage` (`MishkaAutomation.Builder.Publishing.stage/1`) is
@@ -602,6 +638,35 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
         note={flight(@running, @stage)}
         data-flight={@running}
       >
+        <section class="mb-3" data-testid="publish-changes">
+          <h3 class="m-0 mb-1 text-[12px] font-bold text-(--pb-ink)">
+            {(@stage.live && gettext("Since v%{n}", n: @stage.live)) ||
+              gettext("Nothing is live yet")}
+          </h3>
+          <Parts.changes
+            changes={@changes}
+            same={gettext("The draft is the same as v%{n}.", n: @stage.live)}
+          />
+        </section>
+        <section :if={@warnings != []} class="mb-3" data-testid="publish-warnings">
+          <h3 class="m-0 mb-1 text-[12px] font-bold text-(--pb-warning)">
+            {ngettext(
+              "1 warning from the Audit",
+              "%{count} warnings from the Audit",
+              length(@warnings)
+            )}
+          </h3>
+          <ul class="m-0 flex list-none flex-col gap-1 p-0">
+            <li
+              :for={warning <- @warnings}
+              data-testid="publish-warning"
+              class="rounded-[8px] border border-(--pb-warning-line) bg-(--pb-warning-soft) px-2.5 py-1.5 text-[11.5px] font-medium text-(--pb-warning)"
+            >
+              <span class="font-bold">{warning.message}</span>
+              <span :if={warning[:detail]}>{warning.detail}</span>
+            </li>
+          </ul>
+        </section>
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
           id={@form_id}

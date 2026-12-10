@@ -21,6 +21,7 @@ Repo: [mishka_installer](https://github.com/mishka-group/mishka_installer), or a
 Repo: [mishka_gervaz](https://github.com/mishka-group/mishka_gervaz), or a local checkout or `deps/mishka_gervaz` if you have one.
 
 - Admin forms and tables are gervaz DSL resources: fields, types, filters, actions and error display. Never hand-write form markup or validation display for the admin.
+- **Copy the shape from the shipped admin pages.** Before declaring a gervaz table, form, filter, search box, master site picker or row action, read how the same kind is declared in mishka_cms_core's runtime (`lib/mishka_cms_core/runtime/resources/`: `page.ex`, `layout.ex`, `redirect.ex`), mishka_blog (`lib/mishka_blog/resources/`) and mishka_document (`lib/mishka_document/resources/`), and follow it: the same sections and options, the same master and site handling, the same names. A shape none of them has is a custom template or adapter (see above), or a gervaz change upstream.
 - Before writing a helper, check gervaz for a field type or template helper. Example: `MishkaGervaz.Form.Types.Field.Json.parse_params/2` for JSON fields.
 - Errors reach the user through gervaz's error handling (`MishkaGervaz.Errors.translate_error/2`) as short sentences.
 - A `:link` row action always gets a `path` function. Without one, a link named `:edit` or `:show` makes gervaz build the address itself, and that crashes on the table state (mishka_gervaz#43); with a `path` any name works.

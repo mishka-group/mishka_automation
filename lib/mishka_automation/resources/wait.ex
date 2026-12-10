@@ -39,9 +39,7 @@ defmodule MishkaAutomation.Wait do
       MishkaAutomation.Resources.Fragments.WaitLevel,
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
       # Track D
-      MishkaAutomation.Resources.Fragments.WaitCard,
-      # Track A
-      MishkaAutomation.Resources.Fragments.WaitCards
+      MishkaAutomation.Resources.Fragments.WaitCard
     ]
 
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -110,6 +108,11 @@ defmodule MishkaAutomation.Wait do
 
   actions do
     defaults [:read]
+
+    read :cards do
+      description "Reads the waits of one site, or of every site for a master: the Runs page's waiting tile (`MishkaAutomation.Run.List.tiles/2`)."
+      multitenancy :allow_global
+    end
 
     read :engine_read do
       description "The `:expire` trigger's read: every site's waits in one query when no tenant is given (its scheduler), one site's when it is (its worker)."

@@ -65,6 +65,47 @@ defmodule MishkaAutomation.Builder.TypedTest do
       assert paths[["rules", "retry", "then"]] == "ask"
       refute Map.has_key?(paths, ["rules", "join"])
     end
+
+    test "a script's code and limits are its settings, a number typed as text cast, an empty one left out" do
+      ops =
+        Typed.ops(
+          MishkaAutomation.Builder.ScriptSetup,
+          "calc",
+          %{"code" => "return 1", "time_limit_ms" => "500", "memory_mb" => ""},
+          %{settings: %{"code" => "return 0", "memory_mb" => 8}}
+        )
+
+      assert [%{"path" => ["settings"], "value" => value}] = ops
+      assert value == %{"code" => "return 1", "time_limit_ms" => 500}
+
+      assert Typed.setup_values(MishkaAutomation.Builder.ScriptSetup, value) == %{
+               code: "return 1",
+               time_limit_ms: 500,
+               memory_mb: nil
+             }
+    end
+
+    test "a group's Lua Done when goes under join_options, only with the script rule" do
+      values = %{"mode" => "together", "join" => "script", "join_expression" => "ok >= 2"}
+      ops = Typed.ops(MishkaAutomation.Builder.GroupSetup, "write", values, %{})
+      paths = Map.new(ops, &{&1["path"], &1["value"]})
+      assert paths[["rules", "join_options", "expression"]] == "ok >= 2"
+
+      ops =
+        Typed.ops(MishkaAutomation.Builder.GroupSetup, "write", %{values | "join" => "all"}, %{})
+
+      refute Enum.any?(ops, &(&1["path"] == ["rules", "join_options", "expression"]))
+
+      ops =
+        Typed.ops(
+          MishkaAutomation.Builder.GroupSetup,
+          "write",
+          %{values | "mode" => "in_order"},
+          %{}
+        )
+
+      assert %{"value" => nil} = Enum.find(ops, &(&1["path"] == ["rules", "join_options"]))
+    end
   end
 
   describe "the Guard box" do

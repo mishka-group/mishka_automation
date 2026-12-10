@@ -604,6 +604,18 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  test "a pause the workflow refuses says the rule's sentence in the toast, never \"Validation failed\"",
+       ctx do
+    draft = workflow(ctx, "Never published", false)
+    view = open(ctx.conn)
+
+    view |> render_hook("do_pause", %{"id" => draft.id, "reason" => ""})
+
+    toast = view |> element("[data-role=gervaz-toast][data-tone=error]") |> render()
+    refute toast =~ "Validation failed"
+    assert toast =~ "State must equal active"
+  end
+
   test "Select all that match reaches every match, and the bulk question names them", ctx do
     for n <- 1..21, do: workflow(ctx, "Lane #{n}")
     view = open(ctx.conn)

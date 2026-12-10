@@ -88,7 +88,8 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
     gettext(~s("%{field}" is not part of a workflow. Remove it from the draft.), field: field)
   end
 
-  defp sentence(%{action: :required_fields, field: field} = error, _path) do
+  defp sentence(%{action: action, field: field} = error, _path)
+       when action in [:required_fields, :not_empty] do
     Logger.info("automation draft refused: #{inspect(error)}")
     gettext("%{field} is required.", field: label(field))
   end

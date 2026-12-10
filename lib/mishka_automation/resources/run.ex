@@ -65,6 +65,19 @@ defmodule MishkaAutomation.Run do
   Every change is broadcast in mishka_gervaz's realtime shape, `automation:run:created|updated` for
   every site and `automation:run:<site_id>:created|updated` for one (the Workflows list reads the
   run's workflow row again on them), and on `automation:run:<id>` for one run's page.
+
+  ## On every create and stop
+
+    * A run starts only on a site whose Automation is on (#31,
+      `MishkaAutomation.Resources.Validations.SiteOn`); runs that are going are left alone.
+    * A run a trigger started says so (`MishkaAutomation.Resources.Changes.PutTriggerStart`): its
+      `started_by_kind` is the trigger type's and its `started_by_label` the trigger's title.
+    * A run a person stops says so in its journal
+      (`MishkaAutomation.Resources.Changes.JournalCancelled`); the engine writes every other line
+      (`MishkaAutomation.Engine.Lines`).
+    * A run that fails, or the first run made `held` while none of its workflow's runs waits,
+      tells its workflow's owner, in the bell and by email when the workflow says so (`MishkaAutomation.Resources.Notifiers.TellOwner`); its start and its end
+      are entries of the core's activity log (`MishkaAutomation.Activity`).
   """
 
   use Ash.Resource,
@@ -73,15 +86,12 @@ defmodule MishkaAutomation.Run do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource, AshOban],
-    notifiers: [Ash.Notifier.PubSub],
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.TellOwner],
     fragments: [
       MishkaAutomation.Resources.Fragments.RunAdmin,
       MishkaAutomation.Resources.Fragments.RunNumber,
-      MishkaAutomation.Resources.Fragments.SiteSwitch,
-      MishkaAutomation.Resources.Fragments.RunJournal,
       MishkaAutomation.Resources.Fragments.RunsAdmin,
-      MishkaAutomation.Resources.Fragments.RunPage,
-      MishkaAutomation.Resources.Fragments.RunTriggerStart
+      MishkaAutomation.Resources.Fragments.RunPage
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -201,7 +211,7 @@ defmodule MishkaAutomation.Run do
     create :start do
       description "Starts a run of a workflow of the person's own site by hand, with its input, optionally in the sandbox."
       primary? true
-      accept [:workflow_id, :input, :sandbox, :reason]
+      accept [:workflow_id, :input, :sandbox, :reason, :stand_ins]
 
       argument :draft, :boolean do
         default false
@@ -230,7 +240,7 @@ defmodule MishkaAutomation.Run do
 
     create :master_start do
       description "Starts a run of a workflow of the site `site_id` (the workflow's) by hand: a master."
-      accept [:workflow_id, :input, :sandbox, :reason, :site_id]
+      accept [:workflow_id, :input, :sandbox, :reason, :stand_ins, :site_id]
 
       argument :draft, :boolean do
         default false
@@ -482,6 +492,18 @@ defmodule MishkaAutomation.Run do
     publish_all :update, [:id]
   end
 
+  changes do
+    change MishkaAutomation.Resources.Changes.PutTriggerStart, on: [:create]
+
+    change MishkaAutomation.Resources.Changes.JournalCancelled,
+      on: [:update],
+      where: [action_is([:cancel, :master_cancel])]
+  end
+
+  validations do
+    validate MishkaAutomation.Resources.Validations.SiteOn, on: [:create]
+  end
+
   multitenancy do
     strategy :attribute
     attribute :site_id
@@ -517,6 +539,23 @@ defmodule MishkaAutomation.Run do
     end
 
     attribute :input, :map, allow_nil?: false, default: %{}, public?: true
+
+    attribute :signal_depth, :integer do
+      allow_nil? false
+      default 0
+      public? true
+      constraints min: 0
+
+      description "How many signals of workflows led to this run: 0 when no \"Send a signal\" step started it, one more than the sending run's when one did (`MishkaAutomation.StepType.Signal`)."
+    end
+
+    attribute :stand_ins, :map do
+      allow_nil? false
+      default %{}
+      public? true
+
+      description "A sandbox run's stand-in answers: a step id to `%{\"outcome\" => ..., \"output\" => ...}`, answered in that step's place (`MishkaAutomation.Engine.Sandbox`)."
+    end
 
     attribute :data, :map do
       allow_nil? false

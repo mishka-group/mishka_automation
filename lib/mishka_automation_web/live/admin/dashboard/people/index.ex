@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   alias MishkaAutomation.People.AccessForm
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
   alias MishkaGervaz.Toast
@@ -58,7 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       |> assign(page_title: gettext("People"), context: %{actor: socket.assigns.current_user})
       |> assign(params: %{}, q: nil, project: nil, kind: "all", key: nil)
       |> assign(top: nil, projects: [{gettext("All projects"), "all"}], max_runs: 1)
-      |> assign(shown: 0, more?: false, loading?: true, form_round: 0)
+      |> assign(shown: 0, more?: false, loading?: true, failed?: false, form_round: 0)
       |> stream(:rows, [])
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -79,32 +80,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     new_socket =
       socket
       |> assign(params: Map.take(params, ~w(q project kind)))
-      |> assign(q: words(params["q"]), project: uuid(params["project"]))
-      |> assign(kind: pick(params["kind"], @kinds, "all"))
+      |> assign(q: Helpers.search_text(params["q"]), project: Helpers.uuid(params["project"]))
+      |> assign(kind: Helpers.pick(params["kind"], @kinds, "all"))
       |> read()
 
     {:noreply, new_socket}
   end
-
-  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
-
-  defp words(text) when is_binary(text) do
-    case String.trim(text) do
-      "" -> nil
-      text -> String.slice(text, 0, 120)
-    end
-  end
-
-  defp words(_text), do: nil
-
-  defp uuid(value) when is_binary(value) do
-    case Ecto.UUID.cast(value) do
-      {:ok, id} -> id
-      :error -> nil
-    end
-  end
-
-  defp uuid(_value), do: nil
 
   defp page_path(socket, changes) do
     socket.assigns.params
@@ -136,7 +117,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     args = args(socket.assigns)
 
     socket
-    |> assign(loading?: true, key: args)
+    |> assign(loading?: true, failed?: false, key: args)
     |> start_async(:first, fn ->
       top = Page.top(user)
       {top, Page.projects(user), Page.table(user, args, top, 0)}
@@ -147,7 +128,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     %{current_user: user, top: top} = socket.assigns
 
     socket
-    |> assign(loading?: true, key: args)
+    |> assign(loading?: true, failed?: false, key: args)
     |> start_async(:rows, fn -> Page.table(user, args, top, 0) end)
   end
 
@@ -172,7 +153,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     {:noreply, new_socket}
   end
 
-  def handle_async(_name, {:exit, _reason}, socket),
+  def handle_async(name, {:exit, _reason}, socket) when name in [:first, :rows],
+    do: {:noreply, assign(socket, loading?: false, failed?: true, key: nil)}
+
+  def handle_async(_more, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, loading?: false)}
 
   defp show(socket, page, opts) do
@@ -220,6 +204,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   def handle_event("kind", %{"kind" => kind}, socket) when kind in @kinds,
     do: {:noreply, go(socket, %{"kind" => kind})}
 
+  def handle_event("retry", _params, socket), do: {:noreply, read(socket)}
+
   def handle_event("clear", _params, socket),
     do: {:noreply, push_patch(socket, to: Routes.people_path())}
 
@@ -247,9 +233,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_info({:people_q, text}, socket) do
     new_socket =
-      case words(text) == socket.assigns.q do
+      case Helpers.search_text(text) == socket.assigns.q do
         true -> socket
-        false -> go(socket, %{"q" => words(text)})
+        false -> go(socket, %{"q" => Helpers.search_text(text)})
       end
 
     {:noreply, new_socket}
@@ -257,9 +243,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_info({:people_project, project}, socket) do
     new_socket =
-      case uuid(project) == socket.assigns.project do
+      case Helpers.uuid(project) == socket.assigns.project do
         true -> socket
-        false -> go(socket, %{"project" => uuid(project)})
+        false -> go(socket, %{"project" => Helpers.uuid(project)})
       end
 
     {:noreply, new_socket}
@@ -374,7 +360,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
       <Parts.stats :if={@stats} stats={@stats} />
       <div
-        :if={!@stats}
+        :if={!@stats and !@failed?}
         class="grid grid-cols-5 gap-3.5 max-[1100px]:grid-cols-3 max-[640px]:grid-cols-2"
         data-testid="people-stats-loading"
       >
@@ -392,6 +378,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
           project={@project}
           projects={@projects}
           loading?={@loading?}
+          loaded?={not is_nil(@top)}
+          failed?={@failed?}
           more?={@more?}
           user={@current_user}
           all_sites={@all_sites}
@@ -399,7 +387,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
         <div class="flex min-w-0 flex-col gap-4">
           <Parts.waits waits={(@top && @top.waits) || []} all_sites={@all_sites} />
           <Parts.bots bots={Sample.bots((@top && @top.everyone) || [])} />
-          <Parts.roles roles={(@top && @top.roles) || Enum.map(Page.roles(), &Map.put(&1, :count, 0))} />
+          <Parts.roles
+            roles={(@top && @top.roles) || Enum.map(Page.roles(), &Map.put(&1, :count, nil))}
+            loading?={is_nil(@top) and !@failed?}
+          />
         </div>
       </div>
 

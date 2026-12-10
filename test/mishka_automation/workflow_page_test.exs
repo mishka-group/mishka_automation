@@ -70,6 +70,30 @@ defmodule MishkaAutomation.WorkflowPageTest do
       refute get_in(ctx.workflow.draft, ["metadata", "cards"])
     end
 
+    test "a card wait left to the site is empty, and a set one goes back to the site's", ctx do
+      plain =
+        create_workflow!(
+          %{
+            name: "Plain",
+            project_id: ctx.workflow.project_id,
+            trigger_type: "manual",
+            card_wait: ""
+          },
+          opts(ctx, ctx.publisher)
+        )
+
+      assert plain.card_wait_hours == nil
+
+      back =
+        MishkaAutomation.update_workflow_settings!(
+          ctx.workflow,
+          %{card_wait_hours: nil},
+          opts(ctx, ctx.publisher)
+        )
+
+      assert back.card_wait_hours == nil
+    end
+
     test "are saved with its name and sentence, which its draft follows", ctx do
       assert {:ok, saved} =
                MishkaAutomation.update_workflow_settings(
@@ -245,7 +269,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
       assert kept.max_run_seconds == 0
     end
 
-    test "a run takes the workflow's own limit, 0 for none, and the site's when it has none",
+    test "a run takes the workflow's own limit when it is shorter, and the site's when it sets none",
          ctx do
       {:ok, workflow} =
         MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx, ctx.publisher))
@@ -271,7 +295,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
         )
 
       run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.publisher))
-      assert run.deadline_at == nil
+      assert_in_delta DateTime.diff(run.deadline_at, DateTime.utc_now()), 86_400, 5
     end
   end
 

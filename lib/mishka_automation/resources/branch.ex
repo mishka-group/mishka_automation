@@ -194,7 +194,7 @@ defmodule MishkaAutomation.Branch do
     update :finish do
       description "The branch ended: it locks its gate first, ends only from ready or running, and its gate counts it in this transaction."
       require_atomic? false
-      accept [:state, :output, :error, :data, :current_step_id, :steps_done]
+      accept [:state, :output, :error, :refused, :data, :current_step_id, :steps_done]
       validate attribute_in(:state, [:succeeded, :failed])
       change Changes.LockGate
       change filter(expr(state in [:ready, :running]))
@@ -338,6 +338,14 @@ defmodule MishkaAutomation.Branch do
     attribute :steps_done, :integer, allow_nil?: false, default: 0, public?: true
     attribute :output, :map, public?: true
     attribute :error, :string, public?: true
+
+    attribute :refused, :boolean do
+      allow_nil? false
+      default false
+      public? true
+
+      description "It ended because a person said no (a rejected or ended card with no pipe for that answer)."
+    end
 
     attribute :chunk, :boolean do
       allow_nil? false

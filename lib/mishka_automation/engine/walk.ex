@@ -53,10 +53,14 @@ defmodule MishkaAutomation.Engine.Walk do
       read once per job, `with_blocks/1`) never runs, at any level and whatever a person said: its
       step run fails with `level_gate: :blocked` and the rule in `blocked_by`, and the owner stops
       the cursor with the rule's why.
+    * Every step is handed its run's site and acts as the person who started the run
+      (`with_actor/1`, read once per job; `MishkaAutomation.Engine.Step`).
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
-      edge, or the cursor fails with the step's error.
+      edge, or the cursor fails with the step's error. A step that said another try would fail
+      the same way (`MishkaAutomation.Engine.Piece`'s `{:final, message}`) is not tried again.
     * An edge with `max_visits` is taken at most that many times; one more goes to its
-      `exhausted_to`, or fails the cursor when it has none.
+      `exhausted_to`, ends the cursor when it says `ends_at_cap` (as a step with no edge onwards
+      does), or else fails it.
     * A step that answers the outcome `"changes"` with `"back_to"` in its output (a person asked
       for changes) sends the cursor back to that step, when it has no `changes` edge of its own.
       A run is sent back at most `loops.default` times (`MishkaAutomation.Settings.Defaults`, 2 unless
@@ -75,7 +79,7 @@ defmodule MishkaAutomation.Engine.Walk do
   successor, with `:site_id`, `:run_id`, `:branch_id` and `:step_id`; measurement `:steps_done`.
 
   `[:mishka_cms, :automation_loop, :exhausted]` when a loop's cap is used up and the cursor takes
-  its `exhausted_to`, with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
+  its `exhausted_to` (nil when its path ends there), with `:site_id`, `:run_id`, `:from`, `:to` and `:exhausted_to`.
 
   `[:mishka_cms, :automation_level_gate, :checked]` when the level gate decides about a step that
   acts, with `:site_id`, `:run_id`, `:step_id`, `:level`, `:kind`, `:risk_class` and `:way`
@@ -92,9 +96,11 @@ defmodule MishkaAutomation.Engine.Walk do
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.Trust.Gate
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @refused ["rejected", "timed_out"]
 
@@ -215,18 +221,22 @@ defmodule MishkaAutomation.Engine.Walk do
     place = owner.place(state)
     {answer, resume} = gate_answer(resume(data["resume"], id, visit))
     facts = Gate.of(step)
-    state = with_blocks(state)
+    state = state |> with_blocks() |> with_actor()
     way = way(state, step, facts, answer, visit)
 
     piece = %{
       run_id: state.run.id,
       scope: place.scope,
+      site_id: state.run.site_id,
+      actor_id: state.run.started_by_id,
+      actor: state.run_actor,
       step: step,
       visit: visit,
       attempt: attempt,
       data: owner.given(state),
       resume: resume,
       sandbox: state.run.sandbox,
+      stand_in: stand_in(state.run, step),
       timeout_ms: state |> left() |> min_left(Limits.attempt_ms(step, state.limits))
     }
 
@@ -291,6 +301,28 @@ defmodule MishkaAutomation.Engine.Walk do
       |> Ash.Query.select([:pattern, :why])
       |> Ash.read!()
     end)
+  end
+
+  @doc """
+  The cursor's state with the person its run's steps act as under `:run_actor`: the one who
+  started the run, with their permissions, or nil for a run nobody started. Read once for the job
+  and kept as it goes on: the job's own actor when it is that person (no query), else one read
+  (`MishkaAutomation.Engine.Actor.lookup/1`). A person who is gone is nil here, and their run's
+  steps fail rather than act as nobody (`MishkaAutomation.Engine.Step`).
+  """
+  @spec with_actor(state()) :: state()
+  def with_actor(%{run: %{started_by_id: nil}} = state), do: Map.put_new(state, :run_actor, nil)
+
+  def with_actor(%{run: %{started_by_id: id}} = state),
+    do: Map.put_new_lazy(state, :run_actor, fn -> run_actor(state.opts[:actor], id) end)
+
+  defp run_actor(%{id: id} = actor, id), do: AccessPermissions.with_permissions(actor)
+
+  defp run_actor(_job_actor, id) do
+    case MishkaAutomation.Engine.Actor.lookup(%{"id" => id}) do
+      {:ok, actor} -> actor
+      {:error, _gone} -> nil
+    end
   end
 
   defp way(%{run: %{sandbox: true}}, _step, _facts, _answer, _visit), do: nil
@@ -475,6 +507,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp answered({:done, %{outcome: outcome, output: output} = done}, step_run, piece, state) do
     output = Shapes.to_data(output)
+    Lines.step_log(state.run, piece.step, step_run, Map.get(done, :log, []))
 
     case Hooks.after_run(state.run, piece.step, step_run, outcome, output) do
       :ok ->
@@ -529,7 +562,8 @@ defmodule MishkaAutomation.Engine.Walk do
     state |> state.owner.asked() |> wait()
   end
 
-  defp answered({kind, message}, step_run, piece, state) when kind in [:failed, :uncertain] do
+  defp answered({kind, message}, step_run, piece, state)
+       when kind in [:failed, :final, :uncertain] do
     step_run =
       settle!(state, step_run, %{state: :failed, error: message, ran_ms: ran_ms(piece)})
 
@@ -537,7 +571,7 @@ defmodule MishkaAutomation.Engine.Walk do
     retry = piece.step["retry"]
 
     again(
-      piece.attempt < retry["max_attempts"],
+      kind != :final and piece.attempt < retry["max_attempts"],
       retry,
       message,
       piece,
@@ -555,12 +589,32 @@ defmodule MishkaAutomation.Engine.Walk do
         ran_ms: ran_ms(piece)
       })
 
-    Lines.step_done(state.run, piece.step, settled, outcome, recorded?, Map.get(piece, :ran_ms))
+    Lines.step_done(
+      state.run,
+      piece.step,
+      settled,
+      outcome,
+      recorded?,
+      Map.get(piece, :ran_ms),
+      woke_by(piece, outcome, state)
+    )
 
     state
     |> put_step(piece.step["id"], outcome, output)
     |> go_on(outcome, output)
   end
+
+  # How a person's step woke, as its journal line says it: a card nobody answered in time says
+  # what followed (its wait's card, read once, only then); an answer says the step's outcome.
+  defp woke_by(%{resume: %{"timeout" => true}} = piece, _outcome, state) do
+    case opened(state, Piece.durable_id(Map.put(piece, :resume, nil))) do
+      %{decision: decision} when is_map(decision) -> {:expired, Card.expired_text(decision)}
+      _none -> {:expired, nil}
+    end
+  end
+
+  defp woke_by(%{resume: %{"answer" => _answer}}, outcome, _state), do: {:answered, outcome}
+  defp woke_by(_piece, _outcome, _state), do: nil
 
   defp go_on(%{current: id} = state, "changes", %{"back_to" => to})
        when is_binary(to) and is_map_key(state.steps, to) do
@@ -685,28 +739,31 @@ defmodule MishkaAutomation.Engine.Walk do
   defp step_name(%{"name" => name}) when is_binary(name) and name != "", do: name
   defp step_name(%{"id" => id}), do: id
 
+  defp named(state, id), do: step_name(state.steps[id] || %{"id" => id})
+
   defp take(edge, state) do
     key = "#{edge.from}>#{edge.to}:#{edge.on}"
     taken = (get_in(state.data, ["edges", key]) || 0) + 1
     over(edge.max_visits && taken > edge.max_visits, edge, key, taken, state)
   end
 
+  defp over(true, %{exhausted_to: nil, ends_at_cap: true} = edge, _key, _taken, state) do
+    exhausted(state, edge)
+    state.owner.ended(state, nil)
+  end
+
   defp over(true, %{exhausted_to: nil} = edge, _key, _taken, state) do
     message =
-      gettext("The loop from %{from} to %{to} reached its limit.", from: edge.from, to: edge.to)
+      gettext("The loop from %{from} to %{to} reached its limit.",
+        from: named(state, edge.from),
+        to: named(state, edge.to)
+      )
 
     fail(state, message)
   end
 
   defp over(true, edge, _key, _taken, state) do
-    :telemetry.execute([:mishka_cms, :automation_loop, :exhausted], %{}, %{
-      site_id: state.run.site_id,
-      run_id: state.run.id,
-      from: edge.from,
-      to: edge.to,
-      exhausted_to: edge.exhausted_to
-    })
-
+    exhausted(state, edge)
     move(state, edge.exhausted_to)
   end
 
@@ -714,6 +771,16 @@ defmodule MishkaAutomation.Engine.Walk do
     state
     |> put_in_data(["edges", key], taken)
     |> move(edge.to)
+  end
+
+  defp exhausted(state, edge) do
+    :telemetry.execute([:mishka_cms, :automation_loop, :exhausted], %{}, %{
+      site_id: state.run.site_id,
+      run_id: state.run.id,
+      from: edge.from,
+      to: edge.to,
+      exhausted_to: edge.exhausted_to
+    })
   end
 
   defp move(state, to) do
@@ -905,4 +972,23 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp wait_ms(nil), do: 0
   defp wait_ms(until), do: max(DateTime.diff(until, DateTime.utc_now(), :millisecond), 0)
+
+  @doc """
+  What a sandbox run does with `step` instead of the default (`MishkaAutomation.Engine.Sandbox`):
+  the run's own stand-in for it (`MishkaAutomation.Run`'s `stand_ins`), else the answer its author
+  picked in the Builder (`%{"outcome" => ..., "output" => ...}`) or `%{"mode" => "run"}` for "Run
+  it for real". Nil for a real run, or a step left to the default.
+  """
+  @spec stand_in(map(), map()) :: map() | nil
+  def stand_in(%{sandbox: true} = run, %{"id" => id} = step) do
+    Map.get(run.stand_ins || %{}, id) || choice(step["sandbox"])
+  end
+
+  def stand_in(_run, _step), do: nil
+
+  defp choice(%{"mode" => "answer"} = choice),
+    do: %{"outcome" => choice["outcome"], "output" => choice["output"] || %{}}
+
+  defp choice(%{"mode" => "run"}), do: %{"mode" => "run"}
+  defp choice(_choice), do: nil
 end

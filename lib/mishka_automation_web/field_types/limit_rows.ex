@@ -12,7 +12,9 @@ defmodule MishkaAutomationWeb.FieldTypes.LimitRows do
   `MishkaAutomation.Settings.SiteLimits.Row`), the keys the field's `options`
   (`MishkaAutomation.Settings.LimitsForm.keys/1`), so a row a plugin adds is drawn and saved with
   the rest. A row that differs from what is saved has the amber edge; a refused row has the rose
-  edge and its sentence under it (`key_errors?/0`). A switch posts `false` when it is off. The
+  edge and its sentence under it (`key_errors?/0`). A switch posts `false` when it is off,
+  which gervaz's `:key_map` drops, so a switch the form's value does not name is drawn off (a
+  switch on by default, such as "Run Lua scripts", can be turned off). The
   stock label above the field is not drawn (`MishkaAutomationWeb.UIAdapter.field_wrapper/1`).
   """
 
@@ -28,12 +30,11 @@ defmodule MishkaAutomationWeb.FieldTypes.LimitRows do
   @impl true
   def render(assigns, _config) do
     saved = assigns.state.defaults[:limits] || %{}
-    held = if is_map(assigns.value), do: assigns.value, else: %{}
     key_errors = assigns[:key_errors] || %{}
 
     rows =
       for row <- assigns.state.defaults[:rows] || [] do
-        value = Map.get(held, row.name, Map.get(saved, row.name))
+        value = held(assigns.value, row, saved)
 
         %{
           row: row,
@@ -134,6 +135,10 @@ defmodule MishkaAutomationWeb.FieldTypes.LimitRows do
     </span>
     """
   end
+
+  defp held(%{} = held, %{type: :boolean, name: name}, _saved), do: Map.get(held, name, false)
+  defp held(%{} = held, %{name: name}, saved), do: Map.get(held, name, Map.get(saved, name))
+  defp held(_nothing, %{name: name}, saved), do: Map.get(saved, name)
 
   defp border(%{errors: [_ | _]}), do: "border-[#d98a9a]"
   defp border(%{changed?: true}), do: "border-[#e3cf9a]"

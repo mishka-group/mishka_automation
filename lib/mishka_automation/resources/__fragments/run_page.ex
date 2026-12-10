@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
       it was made from and the step it began at;
     * `newer_runs`, the runs of its workflow started after it, counted as `newer_count`, the
       newest of them `newest_id` ("{n} newer runs started since", "Follow the newest run");
+    * `card_ends`, how each card it asked a person at a step ended ("2 steps were approved. One
+      card ended with no answer.");
     * `:start_from`, "Run again from this step": a new run of the same workflow with the same
       input and sandbox, whose steps before the failed one are kept, not run again
       (`MishkaAutomation.Resources.Changes.StartFrom`).
@@ -91,6 +93,16 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
       public? true
       sort inserted_at: :desc
       description "The newest run of its workflow, when one started after it."
+    end
+
+    list :card_ends, :waits, :answer_kind do
+      public? true
+      include_nil? true
+      filter expr(kind == :decision and purpose == :step and state in [:answered, :expired])
+      multitenancy :bypass
+      authorize? false
+
+      description "How each card it asked a person at a step ended, in every branch: the answer's kind, nil for one nobody answered in time."
     end
   end
 end

@@ -50,8 +50,17 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     end)
   end
 
-  defp choices(site_id),
-    do: %{site_limit: Defaults.get(site_id).runs.max_seconds}
+  defp choices(site_id) do
+    runs = Defaults.get(site_id).runs
+    cards = MishkaAutomation.Decisions.Settings.get(site_id)
+
+    %{
+      site_limit: runs.max_seconds,
+      count_waiting: runs.count_waiting,
+      card_hours: cards.ends_after,
+      remind_minutes: cards.remind_after
+    }
+  end
 
   @impl true
   def handle_event("discard", _params, %{assigns: %{dirty: true}} = socket) do
@@ -189,7 +198,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
 
   defp delete_text(_workflow), do: gettext("It has no runs, so it can be deleted now.")
 
-  @doc "What the settings form opens with for `workflow`, with the choices read for it."
+  @doc """
+  What the settings form opens with for `workflow`, with the choices read for it: the site's run
+  limit (`site_limit`), whether it counts time waiting for a person (`count_waiting`), and its
+  cards' wait and reminder (`card_hours`, `remind_minutes`) under `site`, so the form names the
+  site's defaults and says when the site's limit ends a run or a card first.
+  """
   @spec defaults(map(), map()) :: map()
   def defaults(workflow, choices) do
     %{
@@ -206,7 +220,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       step_retries: value(workflow.step_retries),
       max_run_seconds: value(workflow.max_run_seconds),
       keep_days: value(workflow.keep_days),
-      run_limits: run_limits(workflow.max_run_seconds, choices.site_limit)
+      run_limits: run_limits(workflow.max_run_seconds, choices.site_limit),
+      site: choices
     }
   end
 
@@ -221,7 +236,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   @spec run_limits(non_neg_integer() | nil, non_neg_integer() | nil) :: [{String.t(), String.t()}]
   def run_limits(own, site) do
     choices = [
-      {gettext("The site default (%{time})", time: seconds(site)), ""},
+      {gettext("The site default (%{time})", time: duration(site)), ""},
       {gettext("2 minutes"), "120"},
       {gettext("10 minutes"), "600"},
       {gettext("1 hour"), "3600"},
@@ -231,14 +246,16 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
 
     case own in [nil, 0, 120, 600, 3600, 86_400] do
       true -> choices
-      false -> choices ++ [{seconds(own), to_string(own)}]
+      false -> choices ++ [{duration(own), to_string(own)}]
     end
   end
 
-  defp seconds(nil), do: gettext("no limit")
-  defp seconds(0), do: gettext("no limit")
-  defp seconds(s) when rem(s, 86_400) == 0, do: ngettext("1 day", "%{count} days", div(s, 86_400))
-  defp seconds(s) when rem(s, 3600) == 0, do: ngettext("1 hour", "%{count} hours", div(s, 3600))
-  defp seconds(s) when rem(s, 60) == 0, do: ngettext("1 minute", "%{count} minutes", div(s, 60))
-  defp seconds(s), do: ngettext("1 second", "%{count} seconds", s)
+  @doc ~s(A time in seconds in words: "no limit" for none or `0`, "1 day", "2 hours", "10 minutes".)
+  @spec duration(non_neg_integer() | nil) :: String.t()
+  def duration(nil), do: gettext("no limit")
+  def duration(0), do: gettext("no limit")
+  def duration(s) when rem(s, 86_400) == 0, do: ngettext("1 day", "%{count} days", div(s, 86_400))
+  def duration(s) when rem(s, 3600) == 0, do: ngettext("1 hour", "%{count} hours", div(s, 3600))
+  def duration(s) when rem(s, 60) == 0, do: ngettext("1 minute", "%{count} minutes", div(s, 60))
+  def duration(s), do: ngettext("1 second", "%{count} seconds", s)
 end

@@ -108,6 +108,22 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {:ok, %Definition{}} = Definition.builder(attrs)
     end
 
+    test "a group's join is named after its join rule unless it waits for every branch" do
+      join_name = fn attrs -> Enum.find(attrs["steps"], &(&1["type"] == "join"))["name"] end
+      counted = %{"join" => "approvals", "count" => 2}
+
+      approvals =
+        compiled(
+          draft([group("teams", "together", counted)], [ask("one", "teams"), ask("two", "teams")])
+        )
+
+      every = compiled(draft([group("share", "together")], [http("blog", "share")]))
+
+      assert join_name.(approvals) =~ "Enough approvals"
+      refute join_name.(approvals) =~ "wait for all"
+      assert join_name.(every) =~ "wait for all"
+    end
+
     test "for each is a map over the group's list, its steps in a chain, and a join" do
       rules = %{"items" => "input.urls"}
 

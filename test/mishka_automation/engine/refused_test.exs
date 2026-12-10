@@ -4,10 +4,10 @@
 
 defmodule MishkaAutomation.Engine.RefusedTest do
   @moduledoc """
-  #30: "Reject and stop the run", and "An ended card is never approved; its run is stopped". A
-  person's step refused (rejected, or nobody answered in time) with no pipe for that answer stops
-  the run: it ends `cancelled`, says why, and its journal says it was stopped. A pipe for the
-  answer is still followed.
+  #30: "Reject and stop the run". A person's step refused (rejected, or nobody answered in time
+  and the step is set to reject then) with no pipe for that answer stops the run: it ends
+  `cancelled`, says why, and its journal says it was stopped. A pipe for the answer is still
+  followed.
   """
 
   use MishkaAutomation.Test.Case, async: false
@@ -112,7 +112,7 @@ defmodule MishkaAutomation.Engine.RefusedTest do
     assert reload(ctx, run).state == :cancelled
   end
 
-  test "an approval nobody answered in time stops the run: an ended card is never approved",
+  test "an approval nobody answered in time, with no pipe for a rejection, stops the run",
        ctx do
     run = run!(ctx, [ask("approval")])
 

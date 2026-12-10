@@ -119,8 +119,9 @@ defmodule MishkaAutomation.MixProject do
       extra_applications: [:logger],
       mod: {MishkaAutomation.Application, []},
       # The engine's Oban queues: runs, and the branches of a group (their own, so a group of
-      # many items never holds every slot runs, wakes and expiries need). The CMS adds every extension's declared queues to its own Oban
-      # config (`MishkaCmsCore.Runtime.Handlers.BootHandler.extension_queues/2`), so its AshOban
+      # many items never holds every slot runs, wakes and expiries need). The CMS adds every
+      # extension's declared queues to its own Oban config
+      # (`MishkaCmsCore.Runtime.Handlers.BootHandler.extension_queues/2`), so its AshOban
       # triggers have their queue without the host naming Automation; the host's own entry wins.
       env: [oban_queues: [automation: 10, automation_branches: 10]]
     ]
@@ -129,6 +130,8 @@ defmodule MishkaAutomation.MixProject do
   # Run "mix help deps" to learn about dependencies.
   defp deps do
     [
+      {:lua, "~> 1.0"},
+      {:ash_lua, "~> 0.2.3"},
       # Jido asks whether OpenTelemetry is there at every Durable checkpoint; with no module the
       # code server searches every code path each time (87 times per run). The API alone, with no
       # SDK, answers at once and records nothing (ADR 0005).
@@ -138,7 +141,7 @@ defmodule MishkaAutomation.MixProject do
       # names: the engine needs Jido.Durable as it is on main (ADR 0004). A pin moves only in its
       # own commit, after the suite passes. `override` makes this pin the one Mix uses.
       {:jido,
-       github: "agentjido/jido", ref: "14424fe453919d518410e3bbd4b959a7981056bc", override: true},
+       github: "agentjido/jido", ref: "0436cbafc94057e0a6e94149ac30a3b9b9ca21b4", override: true},
       # Ash resources and actions as Jido actions, for Jido 3. Its Hex 3.0.0-beta.1 pins zoi 0.18.7
       # and cannot sit beside Jido 3, so the release/v3 branch.
       {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},

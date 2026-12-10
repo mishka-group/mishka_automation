@@ -5,6 +5,7 @@
 defmodule MishkaAutomationWeb.Builder.DocumentTest do
   use MishkaAutomation.Test.Case, async: true
 
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.Graph
@@ -96,6 +97,121 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:ok, %{saved_at: saved}} = Document.save(Graph.dump(graph), ctx(ctx))
     assert {:ok, %{saved_at: ^saved}} = Document.load(ctx(ctx))
   end
+
+  describe "the draft stamp" do
+    test "an older session's save is refused and the workflow keeps the newer draft", ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      from_a = graph |> Graph.dump() |> named("fetch", "From A")
+      from_b = graph |> Graph.dump() |> named("fetch", "From B")
+
+      assert {:ok, %{stamp: newer}} = Document.save(from_b, stamped(ctx, stamp))
+      assert newer == stamp + 1
+
+      assert {:error, "Someone saved a newer draft; reload to see it."} =
+               Document.save(from_a, stamped(ctx, stamp))
+
+      assert {:ok, %{document: kept, stamp: ^newer}} = Document.load(ctx(ctx))
+      assert Graph.get(kept, "fetch").label == "From B"
+
+      assert {:ok, %{stamp: next}} = Document.save(from_a, stamped(ctx, newer))
+      assert next == newer + 1
+    end
+
+    test "a publish or a pause between two saves leaves the stamp, so the next save goes through",
+         %{admin: admin, workflow: workflow} = ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      document = Graph.dump(graph)
+
+      assert {:ok, published} =
+               MishkaAutomation.Scope.update(workflow, :publish, %{note: "First"}, admin)
+
+      assert {:ok, %{stamp: ^stamp}} = Document.load(ctx(ctx))
+      assert {:ok, %{stamp: saved}} = Document.save(document, stamped(ctx, stamp))
+
+      assert {:ok, _paused} = MishkaAutomation.Scope.update(published, :pause, %{}, admin)
+      assert {:ok, %{stamp: ^saved}} = Document.load(ctx(ctx))
+      assert {:ok, %{stamp: _next}} = Document.save(document, stamped(ctx, saved))
+    end
+
+    test "a restore between two saves moves the stamp, so the older session's save is refused",
+         %{admin: admin, workflow: workflow, site: site} = ctx do
+      {:ok, published} = MishkaAutomation.Scope.update(workflow, :publish, %{note: "v1"}, admin)
+
+      %{live_version: first} =
+        Ash.load!(published, [:live_version], actor: admin, tenant: site.id)
+
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      document = named(Graph.dump(graph), "fetch", "Fetch it again")
+
+      assert {:ok, restored} =
+               MishkaAutomation.Scope.update(published, :restore, %{version_id: first.id}, admin)
+
+      assert restored.draft_revision == stamp + 1
+
+      assert {:error, "Someone saved a newer draft; reload to see it."} =
+               Document.save(document, stamped(ctx, stamp))
+
+      assert {:ok, %{stamp: newer}} = Document.load(ctx(ctx))
+      assert {:ok, %{stamp: _next}} = Document.save(document, stamped(ctx, newer))
+    end
+
+    test "a level lowered between two saves leaves the stamp, and the save keeps the lower level",
+         %{admin: admin, workflow: workflow} = ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+
+      assert {:ok, lowered} =
+               MishkaAutomation.Scope.update(
+                 workflow,
+                 :lower_level,
+                 %{level: 1, reason: "Too early"},
+                 admin
+               )
+
+      assert lowered.draft_revision == stamp
+      assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))
+
+      kept = Ash.get!(Workflow, workflow.id, action: :read_any, actor: admin)
+      assert kept.level == 1
+      assert kept.draft["limits"]["level"] == 1
+    end
+
+    test "a rename from the builder between two saves leaves the stamp, and the save keeps the new name",
+         %{admin: admin, workflow: workflow} = ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+
+      assert {:ok, _renamed} =
+               MishkaAutomation.Builder.RenameWorkflow
+               |> Ash.Changeset.for_create(
+                 :rename,
+                 %{workflow_id: workflow.id, name: "Publish well", description: "Posts it"},
+                 actor: admin
+               )
+               |> Ash.create()
+
+      assert {:ok, %{stamp: ^stamp}} = Document.load(ctx(ctx))
+      assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))
+
+      kept = Ash.get!(Workflow, workflow.id, action: :read_any, actor: admin)
+      assert kept.name == "Publish well"
+      assert kept.draft["meta"]["name"] == "Publish well"
+      assert kept.draft["meta"]["description"] == "Posts it"
+    end
+
+    test "a save handed no stamp writes over what the workflow holds", ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))
+      assert {:ok, %{stamp: written}} = Document.save(Graph.dump(graph), ctx(ctx))
+      assert written == stamp + 2
+    end
+  end
+
+  defp stamped(ctx, stamp), do: Map.put(ctx(ctx), :stamp, stamp)
+
+  defp named(document, id, label),
+    do: %{
+      document
+      | nodes: Enum.map(document.nodes, &if(&1.id == id, do: %{&1 | label: label}, else: &1))
+    }
 
   test "a draft read back from the graph is the draft that was stored", ctx do
     {:ok, %{document: graph}} = Document.load(ctx(ctx))
@@ -686,6 +802,186 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
       assert :ok = Document.check(%{kind: :rename, id: "fetch", label: long}, plain, %{})
       assert {:error, _} = Document.check(%{kind: :rename, id: "fetch", label: " "}, plain, %{})
+    end
+  end
+
+  describe "Lua, written only with the script permission" do
+    setup ctx do
+      editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
+
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.workflow.project_id, user_id: editor.id, role: :editor},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      {:ok, %{document: graph}} = Document.load(ctx(ctx))
+      %{editor: editor, graph: graph, plain: Graph.dump(graph)}
+    end
+
+    defp lua_node(id, code),
+      do: %{
+        "id" => id,
+        "type" => "script.lua",
+        "label" => "Lua",
+        "data" => %{"settings" => %{"code" => code}}
+      }
+
+    test "a save the workflow refuses says the rule's sentence, never \"Validation failed\"",
+         %{graph: graph, editor: editor, workflow: workflow} do
+      {:ok, op} = Op.build(%{kind: :add_node, container: "collect", item: lua_node("lua", "")})
+      {:ok, with_lua, _focus} = Op.apply_to(op, graph)
+
+      assert {:error, sentence} =
+               Document.save(Graph.dump(with_lua), %{actor: editor, id: workflow.id})
+
+      assert sentence == ScriptWriter.refusal()
+      refute sentence =~ "Validation failed"
+    end
+
+    test "check/3 refuses a new script, a changed one or a Lua join to a person without it",
+         %{plain: plain, graph: graph, editor: editor} do
+      refused = {:error, ScriptWriter.refusal()}
+      ctx = %{actor: editor}
+      add = %{kind: :add_node, container: "collect", item: lua_node("lua", "return 1")}
+
+      assert Document.check(add, plain, ctx) == refused
+      assert Document.check(add, plain, %{}) == refused
+
+      {:ok, op} = Op.build(add)
+      {:ok, with_lua, _focus} = Op.apply_to(op, graph)
+      lua = Graph.dump(with_lua)
+      code = %{kind: :set_data, id: "lua", path: ["settings", "code"], value: "return 2"}
+
+      assert Document.check(code, lua, ctx) == refused
+      assert Document.check(%{code | value: "return 1"}, lua, ctx) == :ok
+
+      assert Document.check(%{code | path: ["settings", "time_limit_ms"], value: 9}, lua, ctx) ==
+               :ok
+
+      join = %{kind: :set_data, id: "decide", path: ["rules"], value: %{"join" => "script"}}
+      assert Document.check(join, plain, ctx) == refused
+
+      assert Document.check(%{kind: :replace, graph: with_lua}, plain, ctx) == refused
+      assert Document.check(%{kind: :replace, graph: with_lua}, lua, ctx) == :ok
+
+      assert Document.check(
+               %{kind: :replace, graph: with_lua},
+               plain,
+               Map.put(ctx, :catch_up, false)
+             ) == refused
+
+      group = %{
+        kind: :add_container,
+        item: %{
+          "id" => "gate",
+          "label" => "Gate",
+          "data" => %{"rules" => %{"join" => "script", "join_options" => %{"expression" => "ok"}}}
+        }
+      }
+
+      assert Document.check(group, plain, ctx) == refused
+    end
+
+    test "check/3 refuses a Lua loop's new or changed expression to a person without it, " <>
+           "not its rounds",
+         %{plain: plain, editor: editor, admin: admin} do
+      refused = {:error, ScriptWriter.refusal()}
+      ctx = %{actor: editor}
+      loop = Enum.find(plain.edges, &(&1.from == "decide"))
+      script = %{kind: :set_data, id: loop.id, path: ["script"], value: "round < 1"}
+
+      assert Document.check(script, plain, ctx) == refused
+      assert Document.check(script, plain, %{actor: admin}) == :ok
+
+      edges =
+        Enum.map(plain.edges, fn
+          %{id: id} = edge when id == loop.id ->
+            %{edge | data: Map.put(edge.data || %{}, "script", "round < 1")}
+
+          edge ->
+            edge
+        end)
+
+      lua = %{plain | edges: edges}
+
+      assert Document.check(%{script | value: "round < 2"}, lua, ctx) == refused
+      assert Document.check(%{script | value: "round < 1"}, lua, ctx) == :ok
+      assert Document.check(%{script | path: ["at_cap"], value: "fail"}, lua, ctx) == :ok
+      assert Document.check(%{script | value: nil}, lua, ctx) == :ok
+
+      add = %{
+        kind: :add_edge,
+        item: %{
+          "from" => "collect",
+          "to" => "collect",
+          "max_visits" => 2,
+          "data" => %{"kind" => "script_loop", "script" => "true"}
+        }
+      }
+
+      assert Document.check(add, plain, ctx) == refused
+    end
+
+    test "check/3 lets a catch-up bring in a script someone else saved, to a person without it, " <>
+           "while the workflow still refuses that person's own script",
+         %{plain: plain, graph: graph, editor: editor, workflow: workflow} do
+      add = %{kind: :add_node, container: "collect", item: lua_node("lua", "return 1")}
+      {:ok, op} = Op.build(add)
+      {:ok, with_lua, _focus} = Op.apply_to(op, graph)
+      caught_up = %{actor: editor, catch_up: true}
+
+      assert Document.check(%{kind: :replace, graph: Graph.dump(with_lua)}, plain, caught_up) ==
+               :ok
+
+      assert {:error, sentence} =
+               Document.save(Graph.dump(with_lua), %{actor: editor, id: workflow.id})
+
+      assert sentence == ScriptWriter.refusal()
+    end
+
+    test "a save adding a second Lua loop between the same groups is refused to a person without it",
+         %{plain: plain, editor: editor, admin: admin, workflow: workflow} do
+      loop = Enum.find(plain.edges, &(&1.from == "decide"))
+      scripted = %{loop | data: Map.put(loop.data || %{}, "script", "round < 1")}
+
+      held = %{
+        plain
+        | edges: Enum.map(plain.edges, &if(&1.id == loop.id, do: scripted, else: &1))
+      }
+
+      assert {:ok, %{stamp: stamp}} = Document.save(held, %{actor: admin, id: workflow.id})
+
+      added = %{scripted | id: "p9", data: Map.put(scripted.data, "script", "os.time() > 0")}
+      twice = %{held | edges: [added | held.edges]}
+
+      assert {:error, sentence} =
+               Document.save(twice, %{actor: editor, id: workflow.id, stamp: stamp})
+
+      assert sentence == ScriptWriter.refusal()
+
+      assert Document.check(%{kind: :replace, graph: twice}, held, %{actor: editor}) ==
+               {:error, ScriptWriter.refusal()}
+    end
+
+    test "check/3 lets the same person move or remove a script, and a writer write one",
+         %{plain: plain, graph: graph, editor: editor, admin: admin} do
+      add = %{kind: :add_node, container: "collect", item: lua_node("lua", "return 1")}
+      {:ok, op} = Op.build(add)
+      {:ok, with_lua, _focus} = Op.apply_to(op, graph)
+      lua = Graph.dump(with_lua)
+
+      for op <- [
+            %{kind: :move_node, id: "lua", container: "decide", index: 1},
+            %{kind: :remove_node, id: "lua"},
+            %{kind: :rename, id: "lua", label: "Count"}
+          ],
+          do: assert(Document.check(op, lua, %{actor: editor}) == :ok)
+
+      assert Document.check(add, plain, %{actor: admin}) == :ok
+
+      code = %{kind: :set_data, id: "lua", path: ["settings", "code"], value: "return 2"}
+      assert Document.check(code, lua, %{actor: admin}) == :ok
     end
   end
 

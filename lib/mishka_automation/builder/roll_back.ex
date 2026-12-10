@@ -74,6 +74,8 @@ defmodule MishkaAutomation.Builder.RollBack do
     attribute :reason, :string, public?: true
     attribute :number, :integer, public?: true
     attribute :draft, :map, public?: true
+    attribute :stamp, :integer, public?: true
+    attribute :saved_at, :utc_datetime_usec, public?: true
     attribute :said, :string, public?: true
   end
 end

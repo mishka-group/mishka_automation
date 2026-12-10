@@ -10,6 +10,9 @@ defmodule MishkaAutomation.Builder.PipeSetup do
 
     * Success path, Failure path: the outcome of the step before it that it follows;
     * Loop: its rounds and what a run does when they are used up;
+    * Loop while Lua (`MishkaAutomation.PipeKind.ScriptLoop`): the loop's, and the Lua
+      expression it goes round while (`script`, a code box), read-only for a person without the
+      script permission (`script_writer?` in `defaults`), who is not offered the kind either;
     * an extension's kind with `settings/0`: its guarded_struct's fields, handed to its `apply/3`
       as `params["settings"]`;
     * Condition: the "When" line, which is its own form (`MishkaAutomation.Builder.PipeRule`).
@@ -18,13 +21,15 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   (`MishkaAutomationWeb.Builder.Document.convert/5`), "Made it the failure path" in History. A
   kind that refuses says its sentence under the field. The form is opened with `defaults`
   naming the session (`token`, `actor`, `workflow_id`), the pipe (`subject`), its values (`kind`,
-  `on`, `max_visits`, `at_cap`, `name`) and the choices (`kinds`, `outcomes` by kind,
+  `on`, `max_visits`, `at_cap`, `script`, `name`) and the choices (`kinds`, `outcomes` by kind,
   `settings_modules` by kind).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{PipeSetup, Typed}
+  alias MishkaAutomation.{PipeKind, Plugins}
+  alias MishkaAutomation.PipeKind.ScriptLoop
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.FormState
   alias MishkaCmsBuilder.{DocumentSession, Graph}
@@ -47,7 +52,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
 
       fields do
         field :kind, :segmented do
-          options fn state -> state.defaults[:kinds] || [] end
+          options &PipeSetup.kinds/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A run takes it") end
@@ -64,7 +69,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
         end
 
         field :max_visits, :number do
-          visible fn state -> PipeSetup.chosen(state) == "loop" end
+          visible &PipeSetup.looped?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "At most this many rounds") end
@@ -79,10 +84,31 @@ defmodule MishkaAutomation.Builder.PipeSetup do
             ]
           end
 
-          visible fn state -> PipeSetup.chosen(state) == "loop" end
+          visible &PipeSetup.looped?/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "When the rounds are used up") end
+          end
+        end
+
+        field :script, :textarea do
+          readonly &Typed.lua_read_only?/1
+          visible fn state -> PipeSetup.chosen(state) == PipeSetup.script_loop() end
+
+          ui do
+            label fn ->
+              dgettext("mishka_gervaz", "Go round again while this Lua expression is true")
+            end
+
+            rows 3
+            extra %{code: "lua", completions: :loop}
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It reads round (the rounds already gone, 0 the first time) and the run's input, steps and trigger, and calls nothing. For example: round < 3 and steps.check.output.score < 8. The rounds above still cap it. Writing it needs the script permission."
+              )
+            end
           end
         end
 
@@ -124,7 +150,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     defaults [:read]
 
     create :keep do
-      accept [:kind, :on, :max_visits, :at_cap, :settings, :name]
+      accept [:kind, :on, :max_visits, :at_cap, :script, :settings, :name]
       manual Typed.Kept
     end
   end
@@ -135,6 +161,11 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     attribute :on, :string, public?: true
     attribute :max_visits, :integer, public?: true
     attribute :at_cap, :string, public?: true
+
+    attribute :script, :string,
+      public?: true,
+      constraints: [trim?: false, allow_empty?: true]
+
     attribute :settings, :map, public?: true
     attribute :name, :string, public?: true
   end
@@ -142,6 +173,36 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   @doc "The kind picked in the form right now, else the pipe's."
   @spec chosen(map()) :: String.t()
   def chosen(state), do: FormState.value(state, :kind, (state.defaults || %{})[:kind] || "always")
+
+  @doc "The key of the Lua loop kind (`MishkaAutomation.PipeKind.ScriptLoop`)."
+  @spec script_loop() :: String.t()
+  def script_loop, do: Plugins.key(ScriptLoop)
+
+  @doc "Whether the picked kind goes back (`MishkaAutomation.PipeKind.back?/1`), so it has rounds."
+  @spec looped?(map()) :: boolean()
+  def looped?(state) do
+    case Plugins.fetch(:pipe_kinds, chosen(state)) do
+      {:ok, kind} -> PipeKind.back?(kind)
+      :error -> false
+    end
+  end
+
+  @doc """
+  The kinds the switch offers, from `defaults[:kinds]`: a person who may not write Lua
+  (`MishkaAutomation.Builder.Typed.lua_read_only?/1`) is not offered the Lua loop, unless the pipe
+  already is one, so the form still shows what it holds.
+  """
+  @spec kinds(map()) :: [map()]
+  def kinds(%{defaults: defaults} = state) when is_map(defaults) do
+    kinds = defaults[:kinds] || []
+
+    case Typed.lua_read_only?(state) and defaults[:kind] != script_loop() do
+      true -> Enum.reject(kinds, &(&1.value == script_loop()))
+      false -> kinds
+    end
+  end
+
+  def kinds(_state), do: []
 
   @doc "The outcomes the picked kind may follow, `{words, outcome}`; none for a kind without."
   @spec outcomes(map()) :: [{String.t(), String.t()}]
@@ -198,7 +259,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   defp kind_params(values, key, pipe, state) do
     kept =
       case key == pipe["kind"] do
-        true -> Map.take(values, ["on", "max_visits", "at_cap"])
+        true -> Map.take(values, ["on", "max_visits", "at_cap", "script"])
         false -> %{}
       end
 
@@ -230,24 +291,33 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     end
   end
 
-  # The one field typed in this change when the kind stays, so typing a name or the rounds is one
-  # History row (`field:` of `MishkaCmsBuilder.DocumentSession.apply_ops/4`); a new kind, or both
-  # at once, is a change of its own.
+  # The one field typed in this change when the kind stays, so typing a name, the rounds or a Lua
+  # loop's expression is one History row (`field:` of `MishkaCmsBuilder.DocumentSession.apply_ops/4`);
+  # a new kind, or two at once, is a change of its own.
   defp typed_field(values, key, %{"kind" => key} = pipe) do
-    name? = String.trim(values["name"] || "") != (pipe["label"] || "")
+    typed =
+      Enum.filter(
+        [
+          {"name", String.trim(values["name"] || "") != (pipe["label"] || "")},
+          {"max_visits", typed?(values, pipe, "max_visits")},
+          {"script", typed?(values, pipe, "script")}
+        ],
+        &elem(&1, 1)
+      )
 
-    rounds? =
-      Map.has_key?(values, "max_visits") and
-        to_text(values["max_visits"]) != to_text(pipe["max_visits"])
-
-    case {name?, rounds?} do
-      {true, false} -> "name"
-      {false, true} -> "max_visits"
-      _other -> nil
+    case typed do
+      [{field, true}] -> field
+      _none_or_more -> nil
     end
   end
 
   defp typed_field(_values, _key, _pipe), do: nil
+
+  defp typed?(values, pipe, field),
+    do: Map.has_key?(values, field) and filled(values[field]) != filled(pipe[field])
+
+  defp filled(value) when value in [nil, ""], do: nil
+  defp filled(value), do: to_string(value)
 
   defp same?(graph, %{"kind" => "set_edge", "id" => id, "item" => item}) do
     edge = Graph.get(graph, id)
@@ -268,7 +338,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   defp refused(values, key) do
     cond do
       String.length(String.trim(values["name"] || "")) > 28 -> :name
-      key == "loop" -> :max_visits
+      key in ["loop", script_loop()] -> :max_visits
       values["on"] not in [nil, ""] -> :on
       true -> :kind
     end

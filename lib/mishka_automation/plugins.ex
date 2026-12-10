@@ -14,17 +14,17 @@ defmodule MishkaAutomation.Plugins do
 
   | Kind | Event | Behaviour | Core keys |
   |---|---|---|---|
-  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover` |
+  | `:step_types` | `"automation:step_types"` | `MishkaAutomation.StepType` | `http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`, `signal`, `script.lua`, `flow.log`, `cms.notify` |
   | `:group_modes` | `"automation:group_modes"` | `MishkaAutomation.GroupMode` | `in_order`, `together`, `for_each` |
-  | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count` |
+  | `:join_rules` | `"automation:join_rules"` | `MishkaAutomation.JoinRule` | `all`, `count`, `approvals`, `script` |
   | `:failure_rules` | `"automation:failure_rules"` | `MishkaAutomation.FailureRule` | `fail`, `continue` |
   | `:fallbacks` | `"automation:fallbacks"` | `MishkaAutomation.Fallback` | `pipe`, `carry_on`, `fail`, `ask` |
   | `:step_families` | `"automation:step_families"` | `MishkaAutomation.StepFamily` | `triggers`, `ai`, `logic`, `actions`, `people` |
-  | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub`, `level` |
+  | `:card_classes` | `"automation:card_classes"` | `MishkaAutomation.CardClass` | `ask`, `risk`, `out`, `pub`, `approval`, `level` |
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
-  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `meet` |
+  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
@@ -43,6 +43,10 @@ defmodule MishkaAutomation.Plugins do
           {:reply, %{data | modules: new_modules}}
         end
       end
+
+  A pipe kind may also bring its own tone and colours, its own menu and History words, the role
+  of a pipe back and the outcomes its Pipe tab offers (`MishkaAutomation.PipeKind`); the Builder
+  reads them from the kind and never asks for a core kind by its key.
 
   An extension's key starts with its own name and a dot (`"my_extension.majority"`). Every kind is
   a contract (`GuardedStruct.Contract`): a module of it is `use Kind, key: ..., label: ...`, its
@@ -78,7 +82,11 @@ defmodule MishkaAutomation.Plugins do
         StepType.ForEach,
         StepType.Join,
         StepType.Caught,
-        StepType.Recover
+        StepType.Recover,
+        StepType.Signal,
+        StepType.Script,
+        StepType.Log,
+        StepType.Notify
       ]
     },
     group_modes: %{
@@ -89,7 +97,7 @@ defmodule MishkaAutomation.Plugins do
     join_rules: %{
       event: Events.join_rules(),
       behaviour: JoinRule,
-      core: [JoinRule.All, JoinRule.Count]
+      core: [JoinRule.All, JoinRule.Count, JoinRule.Approvals, JoinRule.Script]
     },
     failure_rules: %{
       event: Events.failure_rules(),
@@ -115,7 +123,14 @@ defmodule MishkaAutomation.Plugins do
     card_classes: %{
       event: Events.card_classes(),
       behaviour: CardClass,
-      core: [CardClass.Ask, CardClass.Risk, CardClass.Pub, CardClass.Out, CardClass.Level]
+      core: [
+        CardClass.Ask,
+        CardClass.Risk,
+        CardClass.Pub,
+        CardClass.Out,
+        CardClass.Approval,
+        CardClass.Level
+      ]
     },
     connection_kinds: %{
       event: Events.connection_kinds(),
@@ -152,6 +167,7 @@ defmodule MishkaAutomation.Plugins do
         PipeKind.Success,
         PipeKind.Failure,
         PipeKind.Loop,
+        PipeKind.ScriptLoop,
         PipeKind.Meet
       ]
     },
@@ -191,6 +207,10 @@ defmodule MishkaAutomation.Plugins do
           settings: module() | nil,
           module: module()
         }
+
+  @doc "Every kind of plugin (the table above), by name."
+  @spec kinds() :: [kind()]
+  def kinds, do: @kinds |> Map.keys() |> Enum.sort()
 
   @doc "The mishka_installer event of `kind`."
   @spec event(kind()) :: String.t()

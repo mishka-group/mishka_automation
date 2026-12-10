@@ -293,6 +293,46 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-error-detail]", ~s("status": 500))
   end
 
+  test "failing: the list's line and the banner name the run's own failed step and when it ended",
+       ctx do
+    workflow = live!(ctx)
+    now = DateTime.utc_now()
+    finished = DateTime.add(now, -2, :hour)
+
+    run =
+      run!(ctx, workflow, %{
+        state: "failed",
+        current_step_id: "ask",
+        finished_at: DateTime.to_naive(finished),
+        updated_at: DateTime.to_naive(DateTime.add(now, -1, :minute))
+      })
+
+    step_run =
+      Ash.create!(
+        MishkaAutomation.StepRun,
+        %{run_id: run.id, step_id: "fetch", type: "http", key: "fetch", execution_id: run.id},
+        action: :record,
+        authorize?: false,
+        tenant: ctx.site.id
+      )
+
+    Repo.query!("UPDATE mishka_automation_step_runs SET state = 'failed' WHERE id = $1", [
+      Ecto.UUID.dump!(step_run.id)
+    ])
+
+    at = MishkaAutomationWeb.Run.Words.clock(finished)
+
+    view = open(ctx.conn, workflow)
+    banner = view |> element("[data-testid=workflow-banner]") |> render()
+    assert banner =~ "stopped at &quot;Ask&quot; · #{at}"
+
+    {:ok, list, _html} = live(ctx.conn, @root)
+    render_async(list)
+    render_async(list)
+    line = list |> element("[data-testid=workflow-latest]") |> render()
+    assert line =~ "Failed at &quot;Ask&quot; · #{at}"
+  end
+
   test "paused: Turn on again instead of Run now and Pause; Pause asks, and Undo turns it on",
        ctx do
     workflow = live!(ctx)
@@ -350,6 +390,97 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     view |> element("[data-testid=workflow-menu-archive]") |> render_click()
     assert render(view) =~ "Archive &quot;Weekly digest&quot;?"
+  end
+
+  describe "several runs at once" do
+    defp older!(ctx, workflow, set, minutes),
+      do:
+        run!(
+          ctx,
+          workflow,
+          Map.put(set, :inserted_at, DateTime.add(DateTime.utc_now(), -minutes, :minute))
+        )
+
+    test "a card on an older run shows the workflow waiting while a newer run runs", ctx do
+      workflow = live!(ctx)
+      older = older!(ctx, workflow, %{state: "waiting", current_step_id: "ask", steps_done: 1}, 5)
+
+      Ash.Seed.seed!(MishkaAutomation.Wait, %{
+        run_id: older.id,
+        site_id: ctx.site.id,
+        step_id: "ask",
+        kind: :decision
+      })
+
+      newer = run!(ctx, workflow, %{state: "running", current_step_id: "fetch"})
+      view = open(ctx.conn, workflow)
+
+      assert has_element?(view, "[data-testid=workflow-state]", "Waiting for you")
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-banner]",
+               "A run waits for a person at \"Ask\""
+             )
+
+      assert has_element?(view, "[data-testid=workflow-answer-card]")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=lane-run-#{newer.id}][aria-current=true]),
+               "newest"
+             )
+
+      assert has_element?(view, "[data-testid=lane-run-#{older.id}]", "Waits for a person")
+    end
+
+    test "a run that waits on no person leaves the newer run's state", ctx do
+      workflow = live!(ctx)
+      older!(ctx, workflow, %{state: "succeeded"}, 5)
+      run!(ctx, workflow, %{state: "running", current_step_id: "fetch"})
+      view = open(ctx.conn, workflow)
+
+      assert has_element?(view, "[data-testid=workflow-state]", "Running")
+      refute has_element?(view, "[data-testid=lane-runs]")
+    end
+
+    test "pressing a run shows its lane; the banner keeps speaking of the newest", ctx do
+      workflow = live!(ctx)
+      older = older!(ctx, workflow, %{state: "running", current_step_id: "fetch"}, 5)
+      newer = run!(ctx, workflow, %{state: "running", current_step_id: "ask", steps_done: 1})
+      view = open(ctx.conn, workflow)
+
+      view |> element("[data-testid=lane-run-#{older.id}]") |> render_click()
+
+      assert_patch(view, "#{@root}/#{workflow.id}?tab=overview&run=#{older.id}")
+      assert has_element?(view, ~s([data-testid=lane-run-#{older.id}][aria-current=true]))
+      assert has_element?(view, "[data-testid=lane-run-#{newer.id}]", "newest")
+      assert has_element?(view, "[data-testid=workflow-banner]", "Run #2 is at step 2 of 2: Ask")
+    end
+
+    test "a run of another workflow in the address is not shown", ctx do
+      workflow = live!(ctx)
+      other = live!(ctx)
+      theirs = run!(ctx, other, %{state: "running"})
+      run!(ctx, workflow, %{state: "running"})
+      view = open(ctx.conn, workflow, "?run=#{theirs.id}")
+
+      refute has_element?(view, "[data-testid=lane-run-#{theirs.id}]")
+    end
+
+    test "past five runs that have not ended, the rest is one link to the Runs page", ctx do
+      workflow = live!(ctx)
+      for minutes <- 1..6, do: older!(ctx, workflow, %{state: "running"}, minutes)
+      view = open(ctx.conn, workflow)
+
+      assert has_element?(view, "[data-testid=lane-runs] a[data-testid^=lane-run-]", "newest")
+      assert view |> element("[data-testid=lane-runs]") |> render() =~ "1 more not ended"
+
+      assert has_element?(
+               view,
+               ~s([data-testid=lane-runs-more][href="/admin/dashboard/automation/runs?workflow=#{workflow.id}&state=running"])
+             )
+    end
   end
 
   describe "the Overview tab" do
@@ -469,6 +600,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow, "?tab=runs")
 
       assert rows(view) == 2
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-runs-sub]",
+               "wait for a person or are running come first, then the newest"
+             )
+
       assert has_element?(view, "[data-testid=run-stands-at]", "ran to the end")
       refute has_element?(view, "[data-testid=run-workflow]")
       assert has_element?(view, "[data-testid=record-tabs-runs-count]", "2")
@@ -580,6 +718,19 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "Rolled back: v1 is live again as v3."
       assert has_element?(view, "[data-testid=workflow-version-chip]", "v3 live")
     end
+
+    test "Roll back of a version that is gone says so in a sentence, not the atom", ctx do
+      workflow = live!(ctx)
+      view = open(ctx.conn, workflow, "?tab=versions")
+      render_async(view)
+
+      render_hook(view, "roll_back", %{"id" => Ecto.UUID.generate()})
+
+      toast = view |> element("[data-role=gervaz-toast][data-tone=error]") |> render()
+      assert toast =~ "no longer here"
+      refute toast =~ "not_found"
+      refute toast =~ "An error occurred"
+    end
   end
 
   describe "the Settings tab" do
@@ -635,6 +786,88 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(view, field, "from a trigger or started by hand, wait their turn")
       refute has_element?(view, field, "starts at once")
+    end
+
+    test "a card waits for the site default first, named with the site's own hours, saved empty",
+         ctx do
+      MishkaCmsCore.Settings.put(MishkaAutomation.Decisions.Settings.keys().ends_after, 4,
+        site_id: ctx.site.id
+      )
+
+      MishkaCmsCore.Settings.put(MishkaAutomation.Decisions.Settings.keys().remind_after, 120,
+        site_id: ctx.site.id
+      )
+
+      workflow =
+        MishkaAutomation.update_workflow_settings!(live!(ctx), %{card_wait_hours: 72}, ctx.opts)
+
+      view = settings(ctx.conn, workflow)
+      wait = "[id^=workflow-settings][id$=-field-card_wait_hours]"
+
+      assert has_element?(view, wait <> " option[value='']", "The site default, 4 hours")
+      assert has_element?(view, wait <> " option[value='72'][selected]")
+
+      assert has_element?(
+               view,
+               "[id^=workflow-settings][id$=-field-remind_after_minutes] option[value='']",
+               "The site default, 2 hours"
+             )
+
+      save_settings(view, %{"card_wait_hours" => ""})
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).card_wait_hours == nil
+    end
+
+    test "the run limit says when the site's shorter limit ends runs first, and only then", ctx do
+      MishkaCmsCore.Settings.put(
+        MishkaAutomation.Settings.Defaults.setting_keys().max_seconds,
+        3600,
+        site_id: ctx.site.id
+      )
+
+      field = "[id^=workflow-settings][id$=-field-max_run_seconds]"
+      note = "Your site stops runs after 1 hour, so runs end then."
+      with_own = fn own -> ctx |> live!() |> Ash.Seed.update!(%{max_run_seconds: own}) end
+
+      for {own, shown?} <- [{86_400, true}, {0, true}, {600, false}, {nil, false}] do
+        view = settings(ctx.conn, with_own.(own))
+        assert has_element?(view, field, note) == shown?, "own limit #{inspect(own)}"
+      end
+
+      view = settings(ctx.conn, with_own.(600))
+
+      view
+      |> form("[id^=workflow-settings] form")
+      |> render_change(%{"form" => %{"max_run_seconds" => "0"}})
+
+      assert has_element?(view, field, note)
+
+      MishkaCmsCore.Settings.put(
+        MishkaAutomation.Settings.Defaults.setting_keys().max_seconds,
+        0,
+        site_id: ctx.site.id
+      )
+
+      refute has_element?(settings(ctx.conn, with_own.(0)), field, "Your site stops runs")
+    end
+
+    test "a card wait says when the run's time ends it first, as the site counts waiting", ctx do
+      keys = MishkaAutomation.Settings.Defaults.setting_keys()
+      MishkaCmsCore.Settings.put(keys.max_seconds, 3600, site_id: ctx.site.id)
+      field = "[id^=workflow-settings][id$=-field-card_wait_hours]"
+
+      note =
+        "Your site counts time waiting for a person, so a card ends when its run's 1 hour runs out."
+
+      workflow =
+        MishkaAutomation.update_workflow_settings!(live!(ctx), %{card_wait_hours: 24}, ctx.opts)
+
+      refute has_element?(settings(ctx.conn, workflow), field, note)
+
+      MishkaCmsCore.Settings.put(keys.count_waiting, true, site_id: ctx.site.id)
+      assert has_element?(settings(ctx.conn, workflow), field, note)
+
+      hour = MishkaAutomation.update_workflow_settings!(workflow, %{card_wait_hours: 1}, ctx.opts)
+      refute has_element?(settings(ctx.conn, hour), field, note)
     end
 
     test "a tab change while the settings hold changes asks first", ctx do

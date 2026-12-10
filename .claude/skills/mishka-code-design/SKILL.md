@@ -17,7 +17,7 @@ Mishka code follows one shape across its repos. New code should look like it was
 
    Write new code only for what none of them does, and say in your report that you checked.
    Before you add a file or a module, find its place in one that exists. Read `references/refactor.md` when you refactor, when a change seems to need new files, or when a library is shaped into a framework others extend: service modules become resource actions, registries merge into one, constant behaviours become guarded_struct contracts, plus the layout steps, the permission sweep, live_session links and the gotchas of mechanical moves.
-3. **Read the docs for the tools you touch.** That means the relevant Ash guides in `deps/ash/documentation` (and AshOban's, Spark's), the OTP design principles, Elixir's anti-patterns pages, and LiveView's security model when you touch LiveView. The owner's rule is "without knowledge do not do anything". A guess that ignores what the library offers costs a rewrite later.
+3. **Read the docs for the tools you touch, the newest ones.** That means the Ash guides of the newest release on hexdocs and the Ash blog (<https://ash-hq.org/blog>), where new features land first, as well as `deps/ash/documentation` for the version in `mix.lock` (and AshOban's, Spark's), the OTP design principles, Elixir's anti-patterns pages, and LiveView's security model when you touch LiveView. The owner's rule is "without knowledge do not do anything". A guess that ignores what the library offers costs a rewrite later.
 
 ## Where to read the code
 
@@ -55,6 +55,7 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
 - **Layout** (details and a map per repo kind in `references/structure.md`):
   - Unix style: one module per concern, related code kept together in one file, shallow folders.
   - Code used by only one part sits beside it in core's double-underscore folders, e.g. `resources/__changes/x.ex` → `…Resources.Changes.X`, `workers/__helpers/x.ex` → `…Workers.Helpers.X`.
+  - A function written the same way in two modules moves to a helper in the closest folder that holds every caller: `_helpers.ex` (`…Engine.Helpers`) while it is small, `__helpers/<topic>.ex` once it grows. Pure functions only, each with `@doc`, `@spec` and a test; rules in `references/structure.md`.
   - Thin wrapper modules get merged away.
 - **Names:**
   - Elixir naming, and one fixed vocabulary per repo: never two words for one idea.

@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Control.Sample
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
@@ -875,10 +876,8 @@ defmodule MishkaAutomationWeb.Control.Map do
     y2 = to.y + to.box / 2
     dx = (x2 - x1) * 0.5
 
-    "M#{f(x1)} #{f(y1)}C#{f(x1 + dx)} #{f(y1)} #{f(x2 - dx)} #{f(y2)} #{f(x2)} #{f(y2)}"
+    "M#{Helpers.one_decimal(x1)} #{Helpers.one_decimal(y1)}C#{Helpers.one_decimal(x1 + dx)} #{Helpers.one_decimal(y1)} #{Helpers.one_decimal(x2 - dx)} #{Helpers.one_decimal(y2)} #{Helpers.one_decimal(x2)} #{Helpers.one_decimal(y2)}"
   end
-
-  defp f(value), do: :erlang.float_to_binary(value / 1, decimals: 1)
 
   @doc "Where the column `index` (0 to 4) stands on the map: `{left, width}` in percent."
   @spec column(non_neg_integer()) :: {float(), float()}
@@ -893,7 +892,7 @@ defmodule MishkaAutomationWeb.Control.Map do
 
       {{x, w}, index} ->
         {px, pw} = Enum.at(@xs, index - 1)
-        "#{f(x - px - pw)}% #{w}%"
+        "#{Helpers.one_decimal(x - px - pw)}% #{w}%"
     end)
   end
 

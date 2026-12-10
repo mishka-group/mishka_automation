@@ -9,9 +9,10 @@ defmodule MishkaAutomation.People.Search do
   It is never saved. What is typed is handed to the page as `{:people_q, text}` (`typed/2`, the
   form's `on_validate` hook, run in the page's process), and the page reads its table with it
   (`MishkaAutomation.People.Roster`'s `q`). The page opens it with `q`, the words in its address.
+  A Lua script never reaches it (`AshLua.Resource`, `expose? false`).
   """
 
-  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource, AshLua.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   mishka_gervaz do
@@ -48,6 +49,10 @@ defmodule MishkaAutomation.People.Search do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
+  end
+
+  lua do
+    expose? false
   end
 
   actions do

@@ -16,6 +16,19 @@ defmodule MishkaAutomation.Template.Questions do
       saved with" (an empty answer); `put_connection/2` names the answer on every step that signs
       in with a connection.
 
+  The options a template's steps take are asked the same way, each with its default, so a
+  template's draft holds no fixed value the person could not change before it is made. A key
+  marked `more: true` is drawn under "More options", closed until the person opens it
+  (`MishkaAutomation.Template.Page.AnswersForm`):
+
+    * the start of a scheduled template, `schedule_keys/0` and `schedule/1`: how often (the
+      choices of a new workflow's trigger, `MishkaAutomationWeb.Templates.WorkflowParts.how_often_options/0`),
+      a cron line when it is "A cron line", the time zone and what a missed time does;
+    * a person's card, `card_keys/0` and `card/3`: its text, how long it waits and what an
+      approval does when nobody answers;
+    * a health check, `check_keys/0` and `check/2`: the status codes that count as well, how slow
+      is too slow and a text the answer must hold.
+
   It also turns what a questions' guarded_struct refused into the sentences the page shows
   (`error/1`), and lists the connections a draft names (`connections/1`), so a template saved
   from a workflow asks to connect them.
@@ -91,6 +104,236 @@ defmodule MishkaAutomation.Template.Questions do
     do: [{email, "user:" <> id}]
 
   defp person(_member), do: []
+
+  @doc """
+  The keys of a scheduled template's start: how often, the cron line (when "A cron line" is
+  picked), the time zone and what a missed time does, the last two under "More options".
+  """
+  @spec schedule_keys() :: [keyword()]
+  def schedule_keys do
+    [
+      [
+        name: :how_often,
+        type: :select,
+        options: MishkaAutomationWeb.Templates.WorkflowParts.how_often_options(),
+        label: gettext("How often does it start?"),
+        required: true
+      ],
+      [
+        name: :cron,
+        type: :text,
+        label: gettext("The cron line, when you picked \"A cron line\""),
+        placeholder: "0 9 * * 1"
+      ],
+      [
+        name: :timezone,
+        type: :select,
+        mode: :search,
+        options: MishkaAutomationWeb.Templates.WorkflowParts.timezone_options(),
+        label: gettext("Time zone"),
+        more: true
+      ],
+      [
+        name: :missed,
+        type: :select,
+        options: MishkaAutomation.Triggers.TriggerForm.missed_options(),
+        label: gettext("When the server missed a time"),
+        more: true
+      ]
+    ]
+  end
+
+  @doc "The settings of a schedule trigger from the built answers (`schedule_keys/0`)."
+  @spec schedule(map()) :: map()
+  def schedule(answers) do
+    %{
+      "cron" =>
+        MishkaAutomation.Resources.Changes.StartDraft.cron(answers.how_often, answers.cron),
+      "timezone" => answers.timezone,
+      "missed" => answers.missed
+    }
+  end
+
+  @doc """
+  How often a scheduled template starts, in words: the label of its choice, or the cron line
+  given ("On the cron line 0 9 * * 1").
+  """
+  @spec schedule_words(map()) :: String.t()
+  def schedule_words(%{how_often: "cron", cron: cron}) when is_binary(cron) and cron != "",
+    do: gettext("On the cron line %{cron}", cron: cron)
+
+  def schedule_words(%{how_often: how_often}) do
+    Enum.find_value(
+      MishkaAutomationWeb.Templates.WorkflowParts.how_often_options(),
+      gettext("Every day"),
+      fn {label, value} -> value == how_often && label end
+    )
+  end
+
+  @doc """
+  The answers of a schedule checked together, as a guarded_struct's main validator gets them
+  (before defaults, so a missing answer is its default): a cron line when "A cron line" is
+  picked, and a time zone this server knows (`MishkaAutomation.Workflow.Trigger.Schedule`).
+  """
+  @spec check_schedule(map()) :: {:ok, map()} | {:error, map()}
+  def check_schedule(attrs) do
+    how_often = given(attrs, :how_often) || "15m"
+    cron = given(attrs, :cron)
+    schedule = MishkaAutomation.Workflow.Trigger.Schedule
+
+    with :ok <- cron_given(how_often, cron),
+         line = MishkaAutomation.Resources.Changes.StartDraft.cron(how_often, cron),
+         {:ok, _line} <- named(schedule.cron(:cron, line)),
+         {:ok, _zone} <- named(schedule.timezone(:timezone, given(attrs, :timezone) || "Etc/UTC")) do
+      {:ok, attrs}
+    end
+  end
+
+  defp cron_given("cron", cron) when cron in [nil, ""],
+    do: {:error, %{field: :cron, action: :not_empty, message: gettext("Give the cron line.")}}
+
+  defp cron_given(_how_often, _cron), do: :ok
+
+  @doc """
+  The answer `key` of `attrs` as a main validator gets them: a text key from a form, an atom key
+  from code; nil when not given.
+  """
+  @spec given(map(), atom()) :: term()
+  def given(attrs, key), do: Map.get(attrs, key, Map.get(attrs, Atom.to_string(key)))
+
+  defp named({:ok, _name, value}), do: {:ok, value}
+  defp named({:error, field, message}), do: {:error, %{field: field, message: message}}
+
+  @doc """
+  The keys of a person's card, all under "More options": its text, how many hours it waits
+  (empty takes the workflow's, then the site's) and what an approval does when nobody answers.
+  """
+  @spec card_keys() :: [keyword()]
+  def card_keys do
+    [
+      [
+        name: :prompt,
+        type: :textarea,
+        label: gettext("What the card says"),
+        placeholder: gettext("Empty keeps the template's text"),
+        more: true
+      ],
+      [
+        name: :timeout_hours,
+        type: :number,
+        label: gettext("Hours the card waits for an answer"),
+        placeholder: gettext("Empty takes the site's (24 hours)"),
+        more: true
+      ],
+      [
+        name: :on_timeout,
+        type: :select,
+        options: on_timeout_options(),
+        label: gettext("When nobody answers in time"),
+        more: true
+      ]
+    ]
+  end
+
+  @doc "What an approval may do when nobody answers in time."
+  @spec on_timeout_options() :: [{String.t(), String.t()}]
+  def on_timeout_options do
+    [
+      {gettext("Turn it down"), "reject"},
+      {gettext("Approve it"), "approve"},
+      {gettext("Stop the run as failed"), "fail"}
+    ]
+  end
+
+  @doc """
+  The settings of a person's card from the built answers (`card_keys/0`): `prompt` is the
+  template's own text when the answer is empty, and an empty end time is left out.
+  """
+  @spec card(map(), String.t()) :: map()
+  def card(answers, prompt) do
+    %{
+      "prompt" => filled(answers.prompt, prompt),
+      "answered_by" => [answers.approver],
+      "on_timeout" => answers.on_timeout
+    }
+    |> put_given("timeout_hours", answers.timeout_hours)
+  end
+
+  @doc """
+  The keys of a health check, all under "More options": the status codes that count as well, how
+  slow is too slow, and a text the answer must hold.
+  """
+  @spec check_keys() :: [keyword()]
+  def check_keys do
+    [
+      [
+        name: :expect_status,
+        type: :text,
+        label: gettext("Status codes that count as well"),
+        placeholder: gettext("Empty: any 2xx, like 200, 204"),
+        more: true
+      ],
+      [
+        name: :max_latency_ms,
+        type: :number,
+        label: gettext("Too slow after (milliseconds)"),
+        more: true
+      ],
+      [
+        name: :contains,
+        type: :text,
+        label: gettext("The answer must hold this text"),
+        placeholder: gettext("Empty: any text"),
+        more: true
+      ]
+    ]
+  end
+
+  @doc """
+  The settings of a health check from the built answers (`check_keys/0`), on `base` (its address
+  or the path of the data that holds it).
+  """
+  @spec check(map(), map()) :: map()
+  def check(answers, base) do
+    base
+    |> Map.put("max_latency_ms", answers.max_latency_ms)
+    |> Map.put("expect_status", statuses(answers.expect_status))
+    |> put_given("contains", answers.contains)
+  end
+
+  @doc "The status codes of an answer such as \"200, 204\", as numbers; `[]` for an empty one."
+  @spec statuses(String.t() | nil) :: [integer()]
+  def statuses(text) when is_binary(text) do
+    text
+    |> String.split([",", " "], trim: true)
+    |> Enum.map(&String.to_integer/1)
+  end
+
+  def statuses(_text), do: []
+
+  @doc """
+  The status codes of a health check checked: numbers from 100 to 599, apart by commas.
+  """
+  @spec check_statuses(map()) :: {:ok, map()} | {:error, map()}
+  def check_statuses(attrs), do: statuses_ok(given(attrs, :expect_status), attrs)
+
+  defp statuses_ok(text, attrs) when is_binary(text) and text != "" do
+    case Regex.match?(~r/^\s*[1-5][0-9]{2}(\s*[, ]\s*[1-5][0-9]{2})*\s*$/, text) do
+      true ->
+        {:ok, attrs}
+
+      false ->
+        {:error, %{field: :expect_status, message: gettext("Give status codes like 200, 204.")}}
+    end
+  end
+
+  defp statuses_ok(_text, attrs), do: {:ok, attrs}
+
+  defp filled(given, _default) when is_binary(given) and given != "", do: given
+  defp filled(_given, default), do: default
+
+  defp put_given(map, _key, value) when value in [nil, ""], do: map
+  defp put_given(map, key, value), do: Map.put(map, key, value)
 
   @doc """
   `draft` with `approver` named as who answers on every step that asks a person
@@ -179,6 +422,24 @@ defmodule MishkaAutomation.Template.Questions do
       type: :select,
       options: [{gettext("The one it was saved with"), ""} | site_connections(context)],
       label: gettext("Which connection do its steps use?")
+    ]
+  end
+
+  @doc """
+  The `:key_map` key of "Which connection does it call with?" for `context`, under "More
+  options": `default`, the connection the template names (connected now or not), then the site's
+  other connections that may be sent (one read; none on All sites).
+  """
+  @spec service_key(map(), String.t()) :: keyword()
+  def service_key(context, default) do
+    others = Enum.reject(site_connections(context), fn {name, _value} -> name == default end)
+
+    [
+      name: :connection,
+      type: :select,
+      options: [{default, default} | others],
+      label: gettext("Which connection does it call with?"),
+      more: true
     ]
   end
 

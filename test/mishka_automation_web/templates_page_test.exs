@@ -267,7 +267,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-step-pick] [data-testid=template-cost]",
-             ~r/Usual cost: (about \$\d+\.\d\d a run|nothing, it calls no model)/
+             "Usual cost: no model cost, it has no AI step"
            )
 
     {view, _html} = open(ctx, "?template=watch_site&use=1")
@@ -275,7 +275,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-use-window] [data-testid=template-cost]",
-             ~r/Usual cost: (about \$\d+\.\d\d a run|nothing, it calls no model)/
+             "Usual cost: no model cost, it has no AI step"
            )
   end
 
@@ -387,10 +387,8 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
   test "choosing another card drops a try that was not kept", ctx do
     stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
-    {view, _html} = open(ctx, "?template=check_addresses&step=3")
+    {view, _html} = open(ctx, "?template=check_addresses&step=4")
 
-    assert has_element?(view, "[data-testid=template-no-questions]")
-    view |> element("[data-testid=template-next]") |> render_click()
     view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
     assert [_try] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
 
@@ -420,6 +418,62 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     {view, _html} = open(ctx, "?template=call_after_approval&step=2")
     assert has_element?(view, "[data-testid=template-need-connected]")
     refute has_element?(view, "[data-testid=template-needs-warning]")
+  end
+
+  describe "Connect checks the connection when it is saved" do
+    defp connect(ctx) do
+      {view, _html} = open(ctx, "?template=call_after_approval&step=2")
+      view |> element("[data-testid=template-need-connect]") |> render_click()
+      view
+    end
+
+    defp save(view) do
+      [form_id] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("#template-connect-window form")
+        |> LazyHTML.attribute("id")
+
+      view
+      |> form("#" <> form_id)
+      |> render_submit(%{
+        "form" => %{"base_url" => @public, "secret" => "a-long-enough-secret"}
+      })
+
+      render(view)
+      render(view)
+    end
+
+    test "a refused check keeps the form open with the reason, and saves nothing", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 401, "token_expired"))
+      view = connect(ctx)
+
+      html = save(view)
+
+      assert has_element?(view, "#template-connect-window")
+      assert html =~ "The check failed"
+      assert html =~ "401"
+      refute html =~ "is connected"
+      assert [] == MishkaAutomation.list_connections!(actor: ctx.admin, tenant: ctx.site.id)
+      refute has_element?(view, "[data-testid=template-need-connected]")
+    end
+
+    test "a passing check saves it, closes the form and says the check passed", ctx do
+      stub_net(&Req.Test.json(&1, %{"ok" => true}))
+      view = connect(ctx)
+
+      html = save(view)
+
+      assert html =~ "The service is connected. The check passed."
+      refute has_element?(view, "#template-connect-window")
+      assert has_element?(view, "[data-testid=template-need-connected]")
+
+      assert [%{name: name}] =
+               MishkaAutomation.list_connections!(actor: ctx.admin, tenant: ctx.site.id)
+
+      assert to_string(name) == "The service"
+    end
   end
 
   test "another extension draws a block in the setup panel", ctx do
@@ -675,5 +729,178 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert {"/admin/dashboard/automation/workflows/" <> _edit, _flash} = assert_redirect(view)
     assert [%{"type" => "http"}] = workflow.draft["steps"]
     assert workflow.template_key == "step.http"
+  end
+
+  describe "every option in the setup" do
+    test "Fill in holds the name, the project and More options; each reaches the workflow", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+      admin = ctx.admin
+      other = create_project!(%{name: "Shop"}, actor: admin, tenant: ctx.site.id)
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+
+      form = "[data-testid=template-questions] form"
+
+      assert has_element?(
+               view,
+               ~s(#{form} input[name="form[name]"][value="Watch a site and tell a person"])
+             )
+
+      assert has_element?(view, ~s(#{form} [name="form[project_id]"]))
+      assert render(view) =~ "More options"
+      assert has_element?(view, ~s(#{form} [name="form[more][timezone]"]))
+      assert has_element?(view, ~s(#{form} [name="form[answers][how_often]"]))
+
+      view
+      |> element("[id^=search-select-template-answers][id$=-project_id]")
+      |> render_hook("relation_select", %{
+        "filter" => "project_id",
+        "id" => other.id,
+        "label" => "Shop"
+      })
+
+      view
+      |> element(form)
+      |> render_submit(%{
+        "form" => %{
+          "name" => "Shop watch",
+          "answers" => %{"address" => @public, "approver" => "role:editor", "how_often" => "hour"},
+          "more" => %{"expect_status" => "200", "on_timeout" => "fail"}
+        }
+      })
+
+      assert_patch(view, @root <> "?step=4&template=watch_site")
+
+      view
+      |> element("[data-testid=template-next]", "Run it once in the sandbox")
+      |> render_click()
+
+      drain()
+
+      assert has_element?(
+               view,
+               "[data-testid=template-try-check] [data-testid=template-try-detail]",
+               "Status 200 in"
+             )
+
+      assert has_element?(view, "[data-testid=template-next-start]", "(Etc/UTC)")
+      assert has_element?(view, "[data-testid=template-try-run]")
+
+      view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+
+      [workflow] = MishkaAutomation.list_workflows!(actor: admin, tenant: ctx.site.id)
+      assert workflow.name == "Shop watch"
+      assert workflow.project_id == other.id
+      assert [%{"settings" => %{"cron" => "0 * * * *"}}] = workflow.draft["triggers"]
+
+      assert [
+               %{"settings" => %{"expect_status" => [200]}},
+               %{"settings" => %{"on_timeout" => "fail"}}
+             ] =
+               workflow.draft["steps"]
+    end
+
+    test "an answer changed after a try drops that try, so the old one is never kept", ctx do
+      stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+      {view, _html} = open(ctx, "?template=watch_site&step=3")
+      form = "[data-testid=template-questions] form"
+
+      view
+      |> element(form)
+      |> render_submit(%{
+        "form" => %{"answers" => %{"address" => @public, "approver" => "role:editor"}}
+      })
+
+      view
+      |> element("[data-testid=template-next]", "Run it once in the sandbox")
+      |> render_click()
+
+      drain()
+      assert has_element?(view, "[data-testid=template-try-worked]")
+      assert [_try] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+
+      view |> element("[data-testid=template-back]") |> render_click()
+
+      view
+      |> element(form)
+      |> render_change(%{"form" => %{"answers" => %{"address" => "http://93.184.215.15"}}})
+
+      assert [] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+
+      view
+      |> element(form)
+      |> render_submit(%{
+        "form" => %{
+          "answers" => %{"address" => "http://93.184.215.15", "approver" => "role:editor"}
+        }
+      })
+
+      assert has_element?(view, "[data-testid=template-next]", "Run it once in the sandbox")
+    end
+
+    test "the first button names the step it goes to", ctx do
+      {view, _html} = open(ctx, "?template=watch_site")
+      assert has_element?(view, "[data-testid=template-next]", "Next: fill in")
+
+      {view, _html} = open(ctx, "?template=call_after_approval")
+      assert has_element?(view, "[data-testid=template-next]", "Next: connect")
+    end
+
+    test "with no project the Pick step says to make one, and goes no further", ctx do
+      MishkaAutomation.Repo.query!("DELETE FROM mishka_automation_projects")
+      {view, _html} = open(ctx, "?template=watch_site")
+
+      assert has_element?(view, "[data-testid=template-no-project]", "Make a project first")
+      view |> element("[data-testid=template-next]") |> render_click()
+      assert has_element?(view, "[data-testid=template-setup][data-step=\"1\"]")
+    end
+
+    test "the Pick step says what it does with the answers and that it has no model cost", ctx do
+      {view, _html} = open(ctx, "?template=watch_site")
+
+      assert has_element?(
+               view,
+               "[data-testid=template-describe]",
+               "Every 15 minutes it checks https://example.com"
+             )
+
+      assert has_element?(view, "[data-testid=template-cost]", "no model cost, it has no AI step")
+    end
+  end
+
+  test "Try the not-well path runs the try again with its check answering unhealthy", ctx do
+    stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+    {view, _html} = open(ctx, "?template=watch_site&step=3")
+
+    view
+    |> element("[data-testid=template-questions] form")
+    |> render_submit(%{
+      "form" => %{"answers" => %{"address" => @public, "approver" => "role:editor"}}
+    })
+
+    view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
+    drain()
+    assert has_element?(view, "[data-testid=template-try-tell]", "not needed this time")
+
+    view |> element("[data-testid=template-try-not-well]") |> render_click()
+    drain()
+
+    assert has_element?(
+             view,
+             "[data-testid=template-try-check] [data-testid=template-try-detail]",
+             "Answered by its stand-in: unhealthy."
+           )
+
+    assert has_element?(
+             view,
+             "[data-testid=template-try-tell] [data-testid=template-try-detail]",
+             "It would ask role:editor."
+           )
+
+    assert has_element?(view, "[data-testid=template-try-not-well-done]")
+    refute has_element?(view, "[data-testid=template-try-not-well]")
+
+    view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
+    assert [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
+    refute workflow.template_try
   end
 end

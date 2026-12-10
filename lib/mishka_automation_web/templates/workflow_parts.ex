@@ -21,6 +21,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaAutomationWeb.{Design, Pickers}
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Workflow.Sample
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -152,8 +153,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def latest_line(%{shown_state: :waiting, latest_run: run}, _viewer, _now),
     do: gettext("Waiting for you at \"%{step}\"", step: step(run))
 
-  def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, _now),
-    do: gettext("Failed at \"%{step}\" · %{time}", step: step(run), time: clock(run.updated_at))
+  def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, now),
+    do:
+      gettext("Failed at \"%{step}\" · %{time}",
+        step: step(run),
+        time: Words.clock(run.finished_at || run.updated_at, now)
+      )
 
   def latest_line(%{shown_state: :draft, latest_run: run}, _viewer, now),
     do: gettext("Tried in the sandbox %{when}", when: ago(run.inserted_at, now))
@@ -222,6 +227,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   not loaded, or "n/a" before one finished, as `well/1`.
   """
   @spec cost(map()) :: String.t()
+  # credo:disable-for-next-line Credo.Check.Design.TagTODO
   # TODO: connect the real cost of a run once runs record what their models and tools cost
   def cost(%{well_share: share, live_version: %{definition: %{"steps" => steps}}})
       when is_float(share) and is_list(steps),
@@ -326,9 +332,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     end
   end
 
-  defp clock(nil), do: ""
-  defp clock(at), do: Calendar.strftime(at, "%H:%M")
-
   ## The form's choices
 
   @doc """
@@ -427,10 +430,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     end
   end
 
-  @doc "How long a card waits."
+  @doc "How long a card waits: the site's default first (empty), then the workflow's own."
   @spec card_wait_options() :: [{String.t(), String.t()}]
   def card_wait_options do
     [
+      {gettext("The site default"), ""},
       {gettext("1 hour"), "1h"},
       {gettext("4 hours"), "4h"},
       {gettext("24 hours"), "24h"},
@@ -442,7 +446,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @spec card_then_options() :: [{String.t(), String.t()}]
   def card_then_options do
     [
-      {gettext("Stop the run"), "stop"},
+      {gettext("End it. The step does what it is set to do for no answer"), "stop"},
       {gettext("Ask the next person"), "next"},
       {gettext("Ask the owner"), "owner"}
     ]

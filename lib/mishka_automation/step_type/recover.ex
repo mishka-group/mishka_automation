@@ -21,6 +21,10 @@ defmodule MishkaAutomation.StepType.Recover do
 
   alias MishkaAutomation.StepType.Human
 
+  @impl MishkaAutomation.StepType
+  @doc "Nobody answering in time fails the step."
+  def timeout_outcome(_settings), do: :error
+
   @impl Jido.Action
   def run(_params, %{resume: %{"answer" => answer} = resume})
       when answer in ["again", "carry_on"],

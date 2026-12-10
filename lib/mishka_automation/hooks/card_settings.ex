@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Hooks.CardSettings do
             label: gettext_noop("A card ends after"),
             description:
               gettext_noop(
-                "A workflow or a step may set its own. An ended card is never approved."
+                "A workflow or a step may set its own. Then the step does what it is set to do when nobody answers."
               )
           ]
       ),
@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Hooks.CardSettings do
           [
             default: defaults.on_end,
             options: [
-              {gettext_noop("Stop the run. An ended card is never approved"), "stop"},
+              {gettext_noop("End it. The step does what it is set to do for no answer"), "stop"},
               {gettext_noop("Ask the next person in the list"), "next"},
               {gettext_noop("Ask the owner of the workflow"), "owner"}
             ],

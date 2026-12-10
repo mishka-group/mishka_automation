@@ -363,7 +363,13 @@ defmodule MishkaAutomation.Engine.Branches do
     |> Ash.create!(upsert?: true, upsert_identity: :one_per_execution)
   end
 
-  defp needed(%{join: "count", count: count}, total) when is_integer(count), do: min(count, total)
+  defp needed(%{join: join, count: count}, total) when is_integer(count) do
+    case Plugins.fetch(:join_rules, join) do
+      {:ok, module} -> if Plugins.values(module).counted, do: min(count, total), else: total
+      :error -> total
+    end
+  end
+
   defp needed(_rules, total), do: total
 
   defp open_branches!(state, gate, starts, kept) do
@@ -460,6 +466,8 @@ defmodule MishkaAutomation.Engine.Branches do
       Data.branches() => gate.id,
       "total" => gate.branches_total,
       "ok" => gate.branches_ok,
+      "approved" => gate.branches_ok - gate.branches_refused,
+      "refused" => gate.branches_refused,
       "failed" => gate.branches_failed,
       "skipped" => skipped
     }
@@ -509,13 +517,23 @@ defmodule MishkaAutomation.Engine.Branches do
     Branch
     |> Ash.Query.for_read(:first_failed, %{gate_id: gate.id}, state.opts)
     |> Ash.read_one!()
-    |> failed_sentence()
+    |> failed_sentence(gate)
   end
 
-  defp failed_sentence(%{key: key, error: error}),
+  defp failed_sentence(%{key: key, error: error}, _gate),
     do: gettext("Branch %{key} failed: %{error}", key: key, error: error)
 
-  defp failed_sentence(nil), do: gettext("Too few branches succeeded.")
+  defp failed_sentence(nil, %{branches_refused: refused} = gate) when refused > 0,
+    do:
+      gettext(
+        "Too few were approved: %{approved} of %{total} approved, %{needed} needed (%{refused} refused).",
+        approved: gate.branches_ok - refused,
+        total: gate.branches_total,
+        needed: gate.branches_needed,
+        refused: refused
+      )
+
+  defp failed_sentence(nil, _gate), do: gettext("Too few branches succeeded.")
 
   @doc "Runs one branch's job: answers `:finished`, `:waiting`, `:yielded` or `:skipped`."
   @spec advance(Branch.t(), term()) :: :finished | :waiting | :yielded | :skipped
@@ -744,16 +762,23 @@ defmodule MishkaAutomation.Engine.Branches do
 
   @doc """
   A person refused a step of the branch with no pipe for that answer: the branch ends as it did,
-  with what it had, and its gate decides for the group. Only the run's own cursor stops the run.
+  with what it had, marked `refused` (a join rule such as `approvals` counts it against the
+  group), and its gate decides for the group. Only the run's own cursor stops the run.
   """
   @impl Walk
-  def stopped(state, _reason), do: ended(state, nil)
+  def stopped(state, _reason),
+    do: finish(Map.put(state, :refused, true), :succeeded, state.last, nil)
 
   defp finish(state, final, output, error) do
     attributes =
       state
       |> cursor()
-      |> Map.merge(%{state: final, output: wrap(output), error: error})
+      |> Map.merge(%{
+        state: final,
+        output: wrap(output),
+        error: error,
+        refused: Map.get(state, :refused, false)
+      })
 
     state.branch
     |> Ash.Changeset.for_update(:finish, attributes, state.opts)

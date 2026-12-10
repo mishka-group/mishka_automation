@@ -135,6 +135,7 @@ defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
   """
   use Ash.Resource.ManualCreate
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Triggers.Defaults
 
   @impl true
@@ -147,7 +148,7 @@ defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
       |> Map.reject(fn {_name, value} -> value in [nil, ""] end)
       |> Map.put_new("signed", false)
 
-    case Defaults.save(actor, actor.site_id || blank(site_id), typed) do
+    case Defaults.save(actor, actor.site_id || Value.blank(site_id), typed) do
       {:ok, values} ->
         saved =
           Map.new(values, fn {name, value} -> {String.to_existing_atom(name), shown(value)} end)
@@ -169,9 +170,6 @@ defmodule MishkaAutomation.Triggers.DefaultsForm.Save do
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
-
-  defp blank(""), do: nil
-  defp blank(site_id), do: site_id
 
   defp shown(value) when is_integer(value), do: to_string(value)
   defp shown(value), do: value

@@ -13,6 +13,19 @@ defmodule MishkaAutomation.Workflow do
   saved it, as data, which may still be incomplete; `:save_draft` keeps it and records what
   compiling and building it says (`MishkaAutomation.Workflow.Draft.definition/1`) in
   `draft_problems`, so the Builder shows the problems without blocking a save.
+
+  `draft_revision` is the draft's stamp: `:save_draft` bumps it in the same `UPDATE` that keeps
+  the draft. Handed the `stamp` its draft descends from, that `UPDATE` only matches a workflow
+  still holding that stamp, so a save made from an older draft is refused
+  (`Ash.Error.Changes.StaleRecord`) instead of writing over a newer one, with no read before the
+  write to race. `:restore` and `:master_restore` bump it too, in their own `UPDATE`, since they
+  put another version's steps in the draft. The other actions that write the draft leave it, because no older save
+  can undo what they write: a publish puts back the draft it was built from; a level change
+  (`:raise_level`, `:lower_level`, `:undo_raise`, the drop when a raise ends) writes only the
+  draft's `limits.level`, which every save takes from the workflow's level; a rename or a new
+  sentence (`:update_settings`) writes only the draft's `meta`, which the builder's save takes
+  from the workflow (`MishkaAutomationWeb.Builder.Document.save/2`). Moving the stamp for them
+  would only refuse the next save of a builder that is open.
   `:publish` builds the draft and makes the next `MishkaAutomation.Version` from it, which then
   runs; a draft that does not build is refused with the same problems. `:restore` publishes an
   earlier version again as a new one, so the history only grows.
@@ -57,6 +70,13 @@ defmodule MishkaAutomation.Workflow do
   every site and `automation:workflow:<site_id>:created|updated|destroyed` for one, and
   `automation:workflow:<id>` for one workflow's page.
 
+  ## The menu count
+
+  The number beside "Workflows" in the admin menu is the site's workflows that are not archived,
+  counted after a workflow is made, archived, brought back or deleted
+  (`MishkaAutomation.Resources.Notifiers.CountWorkflows`); when a node starts,
+  `:count_workflows` (`@reboot`) counts every site's once.
+
   Another extension reacts to a workflow through mishka_installer: every action fires
   `MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook.event_name(MishkaAutomation.Workflow, action)`,
   such as the one after `:publish`.
@@ -68,7 +88,11 @@ defmodule MishkaAutomation.Workflow do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [GuardedStruct.AshResource],
-    notifiers: [Ash.Notifier.PubSub, MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook],
+    notifiers: [
+      Ash.Notifier.PubSub,
+      MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
+      MishkaAutomation.Resources.Notifiers.CountWorkflows
+    ],
     fragments: [
       MishkaAutomation.Resources.Fragments.WorkflowAdmin,
       # Track G
@@ -133,8 +157,28 @@ defmodule MishkaAutomation.Workflow do
       derives: "sanitize(trim, squish) validate(optional=[string, max_len=500])"
   end
 
+  oban do
+    scheduled_actions do
+      schedule :count_workflows, "@reboot" do
+        action :count_workflows
+        queue(:automation)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Engine.Workers.CountWorkflows)
+      end
+    end
+  end
+
   actions do
     defaults [:read]
+
+    action :count_workflows do
+      description "Puts every site's number of workflows beside the menu entry, once a node starts (`MishkaAutomation.Resources.Notifiers.CountWorkflows.count_all/0`)."
+
+      run fn _input, _context ->
+        MishkaAutomation.Resources.Notifiers.CountWorkflows.count_all()
+        :ok
+      end
+    end
 
     read :lanes do
       description "Reads the workflows of one site, a page at a time: the Workflows list."
@@ -145,6 +189,7 @@ defmodule MishkaAutomation.Workflow do
         constraints min: 1, max: 20
       end
 
+      filter expr(template_try == false)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
       prepare build(load: MishkaAutomation.Workflow.Page.Lanes.site_loads())
     end
@@ -160,6 +205,7 @@ defmodule MishkaAutomation.Workflow do
       end
 
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
+      filter expr(template_try == false)
       prepare MishkaAutomation.Resources.Preparations.FirstOfEachState
       prepare build(load: MishkaAutomation.Workflow.Page.Lanes.loads())
     end
@@ -167,6 +213,12 @@ defmodule MishkaAutomation.Workflow do
     read :read_any do
       description "Reads a workflow of any site, for the core's site check (TenantIsolation)."
       multitenancy :bypass
+    end
+
+    read :pick do
+      description "Reads workflows a page at a time for a search combobox (`MishkaAutomationWeb.Pickers.workflows/2` scopes it)."
+      multitenancy :bypass
+      pagination offset?: true, required?: false
     end
 
     create :create do
@@ -233,6 +285,8 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
+      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
@@ -308,6 +362,8 @@ defmodule MishkaAutomation.Workflow do
                 resource: MishkaAutomation.Project,
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
+      validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
@@ -324,7 +380,15 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: false}
       argument :draft, :map, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
+
+      argument :stamp, :integer do
+        description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
+      end
+
+      change filter(expr(draft_revision == ^arg(:stamp))), where: present(:stamp)
+      change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
     update :master_save_draft do
@@ -335,7 +399,15 @@ defmodule MishkaAutomation.Workflow do
       change TenantFromSite
       argument :draft, :map, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
+
+      argument :stamp, :integer do
+        description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
+      end
+
+      change filter(expr(draft_revision == ^arg(:stamp))), where: present(:stamp)
+      change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
     update :publish do
@@ -366,6 +438,7 @@ defmodule MishkaAutomation.Workflow do
       argument :note, :string, constraints: [max_length: 500]
       validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :version}
+      change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
     update :master_restore do
@@ -378,6 +451,7 @@ defmodule MishkaAutomation.Workflow do
       argument :note, :string, constraints: [max_length: 500]
       validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :version}
+      change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
     update :pause do
@@ -460,6 +534,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: false}
       argument :project_id, :uuid, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
+      change set_attribute(:project_id, arg(:project_id))
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -467,7 +542,6 @@ defmodule MishkaAutomation.Workflow do
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
       validate MishkaAutomation.Resources.Validations.PublisherOfTarget
-      change set_attribute(:project_id, arg(:project_id))
     end
 
     update :master_move do
@@ -478,6 +552,7 @@ defmodule MishkaAutomation.Workflow do
       change TenantFromSite
       argument :project_id, :uuid, allow_nil?: false
       validate attribute_does_not_equal(:state, :archived)
+      change set_attribute(:project_id, arg(:project_id))
 
       validate {TenantIsolation,
                 field: :project_id,
@@ -485,7 +560,6 @@ defmodule MishkaAutomation.Workflow do
                 message: dgettext_noop("errors", "Project not found or not of your site.")}
 
       validate MishkaAutomation.Resources.Validations.PublisherOfTarget
-      change set_attribute(:project_id, arg(:project_id))
     end
 
     update :lower_level do
@@ -561,7 +635,10 @@ defmodule MishkaAutomation.Workflow do
   end
 
   policies do
-    bypass [action([:engine_read, :drop_level]), AshOban.Checks.AshObanInteraction] do
+    bypass [
+      action([:engine_read, :drop_level, :sweep_template_try, :count_workflows]),
+      AshOban.Checks.AshObanInteraction
+    ] do
       authorize_if always()
     end
 
@@ -569,7 +646,7 @@ defmodule MishkaAutomation.Workflow do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action(:hand_over) do
+    policy action([:hand_over, :count_workflows]) do
       forbid_if always()
     end
 
@@ -672,6 +749,14 @@ defmodule MishkaAutomation.Workflow do
       description "What `Draft.definition/1` says about the draft: `message`, and `group`, `step` or `pipe`."
     end
 
+    attribute :draft_revision, :integer do
+      allow_nil? false
+      public? true
+      default 0
+
+      description "The draft stamp: how many times `:save_draft` kept the draft. Nothing else moves it."
+    end
+
     attribute :level_reason, :string, public?: true
 
     attribute :paused_reason, :string, public?: true
@@ -730,6 +815,16 @@ defmodule MishkaAutomation.Workflow do
       description "Its newest run, the one the Workflows list draws."
     end
 
+    has_many :open_runs, MishkaAutomation.Run do
+      public? true
+      read_action :read_any
+      filter expr(state in [:held, :queued, :running, :waiting])
+      sort inserted_at: :desc
+      limit 5
+
+      description "Its newest 5 runs that have not ended, newest first: the runs One workflow's lane may show."
+    end
+
     has_many :recent_runs, MishkaAutomation.Run do
       public? true
       read_action :read_any
@@ -773,17 +868,16 @@ defmodule MishkaAutomation.Workflow do
                   state == :draft -> :draft
                   state == :paused -> :paused
                   state == :archived -> :archived
-                  latest_run_state in [:held, :queued, :running] -> :running
-                  latest_run_state == :waiting and asks_now -> :waiting
-                  latest_run_state == :waiting -> :running
                   latest_run_state == :failed -> :failing
+                  asks_now -> :waiting
+                  latest_run_state in [:held, :queued, :running, :waiting] -> :running
                   true -> :healthy
                 end
               ) do
       public? true
       constraints one_of: [:healthy, :running, :waiting, :failing, :paused, :draft, :archived]
 
-      description "The state the pages show (#75): its own state, and for one that runs, its newest run's."
+      description "The state the pages show (#75): its own state; for one that runs, its newest run's, except that a card any of its runs waits on shows it waiting."
     end
 
     calculate :urgency,
@@ -901,6 +995,14 @@ defmodule MishkaAutomation.Workflow do
       public? true
       multitenancy :bypass
       authorize? false
+    end
+
+    count :open_run_count, :runs do
+      public? true
+      filter expr(state in [:held, :queued, :running, :waiting])
+      multitenancy :bypass
+      authorize? false
+      description "How many of its runs have not ended: held, queued, running or waiting."
     end
 
     count :finished_run_count, :runs do

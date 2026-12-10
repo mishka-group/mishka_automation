@@ -300,6 +300,13 @@ defmodule MishkaAutomation.Trigger do
       argument :source, :string, constraints: [max_length: 40]
       argument :event_id, :string, constraints: [max_length: 200]
       argument :payload, :map
+
+      argument :depth, :integer do
+        constraints min: 0
+
+        description "How many workflow signals led here (`MishkaAutomation.StepType.Signal`); nil for any other source."
+      end
+
       change Changes.Hear
     end
 
@@ -315,6 +322,7 @@ defmodule MishkaAutomation.Trigger do
       argument :source, :string, constraints: [max_length: 40]
       argument :event_id, :string, constraints: [max_length: 200]
       argument :payload, :map
+      argument :depth, :integer, constraints: [min: 0]
       run Actions.Fire
     end
 
@@ -364,6 +372,13 @@ defmodule MishkaAutomation.Trigger do
       argument :name, :string, allow_nil?: false
       argument :payload, :map, allow_nil?: false, default: %{}
       argument :event_id, :string, constraints: [max_length: 200]
+
+      argument :depth, :integer do
+        constraints min: 0
+
+        description "How many workflow signals led to this one: a \"Send a signal\" step sends one more than its run's."
+      end
+
       run Actions.SignalTriggers
     end
   end

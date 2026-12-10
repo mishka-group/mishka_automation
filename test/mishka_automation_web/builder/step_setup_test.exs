@@ -107,6 +107,63 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     end
   end
 
+  test "a Write to the log step offers its level, info first, and keeps the text typed",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:flow.log", "container" => "main"})
+
+    assert step_line(view, "log") =~ "not set up yet"
+    view |> element("#pb-graph-node-log") |> render_click()
+
+    assert has_element?(
+             view,
+             "#step-setup-log-form select[name='form[settings][level]'] option[selected][value=info]"
+           )
+
+    view
+    |> form("#step-setup-log-form", %{
+      "form" => %{"settings" => %{"level" => "warn", "message" => "Order {{input.id}} waits"}}
+    })
+    |> render_change()
+
+    refute step_line(view, "log") =~ "not set up yet"
+
+    assert saved_step(workflow, "log")["settings"] == %{
+             "level" => "warn",
+             "message" => "Order {{input.id}} waits"
+           }
+  end
+
+  test "a Lua script step's code and limits are kept as typed, under a code editor naming what it may call",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:script.lua", "container" => "main"})
+
+    view |> element("#pb-graph-node-lua") |> render_click()
+    assert has_element?(view, "#step-setup-lua-form textarea[name='form[code]']")
+    assert has_element?(view, "#step-setup-lua-form", "automation.runs.list")
+
+    code = "local data = input()\nreturn { n = 1 }"
+
+    view
+    |> form("#step-setup-lua-form", %{"form" => %{"code" => code, "time_limit_ms" => "300"}})
+    |> render_change()
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "lua"))
+
+    assert saved_step(workflow, "lua")["settings"] == %{"code" => code, "time_limit_ms" => 300}
+    assert has_element?(view, "#step-setup-lua-form [name='form[time_limit_ms]'][value='300']")
+
+    assert view |> element("#step-setup-lua-form textarea[name='form[code]']") |> render() =~
+             "input()"
+  end
+
   test "a trigger tile is pressed, never dragged, and says so when carried a little",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
@@ -181,6 +238,75 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       refute ("user:" <> stranger.id) in saved_step(workflow, type)["settings"]["answered_by"]
       assert has_element?(view, "#step-setup-#{type}-form", "Mate One")
     end
+  end
+
+  test "a Wait step waits for a while by default, and keeps a clock time when set to wait until",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:delay", "container" => "main"})
+
+    view |> element("#pb-graph-node-delay") |> render_click()
+    mode = "#step-setup-delay-form select[name='form[settings][mode]']"
+    assert has_element?(view, mode <> " option[selected][value=for]", "For a while")
+    assert has_element?(view, mode <> " option[value=until]", "Until a time")
+
+    view
+    |> form("#step-setup-delay-form", %{
+      "form" => %{"settings" => %{"mode" => "until", "until" => "09:30"}}
+    })
+    |> render_change()
+
+    refute step_line(view, "delay") =~ "not set up yet"
+    assert %{"mode" => "until", "until" => "09:30"} = saved_step(workflow, "delay")["settings"]
+  end
+
+  test "a Notify people step picks who is told from the site's people and keeps its title and text",
+       %{conn: conn, workflow: workflow, site: site} do
+    mate = create_user!(site_id: site.id, email: "mate.one@site.test")
+    stranger = create_user!(site_id: create_site!().id, email: "mate.two@elsewhere.test")
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+
+    view
+    |> element("#pb-graph")
+    |> render_hook("graph_drop", %{"entry" => "steps:cms.notify", "container" => "main"})
+
+    assert step_line(view, "notify") =~ "not set up yet"
+    view |> element("#pb-graph-node-notify") |> render_click()
+    assert has_element?(view, "#step-setup-notify-form", "Who is told")
+    picker = "[id^=multi-select-step-setup-notify][id$=-to]"
+
+    view
+    |> element(picker)
+    |> render_hook("relation_search", %{"filter" => "to", "value" => "mate"})
+
+    assert render(view) =~ "Mate One"
+    refute render(view) =~ "Mate Two"
+
+    view
+    |> element(picker)
+    |> render_hook("relation_toggle", %{"filter" => "to", "id" => mate.id, "label" => "Mate One"})
+
+    view
+    |> form("#step-setup-notify-form", %{
+      "form" => %{"settings" => %{"title" => "Order {{input.id}}", "text" => "It is in."}}
+    })
+    |> render_change()
+
+    refute step_line(view, "notify") =~ "not set up yet"
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "notify"))
+
+    assert saved_step(workflow, "notify")["settings"] == %{
+             "to" => ["user:" <> mate.id],
+             "title" => "Order {{input.id}}",
+             "text" => "It is in."
+           }
+
+    refute ("user:" <> stranger.id) in saved_step(workflow, "notify")["settings"]["to"]
+    assert has_element?(view, "#step-setup-notify-form", "Mate One")
   end
 
   test "looking at an older version shows its step's fields, and leaving shows the draft's again",
@@ -380,6 +506,11 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     form = "#step-setup-join-form"
     assert has_element?(view, "#{form} select[name='form[settings][join]'] option[value=count]")
+
+    assert has_element?(
+             view,
+             "#{form} select[name='form[settings][join]'] option[value=approvals]"
+           )
 
     assert has_element?(
              view,

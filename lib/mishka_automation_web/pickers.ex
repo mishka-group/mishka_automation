@@ -31,6 +31,8 @@ defmodule MishkaAutomationWeb.Pickers do
       its owner now; `people/2` for a master;
     * `newcomers/2`: the site's people who hold no role in that project yet;
     * `sites/2`: the active sites, for a master's Site field;
+    * `workflows/2`: the workflows of the picked site (every site's for a master who picked none),
+      for the Decisions page's workflow pick;
     * `templates/1`: the templates of the Templates page, for a `:select` field in `:search` mode
       (it has no resource, so it takes the options of the form's state, not a query).
 
@@ -262,6 +264,41 @@ defmodule MishkaAutomationWeb.Pickers do
     Ash.read_one!(named, tenant: site_id, authorize?: false) ||
       Ash.read_one!(mine, tenant: site_id, authorize?: false)
   end
+
+  @doc """
+  A picker of workflows for the Decisions page's workflow pick: a master's on the site picked in
+  the form (`site_id/1`), or every site's while they have picked none; anyone else's on their own
+  site only, whatever the form says. Template tries are left out; by name.
+  """
+  @spec workflows(Ash.Query.t(), map()) :: Ash.Query.t()
+  def workflows(query, state) do
+    query = Ash.Query.filter(query, template_try == false)
+
+    filtered =
+      case {master?(state), site_id(state), state |> Map.get(:current_user) |> own_site()} do
+        {true, nil, _own} -> query
+        {true, site_id, _own} -> Ash.Query.filter(query, site_id == ^site_id)
+        {false, _site_id, own} when is_binary(own) -> Ash.Query.filter(query, site_id == ^own)
+        {false, _site_id, _nobody} -> Ash.Query.filter(query, false)
+      end
+
+    Ash.Query.sort(filtered, name: :asc, id: :asc)
+  end
+
+  @doc """
+  What a workflow reads as in `workflows/2`: its name, with its site's for a master on All sites,
+  from the sites the node keeps in memory (`MishkaCmsCore.Runtime.States.SiteState`, no query).
+  """
+  @spec workflow_label(map(), map()) :: String.t()
+  def workflow_label(%{site_id: site_id} = workflow, %{current_user: %{site_id: nil}})
+      when is_binary(site_id) do
+    case MishkaCmsCore.Runtime.States.SiteState.get(site_id) do
+      {:ok, %{name: site}} -> "#{workflow.name} · #{site}"
+      _gone -> workflow.name
+    end
+  end
+
+  def workflow_label(workflow, _state), do: workflow.name
 
   @doc "A picker of sites for a master's form: the active ones, by name."
   @spec sites(Ash.Query.t(), map()) :: Ash.Query.t()

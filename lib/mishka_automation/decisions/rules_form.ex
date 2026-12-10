@@ -74,8 +74,10 @@ defmodule MishkaAutomation.Decisions.RulesForm do
         field :on_end, :select do
           options fn ->
             [
-              {dgettext("mishka_gervaz", "Stop the run. An ended card is never approved"),
-               "stop"},
+              {dgettext(
+                 "mishka_gervaz",
+                 "End it. The step does what it is set to do for no answer"
+               ), "stop"},
               {dgettext("mishka_gervaz", "Ask the next person in the list"), "next"},
               {dgettext("mishka_gervaz", "Ask the owner of the workflow"), "owner"}
             ]

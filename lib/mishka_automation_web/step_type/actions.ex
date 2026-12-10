@@ -119,6 +119,6 @@ defmodule MishkaAutomationWeb.StepType.Actions do
       Toast.push(
         socket,
         :error,
-        MishkaGervaz.Errors.format_flash_message(error, MishkaAutomation.StepTypeSwitch)
+        MishkaGervaz.Errors.extract_error_message(error, MishkaAutomation.StepTypeSwitch)
       )
 end

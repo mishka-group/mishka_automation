@@ -6,8 +6,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   @moduledoc """
   What a new `MishkaAutomation.Run` copies when it starts: the version it is pinned to (the live
   one, or for a sandbox run of a never-published draft the draft compiled with `MishkaAutomation.Workflow.Draft.definition/1`, which must build), the
-  workflow's level, the number of steps, its time limit (the workflow's own `max_run_seconds`,
-  else the site's, `MishkaAutomation.Settings.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
+  workflow's level, the number of steps, its time limit (the shorter of the workflow's own
+  `max_run_seconds` and the site's, `MishkaAutomation.Settings.Defaults.run_limit/2`) and whether waiting for a person counts against it, and the input, checked by the workflow's own input shape
   (`MishkaAutomation.Schema.cast/2`). Each name the shape refuses is an error on that name of the
   input (`path: [:input]`), so a form draws it under that name. A paused or archived workflow starts
   nothing; a draft starts only in the sandbox. With `draft: true` (the builder's Preview) a
@@ -16,6 +16,12 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   acts outside. Before anything is written, the checks before a
   start (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins) may
   refuse it with their sentence.
+
+  Stand-in answers (`stand_ins`, a step id to `%{"outcome" => ..., "output" => ...}`) are taken
+  only by a sandbox run. Each names a step of the definition and one of its step type's outcomes
+  or `"error"` (its failure path), and its output is a map (empty when not given); anything else
+  is refused on `stand_ins` with a sentence that names the step. They are kept with text keys, as the sandbox reads them
+  (`MishkaAutomation.Engine.Sandbox`).
 
   A run begins at one start (`start_key`): the `start_key` argument (Preview, a run by hand), else
   the one its trigger fired (`MishkaAutomation.Resources.Changes.PutTriggerStart`), else the main
@@ -27,7 +33,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   (`MishkaAutomation.Resources.Actions.Fire.lock!/1`) for the rest of its transaction and waits its
   turn (`held`, with `held_for` saying which limit, `Fire.hold/1`) when older runs of the workflow
   wait, or the workflow or the site has no free slot, as a trigger's fire does, emitting
-  `Fire.held_event/0` with `trigger_id: nil`. A trigger's run was counted under the same lock by
+  `Fire.held_event/0` with `trigger_id: nil`, and keeps its place in the workflow's held spell
+  in the changeset's `held_spell` context (`:first` or `:behind`), for
+  `MishkaAutomation.Resources.Notifiers.TellOwner`. A trigger's run was counted under the same lock by
   its fire.
   """
 
@@ -55,11 +63,13 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
          {:ok, stored, version_id} <- pinned(workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
-         {:ok, definition} <- stored |> build(version_id, workflow) |> built(),
+         {:ok, definition} <- stored |> build(version_id, workflow) |> built(stored),
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
          {:ok, input} <-
-           input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}) do
+           input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}),
+         {:ok, stand_ins} <-
+           stand_ins(Changeset.get_attribute(changeset, :stand_ins) || %{}, sandbox, definition) do
       Changeset.force_change_attributes(changeset, %{
         version_id: version_id,
         definition: snapshot(version_id, definition),
@@ -69,7 +79,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         steps_total: definition |> Definition.line(key) |> MapSet.size(),
         deadline_at: deadline(workflow.max_run_seconds, defaults),
         waiting_counts: defaults.runs.count_waiting,
-        input: input
+        input: input,
+        stand_ins: stand_ins
       })
       |> held(workflow, sandbox)
     else
@@ -87,8 +98,13 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     :ok = Fire.lock!(workflow)
 
     case Fire.hold(workflow) do
-      nil -> changeset
-      why -> Changeset.force_change_attributes(changeset, %{state: :held, held_for: why})
+      nil ->
+        changeset
+
+      {why, spell} ->
+        changeset
+        |> Changeset.force_change_attributes(%{state: :held, held_for: why})
+        |> Changeset.set_context(%{held_spell: spell})
     end
   end
 
@@ -134,7 +150,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     end
   end
 
-  # The workflow's own limit, else the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`).
+  # The shorter of the workflow's own limit and the site's (`MishkaAutomation.Settings.Defaults.run_limit/2`).
   defp deadline(own, defaults) do
     case Defaults.run_limit(own, defaults) do
       nil -> nil
@@ -185,10 +201,79 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   defp pinned(_workflow, _sandbox, _draft?),
     do: {:error, :workflow_id, gettext("An archived workflow starts nothing.")}
 
-  defp built({:ok, definition}), do: {:ok, definition}
+  defp stand_ins(given, _sandbox, _definition) when map_size(given) == 0, do: {:ok, %{}}
 
-  defp built({:error, _errors}),
-    do: {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
+  defp stand_ins(_given, false, _definition),
+    do: {:error, :stand_ins, gettext("Stand-in answers are for a sandbox run only.")}
+
+  defp stand_ins(given, true, definition) do
+    Enum.reduce_while(given, {:ok, %{}}, fn {id, answer}, {:ok, kept} ->
+      case stand_in(to_string(id), answer, definition) do
+        {:ok, checked} -> {:cont, {:ok, Map.put(kept, to_string(id), checked)}}
+        {:error, message} -> {:halt, {:error, :stand_ins, message}}
+      end
+    end)
+  end
+
+  defp stand_in(id, answer, definition) when is_map(answer) do
+    outcome = answer |> given(:outcome) |> then(&(&1 && to_string(&1)))
+    output = given(answer, :output) || %{}
+
+    with %{} = step <- Enum.find(definition.steps, &(&1.id == id)) || {:error, no_step(id)},
+         {:ok, outcomes} <- outcomes(step),
+         true <- outcome in outcomes || {:error, no_outcome(id, outcomes)},
+         true <-
+           is_map(output) ||
+             {:error, gettext("The stand-in output of %{step} must be a map.", step: id)} do
+      {:ok, %{"outcome" => outcome, "output" => output}}
+    end
+  end
+
+  defp stand_in(id, _answer, _definition),
+    do: {:error, gettext("The stand-in of %{step} must give an outcome and an output.", step: id)}
+
+  defp given(answer, key), do: Map.get(answer, Atom.to_string(key), Map.get(answer, key))
+
+  defp outcomes(step), do: {:ok, Definition.step_type_info(step).outcomes ++ ["error"]}
+
+  defp no_step(id), do: gettext("This workflow has no step %{step} to stand in for.", step: id)
+
+  defp no_outcome(id, outcomes),
+    do:
+      gettext("The stand-in of %{step} must answer one of: %{outcomes}.",
+        step: id,
+        outcomes: Enum.join(outcomes, ", ")
+      )
+
+  defp built({:ok, definition}, _stored), do: {:ok, definition}
+
+  defp built({:error, errors}, stored) do
+    case missing_type(errors, stored) do
+      %{} = step ->
+        message =
+          gettext(
+            "Step %{step} uses the step type %{type}, which no installed extension runs. Install it again, or remove the step in the builder.",
+            step: step["name"] || step["id"],
+            type: step["type"]
+          )
+
+        {:error, :workflow_id, message}
+
+      nil ->
+        {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
+    end
+  end
+
+  # The first step a draft or a version names whose type no installed extension runs.
+  defp missing_type(errors, stored) do
+    steps = stored |> MishkaAutomation.Shapes.to_data() |> Map.get("steps") || []
+
+    Enum.find_value(List.wrap(errors), fn error ->
+      with "step_type" <- error[:rule],
+           id when is_binary(id) <- error[:step],
+           do: Enum.find(steps, &(is_map(&1) and &1["id"] == id))
+    end)
+  end
 
   defp input(nil, given), do: {:ok, given}
 

@@ -126,6 +126,151 @@ defmodule MishkaAutomation.Decisions.DeckTest do
            ]
   end
 
+  describe "who sees which card (#124)" do
+    # A published workflow of `project` on `site` with an approval step, and a run of it stopped
+    # there: the run's own card waits.
+    defp site_run!(site, admin, project, name) do
+      draft = %{
+        "meta" => %{"name" => name},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "ask",
+            "group" => "main",
+            "type" => "approval",
+            "name" => "Ask",
+            "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+          }
+        ]
+      }
+
+      workflow =
+        %{project_id: project.id, draft: draft}
+        |> published_workflow!(actor: admin, tenant: site.id)
+
+      run = start_run!(%{workflow_id: workflow.id}, actor: admin, tenant: site.id)
+      %{run: run, workflow: workflow, site: site}
+    end
+
+    defp read(actor, args, tenant, action \\ :deck_waiting) do
+      MishkaAutomation.Wait
+      |> Ash.Query.for_read(action, args, actor: actor, tenant: tenant)
+      |> Ash.read!(actor: actor, tenant: tenant)
+      |> MapSet.new(& &1.id)
+    end
+
+    defp answer(card, actor) do
+      MishkaAutomation.Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, actor)
+    end
+
+    defp own_card!(ctx) do
+      drain()
+
+      MishkaAutomation.list_waits!(actor: ctx.admin, tenant: ctx.site.id)
+      |> Enum.find(&(&1.run_id == ctx.run.id and &1.state == :open))
+    end
+
+    test "a CMS full admin of a site reads and answers every card of it, none of another", ctx do
+      other = automation_site(%{})
+      elsewhere = site_run!(other.site, other.admin, other.project, "Elsewhere")
+      drain()
+
+      for held <- [["admin:dashboard:*"], ["admin:*"], ["*"]] do
+        full = create_user_with_permissions!(held, site_id: ctx.site.id)
+        named = card!(ctx, ["user:" <> Ash.UUID.generate()])
+        own = own_card!(ctx)
+
+        assert MishkaAutomation.Resources.Preparations.MayAnswer.reads_all?(full)
+        assert MapSet.subset?(MapSet.new([named.id, own.id]), read(full, %{}, ctx.site.id))
+        assert read(full, %{site_id: other.site.id}, ctx.site.id) == MapSet.new()
+        assert read(full, %{}, other.site.id) == MapSet.new()
+
+        refute elsewhere.run.id in Enum.map(
+                 MishkaAutomation.deck_waiting!(actor: full, tenant: ctx.site.id),
+                 & &1.run_id
+               )
+      end
+
+      full = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+      assert {:ok, %{answer_kind: :approved}} = answer(own_card!(ctx), full)
+    end
+
+    test "a person who reads only the cards naming them gets nothing more, and no other site",
+         ctx do
+      named = create_user_with_permissions!([@decision], site_id: ctx.site.id)
+      mine = card!(ctx, ["user:" <> named.id])
+      card!(ctx, ["role:editor"])
+      other = create_site!()
+
+      refute MishkaAutomation.Resources.Preparations.MayAnswer.reads_all?(named)
+      assert read(named, %{}, ctx.site.id) == MapSet.new([mine.id])
+      assert read(named, %{only_mine: true}, ctx.site.id) == MapSet.new([mine.id])
+      assert read(named, %{site_id: ctx.site.id}, ctx.site.id) == MapSet.new([mine.id])
+      assert read(named, %{site_id: other.id}, ctx.site.id) == MapSet.new()
+
+      refused = card!(ctx, ["role:publisher"])
+      assert {:error, error} = answer(refused, named)
+      assert Exception.message(error) =~ "not one you may answer"
+    end
+
+    test "a site's full admin narrows to the cards that name them", ctx do
+      full = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+      by_user = card!(ctx, ["user:" <> full.id])
+      by_permission = card!(ctx, ["permission:admin:dashboard:blog:post"])
+      card!(ctx, ["user:" <> Ash.UUID.generate()])
+      card!(ctx, ["role:editor"])
+
+      assert read(full, %{only_mine: true}, ctx.site.id) ==
+               MapSet.new([by_user.id, by_permission.id])
+    end
+
+    test "a master reads every site, narrowed by site, workflow and Assigned to me", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:automation:*"])
+      other = automation_site(%{})
+      first = site_run!(ctx.site, ctx.admin, ctx.project, "First")
+      second = site_run!(ctx.site, ctx.admin, ctx.project, "Second")
+      elsewhere = site_run!(other.site, other.admin, other.project, "Elsewhere")
+      drain()
+
+      by_master = card!(ctx, ["user:" <> master.id])
+      by_permission = card!(ctx, ["permission:admin:dashboard:automation:decision"])
+      by_role = card!(ctx, ["role:editor"])
+
+      cards = MishkaAutomation.deck_waiting!(actor: master)
+      run_of = Map.new(cards, &{&1.run_id, &1.id})
+      every = MapSet.new(cards, & &1.id)
+
+      for run <- [first.run, second.run, elsewhere.run, ctx.run], do: assert(run_of[run.id])
+      assert MapSet.subset?(MapSet.new([by_master.id, by_permission.id, by_role.id]), every)
+
+      assert read(master, %{site_id: other.site.id}, nil) ==
+               MapSet.new([run_of[elsewhere.run.id]])
+
+      assert read(master, %{workflow_id: second.workflow.id}, nil) ==
+               MapSet.new([run_of[second.run.id]])
+
+      assert read(master, %{site_id: other.site.id, workflow_id: second.workflow.id}, nil) ==
+               MapSet.new()
+
+      assert read(master, %{only_mine: true}, nil) == MapSet.new([by_master.id, by_permission.id])
+
+      assert {:ok, %{answer_kind: :approved}} =
+               MishkaAutomation.Wait
+               |> Ash.get!(run_of[elsewhere.run.id], tenant: other.site.id, authorize?: false)
+               |> answer(master)
+    end
+
+    test "the picks and Assigned to me cost no query of their own", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:automation:*"])
+      card!(ctx, ["user:" <> master.id])
+      args = %{site_id: ctx.site.id, workflow_id: Ash.UUID.generate(), only_mine: true}
+
+      {_ids, queries} = queries(fn -> read(master, args, nil) end)
+      assert [_one] = queries
+    end
+  end
+
   test "each tab reads only its own cards, in one query", ctx do
     ended = ended!(ctx)
     open = card!(ctx, ["role:publisher"])

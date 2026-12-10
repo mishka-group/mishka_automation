@@ -35,6 +35,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample}
   alias MishkaAutomationWeb.Settings.Frame
@@ -194,7 +195,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     %{tool: tool, policy: before, use: use, site: site} = socket.assigns
 
     lead =
-      if rank(policy) < rank(before),
+      if Helpers.rank(policy) < Helpers.rank(before),
         do:
           gettext("This gives every step and bot that uses it more freedom, on %{site}.",
             site: site
@@ -222,10 +223,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
     Ask.ask(socket, confirm, tool, "set_policy", %{"policy" => Atom.to_string(policy)})
   end
-
-  defp rank(:alone), do: 0
-  defp rank(:ask), do: 1
-  defp rank(:never), do: 2
 
   defp set_policy(socket, policy, undo?) do
     %{current_user: user, site_id: site_id, tool: tool, site: site} = socket.assigns
@@ -1006,7 +1003,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
-  defp stricter(there, policy), do: if(rank(there) > rank(policy), do: there, else: policy)
+  defp stricter(there, policy),
+    do: if(Helpers.rank(there) > Helpers.rank(policy), do: there, else: policy)
 
   defp policy_tone(:alone), do: :ok
   defp policy_tone(:ask), do: :warn

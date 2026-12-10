@@ -12,6 +12,7 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.Run
@@ -83,18 +84,8 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     }
   end
 
-  defp session do
-    [token] =
-      for token <- EditorSessionState.tokens(),
-          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
-          do: token
-
-    {:ok, session} = DocumentSession.fetch(token)
-    session
-  end
-
-  defp part(id), do: Enum.find(session().document.nodes, &(&1.id == id))
-  defp group(id), do: Enum.find(session().document.containers, &(&1.id == id))
+  defp part(workflow, id), do: Enum.find(session(workflow).document.nodes, &(&1.id == id))
+  defp group(workflow, id), do: Enum.find(session(workflow).document.containers, &(&1.id == id))
 
   defp choose(view, id) do
     view
@@ -107,20 +98,22 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
   test "Add another start adds a start group with its trigger as one undo step", ctx do
     workflow = workflow!(ctx, @one)
     {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
-    before = length(session().past)
+    before = length(session(workflow).past)
 
     press(view, "trigger.start")
 
-    assert %{container: "start_2", type: "trigger", label: "By hand"} = part("trigger_2")
-    assert %{label: "Start 2", parent: nil} = group("start_2")
-    assert group("start_2").y > group("main").y
-    assert length(session().past) == before + 1
-    assert hd(session().past).label == "Added a start"
+    assert %{container: "start_2", type: "trigger", label: "By hand"} =
+             part(workflow, "trigger_2")
+
+    assert %{label: "Start 2", parent: nil} = group(workflow, "start_2")
+    assert group(workflow, "start_2").y > group(workflow, "main").y
+    assert length(session(workflow).past) == before + 1
+    assert hd(session(workflow).past).label == "Added a start"
 
     render_hook(view, "shortcut", %{"key" => "undo"})
 
-    assert is_nil(part("trigger_2")) and is_nil(group("start_2"))
-    assert part("trigger")
+    assert is_nil(part(workflow, "trigger_2")) and is_nil(group(workflow, "start_2"))
+    assert part(workflow, "trigger")
   end
 
   test "a Triggers tile sets the chosen start only, else the main one", ctx do
@@ -130,22 +123,22 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     choose(view, "refund")
     press(view, "trigger.schedule")
 
-    assert part("trigger_2").label == "Schedule"
-    assert part("trigger").label == "By hand"
-    assert hd(session().past).label == ~s("Refunds" starts: Schedule)
+    assert part(workflow, "trigger_2").label == "Schedule"
+    assert part(workflow, "trigger").label == "By hand"
+    assert hd(session(workflow).past).label == ~s("Refunds" starts: Schedule)
 
     render_hook(view, "select", %{})
     press(view, "trigger.webhook")
 
-    assert part("trigger").label == "Webhook"
-    assert part("trigger_2").label == "Schedule"
+    assert part(workflow, "trigger").label == "Webhook"
+    assert part(workflow, "trigger_2").label == "Schedule"
   end
 
   test "Remove this start takes a start group and its trigger away as one undo step", ctx do
     workflow = workflow!(ctx, @one)
     {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
     press(view, "trigger.start")
-    before = length(session().past)
+    before = length(session(workflow).past)
 
     choose(view, "trigger")
     refute has_element?(view, "#trigger-remove-start")
@@ -153,12 +146,12 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     choose(view, "trigger_2")
     view |> element("#trigger-remove-start") |> render_click()
 
-    assert is_nil(part("trigger_2")) and is_nil(group("start_2"))
-    assert length(session().past) == before + 1
+    assert is_nil(part(workflow, "trigger_2")) and is_nil(group(workflow, "start_2"))
+    assert length(session(workflow).past) == before + 1
     refute has_element?(view, "[data-testid=builder-remove-start]")
 
     render_hook(view, "shortcut", %{"key" => "undo"})
-    assert part("trigger_2") && group("start_2")
+    assert part(workflow, "trigger_2") && group(workflow, "start_2")
   end
 
   test "removing a start another line meets into names that line first", ctx do
@@ -168,7 +161,7 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     choose(view, "trigger_2")
     view |> element("#trigger-remove-start") |> render_click()
 
-    assert part("trigger_2")
+    assert part(workflow, "trigger_2")
 
     assert view
            |> element("[data-testid=builder-remove-start]")
@@ -180,29 +173,29 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
 
     view |> element("[data-testid=builder-remove-start-keep]") |> render_click()
     refute has_element?(view, "[data-testid=builder-remove-start]")
-    assert part("trigger_2")
+    assert part(workflow, "trigger_2")
 
-    before = length(session().past)
+    before = length(session(workflow).past)
     view |> element("#trigger-remove-start") |> render_click()
     view |> element("[data-testid=builder-remove-start-confirm]") |> render_click()
 
-    assert is_nil(part("trigger_2"))
-    assert %{label: "Refunds"} = group("back")
-    assert part("refund").container == "back"
-    assert session().document.edges == []
-    assert length(session().past) == before + 1
+    assert is_nil(part(workflow, "trigger_2"))
+    assert %{label: "Refunds"} = group(workflow, "back")
+    assert part(workflow, "refund").container == "back"
+    assert session(workflow).document.edges == []
+    assert length(session(workflow).past) == before + 1
 
-    draft = session().document |> MishkaCmsBuilder.Graph.dump() |> Document.to_draft()
+    draft = session(workflow).document |> MishkaCmsBuilder.Graph.dump() |> Document.to_draft()
     assert {:ok, _draft} = Draft.builder(draft)
 
     render_hook(view, "shortcut", %{"key" => "undo"})
-    assert part("trigger_2") && match?([_meet], session().document.edges)
+    assert part(workflow, "trigger_2") && match?([_meet], session(workflow).document.edges)
   end
 
   test "the canvas never removes or moves a start's trigger by hand", ctx do
     workflow = workflow!(ctx, two_starts([]))
     {:ok, _view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
-    token = session().token
+    token = session(workflow).token
 
     assert {:error, said} =
              DocumentSession.apply_op(token, %{"kind" => "remove_node", "id" => "trigger_2"})
@@ -242,7 +235,7 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     preview_ctx = %{id: workflow.id, actor: ctx.admin}
 
     assert %{starts: [{"Main", "trigger"}, {"Refunds", "trigger_2"}], start_key: "trigger"} =
-             Preview.defaults(session())
+             Preview.defaults(session(workflow))
 
     assert {:ok, _started} =
              Preview.preview(:start, %{"start_key" => "trigger_2"}, %{}, preview_ctx)
@@ -268,10 +261,13 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     assert view |> element(mark) |> render() =~ "Main joins here"
     refute has_element?(view, "#pb-graph-stage [data-step=wait] [data-testid=node-mark]")
 
-    [edge] = session().document.edges
+    [edge] = session(workflow).document.edges
 
     {:ok, _session} =
-      DocumentSession.apply_op(session().token, %{"kind" => "remove_edge", "id" => edge.id})
+      DocumentSession.apply_op(session(workflow).token, %{
+        "kind" => "remove_edge",
+        "id" => edge.id
+      })
 
     refute has_element?(view, mark)
 

@@ -984,14 +984,16 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   @doc """
   The calls kept for the sample connections, as the HTTP steps of the workflows that name them
   would make them: each `{connection, workflow, step_id, method, path, calls}`, every call
-  `{minutes_ago, status, ms}` (a status of nil got no answer).
+  `{minutes_ago, status, ms}` (a status of nil got no answer). Every call is under 23 hours old:
+  the 24 bars of `MishkaAutomation.Connection.Calls.numbers/2` start 23 hours before the current
+  hour began, so an older call would leave them early in an hour.
   """
   @spec connection_calls() :: [tuple()]
   def connection_calls do
     [
       {"GitHub · mishka-group", "Open an issue from a ticket", "github_issue", "POST",
        "/repos/mishka-group/mishka_cms/issues",
-       for(n <- 0..27, do: {div(n * 1430, 28) + 6, github_status(n), 180 + rem(n * 37, 260)})},
+       for(n <- 0..27, do: {div(n * 1300, 28) + 6, github_status(n), 180 + rem(n * 37, 260)})},
       {"Telegram bot", "Tell the team on Telegram", "telegram_send", "POST", "/sendMessage",
        for(n <- 0..11, do: {n * 115 + 20, telegram_status(n), 90 + rem(n * 23, 120)})}
     ]
@@ -1024,6 +1026,10 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     {"Make your first workflow", "guides"},
     {"What a master may do", "reference"}
   ]
+
+  # Of two people, the one whose turn the `index`-th run of a history is: the first on even ones.
+  defp in_turn(index, first, _second) when rem(index, 2) == 0, do: first
+  defp in_turn(_index, _first, second), do: second
 
   defp docs_translator(people) do
     tag = %{
@@ -1058,8 +1064,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
             {:run, input, [{:remind, 1}, :expire]}
 
           _picked ->
-            who = if rem(index, 2) == 0, do: :mina, else: :lena
-            {:run, input, [{:answer, who, 240 + index * 410, %{"answer" => %{"tag" => pick}}}]}
+            answer = %{"answer" => %{"tag" => pick}}
+            {:run, input, [{:answer, in_turn(index, :mina, :lena), 240 + index * 410, answer}]}
         end
       end
 
@@ -1195,8 +1201,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
              ]}
 
           _approved ->
-            who = if rem(index, 2) == 0, do: :owen, else: :ben
-            {:run, input, [{:answer, who, 360 + index * 290, approved()}]}
+            {:run, input, [{:answer, in_turn(index, :owen, :ben), 360 + index * 290, approved()}]}
         end
       end
 

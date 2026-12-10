@@ -226,6 +226,10 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     numbers = MishkaAutomation.Connection.Calls.numbers(used["GitHub · mishka-group"])
     assert numbers.bars |> Enum.map(&(elem(&1, 0) + elem(&1, 1))) |> Enum.sum() == 29
 
+    next_hour = DateTime.add(numbers.first_hour, 24, :hour)
+    late = MishkaAutomation.Connection.Calls.numbers(used["GitHub · mishka-group"], next_hour)
+    assert late.bars |> Enum.map(&(elem(&1, 0) + elem(&1, 1))) |> Enum.sum() == 29
+
     assert %{calls: [_ | _]} =
              MishkaAutomation.Connection.Calls.page(used["GitHub · mishka-group"], "bad")
   end

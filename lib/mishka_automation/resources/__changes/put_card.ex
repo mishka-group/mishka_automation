@@ -9,18 +9,23 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
   and counts on (`card_class`, `risk_class`, `title`, `asked`), the card's own map
   (`MishkaAutomation.Decisions.Card`), its end time and its first reminder.
 
-  The end time is the step's own when it set one; else the workflow's `limits.card_hours`, else
-  the site's `automation.cards.ends_after` (`MishkaAutomation.Decisions.Settings`), never later
-  than the limit the engine already put on the wait. A timer is left as it is, and so is a level
+  The end time is the step's own when it set one; else the workflow's `card_wait_hours`, else the
+  site's `automation.cards.ends_after`, never later than the limit the engine already put on the
+  wait. The first reminder comes after the workflow's `remind_after_minutes`, else the site's
+  `automation.cards.remind_after`, and never when it is `0`
+  (`MishkaAutomation.Decisions.Settings.get/2`). A timer is left as it is, and so is a level
   card, whose request makes its own card (`MishkaAutomation.Resources.Changes.AskLevel`). When the run or its
-  definition cannot be read, the card keeps the step's words and is an Outside action, so a
-  decision never fails to open.
+  definition cannot be read, the card keeps the step's words and is an Approval
+  (`MishkaAutomation.CardClass.fallback/0`), so a decision never fails to open.
   """
 
   use Ash.Resource.Change
 
+  alias MishkaAutomation.CardClass
   alias MishkaAutomation.Decisions.{Card, Settings}
   alias MishkaAutomation.Engine.Advance
+  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Resources.Changes.Helpers
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -37,7 +42,7 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
     opts = [tenant: changeset.tenant, authorize?: false]
     now = DateTime.utc_now()
 
-    {card, class, card_hours, site_id} =
+    {card, class, workflow, site_id} =
       with {:ok, run} <-
              Ash.get(
                MishkaAutomation.Run,
@@ -47,13 +52,13 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
            {:ok, definition} <- Advance.definition(run, opts),
            step_id = Ash.Changeset.get_attribute(changeset, :step_id),
            {:ok, card, class} <- Card.build(decision, definition, step_id, run) do
-        {card, class, definition.limits.card_hours, run.site_id}
+        {card, class, run.workflow, run.site_id}
       else
-        _unread -> {plain(decision), "out", nil, changeset.tenant}
+        _unread -> {plain(decision), CardClass.fallback(), nil, changeset.tenant}
       end
 
-    defaults = Settings.get(site_id)
-    until = until(changeset, card, card_hours, defaults, now)
+    defaults = Settings.get(site_id, workflow)
+    until = until(changeset, card, defaults, now)
 
     Ash.Changeset.force_change_attributes(changeset, %{
       decision: Map.put(card, "expires_at", until),
@@ -62,33 +67,26 @@ defmodule MishkaAutomation.Resources.Changes.PutCard do
       title: card["title"],
       asked: card["answered_by"] || [],
       until: until,
-      remind_at: remind_at(now, defaults)
+      remind_at: Helpers.remind_at(now, defaults)
     })
   end
 
   defp plain(decision) do
-    given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
+    given = Value.string_keys(decision)
     Map.merge(given, %{"title" => String.slice(given["prompt"] || "", 0, 160), "next" => []})
   end
 
   # A step that set its own time keeps the end the engine put; otherwise the workflow's or the
   # site's, held to that end.
-  defp until(changeset, card, card_hours, defaults, now) do
+  defp until(changeset, card, defaults, now) do
     given = Ash.Changeset.get_attribute(changeset, :until)
 
     case card["expires_at"] do
       nil ->
-        hours = Settings.card_hours(nil, card_hours, defaults)
-        earliest(DateTime.add(now, hours * 3600, :second), given)
+        Helpers.earliest(DateTime.add(now, defaults.ends_after * 3600, :second), given)
 
       _own ->
         given
     end
   end
-
-  defp earliest(at, nil), do: at
-  defp earliest(at, given), do: if(DateTime.compare(at, given) == :gt, do: given, else: at)
-
-  defp remind_at(_now, %{remind_after: 0}), do: nil
-  defp remind_at(now, %{remind_after: minutes}), do: DateTime.add(now, minutes * 60, :second)
 end

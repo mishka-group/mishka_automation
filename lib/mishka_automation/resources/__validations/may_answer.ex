@@ -7,11 +7,16 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   Who may answer a decision: a person named in its `answered_by` as `user:<id>`, a member of the
   run's project holding at least `role:<role>` whose membership lets the project's cards reach
   them (`MishkaAutomation.ProjectMember`'s `may_answer`), or a holder of `permission:<name>`. A
-  master and a person holding all of Automation may answer any. A level card (a request to raise a workflow's
+  master and a person holding all of Automation may answer any; a site's full admin in the CMS
+  (`*`, `admin:*` or `admin:dashboard:*`, `MishkaCmsCore.Accounts.Helper.full_admin?/2`) holds it
+  through the wildcard, so they answer any card of their own site. A level card (a request to raise a workflow's
   level) only a person who may raise the workflow that far answers
   (`MishkaAutomation.Workflow.Trust.may_raise/3`: the owner, a master, or a publisher of its
-  project whose ceiling reaches the level asked for), whoever it names, and the refusal says why. The membership is read as the actor, through
-  `MishkaAutomation.ProjectMember`'s own policies.
+  project whose ceiling reaches the level asked for), whoever it names, and the refusal says why. A
+  role is the actor's own membership row in the card's project, on the card's site, read whatever
+  else they may read: a member who holds only the Decisions page answers the cards their role is
+  asked, as the deck (`MishkaAutomation.Resources.Preparations.MayAnswer`) and the people who may
+  answer a card (`MishkaAutomation.Decisions.People.may_answer/2`) already count them.
   """
 
   use Ash.Resource.Validation
@@ -19,6 +24,7 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -82,12 +88,12 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
     do: AccessPermissions.match?(actor, %{}, permissions: [name])
 
   defp names?("role:" <> role, %{id: id}, changeset, members) when is_list(members) do
-    roles = role |> known_role() |> ProjectRole.answering(changeset.tenant)
+    roles = role |> Value.known_role() |> ProjectRole.answering(changeset.tenant)
     Enum.any?(members, &(&1.user_id == id and &1.role in roles and &1.may_answer))
   end
 
   defp names?("role:" <> role, actor, changeset, :read) do
-    roles = role |> known_role() |> ProjectRole.answering(changeset.tenant)
+    roles = role |> Value.known_role() |> ProjectRole.answering(changeset.tenant)
     run_id = changeset.data.run_id
 
     MishkaAutomation.ProjectMember
@@ -95,15 +101,10 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
       user_id == ^actor.id and role in ^roles and may_answer == true and
         exists(project.workflows, exists(runs, id == ^run_id))
     )
-    |> Ash.exists?(actor: actor, tenant: changeset.tenant)
+    |> Ash.exists?(tenant: changeset.tenant, authorize?: false)
   end
 
   defp names?(_name, _actor, _changeset, _members), do: false
-
-  defp known_role(role) when role in ["viewer", "runner", "editor", "publisher"],
-    do: String.to_existing_atom(role)
-
-  defp known_role(_role), do: :publisher
 
   defp allowed(_changeset, true), do: :ok
 

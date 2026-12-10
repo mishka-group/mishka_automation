@@ -50,8 +50,8 @@ defmodule MishkaAutomationWeb.DesignTest do
     for icon <- icons, do: assert(Icons.path(icon), "missing design icon #{icon}")
   end
 
-  test "the icon set is the design's 86, and an unknown name has no path" do
-    assert length(Icons.names()) == 86
+  test "the icon set is the design's 86 plus the map's zoom-out minus, and an unknown name has no path" do
+    assert length(Icons.names()) == 87
     assert Icons.path("bolt") =~ ~r/^M/
     assert Icons.path("no-such-icon") == nil
   end

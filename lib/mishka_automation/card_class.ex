@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.CardClass do
   @moduledoc """
   A kind of decision card (#30): what the Decisions page calls it, the colour of its pill, whether
-  Approve asks first, and which cards it claims. The core's are `ask`, `risk`, `pub`, `out` and `level` (a workflow asking to go up); an
+  Approve asks first, and which cards it claims. The core's are `ask`, `risk`, `pub`, `out`,
+  `approval` (a card no other class claims) and `level` (a workflow asking to go up); an
   extension adds its own on `"automation:card_classes"` (`MishkaAutomation.Plugins`), and its
   classes are asked before the core's.
 
@@ -30,8 +31,9 @@ defmodule MishkaAutomation.CardClass do
   or a risk class (`MishkaAutomation.RiskClass`) is a Risky action; a step that publishes
   (`publishes: true` on `use MishkaAutomation.StepType`) a Public change, even when a step that
   reaches outside follows it too (the design's card publishes, then tells the outside world);
-  `:outside` an Outside action; anything else is an Outside action. Each step is read with `MishkaAutomation.Trust.Gate.facts/2`, so a step
-  stricter than its type counts as it says.
+  `:outside` an Outside action. A card no class claims, such as an approval with only the site's
+  own steps after it, is an Approval (`MishkaAutomation.CardClass.Approval`). Each step is read
+  with `MishkaAutomation.Trust.Gate.facts/2`, so a step stricter than its type counts as it says.
   `claims?/1` is given the facts of the step that asks (`facts/0`) and never reads the database:
   the card is classed once, when its wait opens (`MishkaAutomation.Resources.Changes.PutCard`). A
   step type may also name its card's class itself, as `"card_class"` in the decision it returns;
@@ -65,7 +67,11 @@ defmodule MishkaAutomation.CardClass do
       doc: "Whether a card of these facts is of this class."
   end
 
-  @fallback "out"
+  @fallback "approval"
+
+  @doc "The key of the class of a card no class claims: `approval`."
+  @spec fallback() :: String.t()
+  def fallback, do: @fallback
 
   @doc "The class of a card with these facts, or the one its step type named when it is known."
   @spec classify(facts(), String.t() | nil) :: String.t()
@@ -79,12 +85,12 @@ defmodule MishkaAutomation.CardClass do
     end
   end
 
-  @doc "The class module of `key`, or the Outside action's when no class has it."
+  @doc "The class module of `key`, or the Approval's when no class has it."
   @spec fetch(String.t() | nil) :: module()
   def fetch(key) do
     case Plugins.fetch(:card_classes, key) do
       {:ok, module} -> module
-      :error -> MishkaAutomation.CardClass.Out
+      :error -> MishkaAutomation.CardClass.Approval
     end
   end
 

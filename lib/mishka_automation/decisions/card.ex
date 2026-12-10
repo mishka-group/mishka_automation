@@ -16,7 +16,20 @@ defmodule MishkaAutomation.Decisions.Card do
     * `next`: what happens after an approval, each step (its `id` and name) with the word of its
       effect, up to the next step that asks a person;
     * `back_to`: the steps of the run before the card it may be sent back to;
-    * `why`: one sentence from the workflow's level and the card's class;
+    * `why`: why a person is asked: a step the workflow put there asks at every level, so its
+      card says the workflow asks here and what follows (from its class); a card the level gate
+      opened names the workflow's level;
+    * `on_reject`: what a rejection leads to, read once from the definition so no view queries
+      for it: `stop` (the run stops), `path` (the run takes the pipe for a rejection, to the step
+      named `reject_to`), or `group` (the card is a branch of a together or for-each group: only
+      the branch ends, and the group's join rule, its key in `reject_rule`, decides);
+    * `on_expire`: what follows when nobody answers in time, read the same way with the step
+      type's `timeout_outcome/1` (its `on_timeout`): `stop`, `path` (to the step named
+      `expire_to`), `group` (only the branch ends, counted as refused), `approve` (the step goes
+      on as approved) or `fail` (the step fails: once its tries are used up, each asking again, it
+      takes its failure path to `expire_to`, or fails the run or its branch). `expire_rule` is the key
+      of the group's join rule when the card is inside one. A card the level gate opened is
+      refused when it ends, as when rejected;
     * `level_gate`: true on a card the level gate opened before a step (`MishkaAutomation.Engine.Walk`):
       it covers that step only, so `next` is the step itself and its kind is read from it;
     * `may_send_back`: whether the run may be sent back once more (`Engine.Walk.sent_back/2`
@@ -47,6 +60,7 @@ defmodule MishkaAutomation.Decisions.Card do
   alias MishkaAutomation.Trust.Gate
 
   @max_next 12
+  @opens ["fan_out", "for_each"]
 
   guardedstruct do
     field :kind, String.t(), derives: "validate(optional=[string, max_len=40])"
@@ -104,6 +118,20 @@ defmodule MishkaAutomation.Decisions.Card do
     field :run_number, integer(), derives: "validate(optional=[integer])"
     field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
     field :level_gate, boolean(), default: false, derives: "validate(boolean)"
+
+    field :on_reject, String.t(),
+      default: "stop",
+      derives: "validate(enum=String[stop::path::group])"
+
+    field :reject_to, String.t(), derives: "validate(optional=[string, max_len=120])"
+    field :reject_rule, String.t(), derives: "validate(optional=[string, max_len=80])"
+
+    field :on_expire, String.t(),
+      default: "stop",
+      derives: "validate(enum=String[stop::path::group::approve::fail])"
+
+    field :expire_to, String.t(), derives: "validate(optional=[string, max_len=120])"
+    field :expire_rule, String.t(), derives: "validate(optional=[string, max_len=80])"
   end
 
   @doc """
@@ -124,6 +152,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> read(step, step_id, after_steps, run)
       |> Map.put("subject", given["prompt"])
       |> Map.put("why", why(gate?, class, run.level_at_start || 2))
+      |> Map.merge(ends(definition, step, step_id, gate?))
       |> Map.merge(input)
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
       |> Map.merge(%{
@@ -290,12 +319,289 @@ defmodule MishkaAutomation.Decisions.Card do
     )
   end
 
-  defp why(false, class, level) do
-    gettext("This workflow is at level %{level}.", level: level) <> " " <> reason(class)
+  defp why(false, class, _level),
+    do: gettext("The workflow asks a person at this step.") <> " " <> reason(class)
+
+  defp reason("pub"), do: gettext("What follows makes something public.")
+  defp reason("risk"), do: gettext("What follows cannot be taken back.")
+  defp reason("ask"), do: gettext("It needs an answer only a person can give.")
+  defp reason("out"), do: gettext("What follows reaches outside the site.")
+  defp reason("approval"), do: gettext("What follows stays on the site.")
+  defp reason(class), do: CardClass.fetch(class).info().summary
+
+  # What a rejection and an expiry lead to, read with one walk to the step's join.
+  defp ends(definition, step, step_id, gate?) do
+    by_id = Map.new(definition.steps, &{&1.id, &1})
+    rule = definition.edges |> join_of(by_id, [step_id], MapSet.new([step_id])) |> rule_of()
+    rejection = rejection(definition.edges, by_id, step_id, gate?, rule)
+    expiry = expiry(gate?, timeout_outcome(step), {definition.edges, by_id, step_id}, rule)
+
+    rejection
+    |> Map.merge(expiry || expired_as(rejection))
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
-  defp reason("pub"), do: gettext("Publishing is a public change, so a person decides.")
-  defp reason("risk"), do: gettext("What follows cannot be taken back. It asks at every level.")
-  defp reason("ask"), do: gettext("It needs an answer only a person can give.")
-  defp reason(_out), do: gettext("What follows reaches outside the site, so a person decides.")
+  defp rule_of(%{settings: settings}), do: Map.get(settings || %{}, :join) || "all"
+  defp rule_of(nil), do: nil
+
+  # What a rejection leads to. A refused step with a pipe for "rejected" takes it (a level gate's
+  # card never does: its step is not run); else, a step in a group's branch ends only the branch
+  # (`MishkaAutomation.Engine.Branches.stopped/2`) and the group's join decides; else the run stops.
+  defp rejection(edges, by_id, step_id, gate?, rule) do
+    case {not gate? and pipe(edges, step_id, "rejected"), rule} do
+      {%{to: to}, _rule} -> %{"on_reject" => "path", "reject_to" => step_label(by_id, to)}
+      {_none, nil} -> %{"on_reject" => "stop"}
+      {_none, rule} -> %{"on_reject" => "group", "reject_rule" => rule}
+    end
+  end
+
+  # What an expiry leads to: the outcome the step ends with when nobody answered
+  # (`MishkaAutomation.Engine.Walk` follows it like an answer). A level gate's card is refused
+  # (`Walk`'s `refused_to_run`), and an expiry that rejects is a rejection: both read as one (nil).
+  defp expiry(true, _outcome, _where, _rule), do: nil
+  defp expiry(false, "rejected", _where, _rule), do: nil
+
+  defp expiry(false, :error, {edges, by_id, step_id}, rule),
+    do: %{
+      "on_expire" => "fail",
+      "expire_to" => to_label(pipe(edges, step_id, "error"), by_id),
+      "expire_rule" => rule
+    }
+
+  defp expiry(false, "approved", _where, rule),
+    do: %{"on_expire" => "approve", "expire_rule" => rule}
+
+  defp expiry(false, outcome, {edges, by_id, step_id}, rule) do
+    case {pipe(edges, step_id, outcome), rule} do
+      {%{to: to}, rule} ->
+        %{"on_expire" => "path", "expire_to" => step_label(by_id, to), "expire_rule" => rule}
+
+      {nil, nil} ->
+        %{"on_expire" => "stop"}
+
+      {nil, rule} ->
+        %{"on_expire" => "group", "expire_rule" => rule}
+    end
+  end
+
+  defp expired_as(rejection),
+    do: %{
+      "on_expire" => rejection["on_reject"],
+      "expire_to" => rejection["reject_to"],
+      "expire_rule" => rejection["reject_rule"]
+    }
+
+  # The outcome a step's card ends with when nobody answered: its step type says
+  # (`timeout_outcome/1`), else it is a rejection.
+  defp timeout_outcome(%{type: type, settings: settings}) do
+    with {:ok, module} <- MishkaAutomation.Plugins.fetch(:step_types, type),
+         true <- function_exported?(module, :timeout_outcome, 1) do
+      module.timeout_outcome(settings)
+    else
+      _none -> "rejected"
+    end
+  end
+
+  defp timeout_outcome(_step), do: "rejected"
+
+  defp pipe(edges, step_id, outcome),
+    do: Enum.find(edges, &(&1.from == step_id and &1.on == outcome))
+
+  defp to_label(%{to: to}, by_id), do: step_label(by_id, to)
+  defp to_label(nil, _by_id), do: nil
+
+  # The join a step's branch ends at: the first one its edges reach before any step that opens
+  # a group (a fan-out or a for-each), which only a step outside a branch reaches first.
+  defp join_of(_edges, _by_id, [], _seen), do: nil
+
+  defp join_of(edges, by_id, [id | queue], seen) do
+    targets = for %{from: ^id, to: to} <- edges, not MapSet.member?(seen, to), uniq: true, do: to
+    steps = targets |> Enum.map(&Map.get(by_id, &1)) |> Enum.reject(&is_nil/1)
+
+    case Enum.find(steps, &(&1.type == "join")) do
+      nil ->
+        onward = for step <- steps, step.type not in @opens, do: step.id
+        join_of(edges, by_id, queue ++ onward, Enum.into(targets, seen))
+
+      join ->
+        join
+    end
+  end
+
+  defp step_label(by_id, id) do
+    case Map.get(by_id, id) do
+      %{name: name} when is_binary(name) and name != "" -> name
+      _unnamed -> id
+    end
+  end
+
+  @doc """
+  What a rejection of the card `decision` will do, as its Reject window and confirm say it: the
+  run stops, takes its path for a rejection, or only the branch ends and the group decides.
+  """
+  @spec reject_text(map() | nil) :: String.t()
+  def reject_text(decision) do
+    case on_reject(decision) do
+      {"path", to, _rule} ->
+        gettext("The run takes its path for a rejection, to \"%{step}\".", step: to)
+
+      {"group", _to, rule} ->
+        gettext(
+          "Only this branch ends. The group counts the rejection, and its rule, %{rule}, decides whether the run goes on.",
+          rule: rule
+        )
+
+      _stop ->
+        gettext("The run stops here. Nothing after this step happens.")
+    end
+  end
+
+  @doc "The Reject button of the card `decision`: it names stopping the run only when it does."
+  @spec reject_label(map() | nil) :: String.t()
+  def reject_label(decision) do
+    case on_reject(decision) do
+      {"stop", _to, _rule} -> gettext("Reject and stop the run")
+      _goes_on -> gettext("Reject")
+    end
+  end
+
+  @doc "What a rejection of the card `decision` did, as the page says it after the answer."
+  @spec rejected_text(map() | nil) :: String.t()
+  def rejected_text(decision) do
+    case on_reject(decision) do
+      {"path", to, _rule} ->
+        gettext("The run took its path for a rejection, to \"%{step}\".", step: to)
+
+      {"group", _to, rule} ->
+        gettext(
+          "The group counted the rejection. Its rule, %{rule}, decides whether the run goes on.",
+          rule: rule
+        )
+
+      _stop ->
+        gettext("The run was stopped. Nothing after this step happened.")
+    end
+  end
+
+  @doc """
+  The toast after a person answered the card `decision` with `kind` (`:approved` or
+  `:rejected`): the run goes on, stops, takes its path for a rejection, or the group counts it.
+  """
+  @spec answered_text(map() | nil, :approved | :rejected) :: String.t()
+  def answered_text(decision, kind), do: answered(on_reject(decision), kind)
+
+  defp answered({"group", _to, _rule}, :approved), do: gettext("Approved. The group counts it.")
+  defp answered(_on_reject, :approved), do: gettext("Approved. The run goes on.")
+
+  defp answered({"stop", _to, _rule}, :rejected),
+    do: gettext("Rejected. The run was stopped and the reason was kept.")
+
+  defp answered({"path", to, _rule}, :rejected),
+    do: gettext("Rejected. The run took its path for a rejection, to \"%{step}\".", step: to)
+
+  defp answered({"group", _to, rule}, :rejected),
+    do:
+      gettext(
+        "Rejected. The group counted it, and its rule, %{rule}, decides whether the run goes on.",
+        rule: rule
+      )
+
+  @doc """
+  What followed an answer of `kind` (`:approved` or `:rejected`) on the card `decision`, as the
+  answered card's then line says it, without its last period; `lesson?` when the reason of a
+  rejection was kept as a lesson.
+  """
+  @spec then_text(map() | nil, :approved | :rejected, boolean()) :: String.t()
+  def then_text(decision, kind, lesson? \\ false) do
+    {on_reject, _to, _rule} = on_reject(decision)
+    then_line(on_reject, kind, lesson?)
+  end
+
+  defp then_line("group", :approved, _lesson?), do: gettext("Counted by the group")
+  defp then_line(_on_reject, :approved, _lesson?), do: gettext("The run went on")
+
+  defp then_line(on_reject, :rejected, lesson?),
+    do: rejected_then(on_reject) <> " " <> kept(lesson?)
+
+  defp rejected_then("group"), do: gettext("Counted by the group.")
+  defp rejected_then("path"), do: gettext("The run took its path for a rejection.")
+  defp rejected_then(_stop), do: gettext("Stopped.")
+
+  defp kept(true), do: gettext("The reason became a lesson to review")
+  defp kept(false), do: gettext("The reason was kept")
+
+  @doc """
+  What followed the card `decision` when nobody answered it in time, as its then line says it,
+  without its last period: the run stopped, took its path for no answer, the group counted it as
+  refused, the step went on as approved, or it failed as set.
+  """
+  @spec expired_text(map() | nil) :: String.t()
+  def expired_text(decision), do: decision |> on_expire() |> expired_line()
+
+  defp expired_line({"path", to, _rule}),
+    do: gettext("The run took its path for no answer, to \"%{step}\"", step: to)
+
+  defp expired_line({"group", _to, rule}),
+    do:
+      gettext(
+        "Only its branch ended. The group counts it as refused, and its rule, %{rule}, decides",
+        rule: rule
+      )
+
+  defp expired_line({"approve", _to, nil}),
+    do: gettext("Approved, as the step is set for no answer. The run went on")
+
+  defp expired_line({"approve", _to, _rule}),
+    do: gettext("Approved, as the step is set for no answer. Counted by the group")
+
+  defp expired_line({"fail", to, _rule}) when is_binary(to),
+    do:
+      gettext(
+        "Failed, as the step is set for no answer. Once its tries are used up, the run takes its failure path, to \"%{step}\"",
+        step: to
+      )
+
+  defp expired_line({"fail", nil, nil}),
+    do:
+      gettext(
+        "Failed, as the step is set for no answer. Once its tries are used up, the run fails"
+      )
+
+  defp expired_line({"fail", nil, _rule}),
+    do:
+      gettext(
+        "Failed, as the step is set for no answer. Once its tries are used up, its branch fails and the group's rule for a failed step decides"
+      )
+
+  defp expired_line(_stop), do: gettext("Stopped. An expired card is never approved")
+
+  @doc """
+  What follows when nobody answers the card `decision` in time: `{kind, step, rule}` with `kind`
+  one of `stop`, `path`, `group`, `approve` and `fail`, the name of the step its path leads to,
+  and the label of its group's join rule when it is inside one. A card that does not say is
+  `stop`.
+  """
+  @spec on_expire(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
+  def on_expire(%{"on_expire" => kind} = d)
+      when kind in ["stop", "path", "group", "approve", "fail"],
+      do: {kind, d["expire_to"], d["expire_rule"] && rule_label(d["expire_rule"])}
+
+  def on_expire(_decision), do: {"stop", nil, nil}
+
+  @doc """
+  What a rejection of the card `decision` leads to: `{"stop", nil, nil}`, `{"path", step, nil}`
+  with the name of the step its path for a rejection leads to, or `{"group", nil, rule}` with the
+  label of its group's join rule. A card that does not say is `stop`.
+  """
+  @spec on_reject(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
+  def on_reject(%{"on_reject" => "path", "reject_to" => to}), do: {"path", to, nil}
+  def on_reject(%{"on_reject" => "group"} = d), do: {"group", nil, rule_label(d["reject_rule"])}
+  def on_reject(_decision), do: {"stop", nil, nil}
+
+  defp rule_label(key) do
+    case MishkaAutomation.Plugins.fetch(:join_rules, key || "all") do
+      {:ok, module} -> module.info().label
+      :error -> key
+    end
+  end
 end

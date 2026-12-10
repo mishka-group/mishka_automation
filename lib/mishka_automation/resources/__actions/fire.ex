@@ -283,11 +283,14 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   end
 
   @doc """
-  Whether a new run of `workflow` waits its turn, and for which limit: `:workflow` when older
-  runs of it already wait or it has no free slot (`free_slots/1`), `:site` when its site has none
-  (`site_free_slots/1`), nil when it starts now. Ask it under the start lock. Three reads.
+  Whether a new run of `workflow` waits its turn, for which limit, and where in its workflow's
+  held spell: `{:workflow, :behind}` when older runs of it already wait, `{:workflow, :first}`
+  when it has no free slot (`free_slots/1`), `{:site, :first}` when its site has none
+  (`site_free_slots/1`), nil when it starts now. `:first` is the run that opens a held spell
+  (none of the workflow's runs waits yet), the one its owner is told about
+  (`MishkaAutomation.Resources.Notifiers.TellOwner`). Ask it under the start lock. Three reads.
   """
-  @spec hold(map()) :: :workflow | :site | nil
+  @spec hold(map()) :: {:workflow | :site, :first | :behind} | nil
   def hold(workflow) do
     held? =
       Run
@@ -295,8 +298,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       |> Ash.exists?(tenant: workflow.site_id, authorize?: false)
 
     cond do
-      held? or free_slots(workflow) == 0 -> :workflow
-      site_free_slots(workflow.site_id) == 0 -> :site
+      held? -> {:workflow, :behind}
+      free_slots(workflow) == 0 -> {:workflow, :first}
+      site_free_slots(workflow.site_id) == 0 -> {:site, :first}
       true -> nil
     end
   end
@@ -326,7 +330,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
           started_by: started_by(module, given),
           label: trigger.title,
           start_key: trigger.start_key,
-          hold: given[:hold]
+          hold: given[:hold],
+          signal_depth: given[:depth]
         }
       }
     )

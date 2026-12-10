@@ -850,14 +850,17 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         field :card_wait, :select do
           virtual true
-          default "24h"
+          default ""
           options &WorkflowParts.card_wait_options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A card waits for at most") end
 
             description fn ->
-              dgettext("mishka_gervaz", "After that the run stops as \"nobody answered\".")
+              dgettext(
+                "mishka_gervaz",
+                "After that the step does what it is set to do for no answer."
+              )
             end
           end
         end

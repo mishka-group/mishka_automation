@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Decisions.Notices do
   @moduledoc """
   What the people who may answer a card are told, through the core's notifications
-  (`MishkaCmsCore.Notify`: the bell, and mail where the site sends cards by email):
+  (`MishkaCmsCore.Notify`, the bell):
 
     * `automation:card:given` to the person a card was given to;
     * `automation:card:new` when a card is made, to the people it names (`user:`), the holders of
@@ -13,18 +13,44 @@ defmodule MishkaAutomation.Decisions.Notices do
       (`role:`);
     * `automation:card:reminder` to the same people when it waited too long.
 
-  Each links to the card on the Decisions page. The audience is read with no actor: who may
+  Each is a switch on the CMS's Settings page, for the site and for each person
+  (`MishkaAutomation.Hooks.NoticeSettings`). Each links to the card on the Decisions page. The audience is read with no actor: who may
   answer is the card's own rule, not the reader's.
+
+  ## By email
+
+  When the site sends cards by email too ("Send cards to", `automation.cards.channels`,
+  `MishkaAutomation.Decisions.Settings`), each of these people also gets one email through the
+  core's mail (`MishkaCmsCore.Mail`, the site's own provider and sender), about the card
+  (`about: {MishkaAutomation.Wait, id}`) and with the purpose of its type
+  (`automation_card_new`, `automation_card_reminder`, `automation_card_given`). The people are
+  resolved as the bell's are (`MishkaCmsCore.Notify.Delivery.stream/2`), and the same switches
+  hold: a type the site turned off, or a person turned off for themselves, sends no email.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_card, :emailed]` when a card's emails were handed to the mail
+      (sent, or kept as not sent on the site's Email tab when it has no provider), with
+      `:site_id`, `:wait_id`, `:type`; measurement `:count` (the people emailed).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Settings
+  alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.Resources.Checks.ProjectRole
-  alias MishkaCmsCore.Notify
+  alias MishkaCmsCore.{Mail, Notify}
+  alias MishkaCmsCore.Notify.Delivery
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @source "mishka_automation"
+  @emailed [:mishka_cms, :automation_card, :emailed]
+
+  @doc "The telemetry event of a card's emails, see the moduledoc."
+  @spec emailed_event() :: [atom()]
+  def emailed_event, do: @emailed
 
   @doc "The address of the card `wait` on the Decisions page."
   @spec card_path(map()) :: String.t()
@@ -52,7 +78,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         wait,
         "automation:card:new",
         gettext_noop("A decision waits for you"),
-        audience(wait),
+        audience(wait.asked, wait.site_id, wait.run_id),
         nil
       )
 
@@ -64,7 +90,7 @@ defmodule MishkaAutomation.Decisions.Notices do
         wait,
         "automation:card:reminder",
         gettext_noop("A decision still waits for you"),
-        audience(wait),
+        audience(wait.asked, wait.site_id, wait.run_id),
         nil
       )
 
@@ -84,21 +110,83 @@ defmodule MishkaAutomation.Decisions.Notices do
       audience ++ [site_id: wait.site_id, actor: actor]
     )
 
+    if "email" in Settings.get(wait.site_id).channels, do: email(wait, type, title, audience)
     :ok
   end
 
-  # The people a card names: users by id, permission holders of its site, and the members of the
-  # run's project holding at least the role.
-  defp audience(wait) do
+  defp email(wait, type, title, audience) do
+    site_id = wait.site_id
+    url = Email.address(SiteState.get(site_id), card_path(wait))
+    people = recipients(wait, type, audience)
+    Enum.each(people, &send_email(&1, wait, type, title, url))
+
+    :telemetry.execute(@emailed, %{count: length(people)}, %{
+      site_id: site_id,
+      wait_id: wait.id,
+      type: type
+    })
+  end
+
+  # The people of the audience, once each, as the bell resolves them, and only while the site and
+  # the person keep the type on.
+  defp recipients(wait, type, audience) do
+    case MishkaCmsCore.Settings.get(Notify.setting_key(type), true, wait.site_id) do
+      true ->
+        pref = Notify.user_setting_key(type)
+
+        audience
+        |> Enum.flat_map(fn
+          {:users, ids} -> [{:users, ids}]
+          {:tenant_permissions, names} -> [{:permission, names, wait.site_id}]
+        end)
+        |> Stream.flat_map(&Delivery.stream(&1, []))
+        |> Stream.uniq_by(& &1.id)
+        |> Enum.filter(&(&1.email && MishkaCmsCore.Settings.get_user(pref, &1.id, true)))
+
+      _off ->
+        []
+    end
+  end
+
+  defp send_email(person, wait, type, title, url) do
+    subject = Gettext.gettext(MishkaCmsCore.Gettext, title)
+    open = gettext("Open the card")
+    key = Enum.join([type, wait.id, person.id, wait.reminders_sent, wait.given_at], ":")
+
+    email =
+      Mail.email(wait.site_id,
+        to: to_string(person.email),
+        subject: subject,
+        html: Email.html(wait.title, url, open),
+        text: Email.text(wait.title, url, open)
+      )
+
+    Mail.deliver(email,
+      site_id: wait.site_id,
+      purpose: String.replace(type, ":", "_"),
+      about: {MishkaAutomation.Wait, wait.id},
+      idempotency_key: key
+    )
+  end
+
+  @doc """
+  The audience of `MishkaCmsCore.Notify.deliver/2` for the names `asked` (`user:<id>`,
+  `permission:<name>`, `role:<role>`, as a card's `asked` and a step's `answered_by` hold them) on
+  `site_id`: the users by id, the holders of the permissions on the site, and the members of the
+  project of the run `run_id` holding at least the role (one query, only when a role is named).
+  Empty when nobody is named.
+  """
+  @spec audience([String.t()] | nil, String.t(), String.t() | nil) :: keyword()
+  def audience(asked, site_id, run_id) do
     {users, permissions, roles} =
-      Enum.reduce(wait.asked || [], {[], [], []}, fn
+      Enum.reduce(asked || [], {[], [], []}, fn
         "user:" <> id, {users, permissions, roles} -> {[id | users], permissions, roles}
         "permission:" <> name, {users, permissions, roles} -> {users, [name | permissions], roles}
         "role:" <> role, {users, permissions, roles} -> {users, permissions, [role | roles]}
         _other, acc -> acc
       end)
 
-    ids = users ++ members(wait, roles)
+    ids = users ++ members(roles, site_id, run_id)
 
     Enum.reject(
       [users: Enum.uniq(ids), tenant_permissions: permissions],
@@ -106,25 +194,24 @@ defmodule MishkaAutomation.Decisions.Notices do
     )
   end
 
-  defp members(_wait, []), do: []
+  defp members([], _site_id, _run_id), do: []
+  defp members(_roles, _site_id, nil), do: []
 
-  defp members(wait, roles) do
+  defp members(roles, site_id, run_id) do
     held =
       roles
       |> Enum.flat_map(fn role ->
         case Enum.find(ProjectRole.roles(), &(Atom.to_string(&1) == role)) do
           nil -> []
-          known -> ProjectRole.answering(known, wait.site_id)
+          known -> ProjectRole.answering(known, site_id)
         end
       end)
       |> Enum.uniq()
 
-    run_id = wait.run_id
-
     MishkaAutomation.ProjectMember
     |> Ash.Query.filter(role in ^held and exists(project.workflows, exists(runs, id == ^run_id)))
     |> Ash.Query.select([:user_id])
-    |> Ash.read!(tenant: wait.site_id, authorize?: false)
+    |> Ash.read!(tenant: site_id, authorize?: false)
     |> Enum.map(& &1.user_id)
   end
 end

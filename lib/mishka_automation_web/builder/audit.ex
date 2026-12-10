@@ -32,6 +32,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `pipe_kind`: a pipe's kind is unknown, or its fields do not fit it | error | Groups and pipes | "Make it always" |
   | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
+  | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
+  | `script`: a group's Lua Done when expression is empty or not one expression | error | Groups and pipes | — |
+  | `script`: a Lua loop's expression is empty or not one expression, on its pipe | error | Groups and pipes | — |
+  | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
+  | `script`: a group's Lua Done when or a Lua loop reads a name its place does not hand it (`MishkaAutomation.Script.Help.entries/2`) nor Lua has, one row per name (`MishkaAutomation.Script.Expression.unknown_names/2`) | warning | Groups and pipes | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
@@ -42,9 +47,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   A fix is offered only when one small change a person can undo clears its finding (an op or a
   few, one History row); a finding with none is chosen by its row, and the person fixes it in the
   Inspector. A finding about a setting names the Setup's field (`field`), so the row press puts
-  the cursor in it: "Prompt is required." the settings box, whose first box is the prompt, and
-  "Someone answers its cards" Who answers, a question with no field its Form, a rule path its
-  Rules. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
+  the cursor in it: the setting's own field when the step's Setup draws one ("Code is required."
+  a script's Code), else the settings box ("Prompt is required." the one whose first box is the
+  prompt), and "Someone answers its cards" Who answers, a question with no field its Form, a rule
+  path its Rules. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
   findings of its own on `builder:audit:checks`.
 
   The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
@@ -53,13 +59,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, Typed}
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{PipeKind, Plugins}
-  alias MishkaAutomation.PipeKind.{Always, Loop}
+  alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomation.Script.Expression
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
-  alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
 
   @doc """
   Every finding of the workflow `document` (the builder's plain maps): the four "Before you
@@ -87,7 +95,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       unasked(found, to_do) ++
         empty ++
         to_do ++
-        outside_unasked(document) ++ ways_out(document, found, filled) ++ sandbox(ctx)
+        outside_unasked(document) ++
+        ways_out(document, found, filled) ++
+        scripts(draft, ctx) ++ script_loops(document) ++ sandbox(ctx)
 
     checklist(own) ++ own
   end
@@ -109,7 +119,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp warning(found),
-    do: found |> stringified() |> Map.merge(%{"warning" => true, "rule" => "retry_permanent"})
+    do:
+      found |> Value.string_keys() |> Map.merge(%{"warning" => true, "rule" => "retry_permanent"})
 
   defp listed(error) do
     rule = error[:rule]
@@ -134,7 +145,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     at = document |> places() |> Map.put(:lead?, lead?)
 
     Enum.map(problems, fn problem ->
-      problem = stringified(problem)
+      problem = Value.string_keys(problem)
       rule = rule(problem, at)
 
       %{message: problem["message"], level: level(problem), rule: rule}
@@ -144,11 +155,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp places(document) do
-    nodes = Map.new(document.nodes, &{field(&1, :id), &1})
+    nodes = Map.new(document.nodes, &{Helpers.field(&1, :id), &1})
 
     pipes =
       document.edges
-      |> Enum.map(&field(&1, :id))
+      |> Enum.map(&Helpers.field(&1, :id))
       |> Enum.with_index(1)
       |> Map.new(fn {id, n} -> {n, id} end)
 
@@ -160,12 +171,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Map.new(fn {node, n} -> {n, node["id"]} end)
 
     %{
-      names: Map.new(document.containers, &{field(&1, :id), field(&1, :label)}),
+      names: Map.new(document.containers, &{Helpers.field(&1, :id), Helpers.field(&1, :label)}),
       nodes: nodes,
-      steps: Map.new(nodes, fn {id, node} -> {id, field(node, :label)} end),
+      steps: Map.new(nodes, fn {id, node} -> {id, Helpers.field(node, :label)} end),
       pipes: pipes,
       triggers: triggers,
-      edges: Map.new(document.edges, &{field(&1, :id), &1}),
+      edges: Map.new(document.edges, &{Helpers.field(&1, :id), &1}),
       document: document
     }
   end
@@ -242,7 +253,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp described(found, "step_setting", problem, at) do
     found
-    |> focus(problem)
+    |> focus(problem, at)
     |> Map.merge(%{
       group: steps_group(),
       detail: gettext("A run cannot start this step until it is set."),
@@ -387,8 +398,34 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   # The Setup's gervaz field a row press puts the cursor in: a person step's prompt is the first
   # box of its settings (`MishkaAutomation.Builder.AskSetup`).
-  defp focus(found, %{"field" => "prompt"}), do: Map.put(found, :field, "settings")
-  defp focus(found, _problem), do: found
+  # The Setup field a row press puts the cursor in: the setting's own field when the step type's
+  # Setup form draws one by that name (a script's Code), else the box holding the other settings
+  # (`settings`, as the default Setup and Ask a question's are).
+  defp focus(found, %{"step" => step, "field" => field}, at)
+       when is_binary(step) and is_binary(field) do
+    names = at |> node_type(step) |> setup_fields()
+
+    cond do
+      field in names -> Map.put(found, :field, field)
+      "settings" in names -> Map.put(found, :field, "settings")
+      true -> found
+    end
+  end
+
+  defp focus(found, _problem, _at), do: found
+
+  defp setup_fields(type) do
+    module =
+      case Plugins.fetch(:step_types, type) do
+        {:ok, module} -> module
+        :error -> nil
+      end
+
+    module
+    |> Typed.setup_form()
+    |> MishkaGervaz.ResourceInfo.form_fields()
+    |> Enum.map(&to_string(&1.name))
+  end
 
   defp default_fix(%{"step" => step, "field" => key}, at) when is_binary(step) do
     case setting_default(node_type(at, step), key) do
@@ -420,7 +457,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp outermost(document, id, seen) do
     parent =
-      Enum.find_value(document.containers, &(field(&1, :id) == id && field(&1, :parent)))
+      Enum.find_value(
+        document.containers,
+        &(Helpers.field(&1, :id) == id && Helpers.field(&1, :parent))
+      )
 
     case parent in [nil, ""] or MapSet.member?(seen, parent) do
       true -> id
@@ -429,7 +469,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp label(document, id),
-    do: Enum.find_value(document.containers, id, &(field(&1, :id) == id && field(&1, :label)))
+    do:
+      Enum.find_value(
+        document.containers,
+        id,
+        &(Helpers.field(&1, :id) == id && Helpers.field(&1, :label))
+      )
 
   defp connect_fix(_document, nil), do: []
 
@@ -444,7 +489,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     starts = start_groups(document)
 
     for container <- document.containers,
-        id = field(container, :id),
+        id = Helpers.field(container, :id),
         empty?(document, id, filled) do
       start? = MapSet.member?(starts, id)
 
@@ -481,16 +526,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # No step anywhere inside it (`Draft.filled/2`), nor a trigger of its own.
   defp empty?(document, id, filled) do
     not MapSet.member?(filled, id) and
-      not Enum.any?(document.nodes, &(field(&1, :container) == id))
+      not Enum.any?(document.nodes, &(Helpers.field(&1, :container) == id))
   end
 
-  defp inner?(container), do: field(container, :parent) not in [nil, ""]
+  defp inner?(container), do: Helpers.field(container, :parent) not in [nil, ""]
 
   # How many groups the group `id` sits inside: an empty group goes after the groups inside it.
   defp depth(document, id) do
-    case Enum.find(document.containers, &(field(&1, :id) == id)) do
+    case Enum.find(document.containers, &(Helpers.field(&1, :id) == id)) do
       nil -> 0
-      container -> parent_depth(document, field(container, :parent))
+      container -> parent_depth(document, Helpers.field(container, :parent))
     end
   end
 
@@ -500,17 +545,17 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp outside_unasked(document) do
     steps = Enum.reject(document.nodes, &trigger?/1)
 
-    case Enum.any?(steps, &(info(field(&1, :type), :kind) == :human)) do
+    case Enum.any?(steps, &(info(Helpers.field(&1, :type), :kind) == :human)) do
       true ->
         []
 
       false ->
-        for node <- steps, info(field(node, :type), :effect) in [:outside, :permanent] do
+        for node <- steps, info(Helpers.field(node, :type), :effect) in [:outside, :permanent] do
           %{
             rule: "outside_unasked",
             level: :warning,
             group: people_group(),
-            node: field(node, :id),
+            node: Helpers.field(node, :id),
             message: gettext("Reaches outside with nobody asked"),
             detail:
               gettext(
@@ -523,16 +568,280 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
+  # Lua (#94): a script step that cannot run on this site, or runs with limits it did not choose,
+  # and a group whose Lua Done when cannot be read; in either, each call it may not make. An empty
+  # code is `step_setting`'s already, and code that does not parse is named by the run.
+  defp scripts(draft, ctx) do
+    script = Plugins.key(MishkaAutomation.StepType.Script)
+    steps = for step <- List.wrap(draft["steps"]), step["type"] == script, do: step
+
+    groups =
+      for group <- List.wrap(draft["groups"]),
+          get_in(group, ["rules", "join"]) == Plugins.key(MishkaAutomation.JoinRule.Script),
+          do: group
+
+    site_id = if steps == [], do: nil, else: Document.site_of(ctx)
+    site = if steps == [], do: nil, else: MishkaAutomation.Script.limits(site_id, nil, nil)
+    on? = steps == [] or MishkaAutomation.Script.enabled?(site_id)
+
+    callable =
+      if steps == [], do: [], else: MishkaAutomation.Script.Help.callable(:script, site_id)
+
+    Enum.flat_map(steps, &(script_step(&1, on?, site) ++ step_calls(&1, callable))) ++
+      Enum.flat_map(groups, &script_group/1)
+  end
+
+  defp step_calls(%{"settings" => %{"code" => code}} = step, callable)
+       when is_binary(code) and code != "" do
+    case MishkaAutomation.Script.refused_calls(code, callable) do
+      {:ok, refused} -> Enum.map(refused, &step_call(&1, step))
+      :error -> []
+    end
+  end
+
+  defp step_calls(_step, _callable), do: []
+
+  defp step_call(call, step) do
+    call
+    |> refused_call()
+    |> Map.merge(%{
+      group: steps_group(),
+      node: step["id"],
+      field: "code",
+      detail: step_call_detail(call),
+      suggestion: step_call_suggestion(call)
+    })
+  end
+
+  defp refused_call(%{call: call, line: line}) when is_integer(line),
+    do: %{
+      rule: "script",
+      level: :warning,
+      message:
+        gettext("Calls %{call} on line %{line}, which is not allowed", call: call, line: line),
+      fixes: []
+    }
+
+  defp refused_call(%{call: call}),
+    do: %{
+      rule: "script",
+      level: :warning,
+      message: gettext("Calls %{call}, which is not allowed", call: call),
+      fixes: []
+    }
+
+  defp step_call_detail(%{kind: :sandbox}),
+    do: gettext("The sandbox refuses this call, so the step fails when it gets there.")
+
+  defp step_call_detail(%{kind: :action}),
+    do: gettext("A script calls only the actions listed under its code, so a run fails here.")
+
+  defp step_call_suggestion(%{kind: :sandbox}),
+    do:
+      gettext(
+        "Take the call out: read the run with input() and the step's settings with settings()."
+      )
+
+  defp step_call_suggestion(%{kind: :action}),
+    do: gettext("Call one of the actions listed under the code, or take the call out.")
+
+  defp script_step(step, on?, site) do
+    settings = step["settings"] || %{}
+    asked_ms = settings["time_limit_ms"]
+    asked_mb = settings["memory_mb"]
+
+    [
+      {not on?, gettext("Lua is off on this site"),
+       gettext("This site turned Lua scripts off, so this step fails every time it runs."),
+       gettext("Turn \"Run Lua scripts\" on in Settings, or remove the step.")},
+      {on? and is_nil(asked_ms) and is_nil(asked_mb), gettext("No limits of its own"),
+       gettext("It runs with the site's limits: %{time} ms and %{mb} MB.",
+         time: site.ms,
+         mb: site.mb
+       ), gettext("Set a time and a memory limit that fit what the script does.")},
+      {on? and (above?(asked_ms, site.ms) or above?(asked_mb, site.mb)),
+       gettext("Asks for more than the site allows"),
+       gettext(
+         "It asks for more time or memory than this site allows, so it runs with %{time} ms and %{mb} MB.",
+         time: site.ms,
+         mb: site.mb
+       ), gettext("Lower its limits, or raise the site's in Settings.")}
+    ]
+    |> Enum.filter(&elem(&1, 0))
+    |> Enum.map(fn {true, message, detail, suggestion} ->
+      %{
+        rule: "script",
+        level: :warning,
+        group: steps_group(),
+        node: step["id"],
+        message: message,
+        detail: detail,
+        suggestion: suggestion,
+        fixes: []
+      }
+    end)
+  end
+
+  defp above?(asked, most), do: is_integer(asked) and asked > most
+
+  defp script_group(group) do
+    expression = get_in(group, ["rules", "join_options", "expression"])
+
+    case MishkaAutomation.JoinRule.Script.check(expression) do
+      :ok ->
+        group_calls(group, expression)
+
+      {:error, sentence} ->
+        [
+          %{
+            rule: "script",
+            level: :error,
+            group: groups_group(),
+            container: group["key"],
+            message: gettext("Its Lua Done when cannot be read"),
+            detail: sentence,
+            suggestion: gettext("Write one expression over the counts, like ok >= 2."),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp group_calls(group, expression) do
+    {:ok, refused} = MishkaAutomation.JoinRule.Script.refused_calls(expression)
+
+    findings =
+      Enum.map(refused, &refused_call/1) ++
+        Enum.map(unknown_names(expression, :expression), &done_when_unknown/1)
+
+    for finding <- findings do
+      Map.merge(finding, %{
+        group: groups_group(),
+        container: group["key"],
+        field: "join_expression",
+        detail:
+          gettext(
+            "A Done when expression reads only the counts: total, needed, ok, refused, failed and open."
+          ),
+        suggestion: gettext("Write one expression over the counts, like ok >= 2.")
+      })
+    end
+  end
+
+  # The names a Lua expression of `place` (`:expression`, a Done when; `:loop`, a Lua loop) reads
+  # that its place does not hand it, nor Lua itself (`Expression.unknown_names/2`).
+  defp unknown_names(expression, place) do
+    known = Enum.map(MishkaAutomation.Script.Help.entries(place, nil), & &1.name)
+    {:ok, unknown} = Expression.unknown_names(expression, known)
+    unknown
+  end
+
+  defp done_when_unknown(%{name: name}),
+    do: %{
+      rule: "script",
+      level: :warning,
+      message:
+        gettext(
+          "Reads %{name}, which a Done when does not have; it is nil when the group checks it.",
+          name: name
+        ),
+      fixes: []
+    }
+
+  # A Lua loop (`MishkaAutomation.PipeKind.ScriptLoop`) whose expression is empty or not one
+  # expression, and each call in it the sandbox refuses: on its pipe, the row press in its field.
+  defp script_loops(document) do
+    for edge <- document.edges,
+        %{"script" => script} <- [Document.pipe_of(edge)],
+        is_binary(script),
+        finding <- script_loop(Helpers.field(edge, :id), script),
+        do: finding
+  end
+
+  defp script_loop(edge, script) do
+    case Expression.check(script) do
+      :ok ->
+        {:ok, refused} = Expression.refused_calls(script)
+
+        Enum.map(refused, &loop_call(&1, edge)) ++
+          Enum.map(unknown_names(script, :loop), &loop_unknown(&1, edge))
+
+      {:error, unfit} ->
+        [
+          %{
+            rule: "script",
+            level: :error,
+            group: groups_group(),
+            edge: edge,
+            field: "script",
+            message: gettext("Its Lua loop cannot be read"),
+            detail: loop_unfit(unfit),
+            suggestion: loop_suggestion(),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp loop_call(call, edge) do
+    call
+    |> refused_call()
+    |> Map.merge(%{
+      group: groups_group(),
+      edge: edge,
+      field: "script",
+      detail:
+        gettext(
+          "A Lua loop reads only round and the run's input, steps and trigger; a call the sandbox refuses fails the run there."
+        ),
+      suggestion: loop_suggestion()
+    })
+  end
+
+  defp loop_unknown(%{name: name}, edge),
+    do: %{
+      rule: "script",
+      level: :warning,
+      group: groups_group(),
+      edge: edge,
+      field: "script",
+      message:
+        gettext(
+          "Reads %{name}, which a Lua loop does not have; it is nil when the run reaches it.",
+          name: name
+        ),
+      detail:
+        gettext(
+          "A Lua loop reads round, the run's input, steps and trigger, and Lua's own names such as math and string."
+        ),
+      suggestion: loop_suggestion(),
+      fixes: []
+    }
+
+  defp loop_unfit(:empty), do: gettext("The Lua loop has no expression yet.")
+
+  defp loop_unfit(:too_long),
+    do:
+      gettext("A Lua loop's expression is at most %{count} characters, with no Lua comment (--).",
+        count: Expression.longest()
+      )
+
+  defp loop_unfit(:unreadable),
+    do: gettext("The Lua loop's expression is not one Lua expression.")
+
+  defp loop_suggestion,
+    do: gettext("Write one expression over round and the run's data, like round < 3.")
+
   # A top-level group no pipe leaves, in a workflow of more than one group: a run ends there. An
   # empty or otherwise flagged group is already a finding of its own.
   defp ways_out(document, found, filled) do
-    tops = Enum.filter(document.containers, &(field(&1, :parent) in [nil, ""]))
+    tops = Enum.filter(document.containers, &(Helpers.field(&1, :parent) in [nil, ""]))
     flagged = MapSet.new(found, & &1[:container])
-    leaving = MapSet.new(document.edges, &field(&1, :from))
+    leaving = MapSet.new(document.edges, &Helpers.field(&1, :from))
 
     for container <- tops,
         match?([_, _ | _], tops),
-        id = field(container, :id),
+        id = Helpers.field(container, :id),
         not MapSet.member?(leaving, id),
         not MapSet.member?(flagged, id),
         not empty?(document, id, filled) do
@@ -794,7 +1103,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # Any pipe becomes an `always` one through the pipe kinds (`Document.convert/5`); a loop, which
   # stays a loop with its cap, only loses the half-written rule.
   defp always_ops(document, %{} = edge, ctx) do
-    id = field(edge, :id)
+    id = Helpers.field(edge, :id)
 
     case Document.convert(document, id, Plugins.key(Always), %{}, fix_extra(ctx)) do
       {:ops, ops, _words} ->
@@ -807,16 +1116,18 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp always_ops(_document, _gone, _ctx), do: []
 
-  # A pipe made a loop through the pipe kinds (`Document.convert/5`), so its cap, its kind, its
-  # tone and the words on its badge change together; a cap the kind refuses is set as it is.
-  defp loop_ops(document, id, params, ctx) do
-    case Document.convert(
-           document,
-           id,
-           Plugins.key(Loop),
-           params,
-           fix_extra(ctx)
-         ) do
+  # A pipe made a pipe back through the pipe kinds (`Document.convert/5`): its own kind when that
+  # is a kind for a pipe back (an extension's "While" stays one), else the first such kind (the
+  # loop), so its cap, its kind, its tone and the words on its badge change together; a cap the
+  # kind refuses is set as it is.
+  defp loop_ops(document, id, params, ctx),
+    do: loop_ops(back_kind(Document.pipe_of(document, id)), document, id, params, ctx)
+
+  defp loop_ops(nil, _document, id, params, _ctx),
+    do: [%{kind: :set_edge, id: id, item: %{"max_visits" => params["max_visits"] || loop_cap()}}]
+
+  defp loop_ops(kind, document, id, params, ctx) do
+    case Document.convert(document, id, Plugins.key(kind), params, fix_extra(ctx)) do
       {:ops, ops, _words} ->
         ops
 
@@ -827,13 +1138,18 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             id: id,
             item: %{
               "max_visits" => params["max_visits"] || loop_cap(),
-              "tone" => Loop.info().tone
+              "tone" => Plugins.values(kind).tone
             }
           },
           %{kind: :set_data, id: id, path: ["condition"], value: nil},
-          %{kind: :set_data, id: id, path: ["kind"], value: Plugins.key(Loop)}
+          %{kind: :set_data, id: id, path: ["kind"], value: Plugins.key(kind)}
         ]
     end
+  end
+
+  defp back_kind(pipe) do
+    kinds = Enum.filter(Plugins.all(:pipe_kinds), &PipeKind.back?/1)
+    Enum.find(kinds, List.first(kinds), &(Plugins.key(&1) == (pipe || %{})["kind"]))
   end
 
   defp fix_extra(ctx), do: %{actor: ctx[:actor], workflow_id: ctx[:id]}
@@ -849,7 +1165,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp loop_cap, do: min(Defaults.get().loops.default, Defaults.loop_ceiling())
 
   defp defaults_of(at, node) do
-    settings = get_in(stringified(field(at.nodes[node], :data) || %{}), ["settings"]) || %{}
+    settings =
+      get_in(Value.string_keys(Helpers.field(at.nodes[node], :data) || %{}), ["settings"]) || %{}
 
     for {key, default} <- type_defaults(node_type(at, node)),
         settings[key] in [nil, ""],
@@ -874,16 +1191,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp form_fields(at, node), do: form_of(at, node)["fields"] || []
 
   defp form_of(at, node) do
-    data = (at.nodes[node] && field(at.nodes[node], :data)) || %{}
+    data = (at.nodes[node] && Helpers.field(at.nodes[node], :data)) || %{}
 
-    case get_in(stringified(data), ["settings", "form"]) do
-      %{} = form -> stringified(form)
+    case get_in(Value.string_keys(data), ["settings", "form"]) do
+      %{} = form -> Value.string_keys(form)
       _none -> %{}
     end
   end
 
-  defp node_type(at, id), do: at.nodes[id] && field(at.nodes[id], :type)
-  defp node_group(at, id), do: at.nodes[id] && field(at.nodes[id], :container)
+  defp node_type(at, id), do: at.nodes[id] && Helpers.field(at.nodes[id], :type)
+  defp node_group(at, id), do: at.nodes[id] && Helpers.field(at.nodes[id], :container)
 
   # The groups a start begins in: each trigger's, or the first group when there is none.
   @doc """
@@ -893,16 +1210,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   @spec start_groups(map()) :: MapSet.t(String.t())
   def start_groups(document) do
     case Enum.filter(document.nodes, &trigger?/1) do
-      [] -> document.containers |> Enum.take(1) |> MapSet.new(&field(&1, :id))
-      triggers -> MapSet.new(triggers, &field(&1, :container))
+      [] -> document.containers |> Enum.take(1) |> MapSet.new(&Helpers.field(&1, :id))
+      triggers -> MapSet.new(triggers, &Helpers.field(&1, :container))
     end
   end
 
   # The top-level group drawn just before `group`, which a run would come from.
   defp before(document, group) do
     document.containers
-    |> Enum.filter(&(field(&1, :parent) in [nil, ""]))
-    |> Enum.map(&field(&1, :id))
+    |> Enum.filter(&(Helpers.field(&1, :parent) in [nil, ""]))
+    |> Enum.map(&Helpers.field(&1, :id))
     |> Enum.take_while(&(&1 != group))
     |> List.last()
   end
@@ -926,11 +1243,6 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp groups_group, do: gettext("Groups and pipes")
   defp publish_group, do: gettext("Before you publish")
 
-  defp field(%{} = item, key), do: Map.get(item, key) || Map.get(item, Atom.to_string(key))
-
-  defp plain(%_{} = struct), do: struct |> Map.from_struct() |> stringified()
-  defp plain(map), do: stringified(map)
-
-  defp stringified(map) when is_map(map),
-    do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
+  defp plain(%_{} = struct), do: struct |> Map.from_struct() |> Value.string_keys()
+  defp plain(map), do: Value.string_keys(map)
 end

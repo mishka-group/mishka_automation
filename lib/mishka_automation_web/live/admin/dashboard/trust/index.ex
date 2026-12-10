@@ -71,6 +71,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Trust.{Page, Parts, Rules, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
@@ -125,26 +126,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     new_socket =
       socket
       |> assign(params: Map.take(params, ~w(request view kind alone period q)))
-      |> assign(view: pick(params["view"], @views, "month"))
-      |> assign(kind: pick(params["kind"], @kinds, nil))
-      |> assign(alone: params["alone"] == "true", period: pick(params["period"], @periods, nil))
-      |> assign(q: words(params["q"]), chosen_id: params["request"])
+      |> assign(view: Helpers.pick(params["view"], @views, "month"))
+      |> assign(kind: Helpers.pick(params["kind"], @kinds, nil))
+      |> assign(
+        alone: params["alone"] == "true",
+        period: Helpers.pick(params["period"], @periods, nil)
+      )
+      |> assign(q: Helpers.search_text(params["q"]), chosen_id: params["request"])
       |> read_top()
       |> read_ledger()
 
     {:noreply, new_socket}
   end
-
-  defp pick(value, allowed, default), do: if(value in allowed, do: value, else: default)
-
-  defp words(text) when is_binary(text) do
-    case String.trim(text) do
-      "" -> nil
-      text -> String.slice(text, 0, 120)
-    end
-  end
-
-  defp words(_text), do: nil
 
   defp page_path(socket, changes), do: params_path(socket.assigns.params, changes)
 
@@ -269,13 +262,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   def handle_event("budget_view", %{"view" => view}, socket),
     do:
-      {:noreply, push_patch(socket, to: page_path(socket, %{"view" => pick(view, @views, nil)}))}
+      {:noreply,
+       push_patch(socket, to: page_path(socket, %{"view" => Helpers.pick(view, @views, nil)}))}
 
   def handle_event("scope", %{"scope" => scope}, socket),
-    do: {:noreply, assign(socket, :scope, pick(scope, @scopes, "all"))}
+    do: {:noreply, assign(socket, :scope, Helpers.pick(scope, @scopes, "all"))}
 
   def handle_event("ledger_kind", %{"kind" => kind}, socket) do
-    changes = %{"kind" => pick(kind, @kinds, nil), "alone" => nil, "period" => nil}
+    changes = %{"kind" => Helpers.pick(kind, @kinds, nil), "alone" => nil, "period" => nil}
     {:noreply, push_patch(socket, to: page_path(socket, changes))}
   end
 
@@ -639,9 +633,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   def handle_info({:trust_ledger_q, text}, socket) do
     new_socket =
-      case words(text) == socket.assigns.q do
-        true -> socket
-        false -> push_patch(socket, to: page_path(socket, %{"q" => words(text)}), replace: true)
+      case Helpers.search_text(text) == socket.assigns.q do
+        true ->
+          socket
+
+        false ->
+          push_patch(socket,
+            to: page_path(socket, %{"q" => Helpers.search_text(text)}),
+            replace: true
+          )
       end
 
     {:noreply, new_socket}

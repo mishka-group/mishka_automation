@@ -153,4 +153,22 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     settle(view)
     assert versions(view) == [{"v2", true}, {"v1", false}]
   end
+
+  test "a master on All sites reads the master who published a version by name", %{
+    conn: conn,
+    site: site,
+    workflow: workflow
+  } do
+    publisher = create_admin("lena.fischer@example.com")
+    opts = [actor: publisher, tenant: site.id]
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
+    {:ok, _live} = MishkaAutomation.go_live(workflow, %{note: "One"}, opts)
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    render_click(view, "open_sheet", %{"tab" => "versions"})
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=builder-version-row]", "Lena Fischer")
+    refute has_element?(view, "[data-testid=builder-version-row]", "someone")
+  end
 end

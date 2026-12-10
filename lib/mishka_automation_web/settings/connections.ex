@@ -10,8 +10,8 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   "New connection", whose window holds the gervaz form
   (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`). A row opens the connection's own page
   (`MishkaAutomationWeb.Live.Admin.Dashboard.Automation.Settings.Connection`), where it is
-  changed, paused and removed; `fetch/2`, `change/3` and `remove/2` are how that page reads and
-  writes it.
+  changed, paused and removed; `open/3`, `fetch/2`, `change/3`, `remove/3` and `history/2` are
+  how that page reads and writes it.
 
   A connection belongs to one site. On All sites a master sees every site's connections, each
   with its site, and picks the site of a new one in the form's Site field; reads and writes go
@@ -31,12 +31,14 @@ defmodule MishkaAutomationWeb.Settings.Connections do
 
   alias MishkaAutomation.Connection
   alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.Toast
 
   @window "connection-window"
   @table "connections-table"
+  @history 20
 
   @doc "The id of the part's window."
   @spec window() :: String.t()
@@ -81,6 +83,57 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   def fetch(actor, id),
     do: MishkaAutomation.get_connection(id, actor: actor, tenant: actor.site_id, load: [:health])
 
+  @doc """
+  Reads the connection a page's address names for `actor` (`MishkaAutomationWeb.Routes.connection_path/2`),
+  its health loaded:
+
+    * by its slug, in the actor's own site; a master on All sites reads it in `site_id`, the site
+      the link names, or in the one site that holds it when the link names none (two sites with
+      the slug and no site named find nothing);
+    * an address that holds its id (an older link) answers `{:moved, connection}`, so the page goes
+      to its slug.
+
+  One query for a slug, a second only for an address that is an id. A site user never reads
+  another site's connection, whatever the address says.
+  """
+  @spec open(map(), String.t(), String.t() | nil) ::
+          {:ok, Connection.t()} | {:moved, Connection.t()} | {:error, term()}
+  def open(actor, key, site_id) do
+    case by_slug(actor, key, site_id) do
+      {:ok, connection} -> {:ok, connection}
+      {:error, _not_here} = not_here -> by_id(actor, Helpers.uuid(key), not_here)
+    end
+  end
+
+  defp by_slug(%{site_id: nil} = actor, slug, site_id) do
+    Connection
+    |> Ash.Query.for_read(:master_by_slug, %{slug: slug, site_id: site_id}, actor: actor)
+    |> Ash.Query.load(:health)
+    |> Ash.read()
+    |> case do
+      {:ok, [connection]} -> {:ok, connection}
+      {:ok, _none_or_many} -> {:error, :not_found}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp by_slug(actor, slug, _site_id),
+    do:
+      MishkaAutomation.get_connection_by_slug(slug,
+        actor: actor,
+        tenant: actor.site_id,
+        load: [:health]
+      )
+
+  defp by_id(_actor, nil, not_here), do: not_here
+
+  defp by_id(actor, id, not_here) do
+    case fetch(actor, id) do
+      {:ok, connection} -> {:moved, connection}
+      {:error, _gone} -> not_here
+    end
+  end
+
   @doc "Changes `connection` with `params` (`paused`, say) as `actor`, as `fetch/2` reads it."
   @spec change(map(), Connection.t(), map()) :: {:ok, Connection.t()} | {:error, term()}
   def change(%{site_id: nil} = actor, connection, params),
@@ -116,13 +169,40 @@ defmodule MishkaAutomationWeb.Settings.Connections do
         load: [:health]
       )
 
-  @doc "Removes `connection` as `actor`, as `fetch/2` reads it."
-  @spec remove(map(), Connection.t()) :: :ok | {:error, term()}
-  def remove(%{site_id: nil} = actor, connection),
-    do: Ash.destroy(connection, action: :master_destroy, actor: actor)
+  @doc "Removes `connection` as `actor`, as `fetch/2` reads it, keeping `reason` in its history."
+  @spec remove(map(), Connection.t(), String.t() | nil) :: :ok | {:error, term()}
+  def remove(actor, connection, reason \\ nil)
 
-  def remove(actor, connection),
-    do: MishkaAutomation.destroy_connection(connection, actor: actor, tenant: actor.site_id)
+  def remove(%{site_id: nil} = actor, connection, reason) do
+    connection
+    |> Ash.Changeset.for_destroy(:master_destroy, %{reason: reason}, actor: actor)
+    |> Ash.destroy()
+  end
+
+  def remove(actor, connection, reason),
+    do:
+      MishkaAutomation.destroy_connection(connection, %{reason: reason},
+        actor: actor,
+        tenant: actor.site_id
+      )
+
+  @doc """
+  The latest entries of `connection`'s history (`MishkaAutomation.ConnectionChange`), newest
+  first, with who did each as `actor` may see them, in one read in the connection's own site
+  (`:of_connection`), a master's too: who did each (`by_text`) is loaded in that site, which a
+  read across sites cannot do. Nothing when `actor` may not read them.
+  """
+  @spec history(map(), Connection.t()) :: [MishkaAutomation.ConnectionChange.t()]
+  def history(actor, %Connection{id: id, site_id: site_id}) do
+    MishkaAutomation.ConnectionChange
+    |> Ash.Query.for_read(:of_connection, %{connection_id: id}, actor: actor, tenant: site_id)
+    |> Ash.Query.load(:by_text)
+    |> Ash.read(page: [limit: @history])
+    |> case do
+      {:ok, %{results: changes}} -> changes
+      {:error, _refused} -> []
+    end
+  end
 
   defp form_id(round), do: "connection-form-#{round}"
 

@@ -4,17 +4,30 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   @moduledoc """
-  One connection's page (#72) at `/admin/dashboard/automation/settings/connections/:id`, its tab
+  One connection's page (#72) at `/admin/dashboard/automation/settings/connections/:slug`, its tab
   in the address (`?tab=overview|used|calls|settings`; an unknown one opens the first). It opens
   from a row of the Settings page's Connections part, a chat platform and a provider's key, and
   keeps Settings marked.
+
+  The address names the connection by its slug (`MishkaAutomationWeb.Routes.connection_path/2`),
+  read in the person's own site; a master on All sites reads it in the site the link names
+  (`?site=<site_id>`), which the tabs keep. An older address with its id goes to its slug
+  (`MishkaAutomationWeb.Settings.Connections.open/3`). A site user never opens another site's
+  connection, whatever the address says.
+
+  Every time on the page (the history, the calls, the hours under the chart, when it was refused,
+  added, ends and is reminded of) is said in the time zone of the connection's site
+  (`MishkaAutomation.Run.List.zone/1`), as the run pages say theirs; a master on All sites sees
+  them in that connection's site's zone.
 
   The head says the connection's health and kind, with All connections, Test it, Pause or Resume,
   Remove and Replace the secret. A band under it says what needs a look: refused, ended, ending
   soon or paused. Four numbers follow, then the tabs:
 
     * **Overview**: the facts (kind, where it may be sent, when it was last used), the calls of
-      the last 24 hours and what changed, from the connection's own dates;
+      the last 24 hours and what changed: its history (`MishkaAutomation.ConnectionChange`, one
+      read with the connection, `MishkaAutomationWeb.Settings.Connections.history/2`), each entry
+      with who, when and why;
     * **Used by**: the workflows and teams that use it;
     * **Calls**: its latest uses, all or the refused ones, each opening a drawer;
     * **Settings**: the connection's gervaz form (`MishkaAutomation.Resources.Fragments.ConnectionAdmin`)
@@ -23,6 +36,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   The connection is real (`MishkaAutomation.Connection`): its health, its dates, Pause, Resume,
   Remove and every change go through its actions, a master's on All sites, where the head also
   names the connection's site (`MishkaCmsCore.Runtime.States.SiteState`, read from memory).
+  Pause and Remove ask why first (`MishkaCmsCoreWeb.Live.Admin.Ask`, a needed reason), and
+  Replace the secret asks why in its form (`MishkaAutomation.Settings.SecretForm`, filled in for
+  a secret that ended or ends soon); the reason is kept in the history and shown there. Its "Seal
+  it and test" seals the new secret and runs the connection's test, unless "Test it after saving"
+  is off; a band under the head then says how it went, and a failed check says why while the new
+  secret is kept.
 
   What uses it and its calls are read from what its steps kept (`MishkaAutomation.Connection.Calls`):
   the numbers in one aggregate query, Used by in one query (and its count), and Calls a page at a
@@ -56,12 +75,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.{Connection, Scope}
   alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Resources.Changes.ConnectionRemind
+  alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Settings.{Sample, SecretForm}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
+  alias MishkaAutomationWeb.Run.Words
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Connections, Frame}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaCmsCore.Runtime.States.SiteState
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview used calls settings)
@@ -86,13 +108,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         call: nil,
         numbers: nil,
         used: %{workflows: [], count: 0},
+        history: [],
         calls_for: nil,
         calls_shown: 0,
         calls_more?: false,
         calls_loading?: true,
         followed: nil,
         testing?: false,
-        tested: nil
+        tested: nil,
+        replaced: nil,
+        zone: "Etc/UTC"
       )
       |> stream(:calls, [])
       |> Windows.attach(inline: [@inline], start_over: :round)
@@ -103,24 +128,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   @impl true
-  def handle_params(%{"id" => id} = params, _uri, socket) do
+  def handle_params(%{"slug" => key} = params, _uri, socket) do
     tab = if params["tab"] in @tabs, do: params["tab"], else: "overview"
+    site_id = Params.uuid(params["site"])
 
     new_socket =
       socket
-      |> assign(tab: tab, params: Map.take(params, ["tab"]))
-      |> load(id)
+      |> assign(tab: tab, params: %{"tab" => params["tab"], "site" => site_id})
+      |> load(key, site_id)
 
     {:noreply, new_socket}
   end
 
-  defp load(%{assigns: %{connection: %Connection{id: id}}} = socket, id), do: socket
+  defp load(%{assigns: %{connection: %Connection{slug: key, site_id: site}}} = socket, key, at)
+       when at in [nil, site],
+       do: socket
 
-  defp load(socket, id) do
-    case Connections.fetch(socket.assigns.current_user, id) do
+  defp load(socket, key, site_id) do
+    case Connections.open(socket.assigns.current_user, key, site_id) do
       {:ok, connection} -> put(socket, connection)
+      {:moved, connection} -> push_navigate(socket, to: moved(socket, connection), replace: true)
       {:error, _not_here} -> assign(socket, connection: nil)
     end
+  end
+
+  # An older address that named the connection by its id: the same page at its slug.
+  defp moved(%{assigns: %{params: params, current_user: user}}, connection) do
+    tab = if params["tab"] in @tabs, do: params["tab"]
+    Routes.connection_path(connection, tab: tab, site: is_nil(user.site_id))
   end
 
   defp put(socket, connection) do
@@ -129,6 +164,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       connection: connection,
       page_title: to_string(connection.name),
       site: site_of(socket.assigns.current_user, connection.site_id),
+      zone: RunList.zone(connection.site_id),
+      history: Connections.history(socket.assigns.current_user, connection),
       gone?: false
     )
     |> read_use()
@@ -224,6 +261,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   def handle_async(_name, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, :calls_loading?, false)}
 
+  defp replaced_tone(%{outcome: outcome}) when outcome != :answered, do: :warn
+  defp replaced_tone(_passed_or_untested), do: :ok
+
+  defp replaced_why(%{outcome: :refused, status: status}),
+    do: gettext("The service answered %{status} and does not take this secret.", status: status)
+
+  defp replaced_why(test), do: tested_text(test)
+
   defp tested_tone(%{outcome: :answered}), do: :ok
   defp tested_tone(%{outcome: :refused}), do: :error
   defp tested_tone(_test), do: :warn
@@ -270,7 +315,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
     new_socket =
       socket
-      |> assign(testing?: true, tested: nil)
+      |> assign(testing?: true, tested: nil, replaced: nil)
       |> start_async(:test, fn -> Scope.update(connection, :test, %{}, actor) end)
 
     {:noreply, new_socket}
@@ -291,11 +336,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         ),
       tone: :warn,
       confirm_label: gettext("Pause it"),
-      cancel_label: gettext("Cancel")
+      cancel_label: gettext("Cancel"),
+      reason: [
+        label: gettext("Why (the others see it)"),
+        placeholder: gettext("The service is down for maintenance"),
+        required: true
+      ]
     ]
 
-    {:noreply, Ask.ask(socket, confirm, nil, &paused(&1, true))}
+    {:noreply, Ask.ask(socket, confirm, nil, "do_pause")}
   end
+
+  def handle_event("do_pause", params, socket),
+    do: {:noreply, paused(socket, true, reason(params))}
 
   def handle_event("remove", _params, socket) do
     %{connection: connection, used: used} = socket.assigns
@@ -309,11 +362,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         ),
       tone: :danger,
       confirm_label: gettext("Remove it"),
-      cancel_label: gettext("Keep it")
+      cancel_label: gettext("Keep it"),
+      reason: [
+        label: gettext("Why (kept in its history)"),
+        placeholder: gettext("We moved to another service"),
+        required: true
+      ]
     ]
 
-    {:noreply, Ask.ask(socket, confirm, nil, &removed/1)}
+    {:noreply, Ask.ask(socket, confirm, nil, "do_remove")}
   end
+
+  def handle_event("do_remove", params, socket),
+    do: {:noreply, removed(socket, reason(params))}
 
   def handle_event("secret", _params, socket) do
     new_socket =
@@ -332,7 +393,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         {:ok, changed} ->
           socket
           |> put(changed)
-          |> Toast.push(:info, reminded(changed), undo: :forget_reminder, ms: @undo_ms)
+          |> Toast.push(:info, reminded(changed, socket.assigns.zone),
+            undo: :forget_reminder,
+            ms: @undo_ms
+          )
 
         {:error, error} ->
           Toast.push(socket, :error, refusal(error))
@@ -380,11 +444,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp paused(socket, on?) do
+  defp reason(%{"reason" => reason}) when is_binary(reason) and reason != "", do: reason
+  defp reason(_params), do: nil
+
+  defp paused(socket, on?, reason \\ nil) do
     %{connection: connection, current_user: actor} = socket.assigns
     name = to_string(connection.name)
 
-    case Connections.change(actor, connection, %{paused: on?}) do
+    case Connections.change(actor, connection, %{paused: on?, reason: reason}) do
       {:ok, changed} when on? ->
         socket
         |> put(changed)
@@ -400,10 +467,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  defp removed(socket) do
+  defp removed(socket, reason) do
     %{connection: connection, current_user: actor} = socket.assigns
 
-    case Connections.remove(actor, connection) do
+    case Connections.remove(actor, connection, reason) do
       :ok ->
         socket
         |> put_flash(
@@ -431,24 +498,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  defp reminded(%{remind_at: at, ends_at: ends_at}) do
+  defp reminded(%{remind_at: at, ends_at: ends_at}, zone) do
     case ConnectionRemind.in_three_days?(at, ends_at) do
       true ->
         gettext("You hear again in 3 days. The page of the connection keeps the warning.")
 
       false ->
         gettext("You hear again on %{day}. The page of the connection keeps the warning.",
-          day: day(at)
+          day: day(at, zone)
         )
     end
   end
 
-  defp remind_label(ends_at) do
+  defp remind_label(ends_at, zone) do
     at = ConnectionRemind.remind_at(DateTime.utc_now(), ends_at)
 
     case ConnectionRemind.in_three_days?(at, ends_at) do
       true -> gettext("Remind me in 3 days")
-      false -> gettext("Remind me on %{day}", day: day(at))
+      false -> gettext("Remind me on %{day}", day: day(at, zone))
     end
   end
 
@@ -472,14 +539,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_saved, :create, %SecretForm{}}, socket) do
+  def handle_info({:form_saved, :create, %SecretForm{test: test}}, socket) do
     new_socket =
       socket
       |> Windows.close(@secret)
       |> update(:round, &(&1 + 1))
+      |> assign(replaced: test, tested: nil)
       |> reload()
       |> Toast.push(
-        :ok,
+        replaced_tone(test),
         gettext(~s(The new secret of "%{name}" is sealed.),
           name: to_string(socket.assigns.connection.name)
         )
@@ -604,7 +672,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           {gettext(
             "%{kind} · added on %{date}. Named credentials of this site. The secret is sealed and never shown again.",
             kind: @kind,
-            date: day(@connection.inserted_at)
+            date: day(@connection.inserted_at, @zone)
           )}
         </:sub>
         <:actions>
@@ -658,7 +726,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
       <.testing :if={@testing?} />
       <.tested :if={@tested && !@testing?} test={@tested} />
-      <.band :if={!@testing?} connection={@connection} gone?={@gone?} />
+      <.replaced :if={@replaced && !@testing?} test={@replaced} />
+      <.band :if={!@testing?} connection={@connection} gone?={@gone?} zone={@zone} />
 
       <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="connection-stats">
         <Frame.stat
@@ -674,13 +743,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         <Frame.stat
           label={gettext("Calls today")}
           value={Frame.number(@numbers.calls_today)}
-          note={refused_note(@connection, @numbers)}
+          note={refused_note(@connection, @numbers, @zone)}
           tone={@connection.health == :refused && :bad}
         />
         <Frame.stat
           label={gettext("Ends")}
           value={ends(@connection.ends_at)}
-          note={ends_note(@connection.ends_at)}
+          note={ends_note(@connection.ends_at, @zone)}
           tone={@connection.health in [:refused, :ended] && :bad}
         />
       </div>
@@ -692,6 +761,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         connection={@connection}
         kind={@kind}
         numbers={@numbers}
+        history={@history}
+        user={@current_user}
+        zone={@zone}
       />
       <.used :if={@tab == "used"} used={@used} connection={@connection} />
       <.calls
@@ -702,6 +774,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         loading?={@calls_loading?}
         filter={@log_filter}
         name={@name}
+        zone={@zone}
       />
       <.settings
         :if={@tab == "settings"}
@@ -730,7 +803,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           current_user={@current_user}
           submit={:external}
           notify_dirty
-          defaults={%{connection_id: @connection.id}}
+          defaults={%{connection_id: @connection.id, reason: replace_reason(@connection.health)}}
         />
         <:footer>
           <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
@@ -751,8 +824,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             type="submit"
             form={@secret_form <> "-form"}
             data-testid="connection-secret-save"
+            phx-disable-with={gettext("Sealing the secret…")}
           >
-            {gettext("Seal it")}
+            {gettext("Seal it and test")}
           </Components.action_button>
         </:footer>
       </UIAdapter.window>
@@ -760,7 +834,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <Windows.drawer
         id={@call_drawer}
         title={(@call && call_title(@call)) || gettext("A call")}
-        sub={@call && @name <> " · " <> when_text(@call.at)}
+        sub={@call && @name <> " · " <> when_text(@call.at, @zone)}
         icon="pulse"
         tone={@call && call_tone(@call)}
         chips={(@call && [{call_tone(@call), result_text(@call)}]) || []}
@@ -769,7 +843,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         <div :if={@call} class="flex flex-col gap-[18px]" data-testid="connection-call">
           <Components.drawer_section title={gettext("The call")}>
             <Components.drawer_rows rows={[
-              {gettext("When"), when_text(@call.at)},
+              {gettext("When"), when_text(@call.at, @zone)},
               {gettext("Who"), who_text(@call)},
               {gettext("What"), what_text(@call)},
               {gettext("Result"), result_text(@call)},
@@ -809,7 +883,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   defp tabs(assigns) do
-    path = Routes.connection_path(assigns.connection.id)
+    path = Routes.connection_path(assigns.connection)
 
     [
       {"overview", gettext("Overview"), nil},
@@ -867,8 +941,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp tested(assigns), do: ~H""
 
+  attr(:test, :map, required: true)
+
+  defp replaced(%{test: %{outcome: :answered}} = assigns) do
+    ~H"""
+    <section data-testid="connection-replaced" data-outcome={@test.outcome}>
+      <.plain
+        tone={:ok}
+        icon="check"
+        title={gettext("The new secret is sealed and the test passed.")}
+        text={tested_text(@test)}
+      />
+    </section>
+    """
+  end
+
+  defp replaced(assigns) do
+    ~H"""
+    <section data-testid="connection-replaced" data-outcome={@test.outcome}>
+      <.plain
+        tone={:bad}
+        icon="warn"
+        title={gettext("The new secret is sealed, but the check failed")}
+        text={
+          gettext(
+            "%{why} The new secret is kept, as you gave it. Check it at the service, then test it again or replace it.",
+            why: replaced_why(@test)
+          )
+        }
+      >
+        <Components.action_button phx-click="test">{gettext("Test it again")}</Components.action_button>
+      </.plain>
+    </section>
+    """
+  end
+
   attr(:connection, Connection, required: true)
   attr(:gone?, :boolean, required: true)
+  attr(:zone, :string, required: true)
 
   defp band(%{gone?: true} = assigns) do
     ~H"""
@@ -900,7 +1010,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
             {gettext(
               "The other side said no to its secret at %{time}. Make a new one at the service and replace it here. Nothing else has to change.",
-              time: clock(@connection.refused_at)
+              time: clock(@connection.refused_at, @zone)
             )}
           </div>
         </div>
@@ -920,7 +1030,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           Components.mono_font()
         ]}>
           {gettext("Refused with 401 or 403 at %{time}. The answer itself is not kept.",
-            time: clock(@connection.refused_at)
+            time: clock(@connection.refused_at, @zone)
           )}
         </div>
       </div>
@@ -933,7 +1043,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     <.plain
       tone={:bad}
       icon="clock"
-      title={gettext("Its secret ended on %{date}", date: day(@connection.ends_at))}
+      title={gettext("Its secret ended on %{date}", date: day(@connection.ends_at, @zone))}
       text={
         gettext(
           "Every call is refused now. Make a new one at the service and replace it here. Nothing else has to change."
@@ -971,14 +1081,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       }
     >
       <Components.action_button :if={is_nil(@connection.remind_at)} phx-click="remind">
-        {remind_label(@connection.ends_at)}
+        {remind_label(@connection.ends_at, @zone)}
       </Components.action_button>
       <span
         :if={@connection.remind_at}
         class="text-[12px] font-semibold whitespace-nowrap text-[#5c5a54]"
         data-testid="connection-reminder"
       >
-        {gettext("Reminder set for %{day}", day: day(@connection.remind_at))}
+        {gettext("Reminder set for %{day}", day: day(@connection.remind_at, @zone))}
       </span>
       <Components.action_button :if={@connection.remind_at} phx-click="forget_reminder">
         {gettext("Cancel it")}
@@ -1036,6 +1146,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   attr(:connection, Connection, required: true)
   attr(:kind, :string, required: true)
   attr(:numbers, :map, required: true)
+  attr(:history, :list, required: true)
+  attr(:user, :map, required: true)
+  attr(:zone, :string, required: true)
 
   defp overview(assigns) do
     assigns =
@@ -1127,7 +1240,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             "mt-[5px] flex justify-between text-[10px] text-[#6f6d68]",
             Components.mono_font()
           ]}>
-            <span :for={label <- hour_labels(@numbers.first_hour)}>{label}</span>
+            <span :for={label <- hour_labels(@numbers.first_hour, @zone)}>{label}</span>
           </div>
         </Frame.part>
 
@@ -1136,15 +1249,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           sub={gettext("Every change to a connection is kept.")}
         >
           <div class="mt-3 flex flex-col gap-1.5" data-testid="connection-changes">
-            <div
-              :for={{text, at, tone} <- changes(@connection)}
-              class="flex items-center justify-between gap-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-2"
+            <p
+              :if={@history == []}
+              class="m-0 text-[12.5px] font-medium text-[#6f6d68]"
+              data-testid="connection-changes-empty"
             >
-              <span class="flex items-center gap-[9px] text-[12.5px] font-semibold text-[#17161a]">
-                <span class={["h-2 w-2 rounded-full", dot(tone)]}></span>
-                {text}
+              {gettext("Nothing was changed yet.")}
+            </p>
+            <div
+              :for={change <- @history}
+              class="flex items-start justify-between gap-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-2"
+              data-testid="connection-change"
+              data-kind={change.kind}
+            >
+              <span class="flex min-w-0 items-start gap-[9px]">
+                <span class={["mt-[5px] h-2 w-2 shrink-0 rounded-full", dot(change_tone(change))]}></span>
+                <span class="flex min-w-0 flex-col gap-0.5">
+                  <span class="text-[12.5px] font-semibold text-[#17161a]">
+                    {change_text(change)}
+                  </span>
+                  <span class="text-[11.5px] font-medium text-[#6f6d68]">
+                    {who(change, @user)}
+                  </span>
+                  <span
+                    :if={change.reason}
+                    class="text-[11.5px] font-medium break-words text-[#3a382f]"
+                    data-testid="connection-change-reason"
+                  >
+                    {gettext("Why: %{reason}", reason: change.reason)}
+                  </span>
+                </span>
               </span>
-              <span class="text-[11.5px] font-medium text-[#6f6d68]">{at}</span>
+              <span class="shrink-0 text-[11.5px] font-medium text-[#6f6d68]">
+                {day(change.inserted_at, @zone) <> ", " <> clock(change.inserted_at, @zone)}
+              </span>
             </div>
           </div>
         </Frame.part>
@@ -1253,6 +1391,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   attr(:loading?, :boolean, required: true)
   attr(:filter, :string, required: true)
   attr(:name, :string, required: true)
+  attr(:zone, :string, required: true)
 
   defp calls(assigns) do
     ~H"""
@@ -1302,7 +1441,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           data-testid="connection-call-line"
           data-outcome={call.outcome}
         >
-          <span class="w-12 flex-none text-[#8a877f]">{when_text(call.at)}</span>
+          <span class="w-12 flex-none text-[#8a877f]">{when_text(call.at, @zone)}</span>
           <span class="min-w-0 flex-auto text-[#c9c7d1]">
             {who_text(call)} · {what_text(call)}
           </span>
@@ -1473,20 +1612,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  defp changes(connection) do
-    [
-      {gettext("Added"), day(connection.inserted_at), :n},
-      connection.updated_at != connection.inserted_at &&
-        {gettext("Changed"), day(connection.updated_at), :n},
-      connection.paused_at && {gettext("Paused"), day(connection.paused_at), :warn},
-      connection.refused_at &&
-        {gettext("Refused by the other side"),
-         day(connection.refused_at) <> ", " <> clock(connection.refused_at), :bad},
-      connection.ends_at && {gettext("Its secret ends"), day(connection.ends_at), :warn}
-    ]
-    |> Enum.filter(& &1)
-    |> Enum.reverse()
-  end
+  # Why a secret that ended or ends soon is replaced goes without saying: the form fills it in.
+  defp replace_reason(:ended), do: gettext("The old secret ended.")
+  defp replace_reason(:ends_soon), do: gettext("The old secret ends soon.")
+  defp replace_reason(_health), do: nil
+
+  defp change_text(%{kind: :added}), do: gettext("Added")
+  defp change_text(%{kind: :secret_replaced}), do: gettext("Secret replaced")
+  defp change_text(%{kind: :changed}), do: gettext("Settings changed")
+  defp change_text(%{kind: :tested, outcome: :answered}), do: gettext("Tested: it works")
+  defp change_text(%{kind: :tested, outcome: :refused}), do: gettext("Tested: refused")
+  defp change_text(%{kind: :tested}), do: gettext("Tested: no answer")
+  defp change_text(%{kind: :paused}), do: gettext("Paused")
+  defp change_text(%{kind: :resumed}), do: gettext("Resumed")
+  defp change_text(%{kind: :removed}), do: gettext("Removed")
+
+  defp change_tone(%{kind: kind}) when kind in [:secret_replaced, :resumed], do: :ok
+  defp change_tone(%{kind: :tested, outcome: :answered}), do: :ok
+  defp change_tone(%{kind: :tested, outcome: :refused}), do: :bad
+  defp change_tone(%{kind: :tested}), do: :warn
+  defp change_tone(%{kind: :paused}), do: :warn
+  defp change_tone(%{kind: :removed}), do: :bad
+  defp change_tone(_change), do: :n
+
+  defp who(%{by_id: id}, %{id: id}) when not is_nil(id), do: gettext("by you")
+  defp who(%{by_text: text}, _user) when is_binary(text), do: gettext("by %{who}", who: text)
+  defp who(_change, _user), do: gettext("by itself")
 
   defp dot(:ok), do: "bg-[#1f9d6b]"
   defp dot(:warn), do: "bg-[#d99a2b]"
@@ -1495,9 +1646,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp bar(value, peak), do: round(value / max(peak, 1) * 84)
 
-  defp hour_labels(first) do
+  defp hour_labels(first, zone) do
     for ahead <- [0, 6, 12, 18] do
-      first |> DateTime.add(ahead, :hour) |> Calendar.strftime("%H:00")
+      first |> DateTime.add(ahead, :hour) |> Words.local(zone) |> Calendar.strftime("%H:00")
     end ++ [gettext("now")]
   end
 
@@ -1508,13 +1659,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp last_note(_connection, _used), do: nil
 
-  defp refused_note(%{health: :refused, refused_at: at}, _numbers),
-    do: gettext("refused since %{time}", time: clock(at))
+  defp refused_note(%{health: :refused, refused_at: at}, _numbers, zone),
+    do: gettext("refused since %{time}", time: clock(at, zone))
 
-  defp refused_note(_connection, %{refused_today: refused}) when refused > 0,
+  defp refused_note(_connection, %{refused_today: refused}, _zone) when refused > 0,
     do: ngettext("1 refused today", "%{count} refused today", refused)
 
-  defp refused_note(_connection, _numbers), do: gettext("none refused")
+  defp refused_note(_connection, _numbers, _zone), do: gettext("none refused")
 
   defp call_title(%{source: :test}), do: gettext("A test")
   defp call_title(%{workflow_name: name}) when is_binary(name), do: name
@@ -1552,10 +1703,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp result_text(%{outcome: :failed}), do: gettext("no answer")
 
-  defp when_text(at) do
-    case Date.compare(DateTime.to_date(at), Date.utc_today()) do
-      :eq -> clock(at)
-      _other -> Calendar.strftime(at, "%d %b %H:%M")
+  defp when_text(at, zone) do
+    local = Words.local(at, zone)
+    today = DateTime.utc_now() |> Words.local(zone) |> DateTime.to_date()
+
+    case Date.compare(DateTime.to_date(local), today) do
+      :eq -> Calendar.strftime(local, "%H:%M")
+      _other -> Calendar.strftime(local, "%d %b %H:%M")
     end
   end
 
@@ -1569,8 +1723,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  defp ends_note(nil), do: gettext("the secret has no end date")
-  defp ends_note(at), do: day(at) <> ". " <> gettext("We warn 7 days before.")
+  defp ends_note(nil, _zone), do: gettext("the secret has no end date")
+  defp ends_note(at, zone), do: day(at, zone) <> ". " <> gettext("We warn 7 days before.")
 
   defp ago(nil), do: gettext("never yet")
 
@@ -1583,9 +1737,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     end
   end
 
-  defp day(nil), do: ""
-  defp day(at), do: Calendar.strftime(at, "%d %b %Y")
+  # A day and a clock time, said in the time zone of the connection's site.
+  defp day(nil, _zone), do: ""
+  defp day(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%d %b %Y")
 
-  defp clock(nil), do: ""
-  defp clock(at), do: Calendar.strftime(at, "%H:%M")
+  defp clock(nil, _zone), do: ""
+  defp clock(at, zone), do: at |> Words.local(zone) |> Calendar.strftime("%H:%M")
 end

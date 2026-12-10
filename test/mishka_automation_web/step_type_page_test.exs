@@ -306,6 +306,21 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     refute "http" in StepType.off_keys(ctx.site.id)
   end
 
+  test "a reason the switch refuses says its sentence in the toast, never \"Validation failed\"",
+       ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
+    view |> element("[data-testid=step-type-header-turn_off]") |> render_click()
+
+    view
+    |> element("[data-role=admin-question] form")
+    |> render_submit(%{"reason" => String.duplicate("a", 501)})
+
+    toast = view |> element("[data-role=gervaz-toast][data-tone=error]") |> render()
+    refute toast =~ "Validation failed"
+    assert toast =~ "Reason"
+    refute "http" in StepType.off_keys(ctx.site.id)
+  end
+
   test "a missing step type opens as one, with no buttons and no form", ctx do
     create_workflow!(
       %{project_id: ctx.project.id, draft: draft("Titles", "seo.titles", %{})},

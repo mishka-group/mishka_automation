@@ -55,6 +55,53 @@ SPDX-License-Identifier: Apache-2.0
       testid="decisions-deck"
     >
       <div
+        :if={@master?}
+        id={"deck-picks-" <> (@picks["site"] || "all")}
+        class={[
+          "mb-3 flex flex-col gap-2 [&_[data-role=gervaz-search-clear]]:hidden",
+          "[&_input[role=combobox]]:h-[38px] [&_input[role=combobox]]:rounded-[10px] [&_input[role=combobox]]:border-[#ecebe6] [&_input[role=combobox]]:px-2.5 [&_input[role=combobox]]:text-[12.5px] [&_input[role=combobox]]:font-bold [&_input[role=combobox]]:text-[#3a382f]"
+        ]}
+        data-testid="deck-picks"
+      >
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={"deck-picks-form-" <> (@picks["site"] || "all")}
+          resource={DeckForm}
+          current_user={@current_user}
+          submit={:external}
+          defaults={%{site_id: @picks["site"], workflow_id: @picks["workflow"]}}
+        />
+      </div>
+
+      <div
+        :if={@reads_all?}
+        role="group"
+        aria-label={gettext("Whose cards")}
+        class="mb-2 flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
+        data-testid="deck-mine"
+      >
+        <.link
+          :for={
+            {mine?, label, key} <- [
+              {false, gettext("Everything I can see"), "all"},
+              {true, gettext("Assigned to me"), "mine"}
+            ]
+          }
+          patch={mine_address(@picks, @tab, mine?)}
+          aria-current={to_string(@picks["mine"] == "1" == mine?)}
+          data-testid={"deck-mine-" <> key}
+          class={[
+            "flex h-7 flex-[1_1_0] items-center justify-center whitespace-nowrap rounded-[7px] px-2 text-[11.5px] font-bold leading-[normal] no-underline",
+            @picks["mine"] == "1" == mine? &&
+              "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.08)]",
+            @picks["mine"] == "1" != mine? && "bg-transparent text-[#5c5a54]"
+          ]}
+        >
+          {label}
+        </.link>
+      </div>
+
+      <div
         role="group"
         aria-label={gettext("Cards")}
         class="flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
@@ -114,9 +161,9 @@ SPDX-License-Identifier: Apache-2.0
               chosen={deck.chosen && deck.chosen.id == card.id}
               fresh={MapSet.member?(@fresh, card.id)}
               event={pick_event(card, @current_user.id)}
-              patch={address(%{"tab" => @tab && @tab.key, "card" => card.id})}
+              patch={address(@picks, %{"tab" => @tab && @tab.key, "card" => card.id})}
+              site={deck.sites[card.site_id]}
               open_id={"open-" <> card.id}
-              now={@now}
               me={@current_user.id}
             />
             <div
@@ -127,8 +174,20 @@ SPDX-License-Identifier: Apache-2.0
               <span class="flex h-10 w-10 flex-none items-center justify-center rounded-xl bg-[#edf7f1] text-[#177a53]">
                 <Components.glyph name="check" size={18} stroke="2.2" />
               </span>
-              <div class="text-[13.5px] font-bold text-[#17161a]">{empty_list_title(@tab)}</div>
-              <div class="text-[12px] font-medium text-[#6f6d68]">{empty_list_text(@tab)}</div>
+              <div class="text-[13.5px] font-bold text-[#17161a]">
+                {empty_list_title(@tab, @picks)}
+              </div>
+              <div class="text-[12px] font-medium text-[#6f6d68]">
+                {empty_list_text(@tab, @picks)}
+              </div>
+              <.link
+                :if={@picks != %{}}
+                patch={everything_address(@tab)}
+                class="mt-1 text-[12px] font-bold text-[#4f4bcc]"
+                data-testid="deck-empty-everything"
+              >
+                {gettext("See every card")}
+              </.link>
             </div>
             <div
               :if={@tab && @tab.key == "answered" && deck.cards != []}
@@ -157,14 +216,20 @@ SPDX-License-Identifier: Apache-2.0
 
     <div class={!@card_id && "max-[900px]:hidden"} data-testid="decisions-card">
       <Panel.panel :let={deck} async={@deck} key={:deck} rows={4}>
-        <.phone_back :if={@card_id} tab={@tab} card_id={@card_id} at={position(deck)} />
+        <.phone_back
+          :if={@card_id}
+          tab={@tab}
+          card_id={@card_id}
+          at={position(deck)}
+          picks={@picks}
+        />
         <%= if deck.chosen && deck.chosen.state != :expired do %>
           <.chosen_card
             card={deck.chosen}
+            site={deck.sites[deck.chosen.site_id]}
             people={deck.people}
             streak={deck.streak}
             me={@current_user.id}
-            now={@now}
             choice={@choice}
             panels={@panels}
             card_actions={@card_actions}
@@ -193,11 +258,19 @@ SPDX-License-Identifier: Apache-2.0
                 "text-[18px] font-semibold leading-[1.45] text-[#17161a]",
                 Components.space_font()
               ]}>
-                {none_title(@tab, deck)}
+                {none_title(@tab, deck, @picks)}
               </div>
               <div class="max-w-[420px] text-[12px] font-medium text-[#6f6d68]">
-                {none_text(@tab, deck)}
+                {none_text(@tab, deck, @picks)}
               </div>
+              <Components.action_button
+                :if={deck.cards == [] and @picks != %{}}
+                class="mt-2"
+                patch={everything_address(@tab)}
+                data-testid="card-none-everything"
+              >
+                {gettext("See every card")}
+              </Components.action_button>
               <Components.action_button
                 :if={@tab && @tab.key in ["waiting", "answered", "expired"]}
                 class="mt-2"
@@ -270,7 +343,7 @@ SPDX-License-Identifier: Apache-2.0
         >
           <Parts.phone_open
             id={"lately-open-" <> card.id}
-            patch={address(%{"tab" => @tab && @tab.key, "card" => card.id})}
+            patch={address(@picks, %{"tab" => @tab && @tab.key, "card" => card.id})}
             label={card.title}
           />
           <span class={[
@@ -280,6 +353,13 @@ SPDX-License-Identifier: Apache-2.0
           ]}>
             <Components.card_label>{gettext("Card")}</Components.card_label>
             {card.title}
+            <span
+              :if={deck.sites[card.site_id]}
+              class="block text-[11px] font-semibold text-[#6f6d68]"
+              data-testid="lately-site"
+            >
+              {deck.sites[card.site_id]}
+            </span>
           </span>
           <span class={[
             "min-w-0 text-[12px] font-medium text-[#6f6d68]",
@@ -338,9 +418,19 @@ SPDX-License-Identifier: Apache-2.0
         <Components.list_state
           :if={deck.lately == []}
           status={:empty}
-          title={gettext("Nothing was answered yet")}
-          text={gettext("Cards show here with what happened next once they are answered.")}
-        />
+          title={lately_empty_title(@picks)}
+          text={lately_empty_text(@picks)}
+          testid="lately-empty"
+        >
+          <:action :if={@picks != %{}}>
+            <Components.action_button
+              patch={everything_address(@tab)}
+              data-testid="lately-empty-everything"
+            >
+              {gettext("See every card")}
+            </Components.action_button>
+          </:action>
+        </Components.list_state>
       </div>
     </Panel.panel>
   </section>
@@ -380,7 +470,7 @@ SPDX-License-Identifier: Apache-2.0
     id={window_ids().reject}
     icon="x"
     title={gettext("Reject this card")}
-    sub={gettext("The run stops here. Nothing after this step happens.")}
+    sub={reject_words(@window_card, &Card.reject_text/1)}
     request_close={Windows.ask_close(window_ids().reject)}
     class="sm:w-[min(640px,calc(100vw-48px))]"
   >
@@ -409,7 +499,7 @@ SPDX-License-Identifier: Apache-2.0
         class="px-[18px]!"
         data-testid="reject-submit"
       >
-        {gettext("Reject and stop the run")}
+        {reject_words(@window_card, &Card.reject_label/1)}
       </Components.action_button>
     </:footer>
   </UIAdapter.window>

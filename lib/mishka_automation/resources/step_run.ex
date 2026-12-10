@@ -19,7 +19,7 @@ defmodule MishkaAutomation.StepRun do
   The step run of a `fan_out` or `for_each` step is its group's gate (ADR 0005): it keeps how many
   branches it opened (`branches_total`), how many must succeed (`branches_needed`, the join's
   `count`), how many may run at once (`window`), what a failure does (`on_failure`), the counts so
-  far (`branches_ok`, `branches_failed`), and how and when it closed (`closed_as`, `closed_at`).
+  far (`branches_ok`, of them `branches_refused` a person said no to, and `branches_failed`), and how and when it closed (`closed_as`, `closed_at`).
   """
 
   use Ash.Resource,
@@ -30,8 +30,6 @@ defmodule MishkaAutomation.StepRun do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
-      # Track X
-      MishkaAutomation.Resources.Fragments.StepRunRecord,
       # Track B
       MishkaAutomation.Resources.Fragments.StepRunKept
     ]
@@ -159,17 +157,24 @@ defmodule MishkaAutomation.StepRun do
     end
 
     read :open_in_gate do
-      description "The step runs still running or waiting in a gate's branches: the ones `:gate_closed` skips."
+      description "The step runs still running or waiting in a gate's branches that have not ended, each at its branch's current step: the ones `:gate_closed` skips. A card's step that woke and went on keeps its waiting row."
       argument :gate_id, :uuid, allow_nil?: false
-      filter expr(branch.gate_id == ^arg(:gate_id) and state in [:running, :waiting])
+
+      filter expr(
+               branch.gate_id == ^arg(:gate_id) and state in [:running, :waiting] and
+                 branch.state not in [:succeeded, :failed] and
+                 branch.current_step_id == step_id
+             )
     end
 
     update :count_branch do
       description "A branch ended (`:branch_ended`, inline, under the gate's lock): two atomic adds, then the gate's rule."
       require_atomic? false
       argument :ok, :integer, allow_nil?: false
+      argument :refused, :integer, allow_nil?: false, default: 0
       argument :failed, :integer, allow_nil?: false
       change atomic_update(:branches_ok, expr(branches_ok + ^arg(:ok)))
+      change atomic_update(:branches_refused, expr(branches_refused + ^arg(:refused)))
       change atomic_update(:branches_failed, expr(branches_failed + ^arg(:failed)))
       emit Signals, :slot_freed, dynamic?: true
       change Changes.CloseGate
@@ -318,6 +323,20 @@ defmodule MishkaAutomation.StepRun do
   attributes do
     uuid_v7_primary_key :id
 
+    attribute :input, :map do
+      public? true
+
+      description "What the attempt received: its settings, the step before's output, the run's input and the answer it woke with; a value under a secret-like name is kept as `\"[hidden]\"` (`MishkaAutomation.Engine.Lines.received/1`)."
+    end
+
+    attribute :recorded, :boolean do
+      allow_nil? false
+      default false
+      public? true
+
+      description "A sandbox run only wrote down what the step would have done (`MishkaAutomation.Engine.Sandbox`)."
+    end
+
     attribute :step_id, :string, allow_nil?: false, public?: true
     attribute :type, :string, allow_nil?: false, public?: true
     attribute :visit, :integer, allow_nil?: false, default: 1, public?: true
@@ -342,6 +361,13 @@ defmodule MishkaAutomation.StepRun do
     attribute :branches_needed, :integer, allow_nil?: false, default: 0, public?: true
     attribute :branches_ok, :integer, allow_nil?: false, default: 0, public?: true
     attribute :branches_failed, :integer, allow_nil?: false, default: 0, public?: true
+
+    attribute :branches_refused, :integer,
+      allow_nil?: false,
+      default: 0,
+      public?: true,
+      description: "Of `branches_ok`, the ones a person refused (`MishkaAutomation.JoinRule`)."
+
     attribute :window, :integer, allow_nil?: false, default: 0, public?: true
 
     attribute :join, :string do
@@ -440,7 +466,7 @@ defmodule MishkaAutomation.StepRun do
 
   signals_in do
     from Signals do
-      on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :failed]
+      on :branch_ended, :count_branch, get_by: [id: :gate_id], inputs: [:ok, :refused, :failed]
       on :gate_closed, :skip, read_action: :open_in_gate, args: [:gate_id]
 
       on :gate_closed, :cancel_inner_gates,

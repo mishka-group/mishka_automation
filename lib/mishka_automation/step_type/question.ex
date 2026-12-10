@@ -63,6 +63,11 @@ defmodule MishkaAutomation.StepType.Question do
   def check_settings(_settings),
     do: {:error, gettext("A question needs a form with at least one field.")}
 
+  @impl MishkaAutomation.StepType
+  @doc "Nobody answering in time follows `timed_out`, or fails when `on_timeout` is `fail`."
+  def timeout_outcome(%{on_timeout: "fail"}), do: :error
+  def timeout_outcome(_settings), do: "timed_out"
+
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: %{"answer" => answer}}) when is_map(answer) do
     case Schema.cast(settings.form, answer) do

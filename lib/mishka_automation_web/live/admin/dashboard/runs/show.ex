@@ -53,6 +53,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{CardClass, Run, RunEvent, Scope, Topics}
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomationWeb.{Components, Design, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index, as: Workflows
@@ -90,7 +91,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         journal_of: nil,
         all: false,
         form_round: 0,
-        run_open: false
+        run_open: false,
+        run_sandbox: false
       )
       |> stream_configure(:log, dom_id: &"run-log-#{&1.seq}")
       |> stream(:log, [])
@@ -405,10 +407,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("run_again", _params, socket) do
+  def handle_event("run_again", params, socket) do
     new_socket =
       socket
-      |> assign(:run_open, true)
+      |> assign(run_open: true, run_sandbox: params["sandbox"] == "true")
       |> update(:form_round, &(&1 + 1))
       |> Windows.open(@run_window)
 
@@ -456,17 +458,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     end
   end
 
-  def handle_event("do_approve", _params, socket) do
-    answered =
-      answer(socket, %{"answer" => "approved"}, gettext("Approved. The run goes on."))
-
-    {:noreply, answered}
-  end
+  def handle_event("do_approve", _params, socket),
+    do: {:noreply, answer(socket, %{"answer" => "approved"})}
 
   def handle_event("reject", _params, %{assigns: %{run: run}} = socket) do
+    decision = run |> Page.card() |> card_decision()
+
     confirm = [
-      title: gettext("Reject and stop this run?"),
-      body: gettext("The run stops here. Nothing after this step happens."),
+      title: reject_title(decision),
+      body: Card.reject_text(decision),
       tone: :danger,
       confirm_label: gettext("Reject"),
       reason: [
@@ -486,7 +486,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       "reason_kind" => "other"
     }
 
-    {:noreply, answer(socket, answer, gettext("Rejected. The run was stopped."))}
+    {:noreply, answer(socket, answer)}
   end
 
   def handle_event("part", %{"key" => key} = params, socket),
@@ -494,8 +494,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp ask_approve(socket, _card, nil),
-    do: answer(socket, %{"answer" => "approved"}, gettext("Approved. The run goes on."))
+  defp ask_approve(socket, _card, nil), do: answer(socket, %{"answer" => "approved"})
 
   defp ask_approve(socket, card, %{title: title, ok: ok}) do
     confirm = [
@@ -512,17 +511,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   end
 
   # A card is answered as the person, and checked as on Decisions (`Wait :answer`); the run then
-  # moves on, or stops, by itself.
-  defp answer(%{assigns: %{run: run}} = socket, answer, words) do
+  # moves on, stops, takes its path for a rejection or its group counts it, by itself, as the
+  # toast says from the card.
+  defp answer(%{assigns: %{run: run}} = socket, answer) do
     with %{} = card <- Page.card(run),
          {:ok, _answered} <-
            Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
+      words = Card.answered_text(card.decision, answered_kind(answer))
+
       socket
       |> Toast.push(:ok, words)
       |> refresh()
     else
       nil -> Toast.push(socket, :warn, gettext("This card was answered already."))
       {:error, error} -> refused(socket, error)
+    end
+  end
+
+  defp answered_kind(%{"answer" => "approved"}), do: :approved
+  defp answered_kind(%{"answer" => "rejected"}), do: :rejected
+
+  defp card_decision(%{decision: decision}), do: decision
+  defp card_decision(_none), do: nil
+
+  defp reject_title(decision) do
+    case Card.on_reject(decision) do
+      {"stop", _to, _rule} -> gettext("Reject and stop this run?")
+      _goes_on -> gettext("Reject this step?")
     end
   end
 
@@ -546,7 +561,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     do: push_patch(socket, to: Page.path(run.id, Map.merge(params, changes)))
 
   defp refused(socket, error),
-    do: Toast.push(socket, :error, MishkaGervaz.Errors.format_flash_message(error, Run))
+    do: Toast.push(socket, :error, MishkaGervaz.Errors.extract_error_message(error, Run))
 
   ## What it draws
 
@@ -685,7 +700,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def run_form_id(assigns), do: "run-again-form-#{assigns.form_round}"
 
   @doc false
-  def run_defaults(run), do: Workflows.run_defaults(run.workflow)
+  def sandbox_ready(run),
+    do: MishkaAutomationWeb.Workflow.Actions.ready(run.workflow, stand_ins(run, true))
+
+  @doc false
+  def run_defaults(run, sandbox?) do
+    MishkaAutomationWeb.Workflow.Actions.run_defaults(
+      run.workflow,
+      sandbox?,
+      run.input,
+      stand_ins(run, sandbox?)
+    )
+  end
+
+  # What the run's own steps answered, as stand-ins of a sandbox run started from it: the steps
+  # a person placed (not those the engine made, `__` in their id), each with its outcome and output,
+  # leaving out what the sandbox only wrote down, which no real step answered.
+  defp stand_ins(%{data: %{"steps" => %{} = steps}}, true) do
+    for {id, %{"outcome" => outcome} = step} <- steps,
+        not String.contains?(id, "__"),
+        not match?(%{"recorded" => true}, step["output"]),
+        into: %{},
+        do:
+          {id, %{"outcome" => outcome, "output" => Map.delete(step["output"] || %{}, "stand_in")}}
+  end
+
+  defp stand_ins(_run, _sandbox?), do: %{}
 
   @doc false
   def run_note(level), do: Workflows.run_note(level)

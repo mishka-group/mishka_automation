@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Run.List do
 
     * `filter/2`, the filters of the list, each from an argument of the read: the words of the
       search (`q`), the state (`state`, the words of #29's State select), the project
-      (`project_id`), what started the run (`by`, its `started_by_kind`), the time range (`range`)
+      (`project_id`), what started the run (`by`, its `started_by_kind`), the time range (`range`:
+      today, the last 24 hours, the last 7 or 30 days)
       and the workflow (`workflow_id`). They add up. What another extension filters on is
       `extra`, handed to the `"automation:runs:filters"` event (see `extra/2`).
     * `loads/1`, what one row loads: its shown state, the person who started it (for
@@ -45,8 +46,10 @@ defmodule MishkaAutomation.Run.List do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Run, Wait, Workflow}
-
+  alias MishkaAutomation.Run.Helpers
   alias MishkaAutomation.Settings.Features
 
   @states %{
@@ -72,7 +75,7 @@ defmodule MishkaAutomation.Run.List do
     {"signal", :signal}
   ]
 
-  @ranges ~w(today week month)
+  @ranges ~w(today 24h week month)
   @tiles_event [:mishka_cms, :automation_runs, :tiles]
   @filters_event MishkaAutomation.Events.runs_filters()
 
@@ -93,7 +96,10 @@ defmodule MishkaAutomation.Run.List do
     Enum.reject(@starters, fn {word, _kind} -> word == "chat" and not Features.on?(:chat) end)
   end
 
-  @doc "The time ranges: today, the last 7 days and the last 30 days."
+  @doc """
+  The time ranges: today, the last 24 hours (the Overview's pulse, so its numbers and their links
+  cover its bars' span), the last 7 days and the last 30 days.
+  """
   @spec ranges() :: [String.t()]
   def ranges, do: @ranges
 
@@ -104,10 +110,24 @@ defmodule MishkaAutomation.Run.List do
 
   @doc """
   When `range` starts, in UTC: for `today` the midnight that began `now`'s day in `zone` (the
-  site's, `zone/1`), seven and thirty days before `now` for `week` and `month`.
+  site's, `zone/1`); for `24h` the start of the clock hour 23 hours before `now`'s in `zone`, the
+  first of the 24 hourly bars of the Overview's pulse; seven and thirty days before `now` for
+  `week` and `month`.
   """
   @spec since(String.t(), DateTime.t(), String.t()) :: DateTime.t()
   def since(range, now \\ DateTime.utc_now(), zone \\ "Etc/UTC")
+
+  def since("24h", now, zone) do
+    local =
+      case DateTime.shift_zone(now, zone) do
+        {:ok, local} -> local
+        {:error, _unknown_zone} -> now
+      end
+
+    hour = DateTime.add(now, -(local.minute * 60 + local.second), :second)
+    DateTime.add(%{hour | microsecond: {0, 6}}, -23, :hour)
+  end
+
   def since("week", now, _zone), do: DateTime.add(now, -7, :day)
   def since("month", now, _zone), do: DateTime.add(now, -30, :day)
 
@@ -196,7 +216,7 @@ defmodule MishkaAutomation.Run.List do
   def search(query, _text), do: query
 
   defp word(word, query) do
-    like = "%" <> escape(word) <> "%"
+    like = "%" <> Value.escape_like(word) <> "%"
 
     text =
       Ash.Expr.expr(
@@ -204,22 +224,11 @@ defmodule MishkaAutomation.Run.List do
           ilike(started_by_label, ^like) or ilike(started_by.email, ^like)
       )
 
-    case number(word) do
+    case Helpers.run_number(word) do
       nil -> Ash.Query.filter(query, ^text)
       number -> Ash.Query.filter(query, number == ^number or ^text)
     end
   end
-
-  defp number(word) do
-    digits = word |> String.trim_leading("#") |> String.replace(",", "")
-
-    case Integer.parse(digits) do
-      {number, ""} when number >= 0 and number < 2_147_483_648 -> number
-      _other -> nil
-    end
-  end
-
-  defp escape(word), do: String.replace(word, ~r/([\\%_])/, "\\\\\\1")
 
   defp state(query, word) when is_binary(word) do
     case shown_states(word) do
@@ -301,23 +310,27 @@ defmodule MishkaAutomation.Run.List do
 
   @doc """
   The tiles of the runs `user` reads (every site's for a master on All sites, `site_id` nil):
-  runs going now (running, or waiting for their own time, as the Workflows list counts them; see `Run.shown_state`), open decision cards and the end of the oldest one, and in `opts[:range]` the
+  runs going now (running, or waiting for their own time, as the Workflows list counts them; see
+  `Run.shown_state`), and in `opts[:range]` the runs waiting for a person (the ones the Waiting
+  filter keeps, so the tile and its list agree) and the soonest end of their open cards, the
   failed runs and the workflows they failed in, the runs that finished well and their share of
   all, those of them that asked a person, the sandbox runs and all runs; and the workflows in
-  view. `opts[:workflow_id]` keeps them to one workflow. Three reads, whatever the number of runs.
+  view. A card with no run (a request to raise a workflow's level) is on Decisions, not here.
+  `opts[:workflow_id]` keeps them to one workflow. Three reads, whatever the number of runs.
   """
   @spec tiles(map(), keyword()) :: tiles()
   def tiles(user, opts \\ []) do
     range = range(opts[:range])
     workflow_id = opts[:workflow_id]
+    since = since(range, DateTime.utc_now(), zone(user.site_id))
 
     runs = run_counts(user, range, workflow_id)
-    cards = cards(user, workflow_id)
+    %{soonest_until: soonest_until} = cards(user, :cards, workflow_id: workflow_id, since: since)
     total = runs.total
 
     tiles =
       runs
-      |> Map.merge(cards)
+      |> Map.put(:soonest_until, soonest_until)
       |> Map.put(:workflows, workflows(user, workflow_id))
 
     :telemetry.execute(
@@ -332,7 +345,7 @@ defmodule MishkaAutomation.Run.List do
   @doc """
   The run counts of the tiles, for the runs `user` reads (every site's for a master on All sites)
   in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` (now, whatever
-  the range), `:total`, `:failed`, `:failed_workflows`, `:well` (finished, a person asked or not,
+  the range), `:waiting` (waiting for a person, as the Waiting filter keeps them), `:total`, `:failed`, `:failed_workflows`, `:well` (finished, a person asked or not,
   as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
   `:asked`), `:sandbox`, and `:well_share` (`:well` of `:total`, nil with none). One aggregate
   read of the runs of the range and those still going, never the whole history (the runs'
@@ -348,6 +361,7 @@ defmodule MishkaAutomation.Run.List do
     aggregates = [
       {:running, :count,
        query: Run |> Ash.Query.filter(shown_state in [:run, :timer]) |> workflow(workflow_id)},
+      {:waiting, :count, query: Ash.Query.filter(in_range, shown_state == :wait)},
       {:total, :count, query: in_range},
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
@@ -359,61 +373,75 @@ defmodule MishkaAutomation.Run.List do
 
     counts =
       Run
-      |> Ash.Query.for_read(read(user, :list), %{}, reader(user))
+      |> Ash.Query.for_read(read(user, :list), %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort, :load])
       |> Ash.Query.filter(inserted_at >= ^since or state in [:queued, :running, :waiting])
-      |> Ash.aggregate(aggregates, reader(user))
-      |> counted()
+      |> Ash.aggregate(aggregates, Reads.reader(user))
+      |> Reads.counted()
 
     runs = Map.new(aggregates, fn {name, _kind, _opts} -> {name, Map.get(counts, name) || 0} end)
     Map.put(runs, :well_share, if(runs.total > 0, do: runs.well / runs.total))
   end
 
   @doc """
-  The open decision cards `user` reads (every site's for a master on All sites), of one workflow
-  when `workflow_id` is given: `:waiting` (how many) and `:soonest_until` (the soonest end of the
-  ones that have one, nil when none has). `read` is the read of `MishkaAutomation.Wait` that keeps
-  them: `:cards` (every card of the site, the Runs page's tile) or `:deck_waiting` (only those the
-  reader may answer, the Overview's). One aggregate read.
+  The open decision cards `user` reads (every site's for a master on All sites) through `read`
+  of `MishkaAutomation.Wait`: `:cards` (every card of the site) or `:deck_waiting` (only those the
+  reader may answer, the Overview's and the Control room's): `:waiting` (how many) and
+  `:soonest_until` (the soonest end of the ones that have one, nil when none has). One aggregate
+  read. `opts`:
+
+    * `:workflow_id` - only the cards of that workflow's runs;
+    * `:since` - only the cards of runs started since then and waiting, the Runs page's tile;
+      a card with no run (a level card) is left out.
   """
-  @spec cards(map(), String.t() | nil, atom()) :: %{
+  @spec cards(map(), atom(), keyword()) :: %{
           waiting: non_neg_integer(),
           soonest_until: DateTime.t() | nil
         }
-  def cards(user, workflow_id \\ nil, read \\ :cards) do
-    query =
+  def cards(user, read, opts \\ []) do
+    counts =
       Wait
-      |> Ash.Query.for_read(read, %{}, reader(user))
+      |> Ash.Query.for_read(read, %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort])
       |> Ash.Query.filter(kind == :decision and state == :open)
-      |> then(
-        &if(workflow_id, do: Ash.Query.filter(&1, run.workflow_id == ^workflow_id), else: &1)
+      |> card_workflow(opts[:workflow_id])
+      |> card_since(opts[:since])
+      |> Ash.aggregate(
+        [{:waiting, :count}, {:soonest_until, :min, field: :until}],
+        Reads.reader(user)
       )
-
-    counts =
-      query
-      |> Ash.aggregate([{:waiting, :count}, {:soonest_until, :min, field: :until}], reader(user))
-      |> counted()
+      |> Reads.counted()
 
     %{waiting: Map.get(counts, :waiting) || 0, soonest_until: Map.get(counts, :soonest_until)}
   end
+
+  defp card_workflow(query, id) when is_binary(id),
+    do: Ash.Query.filter(query, run.workflow_id == ^id)
+
+  defp card_workflow(query, _id), do: query
+
+  defp card_since(query, %DateTime{} = since),
+    do:
+      Ash.Query.filter(
+        query,
+        not is_nil(run_id) and run.state == :waiting and run.inserted_at >= ^since
+      )
+
+  defp card_since(query, _since), do: query
 
   defp workflows(_user, workflow_id) when is_binary(workflow_id), do: 1
 
   defp workflows(user, _workflow_id) do
     Workflow
-    |> Ash.Query.for_read(read(user, :lanes), %{}, reader(user))
+    |> Ash.Query.for_read(read(user, :lanes), %{}, Reads.reader(user))
     |> Ash.Query.unset([:load])
     |> Ash.Query.filter(state != :archived)
-    |> Ash.count(reader(user))
+    |> Ash.count(Reads.reader(user))
     |> case do
       {:ok, count} -> count
       {:error, _error} -> 0
     end
   end
-
-  defp counted({:ok, counts}), do: counts
-  defp counted({:error, _error}), do: %{}
 
   @doc "The read of `resource`'s list for `user`: `own` on one site, its master read on every site."
   @spec read(map(), atom()) :: atom()
@@ -421,6 +449,4 @@ defmodule MishkaAutomation.Run.List do
   def read(%{site_id: nil}, :export), do: :master_export
   def read(%{site_id: nil}, :lanes), do: :master_read
   def read(_user, own), do: own
-
-  defp reader(user), do: [actor: user, tenant: user.site_id]
 end

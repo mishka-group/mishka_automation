@@ -117,7 +117,9 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     found = draft |> document() |> Audit.findings(ctx(ctx)) |> problems()
 
-    assert [%{node: "one"}, %{node: "two"}] = ruled(found, "step_setting")
+    assert [%{node: "one", field: "settings"}, %{node: "two", field: "settings"}] =
+             ruled(found, "step_setting")
+
     assert [%{container: "later", fixes: [%{fix: "remove"}]}] = ruled(found, "empty_group")
     assert [_, _, _ | _] = found
   end
@@ -643,6 +645,258 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     assert {:window, MishkaAutomationWeb.Builder.Preview.Window} =
              Audit.fix("sandbox", "try", [], document(@draft), ctx)
+  end
+
+  describe "Lua scripts (#94)" do
+    defp lua(id, settings),
+      do: %{
+        "id" => id,
+        "group" => "collect",
+        "type" => "script.lua",
+        "name" => id,
+        "settings" => Map.put(settings, "code", "return 1")
+      }
+
+    test "a script with no limits of its own, or asking above the site's, is a warning", ctx do
+      draft =
+        with_steps([
+          lua("bare", %{}),
+          lua("greedy", %{"time_limit_ms" => 5000}),
+          lua("fitting", %{"time_limit_ms" => 500, "memory_mb" => 8})
+        ])
+
+      found =
+        draft |> document() |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [%{node: "bare", level: :warning} = bare, %{node: "greedy", level: :warning}] =
+               ruled(found, "script")
+
+      assert bare.detail =~ "1000 ms and 16 MB"
+    end
+
+    test "a script on a site that turned Lua off says so, and nothing about its limits", ctx do
+      MishkaCmsCore.Settings.put(MishkaAutomation.Script.enabled_key(), false,
+        site_id: ctx.site.id
+      )
+
+      found =
+        with_steps([lua("off", %{"time_limit_ms" => 50_000})])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [%{node: "off", message: "Lua is off on this site"}] = ruled(found, "script")
+    end
+
+    test "a group whose Lua Done when does not parse is an error on the group", ctx do
+      groups = [
+        %{
+          "key" => "collect",
+          "name" => "Collect",
+          "x" => 40,
+          "y" => 40,
+          "mode" => "together",
+          "rules" => %{"join" => "script", "join_options" => %{"expression" => "ok >="}}
+        },
+        Enum.at(@draft["groups"], 1)
+      ]
+
+      found = @draft |> Map.put("groups", groups) |> document() |> Audit.findings(ctx(ctx))
+      assert [%{container: "collect", level: :error}] = ruled(found, "script")
+    end
+
+    defp coded(id, code),
+      do: %{
+        "id" => id,
+        "group" => "collect",
+        "type" => "script.lua",
+        "name" => id,
+        "settings" => %{"code" => code, "time_limit_ms" => 500, "memory_mb" => 8}
+      }
+
+    defp join(expression),
+      do: [
+        %{
+          "key" => "collect",
+          "name" => "Collect",
+          "x" => 40,
+          "y" => 40,
+          "mode" => "together",
+          "rules" => %{"join" => "script", "join_options" => %{"expression" => expression}}
+        },
+        Enum.at(@draft["groups"], 1)
+      ]
+
+    test "a script that calls the system or an action it may not call is a warning per call, on its code",
+         ctx do
+      code = """
+      local runs = automation.runs.list({ fields = { "id" } })
+      os.execute('ls')
+      automation.runs.destroy({ id = 1 })
+      return #runs
+      """
+
+      found =
+        with_steps([coded("calls", code)])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [os, action] = ruled(found, "script")
+
+      assert %{node: "calls", field: "code", level: :warning, group: "Steps"} = os
+      assert os.message == "Calls os.execute on line 2, which is not allowed"
+      assert os.detail == "The sandbox refuses this call, so the step fails when it gets there."
+
+      assert action.message == "Calls automation.runs.destroy on line 3, which is not allowed"
+      assert action.detail =~ "only the actions listed under its code"
+    end
+
+    test "a script whose code does not parse gets no call finding on top", ctx do
+      found =
+        with_steps([coded("broken", "os.execute(")])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert ruled(found, "script") == []
+    end
+
+    test "a script with no code is its setting's finding alone, with nothing about its calls",
+         ctx do
+      found =
+        with_steps([coded("empty", "")])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [
+               %{
+                 node: "empty",
+                 level: :error,
+                 group: "Steps",
+                 message: "Code is required.",
+                 field: "code"
+               }
+             ] = ruled(found, "step_setting")
+
+      assert ruled(found, "script") == []
+    end
+
+    test "a Done when calling what the sandbox refuses is a warning on its expression, os.time is not",
+         ctx do
+      found =
+        @draft
+        |> Map.put("groups", join("ok >= 1 and os.time() > 0 and os.getenv('HOME') ~= nil"))
+        |> document()
+        |> Audit.findings(ctx(ctx))
+
+      assert [
+               %{
+                 container: "collect",
+                 field: "join_expression",
+                 level: :warning,
+                 message: "Calls os.getenv on line 1, which is not allowed"
+               }
+             ] = ruled(found, "script")
+    end
+
+    defp lua_loop(script),
+      do:
+        @draft["pipes"] ++
+          [
+            %{
+              "from" => "decide",
+              "to" => "collect",
+              "kind" => "script_loop",
+              "max_visits" => 2,
+              "script" => script
+            }
+          ]
+
+    # The findings of the Lua loop from Decide back to Collect, with that pipe's edge id.
+    defp loop_findings(ctx, script) do
+      document = @draft |> Map.put("pipes", lua_loop(script)) |> document()
+      edge = Enum.find(document.edges, &(&1.from == "decide")).id
+      {document |> Audit.findings(ctx(ctx)) |> ruled("script"), edge}
+    end
+
+    test "a Lua loop with no expression, or one that does not parse, is an error on its pipe",
+         ctx do
+      for script <- ["", "round <", "round -- comment"] do
+        assert {[
+                  %{
+                    edge: edge,
+                    field: "script",
+                    level: :error,
+                    group: "Groups and pipes",
+                    message: "Its Lua loop cannot be read"
+                  }
+                ], edge} = loop_findings(ctx, script),
+               inspect(script)
+      end
+    end
+
+    test "a Lua loop calling what the sandbox refuses is a warning per call on its expression",
+         ctx do
+      assert {[
+                %{
+                  edge: edge,
+                  field: "script",
+                  level: :warning,
+                  message: "Calls os.execute on line 1, which is not allowed",
+                  detail: detail
+                }
+              ], edge} =
+               loop_findings(ctx, "round < 2 and os.time() > 0 and os.execute('ls') == nil")
+
+      assert detail =~ "reads only round"
+      assert {[], _edge} = loop_findings(ctx, "round < 2 and steps.fetch.output.status == 200")
+    end
+
+    test "a Lua loop that reads a name it does not have is a warning on its expression", ctx do
+      assert {[
+                %{
+                  edge: edge,
+                  field: "script",
+                  level: :warning,
+                  group: "Groups and pipes",
+                  message: message
+                }
+              ], edge} = loop_findings(ctx, "rou < 3")
+
+      assert message ==
+               "Reads rou, which a Lua loop does not have; it is nil when the run reaches it."
+
+      assert {[], _edge} = loop_findings(ctx, "round < 3")
+      assert {[], _edge} = loop_findings(ctx, "math.max(round, 1) < 3 and type(input) == 'table'")
+      assert {[], _edge} = loop_findings(ctx, "(function(x) return x < 3 end)(round)")
+      assert {[_once], _edge} = loop_findings(ctx, "rou < 3 and rou > 0")
+    end
+
+    test "a Done when that reads a name it does not have is a warning on its expression", ctx do
+      found =
+        @draft |> Map.put("groups", join("oks >= 1")) |> document() |> Audit.findings(ctx(ctx))
+
+      assert [
+               %{
+                 container: "collect",
+                 field: "join_expression",
+                 level: :warning,
+                 message: message
+               }
+             ] = ruled(found, "script")
+
+      assert message =~ "Reads oks, which a Done when does not have"
+
+      found =
+        @draft |> Map.put("groups", join("ok - refused >= needed")) |> document()
+
+      assert found |> Audit.findings(ctx(ctx)) |> ruled("script") == []
+    end
+
+    test "a Done when that does not parse keeps its one error, no call warning on top", ctx do
+      found =
+        @draft |> Map.put("groups", join("os.time( >")) |> document() |> Audit.findings(ctx(ctx))
+
+      assert [%{container: "collect", level: :error}] = ruled(found, "script")
+    end
   end
 
   test "another extension's to-do item lands under its own heading and rule", ctx do

@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Topics do
   |---|---|---|
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
+  | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
   | `log` | `log/1` | `automation:run_event:<site>:created` (every line a site's runs write) |
   | `workflows` | `workflows/1` | `automation:workflow:<site>:created`, `…:updated`, `…:destroyed` |
   | one workflow | `workflow/1` | `automation:workflow:<id>`, `automation:version:<id>:published` |
@@ -27,6 +28,7 @@ defmodule MishkaAutomation.Topics do
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:updated`, `…:destroyed` |
   | `templates` | `templates/1` | `automation:template:<site>:changed` |
+  | one log export | `log_export/1` | `automation:log_export:<id>` (its file's progress and its end, for its maker's page) |
 
   A master on All sites follows every active site's topics (`LivePage.follow/3` calls the
   function once per site), so no topic here spans every site but `runs(nil)` and `workflows(nil)`,
@@ -55,6 +57,13 @@ defmodule MishkaAutomation.Topics do
   @doc "Every line the runs of a site write in their journals and logs: the Control room's log."
   @spec log(String.t()) :: [String.t()]
   def log(site_id), do: ["automation:run_event:#{site_id}:created"]
+
+  @doc """
+  The events topic of a site (#76): each agent receipt saved or saved again with a late stage
+  (`MishkaAutomation.Receipt`), the receipt as the notification's data.
+  """
+  @spec events(String.t()) :: [String.t()]
+  def events(site_id), do: ["automation:#{site_id}:events"]
 
   @doc "The workflows of a site: created, updated and destroyed. `nil` is every site's."
   @spec workflows(String.t() | nil) :: [String.t()]
@@ -96,6 +105,14 @@ defmodule MishkaAutomation.Topics do
   @doc "The saved and featured templates a site's gallery shows: made, changed or removed."
   @spec templates(String.t()) :: [String.t()]
   def templates(site_id), do: ["automation:template:#{site_id}:changed"]
+
+  @doc """
+  One export of the log (`MishkaAutomation.LogExport`): `"progress"` while its job writes the file
+  (`%{id:, written:, count:}`), then `"build"` or `"fail"` once it ends (`%{id:, state:, count:,
+  format:}`, never the file).
+  """
+  @spec log_export(String.t()) :: [String.t()]
+  def log_export(export_id), do: ["automation:log_export:#{export_id}"]
 
   @doc "The alerts on a site's log: one made, muted, snoozed or deleted, or one telling its people."
   @spec alerts(String.t()) :: [String.t()]

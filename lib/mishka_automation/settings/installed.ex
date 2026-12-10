@@ -14,6 +14,14 @@ defmodule MishkaAutomation.Settings.Installed do
   The plugins still to come (AI steps, the MCP hub, chat channels and the rest,
   `MishkaAutomation.Settings.Sample.plugins/0`) follow, marked `sample?`, until each ships.
 
+  ## Who uses a plugin
+
+  A plugin's step types and trigger types are its modules of those kinds and the ones keyed with
+  its package's name and a dot. `used_by/3` reads the workflows that hold any of them, a page at a
+  time (`MishkaAutomation.Workflow`'s `:holding_plugin`); the engine and a plugin whose hooks run
+  on every run are used by every workflow. A package that is gone while workflows still name its
+  step types is `missing/2`'s, shown as not installed.
+
   ## On and off for a site
 
   A site switches an installed plugin off under `automation.plugins.off` (`%{package => true}`,
@@ -32,6 +40,7 @@ defmodule MishkaAutomation.Settings.Installed do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Settings.{Sample, Store}
 
   @off "automation.plugins.off"
@@ -61,31 +70,192 @@ defmodule MishkaAutomation.Settings.Installed do
   """
   @spec list(String.t() | nil) :: [plugin()]
   def list(site_id) do
-    installed = installed(site_id)
+    installed = installed(site_id, nil)
     ids = MapSet.new(installed, & &1.id)
 
-    samples =
-      for plugin <- Sample.plugins(),
-          not plugin.core?,
-          not MapSet.member?(ids, plugin.id),
-          do:
-            Map.merge(plugin, %{
-              sample?: true,
-              installer_off?: false,
-              hooks: [],
-              version: plugin[:version]
-            })
-
-    [engine(site_id) | installed] ++ samples
+    [engine(site_id) | installed] ++ samples(ids)
   end
 
-  @doc "The plugin `id` (its package name), or nil."
+  @doc """
+  The plugin `id` (its package name), or nil: the engine, an installed package or a plugin still
+  to come. It reads only that plugin (one count when it adds step or trigger types).
+  """
   @spec fetch(String.t(), String.t() | nil) :: plugin() | nil
-  def fetch(id, site_id), do: Enum.find(list(site_id), &(&1.id == id))
+  def fetch(@core, site_id), do: engine(site_id)
 
-  @doc "Whether `plugin` is on for `site_id`: the engine always; the installer's stop wins."
+  def fetch(id, site_id) do
+    case installed(site_id, id) do
+      [plugin] -> plugin
+      [] -> Enum.find(samples(MapSet.new()), &(&1.id == id))
+    end
+  end
+
+  defp samples(installed) do
+    for plugin <- Sample.plugins(),
+        not plugin.core?,
+        not MapSet.member?(installed, plugin.id),
+        do:
+          Map.merge(plugin, %{
+            sample?: true,
+            installer_off?: false,
+            hooks: [],
+            step_types: [],
+            trigger_types: [],
+            version: plugin[:version]
+          })
+  end
+
+  @doc """
+  A package that is not installed, while the workflows of `site_id` (every site's for nil) still
+  name step types of it (their key starts with `id` and a dot): `missing?: true`, used by the
+  workflows that name it, and what it would bring, the step types they name. Nil when nothing
+  names it or `id` cannot be a package name. One query.
+  """
+  @spec missing(String.t(), String.t() | nil) :: plugin() | nil
+  def missing(id, site_id) when is_binary(id) do
+    case Regex.match?(~r/^[a-z][a-z0-9_]{0,63}$/, id) do
+      true -> named(id, site_id)
+      false -> nil
+    end
+  end
+
+  defp named(id, site_id) do
+    prefix = id <> "."
+
+    held =
+      MishkaAutomation.Workflow
+      |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
+      |> on_site(site_id)
+      |> Ash.Query.filter(
+        state != :archived and template_try == false and
+          fragment(
+            "EXISTS (SELECT 1 FROM unnest(?) AS k(v) WHERE starts_with(k.v, ?))",
+            step_types,
+            ^prefix
+          )
+      )
+      |> Ash.Query.select([:step_types])
+      |> Ash.Query.unset([:load])
+      |> Ash.read!(authorize?: false, page: false)
+
+    keys =
+      held
+      |> Enum.flat_map(& &1.step_types)
+      |> Enum.filter(&String.starts_with?(&1, prefix))
+      |> Enum.uniq()
+      |> Enum.sort()
+
+    case keys do
+      [] -> nil
+      keys -> not_installed(id, keys, length(held))
+    end
+  end
+
+  defp on_site(query, nil), do: query
+  defp on_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
+
+  defp not_installed(id, keys, count) do
+    %{
+      id: id,
+      title: id |> String.replace("_", " ") |> String.capitalize(),
+      adds:
+        ngettext(
+          "1 step type its workflows name",
+          "%{count} step types its workflows name",
+          length(keys)
+        ),
+      events: [],
+      icon: "plug",
+      tone: :n,
+      used: count,
+      core?: false,
+      off?: false,
+      page: :settings,
+      gives: [{gettext("Step types"), Enum.join(keys, ", ")}],
+      settings: [],
+      sample?: false,
+      missing?: true,
+      installer_off?: false,
+      version: nil,
+      hooks: [],
+      step_types: keys,
+      trigger_types: []
+    }
+  end
+
+  @doc """
+  The workflows that use `plugin` on `site_id` (every site's for nil, each with its `site`), a
+  page at a time, newest change first: those that hold one of its step or trigger types, or every
+  one when its hooks run on every run. Each comes with `plugin_step_count` and
+  `plugin_trigger_count`, its `step_count`, `shown_state` and `project_name` (and `site_name`
+  for every site). `q` keeps the ones
+  whose name holds every word of it; `page` is the page (from 1), `per` its size. A plugin still to
+  come is used by none. Two queries: the page and its count.
+  """
+  @spec used_by(plugin(), String.t() | nil, keyword()) ::
+          {:ok, %{workflows: [struct()], count: non_neg_integer()}} | {:error, term()}
+  def used_by(plugin, site_id, opts \\ [])
+
+  def used_by(%{sample?: true}, _site_id, _opts), do: {:ok, %{workflows: [], count: 0}}
+
+  def used_by(plugin, site_id, opts) do
+    per = Keyword.get(opts, :per, 20)
+    page = max(Keyword.get(opts, :page, 1), 1)
+
+    plugin.step_types
+    |> holding(plugin.trigger_types, plugin.used == :all, site_id)
+    |> search(Keyword.get(opts, :q))
+    |> Ash.Query.load(
+      plugin_step_count: %{types: plugin.step_types},
+      plugin_trigger_count: %{types: plugin.trigger_types}
+    )
+    |> Ash.Query.load([:step_count, :shown_state, :project_name])
+    |> with_site(site_id)
+    |> Ash.read(
+      tenant: site_id,
+      authorize?: false,
+      page: [limit: per, offset: (page - 1) * per, count: true]
+    )
+    |> case do
+      {:ok, found} -> {:ok, %{workflows: found.results, count: found.count || 0}}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc "How many workflows `site_id` keeps (every site's for nil), archived ones left out: the ones a plugin used by every workflow counts."
+  @spec workflow_count(String.t() | nil) :: non_neg_integer()
+  def workflow_count(site_id),
+    do: [] |> holding([], true, site_id) |> Ash.count!(tenant: site_id, authorize?: false)
+
+  defp holding(step_types, trigger_types, every?, site_id) do
+    Ash.Query.for_read(
+      MishkaAutomation.Workflow,
+      :holding_plugin,
+      %{step_types: step_types, trigger_types: trigger_types, every: every?},
+      tenant: site_id,
+      authorize?: false
+    )
+  end
+
+  defp search(query, text) when is_binary(text) do
+    text
+    |> String.split()
+    |> Enum.take(8)
+    |> Enum.reduce(query, fn word, query ->
+      like = "%" <> Value.escape_like(word) <> "%"
+      Ash.Query.filter(query, ilike(name, ^like))
+    end)
+  end
+
+  defp search(query, _text), do: query
+
+  defp with_site(query, nil), do: Ash.Query.load(query, :site_name)
+  defp with_site(query, _site_id), do: query
+
+  @doc "Whether `plugin` is on for `site_id`: the engine always; the installer's stop wins; one not installed never."
   @spec on?(plugin(), String.t() | nil) :: boolean()
   def on?(%{core?: true}, _site_id), do: true
+  def on?(%{missing?: true}, _site_id), do: false
   def on?(%{installer_off?: true}, _site_id), do: false
 
   def on?(plugin, site_id) do
@@ -125,15 +295,17 @@ defmodule MishkaAutomation.Settings.Installed do
       sample?: false,
       installer_off?: false,
       version: version(:mishka_automation),
-      hooks: []
+      hooks: [],
+      step_types: [],
+      trigger_types: []
     })
   end
 
   ## What the installer holds
 
-  defp installed(site_id) do
+  defp installed(site_id, only) do
     MishkaInstaller.Event.Event.get()
-    |> Enum.filter(&automation_event?(&1.event))
+    |> Enum.filter(&(automation_event?(&1.event) and only?(&1.extension, only)))
     |> Enum.reject(&(&1.extension == :mishka_automation))
     |> Enum.group_by(& &1.extension)
     |> Enum.sort_by(fn {app, _hooks} -> app end)
@@ -143,27 +315,33 @@ defmodule MishkaAutomation.Settings.Installed do
   defp automation_event?("automation:" <> _rest), do: true
   defp automation_event?(_event), do: false
 
+  defp only?(_app, nil), do: true
+  defp only?(app, id), do: to_string(app) == id
+
   defp plugin(app, hooks, site_id) do
     hooks = Enum.sort_by(hooks, &{&1.event, &1.priority})
     events = hooks |> Enum.map(& &1.event) |> Enum.uniq()
-    step_types = step_types(app)
+    step_types = keys(:step_types, app)
+    trigger_types = keys(:trigger_types, app)
 
     %{
       id: to_string(app),
       title: title(app),
-      adds: adds(hooks, step_types),
+      adds: adds(hooks, step_types, trigger_types),
       events: events,
       icon: "plug",
       tone: :b,
-      used: used(events, step_types, site_id),
+      used: used(events, step_types, trigger_types, site_id),
       core?: false,
       off?: false,
       page: :settings,
-      gives: gives(hooks, step_types),
+      gives: gives(hooks, step_types, trigger_types),
       settings: [],
       sample?: false,
       installer_off?: Enum.all?(hooks, &(&1.status in [:stopped, :held])),
       version: version(app),
+      step_types: step_types,
+      trigger_types: trigger_types,
       hooks:
         Enum.map(hooks, fn hook ->
           %{
@@ -202,44 +380,51 @@ defmodule MishkaAutomation.Settings.Installed do
     |> String.capitalize()
   end
 
-  # The step types a package adds: the modules of the kind whose application is the package.
-  defp step_types(app) do
-    for module <- MishkaAutomation.Plugins.all(:step_types),
-        Application.get_application(module) == app,
-        do: MishkaAutomation.Plugins.key(module)
+  # The keys of `kind` a package adds: its modules (their application is the package) and the
+  # ones keyed with its name and a dot, as `MishkaAutomation.Plugins` asks an extension to key them.
+  defp keys(kind, app) do
+    prefix = to_string(app) <> "."
+
+    for module <- MishkaAutomation.Plugins.all(kind),
+        key = MishkaAutomation.Plugins.key(module),
+        Application.get_application(module) == app or String.starts_with?(key, prefix),
+        uniq: true,
+        do: key
   end
 
-  # A hook around runs or steps touches every workflow; step types, the workflows that hold one.
-  defp used(events, step_types, site_id) do
+  # A hook around runs or steps touches every workflow; step and trigger types, the workflows
+  # that hold one (`:holding_plugin`, as its Used by lists them).
+  defp used(events, step_types, trigger_types, site_id) do
     cond do
-      Enum.any?(events, &(&1 in @runs_on)) -> :all
-      step_types == [] -> 0
-      true -> count(step_types, site_id)
+      Enum.any?(events, &(&1 in @runs_on)) ->
+        :all
+
+      step_types == [] and trigger_types == [] ->
+        0
+
+      true ->
+        step_types
+        |> holding(trigger_types, false, site_id)
+        |> Ash.count!(tenant: site_id, authorize?: false)
     end
   end
 
-  defp count(keys, site_id) do
-    MishkaAutomation.Workflow
-    |> Ash.Query.filter(fragment("? && ?", step_types, ^keys))
-    |> count_in(site_id)
-  end
-
-  defp count_in(query, nil), do: Ash.count!(query, action: :master_read, authorize?: false)
-  defp count_in(query, site_id), do: Ash.count!(query, tenant: site_id, authorize?: false)
-
-  defp adds(hooks, step_types) do
+  defp adds(hooks, step_types, trigger_types) do
     [
       step_types != [] &&
         ngettext("1 step type", "%{count} step types", length(step_types)),
+      trigger_types != [] &&
+        ngettext("1 trigger", "%{count} triggers", length(trigger_types)),
       hooks != [] && ngettext("1 hook", "%{count} hooks", length(hooks))
     ]
     |> Enum.filter(&is_binary/1)
     |> Enum.join(", ")
   end
 
-  defp gives(hooks, step_types) do
+  defp gives(hooks, step_types, trigger_types) do
     [
       step_types != [] && {gettext("Step types"), Enum.join(step_types, ", ")},
+      trigger_types != [] && {gettext("Triggers"), Enum.join(trigger_types, ", ")},
       hooks != [] &&
         {gettext("Hooks"), Enum.map_join(hooks, ", ", &"#{hook_name(&1.name)} (#{&1.event})")}
     ]

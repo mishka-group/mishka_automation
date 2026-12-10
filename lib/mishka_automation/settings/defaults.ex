@@ -13,9 +13,10 @@ defmodule MishkaAutomation.Settings.Defaults do
                  max_depth: 3, max_branches: 5000, max_starts: 5],
         loops: [default: 2, max: 5],
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
-                   loops: 100, max_starts: 20],
+                   loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
-        runs: [max_seconds: 86_400, count_waiting: false, at_once: 20]
+        runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, signal_depth: 5],
+        scripts: [max_ms: 1000, max_mb: 16]
 
       defmodule MyExtension.AutomationLimits do
         use MishkaInstaller.Event.Hook, event: "automation:limits", initial: %{priority: 50}
@@ -34,9 +35,25 @@ defmodule MishkaAutomation.Settings.Defaults do
   `automation.runs.count_waiting` (whether waiting for a person counts against it) and
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
   published) and `automation.groups.max_starts` (how many triggers, each with its own line, one
-  workflow may have; `max_starts/1` never answers above its ceiling). A workflow's own run limit (`MishkaAutomation.Workflow`'s `max_run_seconds`, set on its
-  Settings tab or beside its trigger in the builder) wins over them all (`run_limit/2`); `0` is no
-  limit.
+  workflow may have; `max_starts/1` never answers above its ceiling).
+
+  A site's limit caps a workflow's own, never the other way: where a lower value is stricter, the
+  lower of the two holds. A workflow's own run limit (`MishkaAutomation.Workflow`'s
+  `max_run_seconds`, set on its Settings tab or beside its trigger in the builder) may only make
+  its runs shorter than the site's (`run_limit/2`; `0` is no limit, so it takes the site's); a
+  group's own items in one loop are held to the site's when its run opens the group
+  (`MishkaAutomation.Engine.Branches`); a script step's time and memory are held to the site's
+  (`script_limits/1`). The site's runs at once, starts in one workflow and whether waiting counts
+  have no workflow value to cap.
+
+  `scripts.max_ms` and `scripts.max_mb` are how long a Lua script may run and how much memory it
+  may use (`MishkaAutomation.Script`): 1 s and 16 MB, which a site sets on the Settings page
+  (`automation.scripts.max_ms`, `automation.scripts.max_mb`), never above the `script_ms` and
+  `script_mb` ceilings (10 s, 64 MB). A script step may ask for less, never for more.
+
+  `runs.signal_depth` is how long a chain of workflows that start each other with "Send a
+  signal" may grow (`MishkaAutomation.StepType.Signal`): a signal deeper than it is refused, so
+  two workflows that signal each other stop. Change it per site on the event.
 
   A workflow's own `limits` and a group's `rules` sit above the defaults
   (`MishkaAutomation.Workflow.GroupRules`). A ceiling is the app's word: a value above it is refused
@@ -62,21 +79,33 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_depth: 5,
     max_branches: 100_000,
     loops: 100,
-    max_starts: 20
+    max_starts: 20,
+    script_ms: 10_000,
+    script_mb: 64
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
-  @runs %{max_seconds: 86_400, count_waiting: false, at_once: 20}
+  @runs %{max_seconds: 86_400, count_waiting: false, at_once: 20, signal_depth: 5}
+  @scripts %{max_ms: 1000, max_mb: 16}
 
   @keys %{
     max_seconds: "automation.runs.max_seconds",
     count_waiting: "automation.runs.count_waiting",
     at_once: "automation.runs.at_once",
     max_items: "automation.groups.max_items",
-    max_starts: "automation.groups.max_starts"
+    max_starts: "automation.groups.max_starts",
+    script_ms: "automation.scripts.max_ms",
+    script_mb: "automation.scripts.max_mb"
   }
 
   @typedoc "Every default and ceiling, after the config and the event."
-  @type t :: %{groups: map(), loops: map(), ceilings: map(), engine: map(), runs: map()}
+  @type t :: %{
+          groups: map(),
+          loops: map(),
+          ceilings: map(),
+          engine: map(),
+          runs: map(),
+          scripts: map()
+        }
 
   @doc "The event a plugin changes the defaults and ceilings on."
   @spec event() :: String.t()
@@ -100,13 +129,18 @@ defmodule MishkaAutomation.Settings.Defaults do
         |> configured(@runs)
         |> put_set(:max_seconds, set(:max_seconds, site_id))
         |> put_set(:count_waiting, set(:count_waiting, site_id))
-        |> put_set(:at_once, set(:at_once, site_id))
+        |> put_set(:at_once, set(:at_once, site_id)),
+      scripts:
+        :scripts
+        |> configured(@scripts)
+        |> put_set(:max_ms, set(:script_ms, site_id))
+        |> put_set(:max_mb, set(:script_mb, site_id))
     }
 
     @event
     |> MishkaInstaller.Event.Hook.call(data)
     |> answered(data)
-    |> Map.take([:groups, :loops, :ceilings, :engine, :runs])
+    |> Map.take([:groups, :loops, :ceilings, :engine, :runs, :scripts])
   end
 
   @doc """
@@ -122,7 +156,7 @@ defmodule MishkaAutomation.Settings.Defaults do
 
   @doc """
   The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
-  `:at_once`, `:max_items` and `:max_starts`.
+  `:at_once`, `:max_items`, `:max_starts`, `:script_ms` and `:script_mb`.
   """
   @spec setting_keys() :: %{atom() => String.t()}
   def setting_keys, do: @keys
@@ -138,7 +172,8 @@ defmodule MishkaAutomation.Settings.Defaults do
       loops: configured(:loops, @loops),
       ceilings: configured(:ceilings, @ceilings),
       engine: configured(:engine, @engine),
-      runs: configured(:runs, @runs)
+      runs: configured(:runs, @runs),
+      scripts: configured(:scripts, @scripts)
     }
   end
 
@@ -148,8 +183,13 @@ defmodule MishkaAutomation.Settings.Defaults do
   defp put_set(part, :count_waiting, count?) when is_boolean(count?),
     do: %{part | count_waiting: count?}
 
-  defp put_set(part, key, value) when is_integer(value) and value >= 0,
-    do: Map.put(part, key, value)
+  defp put_set(part, key, value)
+       when key in [:max_ms, :max_mb] and is_integer(value) and value > 0,
+       do: Map.put(part, key, value)
+
+  defp put_set(part, key, value)
+       when key not in [:max_ms, :max_mb] and is_integer(value) and value >= 0,
+       do: Map.put(part, key, value)
 
   defp put_set(part, _key, _unset), do: part
 
@@ -164,6 +204,20 @@ defmodule MishkaAutomation.Settings.Defaults do
   end
 
   @doc """
+  How long a Lua script of `site_id` may run, in milliseconds, and how much memory it may use, in
+  MB: the site's `scripts.max_ms` and `scripts.max_mb`, never above their ceilings.
+  """
+  @spec script_limits(String.t() | nil) :: %{ms: pos_integer(), mb: pos_integer()}
+  def script_limits(site_id) do
+    %{scripts: scripts, ceilings: ceilings} = get(site_id)
+
+    %{
+      ms: min(scripts.max_ms, Map.get(ceilings, :script_ms, 10_000)),
+      mb: min(scripts.max_mb, Map.get(ceilings, :script_mb, 64))
+    }
+  end
+
+  @doc """
   How many runs `site_id` keeps queued or running at once (sandbox and waiting runs aside):
   the site's `runs.at_once`, at least 1.
   """
@@ -171,21 +225,27 @@ defmodule MishkaAutomation.Settings.Defaults do
   def at_once(site_id), do: max(get(site_id).runs.at_once, 1)
 
   @doc """
-  How long a run may take, in seconds, `nil` for no limit: the workflow's own `max_run_seconds`
-  when it set one, else `runs.max_seconds` of `defaults`; `0` is no limit.
+  How long a run may take, in seconds, `nil` for no limit: the shorter of the workflow's own
+  `max_run_seconds` and the site's `runs.max_seconds` of `defaults`, so a workflow may only lower
+  its site's limit. `0` or empty on one side is no limit there, and the other side holds.
   """
   @spec run_limit(integer() | nil, t()) :: pos_integer() | nil
   def run_limit(own, %{runs: %{max_seconds: site}}) do
-    case own || site do
-      seconds when is_integer(seconds) and seconds > 0 -> seconds
-      _none -> nil
+    case Enum.filter([own, site], &(is_integer(&1) and &1 > 0)) do
+      [] -> nil
+      limits -> Enum.min(limits)
     end
   end
 
   defp configured(key, built_in),
     do: Map.merge(built_in, Map.new(Application.get_env(:mishka_automation, key, [])))
 
-  defp answered(%{groups: _, loops: _, ceilings: _, engine: _, runs: _} = reply, _data), do: reply
+  defp answered(
+         %{groups: _, loops: _, ceilings: _, engine: _, runs: _, scripts: _} = reply,
+         _data
+       ),
+       do: reply
+
   defp answered(_reply, data), do: data
 
   @doc "`value` held to the ceiling `key`."

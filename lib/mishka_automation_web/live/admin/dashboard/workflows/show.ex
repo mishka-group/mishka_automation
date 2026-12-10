@@ -99,7 +99,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_params(%{"id" => id} = params, _uri, socket) do
     new_socket =
       socket
-      |> assign(:params, Map.take(params, ["tab"]))
+      |> assign(:params, Map.take(params, ["tab", "run"]))
       |> load(id)
 
     {:noreply, new_socket}
@@ -112,8 +112,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     end
   end
 
-  defp put_workflow(socket, workflow) do
+  # The banner speaks of the workflow's newest runs; the lane and its tabs show the run the address
+  # picks (`?run=`), the newest by default.
+  defp put_workflow(socket, newest) do
     user = socket.assigns.current_user
+    workflow = Page.pick_run(newest, socket.assigns.params["run"], user)
     context = %{actor: user, site_id: workflow.site_id, record: workflow}
     tabs = PageParts.all(@page, :tab, context)
 
@@ -125,7 +128,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       workflow: workflow,
       context: context,
       may: may(workflow, user),
-      banner: Page.banner(workflow, user),
+      banner: Page.banner(newest, user),
       tabs: tabs,
       tab: RecordPage.tab(tabs, socket.assigns.params),
       menu: PageParts.all(@page, :menu_item, context),
@@ -144,8 +147,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     assign(socket, :origin, Origin.read(workflow.template_key, metadata, context))
   end
 
-  # The page follows its workflow and versions, its site's runs and cards, and its newest run's
-  # steps, each topic once (`MishkaAutomation.Topics`).
+  # The page follows its workflow and versions, its site's runs and cards, and the steps of the run
+  # its lane shows, each topic once (`MishkaAutomation.Topics`).
   defp follow(socket, workflow) do
     run_id = workflow.latest_run && workflow.latest_run.id
 

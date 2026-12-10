@@ -134,4 +134,38 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
     html = render_component(WorkflowRail, id: "workflow-rail", session: session(nil))
     assert html =~ "limit. Give this workflow its own"
   end
+
+  test "a site's shorter limit is what the rail shows, with why, and only when it caps" do
+    site = create_site!()
+    key = MishkaAutomation.Settings.Defaults.setting_keys().max_seconds
+    MishkaCmsCore.Settings.put(key, 3600, site_id: site.id)
+
+    rail = fn own ->
+      session = %{session(own) | site_id: site.id, meta: %{site_id: site.id}}
+
+      WorkflowRail
+      |> render_component(id: "workflow-rail", session: session)
+      |> LazyHTML.from_fragment()
+    end
+
+    text = fn html, testid ->
+      html |> LazyHTML.query("[data-testid=#{testid}]") |> LazyHTML.text() |> String.trim()
+    end
+
+    note = "Your site stops runs after 1 hour, so runs end then."
+
+    for own <- [86_400, 0] do
+      html = rail.(own)
+      assert text.(html, "workflow-rail-limit") == "1 hour"
+      assert text.(html, "workflow-rail-limit-note") =~ note
+    end
+
+    html = rail.(600)
+    assert text.(html, "workflow-rail-limit") == "600 seconds"
+    refute text.(html, "workflow-rail-limit-note") =~ "Your site stops runs"
+
+    html = rail.(nil)
+    assert text.(html, "workflow-rail-limit") == "1 hour"
+    assert text.(html, "workflow-rail-limit-note") =~ "limit. Give this workflow its own"
+  end
 end

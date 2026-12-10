@@ -12,12 +12,23 @@ defmodule MishkaAutomation.Engine.Piece do
   A retry is a new attempt, with its own id, that the host schedules with the step's backoff;
   Jido makes one attempt per execution.
 
+  The piece names its run's site (`:site_id`) and the person who started the run (`:actor_id`),
+  which the Durable record keeps, and carries that person loaded (`:actor`), which it lends to the
+  step for the length of the execution (`MishkaAutomation.Engine.Actor.lend/3`), so the user
+  never goes into the record and the step reads no row to find them
+  (`MishkaAutomation.Engine.Step`).
+
   ## What it answers
 
-    * `{:done, %{outcome:, output:, recorded:}}`: the step finished; `recorded` when the sandbox
-      only wrote down what it would have done (`MishkaAutomation.Engine.Sandbox`).
+    * `{:done, %{outcome:, output:, recorded:, log:}}`: the step finished; `recorded` when the
+      sandbox only wrote down what it would have done (`MishkaAutomation.Engine.Sandbox`); `log`
+      the lines the step asked to write in its log (`[]` when none).
     * `{:wait, wait}`: the step asks to wait (`%{until: …}` or `%{decision: …}`).
     * `{:failed, message}`: the step failed; the host retries it or follows `error`.
+    * `{:final, message}`: the step failed and said another try would fail the same way
+      (`Jido.Error.retryable?/1` is false: a step type's `{:error, %{message: …, retryable: false}}`,
+      or a Jido error that is never retried, such as a validation error); the host follows
+      `error` at once.
     * `{:continue, checkpoint}`: the step did a part of its work and asks to be called again
       with `checkpoint` (ADR 0006); each call is its own Durable execution, `…:s<n>`.
     * `{:uncertain, message}`: Jido cannot tell whether the step's effect happened (its process
@@ -36,7 +47,7 @@ defmodule MishkaAutomation.Engine.Piece do
 
   `[:mishka_cms, :automation_piece, :start | :stop | :exception]` around each piece, with
   `:run_id`, `:step_id`, `:type`, `:visit` and `:attempt` (never its settings or data); `:stop`
-  adds `:answer`: `:done`, `:wait`, `:failed` or `:uncertain`.
+  adds `:answer`: `:done`, `:wait`, `:failed`, `:final` or `:uncertain`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -76,6 +87,9 @@ defmodule MishkaAutomation.Engine.Piece do
   @type piece :: %{
           required(:run_id) => String.t(),
           optional(:scope) => String.t(),
+          optional(:site_id) => String.t(),
+          optional(:actor_id) => String.t() | nil,
+          optional(:actor) => struct() | nil,
           required(:step) => map(),
           required(:visit) => pos_integer(),
           required(:attempt) => pos_integer(),
@@ -86,6 +100,7 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:ran_ms) => integer(),
           optional(:timeout_ms) => pos_integer(),
           optional(:sandbox) => boolean(),
+          optional(:stand_in) => map() | nil,
           optional(:input) => map()
         }
 
@@ -95,6 +110,7 @@ defmodule MishkaAutomation.Engine.Piece do
           | {:wait, map()}
           | {:continue, map()}
           | {:failed, String.t()}
+          | {:final, String.t()}
           | {:uncertain, String.t()}
 
   @doc "The stable key of a step at a visit, the one a step with an outside effect sends."
@@ -136,7 +152,7 @@ defmodule MishkaAutomation.Engine.Piece do
     }
 
     :telemetry.span([:mishka_cms, :automation_piece], metadata, fn ->
-      answer = execute(piece)
+      answer = Engine.Actor.lend(piece.run_id, Map.get(piece, :actor), fn -> execute(piece) end)
       {answer, Map.put(metadata, :answer, elem(answer, 0))}
     end)
   end
@@ -162,12 +178,15 @@ defmodule MishkaAutomation.Engine.Piece do
         data: data,
         context: %{
           run_id: run_id,
+          site_id: Map.get(piece, :site_id),
+          actor_id: Map.get(piece, :actor_id),
           step_id: step_id,
           visit: visit,
           key: key(scope(piece), step_id, visit),
           resume: Map.get(piece, :resume),
           checkpoint: Map.get(piece, :checkpoint),
-          sandbox: sandbox(piece)
+          sandbox: sandbox(piece),
+          stand_in: Map.get(piece, :stand_in)
         }
       },
       source: "/mishka/automation",
@@ -181,7 +200,7 @@ defmodule MishkaAutomation.Engine.Piece do
   defp exec_opts(piece), do: [max_attempts: 1, timeout: Map.get(piece, :timeout_ms, 300_000)]
 
   defp answer({:ok, %{state: :completed}}, id), do: id |> result() |> step_answer()
-  defp answer({:ok, %{state: :failed}}, id), do: {:failed, id |> result() |> failure()}
+  defp answer({:ok, %{state: :failed}}, id), do: id |> result() |> failed()
   defp answer({:ok, %{state: :uncertain}}, id), do: {:uncertain, id |> result() |> failure()}
 
   defp answer({:ok, %{state: state}}, _id),
@@ -196,7 +215,14 @@ defmodule MishkaAutomation.Engine.Piece do
   end
 
   defp step_answer({:ok, %{outcome: outcome, output: output} = done}),
-    do: {:done, %{outcome: outcome, output: output, recorded: Map.get(done, :recorded, false)}}
+    do:
+      {:done,
+       %{
+         outcome: outcome,
+         output: output,
+         recorded: Map.get(done, :recorded, false),
+         log: Map.get(done, :log, [])
+       }}
 
   defp step_answer({:ok, %{wait: wait}}), do: {:wait, wait}
   defp step_answer({:ok, %{continue: checkpoint}}), do: {:continue, checkpoint}
@@ -204,10 +230,22 @@ defmodule MishkaAutomation.Engine.Piece do
   defp step_answer({:ok, _other}),
     do: {:failed, gettext("The step answered nothing the engine knows.")}
 
-  defp step_answer({:error, reason}), do: {:failed, message(reason)}
+  defp step_answer({:error, _reason} = failed), do: failed(failed)
+
+  defp failed({:error, reason}) do
+    case Jido.Error.retryable?(reason) do
+      true -> {:failed, message(reason)}
+      false -> {:final, message(reason)}
+    end
+  end
+
+  defp failed(_result), do: {:failed, gettext("The step failed.")}
 
   defp failure({:error, reason}), do: message(reason)
   defp failure(_result), do: gettext("The step failed.")
+
+  defp message(%{details: %{reason: reason}}) when is_map(reason) or is_binary(reason),
+    do: message(reason)
 
   defp message(%{message: message}) when is_binary(message), do: message
   defp message(message) when is_binary(message), do: message

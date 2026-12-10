@@ -230,6 +230,47 @@ defmodule MishkaAutomation.StepTypesTest do
     test "refuses no time and more than 30 days" do
       assert {:error, _} = Delay.Settings.builder(%{"seconds" => 0})
       assert {:error, _} = Delay.Settings.builder(%{"seconds" => 2_592_001})
+      assert {:error, _} = Delay.Settings.builder(%{})
+    end
+
+    test "waits for a while unless told to wait until a time, which then needs a clock time" do
+      assert {:ok, %{mode: "for", seconds: 5}} = Delay.Settings.builder(%{"seconds" => 5})
+
+      assert {:ok, %{mode: "until", until: "09:30"}} =
+               Delay.Settings.builder(%{"mode" => "until", "until" => " 09:30 "})
+
+      assert {:ok, %{until: "2026-12-24 18:00"}} =
+               Delay.Settings.builder(%{"mode" => "until", "until" => "2026-12-24 18:00"})
+
+      for bad <- [nil, "", "9:30", "25:00", "09:60", "2026-02-30 10:00", "tomorrow"] do
+        assert {:error, _} = Delay.Settings.builder(%{"mode" => "until", "until" => bad}),
+               "#{inspect(bad)} is refused"
+      end
+
+      assert {:error, _} = Delay.Settings.builder(%{"mode" => "soon", "seconds" => 5})
+    end
+
+    test "a clock time is its next one in the site's zone, a date and time that one, in UTC" do
+      now = ~U[2026-11-30 10:00:00Z]
+
+      assert Delay.until_at("09:30", "Etc/UTC", now) == ~U[2026-12-01 09:30:00Z]
+      assert Delay.until_at("10:00", "Etc/UTC", now) == ~U[2026-12-01 10:00:00Z]
+      assert Delay.until_at("10:01", "Etc/UTC", now) == ~U[2026-11-30 10:01:00Z]
+      assert Delay.until_at("20:00", "Asia/Tokyo", now) == ~U[2026-11-30 11:00:00Z]
+      assert Delay.until_at("18:00", "Asia/Tokyo", now) == ~U[2026-12-01 09:00:00Z]
+      assert Delay.until_at("2026-12-24 18:00", "Europe/Berlin", now) == ~U[2026-12-24 17:00:00Z]
+      assert Delay.until_at("2026-12-24T18:00", "Nowhere/Else", now) == ~U[2026-12-24 18:00:00Z]
+    end
+
+    test "a step until a time waits until it, and goes on at once when it already passed" do
+      now = ~U[2026-11-30 10:00:00Z]
+      later = settings(Delay, %{"mode" => "until", "until" => "2026-12-01 08:00"})
+      passed = settings(Delay, %{"mode" => "until", "until" => "2026-11-29 08:00"})
+
+      assert {:ok, %{wait: %{until: ~U[2026-12-01 08:00:00Z]}}} =
+               exec(Delay, later, %{now: now})
+
+      assert {:ok, %{outcome: "ok"}} = exec(Delay, passed, %{now: now})
     end
   end
 

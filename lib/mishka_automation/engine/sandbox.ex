@@ -11,17 +11,39 @@ defmodule MishkaAutomation.Engine.Sandbox do
     * A step whose type's `effect` is not `:none` (it changes something, here or elsewhere) is not
       run. It answers its first outcome, and its output says what it would have sent:
       `%{"recorded" => true, "would" => preview}`, the preview from the step type's optional
-      `c:MishkaAutomation.StepType.preview/2`, else its settings with no secret. Its step run is
-      marked `recorded`.
+      `c:MishkaAutomation.StepType.preview/2`, else its settings with no secret, merged into the
+      type's `c:MishkaAutomation.StepType.sample/2` when it has one (with `"sample" => true`), so
+      the steps after it read fields like a real run's. Its step run is marked `recorded`.
     * A step that asks a person (`kind: :human`) does not open a card: the sandbox answers it at
       once with its first outcome (an approval is approved), and its output says so.
     * Everything else runs as in a real run: a condition, a delay, a fan-out, a read with no effect.
+    * A step given a stand-in answers that outcome and output before any of the above, for a read
+      too, for each item of a fan-out and for a person's step: the sandbox tries the path a real
+      answer would take. Its step run is marked `recorded`, and its output carries
+      `"stand_in" => true`. The outcome `"error"` fails the step at once, with the output's
+      `"message"` or a sentence of its own, with no retry (`retryable: false`, as a step type
+      says it): the run takes the step's error path.
+      The stand-in is the run's own (`MishkaAutomation.Run`'s `stand_ins`, from Run now), else the
+      step's answer picked in the Builder (`MishkaAutomation.Workflow.Step.Sandbox`, mode
+      `"answer"`), as `MishkaAutomation.Engine.Walk.stand_in/2` reads them.
+    * A step whose author picked "Run it for real" (mode `"run"`) runs as in a real run, with
+      `sandbox: true` in its context so it goes to its own test place; only a type with
+      `sandbox_runs`, or one with no effect that asks no person, may be picked so
+      (`check_choice/2`).
+
+  `MishkaAutomation.Engine.Sandbox.Ready` says, before a try, what the author should set up.
 
   ## Telemetry
 
   `[:mishka_cms, :automation_sandbox, :recorded]` for each step the sandbox wrote down instead of
   running, with `:run_id`, `:step_id`, `:type` and `:why` (`:effect` or `:person`).
+  `[:mishka_cms, :automation_sandbox, :stand_in]` for each step answered by its stand-in, with
+  `:run_id`, `:step_id`, `:type` and `:outcome`.
+  `[:mishka_cms, :automation_sandbox, :real]` for each step with an effect that ran for real
+  because its author asked, with `:run_id`, `:step_id` and `:type`.
   """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Plugins
@@ -29,14 +51,110 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
   @doc """
   What a step of `module` answers in place of running, given its built `settings` and the
-  piece's context; `:run` when it runs for real (not a sandbox run, or a step with no effect).
+  piece's context (with the step's run data as `:data`, for a preview that fills from it); `:run`
+  when it runs for real (not a sandbox run, or a step with no effect).
   """
-  @spec instead(module(), struct() | nil, map()) :: :run | {:ok, map()}
+  @spec instead(module(), struct() | nil, map()) :: :run | {:ok, map()} | {:error, map()}
+  def instead(
+        module,
+        _settings,
+        %{sandbox: true, stand_in: %{"outcome" => outcome} = given} = context
+      ) do
+    %{key: type} = Plugins.values(module)
+    told(:stand_in, context, %{type: type, outcome: outcome})
+    output = Map.get(given, "output") || %{}
+
+    case outcome do
+      "error" ->
+        message = output["message"] || gettext("The sandbox answered error in its place.")
+        {:error, %{message: message, retryable: false}}
+
+      _outcome ->
+        {:ok, %{outcome: outcome, output: Map.put(output, "stand_in", true), recorded: true}}
+    end
+  end
+
+  def instead(module, settings, %{sandbox: true, stand_in: %{"mode" => "run"}} = context) do
+    info = Plugins.values(module)
+
+    case runs_for_real?(info) do
+      true ->
+        if info.effect != :none, do: told(:real, context, %{type: info.key})
+        :run
+
+      false ->
+        instead(module, settings, Map.delete(context, :stand_in))
+    end
+  end
+
   def instead(module, settings, %{sandbox: true} = context) do
     Plugins.values(module) |> why() |> answer(module, settings, context)
   end
 
   def instead(_module, _settings, _context), do: :run
+
+  @doc """
+  Whether a step's sandbox choice (`MishkaAutomation.Workflow.Step.Sandbox`, or nil) fits its step
+  type `module`: an answer names one of its outcomes or `"error"`, and "Run it for real" is only
+  for a type with `sandbox_runs`, or one with no effect that asks no person. The sentence names
+  what to change.
+  """
+  @spec check_choice(module(), map() | nil) :: :ok | {:error, String.t()}
+  def check_choice(_module, nil), do: :ok
+
+  def check_choice(module, choice) do
+    info = Plugins.values(module)
+
+    case {choice_value(choice, :mode), choice_value(choice, :outcome)} do
+      {"answer", outcome} ->
+        answers = answers(info)
+
+        case outcome in answers do
+          true ->
+            :ok
+
+          false ->
+            {:error,
+             gettext("Its sandbox answer must be one of: %{outcomes}.",
+               outcomes: Enum.join(answers, ", ")
+             )}
+        end
+
+      {"run", _outcome} ->
+        case runs_for_real?(info) do
+          true -> :ok
+          false -> {:error, gettext("This step type cannot run for real in the sandbox.")}
+        end
+
+      _record ->
+        :ok
+    end
+  end
+
+  @doc ~s(The outcomes a sandbox answer of a step type may give: its own and "error".)
+  @spec answers(map()) :: [String.t()]
+  def answers(%{outcomes: outcomes}), do: outcomes ++ ["error"]
+
+  @doc """
+  Whether a step of the type may be picked to "Run it for real" in the sandbox: its type has
+  `sandbox_runs`, or it has no effect and asks no person (it runs so anyway).
+  """
+  @spec runs_for_real?(map()) :: boolean()
+  def runs_for_real?(%{sandbox_runs: true}), do: true
+  def runs_for_real?(%{kind: :human}), do: false
+  def runs_for_real?(%{effect: :none}), do: true
+  def runs_for_real?(_info), do: false
+
+  defp choice_value(choice, key),
+    do: Map.get(choice, key, Map.get(choice, Atom.to_string(key)))
+
+  defp told(event, context, meta) do
+    :telemetry.execute(
+      [:mishka_cms, :automation_sandbox, event],
+      %{},
+      Map.merge(%{run_id: context[:run_id], step_id: context[:step_id]}, meta)
+    )
+  end
 
   defp why(%{kind: :human}), do: :person
   defp why(%{effect: :none}), do: :run
@@ -46,13 +164,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
   defp answer(why, module, settings, context) do
     %{outcomes: [outcome | _rest], key: type} = Plugins.values(module)
-
-    :telemetry.execute([:mishka_cms, :automation_sandbox, :recorded], %{}, %{
-      run_id: context[:run_id],
-      step_id: context[:step_id],
-      type: type,
-      why: why
-    })
+    told(:recorded, context, %{type: type, why: why})
 
     {:ok, %{outcome: outcome, output: output(why, module, settings, context), recorded: true}}
   end
@@ -60,8 +172,14 @@ defmodule MishkaAutomation.Engine.Sandbox do
   defp output(:person, _module, _settings, _context),
     do: %{"recorded" => true, "answered_by" => "sandbox"}
 
-  defp output(:effect, module, settings, context),
-    do: %{"recorded" => true, "would" => preview(module, settings, context)}
+  defp output(:effect, module, settings, context) do
+    written = %{"recorded" => true, "would" => preview(module, settings, context)}
+
+    case function_exported?(module, :sample, 2) do
+      true -> module.sample(settings, context) |> Map.merge(written) |> Map.put("sample", true)
+      false -> written
+    end
+  end
 
   defp preview(module, settings, context) do
     case function_exported?(module, :preview, 2) do

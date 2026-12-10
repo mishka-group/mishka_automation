@@ -11,9 +11,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Builder.PipeRule
+  alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
   alias MishkaAutomationWeb.Builder.PipeRail
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
@@ -64,17 +65,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     %{workflow: workflow}
   end
 
-  defp session do
-    [token] =
-      for token <- EditorSessionState.tokens(),
-          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
-          do: token
-
-    {:ok, session} = DocumentSession.fetch(token)
-    session
-  end
-
-  defp edge(from, to), do: Enum.find(session().document.edges, &(&1.from == from and &1.to == to))
+  defp edge(workflow, from, to),
+    do: Enum.find(session(workflow).document.edges, &(&1.from == from and &1.to == to))
 
   defp choose(view, id) do
     view
@@ -87,7 +79,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     workflow: workflow
   } do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    plain = edge("pause", "call")
+    plain = edge(workflow, "pause", "call")
 
     choose(view, plain.id)
 
@@ -102,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     workflow: workflow
   } do
     {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
-    loop = edge("call", "pause")
+    loop = edge(workflow, "call", "pause")
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id) <> "?pipe=#{loop.id}")
 
@@ -125,20 +117,20 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
   test "a loop offers only the loop; its cap is changed and the pipe removed, each one undo step",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    loop = edge("call", "pause")
+    loop = edge(workflow, "call", "pause")
     choose(view, loop.id)
-    before = length(session().past)
+    before = length(session(workflow).past)
 
     refute setup_form(view) =~ "Failure path"
     pick(view, %{"kind" => "loop", "max_visits" => "3", "at_cap" => "pipe", "name" => "Redo"})
 
-    assert edge("call", "pause").max_visits == 3
-    assert edge("call", "pause").label == "Redo, max 3"
+    assert edge(workflow, "call", "pause").max_visits == 3
+    assert edge(workflow, "call", "pause").label == "Redo, max 3"
 
     view |> element("[data-testid=pipe-rail-remove]") |> render_click()
 
-    refute edge("call", "pause")
-    assert length(session().past) == before + 2
+    refute edge(workflow, "call", "pause")
+    assert length(session(workflow).past) == before + 2
   end
 
   test "a pipe is made the failure path, the success path and always, one undo step each", %{
@@ -146,9 +138,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     workflow: workflow
   } do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    plain = edge("pause", "call")
+    plain = edge(workflow, "pause", "call")
     choose(view, plain.id)
-    before = length(session().past)
+    before = length(session(workflow).past)
 
     assert setup_form(view) =~ "Failure path"
     refute setup_form(view) =~ "value=\"loop\""
@@ -163,21 +155,26 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert_received {[:mishka_cms, :automation_builder, :pipe_kind, :changed], ^ref, _,
                      %{from: "always", to: "failure"}}
 
-    failed = edge("pause", "call")
+    failed = edge(workflow, "pause", "call")
     assert {failed.on, failed.tone, failed.label} == {"error", :no, "If it fails"}
     assert has_element?(view, "[data-testid=pipe-setup][data-kind=failure]")
     refute has_element?(view, "[data-testid=pipe-rule]")
-    assert hd(session().past).label == "Made it the failure path"
+    assert hd(session(workflow).past).label == "Made it the failure path"
 
     pick(view, %{"kind" => "success", "name" => ""})
-    assert {edge("pause", "call").tone, edge("pause", "call").label} == {:ok, "If it works"}
+
+    assert {edge(workflow, "pause", "call").tone, edge(workflow, "pause", "call").label} ==
+             {:ok, "If it works"}
 
     pick(view, %{"kind" => "always", "name" => ""})
-    assert {edge("pause", "call").tone, edge("pause", "call").label} == {:plain, nil}
-    assert length(session().past) == before + 3
 
-    {:ok, _session} = DocumentSession.undo(session().token)
-    assert edge("pause", "call").tone == :ok
+    assert {edge(workflow, "pause", "call").tone, edge(workflow, "pause", "call").label} ==
+             {:plain, nil}
+
+    assert length(session(workflow).past) == before + 3
+
+    {:ok, _session} = DocumentSession.undo(session(workflow).token)
+    assert edge(workflow, "pause", "call").tone == :ok
   end
 
   test "a name typed on and on, and the rounds stepped on and on, are one History row each", %{
@@ -185,16 +182,16 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     workflow: workflow
   } do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    plain = edge("pause", "call")
+    plain = edge(workflow, "pause", "call")
     choose(view, plain.id)
-    before = length(session().past)
+    before = length(session(workflow).past)
 
     for name <- ["Ret", "Retry"], do: pick(view, %{"kind" => "always", "name" => name})
 
-    assert edge("pause", "call").data["name"] == "Retry"
-    assert length(session().past) == before + 1
+    assert edge(workflow, "pause", "call").data["name"] == "Retry"
+    assert length(session(workflow).past) == before + 1
 
-    loop = edge("call", "pause")
+    loop = edge(workflow, "call", "pause")
     choose(view, loop.id)
 
     for rounds <- ["3", "4"],
@@ -206,8 +203,104 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
             "name" => "Redo"
           })
 
-    assert edge("call", "pause").max_visits == 4
-    assert length(session().past) == before + 2
+    assert edge(workflow, "call", "pause").max_visits == 4
+    assert length(session(workflow).past) == before + 2
+  end
+
+  test "a loop made a Lua loop shows its expression in a Lua code box, typed on and on as one row",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+
+    assert setup_form(view) =~ "value=\"script_loop\""
+
+    pick(view, %{"kind" => "script_loop", "max_visits" => "2", "at_cap" => "pipe", "name" => ""})
+
+    assert edge(workflow, "call", "pause").data["kind"] == "script_loop"
+    assert has_element?(view, "[data-testid=pipe-setup][data-kind=script_loop]")
+
+    assert has_element?(
+             view,
+             "[data-testid=pipe-setup] [data-language=lua] textarea[name='form[script]']"
+           )
+
+    [offered] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=pipe-setup] [phx-hook=PbCodeEditor][data-language=lua]")
+      |> LazyHTML.attribute("data-completions")
+
+    assert offered |> Jason.decode!() |> Enum.map(& &1["label"]) == ~w(round input steps trigger)
+
+    assert render(view) =~ "What the expression reads"
+    before = length(session(workflow).past)
+
+    for script <- ["round <", "round < 2"],
+        do:
+          pick(view, %{
+            "kind" => "script_loop",
+            "max_visits" => "2",
+            "at_cap" => "pipe",
+            "script" => script,
+            "name" => ""
+          })
+
+    assert edge(workflow, "call", "pause").data["script"] == "round < 2"
+    assert edge(workflow, "call", "pause").max_visits == 2
+    assert length(session(workflow).past) == before + 1
+  end
+
+  test "Go back to here in History shows a Lua loop's expression as it stood then",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+
+    values = %{"kind" => "script_loop", "max_visits" => "2", "at_cap" => "pipe", "name" => ""}
+    pick(view, values)
+    made = length(session(workflow).past)
+
+    typed_in = form_id(view)
+    pick(view, Map.put(values, "script", "round < 3"))
+    assert form_id(view) == typed_in
+
+    choose(view, edge(workflow, "pause", "call").id)
+    choose(view, loop.id)
+    assert script_box(view) =~ "round &lt; 3"
+
+    render_hook(view, "history_go", %{"index" => made})
+
+    assert edge(workflow, "call", "pause").data["script"] in [nil, ""]
+    refute script_box(view) =~ "round"
+  end
+
+  defp form_id(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=pipe-setup] form")
+    |> LazyHTML.attribute("id")
+  end
+
+  defp script_box(view),
+    do: view |> element("[data-testid=pipe-setup] textarea[name='form[script]']") |> render()
+
+  test "a person without the script permission is not offered the Lua loop" do
+    defaults = %{kind: "loop", kinds: [%{value: "loop"}, %{value: "script_loop"}]}
+
+    assert PipeSetup.kinds(%{defaults: Map.put(defaults, :script_writer?, false)}) == [
+             %{value: "loop"}
+           ]
+
+    assert length(PipeSetup.kinds(%{defaults: Map.put(defaults, :script_writer?, true)})) == 2
+
+    assert length(
+             PipeSetup.kinds(%{
+               defaults: %{defaults | kind: "script_loop"} |> Map.put(:script_writer?, false)
+             })
+           ) == 2
   end
 
   test "a loop's rounds stepped by anything but one more or one fewer change nothing" do
@@ -224,7 +317,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     workflow: workflow
   } do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    plain = edge("pause", "call")
+    plain = edge(workflow, "pause", "call")
 
     view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "edge"})
     assert_reply(view, %{items: items})
@@ -234,7 +327,38 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     |> element("#pb-graph")
     |> render_hook("ctx", %{"action" => "pipe_kind:failure", "type" => "edge", "id" => plain.id})
 
-    assert edge("pause", "call").tone == :no
+    assert edge(workflow, "pause", "call").tone == :no
+  end
+
+  test "an extension's kind in a tone of its own is offered, drawn in its colours and follows its own outcomes",
+       %{conn: conn, workflow: workflow} do
+    :ok = plug_in(:pipe_kinds, MishkaAutomation.Test.Hooks.ColouredPipes)
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    plain = edge(workflow, "pause", "call")
+    choose(view, plain.id)
+
+    assert setup_form(view) =~ "Late"
+
+    pick(view, %{"kind" => "test.late", "name" => ""})
+
+    late = edge(workflow, "pause", "call")
+    assert {late.tone, late.on, late.label} == {"late", "error", "If late"}
+    assert hd(session(workflow).past).label == "Made it the late path"
+    assert has_element?(view, "#pb-graph-edge-#{late.id}[stroke='#0e7490']")
+    assert has_element?(view, "#pb-graph-edge-label-#{late.id}[style*='#ecfeff']")
+
+    assert has_element?(
+             view,
+             "[data-testid=pipe-setup] select[name='form[on]'] option[value=error]"
+           )
+
+    refute has_element?(view, "[data-testid=pipe-setup] select[name='form[on]'] option[value=ok]")
+
+    view |> element("#pb-graph") |> render_hook("graph_ctx_menu", %{"type" => "edge"})
+    assert_reply(view, %{items: items})
+    labels = for %{label: label} <- items, do: label
+    assert "Make it the late path" in labels
+    refute "Make it: Redo" in labels
   end
 
   describe "the pipe's rule as a line" do
@@ -269,9 +393,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
     test "a condition typed on and on is one History row", %{conn: conn, workflow: workflow} do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-      plain = edge("pause", "call")
+      plain = edge(workflow, "pause", "call")
       choose(view, plain.id)
-      before = length(session().past)
+      before = length(session(workflow).past)
 
       assert view |> element("[data-testid=pipe-rule]") |> render() =~
                "trigger.start is the start a run began at: trigger for Pause."
@@ -282,10 +406,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
         |> render_change()
       end
 
-      assert length(session().past) == before + 1
+      assert length(session(workflow).past) == before + 1
 
       assert %{"condition" => %{"compared_with" => "yes"}} =
-               session().document
+               session(workflow).document
                |> MishkaAutomationWeb.Builder.Document.to_draft()
                |> Map.fetch!("pipes")
                |> Enum.find(&(&1["from"] == "pause"))
@@ -297,9 +421,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
            workflow: workflow
          } do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-      plain = edge("pause", "call")
+      plain = edge(workflow, "pause", "call")
       choose(view, plain.id)
-      before = length(session().past)
+      before = length(session(workflow).past)
 
       view
       |> form("#pipe-rule-#{plain.id}-form", %{
@@ -308,7 +432,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       |> render_change()
 
       assert render(view) =~ "There is no step &quot;gone&quot; in this workflow."
-      assert edge("pause", "call").data["condition"] == nil
+      assert edge(workflow, "pause", "call").data["condition"] == nil
 
       view
       |> form("#pipe-rule-#{plain.id}-form", %{
@@ -317,7 +441,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       |> render_change()
 
       pipe =
-        session().document
+        session(workflow).document
         |> MishkaAutomationWeb.Builder.Document.to_draft()
         |> Map.fetch!("pipes")
         |> Enum.find(&(&1["from"] == "pause"))
@@ -325,9 +449,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       assert %{"value" => "steps.wait.output.done", "is" => "eq", "compared_with" => "yes"} =
                pipe["condition"]
 
-      assert length(session().past) == before + 1
+      assert length(session(workflow).past) == before + 1
 
-      saved = edge("pause", "call")
+      saved = edge(workflow, "pause", "call")
       assert {saved.tone, saved.data["kind"]} == {:ok, "condition"}
       assert saved.label =~ "steps.wait.output.done"
 
@@ -335,7 +459,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       |> form("#pipe-rule-#{plain.id}-form", %{"form" => %{"rule" => ""}})
       |> render_change()
 
-      assert {edge("pause", "call").tone, edge("pause", "call").data["kind"]} ==
+      assert {edge(workflow, "pause", "call").tone, edge(workflow, "pause", "call").data["kind"]} ==
                {:plain, "always"}
     end
   end

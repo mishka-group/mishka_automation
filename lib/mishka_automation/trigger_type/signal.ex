@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.TriggerType.Signal do
   @moduledoc """
   The core trigger type `signal`: a named signal another workflow or an extension sends with
-  `MishkaAutomation.signal/4` (the Trigger's `:signal` action).
+  `MishkaAutomation.signal/4` (the Trigger's `:signal` action), or one a developer bridged from a
+  telemetry event or a PubSub topic (`MishkaAutomation.Triggers.Bridges`).
   """
   use MishkaAutomation.TriggerType,
     key: "signal",

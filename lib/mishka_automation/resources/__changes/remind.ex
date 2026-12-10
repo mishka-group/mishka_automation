@@ -6,9 +6,12 @@ defmodule MishkaAutomation.Resources.Changes.Remind do
   @moduledoc """
   A card's reminder (#30), run by the `:remind` trigger once its `remind_at` has come: the people
   who may answer it are told again (`MishkaAutomation.Decisions.Notices.reminder/1`), the count of
-  reminders grows, and the next one is set after the site's `remind_after`, or none when it is
-  `0`. The time is the changeset's `context.now`, else now. In the quiet hours (`MishkaAutomation.Decisions.Settings.quiet?/2`) nothing is sent: the
-  reminder moves to their end. The card's end time never moves.
+  reminders grows, and the next one is set after its workflow's `remind_after_minutes`, else the
+  site's `remind_after` (`MishkaAutomation.Decisions.Settings.get/2`, the workflow read in one
+  query), or none when it is `0`. The time is the changeset's `context.now`, else now. In the
+  quiet hours of the site's time zone (`MishkaAutomation.Decisions.Settings.quiet?/3`,
+  `MishkaAutomation.Run.List.zone/1`) nothing is sent: the reminder moves to their end. The
+  card's end time never moves.
 
   ## Telemetry
 
@@ -20,17 +23,35 @@ defmodule MishkaAutomation.Resources.Changes.Remind do
 
   use Ash.Resource.Change
 
+  require Ash.Query
+
   alias MishkaAutomation.Decisions.{Notices, Settings}
 
   @impl true
   def change(changeset, _opts, _context) do
     now = changeset.context[:now] || DateTime.utc_now()
     wait = changeset.data
-    defaults = Settings.get(wait.site_id)
+    defaults = Settings.get(wait.site_id, workflow(wait))
 
-    case Settings.quiet?(now, defaults) do
-      true -> hold(changeset, Settings.quiet_end(now))
+    zone = MishkaAutomation.Run.List.zone(wait.site_id)
+
+    case Settings.quiet?(now, defaults, zone) do
+      true -> hold(changeset, Settings.quiet_end(now, zone))
       false -> send_one(changeset, wait, defaults, now)
+    end
+  end
+
+  defp workflow(%{run_id: nil}), do: nil
+
+  defp workflow(%{run_id: run_id, site_id: site_id}) do
+    query =
+      MishkaAutomation.Workflow
+      |> Ash.Query.filter(exists(runs, id == ^run_id))
+      |> Ash.Query.select([:card_wait_hours, :remind_after_minutes])
+
+    case Ash.read_one(query, tenant: site_id, authorize?: false) do
+      {:ok, workflow} -> workflow
+      {:error, _unread} -> nil
     end
   end
 

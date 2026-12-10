@@ -116,6 +116,90 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-step-try]", "try 2")
   end
 
+  test "Try in the sandbox opens Run now with this run's input and the sandbox on, and starts it",
+       ctx do
+    run = run!(ctx, %{"topic" => "pricing", "limit" => 5})
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    view |> element("[data-testid=run-try-sandbox]") |> render_click()
+
+    form = "#run-again-form-1-form"
+    assert has_element?(view, ~s(#{form} input[value="pricing"]))
+    assert has_element?(view, ~s(#{form} input[value="5"]))
+    refute has_element?(view, ~s(#{form} [data-key="input"]))
+    assert has_element?(view, ~s(#{form} input[type=checkbox][name$="[sandbox]"][checked]))
+
+    view |> form(form, %{"form" => %{"input" => %{"topic" => "refunds"}}}) |> render_submit()
+
+    [tried] =
+      MishkaAutomation.Run
+      |> Ash.Query.filter(workflow_id == ^run.workflow_id and id != ^run.id)
+      |> Ash.read!(ctx.opts)
+
+    assert tried.sandbox
+    assert tried.input["topic"] == "refunds"
+  end
+
+  test "Try in the sandbox fills Stand-in outputs with this run's answers; Run again has none",
+       ctx do
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    form = "#run-again-form-1-form"
+
+    view |> element("[data-testid=run-again]") |> render_click()
+    refute has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]))
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    view |> element("[data-testid=run-try-sandbox]") |> render_click()
+    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]), ~s("outcome"))
+    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]), ~s("a"))
+    assert render(view) =~ "Stand-in outputs"
+
+    view
+    |> form(form, %{
+      "form" => %{"stand_ins" => ~s({"b": {"outcome": "ok", "output": {"made": 1}}})}
+    })
+    |> render_submit()
+
+    [tried] =
+      MishkaAutomation.Run
+      |> Ash.Query.filter(workflow_id == ^run.workflow_id and id != ^run.id)
+      |> Ash.read!(ctx.opts)
+
+    assert tried.stand_ins == %{"b" => %{"outcome" => "ok", "output" => %{"made" => 1}}}
+    drain()
+    {:ok, tried_view, _html} = live(ctx.conn, @root <> tried.id)
+
+    assert has_element?(
+             tried_view,
+             "[data-testid=run-would]",
+             ~s("Step b" answered its stand-in: ok)
+           )
+  end
+
+  test "with the sandbox turned off, Stand-in outputs hide and a real run starts without them",
+       ctx do
+    run = run!(ctx)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    form = "#run-again-form-1-form"
+
+    view |> element("[data-testid=run-try-sandbox]") |> render_click()
+    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]))
+
+    view |> form(form, %{"form" => %{"sandbox" => "false"}}) |> render_change()
+    refute has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]))
+
+    view |> form(form) |> render_submit()
+
+    [started] =
+      MishkaAutomation.Run
+      |> Ash.Query.filter(workflow_id == ^run.workflow_id and id != ^run.id)
+      |> Ash.read!(ctx.opts)
+
+    refute started.sandbox
+    assert started.stand_ins == %{}
+  end
+
   test "a finished run draws each step done, its panel, its facts and its journal", ctx do
     run = run!(ctx)
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
@@ -285,6 +369,63 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(again, "[data-testid=run-fact-restarted_from]")
   end
 
+  describe "a Lua script step" do
+    defp script_run!(ctx, code) do
+      draft = %{
+        "meta" => %{"name" => "Count stock"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          %{
+            "id" => "count",
+            "group" => "main",
+            "type" => "script.lua",
+            "name" => "Count stock",
+            "settings" => %{"code" => code},
+            "retry" => %{"max_attempts" => 1}
+          }
+        ]
+      }
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+      run = start_run!(%{workflow_id: workflow.id, input: %{"items" => 3}}, ctx.opts)
+      drain()
+      run
+    end
+
+    test "shows what the script handed on and the lines it logged", ctx do
+      code = """
+      local data = input()
+      log('counted')
+      return { total = data.input.items * 2 }
+      """
+
+      run = script_run!(ctx, code)
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id <> "?step=count&tab=io")
+
+      assert has_element?(view, "[data-testid=run-lane-step-count][data-state=done]")
+      assert has_element?(view, "[data-testid=run-io-output]", ~s("total": 6))
+      assert has_element?(view, "[data-testid=run-io-output]", "counted")
+    end
+
+    @tag :capture_log
+    test "a script that raised says why in one sentence, never the VM's dump", ctx do
+      run = script_run!(ctx, "error('no stock left')")
+      {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+      assert has_element?(view, "[data-testid=run-panel][data-panel=failed]", "Failed at")
+      assert has_element?(view, "[data-testid=run-lane-step-count][data-state=fail]")
+
+      assert has_element?(
+               view,
+               "[data-testid=run-error-detail]",
+               "The script failed: Lua runtime error: no stock left"
+             )
+
+      refute has_element?(view, "[data-testid=run-error-detail]", "lua_error")
+    end
+  end
+
   test "Stop asks first, then the run is stopped by the person", ctx do
     workflow = workflow!(ctx, ["a", "b"])
     run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
@@ -296,6 +437,21 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     assert MishkaAutomation.get_run!(run.id, ctx.opts).state == :cancelled
     assert has_element?(view, "[data-testid=run-panel][data-panel=stopped]")
+  end
+
+  test "a Stop the run refuses says the rule's sentence in the toast, never \"Validation failed\"",
+       ctx do
+    workflow = workflow!(ctx, ["a", "b"])
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    render_hook(view, "do_stop", %{"reason" => String.duplicate("a", 501)})
+    render(view)
+
+    toast = view |> element("[data-role=gervaz-toast][data-tone=error]") |> render()
+    refute toast =~ "Validation failed"
+    assert toast =~ "Why (shown on the run) length must be less than or equal to 500"
+    refute MishkaAutomation.get_run!(run.id, ctx.opts).state == :cancelled
   end
 
   test "lines appear without a reload as the run moves", ctx do

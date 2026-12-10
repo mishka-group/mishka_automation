@@ -11,8 +11,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   purpose are entries under it (#75): the Overview first (`automation.overview`, the entry's own
   page; it is declared before the entry so the sidebar marks it on that page) with the Control
   room under it (`automation.control_room`, gated by the run area), Workflows
-  (`automation.workflows`) with Runs and Templates
-  under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
+  (`automation.workflows`, with the number of the site's workflows that are not archived,
+  `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
   and budgets, People, Projects and Settings, last. Each is gated by its own area and, but for Settings,
   the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
   keep Workflows, Runs, Workflows and People marked, and a Connection, a Model provider and a Plugin keep
@@ -93,6 +93,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              module: MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index,
              parent: "automation",
              order: 20,
+             count_label: gettext_noop("Workflows that are not archived"),
              permissions: @workflow_area
            },
            %{

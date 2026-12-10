@@ -20,8 +20,11 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Workflow.Tabs.Settings, as: Tab
 
   @fields [
     :name,
@@ -136,9 +139,11 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :remind_after_minutes, :select do
-          options fn ->
+          options fn state ->
             [
-              {dgettext("mishka_gervaz", "The site default, 30 minutes"), ""},
+              {dgettext("mishka_gervaz", "The site default, %{time}",
+                 time: site_default(site(state), :remind_after_minutes)
+               ), ""},
               {dgettext("mishka_gervaz", "15 minutes"), "15"},
               {dgettext("mishka_gervaz", "2 hours"), "120"},
               {dgettext("mishka_gervaz", "Never"), "0"}
@@ -158,8 +163,11 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :card_wait_hours, :select do
-          options fn ->
+          options fn state ->
             [
+              {dgettext("mishka_gervaz", "The site default, %{time}",
+                 time: site_default(site(state), :card_wait_hours)
+               ), ""},
               {dgettext("mishka_gervaz", "1 hour"), "1"},
               {dgettext("mishka_gervaz", "4 hours"), "4"},
               {dgettext("mishka_gervaz", "24 hours"), "24"},
@@ -170,19 +178,20 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "A card waits for at most") end
 
-            description fn ->
-              dgettext("mishka_gervaz", "Then the run stops as \"nobody answered\".")
+            description fn state ->
+              with_note(
+                dgettext(
+                  "mishka_gervaz",
+                  "Unless its step sets its own. Then the step does what it is set to do for no answer."
+                ),
+                card_note(state)
+              )
             end
           end
         end
 
         field :tell_owner, :select do
-          options fn ->
-            [
-              {dgettext("mishka_gervaz", "In the admin"), "admin"},
-              {dgettext("mishka_gervaz", "In the admin and by email"), "email"}
-            ]
-          end
+          options &__MODULE__.tell_owner_choices/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tell the owner") end
@@ -236,10 +245,13 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           ui do
             label fn -> dgettext("mishka_gervaz", "A run may take at most") end
 
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Also set in the builder, beside the trigger: both are the same value."
+            description fn state ->
+              with_note(
+                dgettext(
+                  "mishka_gervaz",
+                  "Also set in the builder, beside the trigger: both are the same value."
+                ),
+                run_note(state)
               )
             end
           end
@@ -305,6 +317,116 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     end
   end
 
+  @doc """
+  The note under "A run may take at most" when the site's limit ends a run before the one picked
+  (a longer time, or "No limit"): `nil` when the pick holds. The pick is the form's, as typed, so
+  the note follows a change before it is saved.
+  """
+  @spec run_note(map()) :: String.t() | nil
+  def run_note(state) do
+    case {picked(state, :max_run_seconds), site(state)[:site_limit]} do
+      {own, limit}
+      when is_integer(own) and is_integer(limit) and limit > 0 and (own == 0 or own > limit) ->
+        dgettext("mishka_gervaz", "Your site stops runs after %{time}, so runs end then.",
+          time: Tab.duration(limit)
+        )
+
+      _holds ->
+        nil
+    end
+  end
+
+  @doc """
+  The note under "A card waits for at most" when the site counts time waiting for a person and the
+  run's limit (`run_note/1`'s, as picked) ends before the card's wait (as picked, else the site's):
+  the card ends with its run then. `nil` when the wait holds.
+  """
+  @spec card_note(map()) :: String.t() | nil
+  def card_note(state) do
+    site = site(state)
+    hours = picked(state, :card_wait_hours) || site[:card_hours]
+    own = picked(state, :max_run_seconds)
+    limit = Defaults.run_limit(own, %{runs: %{max_seconds: site[:site_limit]}})
+
+    case site[:count_waiting] == true and is_integer(limit) and is_integer(hours) and
+           limit < hours * 3600 do
+      true ->
+        dgettext(
+          "mishka_gervaz",
+          "Your site counts time waiting for a person, so a card ends when its run's %{time} runs out.",
+          time: Tab.duration(limit)
+        )
+
+      false ->
+        nil
+    end
+  end
+
+  @doc false
+  @spec site(map()) :: map()
+  def site(state), do: (state.defaults || %{})[:site] || %{}
+
+  # The form's value of `field` as typed, else what it opened with; empty is nil.
+  defp picked(state, field) do
+    typed =
+      case state do
+        %{form: %Phoenix.HTML.Form{} = form} -> Phoenix.HTML.Form.input_value(form, field)
+        _no_form -> nil
+      end
+
+    case typed do
+      nil -> number((state.defaults || %{})[field])
+      typed -> number(typed)
+    end
+  end
+
+  defp number(value) when is_integer(value), do: value
+
+  defp number(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {number, ""} -> number
+      _blank -> nil
+    end
+  end
+
+  defp number(_none), do: nil
+
+  @doc false
+  @spec with_note(String.t(), String.t() | nil) :: String.t()
+  def with_note(text, nil), do: text
+  def with_note(text, note), do: text <> " " <> note
+
+  @doc """
+  The site's default in words for the first choice of `field` (`:card_wait_hours` or
+  `:remind_after_minutes`), from what the page read for the site (`site` of its `defaults`).
+  """
+  @spec site_default(map() | nil, atom()) :: String.t()
+  def site_default(%{card_hours: hours}, :card_wait_hours) when is_integer(hours),
+    do: Tab.duration(hours * 3600)
+
+  def site_default(%{remind_minutes: 0}, :remind_after_minutes),
+    do: dgettext("mishka_gervaz", "never")
+
+  def site_default(%{remind_minutes: minutes}, :remind_after_minutes) when is_integer(minutes),
+    do: Tab.duration(minutes * 60)
+
+  def site_default(_unread, field),
+    do: site_default(MishkaAutomation.Decisions.Settings.defaults() |> site_values(), field)
+
+  defp site_values(cards), do: %{card_hours: cards.ends_after, remind_minutes: cards.remind_after}
+
+  @doc """
+  The choices of "Tell the owner", which this form and the builder's Workflow tab
+  (`MishkaAutomation.Builder.TellOwner`) offer: in the admin, or in the admin and by email. A chat
+  comes once Automation has a chat channel.
+  """
+  @spec tell_owner_choices() :: [{String.t(), String.t()}]
+  def tell_owner_choices,
+    do: [
+      {dgettext("mishka_gervaz", "In the admin"), "admin"},
+      {dgettext("mishka_gervaz", "In the admin and by email"), "email"}
+    ]
+
   @doc "The fields `:update_settings` saves, every one but the project."
   @spec fields() :: [atom()]
   def fields, do: @fields
@@ -349,7 +471,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   def save(workflow, values, opts) do
     params =
       Map.new(@fields, fn field ->
-        {field, blank(Map.get(values, to_string(field), Map.get(values, field)))}
+        {field, Value.blank(Map.get(values, to_string(field), Map.get(values, field)))}
       end)
 
     current = %{
@@ -374,9 +496,6 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
              do: {:ok, true}
     end
   end
-
-  defp blank(""), do: nil
-  defp blank(value), do: value
 
   defmodule Save do
     @moduledoc "The settings form's create: it saves the workflow (`MishkaAutomation.Workflow.Page.SettingsForm.save/3`)."

@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   ├── meta, triggers, inputs, limits, metadata  as the Definition takes them, passed on as given
   ├── groups   key, name, mode, x, y, note, rules (items, for a group that runs for each item)
   ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
-  └── pipes    from group, to group, kind, on, label, tone, condition, max_visits
+  └── pipes    from group, to group, kind, on, label, tone, condition or script, max_visits
   ```
 
   ## How a group compiles
@@ -32,8 +32,10 @@ defmodule MishkaAutomation.Workflow.Draft do
   or on that step's first outcome when `on` is empty, and enters the other group at its first
   step. A pipe with a condition goes through a `condition` step first: the pipes of one group and
   one `on` are tried in order, each condition's `false` leading to the next, and a pipe without a
-  condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
-  group, so a loop is capped where the Definition looks for it.
+  condition is the one taken when none holds. A pipe with a Lua expression (`script`, a Lua
+  loop's) is a pipe with a condition whose step holds that expression in place of a rule.
+  `max_visits` is kept on the edge that enters the group, so a loop is capped where the
+  Definition looks for it.
 
   ## Starts and lines
 
@@ -62,6 +64,13 @@ defmodule MishkaAutomation.Workflow.Draft do
   member, and the last one to where the group's pipes go, unless an "If it fails" pipe already
   leads the last member's failure.
 
+  A step of an in-order group may name its own "If it still fails" (`fallback`, a
+  `MishkaAutomation.Fallback` key): once its tries are used up its failure takes that fallback,
+  made for the step as a group's is made for the group ("again" is the step itself, "carry on" the
+  next member, or where the group's pipes go after the last), and not its group's retry, fallback
+  or carrying on. On the last step of a group that does not catch, an "If it fails" pipe out of
+  the group leads first. An unknown key is refused on the step.
+
   ## An empty group
 
   A group holds a step when one sits in it or in a group inside it, at any depth (`filled/2`). A
@@ -89,6 +98,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.Settings.Defaults
@@ -219,11 +229,13 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives:
           "sanitize(trim, downcase) validate(string, max_len=60, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
         doc:
-          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, `meet`, or an extension's. The kind writes its `on`, `condition`, `max_visits`, `at_cap` and `tone`."
+          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet`, or an extension's. The kind writes its `on`, `condition` or `script`, `max_visits`, `at_cap` and `tone`."
 
       field :tone, String.t(),
         default: "plain",
-        derives: "sanitize(trim, downcase) validate(enum=String[plain::ok::no::loop])"
+        derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z][a-z0-9_]*$)",
+        doc:
+          "How it is drawn, as its kind says (`MishkaAutomation.PipeKind` `tone`): `plain`, `ok`, `no`, `loop`, or the kind's own tone."
 
       field :max_visits, integer(),
         derives: "validate(optional=[integer])",
@@ -238,7 +250,12 @@ defmodule MishkaAutomation.Workflow.Draft do
         default: "pipe",
         derives: "sanitize(trim, downcase) validate(enum=String[pipe::fail])",
         doc:
-          "When its rounds are used up: `pipe` takes the next pipe of its group on the same result, `fail` fails the run."
+          "When its rounds are used up: `pipe` takes the next pipe of its group on the same result, or ends the run's path there when it has none (as a condition that does not hold would), `fail` fails the run."
+
+      field :script, String.t(),
+        derives: "validate(optional=[string, max_len=2000])",
+        doc:
+          "A Lua expression that must say true for a run to take it, in place of a `condition` (a Lua loop's, `MishkaAutomation.PipeKind.ScriptLoop`); it compiles to the pipe's `condition` step with that `script` (`MishkaAutomation.StepType.Condition`)."
 
       sub_field :condition, struct(), authorized_fields: true do
         field :value, String.t(),
@@ -287,9 +304,6 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> checked(Map.merge(attrs, built))
     end
   end
-
-  defp checked([], built), do: {:ok, built}
-  defp checked(errors, _built), do: {:error, errors}
 
   # Groups, steps and pipes are built side by side, so a bad item of each is said at once; the
   # rules that compare them only run once all three built.
@@ -361,9 +375,6 @@ defmodule MishkaAutomation.Workflow.Draft do
         rule_errors(group) ++ ceiling_errors(group, ceilings)
     end)
   end
-
-  defp found({:error, errors}), do: errors
-  defp found(_none), do: []
 
   # A group inside a group names a parent that exists, never comes back to itself, sits no
   # deeper than `max_depth`, and has no pipes of its own: its result goes back to its parent.
@@ -506,6 +517,9 @@ defmodule MishkaAutomation.Workflow.Draft do
           )
 
         error(:steps, message, step: id)
+
+      step.fallback not in [nil, ""] and Plugins.fetch(:fallbacks, step.fallback) == :error ->
+        error(:steps, gettext("There is no rule %{key}.", key: step.fallback), step: id)
 
       true ->
         nil
@@ -787,31 +801,38 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   # A pipe's kind is a registered one, and the fields that kind is made of are there: a condition
-  # its rule, a success or failure path the outcome it follows. A loop's rounds and an outcome the
-  # step before never ends with are the loop rules' and the Definition's own errors.
+  # its rule, a kind that follows an outcome (`PipeKind.outcomes?/1`, the success and failure
+  # paths) the outcome it follows. A loop's rounds and an outcome the step before never ends with
+  # are the loop rules' and the Definition's own errors.
   defp kind_error(%{kind: kind} = pipe, n) do
     case Plugins.fetch(:pipe_kinds, kind) do
-      {:ok, _module} ->
-        fields_error(kind, pipe, n)
+      {:ok, module} ->
+        fields_error(kind, module, pipe, n)
 
       :error ->
         pipe_kind_error(gettext(~s(This pipe's kind "%{kind}" is not installed.), kind: kind), n)
     end
   end
 
-  defp fields_error("condition", %{condition: nil}, n),
+  defp fields_error("condition", _module, %{condition: nil}, n),
     do: pipe_kind_error(gettext("This pipe is a condition with nothing written in When."), n)
 
-  defp fields_error(kind, %{on: on}, n) when kind in ["success", "failure"] and on in [nil, ""],
-    do:
-      pipe_kind_error(
-        gettext(
-          "A success or failure path names the outcome of its group's last step it follows in on, such as ok, approved or rejected."
-        ),
-        n
-      )
+  defp fields_error(_kind, module, %{on: on}, n) when on in [nil, ""] do
+    case PipeKind.outcomes?(module) do
+      true ->
+        pipe_kind_error(
+          gettext(
+            "This pipe follows an outcome of its group's last step: name it in on, such as ok, approved or rejected."
+          ),
+          n
+        )
 
-  defp fields_error(_kind, _pipe, _n), do: nil
+      false ->
+        nil
+    end
+  end
+
+  defp fields_error(_kind, _module, _pipe, _n), do: nil
 
   defp pipe_kind_error(message, n), do: error(:pipes, message, pipe: n, rule: "pipe_kind")
 
@@ -1252,6 +1273,13 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> Enum.reject(&MapSet.member?(caught, &1.key))
       |> Enum.flat_map(&carry_on_edges(&1, by_key[&1.key], rules[&1.key], draft.pipes, by_key))
 
+    own =
+      Enum.flat_map(draft.groups, &own_fallbacks(&1, by_key[&1.key], draft.pipes, by_key, caught))
+
+    owned = MapSet.new(own, & &1.step)
+    catches = Enum.map(catches, &%{&1 | edges: unowned(&1.edges, owned)})
+    carried = unowned(carried, owned)
+
     {pipe_steps, pipe_edges} =
       piped
       |> Enum.group_by(fn {pipe, _n} -> {pipe.from, pipe.on || by_key[pipe.from].on} end)
@@ -1261,7 +1289,8 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     steps =
       Enum.flat_map(parts, & &1.steps) ++
-        List.flatten(pipe_steps) ++ Enum.flat_map(catches, & &1.steps)
+        List.flatten(pipe_steps) ++
+        Enum.flat_map(catches, & &1.steps) ++ Enum.flat_map(own, & &1.steps)
 
     entries =
       Map.new(starts(draft), &{&1.place, entry(by_key[&1.group], piped, by_key)})
@@ -1277,7 +1306,8 @@ defmodule MishkaAutomation.Workflow.Draft do
       "steps" => opened(steps, entries[1]),
       "edges" =>
         Enum.flat_map(parts, & &1.edges) ++
-          List.flatten(pipe_edges) ++ Enum.flat_map(catches, & &1.edges) ++ carried
+          List.flatten(pipe_edges) ++
+          Enum.flat_map(catches, & &1.edges) ++ carried ++ Enum.flat_map(own, & &1.edges)
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
     |> Shapes.to_data()
@@ -1380,6 +1410,63 @@ defmodule MishkaAutomation.Workflow.Draft do
     }
   end
 
+  # A step's own "If it still fails" (`fallback`), in a group that runs in order: its failure
+  # enters the fallback, made for the step as a group's is for the group (`again` the step itself,
+  # `carry_on` the next member or where the group's pipes go, `error_pipe` the group's "If it
+  # fails" pipe), and leaves its group's catch and carry-on edges (`unowned/2`). On the last step
+  # of a group whose "If it fails" pipe it already takes (a group that does not catch), the pipe
+  # leads and the step's choice is not made.
+  defp own_fallbacks(_group, %{entry: nil}, _pipes, _by_key, _caught), do: []
+
+  defp own_fallbacks(%{mode: "in_order"} = group, part, pipes, by_key, caught) do
+    targets = pipe_targets(group, part, pipes, by_key)
+    members = part.members
+    last = length(members) - 1
+
+    for {%Step{fallback: key} = step, at} <- Enum.with_index(members),
+        key not in [nil, ""],
+        not (at == last and is_binary(targets.error_pipe) and
+               not MapSet.member?(caught, group.key)),
+        do:
+          own_fallback(group, {step, at}, key, next_entry(members, at, targets.carry_on), targets)
+  end
+
+  defp own_fallbacks(_group, _part, _pipes, _by_key, _caught), do: []
+
+  defp next_entry(members, at, carry_on) do
+    case Enum.at(members, at + 1) do
+      nil -> carry_on
+      next -> Parts.link(next).entry
+    end
+  end
+
+  defp own_fallback(group, {step, at}, key, next, targets) do
+    {:ok, fallback} = Plugins.fetch(:fallbacks, key)
+    name = gettext("%{group}: %{step}", group: group.name, step: step.name)
+    own = %{group | key: "#{group.key}#{@made}s#{at + 1}", name: name}
+
+    fall =
+      fallback.compile(own, %{
+        again: step.id,
+        carry_on: next,
+        error_pipe: targets.error_pipe,
+        name: name
+      })
+
+    %{
+      step: step.id,
+      steps: Enum.map(fall.steps, &Map.put(&1, :group, group.key)),
+      edges:
+        Enum.map(
+          [Parts.edge(step.id, fall.entry, "error", group: group.key) | fall.edges],
+          &Map.put(&1, :group, group.key)
+        )
+    }
+  end
+
+  defp unowned(edges, owned),
+    do: Enum.reject(edges, &(&1.on == "error" and MapSet.member?(owned, &1.from)))
+
   # An in-order group whose failure rule carries on (`chain: :skip`): a member that failed for good
   # goes on to the next member, the last one to where the group's pipes go; its output is
   # `%{"error" => message}`, which later steps read. A together or for-each group carries on
@@ -1424,7 +1511,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp pipe_targets(group, part, pipes, by_key) do
     target = fn on ->
       Enum.find_value(pipes, fn pipe ->
-        (pipe.from == group.key and is_nil(pipe.condition) and (pipe.on || part.on) == on) &&
+        (pipe.from == group.key and not conditional?(pipe) and (pipe.on || part.on) == on) &&
           by_key[pipe.to].entry
       end)
     end
@@ -1484,7 +1571,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp entry(%{entry: nil, key: start}, piped, by_key) do
     out = Enum.filter(piped, fn {pipe, _n} -> pipe.from == start end)
 
-    case Enum.find(out, fn {pipe, _n} -> pipe.condition end) do
+    case Enum.find(out, fn {pipe, _n} -> conditional?(pipe) end) do
       {_pipe, n} -> "pipe" <> @made <> Integer.to_string(n)
       nil -> Enum.find_value(out, fn {pipe, _n} -> by_key[pipe.to].entry end)
     end
@@ -1514,7 +1601,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp pipe_chain(pipes, on, by_key) do
-    {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> pipe.condition end)
+    {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> conditional?(pipe) end)
     [{first, _n} | _] = pipes
     start = {by_key[first.from].exit, on}
     nexts = next_pipes(conditional, plain, by_key)
@@ -1527,10 +1614,10 @@ defmodule MishkaAutomation.Workflow.Draft do
         into = entered(from, check.id, from_on, n)
 
         out =
-          taken(check.id, by_key[pipe.to].entry,
-            pipe: n,
-            max_visits: pipe.max_visits,
-            exhausted_to: at_cap(pipe, next)
+          taken(
+            check.id,
+            by_key[pipe.to].entry,
+            [pipe: n, max_visits: pipe.max_visits] ++ at_cap(pipe, next)
           )
 
         {[check | steps], out ++ into ++ edges, {check.id, "false"}}
@@ -1540,7 +1627,8 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     plain_edges =
       for {pipe, n} <- plain, from != nil, by_key[pipe.to].entry != nil do
-        Parts.edge(from, by_key[pipe.to].entry, from_on, pipe: n, max_visits: pipe.max_visits)
+        origin = [pipe: n, max_visits: pipe.max_visits] ++ at_cap(pipe, nil)
+        Parts.edge(from, by_key[pipe.to].entry, from_on, origin)
       end
 
     {Enum.reverse(steps), Enum.reverse(edges, plain_edges)}
@@ -1567,9 +1655,27 @@ defmodule MishkaAutomation.Workflow.Draft do
     Enum.drop(checks, 1) ++ [fallback]
   end
 
-  defp at_cap(%{max_visits: nil}, _next), do: nil
-  defp at_cap(%{at_cap: "pipe"}, next), do: next
-  defp at_cap(_pipe, _next), do: nil
+  # What a capped pipe's edge does once its rounds are used up: "Take the next pipe" goes to
+  # `next`, or ends the path where there is none, as a condition that does not hold would;
+  # "Fail the run" leaves the edge with neither, so the run fails.
+  defp at_cap(%{max_visits: nil}, _next), do: []
+  defp at_cap(%{at_cap: "pipe"}, nil), do: [ends_at_cap: true]
+  defp at_cap(%{at_cap: "pipe"}, next), do: [exhausted_to: next]
+  defp at_cap(_pipe, _next), do: []
+
+  # A pipe a run takes only when something holds: its condition, or its Lua expression.
+  defp conditional?(%{script: script}) when is_binary(script), do: true
+  defp conditional?(pipe), do: pipe.condition != nil
+
+  defp condition_step(%{script: script} = pipe, n) when is_binary(script) do
+    %{
+      id: "pipe" <> @made <> Integer.to_string(n),
+      type: "condition",
+      name: pipe.label || gettext("Pipe %{n}", n: n),
+      pipe: n,
+      settings: %{"script" => script}
+    }
+  end
 
   defp condition_step(pipe, n) do
     rule = %{
@@ -1618,9 +1724,4 @@ defmodule MishkaAutomation.Workflow.Draft do
     do: found |> Map.delete(:edge) |> Map.put(:group, group)
 
   defp origin(_compiled, found, _key), do: found
-
-  defp error(field, message, where \\ []) do
-    found = Map.merge(%{field: field, action: :main_validator, message: message}, Map.new(where))
-    {:error, [found]}
-  end
 end

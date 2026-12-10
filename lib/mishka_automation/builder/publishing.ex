@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   @moduledoc """
   The manual create of the builder's Roll back form (`MishkaAutomation.Builder.RollBack`): it
   reads the workflow as the actor and runs `:restore`, so every policy and rule stays the
-  workflow's. The record it gives back names the version that is now live.
+  workflow's. The record it gives back names the version that is now live, and the draft's new
+  stamp (`stamp`, the workflow's `draft_revision`) and `saved_at`, which the open builder takes.
 
   ## The builder's stage
 
@@ -38,6 +39,7 @@ defmodule MishkaAutomation.Builder.Publishing do
 
   require Ash.Query
 
+  alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.{Scope, Version, Workflow}
   alias MishkaAutomation.Workflow.{Draft, ToDo}
 
@@ -57,6 +59,8 @@ defmodule MishkaAutomation.Builder.Publishing do
          workflow_id: done.id,
          number: number,
          draft: done.draft,
+         stamp: done.draft_revision,
+         saved_at: done.updated_at,
          said: said(opts[:action], number)
        })}
     end
@@ -94,7 +98,7 @@ defmodule MishkaAutomation.Builder.Publishing do
       {:ok, %{said: said(:publish, number)}}
     else
       {:error, reason} when is_binary(reason) -> {:error, reason}
-      {:error, error} -> {:error, MishkaGervaz.Errors.format_flash_message(error, Workflow)}
+      {:error, error} -> {:error, MishkaGervaz.Errors.extract_error_message(error, Workflow)}
     end
   end
 
@@ -286,12 +290,30 @@ defmodule MishkaAutomation.Builder.Publishing do
     end
   end
 
+  @doc """
+  What a publish of `workflow` (read with its `live_version`, as `read/1` hands it) changes, by
+  name (`MishkaAutomation.Resources.Calculations.VersionChanges.named/2`): the draft built as the
+  version would keep it, against the live version's definition; everything is new before the first
+  publish. A draft that does not build yet is compared as it is stored. No query.
+  """
+  @spec changes(Workflow.t() | nil) :: [%{kind: atom(), names: [String.t()]}]
+  def changes(%Workflow{} = workflow) do
+    live = workflow.live_version && workflow.live_version.definition
+    VersionChanges.named(live, built(workflow))
+  end
+
+  def changes(_workflow), do: []
+
+  defp built(workflow) do
+    case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
+      {:ok, definition} -> MishkaAutomation.Workflow.Definition.dump(definition)
+      {:error, _problems} -> workflow.draft
+    end
+  end
+
   defp changed?(_workflow, nil), do: true
 
   defp changed?(workflow, %Version{definition: stored}) do
-    case Draft.definition(workflow.draft, workflow.site_id, step_retries: workflow.step_retries) do
-      {:ok, definition} -> MishkaAutomation.Workflow.Definition.dump(definition) != stored
-      {:error, _problems} -> true
-    end
+    built(workflow) != stored
   end
 end

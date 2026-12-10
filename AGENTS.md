@@ -103,6 +103,7 @@ Before writing a new piece, find the same shape already built and follow it:
 | tenant rules, runtime state, boot, orchestration, provisioning | `mishka_cms_core/lib/mishka_cms_core/runtime/` (`handlers/`, `extension_provision.ex`, `extension_kit.ex`, `_tenant_required_errors.ex`) |
 | an extension's whole wiring: application, routes, sidebar, provision, kit, repo | `mishka_blog/lib/` and `mishka_document/lib/` |
 | plugins on installer events | `mishka_blog/lib/mishka_blog/plugins/` and `mishka_document/lib/mishka_document/plugins/` (`installer.ex`, `agent_operations.ex`, `page_*`, `sitemap_urls.ex`) |
+| every mishka_gervaz table, form, filter, search box, site picker and row action | `mishka_cms_core/lib/mishka_cms_core/runtime/resources/` (`page.ex`, `layout.ex`, `redirect.ex`), `mishka_blog/lib/mishka_blog/resources/` (`tag.ex`, `comment.ex`, `team.ex`) and `mishka_document/lib/mishka_document/resources/` (`section.ex`, `workspace_version.ex`) |
 | custom mishka_gervaz templates | `mishka_blog/lib/mishka_blog_web/templates/` (`post_card.ex`, `collection_card.ex`) and `mishka_document/lib/mishka_document_web/templates/`, with `MishkaCmsCoreWeb.Templates.CardChrome` |
 
 ## Hard rules
@@ -138,7 +139,9 @@ Before writing a new piece, find the same shape already built and follow it:
 6. **mishka_gervaz for every admin table and form**: declare them in the resource's DSL. When a list
    needs a shape the stock template cannot draw, write a custom template
    (`use MishkaGervaz.Table.Behaviours.Template`), as `MishkaBlogWeb.Templates.PostCard` does, not a
-   hand-written page.
+   hand-written page. Before declaring one, read how mishka_cms_core's runtime, mishka_blog and
+   mishka_document declare the same kind (the table in "Learn from the existing code") and follow
+   that shape: same sections, options, master and site handling, names.
 7. **Performance and safety first**: no `rescue`, `try` or `catch` on a path many users hit unless
    nothing else works; count the queries a change adds.
 8. **Local-only stays local**: an extension linked for development, and its config lines, are never
@@ -277,6 +280,12 @@ Before writing a new piece, find the same shape already built and follow it:
     plugin or pattern that already does it. When it exists, call it. When it does not, take the
     idea and the shape from how they solved the nearest problem, so ours reads like theirs. The
     commit or the handoff names what you checked (`deps/oban/lib/oban/...`).
+26. **One copy of each helper, in the closest folder of its callers**: a function written the same
+    way in two modules moves to `_helpers.ex` of the closest folder that holds every caller
+    (`lib/mishka_automation/_helpers.ex` → `MishkaAutomation.Helpers` for the whole project,
+    `engine/_helpers.ex` → `MishkaAutomation.Engine.Helpers` for one folder), and to
+    `__helpers/<topic>.ex` once that file grows. Pure functions with `@doc`, `@spec` and a test; the
+    full rules are in the `mishka-code-design` skill, `references/structure.md`.
 
 ## Planning
 
@@ -320,6 +329,17 @@ with its board in the design site. Never write Playwright or Wallaby tests for t
 switch to another browser on your own. Chrome cannot reach a server started inside the agent's
 sandbox (`FRICTION.md`), so the owner starts the server, or it runs outside the sandbox. Report what was checked,
 what broke, and the page's console and server log errors.
+
+**Dev data for a hand check**: a new permission in `MishkaAutomation.Provision.permissions/0` is on
+the local site only after `MishkaCmsCore.Install.Bootstrap.ensure_permissions(MishkaAutomation.Provision.permissions())`
+runs against the dev database. To end a card without waiting, set its `until` in UTC
+(`(now() at time zone 'utc') - interval '1 minute'`; `until` is stored in UTC and psql's `now()`
+is local) and the `:expire` trigger ends it within a minute, or run the Wait `:expire` action as
+`test/mishka_automation/decisions/card_test.exs` does.
+
+**A new or changed route**: the router reads the extension's routes when it compiles, with no
+tracked dependency, so a new address answers 404 until `MIX_ENV=test mix compile --force` (tests)
+and `mix compile --force` in the host. Touching the router file does not help.
 
 **Fast, always**: run `mix test --slowest 10` on what changed; a slow test is found, its cause named
 and refactored before the commit.

@@ -5,8 +5,12 @@
 defmodule MishkaAutomation.Application do
   @moduledoc """
   Mishka Automation's OTP application. It supervises the mishka_installer hooks the extension
-  ships, each of which registers on its event when it starts, and the dynamic supervisor the
-  engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`).
+  ships, each of which registers on its event when it starts, the dynamic supervisor the
+  engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`), the
+  registry a job lends the person a run's steps act as through (`MishkaAutomation.Engine.Actor`), the task
+  supervisor every Lua script runs under (`MishkaAutomation.Script`), the writer of agent receipts
+  (`MishkaAutomation.Receipts.Writer`), and the bridges that turn listed telemetry events and PubSub messages into signals
+  (`MishkaAutomation.Triggers.Bridges`).
   """
 
   use Application
@@ -20,8 +24,9 @@ defmodule MishkaAutomation.Application do
   # The role accounts of a development site's seed (`installer:seed`).
   @seed [MishkaAutomation.Hooks.Seed]
 
-  # The gate of every Automation setting (`settings:register`).
-  @settings [MishkaAutomation.Hooks.AutomationSettings]
+  # The gate of every Automation setting, and a switch for each notice it sends
+  # (`settings:register`).
+  @settings [MishkaAutomation.Hooks.AutomationSettings, MishkaAutomation.Hooks.NoticeSettings]
 
   # Track D: the site's defaults for decision cards (`settings:register`), and the Decisions
   # page's own tabs (`dashboard:page_parts`).
@@ -65,6 +70,12 @@ defmodule MishkaAutomation.Application do
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
   @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
+  # Runs in the core's activity log (`activity:sources`).
+  @activity_sources [MishkaAutomation.Activity]
+
+  # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`).
+  @receipts [MishkaAutomation.Hooks.SaveReceipts]
+
   @doc """
   Every mishka_installer hook this extension ships, all of which `start/2` supervises. A hook
   left out of it never registers, so the event it listens on never reaches it. The builder's (the
@@ -89,6 +100,8 @@ defmodule MishkaAutomation.Application do
         @runs_page ++
         @templates_page ++
         @projects_page ++
+        @activity_sources ++
+        @receipts ++
         builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
@@ -100,10 +113,14 @@ defmodule MishkaAutomation.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      {DynamicSupervisor, name: MishkaAutomation.Engine.Instances, strategy: :one_for_one}
-      | plugins()
-    ]
+    children =
+      [
+        {DynamicSupervisor, name: MishkaAutomation.Engine.Instances, strategy: :one_for_one},
+        {Registry, keys: :duplicate, name: MishkaAutomation.Engine.Actor.registry()},
+        {Task.Supervisor, name: MishkaAutomation.Script.tasks()},
+        MishkaAutomation.Receipts.Writer
+      ] ++
+        plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 
     Supervisor.start_link(children, strategy: :one_for_one, name: MishkaAutomation.Supervisor)
   end

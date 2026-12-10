@@ -5,13 +5,13 @@
 defmodule MishkaAutomation.Resources.Changes.EmitBranchEnded do
   @moduledoc """
   Emits `:branch_ended` (`MishkaAutomation.Engine.Signals`) once a `MishkaAutomation.Branch` has ended,
-  with how many of its items succeeded and failed: one item for a branch, each entry of its
+  with how many of its items succeeded and failed, and whether a person refused it (`refused`): one item for a branch, each entry of its
   `output["items"]` for a chunk of a for-each. Its gate counts them in this transaction.
 
   ## Telemetry
 
   `[:mishka_cms, :automation_branch, :ended]` once the signal is delivered, with `:site_id`,
-  `:run_id`, `:gate_id`, `:branch_id` and `:state`; measurements `:ok` and `:failed`.
+  `:run_id`, `:gate_id`, `:branch_id` and `:state`; measurements `:ok`, `:refused` and `:failed`.
   """
 
   use Ash.Resource.Change
@@ -22,16 +22,18 @@ defmodule MishkaAutomation.Resources.Changes.EmitBranchEnded do
   def change(changeset, _opts, _context) do
     Ash.Changeset.after_action(changeset, fn changeset, branch ->
       {ok, failed} = counts(branch)
+      refused = refused(branch)
 
       with :ok <-
              Ash.Signals.emit(changeset, Signals, :branch_ended, %{
                gate_id: branch.gate_id,
                ok: ok,
+               refused: refused,
                failed: failed
              }) do
         :telemetry.execute(
           [:mishka_cms, :automation_branch, :ended],
-          %{ok: ok, failed: failed},
+          %{ok: ok, refused: refused, failed: failed},
           %{
             site_id: branch.site_id,
             run_id: branch.run_id,
@@ -55,4 +57,7 @@ defmodule MishkaAutomation.Resources.Changes.EmitBranchEnded do
 
   def counts(%{state: :succeeded}), do: {1, 0}
   def counts(%{state: :failed}), do: {0, 1}
+
+  defp refused(%{state: :succeeded, refused: true}), do: 1
+  defp refused(_branch), do: 0
 end

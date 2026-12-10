@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   use Ash.Resource.Change
 
   alias Ash.Changeset
+  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Resources.Changes.SaveDraft
 
   @impl true
@@ -49,7 +50,7 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   defp then(answer) when answer in ["stop", "next", "owner"], do: String.to_existing_atom(answer)
   defp then(_answer), do: nil
 
-  defp first_draft(%{} = draft) when map_size(draft) > 0, do: stringify(draft)
+  defp first_draft(%{} = draft) when map_size(draft) > 0, do: Value.string_keys(draft)
   defp first_draft(_draft), do: %{"triggers" => [%{"type" => "manual"}], "steps" => []}
 
   defp answered(draft, given, _arguments) when is_map(given) and map_size(given) > 0, do: draft
@@ -108,12 +109,16 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   defp put_in_draft(draft, [key], value), do: Map.put(draft, key, value)
 
   defp put_in_draft(draft, [key | rest], value),
-    do: Map.put(draft, key, put_in_draft(stringify(Map.get(draft, key) || %{}), rest, value))
+    do:
+      Map.put(
+        draft,
+        key,
+        put_in_draft(Value.string_keys(Map.get(draft, key) || %{}), rest, value)
+      )
 
   defp named(draft, name) when is_binary(name),
-    do: Map.update(draft, "meta", %{"name" => name}, &Map.put(stringify(&1), "name", name))
+    do:
+      Map.update(draft, "meta", %{"name" => name}, &Map.put(Value.string_keys(&1), "name", name))
 
   defp named(draft, _name), do: draft
-
-  defp stringify(map), do: Map.new(map, fn {key, value} -> {to_string(key), value} end)
 end

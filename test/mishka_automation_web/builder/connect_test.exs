@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomationWeb.Builder.Document
@@ -60,16 +61,6 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     %{workflow: workflow, admin: admin, project: project}
   end
 
-  defp session do
-    [token] =
-      for token <- EditorSessionState.tokens(),
-          match?({:ok, %DocumentSession{}}, DocumentSession.fetch(token)),
-          do: token
-
-    {:ok, session} = DocumentSession.fetch(token)
-    session
-  end
-
   defp line(view, from, to) do
     view
     |> element("#pb-graph")
@@ -90,16 +81,19 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
 
   test "a line forwards is a plain pipe, one undo step", %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    before = length(session().past)
+    before = length(session(workflow).past)
 
     line(view, "decide", "publish")
 
     assert_reply(view, %{ok: true})
 
     assert [%{tone: :plain, max_visits: nil}] =
-             Enum.filter(session().document.edges, &(&1.from == "decide" and &1.to == "publish"))
+             Enum.filter(
+               session(workflow).document.edges,
+               &(&1.from == "decide" and &1.to == "publish")
+             )
 
-    assert length(session().past) == before + 1
+    assert length(session(workflow).past) == before + 1
   end
 
   defp shape(%{document: graph}),
@@ -109,18 +103,18 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
     line(view, "decide", "publish")
-    [%{id: pipe}] = Enum.filter(session().document.edges, &(&1.from == "collect"))
-    before = shape(session())
-    past = length(session().past)
+    [%{id: pipe}] = Enum.filter(session(workflow).document.edges, &(&1.from == "collect"))
+    before = shape(session(workflow))
+    past = length(session(workflow).past)
 
     view |> element("#pb-graph") |> render_hook("select", %{"type" => "node", "id" => "wait"})
     render_hook(view, "shortcut", %{"key" => "delete"})
 
-    refute MishkaCmsBuilder.Graph.get(session().document, "decide")
-    refute MishkaCmsBuilder.Graph.get(session().document, "wait")
-    assert [%{id: ^pipe, from: "collect", to: "publish"}] = session().document.edges
-    assert length(session().past) == past + 1
-    assert hd(session().past).label == "Removed the step and its empty group Decide"
+    refute MishkaCmsBuilder.Graph.get(session(workflow).document, "decide")
+    refute MishkaCmsBuilder.Graph.get(session(workflow).document, "wait")
+    assert [%{id: ^pipe, from: "collect", to: "publish"}] = session(workflow).document.edges
+    assert length(session(workflow).past) == past + 1
+    assert hd(session(workflow).past).label == "Removed the step and its empty group Decide"
 
     assert view |> element("#flash-info") |> render() =~
              "Removed the step and its empty group Decide."
@@ -129,25 +123,25 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     refute render(view) =~ "Press ⌘Z"
 
     render_hook(view, "shortcut", %{"key" => "undo"})
-    assert shape(session()) == before
+    assert shape(session(workflow)) == before
   end
 
   test "the Inspector's Remove on a group's last step takes the group too, as one undo step",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    before = shape(session())
+    before = shape(session(workflow))
 
     view |> element("#pb-graph") |> render_hook("select", %{"type" => "node", "id" => "wait"})
     view |> element("#step-remove") |> render_click()
     view |> element("#step-remove-confirm") |> render_click()
 
-    refute MishkaCmsBuilder.Graph.get(session().document, "decide")
-    assert session().document.edges == []
+    refute MishkaCmsBuilder.Graph.get(session(workflow).document, "decide")
+    assert session(workflow).document.edges == []
     assert render(view) =~ "Removed the step and its empty group Decide"
     assert has_element?(view, "#flash-info-undo")
 
     render_hook(view, "shortcut", %{"key" => "undo"})
-    assert shape(session()) == before
+    assert shape(session(workflow)) == before
   end
 
   test "a step beside the trigger of its start group leaves the group",
@@ -156,9 +150,9 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
 
     render_hook(view, "ctx", %{"action" => "remove", "type" => "node", "id" => "fetch"})
 
-    assert MishkaCmsBuilder.Graph.get(session().document, "collect")
-    refute MishkaCmsBuilder.Graph.get(session().document, "fetch")
-    assert hd(session().past).label == "Removed a step"
+    assert MishkaCmsBuilder.Graph.get(session(workflow).document, "collect")
+    refute MishkaCmsBuilder.Graph.get(session(workflow).document, "fetch")
+    assert hd(session(workflow).past).label == "Removed a step"
   end
 
   test "an empty group between two pipes, deleted, leaves the first pipe running on; undo puts it back",
@@ -179,16 +173,16 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
       )
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    [%{id: pipe}] = Enum.filter(session().document.edges, &(&1.from == "collect"))
-    before = session().document.edges
+    [%{id: pipe}] = Enum.filter(session(workflow).document.edges, &(&1.from == "collect"))
+    before = session(workflow).document.edges
 
     render_hook(view, "ctx", %{"action" => "remove", "type" => "container", "id" => "decide"})
 
-    refute MishkaCmsBuilder.Graph.get(session().document, "decide")
-    assert [%{id: ^pipe, from: "collect", to: "publish"}] = session().document.edges
+    refute MishkaCmsBuilder.Graph.get(session(workflow).document, "decide")
+    assert [%{id: ^pipe, from: "collect", to: "publish"}] = session(workflow).document.edges
 
     render_hook(view, "shortcut", %{"key" => "undo"})
-    assert session().document.edges == before
+    assert session(workflow).document.edges == before
   end
 
   test "a line back to a group the run passed opens the loop form on the two groups", %{
@@ -196,14 +190,43 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     workflow: workflow
   } do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    edges = session().document.edges
+    edges = session(workflow).document.edges
 
     line(view, "decide", "collect")
 
     assert has_element?(view, "[data-testid=builder-form-add_loop]")
     assert has_element?(view, "select[name='form[from]'] option[selected][value=decide]")
     assert has_element?(view, "select[name='form[to]'] option[selected][value=collect]")
-    assert session().document.edges == edges
+    assert session(workflow).document.edges == edges
+  end
+
+  test "the loop form makes a Lua loop that goes round while its expression is true", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    line(view, "decide", "collect")
+
+    assert has_element?(view, "select[name='form[while]']")
+    assert has_element?(view, "select[name='form[value]']")
+    refute has_element?(view, "textarea[name='form[script]']")
+
+    loop = "[data-testid=builder-form-add_loop] form"
+    view |> form(loop, %{"form" => %{"while" => "lua"}}) |> render_change()
+
+    refute has_element?(view, "select[name='form[value]']")
+    refute has_element?(view, "[name='form[compared_with]']")
+    assert has_element?(view, "[data-language=lua] textarea[name='form[script]']")
+
+    view
+    |> form(loop, %{"form" => %{"while" => "lua", "script" => "round < 2", "rounds" => "3"}})
+    |> render_submit()
+
+    edge = Enum.find(session(workflow).document.edges, &(&1.from == "decide"))
+    assert edge.to == "collect"
+    assert edge.max_visits == 3
+    assert edge.data["kind"] == "script_loop"
+    assert edge.data["script"] == "round < 2"
   end
 
   test "a line to its own group is refused in the rule's words", %{
@@ -211,18 +234,18 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     workflow: workflow
   } do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    edges = session().document.edges
+    edges = session(workflow).document.edges
 
     line(view, "decide", "decide")
 
     assert_reply(view, %{ok: false})
     assert render(view) =~ "For the same group, add a loop."
-    assert session().document.edges == edges
+    assert session(workflow).document.edges == edges
   end
 
   describe "a pipe's end carried to another group" do
-    defp edge_id(from, to),
-      do: Enum.find(session().document.edges, &(&1.from == from and &1.to == to)).id
+    defp edge_id(workflow, from, to),
+      do: Enum.find(session(workflow).document.edges, &(&1.from == from and &1.to == to)).id
 
     defp reconnect(view, id, side, to) do
       view
@@ -234,30 +257,33 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
       line(view, "decide", "publish")
 
-      reconnect(view, edge_id("decide", "publish"), "from", "collect")
+      reconnect(view, edge_id(workflow, "decide", "publish"), "from", "collect")
 
-      assert Enum.any?(session().document.edges, &(&1.from == "collect" and &1.to == "publish"))
+      assert Enum.any?(
+               session(workflow).document.edges,
+               &(&1.from == "collect" and &1.to == "publish")
+             )
     end
 
     test "to its own group is refused in the rule's words", %{conn: conn, workflow: workflow} do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-      edges = session().document.edges
+      edges = session(workflow).document.edges
 
-      html = reconnect(view, edge_id("collect", "decide"), "to", "collect")
+      html = reconnect(view, edge_id(workflow, "collect", "decide"), "to", "collect")
 
       assert html =~ "For the same group, add a loop."
-      assert session().document.edges == edges
+      assert session(workflow).document.edges == edges
     end
 
     test "onto two groups a pipe already joins is refused", %{conn: conn, workflow: workflow} do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
       line(view, "collect", "publish")
-      edges = session().document.edges
+      edges = session(workflow).document.edges
 
-      html = reconnect(view, edge_id("collect", "publish"), "to", "decide")
+      html = reconnect(view, edge_id(workflow, "collect", "publish"), "to", "decide")
 
       assert html =~ "These groups already have a pipe."
-      assert session().document.edges == edges
+      assert session(workflow).document.edges == edges
     end
 
     test "backwards with no cap is refused, since a pipe back is a loop", %{
@@ -266,24 +292,24 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     } do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
       line(view, "decide", "publish")
-      edges = session().document.edges
+      edges = session(workflow).document.edges
 
-      html = reconnect(view, edge_id("decide", "publish"), "to", "collect")
+      html = reconnect(view, edge_id(workflow, "decide", "publish"), "to", "collect")
 
       assert html =~ "A pipe back is a loop"
-      assert session().document.edges == edges
+      assert session(workflow).document.edges == edges
     end
   end
 
   describe "a step put on a pipe" do
-    defp splice(entry_or_node, edge_id) do
-      %{document: graph} = session()
+    defp splice(workflow, entry_or_node, edge_id) do
+      %{document: graph} = session(workflow)
       document = MishkaCmsBuilder.Graph.dump(graph)
       edge = Enum.find(document.edges, &(&1.id == edge_id))
 
       with {:ops, ops, label} <-
              Document.splice(entry_or_node, edge, document, %{id: nil, actor: nil}) do
-        DocumentSession.apply_ops(session().token, ops, label, [])
+        DocumentSession.apply_ops(session(workflow).token, ops, label, [])
       end
     end
 
@@ -292,12 +318,12 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
       workflow: workflow
     } do
       {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
-      [%{id: pipe}] = session().document.edges
-      before = length(session().past)
+      [%{id: pipe}] = session(workflow).document.edges
+      before = length(session(workflow).past)
 
-      assert {:ok, _session} = splice(%{type: "delay", label: "Wait"}, pipe)
+      assert {:ok, _session} = splice(workflow, %{type: "delay", label: "Wait"}, pipe)
 
-      graph = session().document
+      graph = session(workflow).document
       assert %{from: "collect", to: middle} = Enum.find(graph.edges, &(&1.id == pipe))
       assert middle not in ["collect", "decide"]
       assert [%{type: "delay"}] = MishkaCmsBuilder.Graph.nodes_of(graph, middle)
@@ -305,7 +331,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
       assert [%{tone: :plain}] =
                Enum.filter(graph.edges, &(&1.from == middle and &1.to == "decide"))
 
-      assert length(session().past) == before + 1
+      assert length(session(workflow).past) == before + 1
 
       boxes = MishkaCmsBuilder.Graph.Layout.boxes(graph)
       new = boxes[middle]
@@ -322,16 +348,16 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
       workflow: workflow
     } do
       {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
-      [%{id: pipe}] = session().document.edges
-      plain = MishkaCmsBuilder.Graph.dump(session().document)
+      [%{id: pipe}] = session(workflow).document.edges
+      plain = MishkaCmsBuilder.Graph.dump(session(workflow).document)
       {:ok, node} = Document.new_node(%{type: "delay", label: "Wait"}, plain, %{})
 
-      assert {:ok, _session} = splice(node, pipe)
+      assert {:ok, _session} = splice(workflow, node, pipe)
 
-      %{to: middle} = Enum.find(session().document.edges, &(&1.id == pipe))
+      %{to: middle} = Enum.find(session(workflow).document.edges, &(&1.id == pipe))
 
       assert [%{id: id, type: "delay"}] =
-               MishkaCmsBuilder.Graph.nodes_of(session().document, middle)
+               MishkaCmsBuilder.Graph.nodes_of(session(workflow).document, middle)
 
       assert id == node["id"]
     end
@@ -341,11 +367,11 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
       workflow: workflow
     } do
       {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id))
-      [%{id: pipe}] = session().document.edges
+      [%{id: pipe}] = session(workflow).document.edges
 
-      assert {:ok, _session} = splice("wait", pipe)
+      assert {:ok, _session} = splice(workflow, "wait", pipe)
 
-      graph = session().document
+      graph = session(workflow).document
       %{to: middle} = Enum.find(graph.edges, &(&1.id == pipe))
       assert [%{id: "wait"}] = MishkaCmsBuilder.Graph.nodes_of(graph, middle)
     end

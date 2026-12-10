@@ -10,9 +10,29 @@ defmodule MishkaAutomation do
   `MishkaAutomation.WorkflowDraft`s. The admin
   pages, the sidebar entry and the install plugin are wired in `MishkaAutomationWeb.Routes` and
   `MishkaAutomationWeb.SidebarMenu`.
+
+  ## What a Lua script may call
+
+  A script step (`MishkaAutomation.StepType.Script`) calls only the actions labelled `:script`
+  below (`AshLua.Domain`), as the run's actor on the run's site, through every policy: today
+  reading the site's runs (`automation.runs.list`) and workflows (`automation.workflows.list`).
+  `MishkaAutomation.Script` builds the surface from these labels once.
   """
 
-  use Ash.Domain, otp_app: :mishka_automation, validate_config_inclusion?: false
+  use Ash.Domain,
+    otp_app: :mishka_automation,
+    validate_config_inclusion?: false,
+    extensions: [AshLua.Domain]
+
+  lua do
+    namespace "automation.runs" do
+      action :list, MishkaAutomation.Run, :read, labels: [:script]
+    end
+
+    namespace "automation.workflows" do
+      action :list, MishkaAutomation.Workflow, :read, labels: [:script]
+    end
+  end
 
   resources do
     resource MishkaAutomation.Builder.Rename
@@ -20,8 +40,13 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.AddPipe
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.ConditionSetup
+    resource MishkaAutomation.Builder.ScriptSetup
+    resource MishkaAutomation.Builder.ScriptTry
+    resource MishkaAutomation.Builder.ScriptHelpSearch
     resource MishkaAutomation.Builder.AskSetup
+    resource MishkaAutomation.Builder.NotifySetup
     resource MishkaAutomation.Builder.StepGuard
+    resource MishkaAutomation.Builder.StepSandbox
     resource MishkaAutomation.Builder.RunLimit
     resource MishkaAutomation.Builder.GroupSetup
     resource MishkaAutomation.Builder.PipeRule
@@ -30,6 +55,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.PublishNote
     resource MishkaAutomation.Builder.TryDraft
     resource MishkaAutomation.Builder.RenameWorkflow
+    resource MishkaAutomation.Builder.TellOwner
+    resource MishkaAutomation.Builder.CompareVersions
 
     resource MishkaAutomation.Project do
       define :create_project, action: :create
@@ -136,6 +163,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Decisions.RejectForm
     resource MishkaAutomation.Decisions.ChangesForm
     resource MishkaAutomation.Decisions.RulesForm
+    resource MishkaAutomation.Decisions.DeckForm
 
     resource MishkaAutomation.RunExport do
       define :make_run_export, action: :make
@@ -160,6 +188,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Connection do
       define :create_connection, action: :create
       define :get_connection, action: :read, get_by: :id
+      define :get_connection_by_slug, action: :by_slug, args: [:slug], get?: true
       define :list_connections, action: :read
       define :update_connection, action: :update
       define :destroy_connection, action: :destroy
@@ -172,6 +201,15 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.ConnectionCall do
       define :record_connection_call, action: :record
     end
+
+    resource MishkaAutomation.Receipt do
+      define :get_receipt, action: :get_by_receipt_id, args: [:receipt_id]
+      define :recent_receipts, action: :recent
+      define :master_recent_receipts, action: :master_recent
+      define :purge_receipts, action: :purge
+    end
+
+    resource MishkaAutomation.ConnectionChange
 
     resource MishkaAutomation.BlockRule do
       define :block_step, action: :create, args: [:pattern, :why]
@@ -258,7 +296,8 @@ defmodule MishkaAutomation do
   Sends the named signal `name` on `site_id`: every trigger of the site that listens on it gets a
   `:hear` job with `payload` and `event_id` (`opts`), and so starts its workflow (the Trigger's
   `:signal` action, `MishkaAutomation.Resources.Actions.SignalTriggers`). For another extension or
-  a step. Answers how many triggers were queued.
+  a step; to send one on a telemetry event or a PubSub message with no code, list a bridge
+  (`MishkaAutomation.Triggers.Bridges`). Answers how many triggers were queued.
   """
   @spec signal(String.t(), String.t(), map(), keyword()) :: non_neg_integer()
   defdelegate signal(site_id, name, payload \\ %{}, opts \\ []),
