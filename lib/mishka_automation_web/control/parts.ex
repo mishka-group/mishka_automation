@@ -1599,7 +1599,12 @@ defmodule MishkaAutomationWeb.Control.Parts do
       <div class="text-[13.5px] font-bold text-[#17161a]" data-testid="control-log-empty-title">
         {if @quiet?, do: gettext("Nothing happened yet"), else: gettext("No event matches")}
       </div>
-      <div class="max-w-[420px] text-xs font-medium text-[#6f6d68]">{@text}</div>
+      <div
+        class="min-w-0 max-w-[min(420px,100%)] text-xs font-medium text-[#6f6d68] [overflow-wrap:anywhere]"
+        data-testid="control-log-empty-text"
+      >
+        {@text}
+      </div>
       <Components.action_button
         :if={!@quiet?}
         phx-click="clear_filters"

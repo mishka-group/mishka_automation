@@ -527,6 +527,13 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert lines(view) == []
     assert has_element?(view, "[data-testid=control-log-empty-title]", "No event matches")
     assert has_element?(view, "[data-testid=control-log-clear]")
+
+    long = String.duplicate("unbroken", 15)
+    view = open(ctx.admin, @path <> "?q=" <> long)
+    assert text(view, "[data-testid=control-log-empty-text]") =~ long
+
+    assert view |> element("[data-testid=control-log-empty-text]") |> render() =~
+             "[overflow-wrap:anywhere]"
   end
 
   test "a filter over a window with no event says no event matches, and no count says 0 of 0",
