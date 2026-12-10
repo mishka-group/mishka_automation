@@ -191,7 +191,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert href(view, "overview-band-waiting") == "/admin/dashboard/automation/decisions"
 
       assert href(view, "overview-pulse-asked") ==
-               "/admin/dashboard/automation/runs?state=asked&range=today"
+               "/admin/dashboard/automation/runs?state=asked&range=24h"
 
       assert href(view, "overview-ladder-1") ==
                "/admin/dashboard/automation/workflows?level=1"
@@ -226,6 +226,25 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       {:ok, week} = Page.pulse(ctx.admin, "7d")
       assert length(week) == 28
       assert Enum.sum(Enum.map(week, & &1.failed)) == 1
+    end
+
+    test "the three numbers under the bars count the runs the bars draw, in either span", ctx do
+      start = RunList.since("24h", DateTime.utc_now(), RunList.zone(ctx.site.id))
+      run!(ctx, ctx.failing, %{state: :failed, inserted_at: start})
+      run!(ctx, ctx.healthy, %{state: :succeeded, asked: true, inserted_at: start})
+
+      for span <- ["24h", "7d"] do
+        {:ok, %{bars: bars, runs: runs}} = Page.fetch(:pulse, ctx.admin, span)
+        assert runs.failed == Enum.sum(Enum.map(bars, & &1.failed)), span
+        assert runs.asked == Enum.sum(Enum.map(bars, & &1.asked)), span
+        assert runs.failed == 2
+      end
+
+      view = open(ctx.admin)
+      assert value(view, "overview-pulse-asked") == "2"
+
+      assert href(view, "overview-pulse-failed") ==
+               "/admin/dashboard/automation/runs?state=failed&range=24h"
     end
 
     test "a state chip lights its squares in the browser, with no call to the server", ctx do

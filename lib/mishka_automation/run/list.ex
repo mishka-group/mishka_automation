@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Run.List do
 
     * `filter/2`, the filters of the list, each from an argument of the read: the words of the
       search (`q`), the state (`state`, the words of #29's State select), the project
-      (`project_id`), what started the run (`by`, its `started_by_kind`), the time range (`range`)
+      (`project_id`), what started the run (`by`, its `started_by_kind`), the time range (`range`:
+      today, the last 24 hours, the last 7 or 30 days)
       and the workflow (`workflow_id`). They add up. What another extension filters on is
       `extra`, handed to the `"automation:runs:filters"` event (see `extra/2`).
     * `loads/1`, what one row loads: its shown state, the person who started it (for
@@ -74,7 +75,7 @@ defmodule MishkaAutomation.Run.List do
     {"signal", :signal}
   ]
 
-  @ranges ~w(today week month)
+  @ranges ~w(today 24h week month)
   @tiles_event [:mishka_cms, :automation_runs, :tiles]
   @filters_event MishkaAutomation.Events.runs_filters()
 
@@ -95,7 +96,10 @@ defmodule MishkaAutomation.Run.List do
     Enum.reject(@starters, fn {word, _kind} -> word == "chat" and not Features.on?(:chat) end)
   end
 
-  @doc "The time ranges: today, the last 7 days and the last 30 days."
+  @doc """
+  The time ranges: today, the last 24 hours (the Overview's pulse, so its numbers and their links
+  cover its bars' span), the last 7 days and the last 30 days.
+  """
   @spec ranges() :: [String.t()]
   def ranges, do: @ranges
 
@@ -106,10 +110,24 @@ defmodule MishkaAutomation.Run.List do
 
   @doc """
   When `range` starts, in UTC: for `today` the midnight that began `now`'s day in `zone` (the
-  site's, `zone/1`), seven and thirty days before `now` for `week` and `month`.
+  site's, `zone/1`); for `24h` the start of the clock hour 23 hours before `now`'s in `zone`, the
+  first of the 24 hourly bars of the Overview's pulse; seven and thirty days before `now` for
+  `week` and `month`.
   """
   @spec since(String.t(), DateTime.t(), String.t()) :: DateTime.t()
   def since(range, now \\ DateTime.utc_now(), zone \\ "Etc/UTC")
+
+  def since("24h", now, zone) do
+    local =
+      case DateTime.shift_zone(now, zone) do
+        {:ok, local} -> local
+        {:error, _unknown_zone} -> now
+      end
+
+    hour = DateTime.add(now, -(local.minute * 60 + local.second), :second)
+    DateTime.add(%{hour | microsecond: {0, 6}}, -23, :hour)
+  end
+
   def since("week", now, _zone), do: DateTime.add(now, -7, :day)
   def since("month", now, _zone), do: DateTime.add(now, -30, :day)
 

@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   The page is thin. Five tiles count the runs (`MishkaAutomation.Run.List.tiles/2`, a block that
   reads by itself, `MishkaCmsCoreWeb.Live.Admin.Panel`) and each one filters the list; the list is
   `MishkaAutomationWeb.Run.Table`, `MishkaAutomation.Run`'s gervaz table. The page owns its
-  address in #29's parameters, `state`, `q`, `project`, `by`, `range` (today, week, month) and
+  address in #29's parameters, `state`, `q`, `project`, `by`, `range` (today, week, month, and
+  24h, which the Overview's pulse links to and the Time control shows only while it is picked) and
   `workflow` (the runs of one workflow, as its page's "All runs of this workflow" opens it: a chip
   above the list names it and clears it), which every control changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`),
   so a shared link opens the same list. Search, State and Started by are the table's own filters in
@@ -314,6 +315,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
         workflows: count(tiles.workflows)
       )
 
+  def sub(tiles, "24h"),
+    do:
+      gettext("%{count} in the last 24 hours across %{workflows} workflows",
+        count: count(tiles.total),
+        workflows: count(tiles.workflows)
+      )
+
   def sub(tiles, "month"),
     do:
       gettext("%{count} in the last 30 days across %{workflows} workflows",
@@ -329,12 +337,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       )
 
   @doc false
-  def range_options,
-    do: [
+  def range_options(picked) do
+    [
       %{value: "today", label: gettext("Today")},
+      picked == "24h" && %{value: "24h", label: gettext("24 hours")},
       %{value: "week", label: gettext("7 days")},
       %{value: "month", label: gettext("30 days")}
     ]
+    |> Enum.filter(& &1)
+  end
+
+  @doc false
+  def export_range("24h"), do: "today"
+  def export_range(range), do: range || "today"
 
   @doc false
   def part_variant(%{tone: tone}) when tone in [:primary, :danger], do: tone

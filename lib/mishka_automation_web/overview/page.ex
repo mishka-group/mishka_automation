@@ -27,7 +27,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
       and its levels the ladder as Trust and budgets does
       (`MishkaAutomationWeb.Trust.Page.ladder/1`), so neither is read again.
     * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate
-      read for today, and one for the last 7 days while the pulse shows them.
+      read for today (the band), and one for the last 7 days while the pulse shows them; over the
+      last 24 hours the three numbers under the pulse are summed from its bars, no query.
     * the pulse (`pulse/3`): one aggregate read of the runs, three counts per bar.
     * the cards waiting (`waiting/1`): the first three of the deck of Decisions
       (`MishkaAutomation.Wait`'s `:deck_waiting`), and one aggregate read of the whole deck for
@@ -58,6 +59,14 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @lanes 6
   @waiting 3
 
+  @doc """
+  The range of the Runs list (`MishkaAutomation.Run.List.ranges/0`) a span of the pulse covers:
+  `week` for the last 7 days, `24h` for the last 24 hours.
+  """
+  @spec pulse_range(String.t()) :: String.t()
+  def pulse_range("7d"), do: "week"
+  def pulse_range(_day), do: "24h"
+
   @doc "The groupings of the floor: by project, by level, and by site for a master on All sites."
   @spec floors() :: [String.t()]
   def floors, do: @floors
@@ -75,8 +84,9 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
     * `:floor` - `squares/1`;
     * `:runs` - today's runs (`MishkaAutomation.Run.List.run_counts/3`);
-    * `:pulse` - `%{bars:, week:}`: the bars of `pulse/3`, and the runs of the last 7 days while
-      the pulse shows them (nil otherwise);
+    * `:pulse` - `%{bars:, runs:}`: the bars of `pulse/3`, and the runs of the same span: summed
+      from the bars over the last 24 hours (the Runs list's `24h`, which starts at the first bar),
+      `MishkaAutomation.Run.List.run_counts/3` of the last 7 days (`pulse_range/1`);
     * `:waiting` - `waiting/2`;
     * `:lanes` - `%{lanes:, drop:}`: `lanes/1` and the drop of the first one (`drop/2`);
     * `:trust` - `trust/2`.
@@ -89,10 +99,14 @@ defmodule MishkaAutomationWeb.Overview.Page do
   def fetch(:floor, user, _pulse, _now), do: squares(user)
   def fetch(:runs, user, _pulse, _now), do: {:ok, RunList.run_counts(user, "today")}
 
-  def fetch(:pulse, user, span, now) do
-    with {:ok, bars} <- pulse(user, span, now) do
-      {:ok, %{bars: bars, week: if(span == "7d", do: RunList.run_counts(user, "week"))}}
+  def fetch(:pulse, user, "7d", now) do
+    with {:ok, bars} <- pulse(user, "7d", now) do
+      {:ok, %{bars: bars, runs: RunList.run_counts(user, pulse_range("7d"))}}
     end
+  end
+
+  def fetch(:pulse, user, span, now) do
+    with {:ok, bars} <- pulse(user, span, now), do: {:ok, %{bars: bars, runs: bar_runs(bars)}}
   end
 
   def fetch(:waiting, user, _pulse, _now), do: waiting(user)
@@ -108,7 +122,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   @doc """
   Everything the page shows for `user`, the pulse over `pulse` (`"24h"` or `"7d"`): `%{floor:,
-  runs:, week:, pulse:, waiting:, lanes:, drop:, trust:}`, each part read as `fetch/4` reads it
+  runs:, pulse_runs:, pulse:, waiting:, lanes:, drop:, trust:}`, each part read as `fetch/4` reads it
   and nil when it failed. See the moduledoc for its queries.
   """
   @spec read(map(), String.t()) :: map()
@@ -126,7 +140,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
     %{
       floor: got.floor,
       runs: got.runs,
-      week: got.pulse && got.pulse.week,
+      pulse_runs: got.pulse && got.pulse.runs,
       pulse: got.pulse && got.pulse.bars,
       waiting: got.waiting,
       lanes: got.lanes && got.lanes.lanes,
@@ -248,8 +262,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @doc """
   The runs `user` reads over `span`, as the pulse's bars: for `"24h"` one bar a clock hour of the
   site's zone, the last one this hour so far; for `"7d"` one bar each six hours, 28 of them. Each
-  bar is `%{at:, ok:, asked:, failed:, now?:}`: the runs that started in it and finished well, that
-  finished after asking a person, and that failed. One aggregate read.
+  bar is `%{at:, ok:, asked:, failed:, total:, now?:}`: the runs that started in it and finished
+  well, that finished after asking a person, that failed, and all of them. One aggregate read.
   """
   @spec pulse(map(), String.t(), DateTime.t()) :: {:ok, [map()]} | {:error, term()}
   def pulse(user, span, now \\ DateTime.utc_now()) do
@@ -282,6 +296,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
         ok: Map.get(counts, :"ok_#{index}") || 0,
         asked: Map.get(counts, :"asked_#{index}") || 0,
         failed: Map.get(counts, :"failed_#{index}") || 0,
+        total: Map.get(counts, :"total_#{index}") || 0,
         now?: index == last
       }
     end
@@ -295,8 +310,25 @@ defmodule MishkaAutomationWeb.Overview.Page do
        query: Ash.Query.filter(span, state == :succeeded and not asked and not sandbox)},
       {:"asked_#{index}", :count,
        query: Ash.Query.filter(span, state == :succeeded and asked and not sandbox)},
-      {:"failed_#{index}", :count, query: Ash.Query.filter(span, state == :failed)}
+      {:"failed_#{index}", :count, query: Ash.Query.filter(span, state == :failed)},
+      {:"total_#{index}", :count, query: span}
     ]
+  end
+
+  # The numbers under the bars, as `MishkaAutomation.Run.List.run_counts/3` names them: finished
+  # well (a person asked or not, sandbox runs aside), asked a person, failed, and all.
+  defp bar_runs(bars) do
+    sum = fn key -> bars |> Enum.map(&Map.fetch!(&1, key)) |> Enum.sum() end
+    well = sum.(:ok) + sum.(:asked)
+    total = sum.(:total)
+
+    %{
+      well: well,
+      asked: sum.(:asked),
+      failed: sum.(:failed),
+      total: total,
+      well_share: if(total > 0, do: well / total)
+    }
   end
 
   # Where each bar starts, in UTC: the clock hours (or the six-hour blocks) of the site's zone, the

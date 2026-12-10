@@ -154,6 +154,20 @@ defmodule MishkaAutomation.RunListTest do
     assert RunList.tiles(ctx.admin, range: "today").total == 1
   end
 
+  test "the last 24 hours start at the clock hour of the pulse's first bar", ctx do
+    now = ~U[2026-12-02 22:30:15Z]
+    assert RunList.range("24h") == "24h"
+    assert RunList.since("24h", now) == ~U[2026-12-01 23:00:00.000000Z]
+    assert RunList.since("24h", now, "Asia/Kolkata") == ~U[2026-12-01 23:30:00.000000Z]
+
+    start = RunList.since("24h", DateTime.utc_now(), RunList.zone(ctx.site.id))
+    inside = run(ctx, ctx.digest, %{state: :failed, inserted_at: start})
+    run(ctx, ctx.digest, %{state: :failed, inserted_at: DateTime.add(start, -1, :minute)})
+
+    assert list(ctx, %{range: "24h"}) == [inside.number]
+    assert %{failed: 1, total: 1} = RunList.tiles(ctx.admin, range: "24h")
+  end
+
   test "the list keeps #29's order: the reader's own just started, failed, waiting for a person, running, then the newest",
        ctx do
     ago = fn minutes -> DateTime.add(DateTime.utc_now(), -minutes, :minute) end

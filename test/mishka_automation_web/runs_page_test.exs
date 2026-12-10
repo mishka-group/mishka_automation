@@ -282,6 +282,11 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert_patch(view, @path <> "?q=digest&range=today")
     render_async(view)
     assert length(numbers(view)) == 1
+    refute has_element?(view, "[data-testid=runs-range-24h]")
+
+    view = open(ctx.conn, @path <> "?range=24h")
+    assert has_element?(view, "[data-testid=runs-range-24h][aria-pressed=true]")
+    assert render(view) =~ "in the last 24 hours across"
   end
 
   test "Project searches the projects the reader sees, and its pick is written into the address",

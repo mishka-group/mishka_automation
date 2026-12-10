@@ -335,12 +335,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       floors: floor_options(assigns),
       levels: Page.level_counts(floor),
       bars: (panels.pulse == :ok && data.pulse.bars) || [],
-      pulse_runs: pulse_runs(data, assigns)
+      pulse_runs: pulse_runs(data)
     }
   end
 
-  defp pulse_runs(%{pulse: %{week: %{} = week}}, %{pulse: "7d"}), do: week
-  defp pulse_runs(data, _assigns), do: data[:runs]
+  defp pulse_runs(%{pulse: %{runs: %{} = runs}}), do: runs
+  defp pulse_runs(_data), do: nil
 
   defp head(_floor, total, %{all_sites: true}) do
     ngettext(

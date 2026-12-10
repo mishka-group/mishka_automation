@@ -103,7 +103,7 @@ SPDX-License-Identifier: Apache-2.0
         <div>
           <span class="mb-1.5 block text-[10.5px] font-bold text-[#6f6d68]">{gettext("Time")}</span>
           <Components.segmented
-            options={range_options()}
+            options={range_options(@params["range"])}
             value={@params["range"] || "today"}
             event="range"
             param="range"
@@ -133,7 +133,7 @@ SPDX-License-Identifier: Apache-2.0
       current_user={@current_user}
       submit={:external}
       notify_dirty
-      defaults={%{range: @tiles_range || "today", format: "csv", columns: ["steps"]}}
+      defaults={%{range: export_range(@tiles_range), format: "csv", columns: ["steps"]}}
     />
     <:footer>
       <span class="flex-auto"></span>

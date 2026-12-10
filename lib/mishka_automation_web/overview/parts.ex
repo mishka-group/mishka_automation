@@ -510,7 +510,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   attr(:failed?, :boolean, default: false)
 
   def pulse(assigns) do
-    range = if assigns.pulse == "7d", do: "week", else: "today"
+    range = MishkaAutomationWeb.Overview.Page.pulse_range(assigns.pulse)
 
     assigns =
       assigns
