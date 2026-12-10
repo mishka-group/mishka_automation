@@ -13,6 +13,7 @@ Branch `deps/jido-main-2026-12-08`, PR mishka-group/mishka_automation#123 (open,
 | Countdowns (#76) | Times left tick in the browser through core's `Countdown` hook (`LivePage.countdown`), no host import | `web/decisions/parts.ex` `time_left/1` |
 | Receipts (#81, #82) | Each site keeps the receipts core verified (only when Automation is installed on the site); the Control room shows them as log lines with a stage trace | `resources/receipt.ex`, `hooks/save_receipts.ex`, `receipts/`, `web/control/receipt_parts.ex` |
 | Lua Audit (#94) | Warns on a call the `lua` sandbox refuses (list read from the dep, so `os.time` passes) or an action a script may not call, with its line; an empty setting reads "Code is required." and its row puts the cursor in the field | `script.ex` `refused_calls/2`, `web/builder/audit.ex` |
+| Lua loop and autocomplete (#94) | "Loop while Lua" pipe kind (shared sandboxed evaluator, cap still applies); Lua boxes offer what the place may call, per site (core `data-completions`, host#108 editor) | `pipe_kind/script_loop.ex`, `script/expression.ex`, `script/help.ex` `completions/2`, `web/ui_adapter.ex` |
 | Compare versions | Keeps the picked versions after Compare; From newer than To says it reads backwards | `web/builder/versions_tab.ex` |
 | Browser test fixes | Runs "Waiting for a person" tile = runs in range; Show its stages never closes a trace; Overview 24 h tiles = the bars; failing workflow list line and banner agree; Projects "No project matches"; People loading and Try again; wording of run order and level cards | see `git log 5cd8967..c47e898` |
 
@@ -41,4 +42,4 @@ Branch `deps/jido-main-2026-12-08`, PR mishka-group/mishka_automation#123 (open,
 ## Next
 
 1. Owner review on :4030, then merge core#180, builder#68, automation#123, host#108.
-2. #94 is done but for optional parts (a Lua loop rule, autocomplete) and `mix ci`; #92 M6 is built (tick after merges); #92 m7 and m11 are done on builder#68; m9 (which install page) and the stale-stamp save (three-repo design) wait for the owner; m16 is a later feature. AI parts stay Sample + TODO.md.
+2. #94 is done (only `mix ci`, waiting on guarded_struct, and the parked AI Assistant part remain); #92 M6 is built (tick after merges); #92 m7 and m11 are done on builder#68; m9 (which install page) and the stale-stamp save (three-repo design) wait for the owner; m16 is a later feature. AI parts stay Sample + TODO.md.
