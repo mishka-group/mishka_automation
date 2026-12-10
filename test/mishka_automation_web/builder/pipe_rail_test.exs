@@ -133,6 +133,73 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert length(session(workflow).past) == before + 2
   end
 
+  test "a value loop's compared value is edited in its Pipe tab and kept through a cap change",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+
+    assert has_element?(view, "[data-testid=pipe-rule]")
+    assert view |> element("[data-testid=pipe-rule]") |> render() =~ "always goes back"
+
+    view
+    |> form("#pipe-rule-#{loop.id}-form", %{
+      "form" => %{"rule" => ~s(steps.fetch.output.status == "retry")}
+    })
+    |> render_change()
+
+    loop_pipe = fn ->
+      session(workflow).document
+      |> MishkaAutomationWeb.Builder.Document.to_draft()
+      |> Map.fetch!("pipes")
+      |> Enum.find(&(&1["from"] == "call"))
+    end
+
+    assert %{
+             "kind" => "loop",
+             "max_visits" => 2,
+             "condition" => %{
+               "value" => "steps.fetch.output.status",
+               "is" => "eq",
+               "compared_with" => "retry"
+             }
+           } = loop_pipe.()
+
+    pick(view, %{"kind" => "loop", "max_visits" => "3", "at_cap" => "pipe", "name" => "Redo"})
+    assert %{"max_visits" => 3, "condition" => %{"compared_with" => "retry"}} = loop_pipe.()
+
+    view
+    |> form("#pipe-rule-#{loop.id}-form", %{"form" => %{"rule" => ""}})
+    |> render_change()
+
+    assert %{"kind" => "loop", "max_visits" => 3} = cleared = loop_pipe.()
+    refute cleared["condition"]
+  end
+
+  test "a group's pipe list reads a Lua loop as its expression, not as no condition", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+    pick(view, %{"kind" => "script_loop", "max_visits" => "2", "at_cap" => "pipe", "name" => ""})
+
+    pick(view, %{
+      "kind" => "script_loop",
+      "max_visits" => "2",
+      "at_cap" => "pipe",
+      "script" => "round < 3 and steps.fetch.output.score < 8",
+      "name" => ""
+    })
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "call"))
+    line = view |> element("#group-pipe-#{loop.id}") |> render()
+
+    assert line =~ "while: round &lt; 3"
+    refute line =~ "no condition"
+  end
+
   test "a pipe is made the failure path, the success path and always, one undo step each", %{
     conn: conn,
     workflow: workflow

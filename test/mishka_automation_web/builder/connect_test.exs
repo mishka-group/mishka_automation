@@ -229,6 +229,43 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert edge.data["script"] == "round < 2"
   end
 
+  test "+ Condition offers the values its From group may read, and follows the From chosen", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    view |> element("#pb-kind-tool-add_pipe") |> render_click()
+
+    form = "[data-testid=builder-form-add_pipe] form"
+    value = "select[name='form[value]'] option"
+
+    assert has_element?(view, "select[name='form[from]'] option[selected][value=collect]")
+    assert has_element?(view, "#{value}[value='steps.fetch.output']")
+    refute has_element?(view, "#{value}[value='steps.wait.output']")
+
+    view |> form(form, %{"form" => %{"from" => "decide", "to" => "publish"}}) |> render_change()
+    assert has_element?(view, "#{value}[value='steps.wait.output']")
+    assert has_element?(view, "#{value}[value='steps.fetch.output']")
+
+    view
+    |> form(form, %{
+      "form" => %{
+        "from" => "decide",
+        "to" => "publish",
+        "value" => "steps.wait.output",
+        "path" => "result.level",
+        "is" => "eq",
+        "compared_with" => "high"
+      }
+    })
+    |> render_submit()
+
+    edge =
+      Enum.find(session(workflow).document.edges, &(&1.from == "decide" and &1.to == "publish"))
+
+    assert edge.data["condition"]["value"] == "steps.wait.output.result.level"
+  end
+
   test "a line to its own group is refused in the rule's words", %{
     conn: conn,
     workflow: workflow

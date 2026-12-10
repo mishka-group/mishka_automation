@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Builder.Preview do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Run, Topics}
-  alias MishkaAutomationWeb.Builder.Document
+  alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
+  alias MishkaCmsBuilder.Graph
 
   @doc "Starts or stops the try of the draft the builder has open (`ctx.id`)."
   @spec preview(:start | :stop, map(), map(), map()) ::
@@ -120,23 +121,43 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   What the Preview's form opens with for the workflow the builder has open: its id, the names
   of its draft's input (its input shape's fields, or `input`) with each box's placeholder
   (`MishkaAutomation.Schema.input_rows/1`), and its starts as the form's
-  choices (`{name, key}`, the main one first and chosen), which it asks only when there are more
-  than one.
+  choices (`{name, key}`, the main one first), which it asks only when there are more than one.
+  The start chosen first is the one of the trigger or start group selected on the canvas
+  (`session.selection`), else the main one.
   """
   @spec defaults(map()) :: map()
-  def defaults(%{resource_id: id, document: document}) do
+  def defaults(%{resource_id: id, document: document} = session) do
     rows = MishkaAutomation.Schema.input_rows(get_in(document.meta, ["draft", "inputs"]))
 
     starts =
       for {key, name} <- Document.start_names(document), do: {name, key}
 
+    keys = Enum.map(starts, &elem(&1, 1))
+
     %{
       workflow_id: id,
       input_rows: rows,
       starts: starts,
-      start_key: starts |> List.first({nil, nil}) |> elem(1)
+      start_key: chosen_start(Map.get(session, :selection), document, keys) || List.first(keys)
     }
   end
+
+  # The start of the part chosen on the canvas: a trigger is its own start's key, a group the
+  # start of the trigger in it (a start group). Anything else, or no choice, is the main start.
+  defp chosen_start({:node, id}, document, keys) do
+    case Graph.get(document, id) do
+      %Graph.Node{} = node -> if TriggerPart.trigger?(node) and id in keys, do: id
+      _gone -> nil
+    end
+  end
+
+  defp chosen_start({:container, id}, document, keys) do
+    Enum.find_value(document.nodes, fn node ->
+      if TriggerPart.trigger?(node) and node.container == id and node.id in keys, do: node.id
+    end)
+  end
+
+  defp chosen_start(_selection, _document, _keys), do: nil
 end
 
 defmodule MishkaAutomationWeb.Builder.Preview.Window do

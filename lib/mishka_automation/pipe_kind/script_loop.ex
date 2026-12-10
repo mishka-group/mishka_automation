@@ -42,7 +42,7 @@ defmodule MishkaAutomation.PipeKind.ScriptLoop do
   @impl true
   def apply(pipe, params, ctx) do
     with {:ok, fields} <- Loop.apply(pipe, params, ctx) do
-      {:ok, Map.put(fields, :script, script(params, pipe))}
+      {:ok, Map.merge(fields, %{condition: nil, script: script(params, pipe)})}
     end
   end
 

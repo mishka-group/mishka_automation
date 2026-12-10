@@ -46,9 +46,16 @@ defmodule MishkaAutomation.Engine.Branches do
 
   The gate's close wakes the run at its join step with the gate's id. The run records the join's
   step run, keeps a small reference as its output (`%{"$branches" => gate_id, "total" => …}`,
-  resolved to the merged list by `MishkaAutomation.Engine.Data` when a later step reads it), adds
-  its branches' steps to its own, and follows `ok`; when the gate closed as failed it follows
+  resolved to the merged list by `MishkaAutomation.Engine.Data` when a later step reads it), counts
+  its branches' steps as its own, and follows `ok`; when the gate closed as failed it follows
   `error` or fails with the first failed branch's error.
+
+  A together group's branches each ran other steps, so the join also puts each branch's steps
+  (`data["steps"]`) among its cursor's: a step after the group reads `steps.<a step inside>` as it
+  reads any step (ADR 0011). It reads them from the branch rows it reads for the count anyway. A
+  for-each's branches ran the same steps once per item, so theirs stay on the branch rows, and a
+  step after the group reads them through `steps.<join>.output`. A group inside a branch joins into
+  that branch's cursor, which its own group's join puts among the run's, at every depth.
 
   ## Telemetry
 
@@ -463,17 +470,13 @@ defmodule MishkaAutomation.Engine.Branches do
 
   @doc """
   The run's cursor is at its join, woken by the gate `gate_id`: records the join's step run,
-  keeps the reference to the branches as its output, adds their steps, and goes on by the gate's
-  end.
+  keeps the reference to the branches as its output, counts their steps (and, for a together
+  group, puts what they answered among its own), and goes on by the gate's end.
   """
   @spec join(Walk.state(), String.t()) :: term()
   def join(state, gate_id) do
     gate = Ash.get!(StepRun, gate_id, state.opts)
-
-    branch_steps =
-      Branch
-      |> Ash.Query.for_read(:of_gate, %{gate_id: gate_id}, state.opts)
-      |> Ash.sum!(:steps_done)
+    {branch_steps, answered} = ran(gate, state)
 
     skipped = gate.branches_total - gate.branches_ok - gate.branches_failed
 
@@ -488,7 +491,31 @@ defmodule MishkaAutomation.Engine.Branches do
     }
 
     state = %{state | steps_done: state.steps_done + branch_steps}
-    joined(gate.closed_as, gate, output, state)
+    data = Map.update(state.data, "steps", answered, &Map.merge(&1, answered))
+    joined(gate.closed_as, gate, output, %{state | data: data})
+  end
+
+  # How many steps the branches ran, and what the steps of a together group's branches answered:
+  # one read of the rows the count needs. Each branch ran other steps, so their ids never clash. A
+  # for-each's branches ran the same steps, one row per item: only their sum is read.
+  defp ran(%{type: "fan_out", id: gate_id}, state) do
+    rows =
+      Branch
+      |> Ash.Query.for_read(:of_gate, %{gate_id: gate_id}, state.opts)
+      |> Ash.Query.select([:steps_done, :data])
+      |> Ash.read!()
+
+    answered = Enum.reduce(rows, %{}, &Map.merge(&2, &1.data["steps"] || %{}))
+    {Enum.sum_by(rows, & &1.steps_done), answered}
+  end
+
+  defp ran(%{id: gate_id}, state) do
+    done =
+      Branch
+      |> Ash.Query.for_read(:of_gate, %{gate_id: gate_id}, state.opts)
+      |> Ash.sum!(:steps_done)
+
+    {done, %{}}
   end
 
   defp joined(:succeeded, gate, output, %{current: id} = state) do

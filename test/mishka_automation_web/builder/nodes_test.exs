@@ -33,6 +33,34 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b"}) == nil
   end
 
+  test "a pipe's rule text is the rule its words leave out, for a Lua loop and a condition alike" do
+    lua = %{@loop | data: %{"name" => "Redo", "kind" => "script_loop", "script" => "round < 3"}}
+    assert Nodes.rule_text(lua) == "while: round < 3"
+
+    assert Nodes.rule_text(%{lua | data: Map.delete(lua.data, "name"), label: nil}) ==
+             "while: round < 3"
+
+    condition = %{"value" => "steps.check.ok", "is" => "eq", "compared_with" => "yes"}
+
+    named = %Edge{
+      id: "p",
+      from: "a",
+      to: "b",
+      label: "Healthy",
+      data: %{"kind" => "condition", "name" => "Healthy", "condition" => condition}
+    }
+
+    assert Nodes.rule_text(named) == ~s(steps.check.ok == "yes")
+
+    unnamed = %{named | label: ~s(steps.check.ok == "yes"), data: Map.delete(named.data, "name")}
+    assert Nodes.rule_text(unnamed) == nil, "its words already are the rule"
+
+    assert Nodes.rule_text(%Edge{id: "p", from: "a", to: "b", data: %{"kind" => "always"}}) ==
+             nil
+
+    assert Nodes.rule_text(%Edge{id: "p", from: "a", to: "b"}) == nil
+  end
+
   test "the workflow canvas sizes a loop's label by the text it draws" do
     opts = Scene.options(WorkflowKind)
 
@@ -42,6 +70,32 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
 
   test "the drawn label shows the same text" do
     assert render_component(&Nodes.pipe_label/1, edge: @loop) =~ "Redo, max 3"
+  end
+
+  test "a pipe that joins a group says which, and a cut badge keeps the whole words in its title" do
+    meet = %Edge{
+      id: "m",
+      from: "a",
+      to: "b",
+      label: "Joins Check the request",
+      data: %{"kind" => "meet", "target" => "Check the request"}
+    }
+
+    html = render_component(&Nodes.pipe_label/1, edge: meet)
+    assert html =~ "Joins Check the request"
+    refute html =~ "title="
+
+    long = "Check the request and tell the customer"
+
+    cut = %{
+      meet
+      | label: MishkaAutomation.PipeKind.Meet.badge(%{}, %{target: long}),
+        data: %{"kind" => "meet", "target" => long}
+    }
+
+    html = render_component(&Nodes.pipe_label/1, edge: cut)
+    assert html =~ ~s(title="Joins #{long}")
+    assert html =~ "…"
   end
 
   test "a chosen pipe with no words shows a quiet Always, an unchosen one nothing" do

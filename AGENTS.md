@@ -363,6 +363,20 @@ The exact shapes are in `docs/contracts.md`.
   line, and `Fixes #N` (or `Part of #N`).
 - Only the owner merges, releases or deploys.
 
+## Known gaps
+
+A gap is a limit, a missing piece or a TODO written anywhere: an artifact, a doc, a handoff, a code
+comment, a PR body. A gap lives in the plan: written once, it is tracked in `TODO.md` and an issue.
+
+- The commit that writes a gap adds its `TODO.md` line, with the GitHub issue's link. Search the
+  issues first; a new one follows the library-bug shape in `docs/contracts.md` (a fenced example,
+  the workaround, `Done when`).
+- An artifact's "Gap." callout links its issue.
+- The PR that fixes a gap removes its `TODO.md` line and updates every place that names it: the
+  guide, the docs, the code comment.
+- Before a task ends, `grep -rni "gap" docs` and `grep -rn "# TODO" lib`, and check each hit
+  against `TODO.md`.
+
 ## Task end
 
 Commits, the check results, the guesses (rows in `FRICTION.md`), what is left, and a handoff

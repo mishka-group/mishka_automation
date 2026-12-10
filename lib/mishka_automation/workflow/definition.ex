@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   alias MishkaAutomation.Schema
   alias MishkaAutomation.Shapes
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.Workflow.{Draft, Edge, Step, Trigger}
+  alias MishkaAutomation.Workflow.{Draft, Edge, Parts, Step, Trigger}
 
   @max_steps 500
   @max_triggers 20
@@ -704,6 +704,112 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp read_steps(reads),
     do: for({"steps." <> rest, _at} <- reads, do: hd(String.split(rest, ".")))
+
+  @doc """
+  What may surprise a person in a built definition, without stopping it from being published. One
+  map per warning, with `:message`, `:rule` and where it is shown (`:step`, a step's id; `:pipe`,
+  a pipe's place from 1; or `:group`, for a step the compiler made):
+
+    * `rule: "inner_read"`: a step outside a for-each group, or a pipe's condition, reads a step
+      inside it (a Choose a path rule, or a for-each's `items`). Such a step runs once per item,
+      and its answers stay on the group's branch rows (ADR 0011), so the read finds nothing; the
+      sentence names `steps.<join>.output`, the group's list of every item, as the way to read it.
+      A for-each inside another is judged by the outermost one the reader is not in. A together
+      group's steps are read from outside like any step, so they are never warned about.
+    * `rule: "trigger_type"`: a start whose trigger type no installed extension runs
+      (`MishkaAutomation.Plugins.fetch(:trigger_types, type)`) never fires, since nothing makes
+      its trigger row; shown on the trigger (`:trigger`, its place from 1).
+  """
+  @spec warnings(t()) :: [map()]
+  def warnings(%__MODULE__{} = definition),
+    do: inner_reads(definition) ++ unrun_starts(definition.triggers)
+
+  defp unrun_starts(triggers) do
+    for {%{type: type}, n} <- Enum.with_index(triggers, 1),
+        Plugins.fetch(:trigger_types, type) == :error do
+      %{
+        trigger: n,
+        rule: "trigger_type",
+        message: gettext("No installed trigger type runs this start: it will not fire.")
+      }
+    end
+  end
+
+  defp inner_reads(%{steps: steps} = definition) do
+    groups = definition.groups || []
+    parents = Map.new(groups, &{&1.key, &1.parent})
+    names = Map.new(groups, &{&1.key, &1.name})
+    each = for %{type: "for_each", group: group} when is_binary(group) <- steps, do: group
+
+    joins =
+      for %{type: "join", group: group, id: id} <- steps,
+          group in each,
+          into: %{},
+          do: {group, id}
+
+    by_id = Map.new(steps, &{&1.id, &1})
+
+    for step <- steps,
+        read <- step |> Shapes.to_data() |> reads() |> read_steps(),
+        %{} = inner <- [by_id[read]],
+        group <- [outside_group(inner, step, each, parents)],
+        is_binary(group),
+        uniq: true,
+        do: inner_read(step, inner, names[group] || group, joins[group])
+  end
+
+  # The outermost for-each group holding `inner` that does not hold `step`, or nil.
+  defp outside_group(inner, step, each, parents) do
+    inner.group
+    |> holders(parents, [])
+    |> Enum.filter(
+      &(&1 in each and inside?(inner, &1, parents) and not inside?(step, &1, parents))
+    )
+    |> List.last()
+  end
+
+  # A step is inside a group when its own group is that one or sits in it, at any depth; the
+  # group's own for-each and join steps run outside its branches.
+  defp inside?(%{group: group, type: type}, group, _parents) when type in ["for_each", "join"],
+    do: false
+
+  defp inside?(%{group: own}, group, parents), do: group in holders(own, parents, [])
+
+  # The group `key` and every group holding it, innermost first.
+  defp holders(key, _parents, seen) when key in [nil, ""], do: Enum.reverse(seen)
+
+  defp holders(key, parents, seen) do
+    case key in seen do
+      true -> Enum.reverse(seen)
+      false -> holders(parents[key], parents, [key | seen])
+    end
+  end
+
+  defp inner_read(step, inner, group, join) do
+    message =
+      gettext(
+        "%{step} reads %{read}, which runs once for each item of the group %{group}, so outside it there is no one answer to read. Read steps.%{join}.output instead: one entry per item, with what its last step handed on.",
+        step: named(step),
+        read: named(inner),
+        group: group,
+        join: join
+      )
+
+    step
+    |> shown_at()
+    |> Map.merge(%{message: message, rule: "inner_read"})
+  end
+
+  defp shown_at(%{pipe: pipe}) when is_integer(pipe), do: %{pipe: pipe}
+
+  defp shown_at(%{id: id, group: group}) when is_binary(group) do
+    case String.contains?(id, Parts.made()) do
+      true -> %{group: group}
+      false -> %{step: id}
+    end
+  end
+
+  defp shown_at(%{id: id}), do: %{step: id}
 
   # The dotted paths a step (as data) reads: each rule of a Choose a path step, with its place
   # from 1, and the list of a for-each step.

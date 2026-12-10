@@ -472,6 +472,112 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              "Choose reads Fetch the page, but runs from Refunds never pass Fetch the page."
   end
 
+  test "a start no installed trigger type runs is a warning on it, and the draft still publishes",
+       ctx do
+    draft =
+      Map.put(@draft, "triggers", [%{"type" => "chat", "settings" => %{"channel" => "support"}}])
+
+    doc = document(draft)
+    found = Audit.findings(doc, ctx(ctx))
+
+    assert [%{node: node, level: :warning, group: "Before you publish", message: message}] =
+             ruled(found, "trigger_type")
+
+    nodes = Enum.map(doc.nodes, &MishkaAutomationWeb.Builder.Helpers.field(&1, :id))
+    assert node in (nodes -- ["fetch", "approve"])
+    assert message == "No installed trigger type runs this start: it will not fire."
+    assert @draft |> document() |> Audit.findings(ctx(ctx)) |> ruled("trigger_type") == []
+
+    assert [%{"warning" => true, "trigger" => 1, "rule" => "trigger_type"}] =
+             MishkaAutomation.Resources.Changes.Draft.problems(draft)
+  end
+
+  describe "a read of a step inside a for-each group" do
+    defp each_draft(mode, pipe) do
+      choose = %{
+        "id" => "choose",
+        "group" => "decide",
+        "type" => "condition",
+        "name" => "Choose",
+        "settings" => %{"rules" => [%{"path" => "steps.fetch.output", "op" => "not_empty"}]}
+      }
+
+      [collect, decide] = @draft["groups"]
+      collect = Map.merge(collect, %{"mode" => mode, "rules" => rules(mode)})
+      with_steps([Enum.at(@draft["steps"], 0), choose], [collect, decide], [pipe])
+    end
+
+    defp rules("for_each"), do: %{"items" => "input.pages"}
+    defp rules(_mode), do: %{}
+
+    @plain %{"from" => "collect", "to" => "decide"}
+
+    test "from a later step is a warning on it, naming the group's join to read instead", ctx do
+      found = "for_each" |> each_draft(@plain) |> document() |> Audit.findings(ctx(ctx))
+
+      assert [%{node: "choose", group: "Steps", level: :warning, message: message}] =
+               ruled(found, "inner_read")
+
+      assert message =~ "Choose reads Fetch the page"
+      assert message =~ "steps.collect__join.output"
+    end
+
+    test "from a pipe's condition is a warning on the pipe", ctx do
+      pipe =
+        Map.put(@plain, "condition", %{
+          "value" => "steps.fetch.output.status",
+          "is" => "eq",
+          "compared_with" => "200"
+        })
+
+      doc = "for_each" |> each_draft(pipe) |> document()
+      found = Audit.findings(doc, ctx(ctx))
+      [edge] = doc.edges
+
+      assert [%{edge: edge_id, level: :warning}, %{node: "choose"}] =
+               found |> ruled("inner_read") |> Enum.sort_by(&Map.has_key?(&1, :node))
+
+      assert edge_id == MishkaAutomationWeb.Builder.Helpers.field(edge, :id)
+    end
+
+    test "a together group's step is read from outside with no warning", ctx do
+      found = "together" |> each_draft(@plain) |> document() |> Audit.findings(ctx(ctx))
+      assert ruled(found, "inner_read") == []
+    end
+
+    test "a for-each inside a together group is judged on its own: its sibling is warned",
+         ctx do
+      [collect, decide] = @draft["groups"]
+
+      groups = [
+        Map.put(collect, "mode", "together"),
+        %{
+          "key" => "pages",
+          "name" => "Pages",
+          "mode" => "for_each",
+          "parent" => "collect",
+          "place" => 0,
+          "rules" => %{"items" => "input.pages"}
+        },
+        decide
+      ]
+
+      sibling = %{
+        "id" => "sibling",
+        "group" => "collect",
+        "type" => "condition",
+        "name" => "Sibling",
+        "settings" => %{"rules" => [%{"path" => "steps.fetch.output", "op" => "not_empty"}]}
+      }
+
+      fetch = %{Enum.at(@draft["steps"], 0) | "group" => "pages"}
+      found = [fetch, sibling] |> with_steps(groups) |> document() |> Audit.findings(ctx(ctx))
+
+      assert [%{node: "sibling", level: :warning, message: message}] = ruled(found, "inner_read")
+      assert message =~ "steps.pages__join.output"
+    end
+  end
+
   test "Fix all 2 names the person pressing it on both steps, as one History row", ctx do
     doc = [asking("a", "collect"), asking("b", "decide")] |> with_steps() |> document()
 

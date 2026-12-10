@@ -98,10 +98,19 @@ defmodule MishkaAutomation.Builder.PipeRule do
   @spec description(map()) :: String.t()
   def description(state) do
     how =
-      dgettext(
-        "mishka_gervaz",
-        "Empty: every result takes this pipe. Compare with ==, !=, >, >=, <, <=, contains, one of, or write is empty or is not empty."
-      )
+      case state do
+        %{defaults: %{loop?: true}} ->
+          dgettext(
+            "mishka_gervaz",
+            "The run goes back while this holds. Empty: it always goes back, up to its rounds. Compare with ==, !=, >, >=, <, <=, contains, one of, or write is empty or is not empty."
+          )
+
+        _pipe ->
+          dgettext(
+            "mishka_gervaz",
+            "Empty: every result takes this pipe. Compare with ==, !=, >, >=, <, <=, contains, one of, or write is empty or is not empty."
+          )
+      end
 
     Enum.join([how | List.wrap(ConditionSetup.starts_words(state))], " ")
   end
@@ -110,7 +119,8 @@ defmodule MishkaAutomation.Builder.PipeRule do
   Checks the typed line and, when it holds and differs from the pipe's, saves it on the pipe
   (`subject`) as one undo step; otherwise answers the sentence under the field. A condition makes
   the pipe a `condition` pipe and an empty line an `always` one
-  (`MishkaAutomationWeb.Builder.Document.convert/5`), so its tone and badge follow what it means.
+  (`MishkaAutomationWeb.Builder.Document.convert/5`), so its tone and badge follow what it means;
+  a `loop` pipe stays a loop, the condition what sends the run round again (empty: always).
   """
   @spec changed(map(), map()) :: map() | {map(), map()}
   def changed(params, %{defaults: %{token: token, subject: id} = defaults}) do
@@ -142,7 +152,7 @@ defmodule MishkaAutomation.Builder.PipeRule do
   defp step_ids(graph), do: Enum.map(graph.nodes, & &1.id)
 
   defp save(graph, edge, condition, token, defaults) do
-    kind = if condition, do: "condition", else: "always"
+    kind = kept_kind((edge.data || %{})["kind"], condition)
     extra = %{actor: defaults[:actor], workflow_id: defaults[:workflow_id]}
 
     with false <- Shapes.to_data((edge.data || %{})["condition"]) == condition,
@@ -157,6 +167,12 @@ defmodule MishkaAutomation.Builder.PipeRule do
       |> Document.kind_changed((edge.data || %{})["kind"] || "always", kind, extra)
     end
   end
+
+  # A loop stays a loop, its condition what makes it go round again; any other pipe is a
+  # condition with one and always without.
+  defp kept_kind("loop", _condition), do: "loop"
+  defp kept_kind(_kind, nil), do: "always"
+  defp kept_kind(_kind, _condition), do: "condition"
 
   @doc """
   The condition a line stands for (`nil` for an empty line), checked against the steps of the

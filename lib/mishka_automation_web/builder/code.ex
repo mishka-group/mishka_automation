@@ -24,7 +24,9 @@ defmodule MishkaAutomationWeb.Builder.Code do
        from them, is not typed in;
     4. `MishkaAutomationWeb.Builder.Document.to_graph/1`, each group keeping its place; a group
        the text gives no place goes to the right of the groups that have one, each a column
-       further, at the height of the highest.
+       further, at the height of the highest. A group keyed as one of its steps opens under
+       another key, which the builder page says in a toast
+       (`MishkaAutomationWeb.Builder.Document.renamed_words/1`).
 
   Every finding is a sentence with the line it is on (the line of its step's `"id"`, its group's
   `"key"` or its pipe's `"from"` after `"pipes"`, found in the text) and the part of the canvas
@@ -72,8 +74,19 @@ defmodule MishkaAutomationWeb.Builder.Code do
          current = Document.to_draft(document),
          :ok <- installed(data, text, current),
          :ok <- offered(data, text, current, ctx),
-         :ok <- capped(data, text, current) do
-      graph(data, text)
+         :ok <- capped(data, text, current),
+         {:ok, read} <- graph(data, text) do
+      say_renamed(data)
+      {:ok, read}
+    end
+  end
+
+  # A group the text keys as one of its steps opens under another key (`Document.to_graph/1`):
+  # the builder page says which and why, so the rename is never silent.
+  defp say_renamed(data) do
+    case data |> Document.renamed_groups() |> Document.renamed_words() do
+      nil -> :ok
+      words -> MishkaCmsBuilderWeb.Live.KindHost.flash(:info, words)
     end
   end
 

@@ -27,7 +27,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.{PipeKind, Plugins, Shapes}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Builder.TriggerPart
@@ -92,20 +94,97 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   @doc """
   What the form `form` starts with, read from the draft (`graph`): the subject, its name, the
-  group it is in, and the groups and steps to choose from. A trigger is not a step: what it
-  started the run with is the run's `input`, the path a rule reads it by, offered once.
+  group it is in, and the groups and values to choose from.
+
+  The groups of "+ Condition" and "+ Loop" are the top-level ones only: a group inside another
+  has no pipes. Their "When this value" offers, for each group a pipe may leave (`readable`, by
+  the group's id), the values a rule may read there: what the trigger started the run with (the
+  run's `input`, offered once; a trigger is not a step) and the result of each step in that group
+  or in a group that runs before it along the draft's pipes, loops left out. A step inside a
+  for-each group, at any depth, is never offered: its result is one item's, gone after the group's
+  join; a together group's steps are.
   """
   @spec defaults(atom(), Graph.t(), String.t() | nil) :: map()
   def defaults(form, graph, subject) do
-    groups = for container <- graph.containers, do: {container.label, container.id}
-    steps = graph.nodes |> Enum.map(&value_of/1) |> Enum.uniq_by(&elem(&1, 1))
+    groups =
+      for container <- graph.containers,
+          form not in [:add_pipe, :add_loop] or is_nil(container.parent),
+          do: {container.label, container.id}
 
     item = subject && Graph.get(graph, subject)
-    home = home(item, graph)
+
+    home =
+      case form in [:add_pipe, :add_loop] do
+        true -> item |> home(graph) |> top(graph, [])
+        false -> home(item, graph)
+      end
 
     form
     |> started(item, home, groups)
-    |> Map.merge(%{groups: groups, steps: steps})
+    |> Map.merge(%{groups: groups})
+    |> with_readable(form, graph)
+  end
+
+  defp with_readable(defaults, form, graph) when form in [:add_pipe, :add_loop],
+    do: Map.put(defaults, :readable, readable(graph))
+
+  defp with_readable(defaults, _form, _graph), do: defaults
+
+  # Per top-level group, the values a pipe's rule leaving it may read.
+  defp readable(graph) do
+    parents = Map.new(graph.containers, &{&1.id, &1.parent})
+    modes = Map.new(graph.containers, &{&1.id, Shapes.to_data(&1.data || %{})["mode"]})
+
+    backwards =
+      for edge <- graph.edges, forward?(edge), do: {edge.to, edge.from}
+
+    homes =
+      for node <- graph.nodes,
+          into: %{},
+          do: {node.id, home_of(node.container, parents, modes, [])}
+
+    for %{id: id, parent: nil} <- graph.containers, into: %{} do
+      before = Definition.reach(backwards, [id])
+
+      values =
+        graph.nodes
+        |> Enum.filter(&readable?(&1, homes[&1.id], before))
+        |> Enum.map(&value_of/1)
+        |> Enum.uniq_by(&elem(&1, 1))
+
+      {id, values}
+    end
+  end
+
+  # The top-level group a node sits in, and whether a for-each group holds it on the way up.
+  defp home_of(nil, _parents, _modes, _seen), do: {nil, false}
+
+  defp home_of(id, parents, modes, seen) do
+    case {id in seen, parents[id]} do
+      {true, _parent} ->
+        {nil, false}
+
+      {false, nil} ->
+        {id, modes[id] == "for_each"}
+
+      {false, parent} ->
+        {top, each?} = home_of(parent, parents, modes, [id | seen])
+        {top, each? or modes[id] == "for_each"}
+    end
+  end
+
+  defp readable?(node, {top, each?}, before) do
+    TriggerPart.trigger?(node) or (MapSet.member?(before, top) and not each?)
+  end
+
+  # A pipe that runs forwards: not a loop back to a group the run passed.
+  defp forward?(%Graph.Edge{max_visits: cap}) when is_integer(cap), do: false
+
+  defp forward?(edge) do
+    case Plugins.fetch(:pipe_kinds, Shapes.to_data(edge.data || %{})["kind"] || "always") do
+      {:ok, kind} -> not PipeKind.back?(kind)
+      :error -> true
+    end
   end
 
   defp value_of(node) do
@@ -119,6 +198,17 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   defp home(%Graph.Container{id: id}, _graph), do: id
   defp home(_none, %{containers: [%{id: id} | _rest]}), do: id
   defp home(_none, _graph), do: nil
+
+  # The top-level group holding the group `id`, the only kind a pipe leaves.
+  defp top(id, graph, seen) do
+    case Graph.get(graph, id) do
+      %Graph.Container{parent: parent} when is_binary(parent) ->
+        if id in seen, do: id, else: top(parent, graph, [id | seen])
+
+      _top_or_gone ->
+        id
+    end
+  end
 
   defp started(:rename_step, item, _home, _groups),
     do: %{subject: item.id, of: "step", name: item.label}

@@ -63,6 +63,7 @@ defmodule MishkaAutomation.PipeKind do
 
     * `:back?`: the pipe goes back to a group a run already passed (a loop's place).
     * `:meets?`: the pipe goes from one trigger's line into another's (a meet's place).
+    * `:target`: the name of the group the pipe enters, for a badge that names it ("Joins Check the request").
     * `:outcomes`: the outcomes of its group's last step, `"error"` among them.
     * `:failures`: those of them that mean it did not go well (`MishkaAutomation.StepType.failures/1`).
     * `:labels`: the words of each outcome, by its name, for a badge ("If approved").
@@ -79,7 +80,7 @@ defmodule MishkaAutomation.PipeKind do
   | `failure` | `on`, a failing outcome (the step type's own first, else `error`) | `no` | "If rejected", "If it fails" |
   | `loop` | `max_visits`, `at_cap` | `loop` | "Go back, max 2" |
   | `script_loop` | `script`, `max_visits`, `at_cap` | `loop` | "Go back, max 2" |
-  | `meet` | nothing | `plain` | "Joins another line" |
+  | `meet` | nothing | `plain` | "Joins <the group it enters>", else "Joins another line" |
 
   Every kind's pipe is one the engine already runs: `on`, `condition` and `max_visits` are what
   `MishkaAutomation.Workflow.Draft` compiles. The words of an outcome on a badge are `words/2`,
@@ -96,6 +97,7 @@ defmodule MishkaAutomation.PipeKind do
   @type ctx :: %{
           optional(:back?) => boolean(),
           optional(:meets?) => boolean(),
+          optional(:target) => String.t() | nil,
           optional(:outcomes) => [String.t()],
           optional(:failures) => [String.t()],
           optional(:labels) => %{String.t() => String.t()},

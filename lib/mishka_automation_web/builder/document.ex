@@ -51,8 +51,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   Every part of the canvas has its own id, but a draft may give a group the key of one of its
   steps (one group per step, `a` holding step `a`, as drafts written in code often do). Such a
   group opens under a free key (`<key>_group`), its steps and pipes with it, and the next save
-  writes that key. A draft whose ids clash another way (a step called `trigger`, or named as
-  another start's key) opens nothing and says so in a sentence.
+  writes that key; the builder says so in a toast when the page opens and after the Code view's
+  Apply (`renamed_groups/1`, `renamed_words/1`). A draft whose ids clash another way (a step
+  called `trigger`, or named as another start's key) opens nothing and says so in a sentence.
 
   `load/1` opens the editor for whoever may change the draft. A refusal is `{sentence, back}`, the
   page the builder sends the person to with the sentence: a project's viewer or runner is told
@@ -129,10 +130,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomationWeb.Builder.Helpers
 
   alias MishkaAutomationWeb.Builder.Audit
-  alias MishkaAutomationWeb.Builder.{Library, TriggerPart}
-  alias MishkaCmsBuilder.Graph
+  alias MishkaAutomationWeb.Builder.{Library, Live, TriggerPart}
+  alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilder.Graph.Layout
   alias MishkaCmsBuilder.Graph.Scene
+  alias MishkaCmsBuilderWeb.Live.KindHost
 
   @group_key ~r/^[a-z][a-z0-9_]*$/
   @step_name 40
@@ -153,7 +155,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
           new_opened =
             opened
-            |> Map.put(:chips, MishkaAutomationWeb.Builder.Live.chips(workflow, actor))
+            |> Map.put(:chips, Live.chips(workflow, actor))
             |> put_in([:meta, :may_save_template?], may_save_template?)
             |> put_in(
               [:meta, :may_lower?],
@@ -214,7 +216,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
         level: workflow.level,
         template_key: workflow.template_key,
         state: workflow.state,
-        live_number: workflow.live_version && workflow.live_version.number
+        live_number: workflow.live_version && workflow.live_version.number,
+        renamed_groups: renamed_groups(workflow.draft)
       }
     }
   end
@@ -264,7 +267,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
       Map.new(groups, fn group ->
         key = text(group, "key")
         last = steps |> Enum.filter(&(&1["group"] == key)) |> List.last()
-        {key, place(text(group, "mode"), last && last["type"])}
+
+        {key,
+         Map.put(
+           place(text(group, "mode"), last && last["type"]),
+           :name,
+           group["name"] || key
+         )}
       end)
 
     %{
@@ -332,6 +341,42 @@ defmodule MishkaAutomationWeb.Builder.Document do
     do: String.length(id) <= 80 and not MapSet.member?(taken, id)
 
   defp free_id?(_id, _taken), do: false
+
+  @doc """
+  The groups of a stored draft that open on the canvas under another key, each `{key, new_key}`
+  in the draft's group order: a group whose key is also a step's id (or a start's key) opens as
+  `<key>_group` (`to_graph/1`), and the next save writes that key.
+  """
+  @spec renamed_groups(map()) :: [{String.t(), String.t()}]
+  def renamed_groups(draft) when is_map(draft) do
+    steps = Enum.map(list(draft, "steps"), &Value.string_keys/1)
+    trigger_keys = for start <- Draft.starts(Value.string_keys(draft)), start.key, do: start.key
+    renamed = rekeyed(list(draft, "groups"), steps, trigger_keys)
+
+    for group <- list(draft, "groups"),
+        key = text(group, "key"),
+        Map.has_key?(renamed, key),
+        do: {key, renamed[key]}
+  end
+
+  def renamed_groups(_draft), do: []
+
+  @doc """
+  The sentence that tells a person which groups opened under another key and why
+  (`renamed_groups/1`), or `nil` when none did.
+  """
+  @spec renamed_words([{String.t(), String.t()}]) :: String.t() | nil
+  def renamed_words([]), do: nil
+
+  def renamed_words(renamed) do
+    Enum.map_join(renamed, " ", fn {key, new_key} ->
+      gettext(
+        ~s(The group "%{key}" is now "%{new_key}": a step or a start already has the id "%{key}", and every part of the canvas needs its own.),
+        key: key,
+        new_key: new_key
+      )
+    end)
+  end
 
   # On the canvas a group, a step and a trigger each need their own id. A group whose key is
   # also a step's id opens under a free key, `<key>_group`, and its steps and pipes follow it.
@@ -459,17 +504,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
     place = Map.get(places, pipe["from"], place(nil, nil))
     kind = PipeKind.read_kind(pipe, place.failures)
     pipe = Map.put(pipe, "kind", kind)
+    target = get_in(places, [pipe["to"], :name])
 
     %{
       id: id,
       from: pipe["from"],
       to: pipe["to"],
       on: pipe["on"],
-      label: pipe_words(pipe, labelled(place)),
+      label: pipe_words(pipe, place |> labelled() |> Map.put(:target, target)),
       tone: kind_tone(kind, pipe["tone"]),
       max_visits: pipe["max_visits"],
       data: %{
         "kind" => kind,
+        "target" => entered(kind, target),
         "name" => pipe["label"],
         "condition" => pipe["condition"],
         "script" => pipe["script"],
@@ -550,12 +597,28 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> place_of(from)
     |> labelled()
     |> Map.merge(%{
+      target: group_name(document, Helpers.field(edge, :to)),
       back?: back?(document, edge),
       meets?: meets?(document, edge),
       document: document,
       step_ids: Enum.map(document.nodes, &Helpers.field(&1, :id))
     })
     |> Map.merge(extra)
+  end
+
+  # The name of the group a pipe that joins another line enters, kept on the edge so its badge can
+  # show the whole words when it cuts them; `nil` for any other kind.
+  defp entered(kind, target) do
+    case Plugins.fetch(:pipe_kinds, kind) do
+      {:ok, module} -> if PipeKind.meets?(module), do: target
+      :error -> nil
+    end
+  end
+
+  defp group_name(document, id) do
+    Enum.find_value(document.containers, fn container ->
+      if Helpers.field(container, :id) == id, do: Helpers.field(container, :label)
+    end)
   end
 
   defp place_of(document, from) do
@@ -836,7 +899,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   """
   @spec site_of(map()) :: String.t() | nil
   def site_of(%{token: token} = ctx) when is_binary(token) do
-    case MishkaCmsBuilder.DocumentSession.fetch(token) do
+    case DocumentSession.fetch(token) do
       {:ok, session} -> (session.meta || %{})[:site_id] || ctx[:site_id]
       :error -> ctx[:site_id]
     end
@@ -1717,7 +1780,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "from" => from,
       "to" => to,
       "tone" => kind.info().tone,
-      "label" => kind.badge(%{"from" => from, "to" => to, "kind" => key}, %{meets?: true}),
+      "label" =>
+        kind.badge(%{"from" => from, "to" => to, "kind" => key}, %{
+          meets?: true,
+          target: group_name(document, to)
+        }),
       "data" => %{"kind" => key}
     }
 
@@ -1847,8 +1914,29 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @impl true
   defdelegate topics(ctx), to: MishkaAutomationWeb.Builder.Live
 
+  @doc """
+  The latest run drawn over the canvas (`MishkaAutomationWeb.Builder.Live.overlay/3`). The first
+  `:opened` of a page (an overlay that has drawn no run yet) also says, as a toast, which groups
+  the draft opened under another key (`renamed_groups/1`, kept in the session's `meta` on load).
+  """
   @impl true
-  defdelegate overlay(message, overlay, ctx), to: MishkaAutomationWeb.Builder.Live
+  def overlay(:opened, overlay, ctx) when not is_map_key(overlay, :run) do
+    say_renamed(ctx)
+    Live.overlay(:opened, overlay, ctx)
+  end
+
+  def overlay(message, overlay, ctx),
+    do: Live.overlay(message, overlay, ctx)
+
+  defp say_renamed(%{token: token}) when is_binary(token) do
+    with {:ok, session} <- DocumentSession.fetch(token),
+         words when is_binary(words) <-
+           renamed_words((session.meta || %{})[:renamed_groups] || []) do
+      KindHost.flash(:info, words)
+    end
+  end
+
+  defp say_renamed(_ctx), do: :ok
 
   @doc """
   A step put on a pipe A→B, from the library or out of a group, becomes its own group between

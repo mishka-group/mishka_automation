@@ -18,8 +18,8 @@ defmodule MishkaAutomation.Builder.Edits do
   | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, a `condition` pipe (green), or a `loop` with its cap (`rounds`), a `script_loop` when it goes round while a Lua expression is true (`while`, `script`) |
 
   The form is opened with `defaults` naming what it edits: `subject` (a step or group id), `from`
-  (the group it starts on), `name` (the current name), and the choices `groups` and `steps`
-  (`{label, value}`). Its `after_save` hook is `saved/2`.
+  (the group it starts on), `name` (the current name), and the choices `groups` (`{label,
+  value}`) and, for a pipe, `readable` (the values a rule may read, by the group it leaves). Its `after_save` hook is `saved/2`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -121,11 +121,20 @@ defmodule MishkaAutomation.Builder.Edits do
   defp holds(_kind, args), do: {condition(args), nil}
 
   defp condition(%{value: value} = args) when is_binary(value) and value != "" do
-    %{"value" => value, "is" => args[:is] || "eq", "compared_with" => args[:compared_with]}
+    %{
+      "value" => at_path(value, args[:path]),
+      "is" => args[:is] || "eq",
+      "compared_with" => args[:compared_with]
+    }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
 
   defp condition(_args), do: nil
+
+  # A key inside the value chosen, `steps.check.output` with `result.level` reading
+  # `steps.check.output.result.level`.
+  defp at_path(value, path) when is_binary(path) and path != "", do: value <> "." <> path
+  defp at_path(value, _path), do: value
 
   @doc """
   The forms' `after_save` hook: hands the saved edit to the window that opened the form, named in

@@ -257,6 +257,27 @@ defmodule MishkaAutomation.SchemaTest do
              }
     end
 
+    test "a number typed whole stays a whole number, one typed with a point stays a decimal",
+         %{schema: schema} do
+      for {typed, read} <- [
+            {"20", 20},
+            {" -3 ", -3},
+            {"20.5", 20.5},
+            {"20.0", 20.0},
+            {"2e3", 2.0e3}
+          ] do
+        assert {:ok, %{"ratio" => value}} =
+                 Schema.cast(schema, %{"title" => "T", "ratio" => typed})
+
+        assert value === read, "#{inspect(typed)} was read as #{inspect(value)}"
+      end
+
+      assert {:ok, %{"ratio" => 20}} = Schema.cast(schema, %{"title" => "T", "ratio" => 20})
+
+      assert {:error, [%{field: "ratio"}]} =
+               Schema.cast(schema, %{"title" => "T", "ratio" => "20 euros"})
+    end
+
     test "reports every bad field at its path", %{schema: schema} do
       assert {:error, errors} =
                Schema.cast(schema, %{
@@ -358,6 +379,24 @@ defmodule MishkaAutomation.SchemaTest do
              ]
 
       assert Schema.input_rows(nil) == [%{name: "input", placeholder: "value"}]
+    end
+
+    test "a field with a default shows the default, text as it is and the rest as JSON" do
+      shape = %{
+        "fields" => [
+          %{"name" => "lang", "type" => "string", "default" => "en"},
+          %{"name" => "count", "type" => "integer", "default" => 3},
+          %{"name" => "tags", "type" => "list", "default" => ["a"]},
+          %{"name" => "note", "type" => "string", "default" => nil}
+        ]
+      }
+
+      assert Schema.input_rows(shape) == [
+               %{name: "lang", placeholder: "en"},
+               %{name: "count", placeholder: "3"},
+               %{name: "tags", placeholder: ~s(["a"])},
+               %{name: "note", placeholder: "value"}
+             ]
     end
   end
 end

@@ -1,6 +1,8 @@
 # 5. Branches are rows with a counting gate; every step stays Durable
 
 Amended by ADR 0006: point 7 (the beat) is replaced by checkpointed slices, and groups may nest.
+Amended by ADR 0011: point 8 holds for a for-each group; a together group's join hands its
+branches' steps on to the run.
 
 Amends ADR 0004 (decisions 1 and 4, and the job limits under decision 3). Owner, 2026-12-01.
 Evidence: the PoC of #12 (Jido `14424fe4`, Ash 3.38.1, AshOban 0.10.3, Oban 2.24.2, PostgreSQL 16)
@@ -54,7 +56,8 @@ costs when there are a thousand.
    Lifeline, which rescues by that time alone, leaves a live job alone and rescues it only after
    its node has died.
 8. **Outputs stay on the branch rows.** The run keeps a reference at the join step, resolved to
-   the merged list when a later step reads it.
+   the merged list when a later step reads it. (ADR 0011: a together group's join also puts its
+   branches' steps among the run's.)
 
 ## Consequences
 

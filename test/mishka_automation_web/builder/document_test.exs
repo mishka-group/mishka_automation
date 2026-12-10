@@ -1073,7 +1073,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     test "is a pipe that joins another line, offered as that kind only" do
       plain = two_lines([])
 
-      assert {:ok, %{"data" => %{"kind" => "meet"}, "label" => "Joins another line"} = pipe} =
+      assert {:ok, %{"data" => %{"kind" => "meet"}, "label" => "Joins a2"} = pipe} =
                Document.new_edge("b2", "a2", plain, %{})
 
       assert :ok = Document.check(%{kind: :add_edge, item: pipe}, plain, %{})
@@ -1088,6 +1088,31 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
       assert {:error, said} = Document.convert(plain, "p1", "meet", %{})
       assert said =~ "Only a pipe from one trigger's line"
+    end
+
+    test "names the group it enters on its badge, from the stored draft and from the live graph" do
+      joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
+      meet = Enum.find(joined.edges, &(&1.id == "p3"))
+
+      assert meet.label == "Joins a2"
+      assert meet.data["target"] == "a2"
+      assert Document.pipe_ctx(joined, "p3").target == "a2"
+
+      assert Document.pipe_words(%{"kind" => "meet"}, Document.pipe_ctx(joined, "p3")) ==
+               "Joins a2"
+
+      assert Document.pipe_words(%{"kind" => "meet"}, %{}) == "Joins another line"
+
+      plain = Enum.find(joined.edges, &(&1.id == "p1"))
+      assert plain.data["target"] == nil
+    end
+
+    test "cuts a long group's name to fit and keeps the whole words for the badge's title" do
+      name = "Check the request and tell the customer"
+      assert MishkaAutomation.PipeKind.Meet.words(name) == "Joins " <> name
+
+      cut = MishkaAutomation.PipeKind.Meet.badge(%{}, %{target: name})
+      assert String.length(cut) == 28 and String.ends_with?(cut, "…")
     end
 
     test "a second one from the same line is refused, and one back into it would be a loop" do

@@ -16,13 +16,16 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name, the badge of its mode with its rules in words, and its dashed note;
     * `pipe_label/1`: the words on a pipe after its kind's mark (`label_text/1`, its name or its
       kind's badge, which the builder's router and layout also read to make room for the pill,
-      `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Always" on a chosen pipe with none.
+      `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Always" on a chosen pipe with none;
+    * `rule_text/1`: the rule those words leave out, which the builder's Layers row shows under
+      them (`MishkaCmsBuilderWeb.Live.KindTree`).
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Builder.{Document, GroupRail, Library, TriggerPart}
+  alias MishkaAutomation.{PipeKind, Plugins, Shapes}
+  alias MishkaAutomation.PipeKind.Meet
+  alias MishkaAutomationWeb.Builder.{Document, GroupRail, Library, PipeRail, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
 
@@ -30,12 +33,10 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:selected?, :boolean, default: false)
   attr(:overlay, :map, default: %{})
   attr(:tree?, :boolean, default: false)
-  attr(:marks, :list, default: [])
 
   @doc """
   A step: its tile, its name, its small line (a step whose type no installed extension runs says
-  "Missing step type: {type}" on a warning tile, with `data-missing`), the marks of where lines meet
-  (`MishkaAutomationWeb.Builder.Document.marks/2`) and its dot. The dot shows only while a run is
+  "Missing step type: {type}" on a warning tile, with `data-missing`), and its dot. The dot shows only while a run is
   drawn over the canvas, so a card with no run carries only the builder's problem marker. On a
   Layers row (`tree?`) the dot is left out: the row draws its own run dot beside it. What it shows is held as `face`, never
   written back over `node`: the canvas hands `node` with its earlier value as the change to compare
@@ -80,7 +81,6 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
         >
           {@face.line}
         </span>
-        <.marks marks={@marks} />
       </span>
       <span
         :if={!@tree? and @ran?}
@@ -138,11 +138,10 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   attr(:container, :map, required: true)
   attr(:inside, :string, default: nil, doc: "the name of the group it sits inside, if any")
   attr(:selected?, :boolean, default: false)
-  attr(:marks, :list, default: [])
 
   @doc """
-  A group's header: the grip, the name, the badge of its mode and, on a group with no steps yet
-  that another line enters, where the lines meet. The badge's title and accessible name say
+  A group's header: the grip, the name and the badge of its mode (the builder draws where lines
+  meet, `MishkaAutomationWeb.Builder.Document.marks/2`). The badge's title and accessible name say
   what the mode does (its `summary`), for a group inside another that it runs as one step
   of that group, and the rules it sets (`MishkaAutomationWeb.Builder.GroupRail.rule_words/1`).
   A group's free note (the draft's group `note`, set in the Group tab) is drawn as the dashed
@@ -179,7 +178,6 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       <span class="min-w-0 flex-1 truncate font-['Space_Grotesk',sans-serif] text-[14px] font-semibold text-(--pb-ink)">
         {@container.label}
       </span>
-      <.marks marks={@marks} class="flex-none" />
       <span
         data-testid="group-mode"
         title={@hint}
@@ -220,24 +218,6 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   defp badge_name(badge, ""), do: badge
   defp badge_name(badge, hint), do: "#{badge}: #{hint}"
 
-  attr(:marks, :list, required: true)
-  attr(:class, :string, default: "mt-1")
-
-  # Where lines meet: one small pill a mark.
-  defp marks(assigns) do
-    ~H"""
-    <span :if={@marks != []} class={["flex flex-wrap gap-1", @class]}>
-      <span
-        :for={mark <- @marks}
-        data-testid="node-mark"
-        class="truncate rounded-md bg-(--pb-focus-soft-5) px-1.5 py-px text-[10px] font-bold text-(--pb-focus)"
-      >
-        {mark}
-      </span>
-    </span>
-    """
-  end
-
   attr(:edge, :map, required: true)
   attr(:selected?, :boolean, default: false)
 
@@ -253,13 +233,19 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     assigns =
       assign(assigns,
         text: text,
+        title: full_words(assigns.edge, text),
         ghost?: text in [nil, ""] and assigns.selected?,
         icon: kind_icon(kind)
       )
 
     ~H"""
     <span :if={@ghost?} data-testid="pipe-ghost" class="opacity-70">{gettext("Always")}</span>
-    <span :if={not @ghost?} class="inline-flex items-center gap-1.5" data-testid="pipe-words">
+    <span
+      :if={not @ghost?}
+      class="inline-flex items-center gap-1.5"
+      data-testid="pipe-words"
+      title={@title}
+    >
       <Components.glyph :if={@icon} name={@icon} size={11} stroke="2.2" />
       <svg
         :if={is_nil(@icon)}
@@ -274,6 +260,18 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       {@text}
     </span>
     """
+  end
+
+  # A meet's whole words ("Joins <group>") when its badge cut them, for the badge's title.
+  defp full_words(edge, text) do
+    case (Map.get(edge, :data) || %{})["target"] do
+      target when is_binary(target) and target != "" ->
+        full = Meet.words(target)
+        if full != text, do: full
+
+      _none ->
+        nil
+    end
   end
 
   @diamond ~w(always condition success failure)
@@ -307,4 +305,28 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   end
 
   def label_text(edge), do: Map.get(edge, :label)
+
+  @doc """
+  The rule a pipe's words (`label_text/1`) leave out: a Lua loop's "while: <expression>" and a
+  named condition's rule (`MishkaAutomationWeb.Builder.PipeRail.rule_words/1`). `nil` when the
+  words already are the rule, as an unnamed condition's badge is, or when the pipe has none.
+  """
+  @spec rule_text(map()) :: String.t() | nil
+  def rule_text(edge) do
+    rule =
+      (Map.get(edge, :data) || %{})
+      |> Shapes.to_data()
+      |> PipeRail.rule_words()
+
+    left_out(rule, label_text(edge))
+  end
+
+  defp left_out(nil, _words), do: nil
+
+  defp left_out(rule, words) do
+    case PipeKind.fit(rule) == words do
+      true -> nil
+      false -> rule
+    end
+  end
 end

@@ -29,15 +29,102 @@ defmodule MishkaAutomation.Builder.EditsTest do
         ]
       }
 
-      values =
-        :add_pipe
-        |> FormWindow.defaults(graph, nil)
-        |> Map.fetch!(:steps)
-        |> Enum.map(&elem(&1, 1))
+      values = readable(:add_pipe, graph, "main")
 
       assert "input" in values
       assert "steps.fetch.output" in values
       refute "steps.trigger.output" in values
+    end
+
+    # collect -> each (for each) -> decide -> publish, and publish loops back to decide.
+    # collect holds a together group inside it; decide holds an in-order group inside it.
+    defp flow do
+      group = fn id, parent, mode ->
+        %Graph.Container{
+          id: id,
+          label: String.capitalize(id),
+          parent: parent,
+          data: %{"mode" => mode}
+        }
+      end
+
+      step = fn id, container ->
+        %Graph.Node{id: id, type: "delay", label: id, container: container}
+      end
+
+      %Graph{
+        containers: [
+          group.("collect", nil, "in_order"),
+          group.("both", "collect", "together"),
+          group.("each", nil, "for_each"),
+          group.("decide", nil, "in_order"),
+          group.("inner", "decide", "in_order"),
+          group.("publish", nil, "in_order")
+        ],
+        nodes: [
+          %Graph.Node{id: "trigger", type: "trigger", label: "Webhook", container: "collect"},
+          step.("fetch", "collect"),
+          step.("left", "both"),
+          step.("item", "each"),
+          step.("check", "decide"),
+          step.("deep", "inner"),
+          step.("post", "publish")
+        ],
+        edges: [
+          %Graph.Edge{id: "p1", from: "collect", to: "each"},
+          %Graph.Edge{id: "p2", from: "each", to: "decide"},
+          %Graph.Edge{id: "p3", from: "decide", to: "publish"},
+          %Graph.Edge{
+            id: "p4",
+            from: "publish",
+            to: "decide",
+            max_visits: 2,
+            data: %{"kind" => "loop"}
+          }
+        ]
+      }
+    end
+
+    defp readable(form, graph, from) do
+      form
+      |> FormWindow.defaults(graph, nil)
+      |> Map.fetch!(:readable)
+      |> Map.fetch!(from)
+      |> Enum.map(&elem(&1, 1))
+    end
+
+    test "a pipe joins top-level groups only, starting on the group that holds the chosen part" do
+      defaults = FormWindow.defaults(:add_pipe, flow(), "deep")
+
+      assert Enum.map(defaults.groups, &elem(&1, 1)) == ~w(collect each decide publish)
+      assert defaults.from == "decide"
+
+      assert :move_step |> FormWindow.defaults(flow(), "deep") |> Map.fetch!(:groups) |> length() ==
+               6
+    end
+
+    test "a rule reads steps of its group and the groups before it, never a later or for-each one" do
+      at_decide = readable(:add_pipe, flow(), "decide")
+
+      assert at_decide ==
+               ~w(input steps.fetch.output steps.left.output steps.check.output steps.deep.output)
+
+      refute "steps.item.output" in at_decide
+      refute "steps.post.output" in at_decide
+
+      assert readable(:add_loop, flow(), "collect") ==
+               ~w(input steps.fetch.output steps.left.output)
+
+      assert "steps.post.output" in readable(:add_loop, flow(), "publish")
+      assert readable(:add_pipe, flow(), "each") == ~w(input steps.fetch.output steps.left.output)
+    end
+
+    test "the value offered follows the group chosen as From" do
+      defaults = FormWindow.defaults(:add_pipe, flow(), nil)
+      state = %{defaults: Map.put(defaults, :from, "collect")}
+
+      assert Enum.map(AddPipe.values(state), &elem(&1, 1)) ==
+               ~w(input steps.fetch.output steps.left.output)
     end
   end
 
@@ -107,6 +194,16 @@ defmodule MishkaAutomation.Builder.EditsTest do
              }
 
       assert edit.said =~ ~s(The pipe "If approved" was added to the draft.)
+    end
+
+    test "a path in the value reads a key inside it, and a path that is not one is refused" do
+      assert {:ok, edit} = make(AddPipe, :add, Map.put(@pipe, :path, "result.level"))
+
+      assert edit.op["item"]["data"]["condition"]["value"] ==
+               "steps.approve.output.result.level"
+
+      bad = make(AddPipe, :add, Map.put(@pipe, :path, "result level"))
+      assert Enum.any?(messages(bad), fn {field, _m} -> field == :path end)
     end
 
     test "#33's errors: the same group, a name too long, nothing to compare with" do

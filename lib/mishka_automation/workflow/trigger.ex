@@ -170,9 +170,15 @@ defmodule MishkaAutomation.Workflow.Trigger do
     Starts on a CMS event, such as `blog:blog_post:after_publish`
     (`MishkaAutomation.Triggers.Events`), when `only_when` holds for the event's record
     (`MishkaAutomation.Triggers.OnlyWhen`, such as `language is "en"`); empty means always.
+
+    In the builder's Inspector (`setup_keys/1`) the event is a search picker of the events a
+    trigger may start on, the core's and every extension's, as the Triggers page offers them.
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
+
+    alias MishkaAutomation.Triggers.Events
+    alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
     guardedstruct authorized_fields: true do
       field :event, String.t(),
@@ -193,6 +199,50 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
         :error ->
           {:error, name, gettext(~s(Write a condition like language is "en", or leave it empty.))}
+      end
+    end
+
+    @doc """
+    The keys of its Setup in the builder (`MishkaAutomation.Builder.Typed.setup_keys/1`): every
+    field, with `event` a searchable select of `MishkaAutomation.Triggers.Events.options/0` (the
+    list grows with each extension that adds events). An event the trigger keeps that is no longer
+    offered (its extension was removed) stays among the choices under its key, so it is not
+    dropped unseen.
+    """
+    @spec setup_keys(map()) :: [keyword()]
+    def setup_keys(defaults) do
+      kept = defaults |> Map.get(:settings) |> kept_event()
+
+      for key <- GuardedKeys.keys(__MODULE__) do
+        case key[:name] do
+          :event ->
+            Keyword.merge(key,
+              type: :select,
+              mode: :search,
+              options: event_options(kept),
+              label: gettext("Which event"),
+              placeholder: gettext("Search the events")
+            )
+
+          _other ->
+            key
+        end
+      end
+    end
+
+    defp kept_event(settings) do
+      case MishkaAutomation.Shapes.to_data(settings) do
+        %{"event" => event} when is_binary(event) and event != "" -> event
+        _none -> nil
+      end
+    end
+
+    defp event_options(kept) do
+      options = Events.options()
+
+      case is_nil(kept) or List.keymember?(options, kept, 1) do
+        true -> options
+        false -> options ++ [{kept, kept}]
       end
     end
   end

@@ -248,7 +248,7 @@ SPDX-License-Identifier: Apache-2.0
   <tbody>
     <tr><td>Schedule</td><td>On a schedule</td><td>Every night at 02:00, check the site's health.</td><td>Cron (required), Timezone (default Etc/UTC), Missed: once, skip or each.</td></tr>
     <tr><td>Webhook</td><td>A signed webhook</td><td>A payment service calls the address when an order is paid.</td><td>Verify: hmac_sha256 (default), address, none.</td></tr>
-    <tr><td>CMS event</td><td>A CMS event</td><td>When a blog post is published, tell the editors.</td><td>Event (required, <code>app:resource:action</code>, for example <code>blog:blog_post:after_publish</code>), Only when.</td></tr>
+    <tr><td>CMS event</td><td>A CMS event</td><td>When a blog post is published, tell the editors.</td><td>Event (required, picked from a searchable list of the CMS events a trigger may start on, written <code>app:resource:action</code>, for example <code>blog:blog_post:after_publish</code>), Only when.</td></tr>
     <tr><td>Chat message</td><td>"By hand" (see <a href="#gaps">Known gaps</a>)</td><td>A message in a channel starts a run.</td><td>Channel (required), Starts with.</td></tr>
     <tr><td>Signal</td><td>A signal</td><td>Another workflow, or an extension, sends <code>issue.labeled</code>.</td><td>Name (required).</td></tr>
     <tr><td>By hand</td><td>By hand</td><td>Someone presses Run now, or another workflow starts it.</td><td>None. "It has nothing to set up."</td></tr>
@@ -346,6 +346,7 @@ SPDX-License-Identifier: Apache-2.0
   <h4>Call a web address</h4>
   <p>"Sends one HTTP request and passes the answer to the next step." Example: POST a message to a chat webhook.</p>
   <p>Settings: <strong>Connection</strong> (No connection, or a connection of the site; it signs the request, and the address may then be only a path), <strong>Method</strong> (GET, POST, PUT, PATCH, DELETE, HEAD), <strong>Address</strong> (required), <strong>Headers</strong>, <strong>Body</strong>, <strong>Wait at most (ms)</strong> (placeholder 10000) and <strong>Expected status codes</strong> (2xx when empty). A header that reads like a secret (Authorization, a token, a cookie) is refused: use a connection. Output: <code>status</code>, <code>headers</code> and <code>body</code> (decoded when it is JSON). A status outside the expected ones fails the step. Only http and https, never an address inside the network, and redirects are not followed. A GET or HEAD only reads. Any other method is an outside action, so a level 1 workflow asks first.</p>
+  <p>Placeholders: the <strong>Address</strong>, the <strong>Body</strong> and each header's value may hold <code>{{path}}</code> placeholders, filled from the run when the step runs (and in a sandbox run's preview), for example <code>https://shop.example.com/orders/{{input.order_id}}</code>. The address must start with http:// or https:// as typed, never from a placeholder, and have a host (which may hold one); once filled, it passes the same check as any address, so a value that points it inside the network is refused, and with a connection the path stays under the connection's address. A body that is JSON is filled as JSON: a value inside quotes is escaped, so a quote in it cannot break the JSON, and a placeholder outside quotes is written as a JSON value (a text quoted, a number, a list or an object as it is). Any other body is filled as text. A header's value must still be one line once filled; header names are never filled.</p>
   <figure><img src="images/step-http.webp" loading="lazy" alt="The Inspector for a Call a web address step: Connection, Method, Address, Headers, Body, Wait at most and Expected status codes."><figcaption>Call a web address.</figcaption></figure>
 </div>
 
@@ -502,6 +503,7 @@ return { received = data.input }</code></pre>
   <img src="images/dialog-loop-value.webp" loading="lazy" alt="The Add a loop dialog with Go round again when set to A value compares, and the value, operator and Compared with fields.">
   <figcaption>The loop dialog, "A value compares".</figcaption>
 </figure>
+<p>After the loop is made, its <strong>Pipe</strong> tab in the Inspector shows the same <strong>When</strong> line as a condition pipe: it holds the value the loop compares to go round again. Clear it and the loop always goes back, up to its cap. A Lua loop has no such line; its expression is edited where it was made.</p>
 <figure>
   <img src="images/dialog-loop-lua.webp" loading="lazy" alt="The Add a loop dialog with A Lua expression is true chosen: a Lua editor and the sentence that says it reads round, input, steps and trigger and calls nothing.">
   <figcaption>The loop dialog, "A Lua expression is true".</figcaption>
@@ -552,7 +554,7 @@ return { received = data.input }</code></pre>
   <dt><code>steps</code></dt><dd>What each step handed on, by the step's id: <code>steps.lua.output.result.score</code>, or <code>steps.fetch.output.status</code>. The output of a step is what its section above lists. Its outcome is its other result.</dd>
   <dt><code>trigger</code></dt><dd>What the trigger brought: its start (<code>trigger.start</code>, the key of the start the run began at) and its type (<code>trigger.type</code>).</dd>
 </dl>
-<div class="gap"><b>Gap.</b> The builder has no form to edit a workflow's <code>inputs</code>. The sandbox dialog only lists the names the shape has. To define an input shape you edit the <strong>Code</strong> view (an <code>inputs</code> object with <code>fields</code>), or start from a template that has one. See section 9.</div>
+<div class="gap"><b>Gap.</b> The builder has no form to edit a workflow's <code>inputs</code>. The sandbox dialog only lists the names the shape has. To define an input shape you edit the <strong>Code</strong> view (an <code>inputs</code> object with <code>fields</code>), or start from a template that has one. See section 9, gap 2 (issue <a href="https://github.com/mishka-group/mishka_automation/issues/132">#132</a>).</div>
 
 <h3 id="lua-api">What a script may call</h3>
 <p>The step's panel <strong>What a script may call</strong> has a search box and lists, from the running app:</p>
@@ -744,25 +746,33 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <!-- 9 -->
 <h2 id="gaps">9. Known gaps</h2>
-<p>These are the places where what the screen shows, what the code does and what this guide was asked to cover do not line up. Each was checked on 2026-12-10.</p>
+<p>These are the places where what the screen shows, what the code does and what this guide was asked to cover do not line up. Each was checked against the code on 2026-12-10, and each open one has a line in <code>TODO.md</code> and a GitHub issue. When one is fixed, the same change removes its callout here.</p>
 
-<div class="gap"><b>1. Chat message says "By hand".</b> The Library tile's tooltip and the trigger card's subtitle both read "By hand". Cause: no chat trigger type is registered in <code>MishkaAutomation.Plugins</code> (<code>:trigger_types</code> has event, manual, schedule, signal and webhook only), so <code>Design.trigger_text</code> falls back to "By hand". <code>Triggers.Words</code> holds a TODO to drop the stand-in once the channels plugin registers it. The settings (Channel, Starts with) exist, but no workflow can start from a chat message yet.</div>
+<div class="gap"><b>1. Chat message says "By hand".</b> The Library tile's tooltip and the trigger card's subtitle both read "By hand". Cause: no chat trigger type is registered in <code>MishkaAutomation.Plugins</code> (<code>:trigger_types</code> has event, manual, schedule, signal and webhook only), so <code>Design.trigger_text</code> falls back to "By hand". The settings (Channel, Starts with) exist, but no workflow can start from a chat message yet. The Audit now warns "No installed trigger type runs this start: it will not fire." (it still publishes). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/46">#46</a>.</div>
 
-<div class="gap"><b>2. Done when has six names, not eight.</b> A group's Lua expression reads <code>total</code>, <code>needed</code>, <code>ok</code>, <code>refused</code>, <code>failed</code> and <code>open</code>. There is no <code>approved</code> or <code>skipped</code>. The approved ones are <code>ok - refused</code>. The screen text lists the same six.</div>
+<div class="gap"><b>2. No form for the workflow's inputs.</b> <code>inputs</code> (the shape of the run's start values) can only be set from the Code view, or by a template. The sandbox dialog and the Run now form read it, and with none they show one field named <code>input</code>. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/132">#132</a>.</div>
 
-<div class="gap"><b>3. No form for the workflow's inputs.</b> <code>inputs</code> (the shape of the run's start values) can only be set from the Code view, or by a template. The sandbox dialog and the Run now form read it, and with none they show one field named <code>input</code>.</div>
+<div class="gap"><b>3. The Assistant tab is an empty state, not a sample.</b> It reads "No assistant is connected". Nothing there can be tried until an assistant extension exists. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>.</div>
 
-<div class="gap"><b>4. The Assistant tab is an empty state, not a sample.</b> It reads "No assistant is connected". Nothing there can be tried until an assistant extension exists.</div>
+<div class="gap"><b>4. Webhook "Verify" shows raw values.</b> The Inspector's select lists <code>hmac_sha256</code>, <code>address</code> and <code>none</code> as they are stored, not as words (the Triggers page shows words). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/136">#136</a>.</div>
 
-<div class="gap"><b>5. Webhook "Verify" shows raw values.</b> The select lists <code>hmac_sha256</code>, <code>address</code> and <code>none</code> as they are stored, not as words.</div>
+<div class="gap"><b>5. Fan out, For each and Join overlap the group's options.</b> A Together or For each group compiles to a Fan out or For each step plus a Join with the group's rules, yet the Library also offers Fan out, For each and Join as steps with the same settings. The screen does not say which to use. This guide recommends the group's own options first. The owner decides what the Library does. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/133">#133</a>.</div>
 
-<div class="gap"><b>6. Join and the group's Done when overlap.</b> A Together or For each group compiles to a Fan out or For each step plus a Join with the group's rules, yet the Library also offers Fan out, For each and Join as steps with the same settings. The screen does not say which to use. This guide recommends the group's own options first.</div>
+<div class="gap"><b>6. Names on the run page differ from the builder.</b> A Together group shows on the run page as "Check twice: start together", its Done when as "Check twice: A Lua expression", and a loop's check as "Score again". These are the compiled steps' names, and nothing in the builder says so. Their kind column now reads in words ("Together", "For each", "Join", "Choose a path"). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/137">#137</a>.</div>
 
-<div class="gap"><b>7. Loop "A value compares" in the Inspector.</b> The Add a loop dialog has value fields. The Inspector of a loop pipe (Loop, rounds, When the rounds are used up, Name) showed no field for the compared value in the loop that was checked. Where a value loop's condition is edited afterwards (the pipe menu has "Edit the condition") was not confirmed.</div>
+<div class="gap"><b>7. A sandbox try answers a person's step by itself.</b> A step that asks a person (Ask for approval, Ask a question) does not open a card in a try: the sandbox answers it at once with its first outcome, so an approval is always approved, and the run page reads "Approved (sandbox)". To try another outcome, set "Answer with my outcome" on the step's Sandbox tab. The owner decides whether a try should ask the person who started it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/134">#134</a>.</div>
 
-<div class="gap"><b>8. Names on the run page differ from the builder.</b> A Together group shows on the run page as "Check twice: start together", its Done when as "Check twice: A Lua expression", and a loop's check as "Score again". Their kinds read "Condition" or "Automation". These are the compiled steps, and nothing in the builder says so.</div>
+<div class="gap"><b>8. The canvas flows top to bottom.</b> Tidy up lays groups out in rows and pipes leave a group's foot and enter its head. Whether it should flow left to right is the owner's decision. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/135">#135</a>.</div>
 
-<div class="gap"><b>9. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use) and the Tidy up and Hide the latest run buttons were not photographed. Every other item in the brief has a screenshot above.</div>
+<div class="gap"><b>9. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
+
+<div class="gap"><b>10. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
+
+<h3>Notes, not gaps</h3>
+
+<div class="note"><b>Done when has six names, not eight.</b> A group's Lua expression reads <code>total</code>, <code>needed</code>, <code>ok</code>, <code>refused</code>, <code>failed</code> and <code>open</code>. There is no <code>approved</code> or <code>skipped</code>. The approved ones are <code>ok - refused</code>. The screen text lists the same six.</div>
+
+<div class="note"><b>Loop "A value compares" is editable after it is made.</b> The loop pipe's Pipe tab has a When line for it (see the loop section). The Lua loop's expression is edited where it was made.</div>
 
 </main>
 </div>

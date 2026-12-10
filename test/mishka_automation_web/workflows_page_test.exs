@@ -972,6 +972,29 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert input == %{}
     end
 
+    test "a name of the input with a default shows the default as its box's placeholder", ctx do
+      draft =
+        @draft
+        |> Map.put("meta", %{"name" => "Digest"})
+        |> Map.put("inputs", %{
+          "fields" => [
+            %{"name" => "topic", "type" => "string", "label" => "Topic", "default" => "news"},
+            %{"name" => "count", "type" => "integer", "label" => "Count", "default" => 3},
+            %{"name" => "note", "type" => "string", "label" => "Note"}
+          ]
+        })
+
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx))
+
+      view = ctx.conn |> open() |> press_run()
+      row = "[data-role=automation-run-input] input"
+
+      assert has_element?(view, "#{row}[name='form[input][topic]'][placeholder='news']")
+      assert has_element?(view, "#{row}[name='form[input][count]'][placeholder='3']")
+      assert has_element?(view, "#{row}[name='form[input][note]'][placeholder='value']")
+    end
+
     test "a value the workflow's input refuses is said under its own row", ctx do
       draft =
         @draft
