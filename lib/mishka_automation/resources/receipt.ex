@@ -218,6 +218,50 @@ defmodule MishkaAutomation.Receipt do
       prepare MishkaAutomation.Resources.Preparations.RecentReceipts
     end
 
+    read :log do
+      description "One site's receipts as lines of the Control room's log, newest first."
+      argument :since, :utc_datetime_usec
+      argument :until, :utc_datetime_usec
+      argument :level, :string
+      argument :source, :string
+      argument :q, :string
+      argument :by, :string
+      argument :run_id, :uuid
+      argument :workflow_id, :uuid
+      argument :project_id, :uuid
+      argument :started_by, :string
+      argument :site_id, :uuid
+      argument :receipt_id, :string
+      argument :op, :string
+      argument :rstatus, :string
+      argument :rsource, :string
+      prepare MishkaAutomation.Resources.Preparations.ReceiptLog
+      pagination keyset?: true, required?: false, default_limit: 40
+    end
+
+    read :master_log do
+      description "Every site's receipts as lines of the Control room's log: a master on All sites."
+      multitenancy :bypass
+      argument :since, :utc_datetime_usec
+      argument :until, :utc_datetime_usec
+      argument :level, :string
+      argument :source, :string
+      argument :q, :string
+      argument :by, :string
+      argument :run_id, :uuid
+      argument :workflow_id, :uuid
+      argument :project_id, :uuid
+      argument :started_by, :string
+      argument :site_id, :uuid
+      argument :receipt_id, :string
+      argument :op, :string
+      argument :rstatus, :string
+      argument :rsource, :string
+      validate {TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.ReceiptLog
+      pagination keyset?: true, required?: false, default_limit: 40
+    end
+
     action :purge, :integer do
       description "Removes the site's receipts older than its days and those over the cap, 1,000 at a time; answers how many went."
       transaction? false

@@ -53,6 +53,7 @@ defmodule MishkaAutomation.Run.Log do
 
   @levels [:debug, :info, :warn, :error]
   @sources [:run, :step, :model, :tool, :check, :decision, :channel, :agent, :system]
+  @log_sources @sources ++ [:receipt]
   @windows [{"hour", 60 * 60}, {"day", 24 * 60 * 60}, {"week", 7 * 24 * 60 * 60}]
 
   @doc "The kinds of error lines."
@@ -83,9 +84,16 @@ defmodule MishkaAutomation.Run.Log do
   @spec levels() :: [atom()]
   def levels, do: @levels
 
-  @doc "The sources, in the order the page draws their chips."
+  @doc "The sources of the runs' lines, in the order the page draws their chips."
   @spec sources() :: [atom()]
   def sources, do: @sources
+
+  @doc """
+  Every source of the log, in the order the page draws their chips: the runs' lines and `:receipt`,
+  the saved receipts (`MishkaAutomation.Receipts.Log`).
+  """
+  @spec log_sources() :: [atom()]
+  def log_sources, do: @log_sources
 
   @doc "The windows of the log, shortest first, each `{word, seconds}`."
   @spec windows() :: [{String.t(), pos_integer()}]
@@ -140,7 +148,7 @@ defmodule MishkaAutomation.Run.Log do
 
   @doc "The source a word names, nil for any other."
   @spec source_atom(term()) :: atom() | nil
-  def source_atom(word), do: Enum.find(@sources, &(to_string(&1) == to_string(word)))
+  def source_atom(word), do: Enum.find(@log_sources, &(to_string(&1) == to_string(word)))
 
   @doc "The trace id of a run: `tr-` and the last eight characters of its id."
   @spec trace_id(String.t() | nil) :: String.t() | nil
@@ -187,14 +195,21 @@ defmodule MishkaAutomation.Run.Log do
 
   @doc """
   Keeps the lines of `sources`: one source, a list of them, or their words joined by commas
-  (`"run,step"`). nil, or no source it knows, keeps every source.
+  (`"run,step"`). nil, or no source it knows, keeps every source; `receipt` alone keeps no run's
+  line (a receipt is not one).
   """
   @spec keep_source(Ash.Query.t(), atom() | String.t() | [atom() | String.t()] | nil) ::
           Ash.Query.t()
   def keep_source(query, sources) do
     case source_list(sources) do
-      [] -> query
-      sources -> Ash.Query.filter(query, source in ^sources)
+      [] ->
+        query
+
+      picked ->
+        case picked -- [:receipt] do
+          [] -> Ash.Query.filter(query, false)
+          sources -> Ash.Query.filter(query, source in ^sources)
+        end
     end
   end
 

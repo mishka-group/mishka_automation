@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   alias MishkaAutomationWeb.Control.Helpers
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.MapZoom
+  alias MishkaAutomationWeb.Control.Sample
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias Phoenix.LiveView.JS
@@ -542,7 +543,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp line(""), do: "M0 0"
   defp line(path), do: path
 
-  defp sample_why(_caption), do: MishkaAutomationWeb.Control.Sample.why(:uses)
+  defp sample_why(_caption), do: Sample.why(:uses)
 
   @doc "The Live pill: Live while the page follows its site, Paused while it is held."
   attr(:held, :any, default: nil)
@@ -927,11 +928,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp mini_title(:held), do: gettext("A bot: held")
   defp mini_title(_asleep), do: gettext("A bot: asleep")
 
-  defp sample_title(%{id: "team:" <> _rest}), do: MishkaAutomationWeb.Control.Sample.why(:bots)
-  defp sample_title(%{id: "mach:" <> _rest}), do: MishkaAutomationWeb.Control.Sample.why(:bots)
-  defp sample_title(%{id: "budget"}), do: MishkaAutomationWeb.Control.Sample.why(:spend)
-  defp sample_title(%{col: 4}), do: MishkaAutomationWeb.Control.Sample.why(:guards)
-  defp sample_title(_node), do: MishkaAutomationWeb.Control.Sample.why(:uses)
+  defp sample_title(%{id: "team:" <> _rest}), do: Sample.why(:bots)
+  defp sample_title(%{id: "mach:" <> _rest}), do: Sample.why(:bots)
+  defp sample_title(%{id: "budget"}), do: Sample.why(:spend)
+  defp sample_title(%{col: 4}), do: Sample.why(:guards)
+  defp sample_title(_node), do: Sample.why(:uses)
 
   defp state_text(%{held?: true}), do: gettext("Held")
   defp state_text(node), do: tone(node.state).label
@@ -1497,6 +1498,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_label(:decision), do: gettext("Decisions")
   def source_label(:channel), do: gettext("Channels")
   def source_label(:agent), do: gettext("Coding agents")
+  def source_label(:receipt), do: gettext("Receipts")
   def source_label(_system), do: gettext("System")
 
   @doc "The word of one line's source, as a phone row says it."
@@ -1509,6 +1511,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_word(:decision), do: gettext("Decision")
   def source_word(:channel), do: gettext("Channel")
   def source_word(:agent), do: gettext("Coding agent")
+  def source_word(:receipt), do: gettext("Receipt")
   def source_word(_system), do: gettext("System")
 
   @doc "The icon of a source."
@@ -1521,6 +1524,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_icon(:decision), do: "user"
   def source_icon(:channel), do: "chat"
   def source_icon(:agent), do: "code"
+  def source_icon(:receipt), do: "checkc"
   def source_icon(_system), do: "cog"
 
   @doc """

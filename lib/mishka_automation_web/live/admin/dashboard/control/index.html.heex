@@ -162,6 +162,11 @@ SPDX-License-Identifier: Apache-2.0
       sources={sources(@log && @log.counts, @filters[:source] || [])}
       events_label={@view && @view.box_label}
     />
+    <ReceiptParts.receipt_filters
+      :if={:receipt in (@filters[:source] || []) && @log && @log.counts[:receipts]}
+      counts={@log.counts.receipts}
+      filters={@filters}
+    />
     <Parts.log_bars
       :if={@log}
       bars={@log.bars}
@@ -172,6 +177,12 @@ SPDX-License-Identifier: Apache-2.0
 
     <Parts.trace_gone :if={@trace[:gone?]} />
     <Parts.trace :if={@trace && !@trace[:gone?]} trace={@trace} only?={@filters.only?} />
+    <ReceiptParts.receipt_gone :if={@rtrace[:gone?]} />
+    <ReceiptParts.receipt_trace
+      :if={@rtrace && !@rtrace[:gone?]}
+      trace={@rtrace}
+      only?={@filters.only?}
+    />
 
     <div class="mt-3.5 overflow-x-auto max-[640px]:mt-3 max-[640px]:overflow-hidden max-[640px]:rounded-[14px] max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white">
       <div class="min-w-[900px] max-[1100px]:min-w-0">
@@ -189,7 +200,10 @@ SPDX-License-Identifier: Apache-2.0
           </div>
         </div>
         <div id="control-lines" phx-update="stream" data-testid="control-lines">
-          <Parts.log_line :for={{dom_id, line} <- @streams.lines} id={dom_id} line={line} />
+          <%= for {dom_id, line} <- @streams.lines do %>
+            <ReceiptParts.receipt_line :if={line[:kind] == :receipt} id={dom_id} line={line} />
+            <Parts.log_line :if={line[:kind] != :receipt} id={dom_id} line={line} />
+          <% end %>
         </div>
         <Parts.log_empty
           :if={@log && @log.shown == 0}

@@ -34,8 +34,8 @@ defmodule MishkaAutomation.Test.Receipts do
 
   @doc """
   A core receipt of `site_id`. `opts`: `:operation`, `:visibility`, `:source`, `:failed` (the
-  read-back found another value), `:ui` (`:pending` adds a `:ui_observed` stage still waiting)
-  and `:finished_at`.
+  read-back found another value), `:ui` (`:pending` adds a `:ui_observed` stage still waiting),
+  `:required` (the stage names the operation requires) and `:finished_at`.
   """
   @spec receipt(String.t() | nil, keyword()) :: Receipt.t()
   def receipt(site_id, opts \\ []) do
@@ -62,9 +62,9 @@ defmodule MishkaAutomation.Test.Receipts do
       site_id: site_id,
       actor: %{id: Ecto.UUID.generate(), kind: :user},
       source: Keyword.get(opts, :source, :agent),
-      status: Receipt.status(stages, @required),
+      status: Receipt.status(stages, Keyword.get(opts, :required, @required)),
       stages: stages,
-      required: @required,
+      required: Keyword.get(opts, :required, @required),
       visibility: Keyword.get(opts, :visibility, ["admin:dashboard:automation:workflow"]),
       started_at: DateTime.add(finished_at, -4, :millisecond),
       finished_at: finished_at,
@@ -92,6 +92,25 @@ defmodule MishkaAutomation.Test.Receipts do
       |> Map.put(:at, DateTime.add(DateTime.utc_now(), 1, :second))
 
     Receipt.with_late([seen], receipt)
+  end
+
+  @doc """
+  Saves `receipt` (a core receipt, `receipt/2` by default) as the writer does, through the
+  `:save` action, and answers the row.
+  """
+  @spec save!(String.t(), Receipt.t() | keyword()) :: struct()
+  def save!(site_id, opts \\ [])
+
+  def save!(site_id, opts) when is_list(opts), do: save!(site_id, receipt(site_id, opts))
+
+  def save!(site_id, %Receipt{} = receipt) do
+    {:ok, ^site_id, attrs} = receipt |> Receipt.to_public() |> MishkaAutomation.Receipts.input()
+
+    Ash.create!(MishkaAutomation.Receipt, attrs,
+      action: :save,
+      tenant: site_id,
+      context: %{private: %{ash_oban?: true}}
+    )
   end
 
   @doc "The public receipt the core announces for `receipt/2`."

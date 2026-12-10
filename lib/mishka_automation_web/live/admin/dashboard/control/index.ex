@@ -54,19 +54,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       `:site_id` and `:newer` (true for the lines that arrived live).
     * `[:mishka_cms, :automation_control, :trace]` once a trace is shown, with the measurement
       `:spans` and the metadata `:run_id`.
+    * `[:mishka_cms, :automation_control, :receipt_trace]` once the trace of a receipt is shown or
+      read again, with the measurement `:stages` and the metadata `:receipt_id`.
+
+  ## Receipts
+
+  The saved agent receipts (#82, `MishkaAutomation.Receipt`) are lines of the log beside the
+  runs', source "Receipts", newest first by time (`MishkaAutomationWeb.Control.Receipts.merge/4`
+  pages both). While the source is on, Status, Who and Operation narrow them (`rstatus=`,
+  `rsource=`, `op=` in the address). A receipt's trace id opens its stages (`receipt=`), read
+  again when the site's events topic (`MishkaAutomation.Topics.events/1`) says a receipt was
+  saved, so a late stage shows by itself.
   """
 
   use MishkaCmsCore.ExtensionLiveView
 
-  alias MishkaAutomation.{Alert, LogExport, Scope}
+  alias MishkaAutomation.{Alert, LogExport, Receipt, RunEvent, Scope}
   alias MishkaAutomation.Alert.Watch
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Receipts.Links
+  alias MishkaAutomation.Receipts.Log, as: ReceiptLog
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Control.{Alerts, Export, MapZoom, Page, Parts, Sample, Trace}
+  alias MishkaAutomationWeb.Control.{Alerts, Export, MapZoom, Page, Parts, ReceiptParts}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
+  alias MishkaAutomationWeb.Control.{Receipts, ReceiptTrace, Sample, Trace}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
@@ -85,8 +99,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   @read_event [:mishka_cms, :automation_control, :read]
   @log_event [:mishka_cms, :automation_control, :log]
   @trace_event [:mishka_cms, :automation_control, :trace]
+  @receipt_trace_event [:mishka_cms, :automation_control, :receipt_trace]
   @states ~w(wait fail run)
-  @params ~w(focus level source q by site box trace only window)
+  @params ~w(focus level source q by site box trace only window op rstatus rsource receipt)
+  @receipt_args [:op, :rstatus, :rsource, :receipt_id]
 
   @doc "The telemetry event of the vital signs and the map shown, see the moduledoc."
   @spec read_event() :: [atom()]
@@ -107,6 +123,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   @spec trace_event() :: [atom()]
   def trace_event, do: @trace_event
 
+  @doc "The telemetry event of the trace of a receipt shown, see the moduledoc."
+  @spec receipt_trace_event() :: [atom()]
+  def receipt_trace_event, do: @receipt_trace_event
+
   @impl true
   def mount(_params, _session, socket) do
     user = socket.assigns.current_user
@@ -119,12 +139,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         zone: RunList.zone(user.site_id)
       )
       |> assign(data: nil, graph: nil, view: nil, focus: nil, box: nil, dirty: MapSet.new())
-      |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil)
+      |> assign(args: nil, filters: %{}, log: nil, trace: nil, trace_read: nil, rtrace: nil)
       |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
       |> assign(export_round: 0, export_defaults: nil, writing: nil)
       |> assign(alerting?: false, alert_round: 0, alert_open: nil)
       |> assign(sites: sites(socket.assigns))
-      |> stream_configure(:lines, dom_id: &"line-#{&1.seq}")
+      |> stream_configure(:lines, dom_id: & &1.id)
       |> stream(:lines, [])
       |> LivePage.follow(&topics/1)
       |> MishkaGervaz.Toast.attach()
@@ -138,7 +158,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     do:
       Topics.runs(site_id) ++
         Topics.workflows(site_id) ++
-        Topics.cards(site_id) ++ Topics.log(site_id) ++ Topics.alerts(site_id)
+        Topics.cards(site_id) ++
+        Topics.log(site_id) ++ Topics.events(site_id) ++ Topics.alerts(site_id)
 
   defp sites(%{all_sites: true}),
     do:
@@ -151,6 +172,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   @impl true
   def handle_params(params, _uri, socket) do
     params = Map.take(params, @params)
+    trace = Helpers.uuid(params["trace"])
+    receipt = receipt_param(params["receipt"])
 
     filters = %{
       level: Helpers.pick(params["level"], Enum.map(Log.levels(), &to_string/1), "info"),
@@ -159,8 +182,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       by: Helpers.pick(params["by"], ["engine", "person"], ""),
       site: site_param(params["site"], socket.assigns.sites),
       box: box_param(params["box"]),
-      trace: Helpers.uuid(params["trace"]),
-      only?: params["only"] == "1" and Helpers.uuid(params["trace"]) != nil,
+      trace: trace,
+      receipt: receipt,
+      only?: params["only"] == "1" and (trace != nil or receipt != nil),
+      op: op_param(params["op"]),
+      rstatus: params["rstatus"] |> ReceiptLog.status() |> word(),
+      rsource: params["rsource"] |> ReceiptLog.who_atom() |> word(),
       window: Helpers.pick(params["window"], Enum.map(Log.windows(), &elem(&1, 0)), "hour")
     }
 
@@ -170,10 +197,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> read_first()
       |> read_log()
       |> read_trace()
+      |> read_rtrace()
       |> put_view()
 
     {:noreply, new_socket}
   end
+
+  defp receipt_param(id) when is_binary(id) do
+    if Regex.match?(~r/^rcpt_[a-z0-9]{1,60}$/, id), do: id
+  end
+
+  defp receipt_param(_id), do: nil
+
+  defp op_param(name) when is_binary(name) do
+    if Regex.match?(~r/^[A-Za-z0-9_.:\-]{1,200}$/, name), do: name
+  end
+
+  defp op_param(_name), do: nil
+
+  defp word(nil), do: nil
+  defp word(atom), do: to_string(atom)
 
   defp focus(state) when state in @states, do: {:state, String.to_existing_atom(state)}
   defp focus("node:" <> id) when byte_size(id) in 1..80, do: {:node, id}
@@ -245,13 +288,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   def handle_async(:read, {:exit, _reason}, socket), do: {:noreply, socket}
 
-  def handle_async(:log, {:ok, {args, {lines, more?, keyset}, counts, bars}}, socket) do
+  def handle_async(:log, {:ok, {args, {lines, more?, keyset}, counts, bars, read_at}}, socket) do
     new_socket =
       case args == socket.assigns.args do
         true ->
           socket
           |> stream(:lines, Enum.map(lines, &row(&1, socket.assigns)), reset: true)
-          |> assign(log: log_state(lines, more?, keyset, counts, bars))
+          |> assign(log: log_state(lines, more?, keyset, counts, bars, read_at))
           |> told_log(length(lines), counts, false)
 
         false ->
@@ -277,13 +320,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     {:noreply, new_socket}
   end
 
-  def handle_async(:newer, {:ok, {args, lines, counts, bars}}, socket) do
+  def handle_async(:newer, {:ok, {args, lines, counts, bars, read_at}}, socket) do
     new_socket =
       case args == socket.assigns.args and socket.assigns.log != nil do
         true ->
           socket
           |> insert_newer(lines)
-          |> update(:log, &%{&1 | counts: counts, bars: bars})
+          |> update(:log, &%{&1 | counts: counts, bars: bars, rtop: read_at})
           |> told_log(length(lines), counts, true)
 
         false ->
@@ -318,6 +361,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     {:noreply, new_socket}
   end
 
+  def handle_async(:rtrace, {:ok, {receipt_id, {:ok, trace}}}, socket) do
+    new_socket =
+      case socket.assigns.filters.receipt == receipt_id do
+        true ->
+          stages = Enum.sum_by(trace.groups, &length(&1.rows))
+
+          :telemetry.execute(@receipt_trace_event, %{stages: stages}, %{
+            receipt_id: receipt_id
+          })
+
+          assign(socket, rtrace: trace)
+
+        false ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:rtrace, {:ok, {receipt_id, {:error, :not_found}}}, socket) do
+    new_socket =
+      case socket.assigns.filters.receipt == receipt_id do
+        true -> assign(socket, rtrace: %{receipt_id: receipt_id, gone?: true})
+        false -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_async(_name, {:exit, _reason}, socket), do: {:noreply, socket}
 
   ## Reading the log
@@ -344,9 +416,58 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     read = read_args(args)
 
     start_async(socket, :log, fn ->
-      {args, Page.log(user, read), Page.log_counts(user, read), Page.bars(user, read)}
+      read_at = DateTime.utc_now()
+
+      {args, log_page(user, read, {nil, nil}), log_counts(user, read), log_bars(user, read),
+       read_at}
     end)
   end
+
+  # A page of the log: the runs' lines and the receipts, a page of each read after its own
+  # keyset, the newest `Page.page_size/0` of both shown (`Receipts.merge/4`).
+  defp log_page(user, read, {run_after, receipt_after}) do
+    size = Page.page_size()
+
+    lines =
+      case ReceiptLog.runs_shown?(read) do
+        true -> Page.log(user, run_args(read), run_after)
+        false -> {[], false, nil}
+      end
+
+    receipts = Receipts.page(user, read, receipt_after, size)
+
+    {shown, run_keyset, receipt_keyset, more?} =
+      Receipts.merge(lines, receipts, {run_after, receipt_after}, size)
+
+    {shown, more?, {run_keyset, receipt_keyset}}
+  end
+
+  defp log_counts(user, read) do
+    runs =
+      case ReceiptLog.runs_shown?(read) do
+        true -> Page.log_counts(user, run_args(read))
+        false -> %{total: 0, levels: Map.new(Log.levels(), &{&1, 0}), sources: %{}}
+      end
+
+    receipts = Receipts.counts(user, read)
+
+    %{
+      total: runs.total + receipts.total,
+      levels: Map.merge(runs.levels, receipts.levels, fn _level, one, two -> one + two end),
+      sources: Map.put(runs.sources, :receipt, receipts.receipt),
+      receipts: receipts
+    }
+  end
+
+  defp log_bars(user, read) do
+    case ReceiptLog.runs_shown?(read) do
+      true -> Page.bars(user, run_args(read))
+      false -> Page.bars(user, read |> run_args() |> Map.put(:source, "receipt"))
+    end
+  end
+
+  # What the runs' lines are read with: the receipts' own arguments left out.
+  defp run_args(read), do: Map.drop(read, @receipt_args)
 
   defp since(args),
     do: DateTime.add(DateTime.utc_now(), -Log.window(args.window), :second)
@@ -361,6 +482,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       by: Value.blank(filters.by),
       site_id: Value.blank(filters.site),
       run_id: if(filters.only?, do: filters.trace),
+      receipt_id: if(filters.only?, do: filters.receipt),
+      op: filters.op,
+      rstatus: filters.rstatus,
+      rsource: filters.rsource,
       window: filters.window
     }
     |> Map.merge(box_args(filters.box))
@@ -373,26 +498,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp read_args(args), do: args |> Map.delete(:window) |> Map.put(:since, since(args))
 
-  defp log_state(lines, more?, keyset, counts, bars) do
+  defp log_state(lines, more?, keyset, counts, bars, read_at) do
     %{
       shown: length(lines),
       more?: more?,
       keyset: keyset,
-      top: lines |> Enum.map(& &1.seq) |> Enum.max(fn -> 0 end),
+      top: top(lines, 0),
+      rtop: read_at,
       counts: counts,
       bars: bars
     }
   end
 
+  defp top(lines, top) do
+    lines
+    |> Enum.filter(&match?(%RunEvent{}, &1))
+    |> Enum.map(& &1.seq)
+    |> Enum.max(fn -> top end)
+    |> max(top)
+  end
+
+  defp time(%RunEvent{at: at}), do: at
+  defp time(%Receipt{finished_at: at}), do: at
+
   defp insert_newer(socket, []), do: socket
 
   defp insert_newer(socket, lines) do
-    rows = lines |> Enum.sort_by(& &1.seq) |> Enum.map(&row(&1, socket.assigns))
-    top = lines |> Enum.map(& &1.seq) |> Enum.max()
+    rows = lines |> Enum.sort_by(&time/1, DateTime) |> Enum.map(&row(&1, socket.assigns))
 
     socket
     |> then(fn socket -> Enum.reduce(rows, socket, &stream_insert(&2, :lines, &1, at: 0)) end)
-    |> update(:log, &%{&1 | shown: &1.shown + length(lines), top: max(&1.top, top)})
+    |> update(:log, &%{&1 | shown: &1.shown + length(lines), top: top(lines, &1.top)})
   end
 
   defp told_log(socket, added, counts, newer?) do
@@ -436,6 +572,34 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     start_async(socket, :trace, fn -> {run_id, Page.trace(user, run_id)} end)
   end
 
+  ## Reading the trace of a receipt
+
+  defp read_rtrace(socket) do
+    case {connected?(socket), socket.assigns.filters.receipt, socket.assigns.rtrace} do
+      {false, _receipt_id, _trace} -> socket
+      {true, nil, _trace} -> assign(socket, rtrace: nil)
+      {true, receipt_id, %{receipt_id: receipt_id}} -> socket
+      {true, receipt_id, _other} -> start_rtrace(socket, receipt_id)
+    end
+  end
+
+  defp start_rtrace(socket, receipt_id) do
+    %{current_user: user, zone: zone, sites: sites} = socket.assigns
+
+    start_async(socket, :rtrace, fn ->
+      case Receipts.trace(user, receipt_id) do
+        {:ok, receipt} ->
+          site = row_site(receipt.site_id, sites)
+
+          {receipt_id,
+           {:ok, ReceiptTrace.build(receipt, zone, site: site, link: Links.link(receipt))}}
+
+        {:error, :not_found} ->
+          {receipt_id, {:error, :not_found}}
+      end
+    end)
+  end
+
   ## Live
 
   @impl true
@@ -446,7 +610,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       do: {:noreply, exported(socket, message)}
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
-    part = if String.starts_with?(topic, "automation:run_event:"), do: :log, else: :top
+    part =
+      cond do
+        String.starts_with?(topic, "automation:run_event:") -> :log
+        String.ends_with?(topic, ":events") -> :receipts
+        true -> :top
+      end
 
     new_socket =
       socket
@@ -556,8 +725,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     socket
     |> assign(dirty: MapSet.new())
     |> refresh_top(MapSet.member?(dirty, :top))
-    |> refresh_log(MapSet.member?(dirty, :log))
+    |> refresh_log(MapSet.member?(dirty, :log) or MapSet.member?(dirty, :receipts))
     |> refresh_trace(MapSet.size(dirty) > 0)
+    |> refresh_rtrace(MapSet.member?(dirty, :receipts))
   end
 
   defp refresh_top(%{assigns: %{top_due: due}} = socket, true) when is_reference(due), do: socket
@@ -576,12 +746,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp now_ms, do: System.monotonic_time(:millisecond)
 
-  defp refresh_log(%{assigns: %{log: %{top: top}, args: args}} = socket, true) do
+  defp refresh_log(%{assigns: %{log: %{top: top, rtop: rtop}, args: args}} = socket, true) do
     user = socket.assigns.current_user
     read = read_args(args)
 
     start_async(socket, :newer, fn ->
-      {args, Page.newer(user, read, top), Page.log_counts(user, read), Page.bars(user, read)}
+      read_at = DateTime.utc_now()
+
+      lines =
+        case ReceiptLog.runs_shown?(read) do
+          true -> Page.newer(user, run_args(read), top)
+          false -> []
+        end
+
+      {args, lines ++ Receipts.newer(user, read, rtop), log_counts(user, read),
+       log_bars(user, read), read_at}
     end)
   end
 
@@ -594,6 +773,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
        do: start_trace(socket, id)
 
   defp refresh_trace(socket, _changed), do: socket
+
+  # An open trace of a receipt is read again when receipts are saved: a late stage changes it.
+  defp refresh_rtrace(%{assigns: %{rtrace: %{receipt_id: id}}} = socket, true),
+    do: start_rtrace(socket, id)
+
+  defp refresh_rtrace(socket, _saved), do: socket
 
   ## What the person presses
 
@@ -662,16 +847,38 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       "source" => nil,
       "box" => nil,
       "only" => nil,
+      "op" => nil,
+      "rstatus" => nil,
+      "rsource" => nil,
       "level" => "debug"
     })
   end
+
+  def handle_event("receipt_trace", %{"receipt" => id}, socket) do
+    case receipt_param(id) do
+      id when is_nil(id) or id == socket.assigns.filters.receipt ->
+        patch(socket, %{"receipt" => nil, "only" => nil})
+
+      id ->
+        patch(socket, %{"receipt" => id, "trace" => nil, "only" => nil})
+    end
+  end
+
+  def handle_event("receipt_filter", %{"key" => key, "value" => value}, socket)
+      when key in ["rstatus", "rsource"] do
+    picked = Map.get(socket.assigns.filters, String.to_existing_atom(key))
+    patch(socket, %{key => if(picked == value, do: nil, else: value)})
+  end
+
+  def handle_event("receipt_op", %{"op" => op}, socket),
+    do: patch(socket, %{"op" => op_param(op)})
 
   def handle_event("trace", %{"run" => run_id}, socket) do
     current = socket.assigns.filters.trace
 
     case Helpers.uuid(run_id) do
       id when is_nil(id) or id == current -> patch(socket, %{"trace" => nil, "only" => nil})
-      id -> patch(socket, %{"trace" => id})
+      id -> patch(socket, %{"trace" => id, "receipt" => nil})
     end
   end
 
@@ -684,7 +891,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     args = socket.assigns.args
     read = read_args(args)
 
-    {:noreply, start_async(socket, :more, fn -> {args, Page.log(user, read, keyset)} end)}
+    {:noreply, start_async(socket, :more, fn -> {args, log_page(user, read, keyset)} end)}
   end
 
   def handle_event("older", _params, socket) do
@@ -696,7 +903,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   def handle_event("export", _params, %{assigns: %{args: args, log: %{counts: counts}}} = socket)
       when is_map(args) do
-    defaults = Export.defaults(read_args(args), args[:level] || "debug", matched(counts, args))
+    defaults =
+      Export.defaults(run_args(read_args(args)), args[:level] || "debug", matched(counts, args))
 
     new_socket =
       socket
@@ -1059,7 +1267,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def sources(counts, picked) do
     sources = (counts && counts.sources) || %{}
 
-    for source <- Log.sources() do
+    for source <- Log.log_sources() do
       %{
         value: to_string(source),
         label: Parts.source_label(source),
@@ -1125,6 +1333,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def sheet_node(_view, _id), do: nil
 
   ## A line of the log, as a row shows it
+
+  defp row(%Receipt{} = receipt, assigns) do
+    receipt
+    |> ReceiptTrace.line(assigns.zone)
+    |> Map.put(:site, row_site(receipt.site_id, assigns.sites))
+  end
 
   defp row(line, assigns) do
     %{

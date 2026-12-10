@@ -144,7 +144,9 @@ defmodule MishkaAutomation.PluginPointsTest do
        ~s(plug_in("automation:step:after_run", )},
     step_on_error:
       {"test/mishka_automation/engine/step_hooks_test.exs",
-       ~s(plug_in("automation:step:on_error", )}
+       ~s(plug_in("automation:step:on_error", )},
+    receipt_links:
+      {"test/mishka_automation/receipts/links_test.exs", "plug_in(Events.receipt_links(), "}
   }
 
   @here [:fallbacks, :step_families, :risk_classes, :trigger_types, :trigger_events]

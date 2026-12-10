@@ -298,6 +298,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:step:on_error"` | `%{run:, step:, step_run:, item:, error:}` | the data as handed (it only reads) | `engine/step_hooks_test.exs` |
 | `"automation:tool_risks"` | `%{risks: %{tool_name => key}}` | the map, a class named for its own tools | `trust/risk_class_test.exs` |
 | `"automation:script_api"` | `%{site_id:, modules: []}` | `Lua.API` modules a script may call | `script_test.exs` |
+| `"automation:receipt:links"` | `%{site_id:, operation:, resource:, action:, subject_id:, link: nil}` | `link: %{label:, path:}`, the page of the record, a path on the site | `receipts/links_test.exs` |
 
 The module doc of the code that fires each event says more (`MishkaAutomation.Events` names
 it). Four probes, each as `plugin_points_test.exs` runs it:
