@@ -10,7 +10,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The draft's stamp is the workflow's `draft_revision`: `load/1` answers it as `stamp`, `save/2`
   writes from the one in `ctx.stamp` and answers the next. A session holding an older draft than
   the record's is refused with "Someone saved a newer draft; reload to see it.", and its edits stay
-  unsaved in the builder. A rename or a publish leaves the stamp, so neither makes a save stale.
+  unsaved in the builder. A restore moves the stamp; a rename, a level change or a publish leaves
+  it, so none of them makes a save stale, and a save writes the workflow's own `meta` (its name
+  and what it does), so it never puts back the name a rename replaced.
 
   The builder edits a `MishkaCmsBuilder.Graph`; a workflow draft is groups, steps and pipes. Each
   maps to one part of the graph and back, ids kept, so a step's `steps.<id>.output` paths stay true:
@@ -880,11 +882,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp stop_meta(_refused, id), do: %{workflow_id: id, outcome: :refused, problems: 0}
 
   # THE SAVE DESCENDS FROM THE SESSION'S STAMP: `:save_draft` writes only over a workflow that
-  # still holds it, so a draft someone saved since is refused, never written over.
+  # still holds it, so a draft someone saved since is refused, never written over. The draft's
+  # `meta` (its name and what it does) is the workflow's, never the session's copy: the builder
+  # does not edit it, and a rename writes it at once without moving the stamp.
   defp write(document, id, actor, stamp) do
-    params = descended(%{draft: to_draft(document)}, stamp)
-
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
+         params = descended(%{draft: held_meta(to_draft(document), workflow)}, stamp),
          {:ok, saved} <- MishkaAutomation.Scope.update(workflow, :save_draft, params, actor) do
       {:ok,
        %{
@@ -896,6 +899,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
       {:error, error} -> {:error, refusal(error)}
     end
   end
+
+  defp held_meta(draft, %{draft: %{"meta" => %{} = meta}}), do: Map.put(draft, "meta", meta)
+  defp held_meta(draft, _workflow), do: draft
 
   defp descended(params, stamp) when is_integer(stamp), do: Map.put(params, :stamp, stamp)
   defp descended(params, _no_stamp), do: params

@@ -130,14 +130,24 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     assign(socket, rolling: nil, round: socket.assigns.round + 1)
   end
 
-  defp redraft(session, user, _record) do
+  # The restored draft is the workflow's now, under a new stamp: the session takes it as a
+  # catch-up (one undo step, which no rule of who writes a script refuses), then its stamp, so
+  # the next save descends from it. A session that could not take it keeps its old stamp, and
+  # its save is refused until it is reloaded, rather than writing over the restored draft.
+  defp redraft(session, user, record) do
     with {:ok, graph, _label} <-
-           Snapshot.snapshot(:live, %{id: session.resource_id, actor: user}) do
-      DocumentSession.apply_op(
-        session.token,
-        %{"kind" => "replace", "graph" => graph},
-        actor: user,
-        params: %{"id" => session.resource_id}
+           Snapshot.snapshot(:live, %{id: session.resource_id, actor: user}),
+         {:ok, replaced} <-
+           DocumentSession.apply_op(
+             session.token,
+             %{"kind" => "replace", "graph" => graph},
+             actor: user,
+             params: %{"id" => session.resource_id},
+             catch_up: true
+           ) do
+      DocumentSession.adopt(replaced.token, replaced.document,
+        stamp: record.stamp,
+        saved_at: record.saved_at
       )
     end
   end

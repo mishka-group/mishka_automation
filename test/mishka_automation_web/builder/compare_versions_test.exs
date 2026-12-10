@@ -104,6 +104,32 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     refute compared =~ "Removes"
   end
 
+  test "a roll back from the tab moves the draft's stamp, and the open builder takes it and saves after",
+       %{conn: conn, workflow: workflow, site: site, admin: admin} do
+    view = open_versions(conn, workflow)
+    [_newest, oldest] = versions_of(workflow, admin, site)
+    before = Ash.get!(MishkaAutomation.Workflow, workflow.id, action: :read_any, actor: admin)
+
+    view
+    |> element("[data-testid=builder-version-roll-back][phx-click*='#{oldest}']")
+    |> render_click()
+
+    view
+    |> form("[data-testid=builder-roll-back-ask] form", %{"form" => %{"reason" => "Too slow"}})
+    |> render_submit()
+
+    render_async(view)
+    rolled = Ash.get!(MishkaAutomation.Workflow, workflow.id, action: :read_any, actor: admin)
+    session = MishkaAutomation.Test.EditorSession.session(workflow)
+
+    assert rolled.draft_revision > before.draft_revision
+    assert session.stamp == rolled.draft_revision
+    refute session.dirty?
+    assert Enum.map(session.document.nodes, & &1.id) -- ["trigger"] == ["wait"]
+    assert Enum.map(rolled.draft["steps"], & &1["id"]) == ["wait"]
+    refute render(view) =~ "Someone saved a newer draft"
+  end
+
   test "the pickers keep the two versions picked after Compare", %{
     conn: conn,
     workflow: workflow,

@@ -18,7 +18,14 @@ defmodule MishkaAutomation.Workflow do
   the draft. Handed the `stamp` its draft descends from, that `UPDATE` only matches a workflow
   still holding that stamp, so a save made from an older draft is refused
   (`Ash.Error.Changes.StaleRecord`) instead of writing over a newer one, with no read before the
-  write to race. A rename, a publish or any other action leaves the stamp as it is.
+  write to race. `:restore` and `:master_restore` bump it too, in their own `UPDATE`, since they
+  put another version's steps in the draft. The other actions that write the draft leave it, because no older save
+  can undo what they write: a publish puts back the draft it was built from; a level change
+  (`:raise_level`, `:lower_level`, `:undo_raise`, the drop when a raise ends) writes only the
+  draft's `limits.level`, which every save takes from the workflow's level; a rename or a new
+  sentence (`:update_settings`) writes only the draft's `meta`, which the builder's save takes
+  from the workflow (`MishkaAutomationWeb.Builder.Document.save/2`). Moving the stamp for them
+  would only refuse the next save of a builder that is open.
   `:publish` builds the draft and makes the next `MishkaAutomation.Version` from it, which then
   runs; a draft that does not build is refused with the same problems. `:restore` publishes an
   earlier version again as a new one, so the history only grows.
@@ -431,6 +438,7 @@ defmodule MishkaAutomation.Workflow do
       argument :note, :string, constraints: [max_length: 500]
       validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :version}
+      change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
     update :master_restore do
@@ -443,6 +451,7 @@ defmodule MishkaAutomation.Workflow do
       argument :note, :string, constraints: [max_length: 500]
       validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :version}
+      change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
 
     update :pause do

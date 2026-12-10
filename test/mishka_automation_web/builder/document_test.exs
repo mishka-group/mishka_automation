@@ -133,6 +133,70 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert {:ok, %{stamp: _next}} = Document.save(document, stamped(ctx, saved))
     end
 
+    test "a restore between two saves moves the stamp, so the older session's save is refused",
+         %{admin: admin, workflow: workflow, site: site} = ctx do
+      {:ok, published} = MishkaAutomation.Scope.update(workflow, :publish, %{note: "v1"}, admin)
+
+      %{live_version: first} =
+        Ash.load!(published, [:live_version], actor: admin, tenant: site.id)
+
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      document = named(Graph.dump(graph), "fetch", "Fetch it again")
+
+      assert {:ok, restored} =
+               MishkaAutomation.Scope.update(published, :restore, %{version_id: first.id}, admin)
+
+      assert restored.draft_revision == stamp + 1
+
+      assert {:error, "Someone saved a newer draft; reload to see it."} =
+               Document.save(document, stamped(ctx, stamp))
+
+      assert {:ok, %{stamp: newer}} = Document.load(ctx(ctx))
+      assert {:ok, %{stamp: _next}} = Document.save(document, stamped(ctx, newer))
+    end
+
+    test "a level lowered between two saves leaves the stamp, and the save keeps the lower level",
+         %{admin: admin, workflow: workflow} = ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+
+      assert {:ok, lowered} =
+               MishkaAutomation.Scope.update(
+                 workflow,
+                 :lower_level,
+                 %{level: 1, reason: "Too early"},
+                 admin
+               )
+
+      assert lowered.draft_revision == stamp
+      assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))
+
+      kept = Ash.get!(Workflow, workflow.id, action: :read_any, actor: admin)
+      assert kept.level == 1
+      assert kept.draft["limits"]["level"] == 1
+    end
+
+    test "a rename from the builder between two saves leaves the stamp, and the save keeps the new name",
+         %{admin: admin, workflow: workflow} = ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+
+      assert {:ok, _renamed} =
+               MishkaAutomation.Builder.RenameWorkflow
+               |> Ash.Changeset.for_create(
+                 :rename,
+                 %{workflow_id: workflow.id, name: "Publish well", description: "Posts it"},
+                 actor: admin
+               )
+               |> Ash.create()
+
+      assert {:ok, %{stamp: ^stamp}} = Document.load(ctx(ctx))
+      assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))
+
+      kept = Ash.get!(Workflow, workflow.id, action: :read_any, actor: admin)
+      assert kept.name == "Publish well"
+      assert kept.draft["meta"]["name"] == "Publish well"
+      assert kept.draft["meta"]["description"] == "Posts it"
+    end
+
     test "a save handed no stamp writes over what the workflow holds", ctx do
       {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
       assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))

@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Builder.Publishing do
   @moduledoc """
   The manual create of the builder's Roll back form (`MishkaAutomation.Builder.RollBack`): it
   reads the workflow as the actor and runs `:restore`, so every policy and rule stays the
-  workflow's. The record it gives back names the version that is now live.
+  workflow's. The record it gives back names the version that is now live, and the draft's new
+  stamp (`stamp`, the workflow's `draft_revision`) and `saved_at`, which the open builder takes.
 
   ## The builder's stage
 
@@ -58,6 +59,8 @@ defmodule MishkaAutomation.Builder.Publishing do
          workflow_id: done.id,
          number: number,
          draft: done.draft,
+         stamp: done.draft_revision,
+         saved_at: done.updated_at,
          said: said(opts[:action], number)
        })}
     end
