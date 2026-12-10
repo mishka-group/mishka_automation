@@ -200,6 +200,35 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert session(workflow).document.edges == edges
   end
 
+  test "the loop form makes a Lua loop that goes round while its expression is true", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    line(view, "decide", "collect")
+
+    assert has_element?(view, "select[name='form[while]']")
+    assert has_element?(view, "select[name='form[value]']")
+    refute has_element?(view, "textarea[name='form[script]']")
+
+    loop = "[data-testid=builder-form-add_loop] form"
+    view |> form(loop, %{"form" => %{"while" => "lua"}}) |> render_change()
+
+    refute has_element?(view, "select[name='form[value]']")
+    refute has_element?(view, "[name='form[compared_with]']")
+    assert has_element?(view, "[data-language=lua] textarea[name='form[script]']")
+
+    view
+    |> form(loop, %{"form" => %{"while" => "lua", "script" => "round < 2", "rounds" => "3"}})
+    |> render_submit()
+
+    edge = Enum.find(session(workflow).document.edges, &(&1.from == "decide"))
+    assert edge.to == "collect"
+    assert edge.max_visits == 3
+    assert edge.data["kind"] == "script_loop"
+    assert edge.data["script"] == "round < 2"
+  end
+
   test "a line to its own group is refused in the rule's words", %{
     conn: conn,
     workflow: workflow

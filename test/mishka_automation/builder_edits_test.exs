@@ -145,6 +145,42 @@ defmodule MishkaAutomation.Builder.EditsTest do
       too_many = make(AddPipe, :add, Map.put(loop, :rounds, 6))
       assert Enum.any?(messages(too_many), fn {_f, m} -> m =~ "At least 1, at most 5." end)
     end
+
+    test "a loop that goes round while a Lua expression is true is a Lua loop with its script" do
+      loop = %{from: "decide", to: "decide", name: "Redo", rounds: 3, while: "lua"}
+      assert {:ok, edit} = make(AddPipe, :add, Map.put(loop, :script, "round < 2"))
+      item = edit.op["item"]
+
+      assert %{"tone" => "loop", "max_visits" => 3} = item
+      assert item["data"]["kind"] == "script_loop"
+      assert item["data"]["script"] == "round < 2"
+      assert item["data"]["at_cap"] == "pipe"
+      refute item["data"]["condition"]
+      assert edit.said =~ ~s(The loop "Redo" was added to the draft.)
+
+      empty = make(AddPipe, :add, Map.put(loop, :script, " "))
+      assert Enum.any?(messages(empty), fn {field, _m} -> field == :script end)
+    end
+
+    test "a Lua loop asks for no value to compare, and a value loop still does" do
+      lua = %{@pipe | to: "decide", compared_with: nil} |> Map.merge(%{rounds: 2, while: "lua"})
+      assert {:ok, edit} = make(AddPipe, :add, Map.put(lua, :script, "true"))
+      assert edit.op["item"]["data"]["kind"] == "script_loop"
+
+      value = make(AddPipe, :add, %{lua | while: "value"})
+      assert Enum.any?(messages(value), fn {_f, m} -> m =~ "compared with" end)
+
+      odd = make(AddPipe, :add, %{lua | while: "python"})
+      assert Enum.any?(messages(odd), fn {field, _m} -> field == :while end)
+    end
+
+    test "only a person with the script permission is offered the Lua expression" do
+      loop = %{loop: true}
+
+      assert AddPipe.offers_lua?(%{defaults: Map.put(loop, :script_writer?, true)})
+      refute AddPipe.offers_lua?(%{defaults: Map.put(loop, :script_writer?, false)})
+      refute AddPipe.offers_lua?(%{defaults: %{loop: false, script_writer?: true}})
+    end
   end
 
   describe "what a pipe's rule may read and how it compares" do

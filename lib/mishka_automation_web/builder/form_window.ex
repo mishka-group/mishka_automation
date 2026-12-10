@@ -27,6 +27,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
   alias MishkaAutomationWeb.Builder.TriggerPart
@@ -137,7 +138,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     }
 
   defp started(:add_loop, _item, home, _groups),
-    do: %{loop: true, from: home, to: home, is: "eq", name: gettext("Redo"), rounds: 2}
+    do: %{
+      loop: true,
+      from: home,
+      to: home,
+      while: "value",
+      is: "eq",
+      name: gettext("Redo"),
+      rounds: 2
+    }
 
   defp other(groups, home) do
     Enum.find_value(groups, home, fn {_label, id} -> id != home && id end)
@@ -158,6 +167,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
           assigns.form
           |> defaults(graph, assigns.subject)
           |> Map.merge(ends(assigns.params))
+          |> Map.put(:script_writer?, ScriptWriter.writer?(assigns[:current_user]))
           |> Map.put(:notify, {assigns.module, assigns.id}),
         alone?: assigns.form == :move_step and not match?([_, _ | _], graph.containers),
         pipe?: assigns.form in [:add_pipe, :add_loop]
