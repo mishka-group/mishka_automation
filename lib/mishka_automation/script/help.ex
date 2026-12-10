@@ -22,7 +22,9 @@ defmodule MishkaAutomation.Script.Help do
       filter and sort by) is `AshLua.Docs.type_doc/2`.
 
   For a group's Done when expression (`entries(:expression, site_id)`) it is the six counts the
-  expression reads (`MishkaAutomation.JoinRule.Script`): it calls nothing.
+  expression reads (`MishkaAutomation.JoinRule.Script`), and for a Lua loop's expression
+  (`entries(:loop, site_id)`) its `round` and the run's `input`, `steps` and `trigger`
+  (`MishkaAutomation.PipeKind.ScriptLoop`): neither calls anything.
 
   An entry is this struct: its `id` (unique in the list), `kind`, the `name` a script writes, a
   one-line `summary`, and `ref`, what its page is read from.
@@ -40,7 +42,7 @@ defmodule MishkaAutomation.Script.Help do
 
     field :kind, atom(),
       enforce: true,
-      derives: "validate(enum=Atom[function::action::record::value])"
+      derives: "validate(enum=Atom[function::action::record::value::data])"
 
     field :name, String.t(), enforce: true
     field :summary, String.t()
@@ -53,9 +55,10 @@ defmodule MishkaAutomation.Script.Help do
 
   @doc """
   What a `place` may call on `site_id`: `:script` for a script step, `:expression` for a group's
-  Done when expression. Functions first, then actions, then record types, each by name.
+  Done when expression, `:loop` for a Lua loop's expression. Functions first, then actions, then
+  record types, each by name.
   """
-  @spec entries(:script | :expression, String.t() | nil) :: [t()]
+  @spec entries(:script | :expression | :loop, String.t() | nil) :: [t()]
   def entries(:script, site_id) do
     manifest = Script.manifest()
 
@@ -67,11 +70,16 @@ defmodule MishkaAutomation.Script.Help do
         do: entry!(%{id: "value:" <> name, kind: :value, name: name, summary: summary})
   end
 
+  def entries(:loop, _site_id) do
+    for {name, kind, summary} <- loop_values(),
+        do: entry!(%{id: "value:" <> name, kind: kind, name: name, summary: summary})
+  end
+
   @doc """
   The dotted names a `place` may call on `site_id`, as a script writes them: the functions and
-  the actions of `entries/2` (`"log"`, `"automation.runs.list"`); none for a Done when expression.
+  the actions of `entries/2` (`"log"`, `"automation.runs.list"`); none for an expression.
   """
-  @spec callable(:script | :expression, String.t() | nil) :: [String.t()]
+  @spec callable(:script | :expression | :loop, String.t() | nil) :: [String.t()]
   def callable(place, site_id) do
     for %{kind: kind, id: id} <- entries(place, site_id),
         kind in [:function, :action],
@@ -171,6 +179,21 @@ defmodule MishkaAutomation.Script.Help do
     ]
   end
 
+  defp loop_values do
+    [
+      {"round", :value,
+       gettext(
+         "How many times the run already went round this loop: 0 the first time its group ends."
+       )},
+      {"input", :data, gettext("The run's input, as a table.")},
+      {"steps", :data,
+       gettext(
+         "What each step handed on, by its id, as a table: steps.check.output.score reads the output of the step check."
+       )},
+      {"trigger", :data, gettext("What the trigger brought: its start and its type.")}
+    ]
+  end
+
   defp entry!(attrs) do
     {:ok, entry} = builder(attrs)
     entry
@@ -234,5 +257,6 @@ defmodule MishkaAutomation.Script.Help do
     end
   end
 
-  def doc(%__MODULE__{kind: :value} = entry), do: entry.name <> "\n\n" <> entry.summary
+  def doc(%__MODULE__{kind: kind} = entry) when kind in [:value, :data],
+    do: entry.name <> "\n\n" <> entry.summary
 end

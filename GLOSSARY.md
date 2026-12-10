@@ -84,7 +84,8 @@ there without waiting for the other line. A line meets another at most once.
 _Avoid_: join (a join waits for branches), merge, link
 
 **Pipe kind**:
-What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, failure, loop, meet,
+What a pipe means (`MishkaAutomation.PipeKind`: always, condition, success, failure, loop,
+script_loop (a loop that goes round while a Lua expression says true), meet,
 or one an extension adds); its tone colours the drawn edge and its outcomes say which way out of
 a group it takes.
 _Avoid_: edge type, link type, connector

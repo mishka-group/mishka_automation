@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   ├── meta, triggers, inputs, limits, metadata  as the Definition takes them, passed on as given
   ├── groups   key, name, mode, x, y, note, rules (items, for a group that runs for each item)
   ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
-  └── pipes    from group, to group, kind, on, label, tone, condition, max_visits
+  └── pipes    from group, to group, kind, on, label, tone, condition or script, max_visits
   ```
 
   ## How a group compiles
@@ -32,8 +32,10 @@ defmodule MishkaAutomation.Workflow.Draft do
   or on that step's first outcome when `on` is empty, and enters the other group at its first
   step. A pipe with a condition goes through a `condition` step first: the pipes of one group and
   one `on` are tried in order, each condition's `false` leading to the next, and a pipe without a
-  condition is the one taken when none holds. `max_visits` is kept on the edge that enters the
-  group, so a loop is capped where the Definition looks for it.
+  condition is the one taken when none holds. A pipe with a Lua expression (`script`, a Lua
+  loop's) is a pipe with a condition whose step holds that expression in place of a rule.
+  `max_visits` is kept on the edge that enters the group, so a loop is capped where the
+  Definition looks for it.
 
   ## Starts and lines
 
@@ -227,7 +229,7 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives:
           "sanitize(trim, downcase) validate(string, max_len=60, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$)",
         doc:
-          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, `meet`, or an extension's. The kind writes its `on`, `condition`, `max_visits`, `at_cap` and `tone`."
+          "Its kind's key (`MishkaAutomation.PipeKind`): `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet`, or an extension's. The kind writes its `on`, `condition` or `script`, `max_visits`, `at_cap` and `tone`."
 
       field :tone, String.t(),
         default: "plain",
@@ -249,6 +251,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives: "sanitize(trim, downcase) validate(enum=String[pipe::fail])",
         doc:
           "When its rounds are used up: `pipe` takes the next pipe of its group on the same result, `fail` fails the run."
+
+      field :script, String.t(),
+        derives: "validate(optional=[string, max_len=2000])",
+        doc:
+          "A Lua expression that must say true for a run to take it, in place of a `condition` (a Lua loop's, `MishkaAutomation.PipeKind.ScriptLoop`); it compiles to the pipe's `condition` step with that `script` (`MishkaAutomation.StepType.Condition`)."
 
       sub_field :condition, struct(), authorized_fields: true do
         field :value, String.t(),
@@ -1504,7 +1511,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp pipe_targets(group, part, pipes, by_key) do
     target = fn on ->
       Enum.find_value(pipes, fn pipe ->
-        (pipe.from == group.key and is_nil(pipe.condition) and (pipe.on || part.on) == on) &&
+        (pipe.from == group.key and not conditional?(pipe) and (pipe.on || part.on) == on) &&
           by_key[pipe.to].entry
       end)
     end
@@ -1564,7 +1571,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp entry(%{entry: nil, key: start}, piped, by_key) do
     out = Enum.filter(piped, fn {pipe, _n} -> pipe.from == start end)
 
-    case Enum.find(out, fn {pipe, _n} -> pipe.condition end) do
+    case Enum.find(out, fn {pipe, _n} -> conditional?(pipe) end) do
       {_pipe, n} -> "pipe" <> @made <> Integer.to_string(n)
       nil -> Enum.find_value(out, fn {pipe, _n} -> by_key[pipe.to].entry end)
     end
@@ -1594,7 +1601,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp pipe_chain(pipes, on, by_key) do
-    {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> pipe.condition end)
+    {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> conditional?(pipe) end)
     [{first, _n} | _] = pipes
     start = {by_key[first.from].exit, on}
     nexts = next_pipes(conditional, plain, by_key)
@@ -1650,6 +1657,20 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp at_cap(%{max_visits: nil}, _next), do: nil
   defp at_cap(%{at_cap: "pipe"}, next), do: next
   defp at_cap(_pipe, _next), do: nil
+
+  # A pipe a run takes only when something holds: its condition, or its Lua expression.
+  defp conditional?(%{script: script}) when is_binary(script), do: true
+  defp conditional?(pipe), do: pipe.condition != nil
+
+  defp condition_step(%{script: script} = pipe, n) when is_binary(script) do
+    %{
+      id: "pipe" <> @made <> Integer.to_string(n),
+      type: "condition",
+      name: pipe.label || gettext("Pipe %{n}", n: n),
+      pipe: n,
+      settings: %{"script" => script}
+    }
+  end
 
   defp condition_step(pipe, n) do
     rule = %{

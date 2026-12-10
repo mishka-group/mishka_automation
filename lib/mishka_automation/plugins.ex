@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Plugins do
   | `:connection_kinds` | `"automation:connection_kinds"` | `MishkaAutomation.ConnectionKind` | `api_key`, `bearer`, `basic`, `webhook_secret` |
   | `:trigger_types` | `"automation:trigger_types"` | `MishkaAutomation.TriggerType` | `manual`, `schedule`, `webhook`, `event`, `signal` |
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
-  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `meet` |
+  | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
@@ -167,6 +167,7 @@ defmodule MishkaAutomation.Plugins do
         PipeKind.Success,
         PipeKind.Failure,
         PipeKind.Loop,
+        PipeKind.ScriptLoop,
         PipeKind.Meet
       ]
     },

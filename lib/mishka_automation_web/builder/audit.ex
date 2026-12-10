@@ -34,7 +34,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
   | `script`: a group's Lua Done when expression is empty or not one expression | error | Groups and pipes | — |
-  | `script`: a Lua script, or a group's Lua Done when, calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
+  | `script`: a Lua loop's expression is empty or not one expression, on its pipe | error | Groups and pipes | — |
+  | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
@@ -62,6 +63,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
+  alias MishkaAutomation.Script.Expression
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
@@ -93,7 +95,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         empty ++
         to_do ++
         outside_unasked(document) ++
-        ways_out(document, found, filled) ++ scripts(draft, ctx) ++ sandbox(ctx)
+        ways_out(document, found, filled) ++
+        scripts(draft, ctx) ++ script_loops(document) ++ sandbox(ctx)
 
     checklist(own) ++ own
   end
@@ -721,6 +724,68 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       })
     end
   end
+
+  # A Lua loop (`MishkaAutomation.PipeKind.ScriptLoop`) whose expression is empty or not one
+  # expression, and each call in it the sandbox refuses: on its pipe, the row press in its field.
+  defp script_loops(document) do
+    for edge <- document.edges,
+        %{"script" => script} <- [Document.pipe_of(document, Helpers.field(edge, :id))],
+        is_binary(script),
+        finding <- script_loop(Helpers.field(edge, :id), script),
+        do: finding
+  end
+
+  defp script_loop(edge, script) do
+    case Expression.check(script) do
+      :ok ->
+        {:ok, refused} = Expression.refused_calls(script)
+        Enum.map(refused, &loop_call(&1, edge))
+
+      {:error, unfit} ->
+        [
+          %{
+            rule: "script",
+            level: :error,
+            group: groups_group(),
+            edge: edge,
+            field: "script",
+            message: gettext("Its Lua loop cannot be read"),
+            detail: loop_unfit(unfit),
+            suggestion: loop_suggestion(),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp loop_call(call, edge) do
+    call
+    |> refused_call()
+    |> Map.merge(%{
+      group: groups_group(),
+      edge: edge,
+      field: "script",
+      detail:
+        gettext(
+          "A Lua loop reads only round and the run's input, steps and trigger; a call the sandbox refuses fails the run there."
+        ),
+      suggestion: loop_suggestion()
+    })
+  end
+
+  defp loop_unfit(:empty), do: gettext("The Lua loop has no expression yet.")
+
+  defp loop_unfit(:too_long),
+    do:
+      gettext("A Lua loop's expression is at most %{count} characters, with no Lua comment (--).",
+        count: Expression.longest()
+      )
+
+  defp loop_unfit(:unreadable),
+    do: gettext("The Lua loop's expression is not one Lua expression.")
+
+  defp loop_suggestion,
+    do: gettext("Write one expression over round and the run's data, like round < 3.")
 
   # A top-level group no pipe leaves, in a workflow of more than one group: a run ends there. An
   # empty or otherwise flagged group is already a finding of its own.

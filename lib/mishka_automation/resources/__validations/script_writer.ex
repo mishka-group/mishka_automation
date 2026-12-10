@@ -7,8 +7,10 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
   Writing Lua into a workflow needs `admin:dashboard:automation:script` (or
   `admin:api:automation:script` over the API), on top of editing the workflow (#94). A draft that
   adds a Lua script, or changes one, is refused for a person without it: a Run a Lua script
-  step's code (`MishkaAutomation.StepType.Script`) and a group's script join rule expression
-  (`MishkaAutomation.JoinRule.Script`). Removing one, moving it or changing anything else of the
+  step's code (`MishkaAutomation.StepType.Script`), a group's script join rule expression
+  (`MishkaAutomation.JoinRule.Script`), a Lua loop's expression (a pipe's `script`,
+  `MishkaAutomation.PipeKind.ScriptLoop`) and a Choose a path step's Lua expression in place of
+  its rules (`MishkaAutomation.StepType.Condition`). Removing one, moving it or changing anything else of the
   workflow needs nothing more, so a person without the permission still edits a workflow that
   holds a script.
 
@@ -23,6 +25,10 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @permissions ["admin:dashboard:automation:script", "admin:api:automation:script"]
+  @keys Map.new(
+          ~w(steps groups pipes id key type settings code script rules join join_options expression from to)a,
+          &{Atom.to_string(&1), &1}
+        )
 
   @doc "The permission names that let a person write Lua, one per surface."
   @spec permissions() :: [String.t()]
@@ -78,19 +84,26 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
       )
 
   @doc """
-  The Lua a draft holds, by its place: `{:step, id}` for a script step's code and `{:group, key}`
-  for a group whose join rule is `script`. A draft with none, or no draft, holds `%{}`.
+  The Lua a draft holds, by its place: `{:step, id}` for a script step's code or a Choose a path
+  step's expression, `{:group, key}` for a group whose join rule is `script`, and
+  `{:pipe, "from>to"}` for a pipe's expression. A draft with none, or no draft, holds `%{}`.
   """
-  @spec scripts(map() | nil) :: %{{:step | :group, String.t()} => String.t()}
+  @spec scripts(map() | nil) :: %{{:step | :group | :pipe, String.t()} => String.t()}
   def scripts(%{} = draft) do
     steps =
       for step <- List.wrap(value(draft, "steps")),
           is_map(step),
-          value(step, "type") == Plugins.key(MishkaAutomation.StepType.Script),
+          code = step_lua(value(step, "type"), value(step, "settings")),
           into: %{},
-          do:
-            {{:step, to_string(value(step, "id"))},
-             to_string(value(value(step, "settings"), "code"))}
+          do: {{:step, to_string(value(step, "id"))}, code}
+
+    pipes =
+      for pipe <- List.wrap(value(draft, "pipes")),
+          is_map(pipe),
+          script = value(pipe, "script"),
+          is_binary(script),
+          into: %{},
+          do: {{:pipe, "#{value(pipe, "from")}>#{value(pipe, "to")}"}, script}
 
     groups =
       for group <- List.wrap(value(draft, "groups")),
@@ -102,15 +115,25 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
             {{:group, to_string(value(group, "key"))},
              to_string(value(value(rules, "join_options"), "expression"))}
 
-    Map.merge(steps, groups)
+    steps |> Map.merge(groups) |> Map.merge(pipes)
   end
 
   def scripts(_draft), do: %{}
 
+  defp step_lua(type, settings) do
+    script = Plugins.key(MishkaAutomation.StepType.Script)
+    condition = Plugins.key(MishkaAutomation.StepType.Condition)
+
+    case {type, value(settings, "code"), value(settings, "script")} do
+      {^script, code, _none} -> to_string(code)
+      {^condition, _none, expression} when is_binary(expression) -> expression
+      _other -> nil
+    end
+  end
+
   defp value(%_{} = struct, key), do: struct |> Map.from_struct() |> value(key)
 
-  defp value(%{} = map, key),
-    do: Map.get(map, key) || Map.get(map, String.to_existing_atom(key))
+  defp value(%{} = map, key), do: Map.get(map, key) || Map.get(map, Map.fetch!(@keys, key))
 
   defp value(_other, _key), do: nil
 end

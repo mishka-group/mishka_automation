@@ -464,6 +464,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "kind" => kind,
         "name" => pipe["label"],
         "condition" => pipe["condition"],
+        "script" => pipe["script"],
         "at_cap" => pipe["at_cap"],
         "route" => pipe["route"]
       }
@@ -632,7 +633,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The pipe the edge `id` of `document` is, as the pipe kinds read it: `from`, `to`, `on`,
-  `condition`, `max_visits`, `at_cap`, its name as `label`, and its `kind`.
+  `condition`, `script`, `max_visits`, `at_cap`, its name as `label`, and its `kind`.
   """
   @spec pipe_of(map(), String.t()) :: map() | nil
   def pipe_of(document, id) do
@@ -650,6 +651,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
           "max_visits" => Helpers.field(edge, :max_visits),
           "label" => data["name"],
           "condition" => data["condition"],
+          "script" => data["script"],
           "at_cap" => data["at_cap"],
           "kind" => data["kind"] || "always"
         }
@@ -701,6 +703,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
           "label" => name,
           "on" => fields[:on],
           "condition" => fields[:condition],
+          "script" => fields[:script],
           "max_visits" => fields[:max_visits],
           "at_cap" => fields[:at_cap]
         })
@@ -778,6 +781,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
           {path, value} <- [
             {"kind", next["kind"]},
             {"condition", next["condition"]},
+            {"script", next["script"]},
             {"at_cap", next["at_cap"]},
             {"name", next["label"]}
           ],
@@ -1011,6 +1015,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "max_visits" => Helpers.field(edge, :max_visits),
       "at_cap" => data["at_cap"],
       "condition" => data["condition"],
+      "script" => data["script"],
       "route" => route(data["route"])
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
@@ -1175,6 +1180,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # The Lua the parts an op adds, changes or puts in place hold, before it and after it.
   defp lua(%{kind: :add_node, item: item}, _document), do: {%{}, part_lua(:node, item)}
   defp lua(%{kind: :add_container, item: item}, _document), do: {%{}, part_lua(:container, item)}
+  defp lua(%{kind: :add_edge, item: item}, _document), do: {%{}, part_lua(:edge, item)}
 
   defp lua(%{kind: :set_data, id: id, path: [_ | _] = path, value: value}, document) do
     case part(document, id) do
@@ -1196,7 +1202,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
     case Enum.find(document.nodes, &(Helpers.field(&1, :id) == id)) do
       nil ->
         case Enum.find(document.containers, &(Helpers.field(&1, :id) == id)) do
-          nil -> nil
+          nil -> edge_part(document, id)
           container -> {:container, container}
         end
 
@@ -1205,13 +1211,22 @@ defmodule MishkaAutomationWeb.Builder.Document do
     end
   end
 
+  defp edge_part(document, id) do
+    case Enum.find(document.edges, &(Helpers.field(&1, :id) == id)) do
+      nil -> nil
+      edge -> {:edge, edge}
+    end
+  end
+
   defp part_lua(:node, node), do: ScriptWriter.scripts(%{"steps" => [step(node)]})
   defp part_lua(:container, group), do: ScriptWriter.scripts(%{"groups" => [group(group, %{})]})
+  defp part_lua(:edge, edge), do: ScriptWriter.scripts(%{"pipes" => [pipe(edge)]})
 
   defp graph_lua(graph) do
     ScriptWriter.scripts(%{
       "steps" => graph |> Helpers.field(:nodes) |> List.wrap() |> Enum.map(&step/1),
-      "groups" => graph |> Helpers.field(:containers) |> List.wrap() |> Enum.map(&group(&1, %{}))
+      "groups" => graph |> Helpers.field(:containers) |> List.wrap() |> Enum.map(&group(&1, %{})),
+      "pipes" => graph |> Helpers.field(:edges) |> List.wrap() |> Enum.map(&pipe/1)
     })
   end
 

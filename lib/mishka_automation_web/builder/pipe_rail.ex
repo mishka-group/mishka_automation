@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   The Inspector's head names the pipe; the tab opens the group it leaves and the one it goes to. Then what
   the pipe is (`MishkaAutomation.Builder.PipeSetup`, a gervaz form): a switch of the kinds it may
   be where it stands (`MishkaAutomationWeb.Builder.Document.pipe_kinds/3`), the kind's own fields
-  and the name on the pipe; for an `always` or a `condition` pipe the "When" line
+  and the name on the pipe, with what a Lua loop's expression reads under it
+  (`MishkaAutomationWeb.Builder.ScriptHelp`); for an `always` or a `condition` pipe the "When" line
   (`MishkaAutomation.Builder.PipeRule`), typing which makes it a condition and clearing which
   makes it always; then Remove. Each change is one step of the editor's undo history.
 
@@ -28,6 +29,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
   alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
+  alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
   alias MishkaCmsBuilder.Graph
@@ -97,6 +99,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       on: stored["on"],
       max_visits: stored["max_visits"],
       at_cap: stored["at_cap"] || "pipe",
+      script: stored["script"],
+      script_writer?: ScriptWriter.writer?(assigns[:current_user]),
       name: stored["label"],
       kinds: Enum.map(infos, &%{label: &1.label, value: &1.key, description: &1.summary}),
       outcomes:
@@ -219,6 +223,14 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
           current_user={@current_user}
           submit={:external}
           defaults={@setup.defaults}
+        />
+        <.live_component
+          :if={@setup.kind == PipeSetup.script_loop()}
+          module={MishkaAutomationWeb.Builder.ScriptHelp}
+          id={"script-help-pipe-#{@pipe.id}"}
+          place={:loop}
+          site_id={(@session.meta || %{})[:site_id] || @session.site_id}
+          current_user={@current_user}
         />
       </div>
 

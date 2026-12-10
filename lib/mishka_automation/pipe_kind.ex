@@ -8,12 +8,12 @@ defmodule MishkaAutomation.PipeKind do
   failure path of its group's last step, a loop back, or the way one trigger's line joins
   another's. The pipe stores its kind's key
   (`MishkaAutomation.Workflow.Draft.Pipe` `kind`) and its tone, which only the kind writes; every
-  kind compiles to the `on`, `condition`, `max_visits` and `at_cap` the engine already runs, so
-  the engine never sees a kind.
+  kind compiles to the `on`, `condition` (or a Lua `script`), `max_visits` and `at_cap` the
+  engine already runs, so the engine never sees a kind.
 
-  The core's are `always`, `condition`, `success`, `failure`, `loop` and `meet`; an extension adds its own
-  on `"automation:pipe_kinds"` (`MishkaAutomation.Plugins`), such as "Otherwise" or "On timeout",
-  with one hook and one module:
+  The core's are `always`, `condition`, `success`, `failure`, `loop`, `script_loop` and `meet`;
+  an extension adds its own on `"automation:pipe_kinds"` (`MishkaAutomation.Plugins`), such as
+  "Otherwise" or "On timeout", with one hook and one module:
 
       defmodule MyExtension.PipeKind.Otherwise do
         use MishkaAutomation.PipeKind,
@@ -78,6 +78,7 @@ defmodule MishkaAutomation.PipeKind do
   | `success` | `on`, a good outcome (the first by default) | `ok` | "If approved", "If it works" |
   | `failure` | `on`, a failing outcome (the step type's own first, else `error`) | `no` | "If rejected", "If it fails" |
   | `loop` | `max_visits`, `at_cap` | `loop` | "Go back, max 2" |
+  | `script_loop` | `script`, `max_visits`, `at_cap` | `loop` | "Go back, max 2" |
   | `meet` | nothing | `plain` | "Joins another line" |
 
   Every kind's pipe is one the engine already runs: `on`, `condition` and `max_visits` are what
@@ -108,6 +109,7 @@ defmodule MishkaAutomation.PipeKind do
   @type fields :: %{
           optional(:on) => String.t() | nil,
           optional(:condition) => map() | nil,
+          optional(:script) => String.t() | nil,
           optional(:max_visits) => pos_integer() | nil,
           optional(:at_cap) => String.t() | nil
         }
@@ -321,11 +323,12 @@ defmodule MishkaAutomation.PipeKind do
 
   @doc """
   The kind a stored pipe stands for when it names none (a draft written in code or a template):
-  a cap is a `loop`, a condition a `condition`, an `on` among `failures` (or `error`) a
-  `failure`, any other `on` a `success`, and nothing at all `always`.
+  a Lua expression is a `script_loop`, a cap a `loop`, a condition a `condition`, an `on` among
+  `failures` (or `error`) a `failure`, any other `on` a `success`, and nothing at all `always`.
   """
   @spec read_kind(map(), [String.t()]) :: String.t()
   def read_kind(%{"kind" => kind}, _failures) when is_binary(kind) and kind != "", do: kind
+  def read_kind(%{"script" => script}, _failures) when is_binary(script), do: "script_loop"
   def read_kind(%{"max_visits" => cap}, _failures) when is_integer(cap), do: "loop"
 
   def read_kind(%{"condition" => %{} = condition}, _failures) when condition != %{},

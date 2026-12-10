@@ -797,6 +797,59 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              ] = ruled(found, "script")
     end
 
+    defp lua_loop(script),
+      do:
+        @draft["pipes"] ++
+          [
+            %{
+              "from" => "decide",
+              "to" => "collect",
+              "kind" => "script_loop",
+              "max_visits" => 2,
+              "script" => script
+            }
+          ]
+
+    # The findings of the Lua loop from Decide back to Collect, with that pipe's edge id.
+    defp loop_findings(ctx, script) do
+      document = @draft |> Map.put("pipes", lua_loop(script)) |> document()
+      edge = Enum.find(document.edges, &(&1.from == "decide")).id
+      {document |> Audit.findings(ctx(ctx)) |> ruled("script"), edge}
+    end
+
+    test "a Lua loop with no expression, or one that does not parse, is an error on its pipe",
+         ctx do
+      for script <- ["", "round <", "round -- comment"] do
+        assert {[
+                  %{
+                    edge: edge,
+                    field: "script",
+                    level: :error,
+                    group: "Groups and pipes",
+                    message: "Its Lua loop cannot be read"
+                  }
+                ], edge} = loop_findings(ctx, script),
+               inspect(script)
+      end
+    end
+
+    test "a Lua loop calling what the sandbox refuses is a warning per call on its expression",
+         ctx do
+      assert {[
+                %{
+                  edge: edge,
+                  field: "script",
+                  level: :warning,
+                  message: "Calls os.execute on line 1, which is not allowed",
+                  detail: detail
+                }
+              ], edge} =
+               loop_findings(ctx, "round < 2 and os.time() > 0 and os.execute('ls') == nil")
+
+      assert detail =~ "reads only round"
+      assert {[], _edge} = loop_findings(ctx, "round < 2 and steps.fetch.output.status == 200")
+    end
+
     test "a Done when that does not parse keeps its one error, no call warning on top", ctx do
       found =
         @draft |> Map.put("groups", join("os.time( >")) |> document() |> Audit.findings(ctx(ctx))

@@ -117,9 +117,9 @@ defmodule MishkaAutomation.PluginsTest do
   end
 
   describe "pipe kinds" do
-    test "the core's six come first, each answering its contract" do
+    test "the core's seven come first, each answering its contract" do
       assert Enum.map(Plugins.infos(:pipe_kinds), & &1.key) ==
-               ~w(always condition success failure loop meet)
+               ~w(always condition success failure loop script_loop meet)
 
       for module <- Plugins.all(:pipe_kinds) do
         info = module.info()

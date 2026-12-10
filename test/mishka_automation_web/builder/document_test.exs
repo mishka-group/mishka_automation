@@ -762,6 +762,46 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert Document.check(group, plain, ctx) == refused
     end
 
+    test "check/3 refuses a Lua loop's new or changed expression to a person without it, " <>
+           "not its rounds",
+         %{plain: plain, editor: editor, admin: admin} do
+      refused = {:error, ScriptWriter.refusal()}
+      ctx = %{actor: editor}
+      loop = Enum.find(plain.edges, &(&1.from == "decide"))
+      script = %{kind: :set_data, id: loop.id, path: ["script"], value: "round < 1"}
+
+      assert Document.check(script, plain, ctx) == refused
+      assert Document.check(script, plain, %{actor: admin}) == :ok
+
+      edges =
+        Enum.map(plain.edges, fn
+          %{id: id} = edge when id == loop.id ->
+            %{edge | data: Map.put(edge.data || %{}, "script", "round < 1")}
+
+          edge ->
+            edge
+        end)
+
+      lua = %{plain | edges: edges}
+
+      assert Document.check(%{script | value: "round < 2"}, lua, ctx) == refused
+      assert Document.check(%{script | value: "round < 1"}, lua, ctx) == :ok
+      assert Document.check(%{script | path: ["at_cap"], value: "fail"}, lua, ctx) == :ok
+      assert Document.check(%{script | value: nil}, lua, ctx) == :ok
+
+      add = %{
+        kind: :add_edge,
+        item: %{
+          "from" => "collect",
+          "to" => "collect",
+          "max_visits" => 2,
+          "data" => %{"kind" => "script_loop", "script" => "true"}
+        }
+      }
+
+      assert Document.check(add, plain, ctx) == refused
+    end
+
     test "check/3 lets the same person move or remove a script, and a writer write one",
          %{plain: plain, graph: graph, editor: editor, admin: admin} do
       add = %{kind: :add_node, container: "collect", item: lua_node("lua", "return 1")}

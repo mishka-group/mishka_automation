@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
   import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaAutomation.Builder.PipeRule
+  alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
   alias MishkaAutomationWeb.Builder.PipeRail
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsBuilder.DocumentSession
@@ -205,6 +205,58 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
     assert edge(workflow, "call", "pause").max_visits == 4
     assert length(session(workflow).past) == before + 2
+  end
+
+  test "a loop made a Lua loop shows its expression in a Lua code box, typed on and on as one row",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+
+    assert setup_form(view) =~ "value=\"script_loop\""
+
+    pick(view, %{"kind" => "script_loop", "max_visits" => "2", "at_cap" => "pipe", "name" => ""})
+
+    assert edge(workflow, "call", "pause").data["kind"] == "script_loop"
+    assert has_element?(view, "[data-testid=pipe-setup][data-kind=script_loop]")
+
+    assert has_element?(
+             view,
+             "[data-testid=pipe-setup] [data-language=lua] textarea[name='form[script]']"
+           )
+
+    assert render(view) =~ "What the expression reads"
+    before = length(session(workflow).past)
+
+    for script <- ["round <", "round < 2"],
+        do:
+          pick(view, %{
+            "kind" => "script_loop",
+            "max_visits" => "2",
+            "at_cap" => "pipe",
+            "script" => script,
+            "name" => ""
+          })
+
+    assert edge(workflow, "call", "pause").data["script"] == "round < 2"
+    assert edge(workflow, "call", "pause").max_visits == 2
+    assert length(session(workflow).past) == before + 1
+  end
+
+  test "a person without the script permission is not offered the Lua loop" do
+    defaults = %{kind: "loop", kinds: [%{value: "loop"}, %{value: "script_loop"}]}
+
+    assert PipeSetup.kinds(%{defaults: Map.put(defaults, :script_writer?, false)}) == [
+             %{value: "loop"}
+           ]
+
+    assert length(PipeSetup.kinds(%{defaults: Map.put(defaults, :script_writer?, true)})) == 2
+
+    assert length(
+             PipeSetup.kinds(%{
+               defaults: %{defaults | kind: "script_loop"} |> Map.put(:script_writer?, false)
+             })
+           ) == 2
   end
 
   test "a loop's rounds stepped by anything but one more or one fewer change nothing" do

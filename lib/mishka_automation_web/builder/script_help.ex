@@ -4,7 +4,8 @@
 
 defmodule MishkaAutomationWeb.Builder.ScriptHelp do
   @moduledoc """
-  The help under a Lua script's code and a group's Lua Done when expression in the Builder (#94):
+  The help under a Lua script's code, a group's Lua Done when expression and a Lua loop's
+  expression in the Builder (#94):
   what the script may call (`MishkaAutomation.Script.Help`), searched as you type
   (`MishkaAutomation.Builder.ScriptHelpSearch`) and paged, `MishkaAutomation.Script.Help.per_page/0`
   a page. Pressing an entry shows its page; Back returns to the list where it was.
@@ -14,7 +15,7 @@ defmodule MishkaAutomationWeb.Builder.ScriptHelp do
   Reading the help needs nothing more than the rail: a person without the script permission
   reads it too.
 
-  Attributes: `id`, `place` (`:script` or `:expression`), `site_id`, `current_user`.
+  Attributes: `id`, `place` (`:script`, `:expression` or `:loop`), `site_id`, `current_user`.
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -177,10 +178,13 @@ defmodule MishkaAutomationWeb.Builder.ScriptHelp do
   end
 
   defp open_words(:script), do: gettext("What a script may call")
-  defp open_words(:expression), do: gettext("What the expression reads")
+
+  defp open_words(place) when place in [:expression, :loop],
+    do: gettext("What the expression reads")
 
   defp kind_words(:function), do: gettext("function")
   defp kind_words(:action), do: gettext("action")
   defp kind_words(:record), do: gettext("record type")
   defp kind_words(:value), do: gettext("count")
+  defp kind_words(:data), do: gettext("data")
 end

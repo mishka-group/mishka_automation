@@ -17,12 +17,10 @@ defmodule MishkaAutomation.JoinRule.Script do
   It is kept in the group's `join_options` as `expression`. When every branch ended and it still
   says false, the group fails, so its failure path runs.
 
-  It runs under the gate's row lock (`MishkaAutomation.JoinRule`), so it stays pure and fast: a
-  fresh Lua VM with the sandbox on, nothing of Automation or Ash to call, at most 1,000
-  instructions, 1 KB strings and 20 nested calls, and an expression of at most 500 characters with no comment (`--`, which would end the expression
-  early). One
-  that does not parse, fails or answers anything but `true` counts as false; the Builder's Audit
-  names one that does not parse (`check/1`).
+  It runs under the gate's row lock (`MishkaAutomation.JoinRule`), so it stays pure and fast: it
+  is a `MishkaAutomation.Script.Expression`, with that module's sandbox and limits. One that does
+  not parse, fails or answers anything but `true` counts as false; the Builder's Audit names one
+  that does not parse (`check/1`).
 
   Writing or changing the expression needs `admin:dashboard:automation:script`
   (`MishkaAutomation.Resources.Validations.ScriptWriter`).
@@ -34,10 +32,8 @@ defmodule MishkaAutomation.JoinRule.Script do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  @instructions 1000
-  @string_bytes 1024
-  @call_depth 20
-  @longest 500
+  alias MishkaAutomation.Script.Expression
+
   @counts [:total, :needed, :ok, :refused, :failed, :open]
 
   @impl true
@@ -51,75 +47,38 @@ defmodule MishkaAutomation.JoinRule.Script do
   when it is empty, too long or does not parse.
   """
   @spec check(String.t() | nil) :: :ok | {:error, String.t()}
-  def check(expression) when is_binary(expression) and expression != "" do
-    case byte_size(expression) <= @longest and not String.contains?(expression, "--") and
-           parsed(expression) do
-      false ->
+  def check(expression) do
+    case Expression.check(expression) do
+      :ok ->
+        :ok
+
+      {:error, :empty} ->
+        {:error, gettext("The Done when expression is empty.")}
+
+      {:error, :too_long} ->
         {:error,
          gettext(
            "A Done when expression is at most %{count} characters, with no Lua comment (--).",
-           count: @longest
+           count: Expression.longest()
          )}
 
-      {:ok, _chunk} ->
-        :ok
-
-      {:error, _exception} ->
+      {:error, :unreadable} ->
         {:error, gettext("The Done when expression is not one Lua expression.")}
     end
   end
 
-  def check(_expression), do: {:error, gettext("The Done when expression is empty.")}
-
   @doc "Whether `expression` says true for `counts`; false for one `check/1` refuses."
   @spec holds?(String.t() | nil, map()) :: boolean()
-  def holds?(expression, counts) do
-    with :ok <- check(expression),
-         {:ok, function, lua} <- function(expression),
-         {:ok, [true | _rest], _lua} <-
-           Lua.call_function(lua, function, Enum.map(@counts, &Map.get(counts, &1, 0))) do
-      true
-    else
-      _no -> false
-    end
-  end
+  def holds?(expression, counts),
+    do:
+      Expression.run(expression, Enum.map(@counts, &{&1, Map.get(counts, &1, 0)})) == {:ok, true}
 
   @doc """
-  The calls in `expression` it may not make (`MishkaAutomation.Script.refused_calls/2`): it may
-  call nothing of Automation, nor what the `lua` sandbox refuses. Each line is the
-  expression's own. `:error` when it does not parse, which `check/1` says.
+  The calls in `expression` it may not make (`MishkaAutomation.Script.Expression.refused_calls/1`).
+  `:error` when it does not parse, which `check/1` says.
   """
   @spec refused_calls(String.t()) :: {:ok, [MishkaAutomation.Script.refused_call()]} | :error
-  def refused_calls(expression) when is_binary(expression) do
-    with {:ok, found} <- MishkaAutomation.Script.refused_calls(returned(expression), []) do
-      {:ok, Enum.map(found, &%{&1 | line: &1.line && &1.line - 1})}
-    end
-  end
-
-  # The expression alone parses as one value, so wrapping it in a function cannot run anything
-  # outside the function: the chunk only makes the function, and the call is the protected one.
-  defp parsed(expression), do: expression |> returned() |> Lua.parse_chunk()
-
-  defp returned(expression), do: "return (\n" <> expression <> "\n)"
-
-  defp function(expression) do
-    code =
-      "return function(" <>
-        Enum.map_join(@counts, ", ", &Atom.to_string/1) <>
-        ")\nreturn (\n" <> expression <> "\n)\nend"
-
-    with {:ok, chunk} <- Lua.parse_chunk(code) do
-      lua =
-        Lua.new(
-          max_instructions: @instructions,
-          max_string_bytes: @string_bytes,
-          max_call_depth: @call_depth
-        )
-
-      {[function], lua} = Lua.eval!(lua, chunk, decode: false)
-      {:ok, function, lua}
-    end
-  end
+  defdelegate refused_calls(expression), to: Expression
 
   defp expression(%{"expression" => expression}), do: expression
 
