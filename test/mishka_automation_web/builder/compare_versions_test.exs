@@ -104,6 +104,69 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     refute compared =~ "Removes"
   end
 
+  test "the pickers keep the two versions picked after Compare", %{
+    conn: conn,
+    workflow: workflow,
+    site: site,
+    admin: admin
+  } do
+    view = open_versions(conn, workflow)
+    [newest, oldest] = versions_of(workflow, admin, site)
+
+    pick(view, "older", newest, "v2 · Two")
+    assert compare(view) =~ "v2 and v2 are the same."
+
+    assert picked(view, "older") == newest
+    assert picked(view, "newer") == newest
+
+    pick(view, "older", oldest, "v1 · One")
+    assert compare(view) =~ "From v1 to v2"
+    assert picked(view, "older") == oldest
+    assert picked(view, "newer") == newest
+  end
+
+  test "From newer than To compares in the picked order and says it reads backwards", %{
+    conn: conn,
+    workflow: workflow,
+    site: site,
+    admin: admin
+  } do
+    view = open_versions(conn, workflow)
+    [newest, oldest] = versions_of(workflow, admin, site)
+
+    pick(view, "older", newest, "v2 · Two")
+    pick(view, "newer", oldest, "v1 · One")
+    compared = compare(view)
+
+    assert compared =~ "From v2 to v1"
+    assert compared =~ "Removes 1 step: Rest"
+    assert has_element?(view, "[data-testid=builder-versions-backwards]", "v2 is newer than v1")
+    assert picked(view, "older") == newest
+    assert picked(view, "newer") == oldest
+
+    pick(view, "older", oldest, "v1 · One")
+    pick(view, "newer", newest, "v2 · Two")
+    compare(view)
+    refute has_element?(view, "[data-testid=builder-versions-backwards]")
+  end
+
+  defp pick(view, field, id, label) do
+    view
+    |> element("[data-testid=builder-versions-compare] [id^=search-select-][id$=-#{field}]")
+    |> render_hook("relation_select", %{"filter" => field, "id" => id, "label" => label})
+  end
+
+  defp picked(view, field) do
+    [value] =
+      view
+      |> element("[data-testid=builder-versions-compare] input[name='form[#{field}]']")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("value")
+
+    value
+  end
+
   test "a site admin compares too, and the same version twice says they are the same",
        %{site: site, workflow: workflow} do
     admin = create_admin("site-compare@example.com", site.id)

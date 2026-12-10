@@ -22,7 +22,8 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   From and a To version, each a searchable list of the workflow's versions (`"v3 · what it
   changed"`, read once when the tab opens and again after each compare and roll back), and the
   tab lists what changed between them by name, read-only (`MishkaAutomationWeb.Builder.Parts.changes/1`).
-  It starts on the version before the newest and the newest.
+  It starts on the version before the newest and the newest, and keeps the two last compared.
+  A From newer than its To is compared in the order picked, and the tab says it reads backwards.
 
   It is a `:sheet_tab` on `builder:sheet:tabs` (`MishkaAutomation.Hooks.BuilderSheetTabs`).
 
@@ -48,7 +49,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   @names [prefix: "bv", filters: [:workflow]]
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, rolling: nil, round: 0, compared: nil, picks: 0)}
+  def mount(socket), do: {:ok, assign(socket, rolling: nil, round: 0, compared: nil)}
 
   @impl true
   def update(%{saved: %CompareVersions{} = record}, socket) do
@@ -56,7 +57,6 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
       socket
       |> assign(:compared, record)
       |> assign(:versions, versions(socket.assigns.ctx.id, socket.assigns.current_user))
-      |> update(:picks, &(&1 + 1))
 
     {:ok, new_socket}
   end
@@ -100,15 +100,16 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
 
   defp choice(%{number: number}), do: gettext("v%{n}", n: number)
 
-  defp compare_defaults(versions, id, myself) do
-    {newer, older} =
-      case versions do
-        [{_newest, newer}, {_before, older} | _rest] -> {newer, older}
-        _fewer -> {nil, nil}
-      end
-
+  # The two versions the pickers hold: the ones last compared, so the form keeps what the person
+  # picked; before the first compare, the version before the newest and the newest.
+  defp compare_defaults(versions, id, compared, myself) do
+    {older, newer} = picks(versions, compared)
     %{workflow_id: id, versions: versions, older: older, newer: newer, notify: myself}
   end
+
+  defp picks(_versions, %CompareVersions{older: older, newer: newer}), do: {older, newer}
+  defp picks([{_newest, newer}, {_before, older} | _rest], nil), do: {older, newer}
+  defp picks(_fewer, nil), do: {nil, nil}
 
   defp url_state(id),
     do: UrlNames.decode(%{"workflow" => id}, Routes.builder_path(id), Version, @names)
@@ -209,16 +210,16 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         </p>
         <.live_component
           module={MishkaGervaz.Form.Web.Live}
-          id={"#{@id}-compare-#{@picks}"}
+          id={"#{@id}-compare"}
           resource={CompareVersions}
           current_user={@current_user}
           submit={:external}
-          defaults={compare_defaults(@versions, @ctx.id, {__MODULE__, @id})}
+          defaults={compare_defaults(@versions, @ctx.id, @compared, {__MODULE__, @id})}
         />
         <div class="flex justify-end">
           <button
             type="submit"
-            form={"#{@id}-compare-#{@picks}-form"}
+            form={"#{@id}-compare-form"}
             data-testid="builder-versions-compare-submit"
             class="h-8 rounded-[9px] bg-(--pb-focus) px-3 text-[11.5px] font-bold text-(--pb-on-signal)"
           >
@@ -228,6 +229,16 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         <div :if={@compared} class="mt-2" data-testid="builder-versions-compared">
           <p class="m-0 mb-1 text-[11.5px] font-bold text-(--pb-text-2)">
             {gettext("From v%{older} to v%{newer}",
+              older: @compared.older_number,
+              newer: @compared.newer_number
+            )}
+          </p>
+          <p
+            :if={@compared.older_number > @compared.newer_number}
+            class="m-0 mb-1 text-[11.5px] font-medium text-(--pb-text-hint)"
+            data-testid="builder-versions-backwards"
+          >
+            {gettext("v%{older} is newer than v%{newer}, so this reads the changes backwards.",
               older: @compared.older_number,
               newer: @compared.newer_number
             )}
