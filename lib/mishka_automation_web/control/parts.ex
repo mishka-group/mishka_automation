@@ -1454,7 +1454,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
             icon_size={12}
             phx-click="trace"
             phx-value-run={@line.run_id}
+            phx-value-open="true"
             class="!h-[30px] !border-[#c3c1f0] !px-2.5 !text-[11px] !text-[#4f4bcc] max-[640px]:!h-10 max-[640px]:!text-xs"
+            data-testid="control-line-trace"
           >
             {gettext("Show the whole run as a trace")}
           </Components.action_button>

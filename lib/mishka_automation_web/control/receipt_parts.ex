@@ -143,7 +143,9 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
             icon_size={12}
             phx-click="receipt_trace"
             phx-value-receipt={@line.receipt_id}
+            phx-value-open="true"
             class="!h-[30px] !border-[#c3c1f0] !px-2.5 !text-[11px] !text-[#4f4bcc] max-[640px]:!h-10 max-[640px]:!text-xs"
+            data-testid="control-line-stages"
           >
             {gettext("Show its stages")}
           </Components.action_button>
@@ -283,7 +285,10 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
           icon_size={12}
           phx-click="trace_only"
           aria-pressed={to_string(@only?)}
-          class="!h-[30px] !px-2.5 !text-[11px]"
+          class={[
+            "!h-[30px] !px-2.5 !text-[11px]",
+            @only? && "!border-[#c3c1f0] !bg-[#f2f1fc] !text-[#4f4bcc]"
+          ]}
           data-testid="control-receipt-only"
         >
           {gettext("Only its events")}

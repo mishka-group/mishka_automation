@@ -457,10 +457,15 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert has_element?(view, "[data-testid=control-trace-state][data-state=wait]")
       assert length(all(view, "[data-testid=control-span]", "data-kind")) == length(trace.rows)
 
+      assert has_element?(view, "[data-testid=control-line-trace][phx-value-open]")
+      render_click(view, "trace", %{"run" => run.id, "open" => "true"})
+      assert has_element?(view, "[data-testid=control-trace-title]", "Publish a post")
+
       view |> element("[data-testid=control-trace-only]") |> render_click()
       assert_patch(view, @path <> "?only=1&trace=#{run.id}")
       render_async(view)
       assert view |> lines() |> Enum.map(&run_of(ctx, &1)) |> Enum.uniq() == [run.id]
+      assert view |> element("[data-testid=control-trace-only]") |> render() =~ "!bg-[#f2f1fc]"
     end
   end
 

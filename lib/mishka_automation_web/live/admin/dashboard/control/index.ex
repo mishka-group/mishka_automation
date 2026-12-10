@@ -855,6 +855,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     })
   end
 
+  def handle_event("receipt_trace", %{"receipt" => id, "open" => _open}, socket) do
+    case receipt_param(id) do
+      nil -> {:noreply, socket}
+      id when id == socket.assigns.filters.receipt -> {:noreply, socket}
+      id -> patch(socket, %{"receipt" => id, "trace" => nil, "only" => nil})
+    end
+  end
+
   def handle_event("receipt_trace", %{"receipt" => id}, socket) do
     case receipt_param(id) do
       id when is_nil(id) or id == socket.assigns.filters.receipt ->
@@ -873,6 +881,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   def handle_event("receipt_op", %{"op" => op}, socket),
     do: patch(socket, %{"op" => op_param(op)})
+
+  def handle_event("trace", %{"run" => run_id, "open" => _open}, socket) do
+    case Helpers.uuid(run_id) do
+      nil -> {:noreply, socket}
+      id when id == socket.assigns.filters.trace -> {:noreply, socket}
+      id -> patch(socket, %{"trace" => id, "receipt" => nil})
+    end
+  end
 
   def handle_event("trace", %{"run" => run_id}, socket) do
     current = socket.assigns.filters.trace

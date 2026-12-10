@@ -153,6 +153,29 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert has_element?(view, "[data-testid=control-receipt-pill]", "Partly verified")
   end
 
+  test "Show its stages keeps an open trace open; Only its events looks pressed while on", ctx do
+    [_one, _two, _partial, failed, _five] = seed!(ctx.site)
+    path = @path <> "?level=debug&receipt=#{failed.receipt_id}&source=receipt"
+    view = open(ctx.reader, path)
+    assert has_element?(view, "[data-testid=control-receipt-pill]", "Failed")
+
+    view
+    |> element("[data-receipt=#{failed.receipt_id}] [data-testid=control-line-stages]")
+    |> render_click()
+
+    render_async(view)
+    assert has_element?(view, "[data-testid=control-receipt-pill]", "Failed")
+
+    refute view |> element("[data-testid=control-receipt-only]") |> render() =~ "!bg-[#f2f1fc]"
+    view |> element("[data-testid=control-receipt-only]") |> render_click()
+    assert_patch(view, @path <> "?level=debug&only=1&receipt=#{failed.receipt_id}&source=receipt")
+    render_async(view)
+
+    only = view |> element("[data-testid=control-receipt-only]") |> render()
+    assert only =~ ~s(aria-pressed="true")
+    assert only =~ "!bg-[#f2f1fc]"
+  end
+
   test "status, who and operation combine, agree with the rows and open from the address", ctx do
     [one, two, _partial, failed, install] = seed!(ctx.site)
     view = open(ctx.reader, @path <> "?level=debug&source=receipt")
