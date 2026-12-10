@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import MishkaAutomation.Test.EditorSession
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomationWeb.Routes
@@ -908,6 +909,104 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, group: "after"))
       refute saved_group(workflow, "after")["parent"]
+    end
+  end
+
+  describe "a CMS event trigger's Setup" do
+    @event_draft %{
+      "triggers" => [
+        %{"type" => "event", "settings" => %{"event" => "blog:blog_post:after_publish"}}
+      ],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "wait",
+          "group" => "main",
+          "type" => "delay",
+          "name" => "Wait",
+          "settings" => %{"seconds" => 1}
+        }
+      ]
+    }
+
+    defp event_workflow(%{workflow: workflow, admin: admin}) do
+      {:ok, workflow} =
+        MishkaAutomation.save_draft(workflow, @event_draft,
+          actor: admin,
+          tenant: workflow.site_id
+        )
+
+      workflow
+    end
+
+    defp event_picker, do: "[data-testid=trigger-setup] [name='form[settings][event]']"
+
+    defp kept_event(workflow) do
+      [trigger] =
+        MishkaAutomationWeb.Builder.Document.to_draft(session(workflow).document)["triggers"]
+
+      trigger["settings"]["event"]
+    end
+
+    test "picks its event from the CMS events by search, never as free text", ctx do
+      workflow = event_workflow(ctx)
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "trigger"))
+
+      assert has_element?(
+               view,
+               "#{event_picker()}[type=hidden][value='blog:blog_post:after_publish']"
+             )
+
+      refute has_element?(view, "#{event_picker()}[type=text]")
+
+      assert has_element?(
+               view,
+               "[data-testid=trigger-setup] input[role=combobox][value='Blog: a post is published']"
+             )
+
+      picker =
+        "[data-testid=trigger-setup] [id='search-select-trigger-setup-event-settings.event']"
+
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "settings.event"})
+
+      assert has_element?(
+               view,
+               "[data-testid=trigger-setup] [role=option]",
+               "Blog: a comment is created"
+             )
+
+      view
+      |> element(picker)
+      |> render_hook("relation_select", %{
+        "filter" => "settings.event",
+        "id" => "blog:comment:after_create"
+      })
+
+      assert kept_event(workflow) == "blog:comment:after_create"
+    end
+
+    test "an event no extension offers any more stays chosen under its key", ctx do
+      gone =
+        put_in(
+          @event_draft,
+          ["triggers", Access.at(0), "settings", "event"],
+          "shop:order:after_paid"
+        )
+
+      {:ok, workflow} =
+        MishkaAutomation.save_draft(ctx.workflow, gone,
+          actor: ctx.admin,
+          tenant: ctx.workflow.site_id
+        )
+
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "trigger"))
+
+      assert has_element?(view, "#{event_picker()}[value='shop:order:after_paid']")
+
+      assert has_element?(
+               view,
+               "[data-testid=trigger-setup] input[role=combobox][value='shop:order:after_paid']"
+             )
     end
   end
 end
