@@ -67,6 +67,11 @@ defmodule MishkaAutomationWeb.Builder.ScriptTryPart do
         {gettext(
           "Runs the code as it is now on the sample input, as you, on this site, within the step's limits. Nothing it writes is kept."
         )}
+        <span data-testid="script-try-empty-table">
+          {gettext(
+            "Lua cannot tell an empty list from an empty map, so an empty table comes back as []."
+          )}
+        </span>
       </p>
       <.live_component
         module={MishkaGervaz.Form.Web.Live}

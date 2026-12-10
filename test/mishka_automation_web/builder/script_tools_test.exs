@@ -143,6 +143,17 @@ defmodule MishkaAutomationWeb.Builder.ScriptToolsTest do
       assert listed == Enum.map(~w(total needed ok refused failed open), &("value:" <> &1))
     end
 
+    test "Test run says an empty table comes back as [], even from an empty map", ctx do
+      workflow = workflow(ctx, "return input().input")
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "lua"))
+
+      assert has_element?(view, "[data-testid=script-try-empty-table]", "empty table")
+
+      test_run(view, ~s({"input": {}}))
+
+      assert has_element?(view, "[data-testid=script-try-value]", "[]")
+    end
+
     test "Test run shows what the code returns and logs, and keeps the sample", ctx do
       ref = watch_telemetry([@tried])
       workflow = workflow(ctx, ~s|log("hi")\nreturn { hello = input().input.name }|)
