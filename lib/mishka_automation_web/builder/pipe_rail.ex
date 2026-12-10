@@ -17,8 +17,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   (`MishkaAutomation.Builder.PipeRule`), typing which makes it a condition and clearing which
   makes it always; then Remove. Each change is one step of the editor's undo history.
 
-  The kind's form is drawn again when the pipe's kind, outcome or cap changes (an undo, the right
-  press menu), and not while its name is typed. The rule's form keeps its first line while the
+  The kind's form is drawn again when the pipe's kind, outcome or cap changes (the right press
+  menu), and whenever what it shows changes outside it (undo, redo, a step of the History, another
+  tab: `round`, as the Step and Group tabs do), so a Lua loop's code box shows the expression as
+  it stands; not while the form itself is typed in. The rule's form keeps its first line while the
   same pipe is chosen, so a save that comes back from the session does not start it over under
   the person typing.
 
@@ -27,7 +29,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{PipeRule, PipeSetup}
+  alias MishkaAutomation.Builder.{PipeRule, PipeSetup, Typed}
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
@@ -45,6 +47,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       |> assign(:pipe, chosen(assigns.session))
       |> assign(:names, Map.new(graph.containers, &{&1.id, &1.label}))
       |> keep_rule()
+      |> keep_round()
       |> setup()
 
     {:ok, new_socket}
@@ -73,8 +76,32 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     })
   end
 
+  # How many times what the kind's form shows changed outside it (`round`), against the mark of
+  # what it showed (`Typed.edited/4`); its own typing, saved as "Changed the pipe", keeps it.
+  defp keep_round(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :kept, nil)
+
+  defp keep_round(
+         %{assigns: %{pipe: %{id: id}, kept: %{subject: id} = kept, session: session}} = socket
+       ) do
+    shown = shown(session.document, id)
+
+    case Typed.edited(session, kept.mark, shown, Document.pipe_changed()) do
+      :same -> socket
+      :typed -> assign(socket, :kept, %{kept | mark: Typed.mark(shown)})
+      :moved -> assign(socket, :kept, %{kept | mark: Typed.mark(shown), round: kept.round + 1})
+    end
+  end
+
+  defp keep_round(%{assigns: %{pipe: pipe, session: session}} = socket) do
+    mark = Typed.mark(shown(session.document, pipe.id))
+    assign(socket, :kept, %{subject: pipe.id, mark: mark, round: 0})
+  end
+
+  defp shown(graph, id),
+    do: graph |> Document.pipe_of(id) |> Map.take(~w(kind on max_visits at_cap script label))
+
   # The kind's form: its values and choices, and the id it is drawn under, which follows what the
-  # pipe is (not its name), so a change from elsewhere draws it again.
+  # pipe is (not its name) and `round`, so a change from elsewhere draws it again.
   defp setup(%{assigns: %{pipe: nil}} = socket), do: assign(socket, :setup, nil)
 
   defp setup(%{assigns: %{pipe: pipe, session: session} = assigns} = socket) do
@@ -118,7 +145,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
 
     assign(socket, :setup, %{
       defaults: defaults,
-      id: "pipe-setup-" <> form_id,
+      id: "pipe-setup-#{form_id}-r#{assigns.kept.round}",
       kind: stored["kind"]
     })
   end

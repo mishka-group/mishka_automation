@@ -112,16 +112,17 @@ defmodule MishkaAutomation.Builder.Typed do
 
   @doc """
   How an item's `data` stands against the `mark` its rail's forms opened with: `:same`;
-  `:typed`, changed by one of these forms (the session's newest step is theirs, `label/0`), so the
-  form keeps what is being typed; or `:moved`, changed from anywhere else (the code drawer, undo,
-  redo, a step of the History, a plugin), so the form opens again on the new values.
+  `:typed`, changed by one of these forms (the session's newest step is theirs, its History words
+  are `typed`, `label/0` unless the rail's forms say others), so the form keeps what is being
+  typed; or `:moved`, changed from anywhere else (the code drawer, undo, redo, a step of the
+  History, a plugin), so the form opens again on the new values.
   """
-  @spec edited(map(), non_neg_integer(), map() | nil) :: :same | :typed | :moved
-  def edited(session, mark, data) do
+  @spec edited(map(), non_neg_integer(), map() | nil, String.t()) :: :same | :typed | :moved
+  def edited(session, mark, data, typed \\ label()) do
     case {mark(data) == mark, Map.get(session, :last_entry)} do
       {true, _entry} -> :same
-      {false, %{label: label}} -> if label == label(), do: :typed, else: :moved
-      {false, _undone} -> :moved
+      {false, %{label: ^typed}} -> :typed
+      {false, _elsewhere_or_undone} -> :moved
     end
   end
 

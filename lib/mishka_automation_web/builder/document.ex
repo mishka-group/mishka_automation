@@ -798,10 +798,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp made_words(was, kind) do
     case was == Plugins.key(kind) do
-      true -> gettext("Changed the pipe")
+      true -> pipe_changed()
       false -> PipeKind.made_words(kind)
     end
   end
+
+  @doc "The History's words for a change of a pipe that keeps its kind (`convert/5`)."
+  @spec pipe_changed() :: String.t()
+  def pipe_changed, do: gettext("Changed the pipe")
 
   @doc """
   Says on telemetry that a pipe was made another kind, once the session stored it: `result` is

@@ -252,6 +252,41 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert length(session(workflow).past) == before + 1
   end
 
+  test "Go back to here in History shows a Lua loop's expression as it stood then",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+
+    values = %{"kind" => "script_loop", "max_visits" => "2", "at_cap" => "pipe", "name" => ""}
+    pick(view, values)
+    made = length(session(workflow).past)
+
+    typed_in = form_id(view)
+    pick(view, Map.put(values, "script", "round < 3"))
+    assert form_id(view) == typed_in
+
+    choose(view, edge(workflow, "pause", "call").id)
+    choose(view, loop.id)
+    assert script_box(view) =~ "round &lt; 3"
+
+    render_hook(view, "history_go", %{"index" => made})
+
+    assert edge(workflow, "call", "pause").data["script"] in [nil, ""]
+    refute script_box(view) =~ "round"
+  end
+
+  defp form_id(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=pipe-setup] form")
+    |> LazyHTML.attribute("id")
+  end
+
+  defp script_box(view),
+    do: view |> element("[data-testid=pipe-setup] textarea[name='form[script]']") |> render()
+
   test "a person without the script permission is not offered the Lua loop" do
     defaults = %{kind: "loop", kinds: [%{value: "loop"}, %{value: "script_loop"}]}
 
