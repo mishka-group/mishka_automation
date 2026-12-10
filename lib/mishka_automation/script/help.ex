@@ -200,6 +200,27 @@ defmodule MishkaAutomation.Script.Help do
   end
 
   @doc """
+  What a `place` may call on `site_id` as the code editor's completions: one
+  `%{label:, type:, detail:, info:}` for each function, action and value of `entries/2`, `label`
+  the dotted name a script writes (`"log"`, `"automation.runs.list"`), `detail` how a function is
+  called when that says more (`"log(text)"`) and `info` its summary; a key with nothing to say is
+  left out. Record types are left out: a script never writes one. A Lua code field asks for them
+  with `extra %{code: "lua", completions: place}` (`MishkaAutomationWeb.UIAdapter.textarea/1`).
+  """
+  @spec completions(:script | :expression | :loop, String.t() | nil) :: [map()]
+  def completions(place, site_id) do
+    for %{kind: kind, id: id, name: name, summary: summary} <- entries(place, site_id),
+        kind != :record,
+        [_kind, label] = String.split(id, ":", parts: 2) do
+      %{label: label, type: completion_type(kind), detail: name != label && name, info: summary}
+      |> Map.reject(fn {_key, value} -> value in [nil, false] end)
+    end
+  end
+
+  defp completion_type(kind) when kind in [:function, :action], do: "function"
+  defp completion_type(_value_or_data), do: "variable"
+
+  @doc """
   The entries whose name or summary holds `query`, in any case; every entry for a blank query.
   """
   @spec search([t()], String.t() | nil) :: [t()]

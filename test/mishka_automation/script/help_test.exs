@@ -112,6 +112,27 @@ defmodule MishkaAutomation.Script.HelpTest do
     assert Help.callable(:expression, nil) == []
   end
 
+  test "the code editor's completions are what a script writes, a plugin's functions with them",
+       ctx do
+    plug_in(MishkaAutomation.Events.script_api(), MishkaAutomation.Script.HelpTest.AddsApi)
+    completions = Map.new(Help.completions(:script, ctx.site.id), &{&1.label, &1})
+
+    assert %{type: "function", detail: "log(text)", info: info} = completions["log"]
+    assert info =~ "step's log"
+    assert completions["automation.runs.list"].type == "function"
+    assert completions["weather.temperature"].info == "Says how warm it is."
+    refute Map.has_key?(completions["weather.wind"], :info)
+    refute Enum.any?(Map.keys(completions), &String.contains?(&1, "("))
+
+    refute Enum.any?(
+             Help.entries(:script, ctx.site.id),
+             &(&1.kind == :record and completions[&1.name])
+           )
+
+    assert Enum.map(Help.completions(:loop, nil), & &1.label) == ~w(round input steps trigger)
+    assert Enum.all?(Help.completions(:expression, nil), &(&1.type == "variable"))
+  end
+
   test "a Done when expression's help is the six counts it reads" do
     entries = Help.entries(:expression, nil)
 

@@ -47,7 +47,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       box and its remove buttons even when it is disabled.
     * `textarea/1` of code when read-only (a Lua script for a person without the script
       permission): the code as text in the code box, with no editor; the stock code box starts an
-      editor that still takes typing.
+      editor that still takes typing. A Lua box naming its place in `completions` is handed what
+      that place may call, which a field's compile-time `extra` cannot hold.
     * `empty_state/1` with a design icon: the stock piece draws heroicons only, so its tile was
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
@@ -376,6 +377,11 @@ defmodule MishkaAutomationWeb.UIAdapter do
   A text area in the design's field: on white, padded 10px 13px, with the 5px under it that the
   design's inline text area leaves. A read-only code field is its code as text in the code box,
   posted unchanged with the form.
+
+  A Lua code field with `extra %{code: "lua", completions: place}` (`:script`, `:expression` or
+  `:loop`) hands the core's code box what that place may call as its completions
+  (`MishkaAutomation.Script.Help.completions/2`), read when it is drawn for the site in the form's
+  `:site_id` default, so a plugin's functions are offered only while its package is on there.
   """
   def textarea(%{extra: %{code: language}, readonly: true} = assigns) when is_binary(language) do
     ~H"""
@@ -391,6 +397,15 @@ defmodule MishkaAutomationWeb.UIAdapter do
     """
   end
 
+  def textarea(%{extra: %{code: language, completions: place} = extra} = assigns)
+      when is_binary(language) and place in [:script, :expression, :loop] do
+    completions = MishkaAutomation.Script.Help.completions(place, form_site(assigns))
+
+    assigns
+    |> assign(:extra, %{extra | completions: completions})
+    |> super()
+  end
+
   def textarea(%{extra: %{} = extra} = assigns) when map_size(extra) > 0, do: super(assigns)
 
   def textarea(assigns) do
@@ -400,6 +415,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
     end)
     |> super()
   end
+
+  defp form_site(%{state: %{defaults: %{site_id: site_id}}}), do: site_id
+  defp form_site(_assigns), do: nil
 
   @doc """
   A toggle field as the design's card: its switch, then the field's label over its `ui` note, on

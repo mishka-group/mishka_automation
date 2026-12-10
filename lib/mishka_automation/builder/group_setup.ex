@@ -150,7 +150,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           ui do
             label fn -> dgettext("mishka_gervaz", "Done when this Lua expression is true") end
             rows 3
-            extra %{code: "lua"}
+            extra %{code: "lua", completions: :expression}
 
             description fn ->
               dgettext(

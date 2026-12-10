@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Builder.ScriptSetup do
   @moduledoc """
   The Setup of a Run a Lua script step (`MishkaAutomation.StepType.Script`): its code in the
-  admin's code editor (the core UI adapter's CodeMirror over a textarea, `extra %{code: "lua"}`),
+  admin's code editor (the core UI adapter's CodeMirror over a textarea, `extra %{code: "lua"}`,
+  completing what a script may call: `completions: :script`),
   its time limit and its memory limit, saved as you type (`MishkaAutomation.Builder.Typed`). The
   code takes the Inspector rail's whole width and the two limits share the line under it, as a
   step's Guard draws its timeout and tries.
@@ -59,7 +60,7 @@ defmodule MishkaAutomation.Builder.ScriptSetup do
             label fn -> dgettext("mishka_gervaz", "Code") end
             rows 12
             description &MishkaAutomation.Builder.ScriptSetup.api_words/1
-            extra %{code: "lua"}
+            extra %{code: "lua", completions: :script}
           end
         end
 

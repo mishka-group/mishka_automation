@@ -93,6 +93,17 @@ defmodule MishkaAutomationWeb.Builder.ScriptToolsTest do
       |> LazyHTML.query("[data-testid=script-help-entry]")
       |> LazyHTML.attribute("data-entry")
 
+  defp completions(view, scope) do
+    [json] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{scope} [phx-hook=PbCodeEditor][data-language=lua]")
+      |> LazyHTML.attribute("data-completions")
+
+    json |> Jason.decode!() |> Enum.map(& &1["label"])
+  end
+
   defp test_run(view, input) do
     view
     |> form("#script-try-lua-form-0-form", %{"form" => %{"input" => input}})
@@ -141,6 +152,21 @@ defmodule MishkaAutomationWeb.Builder.ScriptToolsTest do
 
       listed = view |> open_help("script-help-group-main") |> entries()
       assert listed == Enum.map(~w(total needed ok refused failed open), &("value:" <> &1))
+    end
+
+    test "the Lua code boxes offer what a script may call, and a Done when its counts", ctx do
+      workflow = workflow(ctx, "return 1")
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "lua"))
+
+      offered = completions(view, "#step-setup-lua-form")
+      assert "input" in offered
+      assert "log" in offered
+      assert "automation.runs.list" in offered
+
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, group: "main"))
+
+      assert completions(view, "[data-testid=group-setup]") ==
+               ~w(total needed ok refused failed open)
     end
 
     test "Test run says an empty table comes back as [], even from an empty map", ctx do

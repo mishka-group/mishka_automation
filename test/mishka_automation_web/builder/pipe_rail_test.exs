@@ -225,6 +225,15 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
              "[data-testid=pipe-setup] [data-language=lua] textarea[name='form[script]']"
            )
 
+    [offered] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=pipe-setup] [phx-hook=PbCodeEditor][data-language=lua]")
+      |> LazyHTML.attribute("data-completions")
+
+    assert offered |> Jason.decode!() |> Enum.map(& &1["label"]) == ~w(round input steps trigger)
+
     assert render(view) =~ "What the expression reads"
     before = length(session(workflow).past)
 

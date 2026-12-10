@@ -101,7 +101,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
             end
 
             rows 3
-            extra %{code: "lua"}
+            extra %{code: "lua", completions: :loop}
 
             description fn ->
               dgettext(
