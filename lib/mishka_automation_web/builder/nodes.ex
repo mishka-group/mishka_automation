@@ -16,13 +16,15 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     * `group/1`: a group's grip (on a group placed on the canvas, the one that drags), its name, the badge of its mode with its rules in words, and its dashed note;
     * `pipe_label/1`: the words on a pipe after its kind's mark (`label_text/1`, its name or its
       kind's badge, which the builder's router and layout also read to make room for the pill,
-      `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Always" on a chosen pipe with none.
+      `MishkaCmsBuilder.Graph.Scene.options/1`), or a quiet "Always" on a chosen pipe with none;
+    * `rule_text/1`: the rule those words leave out, which the builder's Layers row shows under
+      them (`MishkaCmsBuilderWeb.Live.KindTree`).
   """
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Plugins
-  alias MishkaAutomationWeb.Builder.{Document, GroupRail, Library, TriggerPart}
+  alias MishkaAutomation.{PipeKind, Plugins, Shapes}
+  alias MishkaAutomationWeb.Builder.{Document, GroupRail, Library, PipeRail, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
 
@@ -284,4 +286,28 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   end
 
   def label_text(edge), do: Map.get(edge, :label)
+
+  @doc """
+  The rule a pipe's words (`label_text/1`) leave out: a Lua loop's "while: <expression>" and a
+  named condition's rule (`MishkaAutomationWeb.Builder.PipeRail.rule_words/1`). `nil` when the
+  words already are the rule, as an unnamed condition's badge is, or when the pipe has none.
+  """
+  @spec rule_text(map()) :: String.t() | nil
+  def rule_text(edge) do
+    rule =
+      (Map.get(edge, :data) || %{})
+      |> Shapes.to_data()
+      |> PipeRail.rule_words()
+
+    left_out(rule, label_text(edge))
+  end
+
+  defp left_out(nil, _words), do: nil
+
+  defp left_out(rule, words) do
+    case PipeKind.fit(rule) == words do
+      true -> nil
+      false -> rule
+    end
+  end
 end

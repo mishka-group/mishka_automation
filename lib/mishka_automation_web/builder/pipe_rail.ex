@@ -329,17 +329,19 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
   defp pill_words(_edge, _data), do: gettext("Always")
 
-  defp rule(%{"script" => script}, cap) when is_binary(script) and script != "",
-    do:
-      with_cap(
-        gettext("while: %{expression}", expression: PipeKind.fit(String.trim(script))),
-        cap
-      )
+  defp rule(data, cap),
+    do: with_cap(rule_words(data) || gettext("no condition: every result goes on"), cap)
 
-  defp rule(%{"condition" => %{"value" => _value} = condition}, cap),
-    do: with_cap(PipeRule.text(condition), cap)
+  @doc """
+  A pipe's rule in words, read from its stored data: a Lua loop's "while: <expression>" (the
+  expression cut short), a condition's rule, or `nil` for a pipe that has none.
+  """
+  @spec rule_words(map()) :: String.t() | nil
+  def rule_words(%{"script" => script}) when is_binary(script) and script != "",
+    do: gettext("while: %{expression}", expression: PipeKind.fit(String.trim(script)))
 
-  defp rule(_none, cap), do: with_cap(gettext("no condition: every result goes on"), cap)
+  def rule_words(%{"condition" => %{"value" => _value} = condition}), do: PipeRule.text(condition)
+  def rule_words(_none), do: nil
 
   defp with_cap(text, nil), do: text
 

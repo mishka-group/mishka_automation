@@ -33,6 +33,34 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b"}) == nil
   end
 
+  test "a pipe's rule text is the rule its words leave out, for a Lua loop and a condition alike" do
+    lua = %{@loop | data: %{"name" => "Redo", "kind" => "script_loop", "script" => "round < 3"}}
+    assert Nodes.rule_text(lua) == "while: round < 3"
+
+    assert Nodes.rule_text(%{lua | data: Map.delete(lua.data, "name"), label: nil}) ==
+             "while: round < 3"
+
+    condition = %{"value" => "steps.check.ok", "is" => "eq", "compared_with" => "yes"}
+
+    named = %Edge{
+      id: "p",
+      from: "a",
+      to: "b",
+      label: "Healthy",
+      data: %{"kind" => "condition", "name" => "Healthy", "condition" => condition}
+    }
+
+    assert Nodes.rule_text(named) == ~s(steps.check.ok == "yes")
+
+    unnamed = %{named | label: ~s(steps.check.ok == "yes"), data: Map.delete(named.data, "name")}
+    assert Nodes.rule_text(unnamed) == nil, "its words already are the rule"
+
+    assert Nodes.rule_text(%Edge{id: "p", from: "a", to: "b", data: %{"kind" => "always"}}) ==
+             nil
+
+    assert Nodes.rule_text(%Edge{id: "p", from: "a", to: "b"}) == nil
+  end
+
   test "the workflow canvas sizes a loop's label by the text it draws" do
     opts = Scene.options(WorkflowKind)
 
