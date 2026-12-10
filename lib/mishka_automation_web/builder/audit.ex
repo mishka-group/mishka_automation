@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `script`: a group's Lua Done when expression is empty or not one expression | error | Groups and pipes | — |
   | `script`: a Lua loop's expression is empty or not one expression, on its pipe | error | Groups and pipes | — |
   | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
+  | `script`: a group's Lua Done when or a Lua loop reads a name its place does not hand it (`MishkaAutomation.Script.Help.entries/2`) nor Lua has, one row per name (`MishkaAutomation.Script.Expression.unknown_names/2`) | warning | Groups and pipes | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
@@ -709,10 +710,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp group_calls(group, expression) do
     {:ok, refused} = MishkaAutomation.JoinRule.Script.refused_calls(expression)
 
-    for call <- refused do
-      call
-      |> refused_call()
-      |> Map.merge(%{
+    findings =
+      Enum.map(refused, &refused_call/1) ++
+        Enum.map(unknown_names(expression, :expression), &done_when_unknown/1)
+
+    for finding <- findings do
+      Map.merge(finding, %{
         group: groups_group(),
         container: group["key"],
         field: "join_expression",
@@ -724,6 +727,26 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       })
     end
   end
+
+  # The names a Lua expression of `place` (`:expression`, a Done when; `:loop`, a Lua loop) reads
+  # that its place does not hand it, nor Lua itself (`Expression.unknown_names/2`).
+  defp unknown_names(expression, place) do
+    known = Enum.map(MishkaAutomation.Script.Help.entries(place, nil), & &1.name)
+    {:ok, unknown} = Expression.unknown_names(expression, known)
+    unknown
+  end
+
+  defp done_when_unknown(%{name: name}),
+    do: %{
+      rule: "script",
+      level: :warning,
+      message:
+        gettext(
+          "Reads %{name}, which a Done when does not have; it is nil when the group checks it.",
+          name: name
+        ),
+      fixes: []
+    }
 
   # A Lua loop (`MishkaAutomation.PipeKind.ScriptLoop`) whose expression is empty or not one
   # expression, and each call in it the sandbox refuses: on its pipe, the row press in its field.
@@ -739,7 +762,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     case Expression.check(script) do
       :ok ->
         {:ok, refused} = Expression.refused_calls(script)
-        Enum.map(refused, &loop_call(&1, edge))
+
+        Enum.map(refused, &loop_call(&1, edge)) ++
+          Enum.map(unknown_names(script, :loop), &loop_unknown(&1, edge))
 
       {:error, unfit} ->
         [
@@ -772,6 +797,26 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       suggestion: loop_suggestion()
     })
   end
+
+  defp loop_unknown(%{name: name}, edge),
+    do: %{
+      rule: "script",
+      level: :warning,
+      group: groups_group(),
+      edge: edge,
+      field: "script",
+      message:
+        gettext(
+          "Reads %{name}, which a Lua loop does not have; it is nil when the run reaches it.",
+          name: name
+        ),
+      detail:
+        gettext(
+          "A Lua loop reads round, the run's input, steps and trigger, and Lua's own names such as math and string."
+        ),
+      suggestion: loop_suggestion(),
+      fixes: []
+    }
 
   defp loop_unfit(:empty), do: gettext("The Lua loop has no expression yet.")
 

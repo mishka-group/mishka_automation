@@ -97,6 +97,7 @@ defmodule MishkaAutomation.Script do
   @line_bytes 1000
   @message_bytes 300
   @sandboxed {__MODULE__, :sandboxed}
+  @standard {__MODULE__, :standard}
   @globals """
   local found = {}
   for name, value in pairs(_G) do
@@ -556,6 +557,30 @@ defmodule MishkaAutomation.Script do
 
       sandboxed ->
         sandboxed
+    end
+  end
+
+  @doc """
+  The global names a fresh VM of the dep holds (`Lua.new/0`: `math`, `string`, `table`,
+  `tostring`, `type`, `pairs`, `os`…), the ones its sandbox refuses among them: what a script or
+  an expression may read without being handed it. Read from the dep once and kept in
+  `:persistent_term`, as `sandboxed/0` is.
+  """
+  @spec standard_names() :: MapSet.t(String.t())
+  def standard_names do
+    case :persistent_term.get(@standard, nil) do
+      nil ->
+        standard =
+          for name <- globals(Lua.new()),
+              not String.contains?(name, "."),
+              into: MapSet.new(),
+              do: name
+
+        :persistent_term.put(@standard, standard)
+        standard
+
+      standard ->
+        standard
     end
   end
 

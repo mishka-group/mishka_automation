@@ -19,6 +19,8 @@ defmodule MishkaAutomation.Script.Expression do
   outside the function: the chunk only makes the function, and the call is the protected one.
   """
 
+  alias Lua.AST.{Expr, Statement, Walker}
+
   @instructions 1000
   @string_bytes 1024
   @call_depth 20
@@ -75,6 +77,54 @@ defmodule MishkaAutomation.Script.Expression do
       {:ok, Enum.map(found, &%{&1 | line: &1.line && &1.line - 1})}
     end
   end
+
+  @doc """
+  The names `expression` reads that it is not handed: neither in `known` (the globals its place
+  gives it) nor a Lua global (`MishkaAutomation.Script.standard_names/0`). Each once, in the order
+  written, with the expression's own line. A name the expression binds itself (a parameter of a
+  function written in it, or a local or a loop's name inside one) is never counted, wherever it is
+  read: an expression has no scope of its own, so this stays a warning's guess, never a refusal.
+  `:error` when it does not parse, which `check/1` says.
+  """
+  @spec unknown_names(String.t(), [String.t()]) ::
+          {:ok, [%{name: String.t(), line: pos_integer() | nil}]} | :error
+  def unknown_names(expression, known) when is_binary(expression) do
+    case Lua.Parser.parse_structured(returned(expression)) do
+      {:ok, chunk} ->
+        {read, bound} = Walker.reduce(chunk, {[], MapSet.new()}, &named/2)
+        given = known |> MapSet.new() |> MapSet.union(MishkaAutomation.Script.standard_names())
+
+        found =
+          for {name, line} <- Enum.reverse(read),
+              not MapSet.member?(given, name),
+              not MapSet.member?(bound, name),
+              do: %{name: name, line: line && line - 1}
+
+        {:ok, Enum.uniq_by(found, & &1.name)}
+
+      {:error, _errors} ->
+        :error
+    end
+  end
+
+  defp named(%Expr.Var{name: name, meta: meta}, {read, bound}),
+    do: {[{name, line(meta)} | read], bound}
+
+  defp named(%Expr.Function{params: params}, acc), do: bind(acc, params)
+  defp named(%Statement.Local{names: names}, acc), do: bind(acc, names)
+
+  defp named(%Statement.LocalFunc{name: name, params: params}, acc),
+    do: bind(acc, [name | params])
+
+  defp named(%Statement.ForNum{var: var}, acc), do: bind(acc, [var])
+  defp named(%Statement.ForIn{vars: vars}, acc), do: bind(acc, vars)
+  defp named(_node, acc), do: acc
+
+  defp bind({read, bound}, names),
+    do: {read, Enum.reduce(names, bound, &if(is_binary(&1), do: MapSet.put(&2, &1), else: &2))}
+
+  defp line(%{start: %{line: line}}), do: line
+  defp line(_meta), do: nil
 
   defp returned(expression), do: "return (\n" <> expression <> "\n)"
 

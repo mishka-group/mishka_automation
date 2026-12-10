@@ -850,6 +850,47 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert {[], _edge} = loop_findings(ctx, "round < 2 and steps.fetch.output.status == 200")
     end
 
+    test "a Lua loop that reads a name it does not have is a warning on its expression", ctx do
+      assert {[
+                %{
+                  edge: edge,
+                  field: "script",
+                  level: :warning,
+                  group: "Groups and pipes",
+                  message: message
+                }
+              ], edge} = loop_findings(ctx, "rou < 3")
+
+      assert message ==
+               "Reads rou, which a Lua loop does not have; it is nil when the run reaches it."
+
+      assert {[], _edge} = loop_findings(ctx, "round < 3")
+      assert {[], _edge} = loop_findings(ctx, "math.max(round, 1) < 3 and type(input) == 'table'")
+      assert {[], _edge} = loop_findings(ctx, "(function(x) return x < 3 end)(round)")
+      assert {[_once], _edge} = loop_findings(ctx, "rou < 3 and rou > 0")
+    end
+
+    test "a Done when that reads a name it does not have is a warning on its expression", ctx do
+      found =
+        @draft |> Map.put("groups", join("oks >= 1")) |> document() |> Audit.findings(ctx(ctx))
+
+      assert [
+               %{
+                 container: "collect",
+                 field: "join_expression",
+                 level: :warning,
+                 message: message
+               }
+             ] = ruled(found, "script")
+
+      assert message =~ "Reads oks, which a Done when does not have"
+
+      found =
+        @draft |> Map.put("groups", join("ok - refused >= needed")) |> document()
+
+      assert found |> Audit.findings(ctx(ctx)) |> ruled("script") == []
+    end
+
     test "a Done when that does not parse keeps its one error, no call warning on top", ctx do
       found =
         @draft |> Map.put("groups", join("os.time( >")) |> document() |> Audit.findings(ctx(ctx))
