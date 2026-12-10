@@ -189,6 +189,25 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     assert has_element?(view, "[data-testid=trust-level-3-count]", "1")
   end
 
+  test "a level card says its gate's lines and, on Decisions, the day the raise ends", ctx do
+    card = ctx.workflow |> earned!() |> ask!(ctx.admin)
+    assert card.decision["why"] =~ "a gate with all #{length(Trust.lines())} lines on record"
+
+    decisions = "/admin/dashboard/automation/decisions"
+    view = open(as(ctx.admin), decisions)
+
+    assert has_element?(
+             view,
+             "[data-testid=chosen-trust]",
+             "until its expiry date, which is not on record yet"
+           )
+
+    card = record_all!(card, ctx.admin)
+    day = MishkaAutomationWeb.Trust.Page.day(Trust.until(card.decision["evidence"]))
+    view = open(as(ctx.admin), decisions)
+    assert has_element?(view, "[data-testid=chosen-trust]", "raises it one level until #{day}.")
+  end
+
   test "Refuse needs a reason, keeps it in the ledger, and the level stays", ctx do
     ctx.workflow |> earned!() |> ask!(ctx.admin)
     view = open(as(ctx.admin))

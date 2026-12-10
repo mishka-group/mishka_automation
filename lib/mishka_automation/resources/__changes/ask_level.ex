@@ -93,7 +93,8 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
       "may_send_back" => false,
       "why" =>
         gettext(
-          "Going up needs a person who may raise levels, and all eight lines of the gate on record."
+          "Going up needs a person who may raise levels, and a gate with all %{n} lines on record.",
+          n: length(Trust.lines())
         ),
       "card_class" => "level",
       "workflow_id" => workflow.id,

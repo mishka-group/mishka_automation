@@ -600,6 +600,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow, "?tab=runs")
 
       assert rows(view) == 2
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-runs-sub]",
+               "wait for a person or are running come first, then the newest"
+             )
+
       assert has_element?(view, "[data-testid=run-stands-at]", "ran to the end")
       refute has_element?(view, "[data-testid=run-workflow]")
       assert has_element?(view, "[data-testid=record-tabs-runs-count]", "2")

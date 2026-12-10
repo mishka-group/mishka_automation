@@ -102,7 +102,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
           <div class="mt-[3px] text-xs font-medium text-[#6f6d68]" data-testid="workflow-runs-sub">
             {if (@workflow.run_count || 0) == 0,
               do: gettext("It has not run yet."),
-              else: gettext("%{n} runs in all. The newest are first.", n: @workflow.run_count)}
+              else:
+                gettext(
+                  "%{n} runs in all. Runs that failed in the last day, wait for a person or are running come first, then the newest.",
+                  n: @workflow.run_count
+                )}
           </div>
         </div>
         <Panel.panel :let={counts} async={@counts} key={:counts} rows={1} class="max-w-full">

@@ -285,6 +285,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     refute has_element?(view, "[data-testid=runs-range-24h]")
 
     view = open(ctx.conn, @path <> "?range=24h")
+    assert render(view) =~ "wait for a person or are running come first, then the newest"
     assert has_element?(view, "[data-testid=runs-range-24h][aria-pressed=true]")
     assert render(view) =~ "in the last 24 hours across"
   end

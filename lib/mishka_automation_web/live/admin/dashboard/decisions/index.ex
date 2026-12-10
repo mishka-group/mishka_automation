@@ -80,10 +80,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   alias MishkaAutomation.Resources.Preparations.MayAnswer
   alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Wait
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Decisions.Parts
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Routes
+  alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -245,7 +247,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Ash.Query.load(:evidence)
     |> Ash.read_one(Keyword.take(opts, [:actor, :tenant]))
     |> case do
-      {:ok, %{evidence: evidence}} -> MishkaAutomation.Workflow.Trust.numbers(evidence).streak
+      {:ok, %{evidence: evidence}} -> Trust.numbers(evidence).streak
       _not_read -> nil
     end
   end
@@ -1580,17 +1582,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # Under a level card: what approving it does. Under a run's card: how many of its cards in a row
   # were approved, and the rule its workflow earns the next level by.
-  defp tired(%{purpose: :level}, _streak),
-    do:
-      gettext(
-        "Approving raises it one level until the day on record. Refusing keeps the reason in the ledger."
-      )
+  defp tired(%{purpose: :level} = card, _streak) do
+    case Trust.until((card.decision || %{})["evidence"]) do
+      %DateTime{} = until ->
+        gettext(
+          "Approving raises it one level until %{day}. Refusing keeps the reason in the ledger.",
+          day: TrustPage.day(until)
+        )
+
+      nil ->
+        gettext(
+          "Approving raises it one level until its expiry date, which is not on record yet. Refusing keeps the reason in the ledger."
+        )
+    end
+  end
 
   defp tired(_card, streak) do
     rule =
       gettext(
         "Tired of this card? When its last %{n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
-        n: MishkaAutomation.Workflow.Trust.rule().in_a_row
+        n: Trust.rule().in_a_row
       )
 
     case streak do
