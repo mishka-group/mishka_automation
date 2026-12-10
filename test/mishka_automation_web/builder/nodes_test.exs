@@ -72,6 +72,32 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
     assert render_component(&Nodes.pipe_label/1, edge: @loop) =~ "Redo, max 3"
   end
 
+  test "a pipe that joins a group says which, and a cut badge keeps the whole words in its title" do
+    meet = %Edge{
+      id: "m",
+      from: "a",
+      to: "b",
+      label: "Joins Check the request",
+      data: %{"kind" => "meet", "target" => "Check the request"}
+    }
+
+    html = render_component(&Nodes.pipe_label/1, edge: meet)
+    assert html =~ "Joins Check the request"
+    refute html =~ "title="
+
+    long = "Check the request and tell the customer"
+
+    cut = %{
+      meet
+      | label: MishkaAutomation.PipeKind.Meet.badge(%{}, %{target: long}),
+        data: %{"kind" => "meet", "target" => long}
+    }
+
+    html = render_component(&Nodes.pipe_label/1, edge: cut)
+    assert html =~ ~s(title="Joins #{long}")
+    assert html =~ "…"
+  end
+
   test "a chosen pipe with no words shows a quiet Always, an unchosen one nothing" do
     plain = %Edge{id: "p", from: "a", to: "b", data: %{"kind" => "always"}}
 

@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
+  alias MishkaAutomation.PipeKind.Meet
   alias MishkaAutomationWeb.Builder.{Document, GroupRail, Library, PipeRail, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
@@ -232,13 +233,19 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
     assigns =
       assign(assigns,
         text: text,
+        title: full_words(assigns.edge, text),
         ghost?: text in [nil, ""] and assigns.selected?,
         icon: kind_icon(kind)
       )
 
     ~H"""
     <span :if={@ghost?} data-testid="pipe-ghost" class="opacity-70">{gettext("Always")}</span>
-    <span :if={not @ghost?} class="inline-flex items-center gap-1.5" data-testid="pipe-words">
+    <span
+      :if={not @ghost?}
+      class="inline-flex items-center gap-1.5"
+      data-testid="pipe-words"
+      title={@title}
+    >
       <Components.glyph :if={@icon} name={@icon} size={11} stroke="2.2" />
       <svg
         :if={is_nil(@icon)}
@@ -253,6 +260,18 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
       {@text}
     </span>
     """
+  end
+
+  # A meet's whole words ("Joins <group>") when its badge cut them, for the badge's title.
+  defp full_words(edge, text) do
+    case (Map.get(edge, :data) || %{})["target"] do
+      target when is_binary(target) and target != "" ->
+        full = Meet.words(target)
+        if full != text, do: full
+
+      _none ->
+        nil
+    end
   end
 
   @diamond ~w(always condition success failure)

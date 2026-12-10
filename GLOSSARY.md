@@ -80,7 +80,7 @@ _Avoid_: branch (a branch is one group's way out), path, lane
 
 **Lines meet**:
 A pipe of the `meet` kind from the last group of one line into a group of another; the run goes on
-there without waiting for the other line. A line meets another at most once.
+there without waiting for the other line. A line meets another at most once. Its badge names the group it enters ("Joins Check the request").
 _Avoid_: join (a join waits for branches), merge, link
 
 **Pipe kind**:

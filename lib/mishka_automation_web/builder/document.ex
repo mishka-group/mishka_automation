@@ -267,7 +267,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
       Map.new(groups, fn group ->
         key = text(group, "key")
         last = steps |> Enum.filter(&(&1["group"] == key)) |> List.last()
-        {key, place(text(group, "mode"), last && last["type"])}
+
+        {key,
+         Map.put(
+           place(text(group, "mode"), last && last["type"]),
+           :name,
+           group["name"] || key
+         )}
       end)
 
     %{
@@ -498,17 +504,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
     place = Map.get(places, pipe["from"], place(nil, nil))
     kind = PipeKind.read_kind(pipe, place.failures)
     pipe = Map.put(pipe, "kind", kind)
+    target = get_in(places, [pipe["to"], :name])
 
     %{
       id: id,
       from: pipe["from"],
       to: pipe["to"],
       on: pipe["on"],
-      label: pipe_words(pipe, labelled(place)),
+      label: pipe_words(pipe, place |> labelled() |> Map.put(:target, target)),
       tone: kind_tone(kind, pipe["tone"]),
       max_visits: pipe["max_visits"],
       data: %{
         "kind" => kind,
+        "target" => entered(kind, target),
         "name" => pipe["label"],
         "condition" => pipe["condition"],
         "script" => pipe["script"],
@@ -589,12 +597,28 @@ defmodule MishkaAutomationWeb.Builder.Document do
     |> place_of(from)
     |> labelled()
     |> Map.merge(%{
+      target: group_name(document, Helpers.field(edge, :to)),
       back?: back?(document, edge),
       meets?: meets?(document, edge),
       document: document,
       step_ids: Enum.map(document.nodes, &Helpers.field(&1, :id))
     })
     |> Map.merge(extra)
+  end
+
+  # The name of the group a pipe that joins another line enters, kept on the edge so its badge can
+  # show the whole words when it cuts them; `nil` for any other kind.
+  defp entered(kind, target) do
+    case Plugins.fetch(:pipe_kinds, kind) do
+      {:ok, module} -> if PipeKind.meets?(module), do: target
+      :error -> nil
+    end
+  end
+
+  defp group_name(document, id) do
+    Enum.find_value(document.containers, fn container ->
+      if Helpers.field(container, :id) == id, do: Helpers.field(container, :label)
+    end)
   end
 
   defp place_of(document, from) do
@@ -1756,7 +1780,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "from" => from,
       "to" => to,
       "tone" => kind.info().tone,
-      "label" => kind.badge(%{"from" => from, "to" => to, "kind" => key}, %{meets?: true}),
+      "label" =>
+        kind.badge(%{"from" => from, "to" => to, "kind" => key}, %{
+          meets?: true,
+          target: group_name(document, to)
+        }),
       "data" => %{"kind" => key}
     }
 

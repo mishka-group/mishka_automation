@@ -20,6 +20,11 @@ defmodule MishkaAutomation.PipeKind.Meet do
 
   The Builder offers it only for a pipe drawn across lines, and every other kind only for one
   inside a line (`MishkaAutomation.PipeKind.meets?/1`).
+
+  One meet is one pipe from one group to one group: it never fans into several, though several
+  meets may enter one group. Its badge names the group it enters, "Joins Check the request"
+  (`words/1`, cut to 28 letters by `MishkaAutomation.PipeKind.fit/1`, the whole text in the
+  badge's title), so four starts that meet one group read as four pipes to the same place.
   """
   use MishkaAutomation.PipeKind,
     key: "meet",
@@ -33,6 +38,8 @@ defmodule MishkaAutomation.PipeKind.Meet do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.PipeKind
+
   @impl true
   def offered?(_pipe, ctx), do: ctx[:meets?] == true and ctx[:back?] != true
 
@@ -40,5 +47,15 @@ defmodule MishkaAutomation.PipeKind.Meet do
   def apply(_pipe, _params, _ctx), do: {:ok, %{}}
 
   @impl true
-  def badge(_pipe, _ctx), do: gettext("Joins another line")
+  def badge(_pipe, ctx), do: ctx |> Map.get(:target) |> words() |> PipeKind.fit()
+
+  @doc """
+  The whole words of a meet that enters the group named `target`: "Joins Check the request", or
+  "Joins another line" when the group has no name.
+  """
+  @spec words(String.t() | nil) :: String.t()
+  def words(target) when is_binary(target) and target != "",
+    do: gettext("Joins %{group}", group: target)
+
+  def words(_target), do: gettext("Joins another line")
 end
