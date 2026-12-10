@@ -752,7 +752,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   # expression, and each call in it the sandbox refuses: on its pipe, the row press in its field.
   defp script_loops(document) do
     for edge <- document.edges,
-        %{"script" => script} <- [Document.pipe_of(document, Helpers.field(edge, :id))],
+        %{"script" => script} <- [Document.pipe_of(edge)],
         is_binary(script),
         finding <- script_loop(Helpers.field(edge, :id), script),
         do: finding

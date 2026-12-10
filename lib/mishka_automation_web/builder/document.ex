@@ -646,24 +646,27 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @spec pipe_of(map(), String.t()) :: map() | nil
   def pipe_of(document, id) do
     case Enum.find(document.edges, &(Helpers.field(&1, :id) == id)) do
-      nil ->
-        nil
-
-      edge ->
-        data = stored(Helpers.field(edge, :data))
-
-        %{
-          "from" => Helpers.field(edge, :from),
-          "to" => Helpers.field(edge, :to),
-          "on" => Helpers.field(edge, :on),
-          "max_visits" => Helpers.field(edge, :max_visits),
-          "label" => data["name"],
-          "condition" => data["condition"],
-          "script" => data["script"],
-          "at_cap" => data["at_cap"],
-          "kind" => data["kind"] || "always"
-        }
+      nil -> nil
+      edge -> pipe_of(edge)
     end
+  end
+
+  @doc "The pipe `edge` is, as `pipe_of/2` reads it, for a caller already walking the edges."
+  @spec pipe_of(map()) :: map()
+  def pipe_of(edge) do
+    data = stored(Helpers.field(edge, :data))
+
+    %{
+      "from" => Helpers.field(edge, :from),
+      "to" => Helpers.field(edge, :to),
+      "on" => Helpers.field(edge, :on),
+      "max_visits" => Helpers.field(edge, :max_visits),
+      "label" => data["name"],
+      "condition" => data["condition"],
+      "script" => data["script"],
+      "at_cap" => data["at_cap"],
+      "kind" => data["kind"] || "always"
+    }
   end
 
   @doc """
