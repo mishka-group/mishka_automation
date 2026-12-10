@@ -15,7 +15,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   and the name on the pipe, with what a Lua loop's expression reads under it
   (`MishkaAutomationWeb.Builder.ScriptHelp`); for an `always` or a `condition` pipe the "When" line
   (`MishkaAutomation.Builder.PipeRule`), typing which makes it a condition and clearing which
-  makes it always; then Remove. Each change is one step of the editor's undo history.
+  makes it always; for a `loop` pipe the same line holds the value it compares to go round again,
+  empty to always go back; then Remove. Each change is one step of the editor's undo history.
 
   The kind's form is drawn again when the pipe's kind, outcome or cap changes (the right press
   menu), and whenever what it shows changes outside it (undo, redo, a step of the History, another
@@ -72,6 +73,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       workflow_id: session.resource_id,
       subject: pipe.id,
       rule: PipeRule.text(pipe.condition),
+      loop?: pipe.kind == "loop",
       starts: Document.start_names(session.document)
     })
   end
@@ -262,7 +264,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       </div>
 
       <div
-        :if={@setup.kind in ["always", "condition"]}
+        :if={@setup.kind in ["always", "condition", "loop"]}
         class="border-t border-(--pb-divider) px-4 py-3"
         data-testid="pipe-rule"
       >
@@ -310,8 +312,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       colours: own_colours(edge.tone),
       to_name: names[edge.to] || edge.to,
       pill: pill_words(edge, data),
-      rule: rule(data["condition"], edge.max_visits),
+      rule: rule(data, edge.max_visits),
       condition: data["condition"],
+      kind: data["kind"] || "always",
       cap: edge.max_visits
     }
   end
@@ -326,7 +329,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
   defp pill_words(_edge, _data), do: gettext("Always")
 
-  defp rule(%{"value" => _value} = condition, cap), do: with_cap(PipeRule.text(condition), cap)
+  defp rule(%{"condition" => %{"value" => _value} = condition}, cap),
+    do: with_cap(PipeRule.text(condition), cap)
 
   defp rule(_none, cap), do: with_cap(gettext("no condition: every result goes on"), cap)
 
