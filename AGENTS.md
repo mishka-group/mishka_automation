@@ -27,7 +27,7 @@ Mishka Installer, with its own Ash domain and admin pages. No feature code goes 
 | Path | Holds |
 |---|---|
 | `develop/mishka_automation_design/` | the clickable design: `site/` (open it), `kit2/` (its sources and tests) |
-| `docs/` | the handbook: contracts, guardrails, ADRs, agent docs, handoffs |
+| `docs/` | the handbook: contracts, guardrails, ADRs, agent docs, handoffs, and `artifacts/` (illustrated guides, one folder per slug) |
 | `.githooks/` | the commit hook |
 | `.claude/skills/` | Mishka skills (code design, CI, release) and Matt Pocock's engineering skills (MIT) |
 | `.claude/hooks/` | the hook that blocks dangerous git commands |

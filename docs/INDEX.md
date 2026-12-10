@@ -18,3 +18,5 @@ whether it is current.
 | [../GLOSSARY.md](../GLOSSARY.md) | the words this project uses | current |
 | [adr/](adr/) | one decision per file | current |
 | [handoffs/](handoffs/) | one file per finished task; the newest is the handoff | current |
+| [artifacts/](artifacts/README.md) | illustrated guides, one folder per slug; optional reading | current |
+| [artifacts/workflow-builder-guide/](artifacts/workflow-builder-guide/index.html) | slug workflow-builder-guide: an illustrated guide to every builder option | current |
