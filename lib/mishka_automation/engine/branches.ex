@@ -107,7 +107,7 @@ defmodule MishkaAutomation.Engine.Branches do
   end
 
   defp opened(starts, step, join, rules, visit, state) do
-    kept = kept(state, step, rules, visit)
+    kept = kept(state, step, join, rules, starts, visit)
     gate = open_gate!(state, step, join, rules, visit, count(starts), map_size(kept))
     branches = open_branches!(state, gate, starts, kept)
     report_opened(gate)
@@ -307,31 +307,46 @@ defmodule MishkaAutomation.Engine.Branches do
     end
   end
 
-  # A group retried with `retry.only: failed` keeps what succeeded the round before: those
-  # branches are written as succeeded, with their output, and run no step again.
-  defp kept(_state, _step, %{retry_only: "all"}, _visit), do: %{}
-  defp kept(_state, _step, _rules, 1), do: %{}
+  # A group retried with `retry.only: failed` keeps what succeeded the round before, when that round
+  # failed (its join's outcome, kept in the cursor's data, is `error`): those branches are written
+  # as succeeded, with their output, and run no step again. A refused branch is not kept, so its
+  # person is asked again. A round a loop sends the cursor back through after the group succeeded
+  # runs whole, and so does a round that would keep every branch: it would have nothing to run
+  # and its gate would never close.
+  defp kept(_state, _step, _join, %{retry_only: "all"}, _starts, _visit), do: %{}
+  defp kept(_state, _step, _join, _rules, _starts, 1), do: %{}
 
-  defp kept(state, step, _rules, visit) do
+  defp kept(state, step, join, _rules, starts, visit) do
+    case get_in(state.data, ["steps", join["id"], "outcome"]) do
+      "error" -> kept_of(state, step, length(starts), visit - 1)
+      _succeeded -> %{}
+    end
+  end
+
+  defp kept_of(state, step, total, visit) do
     StepRun
     |> Ash.Query.for_read(
       :gate_at,
-      %{run_id: state.run.id, step_id: step["id"], visit: visit - 1},
+      %{run_id: state.run.id, step_id: step["id"], visit: visit},
       state.opts
     )
     |> Ash.read_one!()
-    |> kept_of(state)
+    |> kept_branches(state, total)
   end
 
-  defp kept_of(nil, _state), do: %{}
+  defp kept_branches(nil, _state, _total), do: %{}
 
-  defp kept_of(gate, state) do
+  defp kept_branches(gate, state, total) do
     Branch
     |> Ash.Query.for_read(:of_gate, %{gate_id: gate.id}, state.opts)
     |> Ash.read!()
-    |> Enum.filter(&(&1.state == :succeeded))
+    |> Enum.filter(&(&1.state == :succeeded and not &1.refused and &1.index < total))
     |> Map.new(&{&1.index, &1})
+    |> some_left(total)
   end
+
+  defp some_left(kept, total) when map_size(kept) < total, do: kept
+  defp some_left(_every_branch, _total), do: %{}
 
   defp open_gate!(state, step, join, rules, visit, total, kept) do
     scope = state.owner.place(state).scope

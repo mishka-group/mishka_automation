@@ -1,0 +1,16 @@
+# Artifacts
+
+Illustrated guides that people and agents may read. Reading them is optional: no task depends on one.
+
+Each artifact is a folder named by its slug:
+
+```
+docs/artifacts/<slug>/index.html   one self-contained page, with inline CSS and no outside scripts or fonts
+docs/artifacts/<slug>/images/      the screenshots it shows, as .webp
+```
+
+Every artifact is listed in [../INDEX.md](../INDEX.md) with its slug. Every label and behaviour in a guide comes from the running app or from `lib/`; what does not match is listed in the guide's "Known gaps".
+
+| Slug | Holds |
+|---|---|
+| [workflow-builder-guide](workflow-builder-guide/index.html) | a step-by-step guide to every option of the workflow builder |

@@ -150,6 +150,26 @@ defmodule MishkaAutomation.Engine.ApprovalsJoinTest do
     assert run.error == "Too few were approved: 1 of 5 approved, 4 needed (2 refused)."
   end
 
+  test "a retried group keeps its approval and asks the people who refused again", ctx do
+    run = run!(ctx, %{"join" => "approvals", "count" => 4, "retry" => %{"times" => 1}})
+    [one, two, three | _open] = cards(ctx, run)
+
+    answer!(ctx, one, "approved")
+    answer!(ctx, two, "rejected")
+    answer!(ctx, three, "rejected")
+
+    run = reload(ctx, run)
+    assert run.state == :waiting
+    assert run.data["visits"]["teams__together"] == 2
+    asked_again = ctx |> cards(run) |> Enum.filter(&(&1.state == :open))
+    assert Enum.map(asked_again, & &1.step_id) == ~w(ask_2 ask_3 ask_4 ask_5)
+
+    asked_again |> Enum.take(3) |> Enum.each(&answer!(ctx, &1, "approved"))
+    run = reload(ctx, run)
+    assert run.current_step_id == "publish"
+    assert %{"approved" => 4, "refused" => 0, "skipped" => 1} = join_output(run)
+  end
+
   test "\"A number of them\" never counts a rejected card as one that succeeded", ctx do
     run = run!(ctx, %{"join" => "count", "count" => 2})
     [one, two, three, four | _open] = cards(ctx, run)
