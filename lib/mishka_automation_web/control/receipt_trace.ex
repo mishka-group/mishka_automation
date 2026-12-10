@@ -8,8 +8,9 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
   the `MishkaAutomation.Receipt` row with no query of its own.
 
     * `line/2` is the receipt as one line of the log: its level from the status
-      (`MishkaAutomation.Receipts.Log.level_of/1`), the sentence of its status, who made it and
-      how long it took.
+      (`MishkaAutomation.Receipts.Log.level_of/1`), the sentence of its status, who made it
+      (`actor_word/1`) and through what (its source, said once when both read the same) and how
+      long it took.
     * `build/3` is the open trace: the id, the operation, a state pill, the chips (Started, Took,
       Stages, Site, Who, Source, Node) and a timeline of the stages in the order the core gave,
       grouped by layer (App, Database, Screen) where the layer changes. A stage row has its dot,
@@ -95,11 +96,19 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
   def who_word(:person), do: gettext("Person")
   def who_word(:system), do: gettext("System")
 
+  @doc """
+  Who made `receipt`, in words: "A person" when its actor is a master or a site user, as a run's
+  line says it, otherwise who its source names (`who_word/1`).
+  """
+  @spec actor_word(map()) :: String.t()
+  def actor_word(%{actor_kind: kind}) when kind in [:master, :user], do: gettext("A person")
+  def actor_word(receipt), do: who_word(ReceiptLog.who_of(receipt.source))
+
   defp who(receipt) do
-    gettext("%{who} · %{source}",
-      who: who_word(ReceiptLog.who_of(receipt.source)),
-      source: source_word(receipt.source)
-    )
+    case {actor_word(receipt), source_word(receipt.source)} do
+      {same, same} -> same
+      {who, source} -> gettext("%{who} · %{source}", who: who, source: source)
+    end
   end
 
   @doc "The core's source of a receipt in words."
@@ -165,7 +174,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
       {gettext("Stages"),
        gettext("%{verified} of %{total} verified", verified: verified, total: length(stages))},
       {gettext("Site"), site},
-      {gettext("Who"), who_word(ReceiptLog.who_of(receipt.source))},
+      {gettext("Who"), actor_word(receipt)},
       {gettext("Source"), source_word(receipt.source)},
       {gettext("Node"), receipt.node}
     ]
