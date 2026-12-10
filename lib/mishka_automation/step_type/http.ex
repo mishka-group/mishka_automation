@@ -17,6 +17,23 @@ defmodule MishkaAutomation.StepType.Http do
   the settings, the step's log or its output. A header whose name reads like a secret
   (`Authorization`, `X-Api-Key`, a token, a cookie) is refused in the settings: it belongs in a
   connection. The builder's Setup offers the site's connections by name (`setup_keys/1`).
+
+  ## Placeholders
+
+  The address, the body and each header's value may hold `{{path}}` placeholders, filled from the
+  run when the step runs and in a sandbox's preview, as a Log step's text is
+  (`MishkaAutomation.StepType.Helpers`): `https://shop.example.com/orders/{{input.order_id}}`.
+
+    * The address: when it is saved, its placeholders are masked and what is left must still be an
+      `http` or `https` address with a host, so the scheme is never a placeholder. Once filled, it
+      passes the same address check as any other (`MishkaAutomation.StepType.Net.check_address/1`):
+      a value that turns it into an address inside this network is refused, and with a connection
+      the filled path must stay under the connection's address.
+    * The body is filled as text. A body that is JSON (an object or a list once its placeholders
+      are masked) is filled as JSON: a value inside a JSON string is escaped, so a quote in it
+      cannot end the string, and a placeholder outside one is written as JSON
+      (`MishkaAutomation.StepType.Helpers.written_body/2`).
+    * A header's value is filled as text and must still be one line; header names are not filled.
   """
 
   use MishkaAutomation.StepType,
@@ -31,7 +48,7 @@ defmodule MishkaAutomation.StepType.Http do
 
   alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Engine.Lines
-  alias MishkaAutomation.StepType.Net
+  alias MishkaAutomation.StepType.{Helpers, Net}
 
   defmodule Settings do
     @moduledoc """
@@ -91,6 +108,11 @@ defmodule MishkaAutomation.StepType.Http do
     defp address(%{connection: name, url: "/" <> _path} = attrs)
          when is_binary(name) and name != "",
          do: {:ok, attrs}
+
+    defp address(%{url: url} = attrs) when is_binary(url) do
+      with {:ok, _masked} <- Net.url_setting(%{attrs | url: Helpers.masked(url, "x")}),
+           do: {:ok, attrs}
+    end
 
     defp address(attrs), do: Net.url_setting(attrs)
   end
@@ -176,19 +198,38 @@ defmodule MishkaAutomation.StepType.Http do
 
   @impl MishkaAutomation.StepType
   @doc """
-  The request a sandbox run writes down: method, address, headers (no secret), body, and the
-  connection by its name. The connection is not opened.
+  The request a sandbox run writes down, its placeholders filled: method, address, headers (no
+  secret), body, and the connection by its name. The connection is not opened.
   """
   @spec preview(struct(), map()) :: map()
   def preview(settings, context) do
+    request = filled(settings, context[:data] || %{}, context)
+
     %{
       "method" => settings.method,
-      "url" => settings.url,
-      "headers" => idempotency(settings, context),
-      "body" => settings.body
+      "url" => request.url,
+      "headers" => request.headers,
+      "body" => request.body
     }
     |> put_connection(settings.connection)
     |> Lines.received()
+  end
+
+  # The request with its placeholders filled from the run's data; the step's key is added after,
+  # as it is.
+  defp filled(settings, data, context) do
+    headers =
+      Map.new(settings.headers || %{}, fn {name, value} ->
+        {name, Helpers.written(value, data)}
+      end)
+
+    %{
+      method: settings.method,
+      url: Helpers.written(settings.url, data),
+      headers: idempotency(%{settings | headers: headers}, context),
+      body: Helpers.written_body(settings.body, data),
+      timeout_ms: settings.timeout_ms
+    }
   end
 
   defp put_connection(request, name) when is_binary(name) and name != "",
@@ -229,17 +270,17 @@ defmodule MishkaAutomation.StepType.Http do
   end
 
   @impl Jido.Action
-  def run(%{settings: settings}, context) do
-    request = %{
-      method: settings.method,
-      url: settings.url,
-      headers: idempotency(settings, context),
-      body: settings.body,
-      timeout_ms: settings.timeout_ms
-    }
+  def run(%{settings: settings} = params, context) do
+    request = filled(settings, Map.get(params, :input) || %{}, context)
 
-    send_request(request, settings, context)
+    case Enum.all?(Map.values(request.headers), &header_value?/1) do
+      true -> send_request(request, settings, context)
+      false -> {:error, %{message: filled_header_error(), retryable: false}}
+    end
   end
+
+  defp filled_header_error,
+    do: gettext("A header's value, once its placeholders are filled, is not one line of text.")
 
   defp send_request(request, %{connection: name} = settings, context)
        when is_binary(name) and name != "" do

@@ -171,6 +171,78 @@ defmodule MishkaAutomation.StepTypesTest do
       assert {:error, _} = exec(Http, settings(Http, %{"url" => "http://127.0.0.1:4000/admin"}))
     end
 
+    test "fills the address, the body and each header's value from the run" do
+      test = self()
+
+      Req.Test.stub(Net, fn conn ->
+        {:ok, body, conn} = Plug.Conn.read_body(conn)
+        send(test, {:sent, conn.request_path, Plug.Conn.get_req_header(conn, "x-order"), body})
+        Req.Test.json(conn, %{})
+      end)
+
+      http =
+        settings(Http, %{
+          "url" => @public <> "/orders/{{input.id}}",
+          "method" => "POST",
+          "headers" => %{"x-order" => "order {{input.id}}"},
+          "body" => ~s({"id": {{input.id}}, "note": "{{input.note}}"})
+        })
+
+      input = %{"input" => %{"id" => 7, "note" => ~s(a "quoted"\nnote)}}
+      assert {:ok, %{outcome: "ok"}} = exec(Http, http, %{input: input})
+
+      assert_received {:sent, "/orders/7", ["order 7"], body}
+      assert JSON.decode!(body) == %{"id" => 7, "note" => ~s(a "quoted"\nnote)}
+    end
+
+    test "an address with placeholders saves when its scheme and host stand without them" do
+      assert {:ok, %Http.Settings{url: "https://{{input.host}}/x/{{ input.id }}"}} =
+               Http.Settings.builder(%{"url" => "https://{{input.host}}/x/{{ input.id }}"})
+
+      assert {:error, _} = Http.Settings.builder(%{"url" => "{{input.address}}"})
+      assert {:error, _} = Http.Settings.builder(%{"url" => "{{input.scheme}}://example.com"})
+    end
+
+    test "a filled address that points inside the network is refused, and never sent" do
+      test = self()
+      Req.Test.stub(Net, fn conn -> send(test, :reached) && Req.Test.json(conn, %{}) end)
+      http = settings(Http, %{"url" => "http://{{input.host}}/admin"})
+
+      for host <- ["127.0.0.1", "10.0.0.5", "169.254.169.254"] do
+        assert {:error, error} = exec(Http, http, %{input: %{"input" => %{"host" => host}}})
+        assert Exception.message(error) =~ "inside this network"
+      end
+
+      refute_received :reached
+    end
+
+    test "a header's value that is not one line once filled is refused, and never sent" do
+      test = self()
+      Req.Test.stub(Net, fn conn -> send(test, :reached) && Req.Test.json(conn, %{}) end)
+      http = settings(Http, %{"url" => @public, "headers" => %{"x-note" => "{{input.note}}"}})
+
+      assert {:error, %{details: %{reason: %{retryable: false}}}} =
+               exec(Http, http, %{input: %{"input" => %{"note" => "a\r\nx-admin: 1"}}})
+
+      refute_received :reached
+    end
+
+    test "the sandbox preview writes the request down filled" do
+      http =
+        settings(Http, %{
+          "url" => @public <> "/orders/{{input.id}}",
+          "method" => "POST",
+          "body" => ~s({"id": {{input.id}}})
+        })
+
+      preview = Http.preview(http, %{data: %{"input" => %{"id" => 7}}, key: "k"})
+
+      assert %{"url" => url, "body" => ~s({"id": 7}), "headers" => %{"idempotency-key" => "k"}} =
+               preview
+
+      assert url == @public <> "/orders/7"
+    end
+
     test "each request is a telemetry span with its host and outcome, never its path" do
       ref =
         :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_request, :stop]])
