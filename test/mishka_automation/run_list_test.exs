@@ -197,7 +197,7 @@ defmodule MishkaAutomation.RunListTest do
     assert [_one] = Run |> Ash.Query.for_read(:master_list, %{}, actor: master) |> Ash.read!()
   end
 
-  defp wait!(ctx, run, kind) do
+  defp wait!(ctx, run, kind, seconds \\ 600) do
     MishkaAutomation.Wait
     |> Ash.Changeset.for_create(
       :open,
@@ -206,7 +206,7 @@ defmodule MishkaAutomation.RunListTest do
         step_id: "wait",
         visit: 1,
         kind: kind,
-        until: DateTime.add(DateTime.utc_now(), 600, :second)
+        until: DateTime.add(DateTime.utc_now(), seconds, :second)
       },
       tenant: ctx.site.id,
       context: %{private: %{ash_oban?: true}},
@@ -275,6 +275,41 @@ defmodule MishkaAutomation.RunListTest do
 
     assert_received {[:mishka_cms, :automation_runs, :tiles], ^ref, %{total: 5},
                      %{range: "today"}}
+  end
+
+  test "the waiting tile counts the runs of the range waiting for a person, as its list does",
+       ctx do
+    today = run(ctx, ctx.digest, %{state: :waiting})
+    today_card = wait!(ctx, today, :decision, 900)
+
+    old =
+      run(ctx, ctx.restock, %{
+        state: :waiting,
+        inserted_at: DateTime.add(DateTime.utc_now(), -3, :day)
+      })
+
+    wait!(ctx, old, :decision, 60)
+
+    MishkaAutomation.Wait
+    |> Ash.Changeset.for_create(
+      :open_level,
+      %{workflow_id: ctx.digest.id, decision: %{"kind" => "approval"}, title: "Raise it"},
+      tenant: ctx.site.id,
+      authorize?: false
+    )
+    |> Ash.create!()
+
+    tiles = RunList.tiles(ctx.admin, range: "today")
+    assert tiles.waiting == length(list(ctx, %{state: "waiting", range: "today"}))
+    assert tiles.waiting == 1
+    assert tiles.soonest_until == today_card.until
+
+    week = RunList.tiles(ctx.admin, range: "week")
+    assert week.waiting == length(list(ctx, %{state: "waiting", range: "week"}))
+    assert week.waiting == 2
+    assert DateTime.compare(week.soonest_until, today_card.until) == :lt
+
+    assert %{waiting: 1} = RunList.tiles(ctx.admin, range: "week", workflow_id: ctx.digest.id)
   end
 
   test "rows and their loads cost the same few queries for 3 runs or 12", ctx do

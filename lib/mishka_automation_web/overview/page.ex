@@ -331,7 +331,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
           | {:error, term()}
   def waiting(user) do
     opts = Reads.reader(user)
-    %{waiting: count, soonest_until: soonest_until} = RunList.cards(user, nil, :deck_waiting)
+    %{waiting: count, soonest_until: soonest_until} = RunList.cards(user, :deck_waiting)
 
     Wait
     |> Ash.Query.for_read(:deck_waiting, %{}, opts)

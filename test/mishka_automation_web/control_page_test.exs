@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       read = Page.read(ctx.admin)
 
       assert read.runs == RunList.run_counts(ctx.admin, "today")
-      assert read.cards.deck == RunList.cards(ctx.admin, nil, :deck_waiting)
+      assert read.cards.deck == RunList.cards(ctx.admin, :deck_waiting)
       assert read.runs.total == 2
       assert read.runs.failed == 1
       assert Enum.sum(read.pulse.started) == 2

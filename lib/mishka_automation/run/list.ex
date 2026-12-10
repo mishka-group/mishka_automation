@@ -47,9 +47,8 @@ defmodule MishkaAutomation.Run.List do
 
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.Run.Helpers
   alias MishkaAutomation.{Run, Wait, Workflow}
-
+  alias MishkaAutomation.Run.Helpers
   alias MishkaAutomation.Settings.Features
 
   @states %{
@@ -293,23 +292,27 @@ defmodule MishkaAutomation.Run.List do
 
   @doc """
   The tiles of the runs `user` reads (every site's for a master on All sites, `site_id` nil):
-  runs going now (running, or waiting for their own time, as the Workflows list counts them; see `Run.shown_state`), open decision cards and the end of the oldest one, and in `opts[:range]` the
+  runs going now (running, or waiting for their own time, as the Workflows list counts them; see
+  `Run.shown_state`), and in `opts[:range]` the runs waiting for a person (the ones the Waiting
+  filter keeps, so the tile and its list agree) and the soonest end of their open cards, the
   failed runs and the workflows they failed in, the runs that finished well and their share of
   all, those of them that asked a person, the sandbox runs and all runs; and the workflows in
-  view. `opts[:workflow_id]` keeps them to one workflow. Three reads, whatever the number of runs.
+  view. A card with no run (a request to raise a workflow's level) is on Decisions, not here.
+  `opts[:workflow_id]` keeps them to one workflow. Three reads, whatever the number of runs.
   """
   @spec tiles(map(), keyword()) :: tiles()
   def tiles(user, opts \\ []) do
     range = range(opts[:range])
     workflow_id = opts[:workflow_id]
+    since = since(range, DateTime.utc_now(), zone(user.site_id))
 
     runs = run_counts(user, range, workflow_id)
-    cards = cards(user, workflow_id)
+    %{soonest_until: soonest_until} = cards(user, :cards, workflow_id: workflow_id, since: since)
     total = runs.total
 
     tiles =
       runs
-      |> Map.merge(cards)
+      |> Map.put(:soonest_until, soonest_until)
       |> Map.put(:workflows, workflows(user, workflow_id))
 
     :telemetry.execute(
@@ -324,7 +327,7 @@ defmodule MishkaAutomation.Run.List do
   @doc """
   The run counts of the tiles, for the runs `user` reads (every site's for a master on All sites)
   in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` (now, whatever
-  the range), `:total`, `:failed`, `:failed_workflows`, `:well` (finished, a person asked or not,
+  the range), `:waiting` (waiting for a person, as the Waiting filter keeps them), `:total`, `:failed`, `:failed_workflows`, `:well` (finished, a person asked or not,
   as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
   `:asked`), `:sandbox`, and `:well_share` (`:well` of `:total`, nil with none). One aggregate
   read of the runs of the range and those still going, never the whole history (the runs'
@@ -340,6 +343,7 @@ defmodule MishkaAutomation.Run.List do
     aggregates = [
       {:running, :count,
        query: Run |> Ash.Query.filter(shown_state in [:run, :timer]) |> workflow(workflow_id)},
+      {:waiting, :count, query: Ash.Query.filter(in_range, shown_state == :wait)},
       {:total, :count, query: in_range},
       {:failed, :count, query: failed},
       {:failed_workflows, :count, query: failed, field: :workflow_id, uniq?: true},
@@ -362,28 +366,28 @@ defmodule MishkaAutomation.Run.List do
   end
 
   @doc """
-  The open decision cards `user` reads (every site's for a master on All sites), of one workflow
-  when `workflow_id` is given: `:waiting` (how many) and `:soonest_until` (the soonest end of the
-  ones that have one, nil when none has). `read` is the read of `MishkaAutomation.Wait` that keeps
-  them: `:cards` (every card of the site, the Runs page's tile) or `:deck_waiting` (only those the
-  reader may answer, the Overview's). One aggregate read.
+  The open decision cards `user` reads (every site's for a master on All sites) through `read`
+  of `MishkaAutomation.Wait`: `:cards` (every card of the site) or `:deck_waiting` (only those the
+  reader may answer, the Overview's and the Control room's): `:waiting` (how many) and
+  `:soonest_until` (the soonest end of the ones that have one, nil when none has). One aggregate
+  read. `opts`:
+
+    * `:workflow_id` - only the cards of that workflow's runs;
+    * `:since` - only the cards of runs started since then and waiting, the Runs page's tile;
+      a card with no run (a level card) is left out.
   """
-  @spec cards(map(), String.t() | nil, atom()) :: %{
+  @spec cards(map(), atom(), keyword()) :: %{
           waiting: non_neg_integer(),
           soonest_until: DateTime.t() | nil
         }
-  def cards(user, workflow_id \\ nil, read \\ :cards) do
-    query =
+  def cards(user, read, opts \\ []) do
+    counts =
       Wait
       |> Ash.Query.for_read(read, %{}, Reads.reader(user))
       |> Ash.Query.unset([:sort])
       |> Ash.Query.filter(kind == :decision and state == :open)
-      |> then(
-        &if(workflow_id, do: Ash.Query.filter(&1, run.workflow_id == ^workflow_id), else: &1)
-      )
-
-    counts =
-      query
+      |> card_workflow(opts[:workflow_id])
+      |> card_since(opts[:since])
       |> Ash.aggregate(
         [{:waiting, :count}, {:soonest_until, :min, field: :until}],
         Reads.reader(user)
@@ -392,6 +396,20 @@ defmodule MishkaAutomation.Run.List do
 
     %{waiting: Map.get(counts, :waiting) || 0, soonest_until: Map.get(counts, :soonest_until)}
   end
+
+  defp card_workflow(query, id) when is_binary(id),
+    do: Ash.Query.filter(query, run.workflow_id == ^id)
+
+  defp card_workflow(query, _id), do: query
+
+  defp card_since(query, %DateTime{} = since),
+    do:
+      Ash.Query.filter(
+        query,
+        not is_nil(run_id) and run.state == :waiting and run.inserted_at >= ^since
+      )
+
+  defp card_since(query, _since), do: query
 
   defp workflows(_user, workflow_id) when is_binary(workflow_id), do: 1
 

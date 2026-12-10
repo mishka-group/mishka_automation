@@ -43,9 +43,9 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{Alert, ConnectionCall, ProjectMember, Run, RunEvent, Scope, Wait}
   alias MishkaAutomation.Alert.Watch
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Workflow
@@ -101,31 +101,11 @@ defmodule MishkaAutomationWeb.Control.Page do
     from = DateTime.add(now, -@spans * @span, :second)
     ends = for index <- 1..@spans, do: DateTime.add(from, index * @span, :second)
 
-    started =
-      for {to, index} <- Enum.with_index(ends) do
-        start = DateTime.add(to, -@span, :second)
-
-        {:"started_#{index}", :count,
-         query: Ash.Query.filter(Run, inserted_at >= ^start and inserted_at < ^to)}
-      end
-
-    flight =
-      for {to, index} <- Enum.with_index(ends) do
-        {:"flight_#{index}", :count,
-         query:
-           Ash.Query.filter(
-             Run,
-             inserted_at < ^to and state != :held and
-               (is_nil(finished_at) or finished_at > ^to) and
-               (state in [:queued, :running, :waiting] or not is_nil(finished_at))
-           )}
-      end
-
     minute = DateTime.add(now, -60, :second)
 
     aggregates =
-      started ++
-        flight ++
+      started(ends) ++
+        flight(ends) ++
         [
           {:last_minute, :count, query: Ash.Query.filter(Run, inserted_at >= ^minute)},
           {:busy, :count,
@@ -142,13 +122,40 @@ defmodule MishkaAutomationWeb.Control.Page do
       |> Reads.counted()
 
     %{
-      started: for(index <- 0..(@spans - 1), do: Map.get(counts, :"started_#{index}") || 0),
-      flight: for(index <- 0..(@spans - 1), do: Map.get(counts, :"flight_#{index}") || 0),
-      last_minute: Map.get(counts, :last_minute) || 0,
-      busy: Map.get(counts, :busy) || 0,
-      held: Map.get(counts, :held) || 0,
+      started: spans(counts, "started"),
+      flight: spans(counts, "flight"),
+      last_minute: got(counts, :last_minute),
+      busy: got(counts, :busy),
+      held: got(counts, :held),
       at_once: at_once(user.site_id)
     }
+  end
+
+  defp got(counts, name), do: Map.get(counts, name) || 0
+
+  defp spans(counts, name),
+    do: for(index <- 0..(@spans - 1), do: got(counts, :"#{name}_#{index}"))
+
+  defp started(ends) do
+    for {to, index} <- Enum.with_index(ends) do
+      start = DateTime.add(to, -@span, :second)
+
+      {:"started_#{index}", :count,
+       query: Ash.Query.filter(Run, inserted_at >= ^start and inserted_at < ^to)}
+    end
+  end
+
+  defp flight(ends) do
+    for {to, index} <- Enum.with_index(ends) do
+      {:"flight_#{index}", :count,
+       query:
+         Ash.Query.filter(
+           Run,
+           inserted_at < ^to and state != :held and
+             (is_nil(finished_at) or finished_at > ^to) and
+             (state in [:queued, :running, :waiting] or not is_nil(finished_at))
+         )}
+    end
   end
 
   # Only the runs of the two minutes and those still going or held, never the whole history:
@@ -175,7 +182,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   """
   @spec cards(map(), DateTime.t()) :: map()
   def cards(user, now \\ DateTime.utc_now()) do
-    deck = RunList.cards(user, nil, :deck_waiting)
+    deck = RunList.cards(user, :deck_waiting)
     today = RunList.since("today", now, RunList.zone(user.site_id))
     from = DateTime.add(now, -@spans * @span, :second)
     decision = Ash.Query.filter(Wait, kind == :decision)
@@ -209,11 +216,11 @@ defmodule MishkaAutomationWeb.Control.Page do
 
     %{
       deck: deck,
-      waiting: Map.get(counts, :waiting) || 0,
-      asked: Map.get(counts, :asked) || 0,
-      answered: Map.get(counts, :answered) || 0,
-      expired: Map.get(counts, :expired) || 0,
-      asks: for(index <- 0..(@spans - 1), do: Map.get(counts, :"asks_#{index}") || 0)
+      waiting: got(counts, :waiting),
+      asked: got(counts, :asked),
+      answered: got(counts, :answered),
+      expired: got(counts, :expired),
+      asks: spans(counts, "asks")
     }
   end
 
