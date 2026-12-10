@@ -53,6 +53,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Engine.Sandbox
   alias MishkaAutomation.Engine.Sandbox.Ready
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias MishkaAutomation.Script.Help
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{GraphCanvas, KindHost}
@@ -142,7 +143,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       setup:
         base
         |> Map.merge(setup(step, data))
-        |> Map.merge(%{round: round, starts: starts(step, session)}),
+        |> Map.merge(%{round: round, starts: starts(step, session)})
+        |> completing(step.type),
       guard:
         Map.merge(base, %{
           timeout_seconds: data["timeout_seconds"] || 300,
@@ -153,6 +155,16 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         }),
       sandbox: base |> Map.merge(sandbox(info(step.type), data)) |> Map.put(:round, round)
     })
+  end
+
+  # A Lua step's code box completes what a script may call on the site
+  # (`MishkaAutomationWeb.UIAdapter.textarea/1`): read once here, as the step is chosen, rather
+  # than each time the box is drawn again while its code is typed.
+  defp completing(%{site_id: site_id} = defaults, type) do
+    case type == MishkaAutomation.Plugins.key(MishkaAutomation.StepType.Script) do
+      true -> Map.put(defaults, :completions, %{script: Help.completions(:script, site_id)})
+      false -> defaults
+    end
   end
 
   # Whether the step's group runs its steps in order, where its own "If it still fails" is read.

@@ -145,6 +145,42 @@ defmodule MishkaAutomationWeb.UIAdapterTest do
              "hero-inbox"
   end
 
+  test "a Lua code box takes the completions its form's defaults read once, else reads its place's" do
+    read = [%{label: "only.this", type: "function"}]
+
+    given =
+      render_component(&UIAdapter.textarea/1,
+        id: "code",
+        name: "form[code]",
+        value: "return 1",
+        extra: %{code: "lua", completions: :script},
+        state: %{defaults: %{completions: %{script: read}}}
+      )
+
+    assert labels(given) == ["only.this"]
+
+    asked =
+      render_component(&UIAdapter.textarea/1,
+        id: "join",
+        name: "form[expression]",
+        value: "ok > 1",
+        extra: %{code: "lua", completions: :expression},
+        state: %{defaults: %{completions: %{script: read}}}
+      )
+
+    assert labels(asked) == ~w(total needed ok refused failed open)
+  end
+
+  defp labels(html) do
+    [json] =
+      html
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-language=lua]")
+      |> LazyHTML.attribute("data-completions")
+
+    json |> Jason.decode!() |> Enum.map(& &1["label"])
+  end
+
   test "every other piece is the stock one" do
     html = render_component(&UIAdapter.empty_state/1, message: "No workflow matches")
     assert html =~ "No workflow matches"

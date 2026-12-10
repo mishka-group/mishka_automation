@@ -380,8 +380,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   A Lua code field with `extra %{code: "lua", completions: place}` (`:script`, `:expression` or
   `:loop`) hands the core's code box what that place may call as its completions
-  (`MishkaAutomation.Script.Help.completions/2`), read when it is drawn for the site in the form's
-  `:site_id` default, so a plugin's functions are offered only while its package is on there.
+  (`MishkaAutomation.Script.Help.completions/2`) for the site in the form's `:site_id` default, so
+  a plugin's functions are offered only while its package is on there. A form whose defaults
+  already hold them (`completions: %{place => list}`, read once as the form opens, as a Lua
+  step's Setup does) hands those on, and they are not read again each time the box is drawn.
   """
   def textarea(%{extra: %{code: language}, readonly: true} = assigns) when is_binary(language) do
     ~H"""
@@ -399,10 +401,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   def textarea(%{extra: %{code: language, completions: place} = extra} = assigns)
       when is_binary(language) and place in [:script, :expression, :loop] do
-    completions = MishkaAutomation.Script.Help.completions(place, form_site(assigns))
-
     assigns
-    |> assign(:extra, %{extra | completions: completions})
+    |> assign(:extra, %{extra | completions: completions(assigns, place)})
     |> super()
   end
 
@@ -415,6 +415,13 @@ defmodule MishkaAutomationWeb.UIAdapter do
     end)
     |> super()
   end
+
+  defp completions(%{state: %{defaults: %{completions: %{} = read}}}, place)
+       when is_map_key(read, place),
+       do: Map.fetch!(read, place)
+
+  defp completions(assigns, place),
+    do: MishkaAutomation.Script.Help.completions(place, form_site(assigns))
 
   defp form_site(%{state: %{defaults: %{site_id: site_id}}}), do: site_id
   defp form_site(_assigns), do: nil
