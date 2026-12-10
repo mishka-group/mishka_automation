@@ -232,6 +232,17 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert has_element?(view, "[data-testid=control-receipt-pill]", "Verified")
   end
 
+  test "Export the log counts only the runs' lines it writes and says the receipts are not in it",
+       ctx do
+    seed!(ctx.site)
+    view = open(ctx.reader, @path <> "?level=debug")
+    view |> element("[data-testid=control-export]") |> render_click()
+
+    card = text(view, "label:has(input[value=filters])")
+    assert card =~ "0 events now"
+    assert card =~ "The 5 receipts in view are not in the file."
+  end
+
   test "a reader who may not read receipts sees neither their rows nor their count", ctx do
     seed!(ctx.site)
 

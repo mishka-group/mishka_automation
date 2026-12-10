@@ -455,6 +455,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       total: runs.total + receipts.total,
       levels: Map.merge(runs.levels, receipts.levels, fn _level, one, two -> one + two end),
       sources: Map.put(runs.sources, :receipt, receipts.receipt),
+      runs: runs,
       receipts: receipts
     }
   end
@@ -903,8 +904,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   def handle_event("export", _params, %{assigns: %{args: args, log: %{counts: counts}}} = socket)
       when is_map(args) do
-    defaults =
-      Export.defaults(run_args(read_args(args)), args[:level] || "debug", matched(counts, args))
+    shown = %{runs: matched(counts.runs, args), receipts: matched(counts.receipts, args)}
+    defaults = Export.defaults(run_args(read_args(args)), args[:level] || "debug", shown)
 
     new_socket =
       socket

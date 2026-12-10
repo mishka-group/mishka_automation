@@ -363,15 +363,18 @@ defmodule MishkaAutomation.LogExport do
   end
 
   @doc """
-  The three cards of "Which events". What the filters show names how many lines they show now,
-  the `shown` the page passes in the form's defaults.
+  The three cards of "Which events". What the filters show names how many lines of runs they
+  show now, the `shown` the page passes in the form's defaults, and when they show receipts too
+  (`receipts`), says those are not in the file: it holds the runs' lines only.
   """
   @spec range_options(map()) :: [keyword()]
   def range_options(state) do
     shown =
       case state do
-        %{defaults: %{shown: shown}} when is_integer(shown) ->
-          dngettext("mishka_gervaz", "1 event now", "%{count} events now", shown)
+        %{defaults: %{shown: shown} = defaults} when is_integer(shown) ->
+          shown
+          |> shown_text()
+          |> with_receipts(Map.get(defaults, :receipts, 0))
 
         _no_count ->
           nil
@@ -395,6 +398,24 @@ defmodule MishkaAutomation.LogExport do
       ]
     ]
   end
+
+  defp shown_text(shown),
+    do: dngettext("mishka_gervaz", "1 event now", "%{count} events now", shown)
+
+  defp with_receipts(text, receipts) when is_integer(receipts) and receipts > 0 do
+    dgettext("mishka_gervaz", "%{events}. %{receipts}",
+      events: text,
+      receipts:
+        dngettext(
+          "mishka_gervaz",
+          "The receipt in view is not in the file.",
+          "The %{count} receipts in view are not in the file.",
+          receipts
+        )
+    )
+  end
+
+  defp with_receipts(text, _receipts), do: text
 
   @doc "The three formats of the file, for its form."
   @spec format_options() :: [{String.t(), String.t()}]

@@ -8,7 +8,9 @@ defmodule MishkaAutomationWeb.Control.Export do
 
     * `defaults/3`: what the form starts with, from the log as the person reads it now: its
       filters (`since`, `source`, `q`, `by`, one site, the box or the run), the levels its level
-      control keeps, and `shown`, how many lines the filters show (the first card's count).
+      control keeps, `shown`, how many lines of runs the filters show (the first card's count,
+      the lines the file holds), and `receipts`, how many receipts they show beside them, which
+      the file does not hold (the first card says so).
     * `window/1`: the export's gervaz form (`:export_log`) in a window, and while its file is
       written, how far its job got in the window's foot, with "Writing the file…" on its button.
     * `ready_text/1` and `failed_text/1`: what the page says once the job ends.
@@ -35,10 +37,12 @@ defmodule MishkaAutomationWeb.Control.Export do
 
   @doc """
   The form's defaults for the log read with `read` (the page's read arguments, its window's start
-  `since` among them), its lowest `level` and the `shown` lines its filters keep now.
+  `since` among them), its lowest `level` and what its filters keep now: `runs`, the lines of
+  runs (the file's), and `receipts`, the receipts beside them (never in the file).
   """
-  @spec defaults(map(), String.t(), non_neg_integer()) :: map()
-  def defaults(read, level, shown) do
+  @spec defaults(map(), String.t(), %{runs: non_neg_integer(), receipts: non_neg_integer()}) ::
+          map()
+  def defaults(read, level, %{runs: shown, receipts: receipts}) do
     read
     |> Map.take(@kept)
     |> Map.put(:event_site_id, read[:site_id])
@@ -48,7 +52,8 @@ defmodule MishkaAutomationWeb.Control.Export do
       format: "jsonl",
       levels: level |> Log.from_level() |> Enum.map(&to_string/1),
       leave_out_text: true,
-      shown: shown
+      shown: shown,
+      receipts: receipts
     })
   end
 
