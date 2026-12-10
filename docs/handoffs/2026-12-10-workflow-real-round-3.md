@@ -1,6 +1,6 @@
 # Handoff: workflow pages made real, round 3 (2026-12-10)
 
-Branch `deps/jido-main-2026-12-08`, PR mishka-group/mishka_automation#123 (open, owner merges). Core rides core PR mishka-group/mishka_cms_core#180 (`feat/edge-colours-open`) for the Countdown hook; gervaz rides mishka-group/mishka_gervaz#64. CI waits on the guarded_struct release (owner: no release yet).
+Branch `deps/jido-main-2026-12-08`, PR mishka-group/mishka_automation#123 (open, owner merges). Rides core PR mishka-group/mishka_cms_core#180 (Countdown hook, pipe kind colours) and builder PR mishka-group/mishka_cms_builder#68 (edge tones, unique Audit row ids); gervaz#64 is merged. Host PR mishka-group/mishka_cms#108 adds Lua highlighting to the code box. CI waits on the guarded_struct release (owner: no release yet).
 
 ## What a person can do now
 
@@ -12,6 +12,8 @@ Branch `deps/jido-main-2026-12-08`, PR mishka-group/mishka_automation#123 (open,
 | Lua (#94 polish) | Help names record types in words; Test run's answer takes focus; it says an empty table comes back as `[]` | `script/help.ex`, `web/builder/script_try_part.ex` |
 | Countdowns (#76) | Times left tick in the browser through core's `Countdown` hook (`LivePage.countdown`), no host import | `web/decisions/parts.ex` `time_left/1` |
 | Receipts (#81, #82) | Each site keeps the receipts core verified (only when Automation is installed on the site); the Control room shows them as log lines with a stage trace | `resources/receipt.ex`, `hooks/save_receipts.ex`, `receipts/`, `web/control/receipt_parts.ex` |
+| Lua Audit (#94) | Warns on a call the `lua` sandbox refuses (list read from the dep, so `os.time` passes) or an action a script may not call, with its line; an empty setting reads "Code is required." and its row puts the cursor in the field | `script.ex` `refused_calls/2`, `web/builder/audit.ex` |
+| Compare versions | Keeps the picked versions after Compare; From newer than To says it reads backwards | `web/builder/versions_tab.ex` |
 | Browser test fixes | Runs "Waiting for a person" tile = runs in range; Show its stages never closes a trace; Overview 24 h tiles = the bars; failing workflow list line and banner agree; Projects "No project matches"; People loading and Try again; wording of run order and level cards | see `git log 5cd8967..c47e898` |
 
 ## To know
@@ -21,7 +23,9 @@ Branch `deps/jido-main-2026-12-08`, PR mishka-group/mishka_automation#123 (open,
 - Migrations are gitignored: host migrations `automation_connection_slug` (hand-edited to fill slugs before NOT NULL), `automation_log_export_*`, `automation_agent_receipts` ran in `../mishka_cms` only.
 - A new route needs a forced compile (AGENTS.md Testing). FRICTION.md has the route, credo TagTODO, colocated hook and NOT NULL rows.
 - `dev_samples_test` flake is fixed: sample calls stay under 23 hours old, and a test reads the bars an hour later to prove it.
-- Phone width was not tested: Chrome's resize did not change the viewport in the tester's tab.
+- Phone width: all 18 Automation pages fit 375 px with no sideways scroll (checked in the built-in browser; Chrome's window would not shrink).
+- A Lua step and a group's Lua Done when were tried by hand in Chrome; History's "Go back to how it was" restores the draft.
+- Builder follow-up for a cluster-wide hold: mishka-group/mishka_cms_builder#69.
 
 ## Owner decisions waiting
 
@@ -33,5 +37,5 @@ Branch `deps/jido-main-2026-12-08`, PR mishka-group/mishka_automation#123 (open,
 
 ## Next
 
-1. Owner review on :4030, then merge gervaz#64, core#180, then automation#123.
-2. #94 Lua and #92 M6 remain; AI parts stay Sample + TODO.md.
+1. Owner review on :4030, then merge core#180, builder#68, automation#123, host#108.
+2. #94 is done but for optional parts (a Lua loop rule, autocomplete) and `mix ci`; #92 M6 is built (tick after merges); #92 minors m7, m9, m11, m16 and the stale-stamp save remain. AI parts stay Sample + TODO.md.
