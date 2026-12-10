@@ -9,6 +9,9 @@ defmodule MishkaAutomation.Builder.AddPipe do
   defaults, an amber pipe back to an earlier group (or the same one) with a cap of 1 to 5 rounds,
   after which the run takes the group's next pipe, or its path ends there when there is none.
 
+  "When this value" offers only what a rule may read where the pipe leaves (`values/1`), and
+  "Path in it" reads a key inside that value (`result.level` of a step's output).
+
   A loop goes round again when a value compares (`while` `"value"`, a `loop` pipe) or while a Lua
   expression is true (`while` `"lua"`, a `script_loop` pipe with that `script`, which asks for no
   value). The Lua choice is offered only to a person with the script permission
@@ -46,7 +49,18 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
       groups do
         group :pipe do
-          fields [:from, :to, :while, :value, :is, :compared_with, :script, :name, :rounds]
+          fields [
+            :from,
+            :to,
+            :while,
+            :value,
+            :path,
+            :is,
+            :compared_with,
+            :script,
+            :name,
+            :rounds
+          ]
 
           ui do
             columns 2
@@ -92,14 +106,34 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
         field :value, :select do
           virtual true
-          options &Edits.choices(&1, :steps)
+          options &AddPipe.values/1
           visible fn state -> not AddPipe.lua?(state) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "When this value") end
 
             description fn ->
-              dgettext("mishka_gervaz", "A value that an earlier step handed on.")
+              dgettext(
+                "mishka_gervaz",
+                "A value that a step before this pipe handed on: one in the From group or in a group that runs before it."
+              )
+            end
+          end
+        end
+
+        field :path, :text do
+          virtual true
+          visible fn state -> not AddPipe.lua?(state) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Path in it") end
+            placeholder fn -> "result.level" end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Optional: a key inside the value, dots between the keys. Empty: the whole value."
+              )
             end
           end
         end
@@ -200,12 +234,21 @@ defmodule MishkaAutomation.Builder.AddPipe do
       argument :from, :string, allow_nil?: false
       argument :to, :string, allow_nil?: false
       argument :value, :string
+      argument :path, :string
       argument :is, :string, default: "eq"
       argument :compared_with, :string
       argument :rounds, :integer
       argument :while, :string, default: "value"
       argument :script, :string
       manual {Make, form: :add_pipe}
+
+      validate match(:path, ~r/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/),
+        where: [present(:path)],
+        message:
+          dgettext_noop(
+            "mishka_gervaz",
+            "Write keys of letters, digits and _, with dots between them, like result.level."
+          )
 
       validate string_length(:name, max: 28),
         message: dgettext_noop("mishka_gervaz", "At most 28 characters.")
@@ -241,6 +284,19 @@ defmodule MishkaAutomation.Builder.AddPipe do
   @spec offers_lua?(map()) :: boolean()
   def offers_lua?(%{defaults: %{loop: true}} = state), do: not Typed.lua_read_only?(state)
   def offers_lua?(_state), do: false
+
+  @doc """
+  The values "When this value" offers: those a rule may read where the pipe leaves, the group
+  chosen as From (`readable` in the form's `defaults`, by group,
+  `MishkaAutomationWeb.Builder.FormWindow.defaults/3`).
+  """
+  @spec values(map()) :: [{String.t(), String.t()}]
+  def values(%{defaults: %{readable: readable} = defaults} = state) when is_map(readable) do
+    from = FormState.value(state, :from, defaults[:from])
+    Map.get(readable, from, [])
+  end
+
+  def values(_state), do: []
 
   @doc "Whether the loop being added goes round while a Lua expression is true."
   @spec lua?(map()) :: boolean()
