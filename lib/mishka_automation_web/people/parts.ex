@@ -160,7 +160,8 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   @doc """
   The table of people: the search, the project and the kind, the head row, a page of rows
-  (a stream) with "Show more", and what it shows while it reads or when nobody matches.
+  (a stream) with "Show more", and what it shows while it reads, when nobody matches, or when its
+  read failed (`failed?`, with Try again). Its foot counts the people once they are `loaded?`.
   """
   attr(:rows, :any, required: true)
   attr(:shown, :integer, required: true)
@@ -171,6 +172,8 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:project, :string, default: nil)
   attr(:projects, :list, required: true)
   attr(:loading?, :boolean, required: true)
+  attr(:loaded?, :boolean, default: true)
+  attr(:failed?, :boolean, default: false)
   attr(:more?, :boolean, required: true)
   attr(:user, :map, required: true)
   attr(:all_sites, :boolean, default: false)
@@ -376,7 +379,26 @@ defmodule MishkaAutomationWeb.People.Parts do
             </span>
           </.link>
         </div>
-        <div :if={!@loading? and @shown == 0}>
+        <div :if={@failed?}>
+          <Components.list_state
+            status={:error}
+            title={gettext("The people could not be read")}
+            text={gettext("The server took too long. Nothing was changed.")}
+            testid="people-error"
+          >
+            <:action>
+              <button
+                type="button"
+                phx-click="retry"
+                class={b2("h-9 text-xs")}
+                data-testid="people-retry"
+              >
+                {gettext("Try again")}
+              </button>
+            </:action>
+          </Components.list_state>
+        </div>
+        <div :if={!@loading? and !@failed? and @shown == 0}>
           <Components.list_state
             status={:empty}
             title={gettext("No person matches")}
@@ -397,7 +419,11 @@ defmodule MishkaAutomationWeb.People.Parts do
         </div>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-[11px] max-[980px]:px-0">
-        <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="people-foot">
+        <span
+          :if={@loaded? and !@failed?}
+          class="text-[11.5px] font-medium text-[#6f6d68]"
+          data-testid="people-foot"
+        >
           <Components.sample_chip title={Sample.why(:spend)} class="mr-1" />
           {gettext(
             "%{shown} of %{total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
@@ -426,6 +452,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp answered_text(%{waiting: waiting}) when waiting > 0, do: gettext("only cards naming them")
   defp answered_text(_row), do: gettext("cannot answer")
 
+  # credo:disable-for-next-line Credo.Check.Design.TagTODO
   # TODO: add the person's bots and notes beside their workflows once Automation has bots and notes
   defp made_chips(%{made: 0}), do: [gettext("nothing yet")]
   defp made_chips(%{made: made}), do: [ngettext("1 workflow", "%{count} workflows", made)]
@@ -585,8 +612,12 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
-  @doc "What a role allows: the four roles, what each allows and how many people hold it."
+  @doc """
+  What a role allows: the four roles, what each allows and how many people hold it; while the
+  counts are read (`loading?`, each `count` nil) a placeholder stands in their place.
+  """
   attr(:roles, :list, required: true)
+  attr(:loading?, :boolean, default: false)
 
   def roles(assigns) do
     ~H"""
@@ -608,12 +639,18 @@ defmodule MishkaAutomationWeb.People.Parts do
             {role.name}
           </span>
           <span class="text-xs font-semibold text-[#3a382f]">{role.text}</span>
-          <span class={[
-            "ml-auto flex-none text-[10.5px] text-[#5c5a54]",
-            Components.mono_font()
-          ]}>
+          <span
+            :if={is_integer(role.count)}
+            class={["ml-auto flex-none text-[10.5px] text-[#5c5a54]", Components.mono_font()]}
+            data-role="count"
+          >
             {ngettext("1 person", "%{count} people", role.count)}
           </span>
+          <span
+            :if={@loading?}
+            class="mk-skel ml-auto h-3.5 w-14 flex-none rounded-[6px]"
+            data-role="count-loading"
+          ></span>
         </div>
       </div>
       <div class="mt-2.5 text-[11.5px] font-medium text-[#6f6d68]">
