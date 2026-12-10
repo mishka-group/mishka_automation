@@ -185,7 +185,7 @@ defmodule MishkaAutomation.Dev.Generator do
     changeset_generator(
       subject(workflow, opts),
       twin(Workflow, :save_draft, opts),
-      options(opts, [draft: nil], workflow)
+      options(opts, [draft: nil, stamp: nil], workflow)
     )
   end
 
