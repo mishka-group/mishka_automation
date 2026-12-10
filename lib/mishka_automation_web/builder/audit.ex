@@ -45,9 +45,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   A fix is offered only when one small change a person can undo clears its finding (an op or a
   few, one History row); a finding with none is chosen by its row, and the person fixes it in the
   Inspector. A finding about a setting names the Setup's field (`field`), so the row press puts
-  the cursor in it: "Prompt is required." the settings box, whose first box is the prompt, and
-  "Someone answers its cards" Who answers, a question with no field its Form, a rule path its
-  Rules. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
+  the cursor in it: the setting's own field when the step's Setup draws one ("Code is required."
+  a script's Code), else the settings box ("Prompt is required." the one whose first box is the
+  prompt), and "Someone answers its cards" Who answers, a question with no field its Form, a rule
+  path its Rules. Another extension adds a fix to any of these rules on `builder:audit:fixes`, and
   findings of its own on `builder:audit:checks`.
 
   The draft's own problems come from `MishkaAutomation.Workflow.Draft.definition/1`, which lists
@@ -56,7 +57,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   """
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Publishing
+  alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.PipeKind.Always
@@ -248,7 +249,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp described(found, "step_setting", problem, at) do
     found
-    |> focus(problem)
+    |> focus(problem, at)
     |> Map.merge(%{
       group: steps_group(),
       detail: gettext("A run cannot start this step until it is set."),
@@ -393,8 +394,34 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   # The Setup's gervaz field a row press puts the cursor in: a person step's prompt is the first
   # box of its settings (`MishkaAutomation.Builder.AskSetup`).
-  defp focus(found, %{"field" => "prompt"}), do: Map.put(found, :field, "settings")
-  defp focus(found, _problem), do: found
+  # The Setup field a row press puts the cursor in: the setting's own field when the step type's
+  # Setup form draws one by that name (a script's Code), else the box holding the other settings
+  # (`settings`, as the default Setup and Ask a question's are).
+  defp focus(found, %{"step" => step, "field" => field}, at)
+       when is_binary(step) and is_binary(field) do
+    names = at |> node_type(step) |> setup_fields()
+
+    cond do
+      field in names -> Map.put(found, :field, field)
+      "settings" in names -> Map.put(found, :field, "settings")
+      true -> found
+    end
+  end
+
+  defp focus(found, _problem, _at), do: found
+
+  defp setup_fields(type) do
+    module =
+      case Plugins.fetch(:step_types, type) do
+        {:ok, module} -> module
+        :error -> nil
+      end
+
+    module
+    |> Typed.setup_form()
+    |> MishkaGervaz.ResourceInfo.form_fields()
+    |> Enum.map(&to_string(&1.name))
+  end
 
   defp default_fix(%{"step" => step, "field" => key}, at) when is_binary(step) do
     case setting_default(node_type(at, step), key) do

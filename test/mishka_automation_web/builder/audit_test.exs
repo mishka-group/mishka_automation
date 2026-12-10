@@ -117,7 +117,9 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     found = draft |> document() |> Audit.findings(ctx(ctx)) |> problems()
 
-    assert [%{node: "one"}, %{node: "two"}] = ruled(found, "step_setting")
+    assert [%{node: "one", field: "settings"}, %{node: "two", field: "settings"}] =
+             ruled(found, "step_setting")
+
     assert [%{container: "later", fixes: [%{fix: "remove"}]}] = ruled(found, "empty_group")
     assert [_, _, _ | _] = found
   end
@@ -764,10 +766,15 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
         |> document()
         |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
 
-      assert [%{node: "empty", level: :error, group: "Steps", message: message}] =
-               ruled(found, "step_setting")
-
-      assert message =~ "code"
+      assert [
+               %{
+                 node: "empty",
+                 level: :error,
+                 group: "Steps",
+                 message: "Code is required.",
+                 field: "code"
+               }
+             ] = ruled(found, "step_setting")
 
       assert ruled(found, "script") == []
     end
