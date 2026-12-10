@@ -96,8 +96,21 @@ defmodule MishkaAutomation.Script do
   @lines 100
   @line_bytes 1000
   @message_bytes 300
-  @sandboxed ~w(os io debug)
-  @loaders ~w(require dofile loadfile load)
+  @sandboxed {__MODULE__, :sandboxed}
+  @globals """
+  local found = {}
+  for name, value in pairs(_G) do
+    if type(name) == "string" then
+      found[name] = true
+      if type(value) == "table" and name ~= "_G" then
+        for field in pairs(value) do
+          if type(field) == "string" then found[name .. "." .. field] = true end
+        end
+      end
+    end
+  end
+  return found
+  """
 
   @typedoc "Why a script failed."
   @type reason :: :off | :time | :memory | :compile | :script | :crashed | :refused
@@ -114,7 +127,7 @@ defmodule MishkaAutomation.Script do
 
   @typedoc """
   A call in a script's code it may not make (`refused_calls/2`): the dotted name as written, the
-  line it is on, and why: `:sandbox` for the system, files, loading code and the debugger,
+  line it is on, and why: `:sandbox` for a function the `lua` sandbox refuses (`sandboxed/0`),
   `:action` for an action name a script may not call.
   """
   @type refused_call :: %{call: String.t(), line: pos_integer() | nil, kind: :sandbox | :action}
@@ -444,8 +457,9 @@ defmodule MishkaAutomation.Script do
   The calls in `code` a script may not make, in the order they are written, read from the code
   without running it (`Lua.Parser.parse_structured/1`, `Lua.AST.Walker`):
 
-    * any call into `os`, `io` or `debug`, and `require`, `dofile`, `loadfile` and `load`
-      (`:sandbox`);
+    * a call the `lua` sandbox refuses, such as `os.execute`, `io.open` or `require`, or one
+      into a table it refuses whole (`sandboxed/0`) (`:sandbox`); `os.time`, `os.clock` and
+      `os.date` run, so they are not named;
     * a dotted call under a namespace of the script actions (`automation.…`) that is not in
       `callable`, the dotted names the script may call (`MishkaAutomation.Script.Help.callable/2`)
       (`:action`).
@@ -457,14 +471,17 @@ defmodule MishkaAutomation.Script do
   def refused_calls(code, callable) when is_binary(code) do
     case Lua.Parser.parse_structured(code) do
       {:ok, chunk} ->
-        allowed = MapSet.new(callable)
-        roots = MapSet.new(manifest().entrypoints, &hd(AshLua.Surface.path(&1)))
+        names = %{
+          allowed: MapSet.new(callable),
+          roots: MapSet.new(manifest().entrypoints, &hd(AshLua.Surface.path(&1))),
+          sandboxed: sandboxed()
+        }
 
         found =
           chunk
           |> Walker.reduce([], &called/2)
           |> Enum.reverse()
-          |> Enum.flat_map(&refused(&1, allowed, roots))
+          |> Enum.flat_map(&refused(&1, names))
           |> Enum.uniq()
 
         {:ok, found}
@@ -497,28 +514,71 @@ defmodule MishkaAutomation.Script do
   defp line(%{start: %{line: line}}), do: line
   defp line(_meta), do: nil
 
-  defp refused(nil, _allowed, _roots), do: []
+  defp refused(nil, _names), do: []
 
-  defp refused({path, line}, allowed, roots) do
+  defp refused({path, line}, names) do
     call = Enum.join(path, ".")
 
-    case refused_kind(path, call, allowed, roots) do
+    case refused_kind(path, call, names) do
       nil -> []
       kind -> [%{call: call, line: line, kind: kind}]
     end
   end
 
-  defp refused_kind([root | _rest], _call, _allowed, _roots) when root in @sandboxed, do: :sandbox
-  defp refused_kind([name], _call, _allowed, _roots) when name in @loaders, do: :sandbox
+  defp refused_kind(path, call, %{allowed: allowed, roots: roots, sandboxed: sandboxed}) do
+    cond do
+      path |> Enum.scan(&(&2 <> "." <> &1)) |> Enum.any?(&MapSet.member?(sandboxed, &1)) ->
+        :sandbox
 
-  defp refused_kind([root, _name | _rest], call, allowed, roots) do
-    case MapSet.member?(roots, root) and not MapSet.member?(allowed, call) do
-      true -> :action
-      false -> nil
+      match?([_root, _name | _rest], path) and MapSet.member?(roots, hd(path)) and
+          not MapSet.member?(allowed, call) ->
+        :action
+
+      true ->
+        nil
     end
   end
 
-  defp refused_kind(_path, _call, _allowed, _roots), do: nil
+  @doc """
+  What the `lua` sandbox refuses, by dotted name (`"os.execute"`, `"io"`, `"require"`): each
+  global, and each field of a global table, that a VM built with the dep's default sandbox
+  (`Lua.new/0`, the one every script runs in) holds otherwise than, or apart from, a VM with no
+  sandbox (`Lua.new(sandboxed: [])`). Read from the dep once and kept in `:persistent_term`, so
+  it follows the dep's own list as it changes.
+  """
+  @spec sandboxed() :: MapSet.t(String.t())
+  def sandboxed do
+    case :persistent_term.get(@sandboxed, nil) do
+      nil ->
+        sandboxed = read_sandboxed()
+        :persistent_term.put(@sandboxed, sandboxed)
+        sandboxed
+
+      sandboxed ->
+        sandboxed
+    end
+  end
+
+  defp read_sandboxed do
+    closed = Lua.new()
+    open = Lua.new(sandboxed: [])
+    opened = globals(open)
+
+    for path <- globals(closed),
+        not MapSet.member?(opened, path) or changed?(closed, open, path),
+        into: MapSet.new(),
+        do: path
+  end
+
+  defp globals(lua) do
+    {[found], _lua} = Lua.eval!(lua, @globals)
+    MapSet.new(found, &elem(&1, 0))
+  end
+
+  defp changed?(closed, open, path) do
+    keys = String.split(path, ".")
+    Lua.get!(closed, keys, decode: false) != Lua.get!(open, keys, decode: false)
+  end
 
   @doc """
   What `input()` and `settings()` read inside a script: the data this module put in the VM's

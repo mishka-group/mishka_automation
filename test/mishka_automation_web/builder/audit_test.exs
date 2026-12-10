@@ -742,7 +742,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       assert %{node: "calls", field: "code", level: :warning, group: "Steps"} = os
       assert os.message == "Calls os.execute on line 2, which is not allowed"
-      assert os.detail =~ "sandbox"
+      assert os.detail == "The sandbox refuses this call, so the step fails when it gets there."
 
       assert action.message == "Calls automation.runs.destroy on line 3, which is not allowed"
       assert action.detail =~ "only the actions listed under its code"
@@ -772,10 +772,11 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert ruled(found, "script") == []
     end
 
-    test "a Done when that calls anything is a warning on the group's expression", ctx do
+    test "a Done when calling what the sandbox refuses is a warning on its expression, os.time is not",
+         ctx do
       found =
         @draft
-        |> Map.put("groups", join("ok >= 1 and os.time() > 0"))
+        |> Map.put("groups", join("ok >= 1 and os.time() > 0 and os.getenv('HOME') ~= nil"))
         |> document()
         |> Audit.findings(ctx(ctx))
 
@@ -784,7 +785,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
                  container: "collect",
                  field: "join_expression",
                  level: :warning,
-                 message: "Calls os.time on line 1, which is not allowed"
+                 message: "Calls os.getenv on line 1, which is not allowed"
                }
              ] = ruled(found, "script")
     end

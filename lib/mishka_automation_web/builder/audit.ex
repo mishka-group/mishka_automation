@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
   | `script`: a group's Lua Done when expression is empty or not one expression | error | Groups and pipes | — |
-  | `script`: a Lua script, or a group's Lua Done when, calls `os`, `io`, `debug`, `require`, `dofile`, `loadfile` or `load`, or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
+  | `script`: a Lua script, or a group's Lua Done when, calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
@@ -600,10 +600,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     }
 
   defp step_call_detail(%{kind: :sandbox}),
-    do:
-      gettext(
-        "A script stays in its sandbox, away from the system, files, other code and the debugger, so a run may refuse this call."
-      )
+    do: gettext("The sandbox refuses this call, so the step fails when it gets there.")
 
   defp step_call_detail(%{kind: :action}),
     do: gettext("A script calls only the actions listed under its code, so a run fails here.")

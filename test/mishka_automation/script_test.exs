@@ -75,15 +75,15 @@ defmodule MishkaAutomation.ScriptTest do
   describe "refused_calls/2" do
     @callable ["log", "input", "automation.runs.list"]
 
-    test "finds calls into the system, files, loading code and the debugger, with their lines" do
+    test "finds the calls the lua sandbox refuses, with their lines, and leaves the ones it runs" do
       code = """
       local data = input()
-      local when = os.time()
+      local when = os.time() + os.clock()
       local f = function()
         return io.open('/etc/passwd')
       end
       require 'socket'
-      debug.getinfo(1)
+      local day = os.date('%d')
       load('return 1')()
       return os.execute('ls')
       """
@@ -91,13 +91,21 @@ defmodule MishkaAutomation.ScriptTest do
       assert {:ok, refused} = Script.refused_calls(code, @callable)
 
       assert Enum.map(refused, &{&1.call, &1.line, &1.kind}) == [
-               {"os.time", 2, :sandbox},
                {"io.open", 4, :sandbox},
                {"require", 6, :sandbox},
-               {"debug.getinfo", 7, :sandbox},
                {"load", 8, :sandbox},
                {"os.execute", 9, :sandbox}
              ]
+    end
+
+    test "the refused names are read from the lua dep's own sandbox" do
+      sandboxed = Script.sandboxed()
+
+      for name <- ~w(os.execute os.exit os.getenv io require load loadfile dofile package),
+          do: assert(MapSet.member?(sandboxed, name), name)
+
+      for name <- ~w(os os.time os.clock os.date string.format print pairs),
+          do: refute(MapSet.member?(sandboxed, name), name)
     end
 
     test "finds an action name a script may not call, and leaves the ones it may and its own" do

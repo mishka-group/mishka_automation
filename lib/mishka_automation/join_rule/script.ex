@@ -86,7 +86,7 @@ defmodule MishkaAutomation.JoinRule.Script do
 
   @doc """
   The calls in `expression` it may not make (`MishkaAutomation.Script.refused_calls/2`): it may
-  call nothing of Automation, nor the system, files, other code or the debugger. Each line is the
+  call nothing of Automation, nor what the `lua` sandbox refuses. Each line is the
   expression's own. `:error` when it does not parse, which `check/1` says.
   """
   @spec refused_calls(String.t()) :: {:ok, [MishkaAutomation.Script.refused_call()]} | :error
