@@ -178,6 +178,35 @@ defmodule MishkaAutomation.PluginPointsTest do
     end
   end
 
+  # The installer reads the events from the compiled code (`MishkaInstaller.Event.Discovery`), so an
+  # event fired with a name `Events` does not hold would skip the probe test above. A plugin kind's
+  # event is fired through `Plugins.answer/2` with the name read from a map, which the bytecode does
+  # not show; `Plugins.event/1` names it instead.
+  test "every event Automation fires is named in Events, and every one it names is fired" do
+    fired =
+      for %{event: event, modules: modules} <- MishkaInstaller.Event.Discovery.scan(),
+          Enum.any?(modules, &automation_module?/1),
+          do: event
+
+    named = for {_name, event} <- events(), do: event
+    by_kind = for kind <- Plugins.kinds(), do: Plugins.event(kind)
+
+    assert Events.trigger_events() in fired
+
+    assert Enum.sort(fired -- named) == [],
+           "Automation fires these events, and MishkaAutomation.Events does not name them"
+
+    assert Enum.sort(named -- (by_kind ++ fired)) == [],
+           "MishkaAutomation.Events names these events, and nothing in Automation fires them"
+  end
+
+  defp automation_module?(module) do
+    case Module.split(module) do
+      ["MishkaAutomation", "Test" | _] -> false
+      [root | _] -> root in ["MishkaAutomation", "MishkaAutomationWeb"]
+    end
+  end
+
   test "a fallback on automation:fallbacks is what a group runs once its tries are used up" do
     draft = %{
       "meta" => %{"name" => "Fallback"},
