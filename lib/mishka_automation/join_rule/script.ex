@@ -84,9 +84,23 @@ defmodule MishkaAutomation.JoinRule.Script do
     end
   end
 
+  @doc """
+  The calls in `expression` it may not make (`MishkaAutomation.Script.refused_calls/2`): it may
+  call nothing of Automation, nor the system, files, other code or the debugger. Each line is the
+  expression's own. `:error` when it does not parse, which `check/1` says.
+  """
+  @spec refused_calls(String.t()) :: {:ok, [MishkaAutomation.Script.refused_call()]} | :error
+  def refused_calls(expression) when is_binary(expression) do
+    with {:ok, found} <- MishkaAutomation.Script.refused_calls(returned(expression), []) do
+      {:ok, Enum.map(found, &%{&1 | line: &1.line && &1.line - 1})}
+    end
+  end
+
   # The expression alone parses as one value, so wrapping it in a function cannot run anything
   # outside the function: the chunk only makes the function, and the call is the protected one.
-  defp parsed(expression), do: Lua.parse_chunk("return (\n" <> expression <> "\n)")
+  defp parsed(expression), do: expression |> returned() |> Lua.parse_chunk()
+
+  defp returned(expression), do: "return (\n" <> expression <> "\n)"
 
   defp function(expression) do
     code =

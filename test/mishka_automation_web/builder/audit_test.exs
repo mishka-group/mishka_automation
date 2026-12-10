@@ -701,6 +701,85 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       found = @draft |> Map.put("groups", groups) |> document() |> Audit.findings(ctx(ctx))
       assert [%{container: "collect", level: :error}] = ruled(found, "script")
     end
+
+    defp coded(id, code),
+      do: %{
+        "id" => id,
+        "group" => "collect",
+        "type" => "script.lua",
+        "name" => id,
+        "settings" => %{"code" => code, "time_limit_ms" => 500, "memory_mb" => 8}
+      }
+
+    defp join(expression),
+      do: [
+        %{
+          "key" => "collect",
+          "name" => "Collect",
+          "x" => 40,
+          "y" => 40,
+          "mode" => "together",
+          "rules" => %{"join" => "script", "join_options" => %{"expression" => expression}}
+        },
+        Enum.at(@draft["groups"], 1)
+      ]
+
+    test "a script that calls the system or an action it may not call is a warning per call, on its code",
+         ctx do
+      code = """
+      local runs = automation.runs.list({ fields = { "id" } })
+      os.execute('ls')
+      automation.runs.destroy({ id = 1 })
+      return #runs
+      """
+
+      found =
+        with_steps([coded("calls", code)])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert [os, action] = ruled(found, "script")
+
+      assert %{node: "calls", field: "code", level: :warning, group: "Steps"} = os
+      assert os.message == "Calls os.execute on line 2, which is not allowed"
+      assert os.detail =~ "sandbox"
+
+      assert action.message == "Calls automation.runs.destroy on line 3, which is not allowed"
+      assert action.detail =~ "only the actions listed under its code"
+    end
+
+    test "a script whose code does not parse gets no call finding on top", ctx do
+      found =
+        with_steps([coded("broken", "os.execute(")])
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+
+      assert ruled(found, "script") == []
+    end
+
+    test "a Done when that calls anything is a warning on the group's expression", ctx do
+      found =
+        @draft
+        |> Map.put("groups", join("ok >= 1 and os.time() > 0"))
+        |> document()
+        |> Audit.findings(ctx(ctx))
+
+      assert [
+               %{
+                 container: "collect",
+                 field: "join_expression",
+                 level: :warning,
+                 message: "Calls os.time on line 1, which is not allowed"
+               }
+             ] = ruled(found, "script")
+    end
+
+    test "a Done when that does not parse keeps its one error, no call warning on top", ctx do
+      found =
+        @draft |> Map.put("groups", join("os.time( >")) |> document() |> Audit.findings(ctx(ctx))
+
+      assert [%{container: "collect", level: :error}] = ruled(found, "script")
+    end
   end
 
   test "another extension's to-do item lands under its own heading and rule", ctx do

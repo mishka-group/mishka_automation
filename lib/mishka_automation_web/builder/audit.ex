@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
   | `script`: a group's Lua Done when expression is empty or not one expression | error | Groups and pipes | — |
+  | `script`: a Lua script, or a group's Lua Done when, calls `os`, `io`, `debug`, `require`, `dofile`, `loadfile` or `load`, or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
@@ -537,7 +538,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   # Lua (#94): a script step that cannot run on this site, or runs with limits it did not choose,
-  # and a group whose Lua Done when cannot be read. An empty code is `step_setting`'s already.
+  # and a group whose Lua Done when cannot be read; in either, each call it may not make. An empty
+  # code is `step_setting`'s already, and code that does not parse is named by the run.
   defp scripts(draft, ctx) do
     script = Plugins.key(MishkaAutomation.StepType.Script)
     steps = for step <- List.wrap(draft["steps"]), step["type"] == script, do: step
@@ -551,8 +553,69 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     site = if steps == [], do: nil, else: MishkaAutomation.Script.limits(site_id, nil, nil)
     on? = steps == [] or MishkaAutomation.Script.enabled?(site_id)
 
-    Enum.flat_map(steps, &script_step(&1, on?, site)) ++ Enum.flat_map(groups, &script_group/1)
+    callable =
+      if steps == [], do: [], else: MishkaAutomation.Script.Help.callable(:script, site_id)
+
+    Enum.flat_map(steps, &(script_step(&1, on?, site) ++ step_calls(&1, callable))) ++
+      Enum.flat_map(groups, &script_group/1)
   end
+
+  defp step_calls(%{"settings" => %{"code" => code}} = step, callable)
+       when is_binary(code) and code != "" do
+    case MishkaAutomation.Script.refused_calls(code, callable) do
+      {:ok, refused} -> Enum.map(refused, &step_call(&1, step))
+      :error -> []
+    end
+  end
+
+  defp step_calls(_step, _callable), do: []
+
+  defp step_call(call, step) do
+    call
+    |> refused_call()
+    |> Map.merge(%{
+      group: steps_group(),
+      node: step["id"],
+      field: "code",
+      detail: step_call_detail(call),
+      suggestion: step_call_suggestion(call)
+    })
+  end
+
+  defp refused_call(%{call: call, line: line}) when is_integer(line),
+    do: %{
+      rule: "script",
+      level: :warning,
+      message:
+        gettext("Calls %{call} on line %{line}, which is not allowed", call: call, line: line),
+      fixes: []
+    }
+
+  defp refused_call(%{call: call}),
+    do: %{
+      rule: "script",
+      level: :warning,
+      message: gettext("Calls %{call}, which is not allowed", call: call),
+      fixes: []
+    }
+
+  defp step_call_detail(%{kind: :sandbox}),
+    do:
+      gettext(
+        "A script stays in its sandbox, away from the system, files, other code and the debugger, so a run may refuse this call."
+      )
+
+  defp step_call_detail(%{kind: :action}),
+    do: gettext("A script calls only the actions listed under its code, so a run fails here.")
+
+  defp step_call_suggestion(%{kind: :sandbox}),
+    do:
+      gettext(
+        "Take the call out: read the run with input() and the step's settings with settings()."
+      )
+
+  defp step_call_suggestion(%{kind: :action}),
+    do: gettext("Call one of the actions listed under the code, or take the call out.")
 
   defp script_step(step, on?, site) do
     settings = step["settings"] || %{}
@@ -594,11 +657,11 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp above?(asked, most), do: is_integer(asked) and asked > most
 
   defp script_group(group) do
-    case MishkaAutomation.JoinRule.Script.check(
-           get_in(group, ["rules", "join_options", "expression"])
-         ) do
+    expression = get_in(group, ["rules", "join_options", "expression"])
+
+    case MishkaAutomation.JoinRule.Script.check(expression) do
       :ok ->
-        []
+        group_calls(group, expression)
 
       {:error, sentence} ->
         [
@@ -613,6 +676,25 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             fixes: []
           }
         ]
+    end
+  end
+
+  defp group_calls(group, expression) do
+    {:ok, refused} = MishkaAutomation.JoinRule.Script.refused_calls(expression)
+
+    for call <- refused do
+      call
+      |> refused_call()
+      |> Map.merge(%{
+        group: groups_group(),
+        container: group["key"],
+        field: "join_expression",
+        detail:
+          gettext(
+            "A Done when expression reads only the counts: total, needed, ok, refused, failed and open."
+          ),
+        suggestion: gettext("Write one expression over the counts, like ok >= 2.")
+      })
     end
   end
 

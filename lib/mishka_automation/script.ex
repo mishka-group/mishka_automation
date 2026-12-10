@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Script do
       `given(lua).try?` and does nothing on a Test run, which only rolls the database back.
 
   What each of these is, for a person writing a script, is `MishkaAutomation.Script.Help`.
+  `refused_calls/2` reads a script's code, before it runs, for a call outside them that the
+  Builder's Audit names.
 
   Nothing else: no HTTP (a script that needs it sits after an HTTP step), no other workflow.
 
@@ -76,6 +78,7 @@ defmodule MishkaAutomation.Script do
 
   require Logger
 
+  alias Lua.AST.{Expr, Walker}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.{Defaults, Installed}
   alias MishkaCmsCore.Settings
@@ -93,6 +96,8 @@ defmodule MishkaAutomation.Script do
   @lines 100
   @line_bytes 1000
   @message_bytes 300
+  @sandboxed ~w(os io debug)
+  @loaders ~w(require dofile loadfile load)
 
   @typedoc "Why a script failed."
   @type reason :: :off | :time | :memory | :compile | :script | :crashed | :refused
@@ -106,6 +111,13 @@ defmodule MishkaAutomation.Script do
 
   @typedoc "What a script answered: its result as plain data, and the lines it logged."
   @type done :: %{result: term(), log: [String.t()]}
+
+  @typedoc """
+  A call in a script's code it may not make (`refused_calls/2`): the dotted name as written, the
+  line it is on, and why: `:sandbox` for the system, files, loading code and the debugger,
+  `:action` for an action name a script may not call.
+  """
+  @type refused_call :: %{call: String.t(), line: pos_integer() | nil, kind: :sandbox | :action}
 
   @doc """
   Whether another try of a script that failed for `failure` may answer otherwise: only after an
@@ -427,6 +439,86 @@ defmodule MishkaAutomation.Script do
       Map.merge(meta, %{reason: failure.reason, limit: failure.limit})
     )
   end
+
+  @doc """
+  The calls in `code` a script may not make, in the order they are written, read from the code
+  without running it (`Lua.Parser.parse_structured/1`, `Lua.AST.Walker`):
+
+    * any call into `os`, `io` or `debug`, and `require`, `dofile`, `loadfile` and `load`
+      (`:sandbox`);
+    * a dotted call under a namespace of the script actions (`automation.…`) that is not in
+      `callable`, the dotted names the script may call (`MishkaAutomation.Script.Help.callable/2`)
+      (`:action`).
+
+  A plain call such as `log(text)` or a function of the script's own is not judged. `:error` when
+  the code does not parse: the run says that itself.
+  """
+  @spec refused_calls(String.t(), [String.t()]) :: {:ok, [refused_call()]} | :error
+  def refused_calls(code, callable) when is_binary(code) do
+    case Lua.Parser.parse_structured(code) do
+      {:ok, chunk} ->
+        allowed = MapSet.new(callable)
+        roots = MapSet.new(manifest().entrypoints, &hd(AshLua.Surface.path(&1)))
+
+        found =
+          chunk
+          |> Walker.reduce([], &called/2)
+          |> Enum.reverse()
+          |> Enum.flat_map(&refused(&1, allowed, roots))
+          |> Enum.uniq()
+
+        {:ok, found}
+
+      {:error, _errors} ->
+        :error
+    end
+  end
+
+  defp called(%Expr.Call{func: func}, acc), do: [dotted(func) | acc]
+
+  defp called(%Expr.MethodCall{object: object, method: method}, acc),
+    do: [object |> dotted() |> deeper(method) | acc]
+
+  defp called(_node, acc), do: acc
+
+  # A call's name, `{["os", "execute"], line}`, for a name or a chain of fields on one; nil for a
+  # call on anything else. The line is the name's: the parser puts none on the call.
+  defp dotted(%Expr.Var{name: name, meta: meta}), do: {[name], line(meta)}
+  defp dotted(%Expr.Property{table: table, field: field}), do: table |> dotted() |> deeper(field)
+
+  defp dotted(%Expr.Index{table: table, key: %Expr.String{value: key}}),
+    do: table |> dotted() |> deeper(key)
+
+  defp dotted(_other), do: nil
+
+  defp deeper({path, line}, name), do: {path ++ [name], line}
+  defp deeper(nil, _name), do: nil
+
+  defp line(%{start: %{line: line}}), do: line
+  defp line(_meta), do: nil
+
+  defp refused(nil, _allowed, _roots), do: []
+
+  defp refused({path, line}, allowed, roots) do
+    call = Enum.join(path, ".")
+
+    case refused_kind(path, call, allowed, roots) do
+      nil -> []
+      kind -> [%{call: call, line: line, kind: kind}]
+    end
+  end
+
+  defp refused_kind([root | _rest], _call, _allowed, _roots) when root in @sandboxed, do: :sandbox
+  defp refused_kind([name], _call, _allowed, _roots) when name in @loaders, do: :sandbox
+
+  defp refused_kind([root, _name | _rest], call, allowed, roots) do
+    case MapSet.member?(roots, root) and not MapSet.member?(allowed, call) do
+      true -> :action
+      false -> nil
+    end
+  end
+
+  defp refused_kind(_path, _call, _allowed, _roots), do: nil
 
   @doc """
   What `input()` and `settings()` read inside a script: the data this module put in the VM's

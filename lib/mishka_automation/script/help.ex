@@ -67,6 +67,18 @@ defmodule MishkaAutomation.Script.Help do
         do: entry!(%{id: "value:" <> name, kind: :value, name: name, summary: summary})
   end
 
+  @doc """
+  The dotted names a `place` may call on `site_id`, as a script writes them: the functions and
+  the actions of `entries/2` (`"log"`, `"automation.runs.list"`); none for a Done when expression.
+  """
+  @spec callable(:script | :expression, String.t() | nil) :: [String.t()]
+  def callable(place, site_id) do
+    for %{kind: kind, id: id} <- entries(place, site_id),
+        kind in [:function, :action],
+        [_kind, name] = String.split(id, ":", parts: 2),
+        do: name
+  end
+
   defp functions(site_id) do
     for module <- Script.api_modules(site_id),
         {name, _state?, _variadic?} <- module.__lua_functions__() do

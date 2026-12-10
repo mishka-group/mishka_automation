@@ -100,6 +100,18 @@ defmodule MishkaAutomation.Script.HelpTest do
     refute "weather.temperature(city)" in names(Help.entries(:script, ctx.site.id))
   end
 
+  test "what a script may call, by the dotted names it writes, and nothing for an expression",
+       ctx do
+    plug_in(MishkaAutomation.Events.script_api(), MishkaAutomation.Script.HelpTest.AddsApi)
+    callable = Help.callable(:script, ctx.site.id)
+
+    assert "log" in callable
+    assert "automation.runs.list" in callable
+    assert "weather.temperature" in callable
+    refute Enum.any?(callable, &String.contains?(&1, "("))
+    assert Help.callable(:expression, nil) == []
+  end
+
   test "a Done when expression's help is the six counts it reads" do
     entries = Help.entries(:expression, nil)
 

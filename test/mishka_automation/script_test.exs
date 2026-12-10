@@ -72,6 +72,58 @@ defmodule MishkaAutomation.ScriptTest do
     end
   end
 
+  describe "refused_calls/2" do
+    @callable ["log", "input", "automation.runs.list"]
+
+    test "finds calls into the system, files, loading code and the debugger, with their lines" do
+      code = """
+      local data = input()
+      local when = os.time()
+      local f = function()
+        return io.open('/etc/passwd')
+      end
+      require 'socket'
+      debug.getinfo(1)
+      load('return 1')()
+      return os.execute('ls')
+      """
+
+      assert {:ok, refused} = Script.refused_calls(code, @callable)
+
+      assert Enum.map(refused, &{&1.call, &1.line, &1.kind}) == [
+               {"os.time", 2, :sandbox},
+               {"io.open", 4, :sandbox},
+               {"require", 6, :sandbox},
+               {"debug.getinfo", 7, :sandbox},
+               {"load", 8, :sandbox},
+               {"os.execute", 9, :sandbox}
+             ]
+    end
+
+    test "finds an action name a script may not call, and leaves the ones it may and its own" do
+      code = """
+      local function twice(n) return n * 2 end
+      log('start')
+      local runs = automation.runs.list({ fields = { "id" } })
+      automation.runs['destroy']({ id = 1 })
+      automation.workflows:list()
+      return twice(#runs)
+      """
+
+      assert {:ok, refused} = Script.refused_calls(code, @callable)
+
+      assert Enum.map(refused, &{&1.call, &1.line, &1.kind}) == [
+               {"automation.runs.destroy", 4, :action},
+               {"automation.workflows.list", 5, :action}
+             ]
+    end
+
+    test "plain code has nothing to say, and code that does not parse is :error" do
+      assert {:ok, []} = Script.refused_calls("return string.upper('ok')", @callable)
+      assert :error = Script.refused_calls("return (1 +", @callable)
+    end
+  end
+
   test "code that does not compile is told apart from an error the script raised", ctx do
     ref = watch_telemetry([@failed])
     site_id = ctx.site.id
