@@ -178,4 +178,99 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
     assert run.data["steps"]["two"]["outcome"] == "error"
     assert run.data["steps"]["last"]["outcome"] == "ok"
   end
+
+  # Start (in order), then the group, whose loop pipe sends the run back to Start once
+  defp looped(group, steps) do
+    %{
+      "meta" => %{"name" => "Score and retry"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "start", "name" => "Start"} | List.wrap(group)],
+      "steps" => [work("score", "start") | steps],
+      "pipes" => [
+        %{"from" => "start", "to" => "check"},
+        %{"from" => "check", "to" => "start", "max_visits" => 1, "at_cap" => "pipe"}
+      ]
+    }
+  end
+
+  defp together(rules),
+    do: %{"key" => "check", "name" => "Check twice", "mode" => "together", "rules" => rules}
+
+  for {name, rules} <- [
+        {"every branch", %{}},
+        {"a number of them", %{"join" => "count", "count" => 2}}
+      ] do
+    test "a loop back through a together group (#{name}) runs its branches again and ends", ctx do
+      run =
+        run!(
+          ctx,
+          looped(together(unquote(Macro.escape(rules))), [work("a", "check"), work("b", "check")]),
+          %{}
+        )
+
+      assert run.state == :succeeded
+      assert run.data["visits"]["check__together"] == 2
+
+      for round <- [1, 2], step <- ["a", "b"] do
+        assert Work.effects()["#{run.id}:g#{round}:#{step}:#{step}:1"] == 1
+      end
+
+      assert run.data["steps"]["check__join"]["output"]["ok"] == 2
+    end
+  end
+
+  @tag :capture_log
+  test "a retry after a round whose branches all succeeded runs the round whole", ctx do
+    rules = %{
+      "join" => "script",
+      "join_options" => %{"expression" => "ok >= 3"},
+      "retry" => %{"times" => 1}
+    }
+
+    draft = %{
+      "meta" => %{"name" => "Never enough"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [together(rules)],
+      "steps" => [work("a", "check"), work("b", "check")]
+    }
+
+    run = run!(ctx, draft, %{})
+
+    assert run.state == :failed
+    assert calls(run, "g1") == 2 and calls(run, "g2") == 2
+  end
+
+  test "a loop back through a for-each runs every item again and ends", ctx do
+    group = %{each(%{}) | "key" => "check"}
+    run = run!(ctx, looped(group, [work("get", "check")]), %{"items" => [1, 2]})
+
+    assert run.state == :succeeded
+
+    for round <- [1, 2], item <- [0, 1] do
+      assert Work.effects()["#{run.id}:g#{round}:#{item}:get:1"] == 1
+    end
+  end
+
+  test "a loop back through a together group holding a for-each runs the inner group again",
+       ctx do
+    inner = %{
+      "key" => "ask",
+      "name" => "Ask",
+      "mode" => "for_each",
+      "parent" => "check",
+      "place" => 0,
+      "rules" => %{"items" => "input.items", "lane" => "item"}
+    }
+
+    steps = [work("answer", "ask"), work("search", "check")]
+    run = run!(ctx, looped([together(%{}), inner], steps), %{"items" => ["x", "y"]})
+
+    assert run.state == :succeeded
+
+    for round <- [1, 2], item <- [0, 1] do
+      assert Work.effects()["#{run.id}:g#{round}:ask:g1:#{item}:answer:1"] == 1
+    end
+
+    assert Work.effects()["#{run.id}:g2:search:search:1"] == 1
+  end
 end

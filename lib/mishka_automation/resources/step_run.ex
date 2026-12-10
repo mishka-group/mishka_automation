@@ -49,6 +49,7 @@ defmodule MishkaAutomation.StepRun do
 
     custom_indexes do
       index [:run_id], all_tenants?: true
+      index [:branch_id], all_tenants?: true
     end
   end
 
