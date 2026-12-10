@@ -116,6 +116,71 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-step-try]", "try 2")
   end
 
+  test "What each step did names each path step by its type, and a sandbox answer first", ctx do
+    run = run!(ctx)
+
+    seed = fn step_id, type, extra ->
+      Ash.Seed.seed!(
+        StepRun,
+        Map.merge(
+          %{
+            run_id: run.id,
+            site_id: ctx.site.id,
+            step_id: step_id,
+            type: type,
+            state: :succeeded,
+            visit: 1,
+            attempt: 1,
+            key: "#{step_id}:1:1",
+            execution_id: "#{step_id}:1:1"
+          },
+          extra
+        )
+      )
+    end
+
+    steps =
+      for {id, type} <- [
+            {"both__fan", "fan_out"},
+            {"each__loop", "for_each"},
+            {"both__join", "join"},
+            {"route", "condition"},
+            {"sign", "approval"}
+          ],
+          do: %{"id" => id, "type" => type, "name" => id}
+
+    Ash.Seed.update!(run, %{definition: %{"steps" => steps}})
+
+    seed.("both__fan", "fan_out", %{})
+    seed.("each__loop", "for_each", %{})
+    seed.("both__join", "join", %{})
+    seed.("route", "condition", %{})
+    seed.("sign", "approval", %{recorded: true, outcome: "approved"})
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    row = fn step_id ->
+      view |> element("#run-step-row-#{step_row_id(run, step_id)}") |> render()
+    end
+
+    assert row.("both__fan") =~ "Together"
+    assert row.("each__loop") =~ "For each"
+    assert row.("both__join") =~ "Join"
+    assert row.("route") =~ "Choose a path"
+    refute row.("route") =~ ">Condition<"
+
+    assert view
+           |> element("#run-step-row-#{step_row_id(run, "sign")} [data-testid=run-step-result]")
+           |> render() =~ "Approved (sandbox)"
+  end
+
+  defp step_row_id(run, step_id) do
+    StepRun
+    |> Ash.Query.filter(run_id == ^run.id and step_id == ^step_id)
+    |> Ash.read_one!(authorize?: false, tenant: run.site_id)
+    |> Map.fetch!(:id)
+  end
+
   test "Try in the sandbox opens Run now with this run's input and the sandbox on, and starts it",
        ctx do
     run = run!(ctx, %{"topic" => "pricing", "limit" => 5})

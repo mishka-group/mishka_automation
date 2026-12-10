@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Trace
@@ -831,7 +832,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               </Components.chip>
             </span>
             <span class="text-[12px] font-medium text-[#3a382f]">
-              {Design.step_kind(kind(@names, row)).label}
+              {kind_label(@names, row)}
             </span>
             <span class={["text-right text-[11.5px] text-[#3a382f]", Components.mono_font()]}>
               {Page.took(row) || "—"}
@@ -866,6 +867,30 @@ defmodule MishkaAutomationWeb.Run.Parts do
     do: names |> kind(row) |> Sample.step_cost() |> Sample.money()
 
   defp row_cost(_names, _row), do: ""
+
+  # A step's kind in words; the steps that shape a run's path (all of the kind `:branch`) say
+  # which one they are.
+  defp kind_label(names, row) do
+    case kind(names, row) do
+      :branch -> branch_label(row.type)
+      kind -> Design.step_kind(kind).label
+    end
+  end
+
+  defp branch_label("fan_out"), do: gettext("Together")
+  defp branch_label("for_each"), do: gettext("For each")
+  defp branch_label("join"), do: gettext("Join")
+  defp branch_label("condition"), do: gettext("Choose a path")
+
+  defp branch_label(type) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} ->
+        Gettext.gettext(MishkaCmsCore.Gettext, Plugins.values(module).label)
+
+      :error ->
+        Design.step_kind(:branch).label
+    end
+  end
 
   defp kind(names, row) do
     case names[row.step_id] do
@@ -912,12 +937,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
     end
   end
 
-  defp result(%{state: :succeeded, recorded: true}, _newest?), do: gettext("Recorded, not done")
-
+  # A person's answer comes first, so a sandbox approval reads "Approved (sandbox)".
   defp result(%{state: :succeeded} = row, _newest?) do
-    case Page.answer(row) do
-      %{label: label} -> label
-      nil -> gettext("Handed on its result")
+    case {Page.answer(row), Map.get(row, :recorded) == true} do
+      {%{label: label}, true} -> gettext("%{answer} (sandbox)", answer: label)
+      {%{label: label}, false} -> label
+      {nil, true} -> gettext("Recorded, not done")
+      {nil, false} -> gettext("Handed on its result")
     end
   end
 
