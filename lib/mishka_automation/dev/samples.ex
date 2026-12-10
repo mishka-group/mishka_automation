@@ -73,6 +73,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   require Ash.Query
 
+  alias AshPostgres.DataLayer.Info, as: DataLayerInfo
   alias MishkaAutomation.Dev.{DesignSamples, Generator, SampleWorkflows}
 
   alias MishkaAutomation.{
@@ -92,7 +93,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   alias MishkaAutomation.Test.Engine
   alias MishkaCmsCore.Dev.Seeds
-  alias MishkaCmsCore.Install.Bootstrap
+  alias MishkaCmsCore.Install.Extensions
 
   @engine %{private: %{ash_oban?: true}}
   @moving [:held, :queued, :running]
@@ -110,11 +111,14 @@ defmodule MishkaAutomation.Dev.Samples do
 
   @doc """
   Seeds the samples on `site_id` as `master` (a user of no site); answers the names of the
-  workflows it made, `%{workflows: [name]}`, empty on a second run.
+  workflows it made, `%{workflows: [name]}`, empty on a second run. It first sets Automation up on
+  the site the way the installer does (`MishkaCmsCore.Install.Extensions.install/4`), so the site
+  reads as installed: its permissions exist and what asks "has this site Automation?" (receipts)
+  says yes.
   """
   @spec seed(String.t(), map(), keyword()) :: %{workflows: [String.t()]}
   def seed(site_id, master, opts \\ []) do
-    {:ok, _names} = Bootstrap.ensure_permissions(Provision.permissions())
+    {:ok, _report} = Extensions.install(site_id, Provision.manifest().app, %{}, master)
     people = people(site_id)
     projects = projects(site_id, master, people)
     people_states(site_id, master, projects, people)
@@ -160,7 +164,7 @@ defmodule MishkaAutomation.Dev.Samples do
   def clear(site_id, opts \\ []) do
     names = %{} |> SampleWorkflows.all(many(opts)) |> Enum.map(& &1.name)
     names = if opts[:scale] == :design, do: names ++ DesignSamples.names(), else: names
-    repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+    repo = DataLayerInfo.repo(Workflow, :mutate)
 
     %{num_rows: removed} =
       repo.query!(
@@ -332,7 +336,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
     old = Enum.flat_map(spec.history, &act(&1, workflow, who))
     Enum.each(spec.now, &act(&1, workflow, who))
-    Enum.reduce(spec.after, workflow, &after_runs(&1, &2, who))
+    _workflow = Enum.reduce(spec.after, workflow, &after_runs(&1, &2, who))
     backdate(workflow, old, site_id)
 
     spec.trust
@@ -374,7 +378,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   defp act({:run, input, answers}, workflow, who) do
     run = start(workflow, %{input: input}, who)
-    Enum.reduce(answers, run, &answer(&2, &1, who))
+    _run = Enum.reduce(answers, run, &answer(&2, &1, who))
     [run.id]
   end
 
@@ -444,7 +448,7 @@ defmodule MishkaAutomation.Dev.Samples do
   end
 
   defp trust(:expire, id, who, hours) do
-    repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+    repo = DataLayerInfo.repo(Workflow, :mutate)
 
     repo.query!(
       "UPDATE mishka_automation_workflows SET level_until = now() AT TIME ZONE 'UTC' - interval '1 minute' WHERE id = $1",
@@ -501,7 +505,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   # The newest ledger entry of the workflow, and the request it answered, moved `hours` back.
   defp age_level(id, card, hours) do
-    repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+    repo = DataLayerInfo.repo(Workflow, :mutate)
     seconds = hours * 3 * 3600 / 1
 
     repo.query!(
@@ -616,7 +620,7 @@ defmodule MishkaAutomation.Dev.Samples do
 
   # A run and its open card are moved back by `seconds`, so the card has waited that long.
   defp age(run, seconds) do
-    repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
+    repo = DataLayerInfo.repo(Run, :mutate)
     move(repo, run.id, seconds)
   end
 
@@ -734,7 +738,7 @@ defmodule MishkaAutomation.Dev.Samples do
   defp dated(_connection, :new), do: :ok
 
   defp dated(connection, state) do
-    repo = AshPostgres.DataLayer.Info.repo(Connection, :mutate)
+    repo = DataLayerInfo.repo(Connection, :mutate)
     id = Ecto.UUID.dump!(connection.id)
 
     {set, values} =
@@ -827,7 +831,7 @@ defmodule MishkaAutomation.Dev.Samples do
   # The calls were kept just now, the test last: each is moved back by its own minutes, the
   # test by 40, counted as `dated/2` counts.
   defp called_at(connection, calls) do
-    repo = AshPostgres.DataLayer.Info.repo(ConnectionCall, :mutate)
+    repo = DataLayerInfo.repo(ConnectionCall, :mutate)
 
     ids =
       ConnectionCall
@@ -909,7 +913,7 @@ defmodule MishkaAutomation.Dev.Samples do
   """
   @spec backdate(Workflow.t(), [String.t()], String.t()) :: :ok
   def backdate(workflow, run_ids, site_id) do
-    repo = AshPostgres.DataLayer.Info.repo(Run, :mutate)
+    repo = DataLayerInfo.repo(Run, :mutate)
     count = length(run_ids)
 
     run_ids
