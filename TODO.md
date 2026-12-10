@@ -1,8 +1,10 @@
-# What is still a placeholder
+# What is still a placeholder or a known gap
 
 The admin pages follow the approved design (`develop/mishka_automation_design/site`). Where Automation does not store the data yet, a page shows a placeholder value. Every placeholder has a `# TODO:` in the code, and a line here. Tick the line when the page reads real data, and delete the placeholder and its `# TODO:` in the same commit.
 
-Find them all with:
+A known gap (something the builder or a page cannot do yet, written in a doc, the guide or a code comment) has a line here with its GitHub issue, in the Editor section or on its page. Tick the line and delete every mention of the gap, in the same PR that fixes it.
+
+Find the placeholders in code with:
 
 ```bash
 grep -rn "# TODO" lib
@@ -51,7 +53,16 @@ grep -rn "# TODO" lib
 
 ## Editor
 
-- [ ] **Assistant tab, "Find one among the extensions":** hidden for now. The builder draws the link only when it is given an `install_path`, and nothing gives one yet. Real once an AI assistant extension and a page to pick one exist: pass that page and the permission that shows it. mishka_cms_builder `live/kind_assistant.ex` `empty/1`, `live/kind_chrome.ex` (#92 m9)
+- [ ] **Assistant tab, "Find one among the extensions":** hidden for now. The builder draws the link only when it is given an `install_path`, and nothing gives one yet. Real once an AI assistant extension and a page to pick one exist: pass that page and the permission that shows it. mishka_cms_builder `live/kind_assistant.ex` `empty/1`, `live/kind_chrome.ex` (#92 m9) Shown to users as "No assistant is connected" (the guide says so in section 9). Issue #19.
+- [ ] **A chat message start reads "By hand"** (the Library tile's tooltip and the trigger card's subtitle): no chat trigger type is registered, so `Design.trigger_text` falls back to "By hand" and no workflow starts from a chat message. The Audit now warns "No installed trigger type runs this start: it will not fire." Real once the channels plugin registers its chat trigger type (the same work as "A chat message" under Settings). `design.ex` `trigger_text/1`, `triggers/words.ex` (#46)
+- [ ] **A workflow's `inputs` have no form:** the shape of a run's start values is set only in the Code view or by a template; the sandbox dialog and Run now show one field named `input` when it has none. Needs a form on the Workflow tab. `builder/preview.ex` `defaults/1`, `workflow/draft.ex` (#132)
+- [ ] **Fan out, For each and Join overlap the group options** (Together, For each item, Done when) in the Library: the same compiled steps, with nothing saying which to use. Needs the owner's decision (#133)
+- [ ] **A sandbox try answers a person's step itself** with its first outcome (an approval is always approved) unless the step has "Answer with my outcome". Needs the owner's decision. `engine/sandbox.ex` (#134)
+- [ ] **The canvas flows top to bottom:** Tidy up and the pipe routes assume it. Left to right needs the owner's decision. `builder/workflow_kind.ex` `direction(:down)` (#135)
+- [ ] **A "joins here" chip cannot jump to its start:** the builder's mark chip is words only. Needs a target on a mark in the builder; Automation then passes it. `builder/document.ex` `marks/2` (mishka_cms_builder#72)
+- [ ] **Webhook Verify in the builder's Inspector shows `hmac_sha256`, `address` and `none`:** the Triggers page shows words for the same choices. `workflow/trigger.ex` `Webhook`, `triggers/trigger_form.ex` `verify_options/1` (#136)
+- [ ] **Run page names of steps a group made** ("Check twice: start together", "Check twice: A Lua expression", a loop's "Score again"): compiled names the builder never shows; only the kind column reads in words now. `workflow/parts.ex` `made_step/4` (#137)
+- [ ] **Guide screenshots:** the Lua autocomplete popup, the result of Tidy up and Hide the latest run are not photographed. `docs/artifacts/workflow-builder-guide/index.html` (#138)
 
 ## Runs list and one run
 
@@ -99,7 +110,7 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **Which model does which job** (model, effort, fallback, calls today): sample jobs, saved per site as a stand-in. Real once the AI plugin reads a step's job from them. `settings/sample.ex` `jobs/0`, `settings/stand_ins.ex` `jobs/1`, `save_jobs/3`
 - [ ] **Model facts** (conformance test, prompt cache hits, refusals this week) and the Provider page's spend, calls, refusals and cache tiles and its Jobs that use it: sample numbers, each marked with the "Sample" chip. Real once the AI plugin keeps usage rows. `settings/sample.ex` `model_facts/0`
 - [ ] **Coding agent machines** ("1 machine is connected, 1 is idle"): a sample count. Real once the coding agents plugin pairs machines. `settings/sample.ex` `machines/0`
-- [ ] **A chat message** (the Triggers part's sixth kind and its drawer): a stand-in card with 0 workflows. Real once the channels plugin registers its chat trigger type. `triggers/words.ex` `kinds/0`
+- [ ] **A chat message** (the Triggers part's sixth kind and its drawer): a stand-in card with 0 workflows. Real once the channels plugin registers its chat trigger type (#46). `triggers/words.ex` `kinds/0`
 - [ ] **Chat channels** (the part, its menu count): sample platforms. Real once the channels plugin offers them on an `automation:channels` event. `settings/sample.ex` `channels/0`
 - [x] **Plugins** (the part, the Plugin page, versions, on and off per site): the installed packages that register on an `automation:` event are listed from `MishkaInstaller.Event.Event` with their real version and hooks. Off on a site, the engine skips their hooks there and their step types are off; a plugin the installer stopped shows off with no switch. `settings/installed.ex`, `settings/pipeline.ex` `chain/2`, `step_type.ex` `off_keys/1`
 - [ ] **Plugins still to come** (the rows with the Sample chip: AI, checks, channels and the rest): samples a site can switch, so the switch is ready when the package ships. Drop each one once its package registers on an automation event. `settings/sample.ex` `plugins/0`
