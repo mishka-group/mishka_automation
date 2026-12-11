@@ -215,14 +215,7 @@ defmodule MishkaAutomation.Run.List do
 
   @doc "Keeps the runs every word of `text` finds (see the moduledoc)."
   @spec search(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
-  def search(query, text) when is_binary(text) do
-    text
-    |> String.split()
-    |> Enum.take(8)
-    |> Enum.reduce(query, &word/2)
-  end
-
-  def search(query, _text), do: query
+  def search(query, text), do: Reads.words(query, text, &word/2)
 
   defp word(word, query) do
     like = "%" <> Value.escape_like(word) <> "%"

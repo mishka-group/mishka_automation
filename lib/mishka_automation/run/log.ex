@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Run.Log do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Run.Helpers
 
@@ -159,8 +160,7 @@ defmodule MishkaAutomation.Run.Log do
   @spec filter(Ash.Query.t(), map()) :: Ash.Query.t()
   def filter(query, args) do
     query
-    |> since(args[:since])
-    |> until(args[:until])
+    |> Reads.within(:at, args[:since], args[:until])
     |> keep_levels(args[:level])
     |> only_levels(args[:levels])
     |> keep_source(args[:source])
@@ -172,12 +172,6 @@ defmodule MishkaAutomation.Run.Log do
     |> entity(:project_id, args[:project_id])
     |> entity(:started_by, args[:started_by])
   end
-
-  defp since(query, %DateTime{} = since), do: Ash.Query.filter(query, at >= ^since)
-  defp since(query, _since), do: query
-
-  defp until(query, %DateTime{} = until), do: Ash.Query.filter(query, at <= ^until)
-  defp until(query, _until), do: query
 
   defp only_levels(query, [_level | _more] = levels),
     do: Ash.Query.filter(query, level in ^Enum.map(levels, &level_atom/1))
@@ -226,14 +220,7 @@ defmodule MishkaAutomation.Run.Log do
 
   @doc "Keeps the lines every word of `text` finds (see the moduledoc)."
   @spec search(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
-  def search(query, text) when is_binary(text) do
-    text
-    |> String.split()
-    |> Enum.take(8)
-    |> Enum.reduce(query, &word/2)
-  end
-
-  def search(query, _text), do: query
+  def search(query, text), do: Reads.words(query, text, &word/2)
 
   defp word("tr-" <> tail, query) when byte_size(tail) >= 4 do
     like = "%" <> Value.escape_like(String.downcase(tail))

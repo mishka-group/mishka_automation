@@ -8,6 +8,8 @@ defmodule MishkaAutomation.Helpers.Reads do
   what a read gives back when it fails.
   """
 
+  require Ash.Query
+
   @doc """
   The options of a read for one user: the user as actor and their site as tenant. A master's
   `site_id` is `nil`, which reads across sites.
@@ -26,6 +28,34 @@ defmodule MishkaAutomation.Helpers.Reads do
   @spec counted({:ok, map()} | {:error, term()}) :: map()
   def counted({:ok, counts}), do: counts
   def counted({:error, _error}), do: %{}
+
+  @doc """
+  `query` kept to the rows whose time `field` is from `since` to `until`, each a `DateTime` or
+  `nil` for no bound.
+  """
+  @spec within(Ash.Query.t(), atom(), DateTime.t() | nil, DateTime.t() | nil) :: Ash.Query.t()
+  def within(query, field, since, until), do: query |> from(field, since) |> to(field, until)
+
+  defp from(query, field, %DateTime{} = since),
+    do: Ash.Query.filter(query, ^Ash.Expr.ref(field) >= ^since)
+
+  defp from(query, _field, _since), do: query
+
+  defp to(query, field, %DateTime{} = until),
+    do: Ash.Query.filter(query, ^Ash.Expr.ref(field) <= ^until)
+
+  defp to(query, _field, _until), do: query
+
+  @doc """
+  `query` kept by each of the first eight words of `text` in turn (`word.(word, query)`), as a
+  search box reads what a person typed; no text keeps it as it is.
+  """
+  @spec words(Ash.Query.t(), String.t() | nil, (String.t(), Ash.Query.t() -> Ash.Query.t())) ::
+          Ash.Query.t()
+  def words(query, text, word) when is_binary(text),
+    do: text |> String.split() |> Enum.take(8) |> Enum.reduce(query, word)
+
+  def words(query, _text, _word), do: query
 
   @doc """
   The name of one count of an aggregate read, which `Ash.aggregate/3` takes only as an atom:

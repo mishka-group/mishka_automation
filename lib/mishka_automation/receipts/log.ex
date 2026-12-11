@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Receipts.Log do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Run.Log, as: RunLog
 
@@ -87,10 +88,9 @@ defmodule MishkaAutomation.Receipts.Log do
     case shown?(args) do
       true ->
         query
-        |> since(args[:since])
-        |> until(args[:until])
+        |> Reads.within(:finished_at, args[:since], args[:until])
         |> level(args[:level])
-        |> search(args[:q])
+        |> Reads.words(args[:q], &word/2)
         |> keep(:site_id, args[:site_id])
         |> keep(:receipt_id, args[:receipt_id])
         |> keep(:operation, args[:op])
@@ -102,30 +102,17 @@ defmodule MishkaAutomation.Receipts.Log do
     end
   end
 
-  defp since(query, %DateTime{} = since), do: Ash.Query.filter(query, finished_at >= ^since)
-  defp since(query, _since), do: query
-
-  defp until(query, %DateTime{} = until), do: Ash.Query.filter(query, finished_at <= ^until)
-  defp until(query, _until), do: query
-
   defp level(query, level) when level in [nil, "", :debug, "debug", :info, "info"], do: query
   defp level(query, level), do: Ash.Query.filter(query, status in ^statuses_from(level))
 
-  defp search(query, text) when is_binary(text) do
-    text
-    |> String.split()
-    |> Enum.take(8)
-    |> Enum.reduce(query, fn word, query ->
-      like = "%" <> Value.escape_like(word) <> "%"
+  defp word(word, query) do
+    like = "%" <> Value.escape_like(word) <> "%"
 
-      Ash.Query.filter(
-        query,
-        ilike(operation, ^like) or ilike(receipt_id, ^like) or ilike(subject_id, ^like)
-      )
-    end)
+    Ash.Query.filter(
+      query,
+      ilike(operation, ^like) or ilike(receipt_id, ^like) or ilike(subject_id, ^like)
+    )
   end
-
-  defp search(query, _text), do: query
 
   defp keep(query, _name, value) when value in [nil, ""], do: query
   defp keep(query, :site_id, id), do: Ash.Query.filter(query, site_id == ^id)
