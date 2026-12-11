@@ -20,9 +20,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   `url_sync` only reads. `project` and `owner` are comboboxes that search the projects and people
   the reader sees (`MishkaAutomationWeb.Pickers.seen_projects/2`, `seen_people/2`); a pick is
   handed to the page, which writes it into the address (`MishkaAutomationWeb.PageFilters`).
-  `state` and `scope` are `:tabs` filters whose counts are the counters of
-  the sites the reader sees (`Lanes.state_counts/1`, `Lanes.scope_counts/1`), read again after
-  every load and every burst of changes.
+  `state` and `scope` are `:tabs` filters whose counts follow the search and the other filters
+  (`Lanes.state_counts/1`, `Lanes.scope_counts/1`, one aggregate read each), read again after
+  every load and every burst of changes; the Board's columns and their "<n> more" are the state
+  counts.
 
   Its rows follow the workflow's own broadcasts and its runs' (`realtime also MishkaAutomation.Run`).
   Every row action and bulk action is an event of the page, which asks first where #28 asks

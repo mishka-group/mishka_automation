@@ -15,9 +15,10 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
     * `search/3`, the search box: every word in the name or the project's name, or naming how it
       starts. The owner's address is not searched: a site's admin without the users area may not
       read it.
-    * `state_counts/1` and `scope_counts/1`, the counts on the state chips and on Archived: the
-      counters of the sites the reader sees, whatever the other filters are, each one count of one
-      aggregate read.
+    * `state_counts/1` and `scope_counts/1`, the counts on the state chips, the Board's columns and
+      their "<n> more", and on Archived: the workflows the read finds under its search and its
+      other filters (gervaz leaves out the counted filter's own value), all of them one aggregate
+      read.
   """
 
   require Ash.Query
@@ -84,7 +85,10 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
 
   def search(query, _text, _kinds), do: query
 
-  @doc "The number of workflows in each shown state, by its word, for the reader of `query`."
+  @doc """
+  The number of workflows `query` finds in each shown state, by its word: under its search and
+  filters, of the workflows that are not archived.
+  """
   @spec state_counts(Ash.Query.t()) :: %{String.t() => non_neg_integer()}
   def state_counts(query) do
     aggregates =
@@ -97,7 +101,7 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
     |> aggregate(aggregates)
   end
 
-  @doc "The number of active and of archived workflows, for the reader of `query`."
+  @doc "The number of active and of archived workflows `query` finds under its search and filters."
   @spec scope_counts(Ash.Query.t()) :: %{String.t() => non_neg_integer()}
   def scope_counts(query) do
     aggregates = [
@@ -110,7 +114,7 @@ defmodule MishkaAutomation.Workflow.Page.Lanes do
     |> aggregate(aggregates)
   end
 
-  defp base(query), do: Ash.Query.unset(query, [:filter, :sort, :limit, :offset, :load])
+  defp base(query), do: Ash.Query.unset(query, [:sort, :limit, :offset, :load])
 
   defp aggregate(query, aggregates) do
     case Ash.aggregate(query, aggregates) do

@@ -1371,6 +1371,28 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert_patch(view, @path <> "?state=paused&view=lanes")
   end
 
+  test "the Board's head, columns, <n> more and chips count only what the search finds", ctx do
+    for n <- 1..6, do: workflow(ctx, "Weekly digest #{n}")
+    for n <- 1..2, do: workflow(ctx, "E2E memory #{n}")
+    workflow(ctx, "E2E memory draft", false)
+
+    view = open(ctx.conn, @path <> "?view=board")
+    assert has_element?(view, "[data-testid=board-column-healthy]", "8")
+    assert has_element?(view, "[data-testid=board-more-healthy]", "4 more")
+
+    view = open(ctx.conn, @path <> "?view=board&q=E2E+memory")
+
+    assert names_on_board(view) |> Enum.sort() ==
+             ["E2E memory 1", "E2E memory 2", "E2E memory draft"]
+
+    assert has_element?(view, "[data-testid=workflows-result]", "3 workflows")
+    assert has_element?(view, "[data-testid=board-column-healthy]", "2")
+    assert has_element?(view, "[data-testid=board-column-paused]", "1")
+    refute has_element?(view, "[data-testid=board-more-healthy]")
+    assert has_element?(view, "[data-testid=workflows-chip-healthy]", "2")
+    assert has_element?(view, "[data-testid=workflows-chip-draft]", "1")
+  end
+
   test "on a phone the Board is one list of cards with their state, under chips that scroll",
        ctx do
     for n <- 1..5, do: workflow(ctx, "Draft #{n}", false)
