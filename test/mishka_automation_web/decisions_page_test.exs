@@ -271,6 +271,40 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert has_element?(reloaded, "[data-testid=phone-pos]", "Card 1 of 2")
     end
 
+    test "Look at the next one first opens the next waiting card and leaves this one waiting",
+         ctx do
+      first = run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, second_id] = deck_ids(view)
+
+      {:ok, view, _html} = live(ctx.conn, address("waiting", second_id))
+      render_async(view)
+      assert has_element?(view, "[data-testid=phone-pos]", "Card 2 of 2")
+
+      assert has_element?(
+               view,
+               "[data-testid=phone-bar] [data-testid=phone-next][href='#{address("waiting", first_id)}']",
+               "Look at the next one first"
+             )
+
+      view |> element("[data-testid=phone-next]") |> render_click()
+      assert_patch(view, address("waiting", first_id))
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 2")
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve the first post")
+      assert reload_run(ctx, first).state == :waiting
+
+      view |> element("[data-testid=phone-approve]") |> render_click()
+      assert_patch_kind(view, address("waiting", second_id), :replace)
+      render_async(view)
+      assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 1")
+      refute has_element?(view, "[data-testid=phone-next]")
+    end
+
     test "an answer from the bar opens the next card, and the last one leads to the list", ctx do
       first = run!(ctx, "First", [ask("ask", "Approve the first post")])
       run!(ctx, "Second", [ask("ask", "Approve the second post")])

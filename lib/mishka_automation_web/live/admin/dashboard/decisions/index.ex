@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   Below 900px the page works as a mail app does: with no card in the address it shows the head,
   the tabs and the list of cards (and "Answered lately" as cards); a card pressed there opens on
   its own view (`?card=`, so the browser's Back and a reload keep it), with "Back to the list" at
-  the top and its answers in a bar held at the bottom of the screen. An answered or ended card
+  the top and its answers in a bar held at the bottom of the screen, with "Look at the next one
+  first", which opens the next waiting card and leaves this one waiting. An answered or ended card
   opens the same way, where from 900px up it opens in the drawer. The switch is the breakpoint's
   classes alone, so from 900px up the page is as it always was.
 
@@ -1063,6 +1064,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp position(_deck), do: nil
 
+  # The waiting card after the chosen one in the deck, the first again after the last; nil when
+  # the chosen card is the only one.
+  defp next_card(%{chosen: %{state: :open, id: id}, cards: [_one, _more | _rest] = cards}) do
+    case Enum.find_index(cards, &(&1.id == id)) do
+      nil -> nil
+      at -> Enum.at(cards, rem(at + 1, length(cards))).id
+    end
+  end
+
+  defp next_card(_deck), do: nil
+
   attr(:card, :map, required: true)
 
   # An ended card opened from the list below 900px: what the drawer says of it from 900px up.
@@ -1094,11 +1106,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:card, :map, required: true)
   attr(:choice, :string, default: nil)
   attr(:card_actions, :list, default: [])
+  attr(:next, :string, default: nil, doc: "the id of the next waiting card, nil when none")
+  attr(:next_to, :string, default: nil, doc: "the address of the next waiting card")
 
   # The answer buttons of a waiting card below 900px, where the card has the screen: a bar held at
   # the bottom of the screen while the card scrolls, Reject and the answer side by side for the
-  # thumb as the design's phone board has them, the other answers under them. From 900px up the
-  # card draws them in its own place.
+  # thumb as the design's phone board has them, the other answers under them, and "Look at the
+  # next one first" when another card waits. From 900px up the card draws them in its own place.
   defp phone_bar(assigns) do
     card = assigns.card
     d = card.decision || %{}
@@ -1181,6 +1195,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             else: gettext("Give it to someone else")}
         </Components.action_button>
       </div>
+      <.link
+        :if={@next}
+        patch={@next_to}
+        class="flex h-10 items-center justify-center text-[12.5px] font-bold text-[#4f4bcc] no-underline"
+        data-testid="phone-next"
+      >
+        {gettext("Look at the next one first")}
+      </.link>
     </div>
     """
   end
