@@ -50,3 +50,9 @@ the Audit, in the save's permission check and in three builder forms.
 - A Done when written in a language that is later turned off keeps running until the workflow is
   saved again; the Audit shows it as an error at once.
 - Tests: `test/mishka_automation/script_languages_test.exs` (a test language on the kind).
+
+## Amendment, 2026-12-11
+
+The list is no longer drawn on the CMS's settings page, where a master could only type site ids: a
+master picks the sites by name on Automation's Settings page, Script languages (ADR 0019). The
+setting, its key and the gate are unchanged.

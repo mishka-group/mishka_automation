@@ -16,8 +16,9 @@ defmodule MishkaAutomation.ScriptLanguages do
 
     * **On for the site.** A language with `on_by_default` (Lua) is on everywhere. Any other is
       off until a master names the site in the master-only setting
-      `automation.scripts.<key>.sites` (`sites_key/1`, the CMS's settings page, Global, which a
-      site never sees). `on?/2` reads it from the settings cache: no query.
+      `automation.scripts.<key>.sites` (`sites_key/1`, picked by name on Automation's Settings
+      page, Script languages, which a site never changes). `on?/2` reads it from the settings
+      cache: no query.
     * **The permission.** Writing it takes `admin:dashboard:automation:<permission>`, or its
       `admin:api` twin (`permissions/1`), on top of editing the workflow
       (`MishkaAutomation.Resources.Validations.ScriptWriter`).

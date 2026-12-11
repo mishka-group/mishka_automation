@@ -312,6 +312,12 @@ Rows that arrived while a table shows page 2 or later; they wait behind the line
 Go to the top, so nothing moves under the reader.
 _Avoid_: new items, unread rows
 
+**Script languages (Settings part)**:
+The part of Automation's Settings page that says which languages workflow code may be written in
+on the site in view, and where a master picks, by name, the sites that may write a language that
+is not on by default, such as Elixir (`MishkaAutomationWeb.Settings.Scripts`).
+_Avoid_: Elixir sites setting, site id list
+
 ## Trust
 
 **Tool change**:

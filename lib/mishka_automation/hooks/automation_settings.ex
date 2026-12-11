@@ -17,10 +17,11 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
 
   It also declares, for each script language that is not on by default
   (`MishkaAutomation.ScriptLanguage`, such as Elixir), the master-only list of the sites that may
-  write it (`MishkaAutomation.ScriptLanguages.sites_key/1`, scope `:master`): drawn on the CMS's
-  settings page, Global, under Automation, and never shown to a site. The languages are read when
-  the definitions are gathered, so a language an extension adds is listed once the settings page
-  gathers them again.
+  write it (`MishkaAutomation.ScriptLanguages.sites_key/1`, scope `:master`, site ids). It is not
+  drawn on the CMS's settings page (`visible: false`), where it could only be typed as ids: a
+  master picks the sites by name on Automation's Settings page, Script languages
+  (`MishkaAutomationWeb.Settings.Scripts`). The languages are read when the definitions are
+  gathered, so a language an extension adds is listed once the settings gather them again.
   """
 
   use MishkaInstaller.Event.Hook, event: "settings:register", initial: %{priority: 45}
@@ -66,10 +67,11 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         group: gettext_noop("Script languages"),
         validate: &site_ids?/1,
+        visible: false,
         label: {gettext_noop("Sites that may write %{language}"), language: label},
         description:
           gettext_noop(
-            "Site ids separated by commas. Only these sites may write workflow code in this language, each person also needing its permission; empty: no site."
+            "Only these sites may write workflow code in this language, each person also needing its permission; empty: no site. Picked on Automation's Settings page, Script languages."
           )
       )
     end

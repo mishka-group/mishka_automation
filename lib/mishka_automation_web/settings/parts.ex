@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   | 30 | Triggers | `MishkaAutomationWeb.Triggers.Parts` registers it |
   | 40 | Chat channels | `MishkaAutomationWeb.Settings.Channels` |
   | 50 | Limits | `MishkaAutomationWeb.Settings.Limits` |
+  | 55 | Script languages | `MishkaAutomationWeb.Settings.Scripts` |
   | 60 | Plugins | `MishkaAutomationWeb.Settings.Plugins` |
   | 70 | Step pipeline | `MishkaAutomationWeb.Settings.Pipeline` |
   | 80 | Who may use it | `MishkaAutomationWeb.Settings.Roles` |
@@ -71,6 +72,14 @@ defmodule MishkaAutomationWeb.Settings.Parts do
         :channel_count
       ),
       part("limits", gettext_noop("Limits"), 50, "shield", Settings.Limits, :limit_count),
+      part(
+        "scripts",
+        gettext_noop("Script languages"),
+        55,
+        "code",
+        Settings.Scripts,
+        :script_count
+      ),
       part("plugins", gettext_noop("Plugins"), 60, "plug", Settings.Plugins, :plugin_count),
       part("pipeline", gettext_noop("Step pipeline"), 70, "flow", Settings.Pipeline, :hook_count),
       part("who", gettext_noop("Who may use it"), 80, "users", Settings.Roles, :role_count)
@@ -91,6 +100,10 @@ defmodule MishkaAutomationWeb.Settings.Parts do
       count: {__MODULE__, count}
     }
   end
+
+  @doc "How many script languages the site may write (every language on All sites)."
+  @spec script_count(map()) :: non_neg_integer()
+  def script_count(record), do: Settings.Scripts.count(record)
 
   @doc "How many model providers are on for the site."
   @spec provider_count(map()) :: non_neg_integer()

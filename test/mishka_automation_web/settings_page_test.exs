@@ -335,6 +335,67 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     end
   end
 
+  describe "script languages" do
+    @scripts @path <> "?section=scripts"
+    @elixir_sites "automation.scripts.elixir.sites"
+
+    setup do
+      on_exit(fn -> MishkaCmsCore.Settings.put(@elixir_sites, []) end)
+      :ok
+    end
+
+    test "a master picks the sites that may write Elixir by name, and saves them", ctx do
+      MishkaCmsCore.Settings.put(@elixir_sites, [])
+      create_site!(name: "elsewhere", host: "elsewhere.localhost", active: true)
+      view = open(ctx.conn, @scripts)
+
+      picker =
+        "[data-testid=settings-script-elixir] [id^=multi-select-script-sites-elixir][id$=-site_ids]"
+
+      assert has_element?(view, "[data-testid=settings-script-lua]", "On for every site")
+
+      view
+      |> element(picker)
+      |> render_hook("relation_search", %{"filter" => "site_ids", "value" => ctx.site.name})
+
+      assert has_element?(view, "#{picker} [role=option]", ctx.site.name)
+      refute has_element?(view, "#{picker} [role=option]", "elsewhere")
+
+      view
+      |> element(picker)
+      |> render_hook("relation_toggle", %{
+        "filter" => "site_ids",
+        "id" => ctx.site.id,
+        "label" => ctx.site.name
+      })
+
+      view |> form("[data-testid=settings-script-elixir] form") |> render_submit()
+      settled(view)
+
+      assert MishkaCmsCore.Settings.get(@elixir_sites, []) == [ctx.site.id]
+      assert has_element?(view, "[data-testid=settings-script-elixir]", "One site may write it")
+      assert has_element?(view, picker, ctx.site.name)
+    end
+
+    test "a site admin reads whether the site may write it, and that a master chooses", ctx do
+      MishkaCmsCore.Settings.put(@elixir_sites, [ctx.site.id])
+      view = open(ctx.site_conn, @scripts)
+
+      assert has_element?(view, "[data-testid=settings-script-elixir]", "This site may write it")
+      assert has_element?(view, "[data-testid=settings-script-elixir-master-only]")
+      refute has_element?(view, "[data-testid=settings-script-elixir] form")
+    end
+
+    test "the CMS's own settings page does not draw the list as typed ids" do
+      [definition] =
+        for d <- MishkaAutomation.Hooks.AutomationSettings.definitions(),
+            d.key == @elixir_sites,
+            do: d
+
+      refute MishkaCmsCore.Settings.visible?(definition, %{})
+    end
+  end
+
   describe "who may use it" do
     test "the three permission cards are under the roles, each with its way on", ctx do
       view = open(ctx.site_conn, @path <> "?section=who")
