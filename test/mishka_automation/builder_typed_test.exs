@@ -179,4 +179,10 @@ defmodule MishkaAutomation.Builder.TypedTest do
       end
     end
   end
+
+  test "a webhook trigger's empty choices show the values it runs with, never Choose" do
+    settings = Typed.chosen(%{"verify" => "address"}, MishkaAutomation.Workflow.Trigger.Webhook)
+    assert settings == %{"verify" => "address", "respond" => "started"}
+    assert Typed.chosen(%{"respond" => "output"}, nil) == %{"respond" => "output"}
+  end
 end

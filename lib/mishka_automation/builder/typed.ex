@@ -496,13 +496,20 @@ defmodule MishkaAutomation.Builder.Typed do
   # A choice left out of the settings is its default (a guarded `default`, which `GuardedKeys`
   # gives as the key's placeholder), so its select opens on it rather than on "Choose"; an option
   # may be a value or `{label, value}`.
-  defp chosen(settings, nil), do: settings
+  @doc """
+  `settings` with each choice it leaves empty set to its settings module's default
+  (`settings_module`'s select keys, read by `MishkaCmsCoreWeb.Forms.GuardedKeys`), so a Setup form
+  never shows "Choose" for a value the step or trigger already runs with.
+  """
+  @spec chosen(map(), module() | nil) :: map()
+  def chosen(settings, nil), do: settings
 
-  defp chosen(settings, settings_module) do
+  def chosen(settings, settings_module) do
     texts = texts(settings)
 
     for %{type: :select, name: name, placeholder: default, options: options} <-
           Enum.map(GuardedKeys.keys(settings_module), &Map.new/1),
+        is_list(options),
         default in Enum.map(options, &option_value/1),
         texts[to_string(name)] in [nil, ""],
         reduce: texts do

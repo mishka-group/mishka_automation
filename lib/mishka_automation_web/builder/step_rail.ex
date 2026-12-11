@@ -246,10 +246,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
 
   defp setup(%{type: "trigger"} = step, _data) do
     trigger = TriggerPart.of_node(step)
+    settings_module = TriggerPart.settings_module(trigger)
 
     %{
-      settings_module: TriggerPart.settings_module(trigger),
-      settings: trigger["settings"] || %{},
+      settings_module: settings_module,
+      settings: Typed.chosen(trigger["settings"] || %{}, settings_module),
       path: ["trigger", "settings"]
     }
   end
