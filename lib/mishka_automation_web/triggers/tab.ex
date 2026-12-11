@@ -34,6 +34,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   alias MishkaAutomation.Resources.Changes.SyncTriggers
   alias MishkaAutomation.{Scope, Topics, Trigger}
   alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomation.TriggerType.Webhook
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Triggers.Words
@@ -169,14 +170,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
        when is_binary(secret) do
     trigger = Ash.get!(Trigger, id, authorize?: false, tenant: nil, action: :engine_read)
 
-    address =
-      case trigger.settings["verify"] do
-        "address" ->
-          "https://#{host || "<site host>"}/webhooks/automation/#{id}/#{secret}"
-
-        _hint ->
-          "https://#{host || "<site host>"}/webhooks/automation/#{id}/#{trigger.secret_hint}"
-      end
+    token = if trigger.settings["verify"] == "address", do: secret, else: trigger.secret_hint
+    address = Webhook.address(host, id, token)
 
     %{secret: secret, address: address, verify: trigger.settings["verify"]}
   end

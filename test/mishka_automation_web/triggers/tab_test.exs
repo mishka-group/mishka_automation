@@ -88,7 +88,8 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     refute has_element?(open(ctx), "[data-testid=trigger-last]", "last: never")
   end
 
-  test "a webhook is added; its secret is shown once, then only its first characters", ctx do
+  test "a webhook is added; its secret is shown once on the address the server answers, port kept, then only its first characters",
+       ctx do
     view = open(ctx)
     view |> element("[data-testid=triggers-add]") |> render_click()
     assert has_element?(view, "#trigger-window form")
@@ -120,10 +121,13 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     assert MishkaAutomation.Triggers.Secret.open(trigger.secret) == secret
 
+    endpoint = MishkaAutomation.TestEndpoint.struct_url()
+    assert endpoint.port not in [80, 443, nil]
+
     assert has_element?(
              view,
              "[data-testid=triggers-secret]",
-             "https://localhost/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}"
+             "#{endpoint.scheme}://localhost:#{endpoint.port}/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}"
            )
 
     view |> element("[data-testid=triggers-secret-hide]") |> render_click()
