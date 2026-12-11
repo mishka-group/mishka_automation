@@ -1,0 +1,164 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Settings.Memory do
+  @moduledoc """
+  The Memory runs part of the Settings page (#142): the sites that may switch a workflow to run in
+  memory (ADR 0017), a list only a master keeps (`MishkaAutomation.Memory.sites_key/0`), which the
+  CMS's own settings page does not draw.
+
+  A master picks the sites by name in a search over the active sites, one page at a time
+  (`MishkaAutomation.Settings.SitesForm`, list `"memory"`, ADR 0019), and saves the list for every
+  site with Save the sites, on the title line so the open list never covers it, beside "Changes
+  not saved" while the picks differ from what is kept. A site admin reads whether memory runs are
+  on for their site, and that a master chooses.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Memory
+  alias MishkaAutomation.Settings.SitesForm
+  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Settings
+  alias MishkaGervaz.Toast
+
+  @form "memory-sites"
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, round: 0, dirty?: false)}
+
+  @impl true
+  def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
+
+  def update(assigns, socket),
+    do: {:ok, assign(socket, Map.take(assigns, [:id, :part, :record, :context]))}
+
+  defp heard(socket, {:form_dirty, @form <> _round, dirty?}), do: assign(socket, :dirty?, dirty?)
+
+  defp heard(socket, {:form_saved, _mode, %SitesForm{list: "memory", site_ids: ids}}) do
+    Toast.send_toast(
+      :ok,
+      ngettext(
+        "One site may run workflows in memory now.",
+        "%{count} sites may run workflows in memory now.",
+        length(ids)
+      )
+    )
+
+    assign(socket, round: socket.assigns.round + 1, dirty?: false)
+  end
+
+  defp heard(socket, {:settings_changed, "automation.memory.sites"}) do
+    case socket.assigns.dirty? do
+      false -> assign(socket, :round, socket.assigns.round + 1)
+      true -> socket
+    end
+  end
+
+  defp heard(socket, _message), do: socket
+
+  @doc "Whether memory runs are on for the site in `record` (1 or 0); on All sites, how many sites may."
+  @spec count(map()) :: non_neg_integer()
+  def count(%{site_id: site_id}) when is_binary(site_id),
+    do: (Memory.on?(site_id) && 1) || 0
+
+  def count(_record), do: length(sites())
+
+  defp sites, do: List.wrap(Settings.get(Memory.sites_key(), []))
+
+  @impl true
+  def render(assigns) do
+    site_id = assigns.context[:site_id]
+    ids = sites()
+
+    assigns =
+      assign(assigns,
+        ids: ids,
+        on?: Memory.on?(site_id),
+        site_id: site_id,
+        master?: match?(%{site_id: nil}, assigns.context[:actor]),
+        form_id: "#{@form}-#{assigns.round}"
+      )
+
+    ~H"""
+    <div id={@id}>
+      <Frame.part
+        title={gettext("Memory runs")}
+        sub={
+          gettext(
+            "A workflow that runs in memory answers in milliseconds and keeps no journal: a run in flight is lost if the server stops. A master chooses the sites that may switch a workflow to it."
+          )
+        }
+        testid="settings-memory"
+      >
+        <section
+          class="mt-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-4 py-3"
+          data-testid="settings-memory-sites"
+        >
+          <div class="flex flex-wrap items-center gap-2.5">
+            <Frame.tile tone={(@on? && :g) || :n} icon="bolt" size={30} />
+            <span class="min-w-0 flex-auto text-[13px] font-bold text-[#17161a]">
+              {gettext("Sites that may run workflows in memory")}
+            </span>
+            <Frame.pill
+              :if={@site_id != nil}
+              tone={(@on? && :ok) || :mute}
+              label={(@on? && gettext("On for this site")) || gettext("Off for this site")}
+            />
+            <Frame.pill
+              :if={@site_id == nil}
+              tone={(@ids != [] && :ok) || :mute}
+              label={ngettext("One site may", "%{count} sites may", length(@ids))}
+            />
+            <span
+              :if={@master? and @dirty?}
+              class="mk-in inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+              data-testid="settings-memory-dirty"
+            >
+              {gettext("Changes not saved")}
+            </span>
+            <Components.action_button
+              :if={@master?}
+              variant={:primary}
+              type="submit"
+              form={@form_id <> "-form"}
+              class="h-8! text-[12.5px]!"
+              data-testid="settings-memory-save"
+            >
+              {gettext("Save the sites")}
+            </Components.action_button>
+          </div>
+
+          <div :if={@master?} class="mt-3">
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={@form_id}
+              resource={SitesForm}
+              current_user={@context.actor}
+              submit={:external}
+              notify_dirty
+              defaults={%{list: "memory", site_ids: @ids}}
+            />
+            <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
+              {gettext(
+                "One list for every site. A site taken off it starts no new memory run, and the runs in flight finish; empty: no site."
+              )}
+            </p>
+          </div>
+
+          <p
+            :if={not @master?}
+            class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]"
+            data-testid="settings-memory-master-only"
+          >
+            {gettext("A master chooses the sites that may run workflows in memory.")}
+          </p>
+        </section>
+      </Frame.part>
+    </div>
+    """
+  end
+end

@@ -65,10 +65,11 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
       source: :plugin,
       group: gettext_noop("Memory runs"),
       validate: &site_ids?/1,
+      visible: false,
       label: gettext_noop("Sites that may run workflows in memory"),
       description:
         gettext_noop(
-          "Site ids separated by commas. A memory run keeps no journal and is lost if the server stops, so only these sites may switch a workflow to memory; empty: no site."
+          "A memory run keeps no journal and is lost if the server stops, so only these sites may switch a workflow to memory; empty: no site. Picked on Automation's Settings page, Memory runs."
         )
     )
   end

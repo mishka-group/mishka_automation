@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       |> start_counts()
       |> switch_state()
       |> Ask.attach()
-      |> Windows.attach(outside: ["site-limits", "site-jobs", "script-sites"])
+      |> Windows.attach(outside: ["site-limits", "site-jobs", "script-sites", "memory-sites"])
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1)
 

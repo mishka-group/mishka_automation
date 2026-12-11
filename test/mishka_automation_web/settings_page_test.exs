@@ -400,6 +400,86 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     end
   end
 
+  describe "memory runs" do
+    @memory @path <> "?section=memory"
+    @memory_sites "automation.memory.sites"
+
+    setup do
+      on_exit(fn -> MishkaCmsCore.Settings.put(@memory_sites, []) end)
+      :ok
+    end
+
+    test "a master picks the sites that may run workflows in memory by name, and saves them",
+         ctx do
+      MishkaCmsCore.Settings.put(@memory_sites, [])
+      create_site!(name: "elsewhere", host: "elsewhere.localhost", active: true)
+      view = open(ctx.conn, @memory)
+
+      picker =
+        "[data-testid=settings-memory-sites] [id^=multi-select-memory-sites][id$=-site_ids]"
+
+      view
+      |> element(picker)
+      |> render_hook("relation_search", %{"filter" => "site_ids", "value" => ctx.site.name})
+
+      assert has_element?(view, "#{picker} [role=option]", ctx.site.name)
+      refute has_element?(view, "#{picker} [role=option]", "elsewhere")
+
+      view
+      |> element(picker)
+      |> render_hook("relation_toggle", %{
+        "filter" => "site_ids",
+        "id" => ctx.site.id,
+        "label" => ctx.site.name
+      })
+
+      settled(view)
+      assert has_element?(view, "[data-testid=settings-memory-dirty]", "Changes not saved")
+
+      view |> form("[data-testid=settings-memory-sites] form") |> render_submit()
+      settled(view)
+      refute has_element?(view, "[data-testid=settings-memory-dirty]")
+
+      assert MishkaCmsCore.Settings.get(@memory_sites, []) == [ctx.site.id]
+      assert MishkaAutomation.Memory.on?(ctx.site.id)
+      assert has_element?(view, picker, ctx.site.name)
+    end
+
+    test "a site admin reads whether memory runs are on, and that a master chooses", ctx do
+      MishkaCmsCore.Settings.put(@memory_sites, [])
+      view = open(ctx.site_conn, @memory)
+
+      assert has_element?(view, "[data-testid=settings-memory-sites]", "Off for this site")
+      assert has_element?(view, "[data-testid=settings-memory-master-only]")
+      refute has_element?(view, "[data-testid=settings-memory-sites] form")
+
+      MishkaCmsCore.Settings.put(@memory_sites, [ctx.site.id])
+      view = open(ctx.site_conn, @memory)
+      assert has_element?(view, "[data-testid=settings-memory-sites]", "On for this site")
+    end
+
+    test "a site admin cannot save the list" do
+      site_user = %{site_id: Ecto.UUID.generate()}
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.Settings.SitesForm
+               |> Ash.Changeset.for_create(:save, %{list: "memory", site_ids: []},
+                 actor: site_user,
+                 authorize?: false
+               )
+               |> Ash.create()
+    end
+
+    test "the CMS's own settings page does not draw the list as typed ids" do
+      [definition] =
+        for d <- MishkaAutomation.Hooks.AutomationSettings.definitions(),
+            d.key == @memory_sites,
+            do: d
+
+      refute MishkaCmsCore.Settings.visible?(definition, %{})
+    end
+  end
+
   describe "who may use it" do
     test "the three permission cards are under the roles, each with its way on", ctx do
       view = open(ctx.site_conn, @path <> "?section=who")

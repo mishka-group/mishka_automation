@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
   in view may write it, and for a language that is not on by default (Elixir) the sites that may.
 
   A master picks those sites by name in a search over the active sites, one page at a time
-  (`MishkaAutomation.Settings.ScriptSitesForm`), and saves the list for every site with the
+  (`MishkaAutomation.Settings.SitesForm`), and saves the list for every site with the
   language's Save, which sits on its title line so the open list never covers it, beside "Changes
   not saved" while the picks differ from what is kept; the list is
   the master-only setting `MishkaAutomation.ScriptLanguages.sites_key/1`, which the CMS's own
@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.{Plugins, ScriptLanguages}
-  alias MishkaAutomation.Settings.ScriptSitesForm
+  alias MishkaAutomation.Settings.SitesForm
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Settings
@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
     assign(socket, :dirty, dirty)
   end
 
-  defp heard(socket, {:form_saved, _mode, %ScriptSitesForm{language: key, site_ids: ids}}) do
+  defp heard(socket, {:form_saved, _mode, %SitesForm{list: "script:" <> key, site_ids: ids}}) do
     Toast.send_toast(
       :ok,
       ngettext(
@@ -176,11 +176,11 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
               <.live_component
                 module={MishkaGervaz.Form.Web.Live}
                 id={language.form_id}
-                resource={ScriptSitesForm}
+                resource={SitesForm}
                 current_user={@context.actor}
                 submit={:external}
                 notify_dirty
-                defaults={%{language: language.key, site_ids: language.ids}}
+                defaults={%{list: "script:" <> language.key, site_ids: language.ids}}
               />
               <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
                 {gettext(

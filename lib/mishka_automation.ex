@@ -164,7 +164,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Settings.StandInForm
     resource MishkaAutomation.Settings.SecretForm
     resource MishkaAutomation.Settings.SiteForm
-    resource MishkaAutomation.Settings.ScriptSitesForm
+    resource MishkaAutomation.Settings.SitesForm
 
     resource MishkaAutomation.Decisions.AnswerForm
     resource MishkaAutomation.Decisions.GiveForm

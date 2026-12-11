@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   | 30 | Triggers | `MishkaAutomationWeb.Triggers.Parts` registers it |
   | 40 | Chat channels | `MishkaAutomationWeb.Settings.Channels` |
   | 50 | Limits | `MishkaAutomationWeb.Settings.Limits` |
+  | 52 | Memory runs | `MishkaAutomationWeb.Settings.Memory` |
   | 55 | Script languages | `MishkaAutomationWeb.Settings.Scripts` |
   | 60 | Plugins | `MishkaAutomationWeb.Settings.Plugins` |
   | 70 | Step pipeline | `MishkaAutomationWeb.Settings.Pipeline` |
@@ -72,6 +73,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
         :channel_count
       ),
       part("limits", gettext_noop("Limits"), 50, "shield", Settings.Limits, :limit_count),
+      part("memory", gettext_noop("Memory runs"), 52, "bolt", Settings.Memory, :memory_count),
       part(
         "scripts",
         gettext_noop("Script languages"),
@@ -100,6 +102,10 @@ defmodule MishkaAutomationWeb.Settings.Parts do
       count: {__MODULE__, count}
     }
   end
+
+  @doc "Whether memory runs are on for the site (1 or 0); on All sites, how many sites may."
+  @spec memory_count(map()) :: non_neg_integer()
+  def memory_count(record), do: Settings.Memory.count(record)
 
   @doc "How many script languages the site may write (every language on All sites)."
   @spec script_count(map()) :: non_neg_integer()

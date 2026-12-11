@@ -18,7 +18,7 @@ core work for a list only Automation keeps.
    query. It gains `visible: false`, so the CMS's settings page no longer draws it as typed ids.
 2. **Automation draws it.** The Settings page has a Script languages part
    (`MishkaAutomationWeb.Settings.Scripts`, a page part like the others). For each language that is
-   not on by default, a master gets one gervaz form (`MishkaAutomation.Settings.ScriptSitesForm`)
+   not on by default, a master gets one gervaz form (`MishkaAutomation.Settings.SitesForm`, its `list` `"script:<language>"`)
    whose field is a `:relation` in `:search_multi` mode over the active sites
    (`MishkaAutomationWeb.Pickers.sites/2`): it searches by name and reads one page at a time.
    Saving writes the list for every site through `MishkaAutomation.Settings.Store.put/4` as the
@@ -26,6 +26,8 @@ core work for a list only Automation keeps.
 3. **A site admin reads, a master chooses.** A site admin sees whether their site may write each
    language and that a master chooses the sites.
 
-Any other setting that keeps site ids follows the same way. On 2026-12-11 there is no other: the
-Automation and core `:list` settings hold languages, frame origins, sitemap paths, permissions and
-addresses.
+Any other setting that keeps site ids follows the same way, through the same form with a `list`
+of its own. "Sites that may run workflows in memory" (`MishkaAutomation.Memory.sites_key/0`, #142)
+does since 2026-12-11: `visible: false`, the list `"memory"`, on the Memory runs part
+(`MishkaAutomationWeb.Settings.Memory`). The other Automation and core `:list` settings hold
+languages, frame origins, sitemap paths, permissions and addresses.

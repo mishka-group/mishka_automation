@@ -25,8 +25,8 @@ defmodule MishkaAutomation.Memory do
 
   A start is refused, and nothing runs, with:
 
-    * `:off`: a master has not turned memory runs on for the site (`sites_key/0`, Global
-      settings, as a script language is);
+    * `:off`: a master has not turned memory runs on for the site (`sites_key/0`, picked on
+      Automation's Settings page, Memory runs, as a script language's sites are);
     * `:not_memory_capable`: the version does not build a plan, or the workflow's level is below
       the lowest at which no step asks a person (`Plan.min_level`);
     * `:too_large`: the input is over `memory.max_input_kb`;
