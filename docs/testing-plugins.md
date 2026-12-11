@@ -12,7 +12,7 @@ on. Every snippet below ran as a test before it was written here.
 | `MishkaAutomation.Test.StepTypeCase` | one `use` line checks a step type's contract |
 | `MishkaAutomation.Test.PluginCase` | one `use` line checks a plugin of any other kind |
 | `MishkaAutomation.Test.Factory` | `create_project!/2`, `create_workflow!/2`, `published_workflow!/2`, `start_run!/2`, `live_workflow/2` |
-| `MishkaAutomation.Test.Engine` | `drain/1` runs the engine's queued jobs, `step_runs/2` reads what a run did |
+| `MishkaAutomation.Test.Engine` | `drain/1` runs the engine's queued jobs, `step_runs/2` reads what a run did, `crash_after_step/2` kills a run's job once its first step answered (a step run again) |
 | helpers of `Test.Case` | `automation_site/1`, `opts/1,2`, `plug_in/2,3`, `stub_net/1`, `watch_telemetry/1`, `queries/1` |
 
 ## Set up the project's suite

@@ -113,26 +113,7 @@ defmodule MishkaAutomation.Engine.OutboxTest do
   @tag :capture_log
   test "a job killed after its step ran runs it again and delivers each effect once", ctx do
     run = start_run!(%{workflow_id: workflow!(ctx).id}, opts(ctx))
-    handler = "outbox-killed-#{inspect(self())}"
-
-    :ok =
-      :telemetry.attach(
-        handler,
-        [:mishka_cms, :automation_piece, :stop],
-        fn _event, _measurements, _metadata, test ->
-          if self() != test, do: Process.exit(self(), :kill)
-        end,
-        self()
-      )
-
-    {:ok, job} =
-      Task.Supervisor.start_child(MishkaAutomation.Engine.Steps, fn ->
-        MishkaAutomation.Engine.Advance.run(run, ctx.admin)
-      end)
-
-    watched = Process.monitor(job)
-    assert_receive {:DOWN, ^watched, :process, ^job, :killed}
-    :telemetry.detach(handler)
+    :ok = crash_after_step(run, ctx.admin)
     assert effects(ctx, run) == []
 
     drain()

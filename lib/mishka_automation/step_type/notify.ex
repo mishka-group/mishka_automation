@@ -16,8 +16,12 @@ defmodule MishkaAutomation.StepType.Notify do
 
   The notification is of the type `automation:step:notify`, so a site may turn these off in its
   notification settings and a person for themselves (`MishkaCmsCore.Notify.setting_key/1`). It
-  names the person who started the run as its actor, the run and the step in its metadata, and is
-  sent with the step's key, so a step tried again within a minute tells nobody twice.
+  names the person who started the run as its actor, the run and the step in its metadata.
+
+  The step itself sends nothing (`repeat: :ours`): it resolves whom to tell and answers one effect
+  (`MishkaAutomation.Effect`), which the engine writes once with the step's settle and delivers
+  once (`deliver/2`) with the step's key, so a step run again after a crash or a retry tells
+  nobody twice.
 
   It changes the site and nothing outside it, a row in each person's bell (`effect: :undoable`,
   as a signal step's): it runs at the levels where a change on the site runs alone
@@ -28,7 +32,7 @@ defmodule MishkaAutomation.StepType.Notify do
 
   `[:mishka_cms, :automation_notify, :sent]` (`sent_event/0`) with `%{count: 1}` and `:site_id`,
   `:run_id`, `:step_id` and `:names` (how many names `to` holds) after the notification was handed
-  to the core.
+  to the core, when its effect is delivered.
   """
 
   use MishkaAutomation.StepType,
@@ -116,16 +120,8 @@ defmodule MishkaAutomation.StepType.Notify do
     output = sent(settings, data)
     audience = settings.to |> Notices.audience(site_id, run_id) |> on_site(site_id)
 
-    deliver(output, audience, context)
-
-    :telemetry.execute(@sent, %{count: 1}, %{
-      site_id: site_id,
-      run_id: run_id,
-      step_id: context[:step_id],
-      names: length(settings.to)
-    })
-
-    {:ok, %{outcome: "sent", output: output}}
+    {:ok,
+     %{outcome: "sent", output: output, effects: effects(output, audience, settings, context)}}
   end
 
   def run(_params, _context),
@@ -138,21 +134,64 @@ defmodule MishkaAutomation.StepType.Notify do
       "text" => Helpers.written(settings.text, data)
     }
 
-  defp deliver(_output, [], _context), do: :ok
+  defp effects(_output, [], _settings, _context), do: []
 
-  defp deliver(output, audience, context) do
+  defp effects(output, audience, settings, context),
+    do: [
+      %{
+        payload: %{
+          "title" => output["title"],
+          "text" => output["text"],
+          "step_id" => context[:step_id],
+          "actor_id" => actor_id(context[:actor]),
+          "names" => length(settings.to),
+          "users" => Keyword.get(audience, :users, []),
+          "tenant_permissions" => Keyword.get(audience, :tenant_permissions, [])
+        }
+      }
+    ]
+
+  defp actor_id(%{id: id}), do: id
+  defp actor_id(_nobody), do: nil
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  Delivers the notification a step answered (`MishkaAutomation.Effect`): hands it to the core
+  (`MishkaCmsCore.Notify.deliver/2`) with the step's key. A plugin of the core that stopped it is
+  not a failure.
+  """
+  @spec deliver(map(), map()) :: :ok | {:error, term()}
+  def deliver(payload, %{site_id: site_id, run_id: run_id, key: key}) do
+    audience =
+      Enum.reject(
+        [users: payload["users"] || [], tenant_permissions: payload["tenant_permissions"] || []],
+        fn {_key, value} -> value == [] end
+      )
+
     MishkaCmsCore.Notify.deliver(
       %{
         type: @type_name,
-        title: output["title"],
-        body: output["text"],
+        title: payload["title"],
+        body: payload["text"],
         icon: "hero-bell",
         source: "mishka_automation",
-        metadata: %{"run_id" => context.run_id, "step_id" => context[:step_id]}
+        metadata: %{"run_id" => run_id, "step_id" => payload["step_id"]}
       },
-      audience ++
-        [site_id: context.site_id, actor: context[:actor], dedup_key: context[:key]]
+      audience ++ [site_id: site_id, actor: payload["actor_id"], dedup_key: key]
     )
+    |> handed(payload, site_id, run_id)
+  end
+
+  defp handed({:error, :suppressed}, _payload, _site_id, _run_id), do: :ok
+  defp handed({:error, reason}, _payload, _site_id, _run_id), do: {:error, reason}
+
+  defp handed({:ok, _sent}, payload, site_id, run_id) do
+    :telemetry.execute(@sent, %{count: 1}, %{
+      site_id: site_id,
+      run_id: run_id,
+      step_id: payload["step_id"],
+      names: payload["names"]
+    })
   end
 
   # The users named by id are kept only when they belong to the run's site or to none (a master),

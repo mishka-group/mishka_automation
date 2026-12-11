@@ -17,6 +17,12 @@ defmodule MishkaAutomation.StepType.Signal do
   how many (`count`) and how deep in a chain of signals it was (`depth`). It starts something on
   the site, so its effect is `:undoable`: a sandbox run writes the signal down and sends nothing.
 
+  The step itself queues nothing (`repeat: :ours`): it reads which triggers listen and answers one
+  effect (`MishkaAutomation.Effect`), which the engine writes once with the step's settle and
+  delivers once (`deliver/2`): each trigger's `:hear` job, with the step's key as the event id, and
+  `once`, so a step run again after a crash or a retry starts no workflow twice, whatever the
+  trigger's own `dedupe`.
+
   A run that a signal started keeps how many signals led to it (`MishkaAutomation.Run`'s
   `signal_depth`). A step sends one more than its run's, and a depth over the site's
   `runs.signal_depth` (`MishkaAutomation.Settings.Defaults`, 5 when not set) is refused with a
@@ -39,6 +45,7 @@ defmodule MishkaAutomation.StepType.Signal do
     outcomes: ["sent"],
     settings: MishkaAutomation.StepType.Signal.Settings
 
+  alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Helpers
 
@@ -115,13 +122,7 @@ defmodule MishkaAutomation.StepType.Signal do
       payload = Helpers.filled(settings.data, data)
 
       heard =
-        MishkaAutomation.Resources.Actions.SignalTriggers.heard(
-          run.site_id,
-          settings.name,
-          payload,
-          depth: depth,
-          event_id: context[:key]
-        )
+        SignalTriggers.listening(run.site_id, settings.name, payload, event_id: context[:key])
 
       :telemetry.execute(@sent, %{count: length(heard)}, %{
         site_id: run.site_id,
@@ -138,9 +139,41 @@ defmodule MishkaAutomation.StepType.Signal do
            "count" => length(heard),
            "depth" => depth,
            "heard" => Enum.map(heard, &heard/1)
-         }
+         },
+         effects: effects(heard, payload, depth)
        }}
     end
+  end
+
+  defp effects([], _payload, _depth), do: []
+
+  defp effects(heard, payload, depth),
+    do: [
+      %{
+        payload: %{
+          "trigger_ids" => Enum.map(heard, & &1.id),
+          "data" => payload,
+          "depth" => depth
+        }
+      }
+    ]
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  Delivers the signal a step answered (`MishkaAutomation.Effect`): queues the `:hear` job of each
+  trigger that heard it and still listens, with the step's key as the event id and `once`.
+  """
+  @spec deliver(map(), map()) :: :ok
+  def deliver(%{"trigger_ids" => ids} = payload, %{site_id: site_id, key: key}) do
+    _queued =
+      SignalTriggers.hear(site_id, ids, %{
+        event_id: key,
+        payload: payload["data"] || %{},
+        depth: payload["depth"],
+        once: true
+      })
+
+    :ok
   end
 
   defp run_of(id) when is_binary(id) do

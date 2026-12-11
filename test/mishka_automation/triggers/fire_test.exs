@@ -180,6 +180,18 @@ defmodule MishkaAutomation.Triggers.FireTest do
     assert length(runs(ctx)) == 3
   end
 
+  test "a trigger with no dedupe starts a run per fire, but one that comes once only once", ctx do
+    row = Ash.Seed.update!(ctx.row, %{dedupe: false})
+
+    assert {:ok, %{outcome: :started}} = fire(row, %{event_id: "a"})
+    cancel_all(ctx)
+    assert {:ok, %{outcome: :started}} = fire(row, %{event_id: "a"})
+    cancel_all(ctx)
+    assert {:ok, %{outcome: :repeated}} = fire(row, %{event_id: "a", once: true})
+    assert {:ok, %{outcome: :started}} = fire(row, %{event_id: "b", once: true})
+    assert length(runs(ctx)) == 3
+  end
+
   describe "fires at the same instant" do
     defp at_once(row, ids) do
       ids

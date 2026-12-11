@@ -184,4 +184,58 @@ defmodule MishkaAutomation.StepTypes.SignalTest do
              "number" => 3
            }
   end
+
+  describe "a signal step run again" do
+    # A listener whose trigger keeps no dedupe: only the outbox stops a second start.
+    defp deaf_to_repeats!(ctx) do
+      listener = workflow!(ctx, "Listener", %{"type" => "manual"}, [wait_step()])
+
+      {:ok, _trigger} =
+        MishkaAutomation.add_trigger(
+          %{
+            workflow_id: listener.id,
+            type: "signal",
+            settings: %{"name" => "site.down"},
+            dedupe: false
+          },
+          ctx.opts
+        )
+
+      listener
+    end
+
+    defp sender!(ctx),
+      do: workflow!(ctx, "Sender", %{"type" => "manual"}, [send_step("site.down", %{})])
+
+    @tag :capture_log
+    test "a job killed after the step ran starts the listener once", ctx do
+      listener = deaf_to_repeats!(ctx)
+      run = start_run!(%{workflow_id: sender!(ctx).id}, ctx.opts)
+
+      :ok = crash_after_step(run, ctx.admin)
+      assert runs(ctx, listener) == []
+
+      drain()
+
+      assert Ash.get!(Run, run.id, ctx.opts).state == :succeeded
+      assert [%{started_by_kind: :signal}] = runs(ctx, listener)
+    end
+
+    test "its effect delivered twice starts the listener once", ctx do
+      listener = deaf_to_repeats!(ctx)
+      run = start_run!(%{workflow_id: sender!(ctx).id}, ctx.opts)
+      drain()
+
+      [effect] =
+        MishkaAutomation.Effect
+        |> Ash.Query.filter(run_id == ^run.id)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      context = %{site_id: ctx.site.id, run_id: run.id, key: effect.key, actor: ctx.admin}
+      assert :ok = MishkaAutomation.StepType.Signal.deliver(effect.payload, context)
+      drain()
+
+      assert [_once] = runs(ctx, listener)
+    end
+  end
 end

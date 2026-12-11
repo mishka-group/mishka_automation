@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Engine.Piece do
   of running the step twice, so the host may always start a piece again after a crash.
 
   A step whose type is harmless to repeat (`repeat: :harmless`, `MishkaAutomation.StepType`)
-  changes nothing outside its run, so a saved answer protects nothing: it runs the same Action
+  changes nothing outside its run, and one whose effects are ours (`repeat: :ours`) only answers
+  them as rows written once by key, so a saved answer protects nothing: it runs the same Action
   with Jido's immediate executor (`Jido.Exec.run/4`), in a task of
   `MishkaAutomation.Engine.Steps` with the piece's timeout, and writes no Durable record (no
   query; about 100 for a Durable piece). Its answers are the same as the Durable path's, a time
@@ -177,13 +178,14 @@ defmodule MishkaAutomation.Engine.Piece do
 
   @doc """
   Whether a piece of `step` runs as a Durable execution: every step but one whose type is
-  harmless to repeat (`MishkaAutomation.StepType.harmless?/1`); a type that is gone counts as
-  Durable.
+  harmless to repeat (`MishkaAutomation.StepType.harmless?/1`) or whose effects are ours
+  (`repeat: :ours`: it answers them as rows the engine writes once, `MishkaAutomation.Effect`,
+  and acts on nothing itself); a type that is gone counts as Durable.
   """
   @spec durable?(map()) :: boolean()
   def durable?(%{"type" => type}) do
     case Plugins.fetch(:step_types, type) do
-      {:ok, module} -> not StepType.harmless?(module)
+      {:ok, module} -> not (StepType.harmless?(module) or Plugins.values(module).repeat == :ours)
       :error -> true
     end
   end

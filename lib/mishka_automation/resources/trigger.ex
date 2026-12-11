@@ -333,6 +333,12 @@ defmodule MishkaAutomation.Trigger do
         description "How many workflow signals led here (`MishkaAutomation.StepType.Signal`); nil for any other source."
       end
 
+      argument :once, :boolean do
+        default false
+
+        description "The event id starts a run once whatever the trigger's `dedupe` (a signal step's outbox, `MishkaAutomation.Effect`)."
+      end
+
       change Changes.Hear
     end
 
@@ -349,6 +355,7 @@ defmodule MishkaAutomation.Trigger do
       argument :event_id, :string, constraints: [max_length: 200]
       argument :payload, :map
       argument :depth, :integer, constraints: [min: 0]
+      argument :once, :boolean, default: false
       run Actions.Fire
     end
 

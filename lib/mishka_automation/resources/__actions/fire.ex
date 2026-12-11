@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     2. Automation is on for the site (`MishkaAutomation.Settings.Switch`), else `skipped`;
     3. the workflow is live (active), else `skipped`;
     4. the same event id did not start (or queue) a run within the site's hours (`dedupe_hours`,
-       when the trigger keeps `dedupe`), else `repeated`;
+       when the trigger keeps `dedupe`, or always when the event comes `once`, from a signal
+       step's outbox), else `repeated`;
     5. the workflow was not started more than the site's `per_minute` times by its triggers in
        the last minute, else `skipped`;
     6. someone to run as: the workflow's owner, else the person who added the trigger, else
@@ -103,7 +104,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     locked(workflow, fn ->
       result =
         with :ok <- live(trigger, workflow),
-             :ok <- not_repeated(trigger, given[:event_id]),
+             :ok <- not_repeated(trigger, given[:event_id], given[:once]),
              :ok <- not_too_often(workflow),
              {:ok, actor} <- runs_as(workflow, trigger) do
           start(workflow, trigger, module, actor, Map.put(given, :hold, hold(workflow)))
@@ -209,10 +210,10 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     end
   end
 
-  defp not_repeated(%{dedupe: false}, _event_id), do: :ok
-  defp not_repeated(_trigger, nil), do: :ok
+  defp not_repeated(%{dedupe: false}, _event_id, once) when once != true, do: :ok
+  defp not_repeated(_trigger, nil, _once), do: :ok
 
-  defp not_repeated(trigger, event_id) do
+  defp not_repeated(trigger, event_id, _once) do
     since =
       DateTime.add(
         DateTime.utc_now(),

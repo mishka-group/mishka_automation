@@ -132,7 +132,7 @@ defmodule MishkaAutomation.StepType do
 
   The engine runs the Action as one step of a piece, a `Jido.Flow` started with
   `Jido.Durable.start/4` (ADR 0004), or with `Jido.Exec.run/4` and no Durable record when its type
-  is harmless to repeat (`MishkaAutomation.Engine.Piece`), with
+  is harmless to repeat or its effects are ours (`MishkaAutomation.Engine.Piece`), with
   `%{settings: built_settings, input: map}` and a context
   (`MishkaAutomation.Engine.Step.given/2`) that carries:
 
@@ -152,6 +152,9 @@ defmodule MishkaAutomation.StepType do
       It may add `log: [%{level: "info", message: text}]`: lines the engine writes in the step's
       log and the run's journal at that level (`debug`, `info`, `warn` or `error`), kept once per
       attempt (`MishkaAutomation.Engine.Lines.step_log/4`); a step never writes them itself.
+      A type that says `repeat: :ours` adds `effects: [%{payload: map}]` and performs nothing:
+      the engine writes each effect once by the step's key with the step's settle
+      (`MishkaAutomation.Effect`) and delivers it once through the type's `c:deliver/2`.
     * `{:ok, %{wait: %{until: DateTime.t()}}}`: wake again at that time.
     * `{:ok, %{wait: %{decision: map}}}`: stop until a person answers (`MishkaAutomation.Decision`
       in #11); the answer becomes the outcome. Besides `prompt`, `answered_by`, `form` and
@@ -316,6 +319,16 @@ defmodule MishkaAutomation.StepType do
       What a repeat of one step of this type does, from its stored settings (a map with string
       keys), when it depends on them: an HTTP GET is harmless, a POST to a receiver that ignores
       the key is unsafe. One of the four `:repeat` values; without it, the type's `:repeat`.
+      """
+
+    callback :deliver, [payload :: map(), context :: map()], :ok | {:error, term()},
+      optional: true,
+      doc: """
+      For a type whose effects are ours (`repeat: :ours`): delivers one effect a step of it
+      answered (`MishkaAutomation.Effect`), with its `payload` (string keys) and
+      `%{site_id:, run_id:, key:, actor:}`, `key` being the effect's own (the step's stable key).
+      It runs in the effect's job, in the transaction that marks it delivered; `{:error, why}`
+      tries it again later.
       """
 
     callback :seed, [], map(),

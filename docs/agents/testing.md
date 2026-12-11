@@ -45,7 +45,9 @@ lib/mishka_automation/test/plugin_case.ex     use MishkaAutomation.Test.PluginCa
 lib/mishka_automation/test/step_type_case.ex  use MishkaAutomation.Test.StepTypeCase, module: ...: the
                                               contract every step type passes
 lib/mishka_automation/test/engine.ex          MishkaAutomation.Test.Engine: drain/1 runs the engine's
-                                              queued jobs until none are left; step_runs/2
+                                              queued jobs until none are left; step_runs/2;
+                                              crash_after_step/2 kills a run's job once its
+                                              first step answered (a step run again)
 lib/mishka_automation/test/factory.ex         MishkaAutomation.Test.Factory: create_project!/2,
                                               create_workflow!/2, published_workflow!/2,
                                               start_run!/2, live_workflow/2, trigger_draft/1

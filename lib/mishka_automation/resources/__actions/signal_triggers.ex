@@ -12,14 +12,19 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   fires (`MishkaAutomation.Resources.Actions.Fire`). It answers how many triggers were queued; the
   cost when no trigger listens is one indexed read, and no site reads nothing.
 
-  A "Send a signal" step (`MishkaAutomation.StepType.Signal`) sends its `depth`, which each
-  started run keeps as its `signal_depth`, and reads which triggers heard it with `heard/4`.
+  A "Send a signal" step (`MishkaAutomation.StepType.Signal`) reads which triggers listen with
+  `listening/4` and queues nothing itself: its effect is a row of the outbox
+  (`MishkaAutomation.Effect`), whose delivery queues their `:hear` jobs once with `hear/3`, with
+  the step's key as the event id and `once`, so each trigger starts its workflow once for it
+  whatever its own `dedupe`. Its `depth` is kept by each started run as its `signal_depth`.
 
   When no trigger took it, it emits `MishkaAutomation.Resources.Actions.Fire.unmatched_event/0`
   and a `Logger.debug` line, and stores no signal.
   """
 
   use Ash.Resource.Actions.Implementation
+
+  require Ash.Query
 
   require Logger
 
@@ -45,32 +50,41 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   end
 
   @doc """
-  Sends the named signal `name` on `site_id` as `signal/4` does, and answers the triggers that
-  heard it (each queued a `:hear` job), for a step that says which ones did. `opts`: `:event_id`
-  and `:depth`.
+  The triggers of `site_id` that would hear the named signal `name` with `payload` (they listen on
+  it and their "Only when" holds), queueing nothing, for a step that says which ones will. `opts`:
+  `:event_id`.
   """
-  @spec heard(String.t(), String.t(), map(), keyword()) :: [Trigger.t()]
-  def heard(site_id, name, payload, opts) do
-    arguments = %{
-      type: "signal",
-      name: name,
-      payload: payload,
-      event_id: opts[:event_id],
-      depth: opts[:depth]
-    }
+  @spec listening(String.t(), String.t(), map(), keyword()) :: [Trigger.t()]
+  def listening(site_id, name, payload, opts),
+    do:
+      listening(site_id, %{
+        type: "signal",
+        name: name,
+        payload: payload,
+        event_id: opts[:event_id]
+      })
 
-    triggers(site_id, arguments)
+  @doc """
+  Queues the `:hear` job of each trigger of `site_id` in `trigger_ids` that still listens, with
+  `arguments` (`:event_id`, `:payload`, `:depth`, `:once`). One read; answers how many were queued.
+  """
+  @spec hear(String.t(), [String.t()], map()) :: non_neg_integer()
+  def hear(site_id, trigger_ids, arguments) do
+    Trigger
+    |> Ash.Query.for_read(:engine_read)
+    |> Ash.Query.filter(id in ^trigger_ids and on == true and is_nil(removed_at))
+    |> Ash.read!(tenant: site_id, context: @engine)
+    |> queue(arguments)
+    |> length()
   end
 
   @impl Ash.Resource.Actions.Implementation
   def run(%{arguments: arguments}, _opts, %{tenant: site_id}),
-    do: {:ok, site_id |> triggers(arguments) |> length()}
+    do: {:ok, site_id |> listening(arguments) |> queue(arguments) |> length()}
 
-  defp triggers(nil, _arguments), do: []
+  defp listening(nil, _arguments), do: []
 
-  defp triggers(site_id, %{type: type, name: name, payload: payload} = arguments) do
-    event_id = arguments[:event_id]
-
+  defp listening(site_id, %{type: type, name: name, payload: payload} = arguments) do
     listening =
       Trigger
       |> Ash.Query.for_read(:listening, %{type: type, name: name})
@@ -78,19 +92,22 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
     listening
     |> Enum.filter(&OnlyWhen.holds?(&1.settings["only_when"], payload))
-    |> Enum.map(fn trigger ->
-      AshOban.run_trigger(trigger, :hear,
-        action_arguments: %{event_id: event_id, payload: payload, depth: arguments[:depth]}
-      )
-
-      trigger
-    end)
     |> unmatched(length(listening), %{
       site_id: site_id,
       kind: type,
       name: name,
-      event_id: event_id
+      event_id: arguments[:event_id]
     })
+  end
+
+  defp queue(triggers, arguments) do
+    action_arguments =
+      arguments
+      |> Map.take([:event_id, :payload, :depth, :once])
+      |> Map.reject(fn {_name, value} -> is_nil(value) end)
+
+    Enum.each(triggers, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))
+    triggers
   end
 
   defp unmatched([], listening, meta) do

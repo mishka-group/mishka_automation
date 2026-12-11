@@ -121,4 +121,56 @@ defmodule MishkaAutomation.StepTypes.NotifyTest do
     assert step_run.output["title"] == "Order 7 is in"
     assert told(mate) == []
   end
+
+  describe "a notify step run again" do
+    @tag :capture_log
+    test "a job killed after the step ran tells each person once", ctx do
+      mate = create_user!(site_id: ctx.site.id, email: "mate@site.test")
+
+      draft = %{
+        "meta" => %{"name" => "Tell"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "g", "name" => "g"}],
+        "steps" => [notify_step(["user:" <> mate.id])]
+      }
+
+      workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+      run = start_run!(%{workflow_id: workflow.id, input: %{"order" => 1}}, opts(ctx))
+
+      :ok = crash_after_step(run, ctx.admin)
+      assert told(mate) == []
+
+      drain()
+
+      assert Ash.get!(Run, run.id, opts(ctx)).state == :succeeded
+      assert [_once] = told(mate)
+    end
+
+    test "its delivery job run again tells nobody twice", ctx do
+      ref = watch_telemetry([Notify.sent_event()])
+      mate = create_user!(site_id: ctx.site.id, email: "mate@site.test")
+      run = run!(ctx, [notify_step(["user:" <> mate.id])], %{input: %{"order" => 2}})
+
+      [effect] =
+        MishkaAutomation.Effect
+        |> Ash.Query.filter(run_id == ^run.id)
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      assert effect.state == :delivered
+
+      again =
+        effect
+        |> Ash.Changeset.for_update(:deliver, %{},
+          actor: ctx.admin,
+          context: %{private: %{ash_oban?: true}},
+          authorize?: false
+        )
+        |> Ash.update!()
+
+      assert again.state == :delivered
+      assert [_once] = told(mate)
+      assert_received {_event, ^ref, %{count: 1}, _meta}
+      refute_received {_event, ^ref, %{count: 1}, _meta}
+    end
+  end
 end

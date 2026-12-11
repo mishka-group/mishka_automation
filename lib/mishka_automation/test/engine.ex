@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Test.Engine do
   @moduledoc """
-  What engine tests share: running every queued job of the engine's queues, and reading what a
-  run left.
+  What engine tests share: running every queued job of the engine's queues, reading what a run
+  left, and killing a run's job after its step acted.
   """
 
   require Ash.Query
@@ -50,4 +50,40 @@ defmodule MishkaAutomation.Test.Engine do
     |> Ash.Query.sort(inserted_at: :asc)
     |> Ash.read!(opts)
   end
+
+  @doc """
+  Runs the job of `run` (`MishkaAutomation.Engine.Advance.run/2` as `actor`) and kills it the
+  moment its first step answered, before the engine writes that answer down: a crash after a step
+  acted. Answers once the job is dead; the next `drain/0` runs the step again.
+  """
+  @spec crash_after_step(Ash.Resource.Record.t(), Ash.Resource.Record.t()) :: :ok
+  def crash_after_step(run, actor) do
+    test = self()
+    handler = "automation-crash-#{inspect(test)}"
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:mishka_cms, :automation_piece, :stop],
+        &__MODULE__.killed/4,
+        test
+      )
+
+    {:ok, job} =
+      Task.Supervisor.start_child(MishkaAutomation.Engine.Steps, fn ->
+        MishkaAutomation.Engine.Advance.run(run, actor)
+      end)
+
+    watched = Process.monitor(job)
+
+    receive do
+      {:DOWN, ^watched, :process, ^job, :killed} -> :telemetry.detach(handler)
+    end
+  end
+
+  @doc false
+  def killed(_event, _measurements, _metadata, test) when test != self(),
+    do: Process.exit(self(), :kill)
+
+  def killed(_event, _measurements, _metadata, _test), do: :ok
 end

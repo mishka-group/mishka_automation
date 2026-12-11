@@ -26,8 +26,9 @@ defmodule MishkaAutomation.Test.Case do
       helpers (`create_site!/0`, `create_user_with_permissions!/2`, `errors_on/1`);
     * `MishkaAutomation.Test.Factory`: Automation's rows (`create_project!/1`,
       `create_workflow!/1`, `published_workflow!/1`, `start_run!/1`, `live_workflow/2`);
-    * `MishkaAutomation.Test.Engine`: running the engine's queued jobs (`drain/1`) and reading a
-      run's step runs (`step_runs/2`);
+    * `MishkaAutomation.Test.Engine`: running the engine's queued jobs (`drain/1`), reading a
+      run's step runs (`step_runs/2`) and a job killed after its step acted
+      (`crash_after_step/2`);
     * this module's helpers below.
 
   The contracts of a plugin are their own cases: `MishkaAutomation.Test.StepTypeCase` and
