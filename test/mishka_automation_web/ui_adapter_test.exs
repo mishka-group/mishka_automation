@@ -56,6 +56,25 @@ defmodule MishkaAutomationWeb.UIAdapterTest do
     end
   end
 
+  test "on a phone a window fills the screen, square, its footer under a scrolling body" do
+    html =
+      render_component(&UIAdapter.window/1,
+        id: "new-thing",
+        title: "New thing",
+        inner_block: [],
+        footer: [%{inner_block: fn _changed, _arg -> "Save" end}]
+      )
+
+    panel = html |> LazyHTML.from_fragment() |> LazyHTML.query("#new-thing-panel")
+    classes = panel |> LazyHTML.attribute("class") |> hd() |> String.split()
+
+    for class <- ~w(max-sm:inset-0 max-sm:h-dvh max-sm:w-full sm:rounded-[20px]),
+        do: assert(class in classes, class)
+
+    refute "rounded-[20px]" in classes
+    refute "max-sm:h-fit" in classes
+  end
+
   test "a toggle with a label is one card that holds its switch, its label and its note" do
     html =
       render_component(&UIAdapter.toggle_input/1,
