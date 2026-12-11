@@ -180,7 +180,7 @@ defmodule MishkaAutomation.Trust.StepReviewTest do
 
     run = reread(ctx, run)
     assert run.state == :failed
-    assert run.error =~ "Step a failed: step a failed"
+    assert run.error =~ "Do a failed: step a failed"
     assert {calls(run, "a"), calls(run, "b")} == {1, 0}
   end
 
@@ -260,7 +260,7 @@ defmodule MishkaAutomation.Trust.StepReviewTest do
 
     failed = reread(ctx, failed)
     assert failed.state == :failed
-    assert failed.error =~ "Step a failed"
+    assert failed.error =~ "Do a failed"
 
     assert Card.expired_text(card.decision) ==
              "Nobody answered in time, so it was not tried again. The failure went on: the run failed"

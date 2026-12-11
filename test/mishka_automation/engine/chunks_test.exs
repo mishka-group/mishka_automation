@@ -108,6 +108,15 @@ defmodule MishkaAutomation.Engine.ChunksTest do
     assert Enum.map(merged(ctx, run), & &1["status"]) == ["ok", "failed", "ok"]
   end
 
+  test "a failed item's error names its step by the name the builder gave it", ctx do
+    named = Map.put(work("get", 1), "name", "Get the order")
+    run = run!(ctx, %{"on_failure" => "continue"}, [named], [1, %{"fail" => true}])
+
+    assert [nil, error] = Enum.map(merged(ctx, run), & &1["error"])
+    assert error =~ "Get the order failed: "
+    refute error =~ "get failed"
+  end
+
   test "under stop a failed item fails the group", ctx do
     run = run!(ctx, %{}, [work("get", 1)], [1, %{"fail" => true}])
     assert run.state == :failed

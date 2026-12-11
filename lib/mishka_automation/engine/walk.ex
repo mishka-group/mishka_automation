@@ -113,6 +113,8 @@ defmodule MishkaAutomation.Engine.Walk do
 
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece, Subflow}
+
+  import MishkaAutomation.Engine.Helpers, only: [step_name: 1, step_name: 2]
   alias MishkaAutomation.{Shapes, StepType}
   alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -927,10 +929,13 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   # A step failed for good: its "error" edge, or the cursor fails with its message.
-  defp failed_on(state, %{"id" => id}, message) do
+  defp failed_on(state, %{"id" => id} = step, message) do
     case edge(state, id, "error") do
-      nil -> fail(state, gettext("Step %{id} failed: %{message}", id: id, message: message))
-      _edge -> state |> put_step(id, "error", %{"error" => message}) |> follow("error")
+      nil ->
+        fail(state, gettext("%{step} failed: %{error}", step: step_name(step), error: message))
+
+      _edge ->
+        state |> put_step(id, "error", %{"error" => message}) |> follow("error")
     end
   end
 
@@ -980,11 +985,6 @@ defmodule MishkaAutomation.Engine.Walk do
         step: step_name(step)
       )
 
-  defp step_name(%{"name" => name}) when is_binary(name) and name != "", do: name
-  defp step_name(%{"id" => id}), do: id
-
-  defp named(state, id), do: step_name(state.steps[id] || %{"id" => id})
-
   defp take(edge, state) do
     key = "#{edge.from}>#{edge.to}:#{edge.on}"
     taken = (get_in(state.data, ["edges", key]) || 0) + 1
@@ -999,8 +999,8 @@ defmodule MishkaAutomation.Engine.Walk do
   defp over(true, %{exhausted_to: nil} = edge, _key, _taken, state) do
     message =
       gettext("The loop from %{from} to %{to} reached its limit.",
-        from: named(state, edge.from),
-        to: named(state, edge.to)
+        from: step_name(state.steps, edge.from),
+        to: step_name(state.steps, edge.to)
       )
 
     fail(state, message)

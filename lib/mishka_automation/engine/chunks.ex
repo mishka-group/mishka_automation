@@ -54,6 +54,8 @@ defmodule MishkaAutomation.Engine.Chunks do
   alias MishkaAutomation.Engine
   alias MishkaAutomation.Engine.{Data, Hooks, Lines, Piece, Walk}
 
+  import MishkaAutomation.Engine.Helpers, only: [step_name: 2]
+
   @size 50
   @core_rules [{"all", "fail"}, {"all", "continue"}, {"count", "fail"}, {"count", "continue"}]
 
@@ -357,21 +359,22 @@ defmodule MishkaAutomation.Engine.Chunks do
     end
   end
 
-  defp moved(cursor, %{status: :ok}, _state, id),
-    do: %{
-      cursor
-      | status: :failed,
-        error: gettext("Step %{id} waited, which a chunk cannot do.", id: id)
-    }
-
-  defp moved(cursor, %{status: :error, error: error}, _state, id),
+  defp moved(cursor, %{status: :ok}, state, id),
     do: %{
       cursor
       | status: :failed,
         error:
-          gettext("Step %{id} failed: %{message}",
-            id: id,
-            message: error_message(error)
+          gettext("%{step} waited, which a chunk cannot do.", step: step_name(state.steps, id))
+    }
+
+  defp moved(cursor, %{status: :error, error: error}, state, id),
+    do: %{
+      cursor
+      | status: :failed,
+        error:
+          gettext("%{step} failed: %{error}",
+            step: step_name(state.steps, id),
+            error: error_message(error)
           )
     }
 
