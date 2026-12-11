@@ -6,8 +6,15 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
   @moduledoc """
   A copy of the workflow `:workflow_id` (#56, "Duplicate"): a draft named "<name> (copy)" at
   level 1, in the same project, with the same owner, the same draft (its steps and its trigger)
-  and the same settings. The person reads the workflow they copy, so one they may not see is
-  "not found"; making the copy needs the `editor` role in its project, as making any workflow does.
+  and the same settings, how it runs among them. The person reads the workflow they copy, so one
+  they may not see is "not found"; making the copy needs the `editor` role in its project, as
+  making any workflow does.
+
+  The level starts again at 1: trust is earned by each workflow's own runs, and the toast says so.
+  How it runs is a setting like the rest: a copy of a memory workflow runs in memory too, unless a
+  master has since turned memory runs off for the site (`MishkaAutomation.Memory.on?/1`), when it
+  runs durable, as `MishkaAutomation.Resources.Validations.MemoryOn` would let no one choose
+  memory there.
   """
 
   use Ash.Resource.Change
@@ -24,7 +31,8 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
     :tell_owner,
     :max_parallel_runs,
     :step_retries,
-    :keep_days
+    :keep_days,
+    :memory_at_once
   ]
 
   @doc "The settings a copy takes from the workflow it copies."
@@ -59,9 +67,20 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
     |> Changeset.force_change_attributes(
       source
       |> Map.take(@settings)
-      |> Map.merge(%{name: name, project_id: source.project_id, owner_id: source.owner_id})
+      |> Map.merge(%{
+        name: name,
+        project_id: source.project_id,
+        owner_id: source.owner_id,
+        run_mode: run_mode(source)
+      })
     )
     |> Draft.put(draft)
     |> Changeset.force_change_attribute(:level, 1)
   end
+
+  defp run_mode(%{run_mode: :memory, site_id: site_id}) do
+    if MishkaAutomation.Memory.on?(site_id), do: :memory, else: :durable
+  end
+
+  defp run_mode(_durable), do: :durable
 end

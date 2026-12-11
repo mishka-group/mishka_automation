@@ -528,6 +528,20 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert render(view) =~ "Archive &quot;Weekly digest&quot;?"
   end
 
+  test "Duplicate copies how it runs and its memory limit, and starts the copy at level 1", ctx do
+    {:ok, _on} = MishkaCmsCore.Settings.put(MishkaAutomation.Memory.sites_key(), [ctx.site.id])
+
+    workflow =
+      ctx |> live!() |> Ash.Seed.update!(%{run_mode: :memory, memory_at_once: 40, level: 2})
+
+    copy = MishkaAutomation.duplicate_workflow!(workflow.id, ctx.opts)
+    assert {copy.run_mode, copy.memory_at_once, copy.level} == {:memory, 40, 1}
+
+    {:ok, _off} = MishkaCmsCore.Settings.put(MishkaAutomation.Memory.sites_key(), [])
+    copy = MishkaAutomation.duplicate_workflow!(workflow.id, ctx.opts)
+    assert copy.run_mode == :durable
+  end
+
   describe "several runs at once" do
     defp older!(ctx, workflow, set, minutes),
       do:
