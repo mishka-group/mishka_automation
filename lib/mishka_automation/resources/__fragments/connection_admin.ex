@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.Settings.ConnectionCells
 
   mishka_gervaz do
@@ -243,7 +244,7 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
           show_on :create
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
           end
         end
 

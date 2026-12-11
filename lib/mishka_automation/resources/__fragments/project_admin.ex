@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.Projects.Cells
 
   @square "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] p-0 text-[#5c5a54] [&>.lbl]:sr-only"
@@ -212,7 +213,7 @@ defmodule MishkaAutomation.Resources.Fragments.ProjectAdmin do
           show_on :create
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
           end
         end
 

@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Template.Page.AnswersForm
   alias MishkaAutomationWeb.Pickers
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -85,7 +86,7 @@ defmodule MishkaAutomation.Template.Page.UseForm do
           show_on :create
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
           end
         end
       end

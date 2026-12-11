@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Alert do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Resources.Validations.SitePeople
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -143,7 +144,7 @@ defmodule MishkaAutomation.Alert do
           mode :search
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
           end
         end
 

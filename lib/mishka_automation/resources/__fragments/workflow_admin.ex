@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.FormState
@@ -649,7 +650,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
           ui do
             span 2
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
           end
         end
 

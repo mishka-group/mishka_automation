@@ -64,6 +64,7 @@ defmodule MishkaAutomation.SavedTemplate do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Resources.Changes.{RefreshTemplate, TemplateEvent}
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -117,13 +118,13 @@ defmodule MishkaAutomation.SavedTemplate do
         field :site_id, :relation do
           restricted true
           show_on :create
-          readonly fn state -> Map.has_key?(state.defaults || %{}, :site_id) end
+          readonly &SiteField.handed?/1
           display_field :name
           search_field :name
           mode :search
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
           end
         end
 

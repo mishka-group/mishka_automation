@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Decisions.DeckForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.Pickers
 
   mishka_gervaz do
@@ -49,7 +50,7 @@ defmodule MishkaAutomation.Decisions.DeckForm do
           include_nil fn -> dgettext("mishka_gervaz", "All sites") end
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
             placeholder fn -> dgettext("mishka_gervaz", "All sites") end
             empty_text fn -> dgettext("mishka_gervaz", "No site matches") end
           end

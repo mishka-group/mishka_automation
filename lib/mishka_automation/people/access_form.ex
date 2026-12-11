@@ -28,6 +28,7 @@ defmodule MishkaAutomation.People.AccessForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomationWeb.Pickers
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -59,13 +60,13 @@ defmodule MishkaAutomation.People.AccessForm do
           resource MishkaCmsCore.Runtime.Site
           restricted true
           show_on :create
-          readonly fn state -> Map.has_key?(state.defaults || %{}, :site_id) end
+          readonly &SiteField.handed?/1
           display_field :name
           search_field :name
           mode :search
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
           end
         end
 

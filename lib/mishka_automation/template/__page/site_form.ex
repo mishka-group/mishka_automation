@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Template.Page.SiteForm do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource, AshLua.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Helpers.SiteField
+
   mishka_gervaz do
     form do
       identity do
@@ -49,7 +51,7 @@ defmodule MishkaAutomation.Template.Page.SiteForm do
           show_on :create
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Site") end
+            label &SiteField.label/0
           end
         end
       end
