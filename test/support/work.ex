@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Test.Work do
     summary: "Counts its calls.",
     kind: :tool,
     effect: :undoable,
+    repeat: :keyed,
     outcomes: ["ok"]
 
   @table :automation_test_effects

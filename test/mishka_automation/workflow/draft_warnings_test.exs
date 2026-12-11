@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Workflow.DraftWarningsTest do
       summary: "Takes a payment.",
       kind: :tool,
       effect: :permanent,
+      repeat: :unsafe,
       outcomes: ["ok"]
 
     @impl Jido.Action

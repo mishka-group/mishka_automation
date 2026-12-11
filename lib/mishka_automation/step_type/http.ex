@@ -42,6 +42,7 @@ defmodule MishkaAutomation.StepType.Http do
     summary: "Sends one HTTP request and passes the answer to the next step.",
     kind: :tool,
     effect: :outside,
+    repeat: :keyed,
     reads_when: %{method: [nil, "GET", "HEAD"]},
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Http.Settings
@@ -131,6 +132,23 @@ defmodule MishkaAutomation.StepType.Http do
   @impl MishkaAutomation.StepType
   @doc "The answer of the server."
   def output, do: Output
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  What a repeat of a step with these stored settings does: a GET or HEAD only reads, so it is
+  harmless; any other method sends the step's key and needs its receiver to honour it.
+  """
+  def repeat_of(settings) do
+    case reads?(settings) do
+      true -> :harmless
+      false -> :keyed
+    end
+  end
+
+  defp reads?(settings) do
+    method = settings |> Map.get("method", "GET") |> to_string() |> String.upcase()
+    method in ["GET", "HEAD"]
+  end
 
   @impl MishkaAutomation.StepType
   @doc "The words of its Setup's fields."

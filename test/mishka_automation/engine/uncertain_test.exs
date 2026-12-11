@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
       summary: "Its process is killed on the first attempt.",
       kind: :tool,
       effect: :outside,
+      repeat: :keyed,
       outcomes: ["ok"]
 
     @impl Jido.Action

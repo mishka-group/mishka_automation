@@ -61,6 +61,7 @@ defmodule MishkaAutomation.StepTypesTest do
         summary: "Pings.",
         kind: :tool,
         effect: :outside,
+        repeat: :keyed,
         outcomes: ["ok"]
       }
 
@@ -86,6 +87,49 @@ defmodule MishkaAutomation.StepTypesTest do
           do: assert({:ok, %{repeat: ^repeat}} = StepType.builder(Map.put(good, :repeat, repeat)))
 
       assert {:error, _errors} = StepType.builder(Map.put(good, :repeat, :twice))
+    end
+
+    test "a step type with an effect must say what a repeat of it does" do
+      ping = %{
+        key: "ext.ping",
+        label: "Ping",
+        summary: "Pings.",
+        kind: :tool,
+        effect: :outside,
+        outcomes: ["ok"]
+      }
+
+      assert {:error, errors} = StepType.builder(ping)
+      assert inspect(errors) =~ "repeat"
+      assert {:ok, _type} = StepType.builder(Map.put(ping, :effect, :none))
+
+      for module <- Plugins.all(:step_types),
+          Plugins.values(module).effect != :none,
+          do: assert(Plugins.values(module).repeat, inspect(module))
+
+      assert_raise CompileError, ~r/repeat/, fn ->
+        Code.compile_string("""
+        defmodule MishkaAutomation.StepTypesTest.NoRepeat do
+          use MishkaAutomation.StepType,
+            key: "ext.no_repeat",
+            label: "No repeat",
+            summary: "Acts.",
+            kind: :tool,
+            effect: :outside,
+            outcomes: ["ok"]
+        end
+        """)
+      end
+    end
+
+    test "a step's repeat comes from its type, or from its settings when the type reads them" do
+      assert StepType.repeat(%{"type" => "flow.log", "settings" => %{}}) == :harmless
+      assert StepType.repeat(%{"type" => "cms.notify"}) == :ours
+      assert StepType.repeat(%{"type" => "signal"}) == :ours
+      assert StepType.repeat(%{"type" => "http", "settings" => %{"method" => "POST"}}) == :keyed
+      assert StepType.repeat(%{"type" => "http", "settings" => %{"method" => "get"}}) == :harmless
+      assert StepType.repeat(%{"type" => "http", "settings" => %{}}) == :harmless
+      assert StepType.repeat(%{"type" => "gone"}) == :unsafe
     end
 
     test "every core step type that changes nothing outside its run is harmless to repeat" do
@@ -240,7 +284,12 @@ defmodule MishkaAutomation.StepTypesTest do
 
     test "a filled address that points inside the network is refused, and never sent" do
       test = self()
-      Req.Test.stub(Net, fn conn -> send(test, :reached) && Req.Test.json(conn, %{}) end)
+
+      Req.Test.stub(Net, fn conn ->
+        send(test, :reached)
+        Req.Test.json(conn, %{})
+      end)
+
       http = settings(Http, %{"url" => "http://{{input.host}}/admin"})
 
       for host <- ["127.0.0.1", "10.0.0.5", "169.254.169.254"] do
@@ -253,7 +302,12 @@ defmodule MishkaAutomation.StepTypesTest do
 
     test "a header's value that is not one line once filled is refused, and never sent" do
       test = self()
-      Req.Test.stub(Net, fn conn -> send(test, :reached) && Req.Test.json(conn, %{}) end)
+
+      Req.Test.stub(Net, fn conn ->
+        send(test, :reached)
+        Req.Test.json(conn, %{})
+      end)
+
       http = settings(Http, %{"url" => @public, "headers" => %{"x-note" => "{{input.note}}"}})
 
       assert {:error, %{details: %{reason: %{retryable: false}}}} =

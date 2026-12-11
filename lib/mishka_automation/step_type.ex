@@ -16,6 +16,7 @@ defmodule MishkaAutomation.StepType do
           summary: "Sends one request and reports how long it took.",
           kind: :tool,
           effect: :outside,
+          repeat: :keyed,
           outcomes: ["ok"],
           settings: MyExtension.StepType.Ping.Settings
 
@@ -41,11 +42,15 @@ defmodule MishkaAutomation.StepType do
       `:undoable` (changes that can be undone), `:outside` (reaches another system) or
       `:permanent` (cannot be taken back).
     * `:repeat`: what running a step of it a second time does, after a crash, a kill or a
-      timeout (#141): `:harmless` (it changes nothing outside the run, so the engine runs it with
-      no Durable record and a repeat only gives the same answer again), `:ours` (its effect is a
-      row the engine writes once by key), `:keyed` (it sends the step's key and needs the
-      receiver to honour it) or `:unsafe` (a repeat may do its effect twice). `nil` when not
-      given: the engine keeps its saved answer in a Durable record, as for any step that acts.
+      timeout: `:harmless` (it changes nothing outside the run, so the engine runs it with no
+      Durable record and a repeat only gives the same answer again), `:ours` (its effect is a row
+      the engine writes once by key), `:keyed` (it sends the step's key, `:key` in its context,
+      and needs the receiver to honour it) or `:unsafe` (a repeat may do its effect twice, so a
+      step of it is tried once). **Required for a type with an effect** (a `CompileError`
+      without it); `nil` when a type with no effect says nothing, and the engine then keeps its
+      answer in a Durable record. A step's own value may depend on its settings
+      (`c:repeat_of/1`); `repeat/1` reads it. The guide "When a step runs twice" says which to
+      pick.
     * `:outcomes`: the names its edges may follow, such as `["ok"]` or `["true", "false"]`.
       `"error"` is always possible and never listed.
     * `:failures`: the outcomes of `:outcomes` that mean it did not go well, such as
@@ -92,6 +97,7 @@ defmodule MishkaAutomation.StepType do
           summary: "Sends a message to a chat.",
           kind: :tool,
           effect: :outside,
+          repeat: :unsafe,
           outcomes: ["sent", "blocked"],
           failures: ["blocked"],
           sandbox_runs: true,
@@ -125,7 +131,9 @@ defmodule MishkaAutomation.StepType do
   ## Running
 
   The engine runs the Action as one step of a piece, a `Jido.Flow` started with
-  `Jido.Durable.start/4` (ADR 0004), with `%{settings: built_settings, input: map}` and a context
+  `Jido.Durable.start/4` (ADR 0004), or with `Jido.Exec.run/4` and no Durable record when its type
+  is harmless to repeat (`MishkaAutomation.Engine.Piece`), with
+  `%{settings: built_settings, input: map}` and a context
   (`MishkaAutomation.Engine.Step.given/2`) that carries:
 
     * `:run_id`, `:step_id`, `:visit`, and `:key`, the stable `run:step:visit` key a step with an
@@ -302,6 +310,14 @@ defmodule MishkaAutomation.StepType do
       Without it, `"rejected"`.
       """
 
+    callback :repeat_of, [settings :: map()], atom(),
+      optional: true,
+      doc: """
+      What a repeat of one step of this type does, from its stored settings (a map with string
+      keys), when it depends on them: an HTTP GET is harmless, a POST to a receiver that ignores
+      the key is unsafe. One of the four `:repeat` values; without it, the type's `:repeat`.
+      """
+
     callback :seed, [], map(),
       optional: true,
       doc: """
@@ -351,6 +367,16 @@ defmodule MishkaAutomation.StepType do
       not is_list(failures) or not Enum.all?(failures, &(&1 in outcomes)) ->
         {:error,
          %{field: :failures, action: :failures, message: "Failures are among its outcomes."}}
+
+      Map.get(attrs, :effect) not in [nil, :none] and is_nil(Map.get(attrs, :repeat)) ->
+        {:error,
+         %{
+           field: :repeat,
+           action: :repeat,
+           message:
+             "A step type with an effect says what a repeat of it does: " <>
+               "repeat: :harmless, :ours, :keyed or :unsafe."
+         }}
 
       true ->
         {:ok, attrs}
@@ -406,6 +432,30 @@ defmodule MishkaAutomation.StepType do
   @spec failures(t() | map()) :: [String.t()]
   def failures(%{failures: failures}) when is_list(failures), do: ["error" | failures]
   def failures(_info), do: ["error"]
+
+  @doc """
+  What a repeat of `step` (a stored step, `%{"type" => key, "settings" => map}`) does: its type's
+  `c:repeat_of/1` on its settings when the type has one, else the type's `:repeat`; `:harmless`
+  for a type with no effect that says nothing, `:unsafe` for a type that is gone.
+  """
+  @spec repeat(map()) :: repeat()
+  def repeat(%{"type" => type} = step) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> repeat_of(module, Map.get(step, "settings") || %{})
+      :error -> :unsafe
+    end
+  end
+
+  defp repeat_of(module, settings) do
+    case function_exported?(module, :repeat_of, 1) do
+      true -> module.repeat_of(settings)
+      false -> declared(Plugins.values(module))
+    end
+  end
+
+  defp declared(%{repeat: nil, effect: :none}), do: :harmless
+  defp declared(%{repeat: nil}), do: :unsafe
+  defp declared(%{repeat: repeat}), do: repeat
 
   @doc """
   Whether a step of the type `module` is safe to repeat (`repeat: :harmless`), so the engine runs

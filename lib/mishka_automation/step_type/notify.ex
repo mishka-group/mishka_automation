@@ -37,6 +37,7 @@ defmodule MishkaAutomation.StepType.Notify do
     summary: "Puts a notification in the bell of the people it names.",
     kind: :tool,
     effect: :undoable,
+    repeat: :ours,
     outcomes: ["sent"],
     settings: MishkaAutomation.StepType.Notify.Settings
 

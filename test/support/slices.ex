@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Test.Slices do
     summary: "Works in five calls.",
     kind: :tool,
     effect: :undoable,
+    repeat: :keyed,
     outcomes: ["ok"]
 
   @impl Jido.Action

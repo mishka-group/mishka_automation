@@ -54,6 +54,7 @@ defmodule MyExtension.StepType.Ping do
     summary: "Answers pong.",
     kind: :tool,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["ok"]
 
   @impl Jido.Action
@@ -68,6 +69,11 @@ defmodule MyExtension.AutomationSteps do
     do: {:reply, %{data | modules: modules ++ [MyExtension.StepType.Ping]}}
 end
 ```
+
+`repeat: :harmless` says a second run of it changes nothing, so the engine keeps no Durable record
+for it. A step type with an effect (`effect: :undoable`, `:outside` or `:permanent`) must say what a
+repeat of it does (`:ours`, `:keyed` or `:unsafe`), or it does not compile; see "When a step runs
+twice".
 
 Its contract is one line: its key, label and summary, its settings and the form the One step type
 page draws.

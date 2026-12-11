@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Test.Message do
     summary: "Sends a chat message.",
     kind: :tool,
     effect: :outside,
+    repeat: :keyed,
     outcomes: ["sent", "blocked"],
     failures: ["blocked"],
     sandbox_runs: true,

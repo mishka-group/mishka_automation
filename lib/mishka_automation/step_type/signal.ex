@@ -35,6 +35,7 @@ defmodule MishkaAutomation.StepType.Signal do
     summary: "Sends a named signal, so the workflows that listen for it start.",
     kind: :auto,
     effect: :undoable,
+    repeat: :ours,
     outcomes: ["sent"],
     settings: MishkaAutomation.StepType.Signal.Settings
 

@@ -183,6 +183,13 @@ How many steps of one site's runs and branches run at the same time (`automation
 4); a job that finds its site at it snoozes a few seconds and spends no attempt.
 _Avoid_: concurrency, parallel steps, runs at once (that is how many runs, not steps)
 
+**Effect**:
+What a step changes outside its run, as its step type declares it (`effect:`): **none** (it only
+reads), **undoable** (a change the site can take back, such as a notification), **outside** (a
+change in another system, such as a call to a web address) or **permanent**. The autonomy level
+reads it, and a step with an effect also says what a repeat of it does.
+_Avoid_: side effect (say which of the four), action (a Jido Action is the code a step runs)
+
 **Repeat**:
 What running a step a second time does, after a crash, a kill or a timeout, as its step type
 declares it (`repeat:`): **harmless** (it changes nothing outside the run; the engine keeps no
