@@ -195,6 +195,14 @@ defmodule MishkaAutomation.CrossSiteTest do
         context: @engine
       )
 
+    {:ok, webhook} =
+      MishkaAutomation.add_trigger(
+        %{workflow_id: workflow.id, type: "webhook", settings: %{"verify" => "hmac_sha256"}},
+        opts
+      )
+
+    {:ok, _renewed} = Scope.update(webhook, :new_secret, admin)
+
     {:ok, _draft} =
       MishkaAutomation.save_draft_as(
         %{workflow_id: workflow.id, name: "Before", draft: @draft},
@@ -783,6 +791,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Trigger, :hear},
     {Trigger, :fire},
     {Trigger, :signal},
+    {MishkaAutomation.TriggerChange, :record},
     {Signal, :store},
     {Signal, :refused},
     {LogExport, :build},
