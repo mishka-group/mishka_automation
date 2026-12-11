@@ -1271,6 +1271,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> Enum.with_index(1)
 
     by_key = passed_through(made, draft, piped)
+    names = Map.new(draft.groups, &{&1.key, &1.name})
 
     catches =
       draft.groups
@@ -1293,7 +1294,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       piped
       |> Enum.group_by(fn {pipe, _n} -> {pipe.from, pipe.on || by_key[pipe.from].on} end)
       |> Enum.sort_by(fn {_bucket, [{_pipe, n} | _]} -> n end)
-      |> Enum.map(fn {{_from, on}, pipes} -> pipe_chain(pipes, on, by_key) end)
+      |> Enum.map(fn {{_from, on}, pipes} -> pipe_chain(pipes, on, by_key, names) end)
       |> Enum.unzip()
 
     steps =
@@ -1609,7 +1610,7 @@ defmodule MishkaAutomation.Workflow.Draft do
     first ++ rest
   end
 
-  defp pipe_chain(pipes, on, by_key) do
+  defp pipe_chain(pipes, on, by_key, names) do
     {conditional, plain} = Enum.split_with(pipes, fn {pipe, _n} -> conditional?(pipe) end)
     [{first, _n} | _] = pipes
     start = {by_key[first.from].exit, on}
@@ -1619,7 +1620,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       conditional
       |> Enum.zip(nexts)
       |> Enum.reduce({[], [], start}, fn {{pipe, n}, next}, {steps, edges, {from, from_on}} ->
-        check = condition_step(pipe, n)
+        check = condition_step(pipe, n, names)
         into = entered(from, check.id, from_on, n)
 
         out =
@@ -1676,17 +1677,17 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp conditional?(%{script: script}) when is_binary(script), do: true
   defp conditional?(pipe), do: pipe.condition != nil
 
-  defp condition_step(%{script: script} = pipe, n) when is_binary(script) do
+  defp condition_step(%{script: script} = pipe, n, names) when is_binary(script) do
     %{
       id: "pipe" <> @made <> Integer.to_string(n),
       type: "condition",
-      name: pipe.label || gettext("Pipe %{n}", n: n),
+      name: check_name(pipe, n, names),
       pipe: n,
       settings: %{"script" => script}
     }
   end
 
-  defp condition_step(pipe, n) do
+  defp condition_step(pipe, n, names) do
     rule = %{
       "path" => pipe.condition.value,
       "op" => pipe.condition.is,
@@ -1696,10 +1697,24 @@ defmodule MishkaAutomation.Workflow.Draft do
     %{
       id: "pipe" <> @made <> Integer.to_string(n),
       type: "condition",
-      name: pipe.label || gettext("Pipe %{n}", n: n),
+      name: check_name(pipe, n, names),
       pipe: n,
       settings: %{"match" => "all", "rules" => [rule]}
     }
+  end
+
+  # The name of a pipe's check on the run page: the pipe's label (or "Pipe 2") and where the pipe
+  # leads in the builder's words, "Score again (loop back to Score)" for a pipe back.
+  defp check_name(pipe, n, names) do
+    label = pipe.label || gettext("Pipe %{n}", n: n)
+    to = Map.get(names, pipe.to, pipe.to)
+
+    with {:ok, kind} <- Plugins.fetch(:pipe_kinds, pipe.kind || "always"),
+         true <- PipeKind.back?(kind) do
+      gettext("%{pipe} (loop back to %{group})", pipe: label, group: to)
+    else
+      _forwards -> gettext("%{pipe} (the pipe to %{group})", pipe: label, group: to)
+    end
   end
 
   defp locate(%{step: step} = found, attrs) do

@@ -119,9 +119,64 @@ defmodule MishkaAutomation.Workflow.DraftTest do
 
       every = compiled(draft([group("share", "together")], [http("blog", "share")]))
 
-      assert join_name.(approvals) =~ "Enough approvals"
-      refute join_name.(approvals) =~ "wait for all"
-      assert join_name.(every) =~ "wait for all"
+      assert join_name.(approvals) == "Teams: Done when (Enough approvals)"
+      assert join_name.(every) == "Share: all branches finished"
+    end
+
+    test "the steps a group or a loop makes say what they are in the builder's words" do
+      names = fn attrs -> Map.new(attrs["steps"], &{&1["id"], &1["name"]}) end
+
+      groups = [
+        group("check", "together", %{
+          "join" => "script",
+          "join_options" => %{"expression" => "ok == total"}
+        }),
+        group("pages", "for_each", %{"items" => "input.urls"}),
+        group("score")
+      ]
+
+      loop = %{
+        "from" => "score",
+        "to" => "check",
+        "kind" => "loop",
+        "label" => "Score again",
+        "max_visits" => 2,
+        "condition" => %{"value" => "input.again", "is" => "eq", "compared_with" => "yes"}
+      }
+
+      attrs =
+        compiled(
+          draft(
+            groups,
+            [
+              http("one", "check"),
+              http("two", "check"),
+              http("get", "pages"),
+              http("rate", "score")
+            ],
+            [%{"from" => "check", "to" => "pages"}, %{"from" => "pages", "to" => "score"}, loop]
+          )
+        )
+
+      named = names.(attrs)
+      assert named["check__together"] == "Check: start the branches at the same time"
+      assert named["check__join"] == "Check: Done when (A Lua expression)"
+      assert named["pages__each"] == "Pages: one run for each item"
+      assert named["pages__join"] == "Pages: all items finished"
+      assert named["pipe__3"] == "Score again (loop back to Check)"
+
+      unlabelled = put_in(loop, ["label"], nil)
+
+      forwards =
+        compiled(
+          draft(
+            [group("check"), group("score")],
+            [http("one", "check"), http("rate", "score")],
+            [Map.merge(unlabelled, %{"from" => "check", "to" => "score", "kind" => "condition"})]
+          )
+        )
+
+      assert names.(forwards)["pipe__1"] == "Pipe 1 (the pipe to Score)"
     end
 
     test "for each is a map over the group's list, its steps in a chain, and a join" do
@@ -206,7 +261,12 @@ defmodule MishkaAutomation.Workflow.DraftTest do
 
       attrs = compiled(draft(groups, steps, pipes))
 
-      assert %{"id" => "pipe__2", "type" => "condition", "pipe" => 2, "name" => "If approved"} =
+      assert %{
+               "id" => "pipe__2",
+               "type" => "condition",
+               "pipe" => 2,
+               "name" => "If approved (the pipe to Publish)"
+             } =
                Enum.find(attrs["steps"], &(&1["id"] == "pipe__2"))
 
       assert {"approve", "pipe__2", "approved"} in paths(attrs)

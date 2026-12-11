@@ -12,6 +12,12 @@ defmodule MishkaAutomation.Workflow.Parts do
   A step made here has an id holding two underscores (`write__join`), which a person's step may
   not have, so `MishkaAutomation.Workflow.Draft.of/1` can tell it apart. Every step and edge carries
   the key of its group, so an error the Definition finds on it is shown on the group.
+
+  A made step's name is what the run page, the log and the Control room trace show, so it says
+  what the step is in the builder's words, after its group's name: "Check twice: start the
+  branches at the same time", "Check twice: all branches finished" (or "Check twice: Done when
+  (A Lua expression)" for a group with its own Done when), "Pages: one run for each item" and
+  "Pages: all items finished".
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -66,7 +72,7 @@ defmodule MishkaAutomation.Workflow.Parts do
         group,
         "together",
         "fan_out",
-        gettext("%{group}: start together", group: group.name)
+        gettext("%{group}: start the branches at the same time", group: group.name)
       )
 
     join =
@@ -97,7 +103,11 @@ defmodule MishkaAutomation.Workflow.Parts do
   def for_each(group, members, items, join_settings \\ %{}) do
     each =
       group
-      |> made_step("each", "for_each", gettext("%{group}: for each item", group: group.name))
+      |> made_step(
+        "each",
+        "for_each",
+        gettext("%{group}: one run for each item", group: group.name)
+      )
       |> Map.put(:settings, %{"items" => items})
 
     join =
@@ -123,20 +133,21 @@ defmodule MishkaAutomation.Workflow.Parts do
     |> Enum.map(fn [from, to] -> edge(from.exit, to.entry, from.on, group: key) end)
   end
 
-  # A join that waits for every branch says so; one with another join rule is named after it, so
-  # the journal's line of the join names the rule that decided ("Teams: Enough approvals: …").
+  # A join that waits for every branch says so; one with another join rule is named after the
+  # group's Done when, so the journal's line of the join names the rule that decided
+  # ("Teams: Done when (Enough approvals)").
   defp join_name(group, settings, mode) do
     case Plugins.fetch(:join_rules, Map.get(settings, "join") || "all") do
       {:ok, module} when module != MishkaAutomation.JoinRule.All ->
-        gettext("%{group}: %{rule}", group: group.name, rule: module.info().label)
+        gettext("%{group}: Done when (%{rule})", group: group.name, rule: module.info().label)
 
       _all ->
         every(group, mode)
     end
   end
 
-  defp every(group, :together), do: gettext("%{group}: wait for all", group: group.name)
-  defp every(group, :for_each), do: gettext("%{group}: gather the items", group: group.name)
+  defp every(group, :together), do: gettext("%{group}: all branches finished", group: group.name)
+  defp every(group, :for_each), do: gettext("%{group}: all items finished", group: group.name)
 
   defp settings(step, settings) when settings == %{}, do: step
   defp settings(step, settings), do: Map.put(step, :settings, settings)

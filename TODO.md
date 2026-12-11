@@ -62,7 +62,6 @@ grep -rn "# TODO" lib
 - [ ] **A sandbox try answers a person's step itself** with its first outcome (an approval is always approved) unless the step has "Answer with my outcome". Needs the owner's decision. `engine/sandbox.ex` (#134)
 - [ ] **The canvas flows top to bottom:** Tidy up and the pipe routes assume it. Left to right needs the owner's decision. `builder/workflow_kind.ex` `direction(:down)` (#135)
 - [ ] **A "joins here" chip cannot jump to its start:** the builder's mark chip is words only. Needs a target on a mark in the builder; Automation then passes it. `builder/document.ex` `marks/2` (mishka_cms_builder#72)
-- [ ] **Run page names of steps a group made** ("Check twice: start together", "Check twice: A Lua expression", a loop's "Score again"): compiled names the builder never shows; only the kind column reads in words now. `workflow/parts.ex` `made_step/4` (#137)
 - [ ] **Guide screenshots:** the Lua autocomplete popup, the result of Tidy up and Hide the latest run are not photographed. `docs/artifacts/workflow-builder-guide/index.html` (#138)
 
 ## Runs list and one run

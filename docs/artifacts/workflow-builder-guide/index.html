@@ -659,7 +659,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 <pre><code>{ "log": ["scored 2"], "result": { "long": false, "score": 2 } }</code></pre>
 <p>Round 1: score 2, long false. <code>not long</code> is true and <code>round &lt; 2</code> is true, so the run goes back. Rounds 2 and 3 do the same, and the "What each step did" table shows a "round 2" and a "round 3" badge on each repeat. After pass 3 the journal reads "Check twice: A Lua expression: 2 of 2 branches ended well", then "Run finished well".</p>
 <figure>
-  <img src="images/run-hi-top.webp" loading="lazy" alt="The run page for the hi run: a Sandbox badge, a timeline with Score the input, Check twice start together, two Write to the log steps, Check twice A Lua expression and Score again, all Done.">
+  <img src="images/run-hi-top.webp" loading="lazy" alt="The run page for the hi run: a Sandbox badge, a timeline with Score the input, the steps Check twice made, two Write to the log steps and the loop's check, all Done.">
   <figcaption>Run page, top.</figcaption>
 </figure>
 <figure>
@@ -685,7 +685,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
   <img src="images/run-long-lua-io.webp" loading="lazy" alt="The Input and output tab for the long run: What it received has input.input equal to a long enough sentence; What it handed on has score 22 and long true.">
   <figcaption>The Lua step's input and output for the long text.</figcaption>
 </figure>
-<p>On a run page the compiled steps carry their own names: the Together group shows as "Check twice: start together" and its Done when as "Check twice: A Lua expression", and the loop's check shows as "Score again".</p>
+<p>On a run page, in the log and in the Control room trace, the steps a group or a pipe makes are named in the builder's words, after the group or the pipe they belong to: a Together group starts with "Check twice: start the branches at the same time" and ends with "Check twice: all branches finished", or "Check twice: Done when (A Lua expression)" when it has its own Done when. A For each group reads "Pages: one run for each item" and "Pages: all items finished". A pipe's check carries the pipe's label and where it leads: "Score again (loop back to Start)", or "Pipe 2 (the pipe to Publish)" for a pipe with no label. A run made before 2026-12-11 keeps the names it was made with.</p>
 
 <!-- 7 -->
 <h2 id="top-bar">7. Sandbox, Audit, History, Drafts and versions, Publish</h2>
@@ -756,15 +756,13 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <div class="gap"><b>4. Fan out, For each and Join overlap the group's options.</b> A Together or For each group compiles to a Fan out or For each step plus a Join with the group's rules, yet the Library also offers Fan out, For each and Join as steps with the same settings. The screen does not say which to use. This guide recommends the group's own options first. The owner decides what the Library does. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/133">#133</a>.</div>
 
-<div class="gap"><b>5. Names on the run page differ from the builder.</b> A Together group shows on the run page as "Check twice: start together", its Done when as "Check twice: A Lua expression", and a loop's check as "Score again". These are the compiled steps' names, and nothing in the builder says so. Their kind column now reads in words ("Together", "For each", "Join", "Choose a path"). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/137">#137</a>.</div>
+<div class="gap"><b>5. A sandbox try answers a person's step by itself.</b> A step that asks a person (Ask for approval, Ask a question) does not open a card in a try: the sandbox answers it at once with its first outcome, so an approval is always approved, and the run page reads "Approved (sandbox)". To try another outcome, set "Answer with my outcome" on the step's Sandbox tab. The owner decides whether a try should ask the person who started it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/134">#134</a>.</div>
 
-<div class="gap"><b>6. A sandbox try answers a person's step by itself.</b> A step that asks a person (Ask for approval, Ask a question) does not open a card in a try: the sandbox answers it at once with its first outcome, so an approval is always approved, and the run page reads "Approved (sandbox)". To try another outcome, set "Answer with my outcome" on the step's Sandbox tab. The owner decides whether a try should ask the person who started it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/134">#134</a>.</div>
+<div class="gap"><b>6. The canvas flows top to bottom.</b> Tidy up lays groups out in rows and pipes leave a group's foot and enter its head. Whether it should flow left to right is the owner's decision. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/135">#135</a>.</div>
 
-<div class="gap"><b>7. The canvas flows top to bottom.</b> Tidy up lays groups out in rows and pipes leave a group's foot and enter its head. Whether it should flow left to right is the owner's decision. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/135">#135</a>.</div>
+<div class="gap"><b>7. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
 
-<div class="gap"><b>8. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
-
-<div class="gap"><b>9. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
+<div class="gap"><b>8. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
 
 <h3>Notes, not gaps</h3>
 
