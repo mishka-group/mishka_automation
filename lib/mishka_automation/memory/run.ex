@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Memory.Run do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Piece
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
 
@@ -147,8 +148,8 @@ defmodule MishkaAutomation.Memory.Run do
 
   defp answer({:error, reason}) do
     case Jido.Error.retryable?(reason) do
-      true -> {:failed, message(reason)}
-      false -> {:final, message(reason)}
+      true -> {:failed, Piece.message(reason)}
+      false -> {:final, Piece.message(reason)}
     end
   end
 
@@ -256,11 +257,4 @@ defmodule MishkaAutomation.Memory.Run do
   end
 
   defp events(_state, _step, _answer), do: :ok
-
-  defp message(%{details: %{reason: reason}}) when is_map(reason) or is_binary(reason),
-    do: message(reason)
-
-  defp message(%{message: message}) when is_binary(message), do: message
-  defp message(message) when is_binary(message), do: message
-  defp message(reason), do: inspect(reason)
 end

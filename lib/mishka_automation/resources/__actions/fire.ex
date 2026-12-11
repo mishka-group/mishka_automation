@@ -209,12 +209,17 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     )
   end
 
-  defp live(%{on: false}, _workflow), do: {:skipped, gettext("The trigger is off.")}
+  @doc """
+  `:ok` when `trigger` may start `workflow` now: the trigger is on and not removed, Automation is
+  on for its site and the workflow is live; else `{:skipped, why}`, the sentence a person reads.
+  """
+  @spec live(map(), map()) :: :ok | {:skipped, String.t()}
+  def live(%{on: false}, _workflow), do: {:skipped, gettext("The trigger is off.")}
 
-  defp live(%{removed_at: at}, _workflow) when not is_nil(at),
+  def live(%{removed_at: at}, _workflow) when not is_nil(at),
     do: {:skipped, gettext("The trigger was removed.")}
 
-  defp live(trigger, workflow) do
+  def live(trigger, workflow) do
     cond do
       not Switch.on?(trigger.site_id) ->
         {:skipped, gettext("Automation is switched off on this site.")}

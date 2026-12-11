@@ -30,6 +30,20 @@ defmodule MishkaAutomation.Helpers.Reads do
   def counted({:error, _error}), do: %{}
 
   @doc """
+  An aggregate's number as a whole number, as a person reads it: Postgres answers an average or a
+  median as a `Decimal`; `nil` when there were no rows.
+
+      iex> MishkaAutomation.Helpers.Reads.whole(Decimal.new("41.6"))
+      42
+      iex> MishkaAutomation.Helpers.Reads.whole(nil)
+      nil
+  """
+  @spec whole(number() | Decimal.t() | nil) :: integer() | nil
+  def whole(nil), do: nil
+  def whole(number) when is_number(number), do: round(number)
+  def whole(%Decimal{} = number), do: number |> Decimal.round() |> Decimal.to_integer()
+
+  @doc """
   `query` kept to the rows whose time `field` is from `since` to `until`, each a `DateTime` or
   `nil` for no bound.
   """

@@ -26,6 +26,7 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
 
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{StepRun, Workflow}
 
   @event [:mishka_cms, :automation_step_type, :numbers]
@@ -49,7 +50,7 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
     with {:ok, steps} <- steps(key, site_id) do
       numbers = %{
         runs_today: steps.today || 0,
-        usual_ms: usual(steps.usual),
+        usual_ms: Reads.whole(steps.usual),
         failed_share: share(steps.failed || 0, steps.ended || 0)
       }
 
@@ -92,10 +93,6 @@ defmodule MishkaAutomation.StepType.Page.Numbers do
     |> Ash.Query.filter(type == ^key)
     |> Ash.aggregate(aggregates, tenant: site_id, authorize?: false)
   end
-
-  defp usual(nil), do: nil
-  defp usual(ms) when is_number(ms), do: round(ms)
-  defp usual(%Decimal{} = ms), do: ms |> Decimal.round() |> Decimal.to_integer()
 
   defp share(_failed, 0), do: nil
   defp share(failed, ended), do: failed / ended

@@ -34,6 +34,7 @@ defmodule MishkaAutomation.Tools.Use do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{StepRun, Workflow}
   alias MishkaAutomation.StepType.Page.Numbers.Median
 
@@ -170,7 +171,7 @@ defmodule MishkaAutomation.Tools.Use do
       calls: counts[:calls] || 0,
       asked: counts[:asked] || 0,
       refused: counts[:refused] || 0,
-      usual_ms: usual(counts[:usual]),
+      usual_ms: Reads.whole(counts[:usual]),
       bars: for(hour <- 0..23, do: Map.get(counts, {:hour, hour}) || 0)
     }
   end
@@ -184,10 +185,6 @@ defmodule MishkaAutomation.Tools.Use do
   end
 
   defp min_time(one, other), do: if(DateTime.before?(one, other), do: one, else: other)
-
-  defp usual(nil), do: nil
-  defp usual(ms) when is_number(ms), do: round(ms)
-  defp usual(%Decimal{} = ms), do: ms |> Decimal.round() |> Decimal.to_integer()
 
   @doc """
   The workflows of `site_id` that call the tool `name`, archived ones left out, the latest changed

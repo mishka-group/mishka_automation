@@ -286,10 +286,12 @@ defmodule MishkaAutomation.Engine.Piece do
   defp failure({:error, reason}), do: message(reason)
   defp failure(_result), do: gettext("The step failed.")
 
-  defp message(%{details: %{reason: reason}}) when is_map(reason) or is_binary(reason),
+  @doc "The sentence a person reads for a step's failure `reason`: its message, else the reason as written."
+  @spec message(term()) :: String.t()
+  def message(%{details: %{reason: reason}}) when is_map(reason) or is_binary(reason),
     do: message(reason)
 
-  defp message(%{message: message}) when is_binary(message), do: message
-  defp message(message) when is_binary(message), do: message
-  defp message(reason), do: inspect(reason)
+  def message(%{message: message}) when is_binary(message), do: message
+  def message(message) when is_binary(message), do: message
+  def message(reason), do: inspect(reason)
 end

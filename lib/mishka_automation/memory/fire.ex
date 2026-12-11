@@ -47,7 +47,7 @@ defmodule MishkaAutomation.Memory.Fire do
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.{Plan, Stats, Triggers}
-  alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomation.Resources.Actions.Fire
 
   @typedoc "What a memory fire did."
   @type fired ::
@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Memory.Fire do
   """
   @spec fire(map(), String.t() | nil, map(), keyword()) :: fired()
   def fire(%{trigger: trigger, workflow: workflow}, event_id, payload, opts \\ []) do
-    with :ok <- live(trigger, workflow),
+    with :ok <- Fire.live(trigger, workflow),
          :ok <- Origin.not_own(trigger, workflow.id, Origin.from(opts[:origin])),
          :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(opts[:origin])),
          {:ok, seen} <- fresh(trigger, event_id),
@@ -73,24 +73,6 @@ defmodule MishkaAutomation.Memory.Fire do
       workflow
       |> plan()
       |> go(payload, trigger, workflow, event_id, Keyword.put(opts, :seen, seen))
-    end
-  end
-
-  defp live(%{on: false}, _workflow), do: {:skipped, gettext("The trigger is off.")}
-
-  defp live(%{removed_at: at}, _workflow) when not is_nil(at),
-    do: {:skipped, gettext("The trigger was removed.")}
-
-  defp live(trigger, workflow) do
-    cond do
-      not Switch.on?(trigger.site_id) ->
-        {:skipped, gettext("Automation is switched off on this site.")}
-
-      workflow.state != :active ->
-        {:skipped, gettext("The workflow is not live, so it starts nothing.")}
-
-      true ->
-        :ok
     end
   end
 
