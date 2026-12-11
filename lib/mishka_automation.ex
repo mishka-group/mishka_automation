@@ -227,6 +227,8 @@ defmodule MishkaAutomation do
       define :change_tool, action: :record
     end
 
+    resource MishkaAutomation.MemoryWorkflow
+
     resource MishkaAutomation.MemoryAction do
       define :control_site_memory, action: :control_site, args: [:kind]
       define :list_memory_actions, action: :read

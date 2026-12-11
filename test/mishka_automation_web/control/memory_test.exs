@@ -1,0 +1,181 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Control.MemoryTest do
+  @moduledoc """
+  The Control room's Memory runs part (#142): drawn only where memory runs are on; its rows are the
+  site's memory workflows, a master on All sites seeing each row's site; every node's numbers
+  reach the vital signs and each row; each control asks why, acts, keeps its row and offers Undo;
+  a site admin controls their own site, a master on All sites picks a site first.
+  """
+  # The sites list is global; the part follows the node's PubSub.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.{Memory, MemoryAction}
+  alias MishkaAutomation.Memory.{Control, Level}
+  alias MishkaCmsCore.Settings
+
+  @path "/admin/dashboard/automation/control"
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  setup %{site: site} = ctx do
+    {:ok, _on} = Settings.put(Memory.sites_key(), [site.id])
+
+    draft = %{
+      "meta" => %{"name" => "Route a payment"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "said", "name" => "Said"}],
+      "steps" => [
+        %{
+          "id" => "said",
+          "group" => "said",
+          "name" => "Said",
+          "type" => "flow.log",
+          "settings" => %{"message" => "paid"}
+        }
+      ],
+      "pipes" => [],
+      "limits" => %{"run_mode" => "memory"}
+    }
+
+    workflow =
+      published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+
+    %{workflow: workflow}
+  end
+
+  defp open(user) do
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), user), @path)
+    render_async(view)
+    view
+  end
+
+  defp text(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+
+  defp level(site_id, node, in_flight, workflows) do
+    Phoenix.PubSub.broadcast(
+      MishkaCmsCore.PubSub,
+      Level.topic(site_id),
+      {:automation_memory_level,
+       %{node: node, site_id: site_id, in_flight: in_flight, per_second: 7, workflows: workflows}}
+    )
+  end
+
+  defp actions(site_id),
+    do:
+      MemoryAction
+      |> Ash.read!(tenant: site_id, authorize?: false)
+      |> Enum.map(&{&1.scope, &1.kind, &1.reason})
+
+  test "the part shows the site's memory workflows, and hides where memory runs are off", ctx do
+    view = open(ctx.admin)
+
+    assert has_element?(view, "[data-testid=control-memory]")
+
+    assert has_element?(
+             view,
+             "[data-testid=memory-workflow-#{ctx.workflow.id}]",
+             "Route a payment"
+           )
+
+    assert text(view, "[data-testid=memory-state-#{ctx.workflow.id}]") == "In memory"
+    assert text(view, "[data-testid=control-memory-state]") == "In memory"
+
+    {:ok, _off} = Settings.put(Memory.sites_key(), [])
+    refute has_element?(open(ctx.admin), "[data-testid=control-memory]")
+  end
+
+  test "every node's numbers reach the vital signs and the row, each second", ctx do
+    view = open(ctx.admin)
+    id = ctx.workflow.id
+
+    level(ctx.site.id, node(), 3, %{id => %{in_flight: 3, started: 10, ok: 9, failed: 1}})
+    level(ctx.site.id, :b@host, 2, %{id => %{in_flight: 2, started: 5, ok: 5, refused: 4}})
+    # A level message updates the row's numbers with a send_update, which the next render follows.
+    render(view)
+    render(view)
+
+    assert text(view, "[data-testid=control-memory-in-flight] [data-role=value]") == "5"
+    assert text(view, "[data-testid=control-memory-per-second] [data-role=value]") == "14"
+    assert text(view, "[data-testid=control-memory-ended] [data-role=value]") == "15"
+    assert text(view, "[data-testid=control-memory-refused] [data-role=value]") == "4"
+    assert text(view, "[data-testid=memory-in-flight-#{id}]") =~ "5 /"
+
+    minute = text(view, "[data-testid=memory-minute-#{id}]")
+    for part <- ["15 ended", "14 well", "1 failed", "4 refused"], do: assert(minute =~ part)
+    "15 ended 14 well 1 failed 4 refused"
+  end
+
+  test "a row's control asks why, acts on the workflow, keeps the press and offers Undo", ctx do
+    view = open(ctx.admin)
+    id = ctx.workflow.id
+
+    view |> element("[data-testid=memory-pause-#{id}]") |> render_click()
+    assert render(view) =~ "Pause memory runs of Route a payment?"
+
+    render_submit(view, "question_confirm", %{"reason" => "Too many orders"})
+
+    assert Ash.get!(MishkaAutomation.Workflow, id, authorize?: false, tenant: ctx.site.id).memory_state ==
+             :paused
+
+    assert actions(ctx.site.id) == [{:workflow, :paused, "Too many orders"}]
+    assert has_element?(view, "[data-testid=memory-on-#{id}]")
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    render(view)
+
+    assert Ash.get!(MishkaAutomation.Workflow, id, authorize?: false, tenant: ctx.site.id).memory_state ==
+             :on
+  end
+
+  test "Stop needs a why, and the site's controls act on the site", ctx do
+    view = open(ctx.admin)
+
+    view |> element("[data-testid=control-memory-cancel]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    assert actions(ctx.site.id) == []
+
+    render_submit(view, "question_confirm", %{"reason" => "A bad deploy"})
+    assert [{:site, :cancelled, "A bad deploy"}] = actions(ctx.site.id)
+
+    view |> element("[data-testid=control-memory-pause]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    assert Control.site_state(ctx.site.id) == :paused
+    assert text(view, "[data-testid=control-memory-state]") == "Paused"
+    assert has_element?(view, "[data-testid=control-memory-on]")
+  end
+
+  test "a master on All sites sees each row's site and picks a site for its controls", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    view = open(master)
+    id = ctx.workflow.id
+
+    assert has_element?(view, "[data-testid=control-memory-pick]")
+    refute has_element?(view, "[data-testid=control-memory-pause]")
+    assert text(view, "[data-testid=memory-row] [data-testid=memory-site]") == ctx.site.name
+
+    view |> element("[data-testid=memory-durable-#{id}]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+
+    assert Ash.get!(MishkaAutomation.Workflow, id, authorize?: false, tenant: ctx.site.id).memory_state ==
+             :durable
+
+    :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
+    picked = open(master)
+    assert has_element?(picked, "[data-testid=control-memory-pause]")
+    refute has_element?(picked, "[data-testid=control-memory-pick]")
+  end
+end

@@ -1,0 +1,95 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Control.MemoryNumbers do
+  @moduledoc """
+  The live numbers of one row of the Memory runs part (#142,
+  `MishkaAutomationWeb.Templates.MemoryRows`): the workflow's runs in flight against its cap, and
+  this minute's started, finished well, failed and refused. The row draws it with the numbers of
+  its read; afterwards `MishkaAutomationWeb.Control.Memory` sends it every node's numbers each
+  second (`send_update/2` with `in_flight` and `counts`), so the row's stream item is never drawn
+  again for a number.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Components
+
+  @impl true
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :workflow_id, :cap, :in_flight, :counts]))
+      |> assign_new(:cap, fn -> nil end)
+
+    {:ok, new_socket}
+  end
+
+  @impl true
+  def render(assigns) do
+    counts = assigns.counts || %{}
+
+    assigns =
+      assigns
+      |> assign(:share, share(assigns.in_flight, assigns.cap))
+      |> assign(:ok, counts[:ok] || 0)
+      |> assign(:failed, failed(counts))
+      |> assign(:refused, counts[:refused] || 0)
+      |> assign(:started, counts[:started] || 0)
+
+    ~H"""
+    <span class="contents">
+      <span
+        class={["text-xs", Components.card_mode(:cell)]}
+        data-testid={"memory-in-flight-#{@workflow_id}"}
+      >
+        <Components.card_label>{gettext("In flight / cap")}</Components.card_label>
+        <span class={["font-bold text-[#17161a]", Components.mono_font()]}>
+          {@in_flight || 0}<span class="font-medium text-[#8a8780]"> / {@cap || gettext("site's")}</span>
+        </span>
+        <span
+          :if={@share}
+          class="mt-1 block h-1 w-full max-w-[90px] overflow-hidden rounded-full bg-[#f0efea]"
+        >
+          <span
+            class={["block h-full rounded-full", (@share >= 90 && "bg-[#d97706]") || "bg-[#6d69e6]"]}
+            style={"width: #{@share}%"}
+          ></span>
+        </span>
+      </span>
+      <span
+        class={["text-[11.5px] font-medium text-[#5c5a54]", Components.card_mode(:cell)]}
+        data-testid={"memory-minute-#{@workflow_id}"}
+      >
+        <Components.card_label>{gettext("This minute")}</Components.card_label>
+        <span :if={@started == 0 and @refused == 0} class="text-[#8a8780]">
+          {gettext("Nothing yet")}
+        </span>
+        <span :if={@started > 0 or @refused > 0} class="flex flex-wrap gap-x-2">
+          <span>{ngettext("1 ended", "%{count} ended", @started)}</span>
+          <span class="text-[#15803d]">{gettext("%{count} well", count: @ok)}</span>
+          <span :if={@failed > 0} class="text-[#be123c]">
+            {gettext("%{count} failed", count: @failed)}
+          </span>
+          <span :if={@refused > 0} class="text-[#b45309]">
+            {gettext("%{count} refused", count: @refused)}
+          </span>
+        </span>
+      </span>
+    </span>
+    """
+  end
+
+  defp share(_in_flight, nil), do: nil
+  defp share(in_flight, cap) when cap > 0, do: min(round((in_flight || 0) * 100 / cap), 100)
+  defp share(_in_flight, _cap), do: nil
+
+  defp failed(counts),
+    do:
+      Enum.sum(
+        for key <- [:failed, :timeout, :over_budget, :crashed, :cancelled],
+            do: counts[key] || 0
+      )
+end

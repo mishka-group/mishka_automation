@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   alias MishkaAutomation.Run.Log
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Control.{Alerts, Export, MapZoom, Page, Parts, ReceiptParts}
+  alias MishkaAutomationWeb.Control.{Alerts, Export, MapZoom, Memory, Page, Parts, ReceiptParts}
   alias MishkaAutomationWeb.Control.Map, as: MapLayout
   alias MishkaAutomationWeb.Control.{Receipts, ReceiptTrace, Sample, Trace}
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
@@ -157,6 +157,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> MishkaGervaz.Toast.attach()
       |> Ask.attach()
       |> Windows.attach(start_over: :alert_round)
+      |> Memory.attach()
 
     {:ok, new_socket}
   end
@@ -812,6 +813,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   ## What the person presses
 
   @impl true
+  def handle_event("memory_" <> _rest = event, params, socket),
+    do: {:noreply, Memory.event(event, params, socket)}
+
   def handle_event("focus", %{"focus" => focus}, socket) do
     socket
     |> assign(:sheet, nil)
