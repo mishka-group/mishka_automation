@@ -18,6 +18,8 @@ grep -rn "# TODO" lib
 
 ## One workflow
 
+- [ ] **Skip runs while a connection fails** (the failing banner's "the next one is skipped until the connection works"): the banner names the refused connection, but no start is skipped yet. Waits for the design to say how many refused calls make a connection failing, what makes it work again, and whether a skipped start is kept as a run (FRICTION 2026-12-11). `workflow/page.ex` `failing_text/1`
+
 ### Overview
 
 - [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. Real once those step types exist; then re-seed. `workflow/sample.ex` (stand-in kinds, `kind_does`)
