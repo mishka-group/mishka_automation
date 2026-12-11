@@ -410,7 +410,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     |> form("[id^=trust-block-form] form")
     |> render_submit(%{"form" => %{"pattern" => "deploy.*", "why" => "Twice."}})
 
-    assert render(view) =~ "This step type is already blocked."
+    assert render(view) =~ "This is already blocked."
     assert [_one] = Ash.read!(MishkaAutomation.BlockRule, ctx.opts)
   end
 

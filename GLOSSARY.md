@@ -328,6 +328,13 @@ _Avoid_: Elixir sites setting, site id list
 
 ## Trust
 
+**Block rule**:
+A site's "Never allowed" line (`MishkaAutomation.BlockRule`): a pattern that names a step type
+(`http`), or a tool a tool step calls (`installer:library:uninstall`), or many with `*`
+(`blog:*:destroy`). A step it names is refused before it runs and its run stops; a sandbox run is
+never refused.
+_Avoid_: deny rule, ban
+
 **Tool change**:
 A tool's default policy set, or the tool turned off or on, on a site or on All sites
 (`MishkaAutomation.ToolChange`): one line of the activity log with who and why. A change that

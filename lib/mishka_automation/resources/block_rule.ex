@@ -7,9 +7,10 @@ defmodule MishkaAutomation.BlockRule do
   One rule of a site's blocklist (#37, #121, "Blocked at run time, at every level"): a kind of step
   no workflow of the site may run, whatever its level, a person's approval or a prompt says.
 
-  `pattern` names the step type it blocks by its key (`http`, `shop.refund`), or many at once with
-  `*` for any part (`deploy.*`, `*.delete`); `why` is the sentence a person reads where it was
-  refused. Before each step the engine reads the site's rules once per job
+  `pattern` names the step type it blocks by its key (`http`, `shop.refund`), or a Library tool
+  a "Use a CMS tool" step calls (`installer:library:uninstall`), or many at once with `*` for any
+  part (`deploy.*`, `*.delete`, `blog:*:destroy`); `why` is the sentence a person reads where it
+  was refused (`blocks_step?/2`). Before each step the engine reads the site's rules once per job
   (`MishkaAutomation.Engine.Walk`), and a step of a blocked type never runs: its step run is
   failed with `level_gate: :blocked` and the rule's pattern in `blocked_by`, and the run stops
   with why. A sandbox run is never refused: nothing in it reaches the world.
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.BlockRule do
 
   @read ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @write ["admin:dashboard:automation:*", "admin:api:automation:*"]
-  @pattern ~r/^[a-z*][a-z0-9_*]*(\.[a-z0-9_*]+)*$/
+  @pattern ~r/^[a-z*][a-z0-9_*]*([.:][a-z0-9_*]+)*$/
 
   postgres do
     table "mishka_automation_block_rules"
@@ -92,13 +93,13 @@ defmodule MishkaAutomation.BlockRule do
           max_length 120
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Step type it blocks") end
+            label fn -> dgettext("mishka_gervaz", "Step type or tool it blocks") end
             placeholder fn -> dgettext("mishka_gervaz", "deploy.*") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Its key, as the Library names it. A * stands for any part: deploy.* blocks every step type of deploy."
+                "Its key or a tool's name, as the Library names them. A * stands for any part: deploy.* blocks every step type of deploy, blog:*:destroy every blog tool that destroys."
               )
             end
           end
@@ -225,7 +226,7 @@ defmodule MishkaAutomation.BlockRule do
       constraints max_length: 120,
                   match: @pattern
 
-      description "The step type key it blocks; `*` stands for any part (`deploy.*`)."
+      description "The step type key or the tool it blocks; `*` stands for any part (`deploy.*`)."
     end
 
     attribute :why, :string do
@@ -256,17 +257,27 @@ defmodule MishkaAutomation.BlockRule do
   identities do
     identity :one_per_pattern, [:site_id, :pattern] do
       field_names [:pattern]
-      message "This step type is already blocked."
+      message "This is already blocked."
     end
   end
 
-  @doc "Whether `key`, a step type's key, is one `pattern` blocks (`*` stands for any part)."
+  @doc """
+  Whether `pattern` blocks the draft step `step`: its type's key, or the tool it calls when it is
+  a "Use a CMS tool" step (`MishkaAutomation.Tools.Use.tool_of/1`).
+  """
+  @spec blocks_step?(String.t(), map()) :: boolean()
+  def blocks_step?(pattern, %{"type" => type} = step),
+    do: blocks?(pattern, type) or blocks?(pattern, MishkaAutomation.Tools.Use.tool_of(step))
+
+  def blocks_step?(_pattern, _step), do: false
+
+  @doc "Whether `key`, a step type's key or a tool's name, is one `pattern` blocks (`*` stands for any part)."
   @spec blocks?(String.t(), String.t()) :: boolean()
   def blocks?(pattern, key) when is_binary(pattern) and is_binary(key) do
     regex =
       pattern
       |> String.split("*")
-      |> Enum.map_join("[a-z0-9_.]*", &Regex.escape/1)
+      |> Enum.map_join("[a-z0-9_.:]*", &Regex.escape/1)
 
     Regex.match?(~r/\A#{regex}\z/, key)
   end

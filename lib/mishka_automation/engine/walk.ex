@@ -353,7 +353,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp way(%{run: %{sandbox: true}}, _step, _facts, _answer, _visit), do: nil
 
   defp way(state, step, facts, answer, visit) do
-    case Enum.find(state.blocks, &MishkaAutomation.BlockRule.blocks?(&1.pattern, step["type"])) do
+    case Enum.find(state.blocks, &MishkaAutomation.BlockRule.blocks_step?(&1.pattern, step)) do
       nil -> unblocked(state, step, facts, answer, visit)
       rule -> {:blocked, rule}
     end

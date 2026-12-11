@@ -88,7 +88,6 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 
 - [ ] **Bots on each level** (the ladder's second count): sample counts. Real once Automation has bots. `trust/sample.ex` `bots/0`
 - [ ] **The row after a failed check** (What each level may do): a sample that counts and holds nothing. Real once checks record their verdicts. `trust/rules.ex` `failed/0`
-- [ ] **Never allowed's refusals in the samples**: the sample site's four rules (`deploy.*`, `billing.refund`, `users.delete`, `shell.*`, `dev/sample_workflows.ex` `block_rules/0`) name step types and tools no installed extension has, so they show "no refusals yet". A refusal appears once a step type or tool with one of those keys exists and a sample workflow uses it. `dev/samples.ex`
 - [ ] **This month** (the site's spend, cap, forecast and the 30 days): sample numbers. Real once the AI steps plugin keeps usage rows and the site budget lives in its settings. `trust/sample.ex` `month/0`
 - [ ] **Budgets** (the rows per workflow, person, team and model, and their drawers): sample rows. Real once budgets are stored and checked before every model call. `trust/sample.ex` `budgets/0`
 - [ ] **Today** (spend by the hour and who spent it): sample numbers. Real with the usage rows. `trust/sample.ex` `today/0`

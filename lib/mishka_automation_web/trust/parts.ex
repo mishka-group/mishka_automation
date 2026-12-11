@@ -1259,7 +1259,9 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         class="mt-2.5 rounded-[9px] border border-dashed border-[#2c2a31] px-2.5 py-2 text-[11.5px] font-medium text-[#8a877f]"
         data-testid="trust-blocked-empty"
       >
-        {gettext("No step type is blocked. Add one that no workflow may run, at any level.")}
+        {gettext(
+          "Nothing is blocked. Add a step type or a tool that no workflow may run, at any level."
+        )}
       </div>
       <div class="mt-2.5 flex flex-col gap-1.5">
         <button

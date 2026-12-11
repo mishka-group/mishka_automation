@@ -6,7 +6,8 @@ defmodule MishkaAutomation.ToolsUseTest do
   @moduledoc """
   How much a tool is used (`MishkaAutomation.Tools.Use`): a "Use a CMS tool" step's runs keep the
   tool they call, a workflow the tools its steps call, and a tool's numbers, bars, calls and Used
-  by are read from them in one query each, the Library's columns for every tool in two.
+  by are read from them in one query each, the Library's columns for every tool in two. A
+  blocklist rule may name a tool, and refuses the step that calls it.
   """
   # The test's tools are a plugin on a global event; the job queue is every test's.
   use MishkaAutomation.Test.Case, async: false
@@ -119,13 +120,22 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert {:ok, []} = Use.calls(@create, create_site!().id)
   end
 
-  test "a tool that may never run is refused, and counts so", ctx do
+  test "a tool that may never run, or that the blocklist names, is refused, and counts so", ctx do
     policy!(ctx, @create, :never)
     workflow = workflow!(ctx, "Makes projects", @create)
     assert run!(ctx, workflow).state == :failed
 
-    assert {:ok, %{calls: 1, refused: 1}} = Use.numbers(@create, ctx.site.id)
-    assert {:ok, [%{result: :refused}]} = Use.calls(@create, ctx.site.id)
+    {:ok, _rule} =
+      MishkaAutomation.block_step("automation_test:*:create", "A person makes them.", opts(ctx))
+
+    blocked = run!(ctx, workflow)
+    assert blocked.state == :cancelled
+
+    [step_run] = step_runs(blocked, opts(ctx))
+    assert {step_run.blocked_by, step_run.tool} == {"automation_test:*:create", @create}
+
+    assert {:ok, %{calls: 2, refused: 2}} = Use.numbers(@create, ctx.site.id)
+    assert {:ok, [%{result: :refused}, %{result: :refused}]} = Use.calls(@create, ctx.site.id)
   end
 
   test "a call that asks a person first counts as asked, waiting and once answered", ctx do

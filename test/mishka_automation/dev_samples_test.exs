@@ -82,8 +82,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   @tag :capture_log
   test "every state the pages draw has a workflow, and a second seed adds nothing", ctx do
-    assert Enum.take(ctx.made.workflows, 15) == SampleWorkflows.names()
-    assert length(ctx.made.workflows) == 31
+    assert Enum.take(ctx.made.workflows, 16) == SampleWorkflows.names()
+    assert length(ctx.made.workflows) == 32
 
     states = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.shown_state} end)
 
@@ -102,7 +102,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
              "Old newsletter signup" => :archived,
              "Open an issue from a ticket" => :healthy,
              "Tell the team on Telegram" => :healthy,
-             "Read the billing totals" => :draft
+             "Read the billing totals" => :draft,
+             "Remove unused libraries" => :healthy
            }
 
     counts = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.run_count} end)
@@ -121,6 +122,28 @@ defmodule MishkaAutomation.Dev.SamplesTest do
              calls
 
     assert_people_states(ctx)
+  end
+
+  test "the blocklist names tools the site has, and refuses every run of Remove unused libraries",
+       ctx do
+    patterns =
+      MishkaAutomation.BlockRule
+      |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+      |> Enum.map(& &1.pattern)
+
+    assert Enum.sort(patterns) == Enum.sort(Enum.map(SampleWorkflows.block_rules(), & &1.pattern))
+    assert MishkaAutomation.Tools.of("installer:library:uninstall").missing? == false
+
+    runs = runs(ctx, "Remove unused libraries")
+    assert runs != []
+
+    for run <- runs do
+      assert run.state == :cancelled
+      blocked = ctx |> steps(run) |> Enum.find(&(&1.step_id == "tool_uninstall"))
+
+      assert {blocked.blocked_by, blocked.tool} ==
+               {"installer:library:uninstall", "installer:library:uninstall"}
+    end
   end
 
   # People: a role whose cards are not sent, and a person removed with their role kept, once.
@@ -245,11 +268,11 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     %{before: before, left: left, again: again} = ctx.cleared
 
     assert before.cards > 0
-    assert ctx.cleared.removed == 31
+    assert ctx.cleared.removed == 32
     assert left.names == ["Not a sample"]
     assert left.cards == 0
 
-    assert length(ctx.cleared.made) == 31
+    assert length(ctx.cleared.made) == 32
     assert again.workflows == before.workflows
     assert again.cards == before.cards
     assert again.other == ctx.cleared.other.id

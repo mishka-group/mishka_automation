@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   | Open an issue from a ticket | Support | names the connection "GitHub · mishka-group"; its calls are kept by `connection_calls/0` |
   | Tell the team on Telegram | Operations | names the connection "Telegram bot", with its calls |
   | Read the billing totals | Commerce | a draft that names the paused "Internal billing API" |
+  | Remove unused libraries | Engineering | its "Use a CMS tool" step calls `installer:library:uninstall`, which the site's blocklist refuses: every run is stopped there (healthy: a stopped run is no failure) |
 
   ## The workflows of the Decisions page
 
@@ -182,30 +183,25 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   @doc """
   The site's sample blocklist (`MishkaAutomation.BlockRule`), as the design's Trust board lists it
-  under "Blocked at run time": each rule's `pattern` and `why`. They name step types and tools of
-  other extensions (a deploy, a refund through billing, deleting people, a shell), so nothing the
-  samples run is refused under them.
+  under "Blocked at run time": each rule's `pattern` and `why`. They name tools the site has (the
+  core's library tools, the Blog's removal of a post), and "Remove unused libraries" calls one, so
+  Never allowed shows real refusals.
   """
   @spec block_rules() :: [%{pattern: String.t(), why: String.t()}]
   def block_rules do
     [
       %{
-        pattern: "deploy.*",
+        pattern: "installer:library:uninstall",
         why:
-          "A deploy to the live server is never an action of a workflow or a bot. A person does it."
+          "Removing a library stops every page and workflow that uses it. A person does it from Plugins."
       },
       %{
-        pattern: "billing.refund",
-        why: "Refunds go through Refund helper, which asks a person above $100."
+        pattern: "installer:library:install",
+        why: "New code reaches the site only from Plugins, after a person reads what it does."
       },
       %{
-        pattern: "users.delete",
-        why: "No tool for this is given to any workflow or bot."
-      },
-      %{
-        pattern: "shell.*",
-        why:
-          "The coding agent works in its own branch. Commands that rewrite or remove history are refused by its sandbox."
+        pattern: "blog:*:destroy",
+        why: "A post is removed by an editor in the Blog, never by a workflow or a bot."
       }
     ]
   end
@@ -286,7 +282,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       newsletter_signup(),
       issue_from_ticket(),
       tell_the_team(),
-      billing_totals()
+      billing_totals(),
+      remove_libraries()
     ]
   end
 
@@ -975,6 +972,32 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                  "GET",
                  "/v1/totals"
                )
+             ])
+           ], [], manual()}
+      }
+    )
+  end
+
+  ## The workflow the blocklist refuses
+
+  defp remove_libraries do
+    library = %{"library" => "old_charts"}
+
+    spec(
+      "Remove unused libraries",
+      "Removes a library nothing on the site has used for a month.",
+      "Engineering",
+      :owen,
+      %{
+        history: pattern("rrrr", %{?r => {:run, library}}),
+        now: [{:run, library}, {:run, library}],
+        draft_parts:
+          {[
+             group("tidy", "Tidy", [
+               has("auto_library", "Is a library named?", "input.library"),
+               tool("tool_uninstall", "Remove the library", "installer:library:uninstall", %{
+                 "name" => "{{input.library}}"
+               })
              ])
            ], [], manual()}
       }
@@ -1726,6 +1749,14 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp noted(step, note),
     do: step |> Map.put("note", note) |> Map.merge(Map.get(@stand_in_effects, note, %{}))
+
+  defp tool(id, name, tool, args),
+    do: %{
+      "id" => id,
+      "type" => "cms.tool_call",
+      "name" => name,
+      "settings" => %{"tool" => tool, "args" => args}
+    }
 
   defp delay(id, name, seconds),
     do: %{"id" => id, "type" => "delay", "name" => name, "settings" => %{"seconds" => seconds}}

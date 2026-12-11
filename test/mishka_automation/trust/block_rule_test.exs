@@ -18,6 +18,27 @@ defmodule MishkaAutomation.Trust.BlockRuleTest do
     refute BlockRule.blocks?("shop.delete", "shop.refund")
   end
 
+  test "a pattern names a tool a CMS tool step calls, or many with *" do
+    uninstall = %{
+      "type" => "cms.tool_call",
+      "settings" => %{"tool" => "installer:library:uninstall"}
+    }
+
+    assert BlockRule.blocks_step?("installer:library:uninstall", uninstall)
+    assert BlockRule.blocks_step?("installer:*", uninstall)
+    assert BlockRule.blocks_step?("cms.tool_call", uninstall)
+    refute BlockRule.blocks_step?("installer:library:install", uninstall)
+
+    refute BlockRule.blocks_step?("installer:*", %{
+             "type" => "http",
+             "settings" => %{"tool" => "installer:x"}
+           })
+
+    assert BlockRule.blocks_step?("http", %{"type" => "http"})
+    refute BlockRule.blocks_step?("http", %{})
+    assert BlockRule.blocks?("blog:*:destroy", "blog:blog_post:destroy")
+  end
+
   test "a site admin blocks a kind of step on their own site; another site never sees it", ctx do
     {:ok, rule} = MishkaAutomation.block_step("deploy.*", "A person deploys.", opts(ctx))
     assert {rule.site_id, rule.by_id} == {ctx.site.id, ctx.admin.id}
@@ -25,7 +46,7 @@ defmodule MishkaAutomation.Trust.BlockRuleTest do
     assert {:error, %Ash.Error.Invalid{errors: [taken]}} =
              MishkaAutomation.block_step("deploy.*", "Twice.", opts(ctx))
 
-    assert {taken.field, taken.message} == {:pattern, "This step type is already blocked."}
+    assert {taken.field, taken.message} == {:pattern, "This is already blocked."}
 
     assert {:error, _bad} = MishkaAutomation.block_step("Deploy now!", "Bad.", opts(ctx))
 

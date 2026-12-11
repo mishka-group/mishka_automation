@@ -40,7 +40,8 @@ defmodule MishkaAutomation.Dev.Samples do
   back over the last day. Every
   workflow made now that waits on a webhook, a CMS event or a named signal is fired once through
   `MishkaAutomation.fire_trigger/3`, so the Triggers part lists real signals. The site's sample
-  blocklist (`MishkaAutomation.Dev.SampleWorkflows.block_rules/0`) is added by the master.
+  blocklist (`MishkaAutomation.Dev.SampleWorkflows.block_rules/0`) is added by the master before
+  any workflow runs, so "Remove unused libraries" is refused by it.
 
   ## The dates
 
@@ -122,6 +123,7 @@ defmodule MishkaAutomation.Dev.Samples do
     people = people(site_id)
     projects = projects(site_id, master, people)
     people_states(site_id, master, projects, people)
+    block_rules(site_id, master)
     there = names(site_id)
 
     made =
@@ -136,7 +138,6 @@ defmodule MishkaAutomation.Dev.Samples do
 
     connections(site_id, master)
     connection_calls(site_id, master)
-    block_rules(site_id, master)
     signals(site_id, made)
     filled = design(opts[:scale], site_id, master, %{people: people, projects: projects}, opts)
 
