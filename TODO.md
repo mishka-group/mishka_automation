@@ -74,8 +74,8 @@ grep -rn "# TODO" lib
 ## Templates
 
 - [ ] **Usual cost** of a template. Needs recorded run costs of the workflows made from it. `workflow/sample.ex` `usual_cost`
-- [ ] **Daily digest reads a tool no extension declares:** its default tool `blog:blog_post:read` is a missing tool (Blog declares writes only on `agent:operations`), so the person names one under "More options" until an extension declares a read. `template/daily_digest.ex` (#156)
 - [ ] **Describe what you want:** opens Start empty until the assistant exists. `hooks/templates_page.ex`
+- [ ] **Daily digest lists every post, not the day's:** its tool `blog:blog_post:read` reads all the posts the person may see, with no time filter or page; it needs a read with a "since" argument (Blog) or a filter the step hands the tool. `template/daily_digest.ex`, `step_type/tool_call.ex` (#156)
 
 ## Decisions
 

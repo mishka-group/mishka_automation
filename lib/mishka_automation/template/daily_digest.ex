@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Template.DailyDigest do
   @moduledoc """
   "Daily digest" (#156), the version with no AI: every morning it reads the site's records through
-  a tool of the Library (`MishkaAutomation.StepType.ToolCall`, the posts of the blog unless the
-  person picks another tool), counts them and joins their titles with no code
+  a tool of the Library (`MishkaAutomation.StepType.ToolCall`, the posts of the blog through
+  `blog:blog_post:read`, which Mishka Blog declares, unless the person picks another tool that
+  reads), counts them and joins their titles with no code
   (`MishkaAutomation.StepType.Transform`), and sends one email
   (`MishkaAutomation.StepType.SendEmail`). It asks whom the email goes to, the tool it reads and the
   field it lists, and the schedule (`MishkaAutomation.Template.Questions`). An AI summary is a later version.
