@@ -21,7 +21,10 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   @spec put(Changeset.t(), map()) :: Changeset.t()
   def put(changeset, draft) when is_map(draft) do
     changeset
-    |> Changeset.force_change_attributes(%{draft: draft, draft_problems: problems(draft)})
+    |> Changeset.force_change_attributes(%{
+      draft: draft,
+      draft_problems: problems(draft, changeset.tenant)
+    })
     |> put_name(draft)
     |> put_level(draft)
   end
@@ -29,13 +32,16 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
   @doc """
   What is wrong with a draft, one plain map per problem (`"message"`, and `"field"`, `"group"`,
   `"step"`, `"pipe"` or `"trigger"`, a trigger's place from 1, when the problem has one). A draft that builds has only its warnings
-  (`Workflow.Draft.warnings/2`, marked `"warning" => true`), or `[]`.
+  (`Workflow.Draft.warnings/3` for the site `site_id`, marked `"warning" => true`), or `[]`.
   """
-  @spec problems(map()) :: [map()]
-  def problems(draft) do
+  @spec problems(map(), String.t() | nil) :: [map()]
+  def problems(draft, site_id \\ nil) do
     case Workflow.Draft.definition(draft) do
-      {:ok, definition} -> draft |> Workflow.Draft.warnings(definition) |> Enum.map(&warning/1)
-      {:error, errors} -> listed(errors)
+      {:ok, definition} ->
+        draft |> Workflow.Draft.warnings(definition, site_id) |> Enum.map(&warning/1)
+
+      {:error, errors} ->
+        listed(errors)
     end
   end
 

@@ -18,6 +18,13 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     * `address`: the whole secret is the address's last part.
     * `none`: anyone with the address.
 
+  **A call from a run of this site.** A "Call a web address" step that calls the site's own
+  address sends its run's origin in a signed `x-mishka-origin` header. It is trusted only when its
+  signature checks out for this site (`MishkaAutomation.Engine.Origin.verify/2`), and then goes
+  on with the call, to a durable or a memory run: the run it starts is one deeper in its chain, a
+  run of the same workflow is not started again, and a chain deeper than the site allows starts
+  nothing (both `skipped`). Any other header is ignored, and the call starts a new chain.
+
   **Replays.** A signed call is only good for five minutes, and its id (the `x-mishka-event-id`
   header, else the body's `id`, else the timestamp and signature) starts one run: the same id
   again starts nothing (`repeated`) while the trigger keeps `dedupe`.
@@ -61,6 +68,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   require Logger
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Memory.{Fire, Triggers}
   alias MishkaAutomation.Triggers.Secret
 
@@ -104,8 +112,12 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     payload = payload(body)
 
     case verified(conn, trigger, secret, body) do
-      {:ok, event_id} -> start(conn, entry, event_id || payload_id(payload), payload)
-      {:refused, note} -> refuse(conn, trigger, note, payload)
+      {:ok, event_id} ->
+        origin = Origin.verify(header(conn, Origin.header()), trigger.site_id)
+        start(conn, entry, event_id || payload_id(payload), payload, origin)
+
+      {:refused, note} ->
+        refuse(conn, trigger, note, payload)
     end
   end
 
@@ -113,19 +125,21 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
          conn,
          %{trigger: trigger, workflow: %{live_mode: :memory}} = entry,
          event_id,
-         payload
+         payload,
+         origin
        ) do
     wait? = trigger.settings["respond"] == "output"
     event_id = event_id && String.slice(event_id, 0, 200)
+    chain = [origin: origin, depth: origin && Origin.next_depth(origin)]
 
-    case Fire.fire(entry, event_id, payload, wait: wait?, started_by_kind: :webhook) do
-      :spill -> hear(conn, trigger, event_id, payload)
+    case Fire.fire(entry, event_id, payload, [wait: wait?, started_by_kind: :webhook] ++ chain) do
+      :spill -> hear(conn, trigger, event_id, payload, origin)
       fired -> memory_reply(conn, fired)
     end
   end
 
-  defp start(conn, %{trigger: trigger}, event_id, payload),
-    do: hear(conn, trigger, event_id, payload)
+  defp start(conn, %{trigger: trigger}, event_id, payload, origin),
+    do: hear(conn, trigger, event_id, payload, origin)
 
   defp memory_reply(conn, {:started, key}),
     do: reply(conn, 202, %{result: "started", run: key})
@@ -204,14 +218,16 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   defp payload_id(%{"id" => id}) when is_binary(id) or is_integer(id), do: to_string(id)
   defp payload_id(_payload), do: nil
 
-  defp hear(conn, trigger, event_id, payload) do
+  defp hear(conn, trigger, event_id, payload, origin) do
     trigger
     |> Ash.Changeset.for_update(
       :hear,
       %{
         source: "webhook",
         event_id: event_id && String.slice(event_id, 0, 200),
-        payload: payload
+        payload: payload,
+        origin: origin,
+        depth: origin && Origin.next_depth(origin)
       },
       context: @engine
     )

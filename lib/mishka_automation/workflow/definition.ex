@@ -71,6 +71,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   """
 
   use GuardedStruct
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Triggers.Events
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -815,21 +816,46 @@ defmodule MishkaAutomation.Workflow.Definition do
       workflow again (`MishkaAutomation.Engine.Origin`), so the sentence says so; a trigger that
       chose `own_changes: "start"` on purpose is not warned about. A signal still starts it
       again, up to the site's signals in a row.
+    * `rule: "own_address"`: a "Call a web address" step whose address is the site's own host
+      (`MishkaAutomation.Engine.Origin.own_address?/2`, only when `site_id` is given); shown on the
+      step. A workflow it starts through the site's webhook counts as the next in its chain, but
+      a change it makes through the site's API or pages starts a new chain the loop guard cannot
+      see, which only the per-minute limit slows.
   """
-  @spec warnings(t()) :: [map()]
-  def warnings(%__MODULE__{} = definition),
+  @spec warnings(t(), String.t() | nil) :: [map()]
+  def warnings(%__MODULE__{} = definition, site_id \\ nil),
     do:
       inner_reads(definition) ++
         unrun_starts(definition.triggers) ++
-        unheard_events(definition.triggers) ++ trigger_loops(definition)
+        unheard_events(definition.triggers) ++ trigger_loops(definition, site_id)
 
-  defp trigger_loops(%{triggers: triggers, steps: steps}) do
+  defp trigger_loops(%{triggers: triggers, steps: steps}, site_id) do
     writes = step_writes(steps)
 
-    for {trigger, n} <- Enum.with_index(triggers, 1),
-        step <- looping_steps(trigger, steps, writes),
-        uniq: true do
-      %{trigger: n, rule: "trigger_loop", message: loop_message(trigger, step)}
+    loops =
+      for {trigger, n} <- Enum.with_index(triggers, 1),
+          step <- looping_steps(trigger, steps, writes),
+          uniq: true do
+        %{trigger: n, rule: "trigger_loop", message: loop_message(trigger, step)}
+      end
+
+    loops ++ own_calls(steps, site_id)
+  end
+
+  # A call to the site's own address goes round through the site: a loop the guard sees only when
+  # it reaches a webhook (`MishkaAutomation.Engine.Origin`).
+  defp own_calls(_steps, nil), do: []
+
+  defp own_calls(steps, site_id) do
+    for %{type: "http", settings: %{url: url}} = step <- steps,
+        Origin.own_address?(url, site_id) do
+      message =
+        gettext(
+          "%{step} calls this site's own address. A workflow it starts through the site's webhook counts as the next in its chain, but a change it makes through the site's API or pages starts a new chain that only the per-minute limit slows.",
+          step: step.name || step.id
+        )
+
+      %{step: step.id, rule: "own_address", message: message}
     end
   end
 

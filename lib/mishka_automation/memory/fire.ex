@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Memory.Fire do
     1. the trigger is on and not removed, Automation is on for the site
        (`MishkaAutomation.Settings.Switch`), the workflow is live, and the event was not made by
        a run of this same workflow while its trigger does not say `own_changes: "start"`
-       (`MishkaAutomation.Engine.Origin.not_own/3`), else `{:skipped, sentence}`;
+       (`MishkaAutomation.Engine.Origin.not_own/3`), and the run it would start is not deeper in
+       its chain than the site allows (`MishkaAutomation.Engine.Origin.not_too_deep/3`, a call to
+       the site's own webhook from one of its runs), else `{:skipped, sentence}`;
     2. the same event id was not heard by this node's trigger within ten minutes, while the
        trigger keeps `dedupe` (`MishkaAutomation.Memory.Triggers.first?/2`), else
        `{:repeated, sentence}`. The id is forgotten again when the start is refused, or when the
@@ -63,6 +65,7 @@ defmodule MishkaAutomation.Memory.Fire do
   def fire(%{trigger: trigger, workflow: workflow}, event_id, payload, opts \\ []) do
     with :ok <- live(trigger, workflow),
          :ok <- Origin.not_own(trigger, workflow.id, Origin.from(opts[:origin])),
+         :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(opts[:origin])),
          {:ok, seen} <- fresh(trigger, event_id) do
       workflow
       |> plan()

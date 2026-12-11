@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
   | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
+  | `own_address`: a "Call a web address" step calls the site's own host (`MishkaAutomation.Engine.Origin.own_address?/2`): a workflow it starts through the site's webhook counts as the next in its chain, a change through the API or pages starts a new one | warning | Steps | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
@@ -95,7 +96,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
     found =
       draft
-      |> problems()
+      |> problems(Document.site_of(ctx))
       |> pinned(document, false)
       |> Enum.reject(&(&1.rule == "empty_group" and MapSet.member?(flagged, &1[:container])))
       |> Enum.uniq_by(&{&1.rule, &1.message, target(&1)})
@@ -126,9 +127,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   # The draft's problems with the rule each error names (`Draft`'s and `Definition`'s errors carry
   # it where they can); its warnings when it builds.
-  defp problems(draft) do
+  defp problems(draft, site_id) do
     case Draft.definition(draft) do
-      {:ok, definition} -> draft |> Draft.warnings(definition) |> Enum.map(&warning/1)
+      {:ok, definition} -> draft |> Draft.warnings(definition, site_id) |> Enum.map(&warning/1)
       {:error, errors} -> Enum.flat_map(errors, &listed/1)
     end
   end
@@ -401,6 +402,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         suggestion:
           gettext(
             "Read the group's list of items through its last step, as the sentence says, or move the read into the group."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "own_address", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: steps_group(),
+        detail:
+          gettext(
+            "A call to this site's own webhook carries the run's place in a chain of workflows, so the site's limit stops a loop. A change made through its API or pages does not, so a workflow that change starts may start this one again."
+          ),
+        suggestion:
+          gettext(
+            "Call another workflow with a \"Run another workflow\" step or send a signal, or call the site's webhook."
           ),
         fixes: []
       })

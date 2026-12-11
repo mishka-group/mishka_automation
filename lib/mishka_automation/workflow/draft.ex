@@ -1238,13 +1238,13 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   @doc """
-  `warnings/1` of the draft and those of `definition`, the one it built
-  (`MishkaAutomation.Workflow.Definition.warnings/1`): what the Builder's Audit and a workflow's
+  `warnings/1` of the draft and those of `definition`, the one it built, for the site `site_id`
+  (`MishkaAutomation.Workflow.Definition.warnings/2`): what the Builder's Audit and a workflow's
   `draft_problems` show without stopping a publish.
   """
-  @spec warnings(map() | t(), Definition.t()) :: [map()]
-  def warnings(draft, %Definition{} = definition),
-    do: warnings(draft) ++ Definition.warnings(definition)
+  @spec warnings(map() | t(), Definition.t(), String.t() | nil) :: [map()]
+  def warnings(draft, %Definition{} = definition, site_id \\ nil),
+    do: warnings(draft) ++ Definition.warnings(definition, site_id)
 
   defp retried?(%{rules: %{retry: %{times: times}}}) when is_integer(times) and times > 0,
     do: true

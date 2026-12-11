@@ -37,8 +37,22 @@ defmodule MishkaAutomation.Engine.Origin do
   before any trigger is read), `:origin_workflow_id`, `:origin_run_id`, `:depth`, `:limit` and
   `:reason` (`:same_workflow` or `:too_deep`), and writes one `Logger.warning` line.
 
-  An origin does not cross HTTP: a step that calls the site's own address starts a new chain at
-  depth 0.
+  ## Across HTTP: the site's own address
+
+  A "Call a web address" step whose address is the site's own host (`own_address?/2`, read from
+  the core's site cache as the request's host would be, no query) sends its run's origin in the
+  `x-mishka-origin` header (`header/0`), signed with `sign/2`: a `Phoenix.Token` (HMAC-SHA256)
+  under a key derived from the server's `secret_key_base` and the site's id, so no key is kept in
+  plain text and one site's header never checks out on another. The webhook receiver trusts it
+  only when `verify/2` checks it out, at most five minutes old; a missing, forged, old or other
+  site's header is ignored and the call starts a new chain at depth 0. A trusted origin goes on
+  with the call (`MishkaAutomation.Trigger :hear`): the same-workflow rule and the depth rule hold
+  as for a CMS event, the depth one in the fire (`not_too_deep/3`), a durable one stored as a
+  `skipped` signal with `too_deep_note/0`.
+
+  A call to the site's own API or pages carries the header too, but nothing there reads it: a
+  change it makes starts a new chain, so the builder's Audit warns about such a step
+  (`MishkaAutomation.Workflow.Definition.warnings/2`, `own_address`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -46,9 +60,14 @@ defmodule MishkaAutomation.Engine.Origin do
   require Logger
 
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaCmsCore.Runtime.OriginValidator
+  alias MishkaCmsCore.Runtime.Plugs.SiteLookupPlug
 
   @stopped [:mishka_cms, :automation_trigger, :loop_stopped]
   @key :automation_origin
+  @header "x-mishka-origin"
+  @salt "mishka automation origin "
+  @max_age 300
 
   @typedoc "Where a write came from."
   @type t :: %{workflow_id: String.t(), run_id: String.t(), depth: non_neg_integer()}
@@ -134,6 +153,63 @@ defmodule MishkaAutomation.Engine.Origin do
   def own?(%{workflow_id: workflow_id}, workflow_id), do: true
   def own?(_origin, _workflow_id), do: false
 
+  @doc "The request header a call to the site's own address carries its run's origin in."
+  @spec header() :: String.t()
+  def header, do: @header
+
+  @doc """
+  `origin` signed for `site_id`'s own address (see the moduledoc): only `verify/2` with the same
+  site reads it back, for five minutes.
+  """
+  @spec sign(t(), String.t()) :: String.t()
+  def sign(origin, site_id) when is_binary(site_id) do
+    data = %{
+      "workflow_id" => origin.workflow_id,
+      "run_id" => origin.run_id,
+      "depth" => origin.depth
+    }
+
+    Phoenix.Token.sign(endpoint(), @salt <> site_id, data)
+  end
+
+  @doc """
+  The origin a header made by `sign/2` for `site_id` holds; nil when there is none, or it is
+  forged, older than five minutes or signed for another site.
+  """
+  @spec verify(term(), term()) :: t() | nil
+  def verify(token, site_id) when is_binary(token) and is_binary(site_id) do
+    case Phoenix.Token.verify(endpoint(), @salt <> site_id, token, max_age: @max_age) do
+      {:ok, data} -> from(data)
+      {:error, _unreadable} -> nil
+    end
+  end
+
+  def verify(_token, _site_id), do: nil
+
+  @doc """
+  Whether `url`'s host names `site_id` itself, as a request to it would be read
+  (`MishkaCmsCore.Runtime.Plugs.SiteLookupPlug.site_for/1`, the core's site cache, no query).
+  """
+  @spec own_address?(term(), term()) :: boolean()
+  def own_address?(url, site_id) when is_binary(url) and is_binary(site_id) do
+    with %URI{host: host} when is_binary(host) <- URI.parse(url),
+         name when is_binary(name) <- OriginValidator.host_name(host),
+         {:ok, %{id: ^site_id}} <- SiteLookupPlug.site_for(name) do
+      true
+    else
+      _elsewhere -> false
+    end
+  end
+
+  def own_address?(_url, _site_id), do: false
+
+  defp endpoint, do: Application.fetch_env!(:mishka_cms_core, :endpoint)
+
+  @doc "The sentence a call a chain too deep did not start is stored with."
+  @spec too_deep_note() :: String.t()
+  def too_deep_note,
+    do: gettext("A chain of workflows that start each other was deeper than the site allows.")
+
   @doc "The sentence a signal a run's own change did not start is stored with."
   @spec same_workflow_note() :: String.t()
   def same_workflow_note, do: gettext("This workflow's own change did not start it again.")
@@ -166,6 +242,37 @@ defmodule MishkaAutomation.Engine.Origin do
 
       false ->
         :ok
+    end
+  end
+
+  @doc """
+  `:ok` unless the run an event with `origin` would start for `trigger`'s workflow `workflow_id`
+  is deeper than the site allows (`too_deep/2`): then the hop is told (`stopped/1`, reason
+  `:too_deep`) and the answer is `{:skipped, too_deep_note()}`. A CMS event's tap refuses such a
+  hop before any trigger is read; a call to the site's own webhook from one of its runs reaches a
+  fire with its origin, so a durable fire (`MishkaAutomation.Resources.Actions.Fire`) and a memory
+  one (`MishkaAutomation.Memory.Fire`) both ask it.
+  """
+  @spec not_too_deep(map(), String.t(), t() | nil) :: :ok | {:skipped, String.t()}
+  def not_too_deep(_trigger, _workflow_id, nil), do: :ok
+
+  def not_too_deep(trigger, workflow_id, origin) do
+    case too_deep(origin, limit(trigger.site_id)) do
+      :ok ->
+        :ok
+
+      {:too_deep, depth, limit} ->
+        stopped(%{
+          site_id: trigger.site_id,
+          event: trigger.settings["event"] || trigger.type,
+          workflow_id: workflow_id,
+          origin: origin,
+          depth: depth,
+          limit: limit,
+          reason: :too_deep
+        })
+
+        {:skipped, too_deep_note()}
     end
   end
 

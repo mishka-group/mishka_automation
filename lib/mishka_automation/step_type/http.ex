@@ -30,6 +30,11 @@ defmodule MishkaAutomation.StepType.Http do
   until a person does. Any other refusal (a paused connection, its calls a minute used up) is
   tried again as the rule says.
 
+  A call to the site's own address (`MishkaAutomation.Engine.Origin.own_address?/2`) carries the
+  run's origin in a signed `x-mishka-origin` header, so a workflow it starts through the site's
+  webhook counts as the next one in its chain, and the loop guard sees it
+  (`MishkaAutomation.Engine.Origin`).
+
   In a memory run (`MishkaAutomation.Memory`) the connection comes from the node's memory
   (`MishkaAutomation.Memory.Connections`), with the same refusals: no row is read, and its last
   use and a sample of its calls are written by the minute, off the run. The call waits at most
@@ -66,7 +71,7 @@ defmodule MishkaAutomation.StepType.Http do
     settings: MishkaAutomation.StepType.Http.Settings
 
   alias MishkaAutomation.Connection.Calls
-  alias MishkaAutomation.Engine.Lines
+  alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomation.StepType.{Helpers, Net}
 
   defmodule Settings do
@@ -348,12 +353,26 @@ defmodule MishkaAutomation.StepType.Http do
       settings
       |> filled(Map.get(params, :input) || %{}, context)
       |> in_time(context[:deadline])
+      |> with_origin(context)
 
     case Enum.all?(Map.values(request.headers), &header_value?/1) do
       true -> request |> send_request(settings, context) |> with_made(request)
       false -> {:error, %{message: filled_header_error(), retryable: false}}
     end
   end
+
+  # A call to the site's own address carries the run's origin, signed, so a workflow it starts
+  # through the site's webhook counts as the next in its chain (`MishkaAutomation.Engine.Origin`).
+  defp with_origin(%{url: url} = request, %{origin: origin, site_id: site_id}) do
+    with %{} = origin <- Origin.from(origin),
+         true <- Origin.own_address?(url, site_id) do
+      put_in(request.headers[Origin.header()], Origin.sign(origin, site_id))
+    else
+      _elsewhere -> request
+    end
+  end
+
+  defp with_origin(request, _context), do: request
 
   # A request that changes something says so in a `made` line; a read makes nothing.
   defp with_made({:ok, %{output: output} = answer}, %{method: method, url: url})

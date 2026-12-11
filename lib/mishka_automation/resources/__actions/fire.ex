@@ -19,12 +19,16 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
        `MishkaAutomation.Engine.Origin`), unless the trigger says `own_changes: "start"`, else
        `skipped` with "This workflow's own change did not start it again." and the hop said once
        (`[:mishka_cms, :automation_trigger, :loop_stopped]`, reason `:same_workflow`);
-    5. the same event id did not start (or queue) a run within the site's hours (`dedupe_hours`,
+    5. the run it would start is not deeper in its chain than the site allows
+       (`Origin.not_too_deep/3`, a call to the site's own webhook from one of its runs; a CMS
+       event's tap refused a deeper one before), else `skipped` with `Origin.too_deep_note/0` and
+       the hop said once (reason `:too_deep`);
+    6. the same event id did not start (or queue) a run within the site's hours (`dedupe_hours`,
        when the trigger keeps `dedupe`, or always when the event comes `once`, from a signal
        step's outbox), else `repeated`;
-    6. the workflow was not started more than the site's `per_minute` times by its triggers in
+    7. the workflow was not started more than the site's `per_minute` times by its triggers in
        the last minute, else `skipped`;
-    7. someone to run as: the workflow's owner, else the person who added the trigger, else
+    8. someone to run as: the workflow's owner, else the person who added the trigger, else
        `failed`.
 
   Every fire that passes is its own run, isolated from the others. The workflow runs at most
@@ -110,6 +114,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
       result =
         with :ok <- live(trigger, workflow),
              :ok <- Origin.not_own(trigger, workflow.id, Origin.from(given[:origin])),
+             :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(given[:origin])),
              :ok <- not_repeated(trigger, given[:event_id], given[:once]),
              :ok <- not_too_often(workflow),
              {:ok, actor} <- runs_as(workflow, trigger) do
