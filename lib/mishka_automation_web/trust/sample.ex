@@ -16,6 +16,24 @@ defmodule MishkaAutomationWeb.Trust.Sample do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Routes
+
+  @doc """
+  `socket` with a toast saying budgets come with the AI steps and the site's limits hold every run
+  until then, with a link to the limits: what a budget button does before budgets are stored.
+  """
+  @spec budgets_later(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
+  def budgets_later(socket) do
+    text =
+      gettext("Budgets come with the AI steps. Until they do, the site's limits hold every run.")
+
+    MishkaGervaz.Toast.push(socket, :info, text,
+      navigate: Routes.settings_path("limits"),
+      link_label: gettext("Open the limits"),
+      ms: 7000
+    )
+  end
+
   @doc "How many bots stand on each level."
   # TODO: count the bots on each level once Automation has bots
   @spec bots() :: %{pos_integer() => non_neg_integer()}

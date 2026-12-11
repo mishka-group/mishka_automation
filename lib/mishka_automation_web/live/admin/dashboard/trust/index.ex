@@ -547,17 +547,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   def handle_event("budget", _params, socket) do
     # TODO: open the budget form once the AI steps plugin stores budgets
-    text =
-      gettext("Budgets come with the AI steps. Until they do, the site's limits hold every run.")
-
-    new_socket =
-      Toast.push(socket, :info, text,
-        navigate: Routes.settings_path("limits"),
-        link_label: gettext("Open the limits"),
-        ms: 7000
-      )
-
-    {:noreply, new_socket}
+    {:noreply, Sample.budgets_later(socket)}
   end
 
   def handle_event("export", _params, socket) do

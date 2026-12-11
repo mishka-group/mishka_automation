@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   alias MishkaAutomation.Workflow.Page.Lanes
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Words
+  alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaAutomationWeb.Trust.Page, as: TrustPage
   alias MishkaCmsCore.Runtime.States.SiteState
 
@@ -476,7 +477,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @spec failing_line(map(), struct() | nil, DateTime.t()) :: String.t()
   def failing_line(workflow, drop \\ nil, now \\ DateTime.utc_now()) do
     failed = failed_runs(workflow)
-    step = step(workflow.latest_run)
+    step = WorkflowParts.step_name(workflow.latest_run)
     zone = RunList.zone(workflow.site_id)
 
     line =
@@ -511,10 +512,6 @@ defmodule MishkaAutomationWeb.Overview.Page do
     ]
 
   defp dropped(_drop), do: []
-
-  defp step(%{current_step_name: name}) when is_binary(name), do: name
-  defp step(%{current_step_id: id}) when is_binary(id), do: id
-  defp step(_run), do: gettext("its first step")
 
   defp since(%{inserted_at: %DateTime{} = at}, now, zone),
     do: Words.clock(at, now, zone)

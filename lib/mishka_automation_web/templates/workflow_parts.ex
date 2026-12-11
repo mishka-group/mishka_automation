@@ -148,15 +148,15 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   end
 
   def latest_line(%{shown_state: :running, latest_run: run}, _viewer, _now),
-    do: gettext("Running \"%{step}\"", step: step(run))
+    do: gettext("Running \"%{step}\"", step: step_name(run))
 
   def latest_line(%{shown_state: :waiting, latest_run: run}, _viewer, _now),
-    do: gettext("Waiting for you at \"%{step}\"", step: step(run))
+    do: gettext("Waiting for you at \"%{step}\"", step: step_name(run))
 
   def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, now),
     do:
       gettext("Failed at \"%{step}\" · %{time}",
-        step: step(run),
+        step: step_name(run),
         time: Words.clock(run.finished_at || run.updated_at, now)
       )
 
@@ -185,9 +185,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   defp finished(run),
     do: gettext("Finished %{when}", when: ago(run.finished_at || run.updated_at))
 
-  defp step(%{current_step_name: name}) when is_binary(name), do: name
-  defp step(%{current_step_id: id}) when is_binary(id), do: id
-  defp step(_run), do: gettext("its first step")
+  @doc ~s(The step a run is at, by its name, else its id, else "its first step" for a run not started.)
+  @spec step_name(map() | nil) :: String.t()
+  def step_name(%{current_step_name: name}) when is_binary(name), do: name
+  def step_name(%{current_step_id: id}) when is_binary(id), do: id
+  def step_name(_run), do: gettext("its first step")
 
   @doc "The text colour of the line under the segments, by the shown state."
   @spec line_class(map()) :: String.t()

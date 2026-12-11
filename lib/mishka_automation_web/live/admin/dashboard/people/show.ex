@@ -62,6 +62,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
+  alias MishkaAutomationWeb.Trust.Sample, as: TrustSample
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -466,17 +467,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   def handle_event("budget", _params, socket) do
     # TODO: open the person's budget form once the AI steps plugin stores budgets
-    text =
-      gettext("Budgets come with the AI steps. Until they do, the site's limits hold every run.")
-
-    new_socket =
-      Toast.push(socket, :info, text,
-        navigate: Routes.settings_path("limits"),
-        link_label: gettext("Open the limits"),
-        ms: 7000
-      )
-
-    {:noreply, new_socket}
+    {:noreply, TrustSample.budgets_later(socket)}
   end
 
   def handle_event("their_cards", _params, %{assigns: %{found: %{} = found}} = socket) do
