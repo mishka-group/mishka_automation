@@ -1065,6 +1065,51 @@ defmodule MishkaAutomationWeb.Components do
   end
 
   @doc """
+  A part of a page read after it connects (`MishkaAutomationWeb.PageRead`): skeleton rows while
+  `read` loads, a sentence with **Try again** when it failed (`"panel_retry"`, with `key`), and the
+  inner block once it is read.
+  """
+  attr(:read, Phoenix.LiveView.AsyncResult, required: true)
+  attr(:key, :string, required: true, doc: "the part, sent as `key` by Try again")
+  attr(:title, :string, required: true, doc: "what could not be read")
+  attr(:testid, :string, required: true)
+  attr(:rows, :integer, default: 6)
+  slot(:inner_block, required: true)
+
+  def read_state(assigns) do
+    ~H"""
+    <.async_result :let={_read} assign={@read}>
+      <:loading>
+        <.card>
+          <.list_state status={:loading} rows={@rows} testid={@testid <> "-loading"} />
+        </.card>
+      </:loading>
+      <:failed :let={_reason}>
+        <.card>
+          <.list_state
+            status={:error}
+            title={@title}
+            text={gettext("Nothing was changed. Try again in a moment.")}
+            testid={@testid <> "-error"}
+          >
+            <:action>
+              <.action_button
+                phx-click="panel_retry"
+                phx-value-key={@key}
+                data-testid={@testid <> "-retry"}
+              >
+                {gettext("Try again")}
+              </.action_button>
+            </:action>
+          </.list_state>
+        </.card>
+      </:failed>
+      {render_slot(@inner_block)}
+    </.async_result>
+    """
+  end
+
+  @doc """
   What a list shows when it has no rows to show: `:loading` (skeleton rows, only after 0.2 s, so a
   fast answer never flashes), `:empty` (says why, and gives one way out) and `:error` (plain words,
   never a raw database error, and a way to try again). The way out goes in `:action`.

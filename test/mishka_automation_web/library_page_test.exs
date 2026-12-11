@@ -17,6 +17,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  import ExUnit.CaptureLog
+
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index
@@ -77,9 +79,42 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     |> LazyHTML.text()
   end
 
+  describe "reading" do
+    test "it shows a skeleton first, and a failed read says so with Try again, which reads it again",
+         ctx do
+      {:ok, view, html} = live(ctx.site_conn, @path)
+      assert html =~ "library-read-loading"
+      render_async(view)
+      refute has_element?(view, "[data-testid=library-read-loading]")
+
+      ref = watch_telemetry([MishkaAutomationWeb.PageRead.failed_event()])
+      rename!("mishka_automation_step_type_switches", "mishka_automation_step_type_switches_gone")
+
+      log =
+        capture_log(fn ->
+          {:ok, failed, _html} = live(ctx.site_conn, @path)
+          render_async(failed)
+          send(self(), {:view, failed})
+        end)
+
+      assert_received {:view, failed}
+      assert log =~ "could not read its shelves"
+      assert_received {_event, ^ref, %{count: 1}, %{page: Index, part: :shelves}}
+      assert has_element?(failed, "[data-testid=library-read-error]", "could not be read")
+      refute has_element?(failed, "[data-testid=library-tool]")
+
+      rename!("mishka_automation_step_type_switches_gone", "mishka_automation_step_type_switches")
+      failed |> element("[data-testid=library-read-retry]") |> render_click()
+      render_async(failed)
+
+      refute has_element?(failed, "[data-testid=library-read-error]")
+      assert has_element?(failed, "[data-testid=library-step-type]")
+    end
+  end
+
   describe "step types" do
     test "every registered step type is on its shelf, each opening its own page", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
       installed = MishkaAutomation.Plugins.all(:step_types)
 
       assert has_element?(view, "[data-testid=library-count-steps]", "#{length(installed)}")
@@ -99,7 +134,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     test "the core's own steps are on their shelves: Write to the log, Notify people, Wait",
          ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
 
       for {key, label} <- [
             {"flow.log", "Write to the log"},
@@ -123,7 +158,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
           do:
             create_workflow!(%{project_id: project.id, draft: draft(name, ["http"])}, other_opts)
 
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
       assert used(view, "http") =~ "1 workflow"
     end
 
@@ -133,7 +168,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
         ctx.opts
       )
 
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
 
       assert has_element?(view, "[data-testid=library-missing]", "gone_type")
       assert has_element?(view, ~s([data-testid=library-shelf][data-shelf=missing]))
@@ -145,7 +180,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "a workflow made while the page is open is counted without a reload", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
       refute used(view, "delay") =~ "workflow"
 
       create_workflow!(%{project_id: ctx.project.id, draft: draft("Pause", ["delay"])}, ctx.opts)
@@ -156,14 +191,14 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "the risk chips keep one class, and a class with none says so with a way back", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
 
       view |> element("[data-testid=library-risk-outside]") |> render_click()
       assert_patch(view, @path <> "?risk=outside")
       assert has_element?(view, ~s([data-testid=library-step-type][data-risk=outside]))
       refute has_element?(view, ~s([data-testid=library-step-type][data-risk=flow]))
 
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?risk=missing&q=zzz")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?risk=missing&q=zzz")
       assert has_element?(view, "[data-testid=library-step-types-empty]")
 
       view |> element("[data-testid=library-step-types-empty] button") |> render_click()
@@ -174,7 +209,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
   describe "search" do
     test "the words find step types and tools, each count saying how many of all", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=update_")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=update_")
 
       assert ours(view) |> length() == 9
       assert has_element?(view, "[data-testid=library-count-tools]", "9")
@@ -186,7 +221,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "a word nobody holds leaves every list empty with its own way back", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=nothing-is-called-this")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=nothing-is-called-this")
 
       assert has_element?(view, "[data-testid=library-tools-empty]")
       assert has_element?(view, "[data-testid=library-skills-empty]")
@@ -199,7 +234,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
   describe "tools" do
     test "each tool's default follows what it does, and a delete is locked to Never", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
 
       for {name, policy} <- [
             {"automation_test:project:read", "alone"},
@@ -220,7 +255,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "ten to a page, the last page saying so", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
       assert length(ours(view)) == 10
 
       view |> element("[data-testid=library-page]", "Next") |> render_click()
@@ -233,20 +268,20 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     test "Asks first and Never filter by the default, and a source by where it comes from",
          ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?pol=never&q=automation_test")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=never&q=automation_test")
       assert ours(view) == [@destroy]
 
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?pol=ask&q=automation_test")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=ask&q=automation_test")
       assert ours(view) == ["automation_test:project:publish"]
 
       source = Tools.of(@create).source
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?" <> URI.encode_query(source: source))
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?" <> URI.encode_query(source: source))
       assert Enum.all?(tools(view), &(Tools.of(&1).source == source))
     end
 
     test "a new default is asked first, kept for the site, and Undo puts the old one back",
          ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
 
       view
       |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))
@@ -278,7 +313,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "a locked tool stays with a person and nothing is kept", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
 
       for choice <- ~w(alone ask) do
         assert has_element?(
@@ -300,7 +335,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
           "admin:dashboard:automation:workflow"
         ])
 
-      {:ok, view, _html} = live(conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(conn, @path <> "?q=automation_test")
       assert length(ours(view)) == 10
 
       view
@@ -334,7 +369,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "on All sites counts every site, and a choice is the default of every site", ctx do
-      {:ok, view, _html} = live(ctx.master_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=automation_test")
       assert used(view, "http") =~ "2 workflows"
 
       view
@@ -350,7 +385,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     test "on All sites a looser default needs a why, and the master's log keeps the line", ctx do
       {:ok, _set} = StandIns.set_tool_policy(ctx.master, nil, Tools.of(@create), :never)
-      {:ok, view, _html} = live(ctx.master_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=automation_test")
 
       view
       |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))
@@ -385,7 +420,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
           :ask
         )
 
-      {:ok, view, _html} = live(ctx.site_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
       ref = watch_telemetry([LivePage.settled_event()])
 
       {:ok, _set} = StandIns.set_tool_policy(ctx.master, nil, Tools.of(@create), :never)
@@ -402,7 +437,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     test "on a picked site counts that site alone and keeps the choice there", ctx do
       :ok = AdminSite.keep(ctx.master, ctx.site.id)
 
-      {:ok, view, _html} = live(ctx.master_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=automation_test")
       assert used(view, "http") =~ "1 workflow"
 
       view
@@ -417,7 +452,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
   describe "what needs AI" do
     test "is drawn as a sample and says so when pressed", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
 
       assert has_element?(view, "[data-testid=library-anatomy]")
       assert has_element?(view, "[data-testid=library-skill]")
@@ -433,14 +468,14 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "the skills keep one category, and Show all opens every card", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
       first = length(skills(view))
 
       render_click(view, "cat", %{"cat" => "Support"})
       assert_patch(view, @path <> "?cat=Support")
       assert length(skills(view)) < first
 
-      {:ok, view, _html} = live(ctx.site_conn, @path)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
 
       if has_element?(view, "[data-testid=library-skills-more]") do
         view |> element("[data-testid=library-skills-more]") |> render_click()
@@ -457,4 +492,14 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     |> LazyHTML.query("[data-testid=library-skill]")
     |> Enum.to_list()
   end
+
+  defp open(conn, path) do
+    {:ok, view, _html} = live(conn, path)
+    {:ok, view, render_async(view)}
+  end
+
+  # A table renamed inside the test's transaction: every read of it fails until it is named back,
+  # and the rollback at the end of the test undoes both.
+  defp rename!(from, to),
+    do: Ecto.Adapters.SQL.query!(MishkaAutomation.Repo, "ALTER TABLE #{from} RENAME TO #{to}")
 end

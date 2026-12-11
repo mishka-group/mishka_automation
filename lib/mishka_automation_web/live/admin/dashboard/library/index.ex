@@ -19,6 +19,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       log (`MishkaAutomationWeb.Library.ToolChanges`). A tool that deletes stays with a person
       and says so.
 
+  The step types and tools are read after the page connects, with a skeleton until then; a failed
+  read says so with **Try again** (`MishkaAutomationWeb.PageRead`).
+
   A site admin reads and sets their own site; a master their picked site, or on All sites every
   site's numbers and the default of every site.
 
@@ -38,7 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Tools, Topics}
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
@@ -49,6 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   @pols ~w(all ask never)
   @cats ["all" | Sample.categories()]
   @keys ~w(q risk pol source page cat all)
+  @no_library %{types: [], shelves: [], top: [], missing: [], workflows: 0}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -61,8 +65,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(params: %{}, q: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false)
       |> assign(skills: Sample.skills(), anatomy: Sample.anatomy())
-      |> read_library()
-      |> read_tools()
+      |> assign(library: @no_library, tools: [], source_param: nil)
+      |> start_read()
       |> Ask.attach()
       |> Toast.attach()
       |> LivePage.follow(&(Topics.workflows(&1) ++ StandIns.topics(&1)))
@@ -82,6 +86,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         risk: Helpers.pick(params["risk"], @risks, "all"),
         pol: Helpers.pick(params["pol"], @pols, "all"),
         source: source(params["source"], socket.assigns.tools),
+        source_param: params["source"],
         page: number(params["page"]),
         cat: Helpers.pick(params["cat"], @cats, "all"),
         all?: params["all"] == "yes"
@@ -116,6 +121,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp go(socket, changes), do: push_patch(socket, to: page_path(socket, changes), replace: true)
 
   ## Reading
+
+  defp start_read(socket) do
+    site_id = socket.assigns.site_id
+
+    PageRead.start(socket, :shelves, fn ->
+      library = Page.step_types(site_id)
+      %{library: library, tools: Page.tools(site_id, library.workflows > 0)}
+    end)
+  end
+
+  @impl true
+  def handle_async(:shelves, {:ok, read}, socket) do
+    new_socket =
+      socket
+      |> assign(read)
+      |> assign(source: source(socket.assigns.source_param, read.tools))
+      |> PageRead.ok(:shelves)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:shelves, {:exit, reason}, socket),
+    do: {:noreply, PageRead.failed(socket, :shelves, __MODULE__, reason)}
 
   defp read_library(socket), do: assign(socket, :library, Page.step_types(socket.assigns.site_id))
 
@@ -159,6 +187,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   def handle_event("clear_steps", _params, socket),
     do: {:noreply, go(socket, %{"q" => nil, "risk" => nil})}
+
+  def handle_event("panel_retry", %{"key" => "shelves"}, socket),
+    do: {:noreply, start_read(socket)}
 
   def handle_event("clear_tools", _params, socket),
     do: {:noreply, go(socket, %{"q" => nil, "pol" => nil, "source" => nil, "page" => nil})}
@@ -419,24 +450,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
       <Parts.anatomy anatomy={@anatomy} />
 
-      <div class="grid grid-cols-[minmax(0,1fr)_304px] items-start gap-4 max-[980px]:grid-cols-1">
-        <Parts.step_types library={@library} risk={@risk} q={@q} />
-        <div class="flex min-w-0 flex-col gap-4">
-          <Parts.top top={@library.top} />
-          <Parts.missing missing={@library.missing} />
+      <Components.read_state
+        read={@shelves}
+        key="shelves"
+        title={gettext("The step types and tools could not be read")}
+        testid="library-read"
+      >
+        <div class="grid grid-cols-[minmax(0,1fr)_304px] items-start gap-4 max-[980px]:grid-cols-1">
+          <Parts.step_types library={@library} risk={@risk} q={@q} />
+          <div class="flex min-w-0 flex-col gap-4">
+            <Parts.top top={@library.top} />
+            <Parts.missing missing={@library.missing} />
+          </div>
         </div>
-      </div>
 
-      <Parts.tools
-        tools={@tools}
-        shown={@shown}
-        page={@page}
-        pol={@pol}
-        source={@source}
-        q={@q}
-        user={@current_user}
-        site={@site}
-      />
+        <Parts.tools
+          tools={@tools}
+          shown={@shown}
+          page={@page}
+          pol={@pol}
+          source={@source}
+          q={@q}
+          user={@current_user}
+          site={@site}
+        />
+      </Components.read_state>
 
       <Parts.skills skills={@skills} cat={@cat} all?={@all?} q={@q} />
 
