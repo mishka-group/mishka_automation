@@ -466,19 +466,22 @@ defmodule MishkaAutomation.Dev.Generator do
     )
   end
 
-  @doc "`connection` used by a step (`:used`, the engine's), or `refused: true` by the service."
+  @doc """
+  `connection` used by a step (`:used`, the engine's) now, or at `at`, or `refused: true` by the
+  service.
+  """
   @spec used(Connection.t(), keyword()) :: Ash.Generator.stream_data()
   def used(%Connection{} = connection, opts \\ []) do
     changeset_generator(
       subject(connection, opts),
       twin(Connection, :used, opts),
-      options(opts, [refused: false], connection)
+      options(opts, [refused: false, at: nil], connection)
     )
   end
 
   @doc """
   A call made with the connection `connection_id` (`MishkaAutomation.ConnectionCall`, `:record`,
-  the engine's and Test it's): a step's GET of `/` answered at once unless named.
+  the engine's and Test it's): a step's GET of `/` answered at once, made now, unless named.
   """
   @spec connection_call(keyword()) :: Ash.Generator.stream_data()
   def connection_call(opts \\ []) do
@@ -497,7 +500,8 @@ defmodule MishkaAutomation.Dev.Generator do
         status: 200,
         outcome: :answered,
         ms: 120,
-        message: nil
+        message: nil,
+        at: StreamData.repeatedly(&DateTime.utc_now/0)
       )
     )
   end
