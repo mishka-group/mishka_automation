@@ -232,6 +232,11 @@ defmodule MishkaAutomation.Workflow.Trigger do
     In the builder's Inspector (`setup_keys/1`) the event is a search picker of the events a
     trigger may start on in the workflow's site, as the Triggers page offers them, 20 at a time,
     and "Only when" suggests the fields the chosen event hands.
+
+    `own_changes` says what an event a run of this same workflow caused does
+    (`MishkaAutomation.Engine.Origin`): `"skip"` (the default, also when empty) starts nothing,
+    `"start"` starts the workflow again, up to the site's chain depth (`runs.event_depth`). The
+    choices read in words (`own_changes_options/0`).
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
@@ -248,6 +253,18 @@ defmodule MishkaAutomation.Workflow.Trigger do
       field :only_when, String.t(),
         derives: "sanitize(trim, squish) validate(optional=[string, max_len=200])",
         validator: {__MODULE__, :only_when}
+
+      field :own_changes, String.t(),
+        derives: "sanitize(trim, downcase) validate(optional=[enum=String[skip::start]])"
+    end
+
+    @doc "What a run's own change does, as `{words, stored value}`; `skip` first, the default."
+    @spec own_changes_options() :: [{String.t(), String.t()}]
+    def own_changes_options do
+      [
+        {dgettext("mishka_gervaz", "Starts nothing (recommended)"), "skip"},
+        {dgettext("mishka_gervaz", "Starts it again, up to the site's chain limit"), "start"}
+      ]
     end
 
     @doc false
@@ -287,6 +304,13 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
           :only_when ->
             Keyword.put(key, :placeholder, example(kept))
+
+          :own_changes ->
+            Keyword.merge(key,
+              type: :select,
+              options: own_changes_options(),
+              label: gettext("A change its own run makes")
+            )
 
           _other ->
             key

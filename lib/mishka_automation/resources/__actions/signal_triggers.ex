@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   (`MishkaAutomation.Effect`), whose delivery queues their `:hear` jobs once with `hear/3`, with
   the step's key as the event id and `once`, so each trigger starts its workflow once for it
   whatever its own `dedupe`. Its `depth` is kept by each started run as its `signal_depth`.
+  A CMS event a run caused sends that run's `origin` (`MishkaAutomation.Engine.Origin`) and one
+  more than its depth, so events and signals count one chain.
 
   When no trigger took it, it emits `MishkaAutomation.Resources.Actions.Fire.unmatched_event/0`
   and a `Logger.debug` line, and stores no signal.
@@ -66,7 +68,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   @doc """
   Queues the `:hear` job of each trigger of `site_id` in `trigger_ids` that still listens, with
-  `arguments` (`:event_id`, `:payload`, `:depth`, `:once`). One read; answers how many were queued.
+  `arguments` (`:event_id`, `:payload`, `:depth`, `:once`, `:origin`). One read; answers how many
+  were queued.
   """
   @spec hear(String.t(), [String.t()], map()) :: non_neg_integer()
   def hear(site_id, trigger_ids, arguments) do
@@ -103,7 +106,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   defp queue(triggers, arguments) do
     action_arguments =
       arguments
-      |> Map.take([:event_id, :payload, :depth, :once])
+      |> Map.take([:event_id, :payload, :depth, :once, :origin])
       |> Map.reject(fn {_name, value} -> is_nil(value) end)
 
     Enum.each(triggers, &AshOban.run_trigger(&1, :hear, action_arguments: action_arguments))

@@ -220,6 +220,7 @@ defmodule MishkaAutomation.Engine.Piece do
         run_id: run_id,
         site_id: Map.get(piece, :site_id),
         actor_id: Map.get(piece, :actor_id),
+        origin: Map.get(piece, :origin),
         step_id: step_id,
         visit: visit,
         key: key(scope(piece), step_id, visit),

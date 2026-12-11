@@ -13,8 +13,9 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   or `hold: {:site, _}`, `MishkaAutomation.Resources.Actions.Fire.hold/1`) makes the run `held`,
   keeping which limit held it in `held_for`, and puts its place in the workflow's held spell
   (`:first` or `:behind`) in the changeset's `held_spell` context for
-  `MishkaAutomation.Resources.Notifiers.TellOwner`. A run a "Send a signal" step started keeps its place in that
-  chain of signals (`signal_depth`, `MishkaAutomation.StepType.Signal`).
+  `MishkaAutomation.Resources.Notifiers.TellOwner`. A run a "Send a signal" step, or a CMS event
+  another run caused, started keeps its place in that chain of workflows (`signal_depth`,
+  `MishkaAutomation.StepType.Signal`, `MishkaAutomation.Engine.Origin`).
   """
 
   use Ash.Resource.Change

@@ -290,6 +290,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "test_extension.card_hours",
                "at_once",
                "steps_at_once",
+               "event_depth",
                "card_hours",
                "journal_days",
                "receipt_days",

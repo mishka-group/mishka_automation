@@ -207,6 +207,7 @@ defmodule MishkaAutomation.Engine.Chunks do
             run_id: state.run.id,
             site_id: state.run.site_id,
             actor_id: state.run.started_by_id,
+            origin: MishkaAutomation.Engine.Origin.of_run(state.run),
             step_id: id,
             visit: 1,
             key: key,

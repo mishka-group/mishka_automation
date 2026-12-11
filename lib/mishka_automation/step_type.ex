@@ -51,6 +51,11 @@ defmodule MishkaAutomation.StepType do
       answer in a Durable record. A step's own value may depend on its settings
       (`c:repeat_of/1`); `repeat/1` reads it. The guide "When a step runs twice" says which to
       pick.
+    * `:writes`: the CMS records a run of it may change, each the `<app>:<resource>` part of the
+      events their change fires (`"blog:blog_post"`), so the Audit warns when a workflow's step
+      changes what its own CMS event trigger listens on (`trigger_loop`,
+      `MishkaAutomation.Workflow.Definition.warnings/1`). A type whose records depend on its
+      settings answers `c:writes_for/1` too. `[]` when not given.
     * `:outcomes`: the names its edges may follow, such as `["ok"]` or `["true", "false"]`.
       `"error"` is always possible and never listed.
     * `:failures`: the outcomes of `:outcomes` that mean it did not go well, such as
@@ -144,6 +149,9 @@ defmodule MishkaAutomation.StepType do
       context.actor` to every Ash call, so the CMS's policies hold for the step as they hold for
       the person. Both are there for every step, with no query of the step's own; a run whose
       person is gone fails its step instead of handing it no actor;
+    * `:origin`, where a write of the step comes from (`MishkaAutomation.Engine.Origin`): a step
+      that writes through Ash passes `Origin.opts(context, tenant: ..., actor: ...)`, so the CMS
+      event its write fires does not start its own workflow again;
     * `:resume` after a wait, and `:sandbox` in a sandbox run.
 
   It returns:
@@ -203,6 +211,11 @@ defmodule MishkaAutomation.StepType do
       derives: "validate(optional=[enum=Atom[harmless::ours::keyed::unsafe]])",
       doc: "What running a step of it a second time does, or nil (kept in a Durable record)."
 
+    field :writes, list(String.t()),
+      default: [],
+      derives: "validate(list)",
+      doc: ~s(The CMS records a run of it may change, as `"<app>:<resource>"`.)
+
     field :outcomes, list(String.t()),
       enforce: true,
       derives: "validate(list, not_empty)",
@@ -236,6 +249,13 @@ defmodule MishkaAutomation.StepType do
       default: false,
       derives: "validate(boolean)",
       doc: "Whether a step of it may really run in a sandbox run when its author asks."
+
+    callback :writes_for, [settings :: struct() | nil], [String.t()],
+      optional: true,
+      doc: """
+      The CMS records a step with these settings may change, as `"<app>:<resource>"`, beside the
+      type's `:writes`: a CMS action step names the resource of the action it calls.
+      """
 
     callback :check_settings, [settings :: struct()], :ok | {:error, String.t()},
       optional: true,
@@ -487,6 +507,21 @@ defmodule MishkaAutomation.StepType do
   @spec harmless?(module() | nil) :: boolean()
   def harmless?(nil), do: false
   def harmless?(module), do: Plugins.values(module).repeat == :harmless
+
+  @doc """
+  The CMS records a step of the type `module` with `settings` may change: the type's `:writes`
+  and its `c:writes_for/1`, as `"<app>:<resource>"`.
+  """
+  @spec writes(module(), struct() | map() | nil) :: [String.t()]
+  def writes(module, settings) do
+    own =
+      case function_exported?(module, :writes_for, 1) do
+        true -> module.writes_for(settings)
+        false -> []
+      end
+
+    module |> Plugins.values() |> Map.get(:writes, []) |> Kernel.++(own) |> Enum.uniq()
+  end
 
   @doc "The settings a new step of the type `module` starts with: its `seed/0`, else none."
   @spec seed(module()) :: map()

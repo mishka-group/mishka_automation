@@ -234,6 +234,7 @@ defmodule MishkaAutomation.Engine.Walk do
       site_id: state.run.site_id,
       actor_id: state.run.started_by_id,
       actor: state.run_actor,
+      origin: MishkaAutomation.Engine.Origin.of_run(state.run),
       step: step,
       visit: visit,
       attempt: attempt,

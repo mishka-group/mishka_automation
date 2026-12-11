@@ -74,6 +74,18 @@ signal shape. A workflow keeps a list of them (`triggers`); the first is its mai
 other one names the group it starts in.
 _Avoid_: hook, starter, event (when meaning the trigger)
 
+**Origin**:
+Where a write came from: the workflow and run that made it and its depth in a chain
+(`MishkaAutomation.Engine.Origin`), carried in the write's Ash context and handed on in an event's
+`meta.origin`. A person's own edit has none.
+_Avoid_: source (a signal's `source` is the trigger kind), cause, parent
+
+**Chain depth**:
+A run's place in a chain of workflows that start each other, by CMS events their runs caused and
+by signals alike (`signal_depth`): 0 for a run a person, a schedule or an outside call started.
+A chain stops at the site's `runs.event_depth` (events) and `runs.signal_depth` (signals).
+_Avoid_: hop count, recursion level, signal depth (when meaning both)
+
 **CMS event**:
 A name the core or an extension fires through the installer (`Hook.call("shop:order:paid", data)`),
 read from the compiled code (`MishkaInstaller.Event.Discovery`) and offered to the "A CMS event"

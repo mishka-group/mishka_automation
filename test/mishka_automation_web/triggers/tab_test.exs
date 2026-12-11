@@ -110,6 +110,40 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
            )
   end
 
+  test "a CMS event trigger keeps whether a change its own run makes starts it again", ctx do
+    view = open(ctx)
+    view |> element("[data-testid=triggers-add]") |> render_click()
+    view |> form() |> render_change(%{"form" => %{"kind" => "event"}})
+
+    assert has_element?(view, "#trigger-window form", "A change its own run makes")
+
+    view
+    |> form()
+    |> render_submit(%{
+      "form" => %{
+        "kind" => "event",
+        "event" => "cms_core:media:after_create",
+        "own_changes" => "start"
+      }
+    })
+
+    settled(view)
+
+    [trigger] =
+      Enum.reject(
+        MishkaAutomation.list_triggers!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id),
+        & &1.from_draft
+      )
+
+    assert trigger.settings["own_changes"] == "start"
+
+    assert MishkaAutomationWeb.Triggers.Words.detail(trigger) ==
+             "Every time the event happens. · Its own runs' changes start it again, up to the site's limit."
+
+    assert MishkaAutomationWeb.Triggers.Words.detail(%{trigger | settings: %{"event" => "x:y:z"}}) ==
+             "Every time the event happens."
+  end
+
   test "a cron line with four fields is refused under its field", ctx do
     view = open(ctx)
     view |> element("[data-testid=triggers-add]") |> render_click()

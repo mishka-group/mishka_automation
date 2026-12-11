@@ -15,12 +15,16 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     1. the trigger is on and not removed, else `skipped`;
     2. Automation is on for the site (`MishkaAutomation.Settings.Switch`), else `skipped`;
     3. the workflow is live (active), else `skipped`;
-    4. the same event id did not start (or queue) a run within the site's hours (`dedupe_hours`,
+    4. the event was not caused by a run of this same workflow (`origin`,
+       `MishkaAutomation.Engine.Origin`), unless the trigger says `own_changes: "start"`, else
+       `skipped` with "This workflow's own change did not start it again." and the hop said once
+       (`[:mishka_cms, :automation_trigger, :loop_stopped]`, reason `:same_workflow`);
+    5. the same event id did not start (or queue) a run within the site's hours (`dedupe_hours`,
        when the trigger keeps `dedupe`, or always when the event comes `once`, from a signal
        step's outbox), else `repeated`;
-    5. the workflow was not started more than the site's `per_minute` times by its triggers in
+    6. the workflow was not started more than the site's `per_minute` times by its triggers in
        the last minute, else `skipped`;
-    6. someone to run as: the workflow's owner, else the person who added the trigger, else
+    7. someone to run as: the workflow's owner, else the person who added the trigger, else
        `failed`.
 
   Every fire that passes is its own run, isolated from the others. The workflow runs at most
@@ -71,6 +75,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   require Ash.Query
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Triggers.Defaults, as: TriggerDefaults
@@ -104,6 +109,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     locked(workflow, fn ->
       result =
         with :ok <- live(trigger, workflow),
+             :ok <- not_own(trigger, workflow, Origin.from(given[:origin])),
              :ok <- not_repeated(trigger, given[:event_id], given[:once]),
              :ok <- not_too_often(workflow),
              {:ok, actor} <- runs_as(workflow, trigger) do
@@ -206,6 +212,29 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
         {:skipped, gettext("The workflow is not live, so it starts nothing.")}
 
       true ->
+        :ok
+    end
+  end
+
+  defp not_own(_trigger, _workflow, nil), do: :ok
+  defp not_own(%{settings: %{"own_changes" => "start"}}, _workflow, _origin), do: :ok
+
+  defp not_own(trigger, workflow, origin) do
+    case Origin.own?(origin, workflow.id) do
+      true ->
+        Origin.stopped(%{
+          site_id: trigger.site_id,
+          event: trigger.settings["event"],
+          workflow_id: workflow.id,
+          origin: origin,
+          depth: Origin.next_depth(origin),
+          limit: Origin.limit(trigger.site_id),
+          reason: :same_workflow
+        })
+
+        {:skipped, Origin.same_workflow_note()}
+
+      false ->
         :ok
     end
   end

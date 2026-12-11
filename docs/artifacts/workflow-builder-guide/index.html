@@ -256,6 +256,12 @@ SPDX-License-Identifier: Apache-2.0
 </table>
 <p>Every trigger's Inspector also has "Time limit for a run (seconds)". Empty or 0 takes the site's limit (1 day). Its own may only be shorter, at most 30 days.</p>
 
+<h4 id="trigger-loops">Loops</h4>
+<p>A workflow may change what it listens on: it starts on a post being updated, and a step updates the post. A change a run makes carries where it came from, so it does not start that same workflow again. The second event is kept on the Triggers page as skipped, with "This workflow's own change did not start it again." A person's own edit still starts the workflow, also while its earlier run is going.</p>
+<p>Workflows that start each other (A changes what B listens on, B what C listens on, C what A listens on, or a "Send a signal" step in the chain) go on up to the site's <strong>Workflows that start each other</strong> (Settings, Limits; 3 unless the site changes it, at most 10). The next change starts nothing. A signal counts in the same chain and keeps its own limit of signals in a row (5).</p>
+<p>A CMS event trigger has <strong>A change its own run makes</strong>: "Starts nothing (recommended)", the default, or "Starts it again, up to the site's chain limit". The Audit's <code>trigger_loop</code> warning, under Before you publish, says when a step may change what the workflow's own start listens on, or sends a signal its own start listens on. It is not shown once the trigger chose "Starts it again".</p>
+<p>What it does not stop: a "Call a web address" step that calls the site's own webhook or API. The call leaves the server, so where it came from is lost and it starts a new chain. The starts-a-minute limit of a workflow still slows such a loop (see <a href="#gaps">Known gaps</a>).</p>
+
 <figure>
   <img src="images/trig-schedule.webp" loading="lazy" alt="The Inspector for a Schedule trigger: Cron, Timezone, Missed with once, skip and each, and a time limit for a run in seconds.">
   <figcaption>Schedule.</figcaption>
@@ -761,6 +767,8 @@ return { score = score, long = score &gt; 10 }</code></pre>
 <div class="gap"><b>3. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
 
 <div class="gap"><b>4. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
+
+<div class="gap"><b>5. A call to the site's own address starts a new chain.</b> A "Call a web address" step that calls the site's own webhook or API loses where it came from, so the loop guard does not stop a workflow that starts itself that way; only the starts-a-minute limit slows it, and the Audit does not warn about it yet. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/147">#147</a>.</div>
 
 <h3>Notes, not gaps</h3>
 

@@ -127,13 +127,22 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def detail(%{type: "webhook"}),
     do: gettext("Another service calls its address and signs the call.")
 
-  def detail(%{type: "event", settings: %{"only_when" => only}})
-      when is_binary(only) and only != "",
-      do: gettext("Only when %{condition}", condition: only)
+  def detail(%{type: "event", settings: settings}),
+    do: Enum.join([event_when(settings) | own_changes(settings)], " · ")
 
   def detail(%{type: "event"}), do: gettext("Every time the event happens.")
   def detail(%{type: "signal"}), do: gettext("Sent by another workflow or an extension.")
   def detail(%{type: type}), do: module(type).info().summary
+
+  defp event_when(%{"only_when" => only}) when is_binary(only) and only != "",
+    do: gettext("Only when %{condition}", condition: only)
+
+  defp event_when(_settings), do: gettext("Every time the event happens.")
+
+  defp own_changes(%{"own_changes" => "start"}),
+    do: [gettext("Its own runs' changes start it again, up to the site's limit.")]
+
+  defp own_changes(_settings), do: []
 
   @doc """
   The "last" line of a trigger card: the later of when it last fired (`last_fired_at`) and when a

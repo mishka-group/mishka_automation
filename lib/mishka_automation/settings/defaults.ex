@@ -13,10 +13,11 @@ defmodule MishkaAutomation.Settings.Defaults do
                  max_depth: 3, max_branches: 5000, max_starts: 5],
         loops: [default: 2, max: 5],
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
-                   loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64],
+                   loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64,
+                   event_depth: 10],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
         runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, steps_at_once: 4,
-               signal_depth: 5],
+               signal_depth: 5, event_depth: 3],
         scripts: [max_ms: 1000, max_mb: 16]
 
       defmodule MyExtension.AutomationLimits do
@@ -58,6 +59,13 @@ defmodule MishkaAutomation.Settings.Defaults do
   signal" may grow (`MishkaAutomation.StepType.Signal`): a signal deeper than it is refused, so
   two workflows that signal each other stop. Change it per site on the event.
 
+  `runs.event_depth` is how long a chain of workflows that start each other through CMS events
+  and signals may grow (`MishkaAutomation.Engine.Origin`, #147): an event caused by a run whose
+  next run would be deeper starts nothing. 3 unless a site sets
+  `automation.runs.event_depth` on the Settings page or a plugin changes it on the event, never
+  above the `event_depth` ceiling (10). A run's own change never starts its own workflow again,
+  whatever the depth, unless its trigger asks for it.
+
   A workflow's own `limits` and a group's `rules` sit above the defaults
   (`MishkaAutomation.Workflow.GroupRules`). A ceiling is the app's word: a value above it is refused
   when a version is published, and the engine clamps to it at run time, so lowering a ceiling never
@@ -84,7 +92,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     loops: 100,
     max_starts: 20,
     script_ms: 10_000,
-    script_mb: 64
+    script_mb: 64,
+    event_depth: 10
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
   @runs %{
@@ -92,7 +101,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     count_waiting: false,
     at_once: 20,
     steps_at_once: 4,
-    signal_depth: 5
+    signal_depth: 5,
+    event_depth: 3
   }
   @scripts %{max_ms: 1000, max_mb: 16}
 
@@ -101,6 +111,7 @@ defmodule MishkaAutomation.Settings.Defaults do
     count_waiting: "automation.runs.count_waiting",
     at_once: "automation.runs.at_once",
     steps_at_once: "automation.runs.steps_at_once",
+    event_depth: "automation.runs.event_depth",
     max_items: "automation.groups.max_items",
     max_starts: "automation.groups.max_starts",
     script_ms: "automation.scripts.max_ms",
@@ -140,7 +151,8 @@ defmodule MishkaAutomation.Settings.Defaults do
         |> put_set(:max_seconds, set(:max_seconds, site_id))
         |> put_set(:count_waiting, set(:count_waiting, site_id))
         |> put_set(:at_once, set(:at_once, site_id))
-        |> put_set(:steps_at_once, set(:steps_at_once, site_id)),
+        |> put_set(:steps_at_once, set(:steps_at_once, site_id))
+        |> put_set(:event_depth, set(:event_depth, site_id)),
       scripts:
         :scripts
         |> configured(@scripts)
@@ -174,7 +186,8 @@ defmodule MishkaAutomation.Settings.Defaults do
 
   @doc """
   The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
-  `:at_once`, `:steps_at_once`, `:max_items`, `:max_starts`, `:script_ms` and `:script_mb`.
+  `:at_once`, `:steps_at_once`, `:event_depth`, `:max_items`, `:max_starts`, `:script_ms` and
+  `:script_mb`.
   """
   @spec setting_keys() :: %{atom() => String.t()}
   def setting_keys, do: @keys

@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Engine.Step do
   The one Jido Action a piece runs (ADR 0004): it builds the step's settings from their stored
   data with the step type's own settings module, and calls the step type's `run/2` with
   `%{settings:, input:}` and the context the engine hands it (`given/2`): `:run_id`, `:step_id`,
-  `:visit`, `:key`, the run's site (`:site_id`) and the person who started the run (`:actor`,
-  nil for a run nobody started), and `:resume` after a wait. Any other key with no value is left
+  `:visit`, `:key`, the run's site (`:site_id`), the person who started the run (`:actor`,
+  nil for a run nobody started), where a write of the step comes from (`:origin`,
+  `MishkaAutomation.Engine.Origin`), and `:resume` after a wait. Any other key with no value is left
   out, so a step that never waited sees no `:resume`.
 
   The Durable record keeps only the person's id (`:actor_id`); the user itself is the one the job
@@ -114,6 +115,9 @@ defmodule MishkaAutomation.Engine.Step do
               :actor_id
             ],
        do: key
+
+  defp context_key(:origin), do: :origin
+  defp context_key("origin"), do: :origin
 
   defp context_key("sandbox"), do: :sandbox
   defp context_key("stand_in"), do: :stand_in

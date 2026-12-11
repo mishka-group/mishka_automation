@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
+  | `trigger_loop`: a step may change what the workflow's own CMS event start listens on (its step type `writes` the event's resource), or sends a signal its own start listens on; not once the start chose "Starts it again" on purpose (`MishkaAutomation.Engine.Origin`) | warning | Before you publish | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
@@ -424,6 +425,21 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         suggestion:
           gettext(
             "Pick the event again in the trigger's Setup, or install the extension it comes from."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "trigger_loop", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "A run's own change does not start its workflow again, and a chain of workflows that start each other stops at the site's limit (Settings, Limits). A signal starts it again until the site's limit of signals in a row."
+          ),
+        suggestion:
+          gettext(
+            "Leave it as it is, or, only if the workflow should start itself again, choose \"Starts it again\" under A change its own run makes in the trigger's Setup."
           ),
         fixes: []
       })

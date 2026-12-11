@@ -559,7 +559,7 @@ defmodule MishkaAutomation.Run do
       public? true
       constraints min: 0
 
-      description "How many signals of workflows led to this run: 0 when no \"Send a signal\" step started it, one more than the sending run's when one did (`MishkaAutomation.StepType.Signal`)."
+      description "The run's place in a chain of workflows that start each other: 0 when a person, a schedule or an outside call started it, one more than the run before it when a \"Send a signal\" step or a CMS event that run caused did (`MishkaAutomation.StepType.Signal`, `MishkaAutomation.Engine.Origin`)."
     end
 
     attribute :stand_ins, :map do

@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
   | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.steps_room/1`) |
+  | Workflows that start each other | `automation.runs.event_depth` | workflows in a row, 0 to 10 | a CMS event a run caused (`MishkaAutomation.Engine.Origin`): deeper, it starts nothing |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep agent receipts for | `automation.receipts.days` | days, 1 to 90 | the nightly purge of `MishkaAutomation.Receipt` |
@@ -271,6 +272,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 200,
         default: shipped.runs.steps_at_once,
         order: 55
+      },
+      %Row{
+        name: "event_depth",
+        key: keys.event_depth,
+        type: :integer,
+        label: gettext_noop("Workflows that start each other"),
+        note:
+          gettext_noop(
+            "a change a run makes starts other workflows at most this many in a row; never its own"
+          ),
+        unit: gettext_noop("workflows in a row"),
+        min: 0,
+        max: shipped.ceilings.event_depth,
+        default: shipped.runs.event_depth,
+        order: 56
       },
       %Row{
         name: "card_hours",

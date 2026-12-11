@@ -189,6 +189,17 @@ its own answers (`stand_ins: %{"tell" => %{"outcome" => "error", "output" => %{"
 `MishkaAutomation.Engine.Sandbox.Ready.lines/2` says what the Builder will warn about. The
 sandbox's telemetry: `[:mishka_cms, :automation_sandbox, :recorded | :stand_in | :real]`.
 
+### A step type that writes the CMS
+
+A step type that changes a CMS record passes its context's origin to every Ash write
+(`Ash.update(changeset, MishkaAutomation.Engine.Origin.opts(context, actor: context.actor))`), so
+the CMS event its change fires does not start its own workflow again (#147), and says what it
+writes, `writes: ["blog:blog_post"]` (or `writes_for/1` when it depends on its settings), so the
+Audit warns before the loop exists. A test proves both: `Definition.warnings/1` has a
+`trigger_loop` row for a workflow whose CMS event start listens on what the step writes, and a run
+of it on such a workflow starts once (`test/mishka_automation/triggers/loop_guard_test.exs` and
+its step type `test/support/touch_page.ex` show how).
+
 ## A trigger type
 
 A trigger type and its hook:

@@ -23,10 +23,12 @@ defmodule MishkaAutomation.StepType.Signal do
   `once`, so a step run again after a crash or a retry starts no workflow twice, whatever the
   trigger's own `dedupe`.
 
-  A run that a signal started keeps how many signals led to it (`MishkaAutomation.Run`'s
-  `signal_depth`). A step sends one more than its run's, and a depth over the site's
-  `runs.signal_depth` (`MishkaAutomation.Settings.Defaults`, 5 when not set) is refused with a
-  sentence, so two workflows that signal each other stop.
+  A run keeps its place in a chain of workflows that start each other (`MishkaAutomation.Run`'s
+  `signal_depth`), counted by signals and by CMS events a run caused alike
+  (`MishkaAutomation.Engine.Origin`). A step sends one more than its run's, and a depth over the
+  site's `runs.signal_depth` (`MishkaAutomation.Settings.Defaults`, 5 when not set) is refused
+  with a sentence, so two workflows that signal each other stop; an event hop of the same chain
+  stops at `runs.event_depth`.
 
   ## Telemetry
 

@@ -772,12 +772,80 @@ defmodule MishkaAutomation.Workflow.Definition do
     * `rule: "trigger_event"`: a start on a CMS event no code fires and no extension described
       (`MishkaAutomation.Triggers.Events.known?/1`): a typo, or an extension that is not
       installed; shown on the trigger.
+    * `rule: "trigger_loop"`: a step may change what one of the workflow's own CMS event
+      triggers listens on (the step type `writes` the event's `<app>:<resource>`,
+      `MishkaAutomation.StepType.writes/2`), or a "Send a signal" step sends a signal one of its
+      own triggers listens on; shown on the trigger. A run's own change does not start its
+      workflow again (`MishkaAutomation.Engine.Origin`), so the sentence says so; a trigger that
+      chose `own_changes: "start"` on purpose is not warned about. A signal still starts it
+      again, up to the site's signals in a row.
   """
   @spec warnings(t()) :: [map()]
   def warnings(%__MODULE__{} = definition),
     do:
       inner_reads(definition) ++
-        unrun_starts(definition.triggers) ++ unheard_events(definition.triggers)
+        unrun_starts(definition.triggers) ++
+        unheard_events(definition.triggers) ++ trigger_loops(definition)
+
+  defp trigger_loops(%{triggers: triggers, steps: steps}) do
+    writes = step_writes(steps)
+
+    for {trigger, n} <- Enum.with_index(triggers, 1),
+        step <- looping_steps(trigger, steps, writes),
+        uniq: true do
+      %{trigger: n, rule: "trigger_loop", message: loop_message(trigger, step)}
+    end
+  end
+
+  # Each step with the records it may change, read once for every trigger.
+  defp step_writes(steps) do
+    for step <- steps, into: %{} do
+      case Plugins.fetch(:step_types, step.type) do
+        {:ok, module} -> {step.id, StepType.writes(module, step.settings)}
+        :error -> {step.id, []}
+      end
+    end
+  end
+
+  defp looping_steps(%{type: "event", settings: %{event: event} = settings}, steps, writes)
+       when is_binary(event) do
+    case {Map.get(settings, :own_changes), resource_of(event)} do
+      {"start", _resource} -> []
+      {_skip, nil} -> []
+      {_skip, resource} -> Enum.filter(steps, &(resource in writes[&1.id]))
+    end
+  end
+
+  defp looping_steps(%{type: "signal", settings: %{name: name}}, steps, _writes)
+       when is_binary(name),
+       do: Enum.filter(steps, &(&1.type == "signal" and sent(&1.settings) == name))
+
+  defp looping_steps(_trigger, _steps, _writes), do: []
+
+  defp sent(%{name: name}), do: name
+  defp sent(_settings), do: nil
+
+  # The `<app>:<resource>` of an event key, the part a step type's `writes` names.
+  defp resource_of(event) do
+    case String.split(event, ":") do
+      [app, resource | _action] -> app <> ":" <> resource
+      _other -> nil
+    end
+  end
+
+  defp loop_message(%{type: "signal"}, step),
+    do:
+      gettext(
+        "%{step} sends the signal this start listens on: every run starts another, until the site's limit of signals in a row stops it.",
+        step: step.name || step.id
+      )
+
+  defp loop_message(_trigger, step),
+    do:
+      gettext(
+        "%{step} may change what this start listens on: its own change will not start this workflow again.",
+        step: step.name || step.id
+      )
 
   defp unheard_events(triggers) do
     for {%{type: "event", settings: %{event: event}}, n} <- Enum.with_index(triggers, 1),

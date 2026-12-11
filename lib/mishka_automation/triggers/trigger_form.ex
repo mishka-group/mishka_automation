@@ -44,7 +44,17 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         end
 
         group :settings do
-          fields [:how_often, :timezone, :cron, :missed, :event, :only_when, :verify, :signal]
+          fields [
+            :how_often,
+            :timezone,
+            :cron,
+            :missed,
+            :event,
+            :only_when,
+            :own_changes,
+            :verify,
+            :signal
+          ]
 
           ui do
             columns 2
@@ -161,6 +171,24 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
           end
         end
 
+        field :own_changes, :select do
+          default "skip"
+          options &MishkaAutomation.Workflow.Trigger.Event.own_changes_options/0
+          visible fn state -> FormState.value(state, :kind, "schedule") == "event" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "A change its own run makes") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "When a step of this workflow changes what it listens on. Starting it again repeats until the site's limit of workflows in a row stops it."
+              )
+            end
+          end
+        end
+
         field :verify, :select do
           default "hmac_sha256"
           options &TriggerForm.verify_options/1
@@ -235,6 +263,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         :missed,
         :event,
         :only_when,
+        :own_changes,
         :verify,
         :signal,
         :dedupe
@@ -255,6 +284,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     attribute :missed, :string, public?: true
     attribute :event, :string, public?: true
     attribute :only_when, :string, public?: true
+    attribute :own_changes, :string, public?: true
     attribute :verify, :string, public?: true
     attribute :signal, :string, public?: true
     attribute :dedupe, :boolean, public?: true
@@ -360,6 +390,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       missed: settings["missed"],
       event: settings["event"],
       only_when: settings["only_when"],
+      own_changes: settings["own_changes"],
       verify: settings["verify"],
       signal: settings["name"]
     }
@@ -440,10 +471,21 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
     }
   end
 
-  defp settings("event", typed), do: %{"event" => typed[:event], "only_when" => typed[:only_when]}
+  defp settings("event", typed) do
+    %{
+      "event" => typed[:event],
+      "only_when" => typed[:only_when],
+      "own_changes" => own_changes(typed[:own_changes])
+    }
+  end
+
   defp settings("webhook", typed), do: %{"verify" => typed[:verify]}
   defp settings("signal", typed), do: %{"name" => typed[:signal]}
   defp settings(_kind, _typed), do: %{}
+
+  # "skip" is the default, so it is not stored: a trigger saved before the choice reads the same.
+  defp own_changes("start"), do: "start"
+  defp own_changes(_skip), do: nil
 
   defp on_field(%{field: field} = error) when is_atom(field) and not is_nil(field),
     do: %{error | field: Map.get(@fields, field, field), path: []}

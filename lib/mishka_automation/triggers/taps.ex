@@ -47,6 +47,21 @@ defmodule MishkaAutomation.Triggers.Taps do
   under one `Task.Supervisor` with at most `:tasks` children (500); over that the event is dropped
   with a warning.
 
+  ## Loops
+
+  An event a workflow run caused carries the run's origin in its `meta`
+  (`MishkaAutomation.Engine.Origin`, put there by the core's notifier and before hook from the
+  write's Ash context). With no origin, a person's own edit, the event goes on as above. With
+  one, a listening site first checks the chain's depth, one read of the settings cache: a run it
+  would start deeper than the site's `runs.event_depth` (3) starts nothing, said once
+  (`Origin.stopped/1`, outcome `:too_deep`). Otherwise the origin goes on with the event to every
+  trigger, where a trigger of the run's own workflow is skipped
+  (`MishkaAutomation.Resources.Actions.Fire`) and any other starts one level deeper.
+
+  What it does not stop: a step that calls the site's own webhook or API from outside the node.
+  An origin does not cross HTTP, so that call starts a new chain at depth 0; the per-minute
+  limit of a workflow's starts still slows it.
+
   ## Options
 
   `config :mishka_automation, #{inspect(__MODULE__)}, tasks: 500`.
@@ -55,7 +70,8 @@ defmodule MishkaAutomation.Triggers.Taps do
 
     * `[:mishka_cms, :automation_tap, :heard]` once for each event a tap heard, with the
       measurement `:queued` (the `:hear` jobs queued) and the metadata `:event`, `:site_id` and
-      `:outcome`: `:no_site`, `:not_listening`, `:off` (the site's Automation is off), `:queued`
+      `:outcome`: `:no_site`, `:not_listening`, `:off` (the site's Automation is off), `:too_deep`
+      (a run's change that would start a run past the site's chain depth), `:queued`
       (from the task, once it ended) or `:dropped` (the tasks were full).
     * `[:mishka_cms, :automation_tap, :synced]` after this node took a site's set, with the
       measurement `:events` and the metadata `:site_id`.
@@ -68,6 +84,7 @@ defmodule MishkaAutomation.Triggers.Taps do
 
   require Logger
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Settings.Switch
   alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.Events
@@ -176,23 +193,44 @@ defmodule MishkaAutomation.Triggers.Taps do
   @spec heard(String.t(), term(), map() | nil) :: {:reply, term()}
   def heard(event, data, meta) do
     site_id = Events.site_id(data, meta)
-    hear(event, site_id, data)
+    hear(event, site_id, data, Origin.of_meta(meta))
     {:reply, data}
   end
 
-  defp hear(event, nil, _data), do: told(event, nil, :no_site, 0)
+  defp hear(event, nil, _data, _origin), do: told(event, nil, :no_site, 0)
 
-  defp hear(event, site_id, data) do
+  defp hear(event, site_id, data, origin) do
     case {listening?(event, site_id), Switch.on?(site_id)} do
       {false, _on?} -> told(event, site_id, :not_listening, 0)
       {true, false} -> told(event, site_id, :off, 0)
-      {true, true} -> hand_over(event, site_id, data)
+      {true, true} -> deep_enough(event, site_id, data, origin)
     end
   end
 
-  defp hand_over(event, site_id, data) do
+  defp deep_enough(event, site_id, data, nil), do: hand_over(event, site_id, data, nil)
+
+  defp deep_enough(event, site_id, data, origin) do
+    case Origin.too_deep(origin, Origin.limit(site_id)) do
+      :ok ->
+        hand_over(event, site_id, data, origin)
+
+      {:too_deep, depth, limit} ->
+        Origin.stopped(%{
+          site_id: site_id,
+          event: event,
+          origin: origin,
+          depth: depth,
+          limit: limit,
+          reason: :too_deep
+        })
+
+        told(event, site_id, :too_deep, 0)
+    end
+  end
+
+  defp hand_over(event, site_id, data, origin) do
     task = fn ->
-      queued = Events.heard(event, data, %{site_id: site_id})
+      queued = Events.heard(event, data, %{site_id: site_id, origin: origin})
       told(event, site_id, :queued, queued)
     end
 

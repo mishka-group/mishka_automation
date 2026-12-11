@@ -330,7 +330,11 @@ defmodule MishkaAutomation.Trigger do
       argument :depth, :integer do
         constraints min: 0
 
-        description "How many workflow signals led here (`MishkaAutomation.StepType.Signal`); nil for any other source."
+        description "The run's place in a chain of workflows that start each other, by signals and CMS events (`MishkaAutomation.Engine.Origin`); nil for any other source."
+      end
+
+      argument :origin, :map do
+        description "The run whose change fired the CMS event (`MishkaAutomation.Engine.Origin`); nil for a person's own change."
       end
 
       argument :once, :boolean do
@@ -356,6 +360,7 @@ defmodule MishkaAutomation.Trigger do
       argument :payload, :map
       argument :depth, :integer, constraints: [min: 0]
       argument :once, :boolean, default: false
+      argument :origin, :map
       run Actions.Fire
     end
 
@@ -409,7 +414,11 @@ defmodule MishkaAutomation.Trigger do
       argument :depth, :integer do
         constraints min: 0
 
-        description "How many workflow signals led to this one: a \"Send a signal\" step sends one more than its run's."
+        description "The place in a chain of workflows of the run this starts: a \"Send a signal\" step sends one more than its run's, an event a run caused one more than the run's."
+      end
+
+      argument :origin, :map do
+        description "The run whose change fired the CMS event (`MishkaAutomation.Engine.Origin`); nil for a person's own change and a signal."
       end
 
       run Actions.SignalTriggers

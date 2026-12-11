@@ -288,16 +288,26 @@ defmodule MishkaAutomation.Triggers.Events do
   `%{site_id:, actor:}`): every trigger of the site that listens on it, and whose "Only when"
   holds, gets a `:hear` job with the event's id (`event_id/2`) and its plain data (`fields/1`),
   through the Trigger's `:signal` action (`MishkaAutomation.Resources.Actions.SignalTriggers`).
-  The site is `meta`'s, else the record's `site_id`. Answers how many triggers were queued.
+  The site is `meta`'s, else the record's `site_id`. Answers how many triggers were queued. An
+  event a run caused (`meta.origin`, `MishkaAutomation.Engine.Origin`) hands its origin on, and
+  the run it starts is one level deeper.
 
   `MishkaAutomation.Triggers.Taps` calls it, in a task of its own, only for a site that has a
   trigger on the event.
   """
   @spec heard(String.t(), struct() | map(), map() | nil) :: non_neg_integer()
   def heard(key, record, meta) do
+    origin = MishkaAutomation.Engine.Origin.of_meta(meta)
+
     MishkaAutomation.signal_triggers!(
       key,
-      %{type: "event", event_id: event_id(key, record), payload: fields(record)},
+      %{
+        type: "event",
+        event_id: event_id(key, record),
+        payload: fields(record),
+        origin: origin,
+        depth: origin && MishkaAutomation.Engine.Origin.next_depth(origin)
+      },
       tenant: site_id(record, meta),
       context: @engine
     )
