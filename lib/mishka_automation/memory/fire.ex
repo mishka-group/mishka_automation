@@ -32,8 +32,9 @@ defmodule MishkaAutomation.Memory.Fire do
        (`MishkaAutomation.Memory.call/3`). A start a limit refused is `{:refused, reason}`, or
        `:spill` when the workflow says to run it durable when full (`limits.memory.on_full:
        "spill"`), while the node drains for a deploy, or always while the site or the workflow
-       moved its memory runs to durable (`:durable`): the caller then fires the trigger as a
-       durable one.
+       moved its memory runs to durable (`:durable`) or the site is no longer among the memory
+       sites (`:off`): the caller then fires the trigger as a durable one
+       (`MishkaAutomation.Memory.spills?/2`), and the start is counted as spilled, not refused.
 
   A durable workflow's start limit a minute (`per_minute`) does not hold here; a memory
   workflow's starts are held by the site's starts a second (`automation.memory.per_second`), and
@@ -47,8 +48,6 @@ defmodule MishkaAutomation.Memory.Fire do
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.{Plan, Stats, Triggers}
   alias MishkaAutomation.Settings.Switch
-
-  @limits [:rate_limit, :workflow_limit, :site_limit, :node_limit, :draining]
 
   @typedoc "What a memory fire did."
   @type fired ::
@@ -172,7 +171,10 @@ defmodule MishkaAutomation.Memory.Fire do
     full(reason, plan)
   end
 
-  defp full(:durable, _plan), do: :spill
-  defp full(reason, %{memory: %{on_full: "spill"}}) when reason in @limits, do: :spill
-  defp full(reason, _plan), do: {:refused, reason}
+  defp full(reason, plan) do
+    case Memory.spills?(plan, reason) do
+      true -> :spill
+      false -> {:refused, reason}
+    end
+  end
 end

@@ -26,7 +26,8 @@ defmodule MishkaAutomation.Memory do
   A start is refused, and nothing runs, with:
 
     * `:off`: a master has not turned memory runs on for the site (`sites_key/0`, picked on
-      Automation's Settings page, Memory runs, as a script language's sites are);
+      Automation's Settings page, Memory runs, as a script language's sites are), or took it off:
+      the trigger then starts the run durable, as with `:durable`;
     * `:not_memory_capable`: the version does not build a plan, or the workflow's level is below
       the lowest at which no step asks a person (`Plan.min_level`);
     * `:too_large`: the input is over `memory.max_input_kb`;
@@ -195,10 +196,30 @@ defmodule MishkaAutomation.Memory do
     end
   end
 
-  @doc "Counts and tells a refused start of `plan`'s workflow, and answers `{:error, reason}`."
+  @limits [:rate_limit, :workflow_limit, :site_limit, :node_limit, :draining]
+
+  @doc """
+  Whether a start of `plan` refused with `reason` runs as a durable run instead: always when the
+  site or the workflow moved its memory runs to durable (`:durable`) or a master took the site
+  off the memory sites (`:off`), and when a limit was full or the node drains while the workflow
+  says `on_full: "spill"`. Its caller (`MishkaAutomation.Memory.Fire`) then fires the trigger as a
+  durable one.
+  """
+  @spec spills?(Plan.t() | map(), refusal()) :: boolean()
+  def spills?(_plan, reason) when reason in [:durable, :off], do: true
+  def spills?(%{memory: %{on_full: "spill"}}, reason) when reason in @limits, do: true
+  def spills?(_plan, _reason), do: false
+
+  @doc """
+  Counts and tells a start of `plan`'s workflow that did not run in memory, and answers
+  `{:error, reason}`: as spilled when it runs durable instead (`spills?/2`), else as refused.
+  """
   @spec rejected(Plan.t() | map(), refusal()) :: {:error, refusal()}
   def rejected(plan, reason) do
-    Stats.refused(plan.workflow_id, plan.site_id)
+    case spills?(plan, reason) do
+      true -> Stats.spilled(plan.workflow_id, plan.site_id)
+      false -> Stats.refused(plan.workflow_id, plan.site_id)
+    end
 
     :telemetry.execute(@rejected, %{count: 1}, %{
       site_id: plan.site_id,

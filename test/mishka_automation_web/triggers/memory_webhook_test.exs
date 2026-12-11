@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
              json_response(call(address, ~s({"currency": "EUR"}), "evt-1"), 200)
   end
 
-  test "a full limit answers 429 with Retry-After, its event id may come again, and memory runs turned off answer 503",
+  test "a full limit answers 429 with Retry-After, its event id may come again, and a site taken off the memory sites runs it durable",
        ctx do
     address = webhook!(ctx, "output")
     limits = MishkaAutomation.Settings.Defaults.memory(ctx.site.id)
@@ -135,8 +135,12 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     {:ok, _off} = Settings.put(Memory.sites_key(), [])
     MishkaAutomation.Test.Memory.gate_heard()
 
-    assert %{"error" => "unavailable", "reason" => "off"} =
-             json_response(call(address, ~s({"currency": "EUR"})), 503)
+    assert %{"result" => "started"} =
+             json_response(call(address, ~s({"currency": "EUR"}), "evt-off"), 202)
+
+    assert %{spilled: 1, refused: 1} = Memory.Stats.counts(ctx.workflow.id)
+    Oban.drain_queue(queue: :automation)
+    assert [%{mode: :durable}] = rows(ctx, MishkaAutomation.Run)
   end
 
   test "a paused workflow starts nothing at once, though its trigger is kept in memory", ctx do
@@ -169,5 +173,6 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
 
     Oban.drain_queue(queue: :automation)
     assert [%{mode: :durable}] = rows(ctx, MishkaAutomation.Run)
+    assert %{refused: 1, spilled: 1} = Memory.Stats.counts(workflow.id)
   end
 end

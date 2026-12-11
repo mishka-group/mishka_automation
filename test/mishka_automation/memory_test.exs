@@ -57,14 +57,15 @@ defmodule MishkaAutomation.MemoryTest do
     :telemetry.detach(ref)
   end
 
-  test "memory runs are off until a master turns them on for the site" do
+  test "memory runs are off until a master turns them on for the site, and its start runs durable" do
     ref = watch_telemetry([@rejected])
     off = create_site!().id
     plan = tries(off)
 
     assert {:error, :off} = Memory.start(plan, %{})
     assert_receive {@rejected, ^ref, %{count: 1}, %{site_id: ^off, reason: :off}}
-    assert Stats.counts(plan.workflow_id).refused == 1
+    assert %{refused: 0, spilled: 1} = Stats.counts(plan.workflow_id)
+    assert Memory.spills?(plan, :off)
     refute Memory.on?(off)
     refute Memory.on?(nil)
   end
