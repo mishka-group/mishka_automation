@@ -208,7 +208,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   @doc """
   What a sample trigger of `type` hears once when the samples are made, as `:fire` takes it: where
-  it came from, its id and what arrived, so the Signals log reads every kind.
+  it came from, its id and what arrived, so the Signals log reads every kind. A blog post's
+  publish hands the post's own fields, the ones the sample steps on that event read.
   """
   @spec signal(String.t(), map(), non_neg_integer()) :: map()
   def signal("webhook", _settings, index),
@@ -222,7 +223,12 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
     do: %{
       source: "cms",
       event_id: "post-#{1_200 + index}",
-      payload: %{"event" => settings["event"], "post" => 1_200 + index}
+      payload: %{
+        "event" => settings["event"],
+        "id" => "#{1_200 + index}",
+        "title" => "Post #{1_200 + index}",
+        "slug" => "post-#{1_200 + index}"
+      }
     }
 
   def signal(_signal, settings, index),
@@ -677,7 +683,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
 
   defp share_post do
     tone = %{"value" => "steps.check_tone.output.holds", "is" => "eq", "compared_with" => "true"}
-    post = {:run, %{"post" => "release-notes-0-0-5"}}
+    post = {:run, %{"title" => "Release notes 0.0.5"}}
 
     spec(
       "Share a published post",
@@ -691,12 +697,12 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         now: [post],
         draft_parts:
           {[
-             group("write", "Write", [has("ai_write", "Write the teaser", "input.post")]),
+             group("write", "Write", [has("ai_write", "Write the teaser", "input.title")]),
              group("check", "Check the tone", [
-               has("check_tone", "Check the tone", "input.post", "a judge with written rules")
+               has("check_tone", "Check the tone", "input.title", "a judge with written rules")
              ]),
              group("post", "Post", [
-               has("tool_post", "Post to the channels", "input.post")
+               has("tool_post", "Post to the channels", "input.title")
              ])
            ],
            [
@@ -855,11 +861,11 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("translate", "Translate", [
-               has("auto_read", "Read the page", "input.page"),
-               has("ai_translate", "Translate it", "input.page"),
-               has("check_terms", "Check the terms", "input.page", "the site's word list"),
+               has("auto_read", "Read the page", "input.slug"),
+               has("ai_translate", "Translate it", "input.slug"),
+               has("check_terms", "Check the terms", "input.slug", "the site's word list"),
                approval("tag", "Ask which tag fits", "Which tag fits this page?", people[:mina]),
-               has("tool_save", "Save as a draft", "input.page")
+               has("tool_save", "Save as a draft", "input.slug")
              ])
            ], [], event()}
       }
@@ -1104,9 +1110,9 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
         draft_parts:
           {[
              group("translate", "Translate", [
-               has("auto_read", "Read the page", "input.page"),
-               has("ai_translate", "Translate it", "input.page"),
-               has("ai_classify", "Pick a tag", "input.page", "a classifier"),
+               has("auto_read", "Read the page", "input.slug"),
+               has("ai_translate", "Translate it", "input.slug"),
+               has("ai_classify", "Pick a tag", "input.slug", "a classifier"),
                question(
                  "tag",
                  "Which tag fits this page?",
@@ -1115,7 +1121,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                  12,
                  tag
                ),
-               has("auto_save", "Save the tag and go on", "input.page", "a change")
+               has("auto_save", "Save the tag and go on", "input.slug", "a change")
              ])
            ], [], event()}
       }
@@ -1125,7 +1131,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   defp docs_page(page, confidence) do
     sure = :erlang.float_to_binary(confidence, decimals: 2)
 
-    carded(%{"page" => slug(page)}, %{
+    carded(%{"slug" => slug(page)}, %{
       "title" => ~s(Which tag fits "#{page}"?),
       "subject" => ~s(Pick one tag for "#{page}"),
       "body" => "The classifier was not sure (#{sure}). It asks rather than guess.",
@@ -1523,6 +1529,10 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   # A healthy workflow started by hand, then what `trust` says. One that asks to go up first ran
   # just enough at its level for the rule of `MishkaAutomation.Workflow.Trust` (its last run is the
   # one `now` starts); the others ran a few times.
+  # The field a run's input names: a blog post's publish hands its post's fields, `id` among them.
+  defp handed([%{"type" => "event"}]), do: "id"
+  defp handed(_triggers), do: "item"
+
   defp trusted(people, name, project, owner, level, thing, trust) do
     spec(
       name,
@@ -1586,8 +1596,10 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   end
 
   defp kind(:healthy, runs, _owner, index, thing) do
-    item = {:run, %{"item" => "#{index}"}}
     triggers = trigger_of(index)
+    field = handed(triggers)
+    item = {:run, %{field => "#{index}"}}
+    read = "input." <> field
 
     %{
       by_hand?: triggers == manual(),
@@ -1596,10 +1608,10 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       draft_parts:
         {[
            group("main", "Main", [
-             has("auto_read", "Read the #{thing}", "input.item"),
-             has("ai_decide", "Decide what to change", "input.item"),
-             has("check_result", "Check the result", "input.item", "a judge with written rules"),
-             has("tool_save", "Save it", "input.item")
+             has("auto_read", "Read the #{thing}", read),
+             has("ai_decide", "Decide what to change", read),
+             has("check_result", "Check the result", read, "a judge with written rules"),
+             has("tool_save", "Save it", read)
            ])
          ], [], triggers}
     }

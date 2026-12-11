@@ -2,6 +2,17 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+defmodule MishkaAutomation.Dev.SamplesTest.BlogPostFields do
+  @moduledoc false
+  @entry %{
+    key: "blog:blog_post:after_publish",
+    label: "Blog post: after publish (one action)",
+    fields: ~w(id title subtitle slug content excerpt status published_at language site_id)
+  }
+
+  def call(%{events: events} = data), do: {:reply, %{data | events: events ++ [@entry]}}
+end
+
 defmodule MishkaAutomation.Dev.SamplesTest do
   use MishkaAutomation.Test.Case, async: false
 
@@ -10,6 +21,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   require Ash.Query
 
   alias MishkaAutomation.Dev.{Samples, SampleWorkflows}
+  alias MishkaAutomation.Dev.SamplesTest.BlogPostFields
   alias MishkaAutomation.{Project, Run, Version, Wait, Workflow}
 
   @small [many: 2, history: 3]
@@ -143,6 +155,21 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
       assert {blocked.blocked_by, blocked.tool} ==
                {"installer:library:uninstall", "installer:library:uninstall"}
+    end
+  end
+
+  test "a sample started by a blog post's publish reads only fields that event hands" do
+    :ok = plug_in(MishkaAutomation.Events.trigger_events(), BlogPostFields)
+
+    for %{draft: %{"triggers" => [%{"type" => "event"}]} = draft} = spec <-
+          SampleWorkflows.all(%{}, 36) do
+      refused =
+        case MishkaAutomation.Workflow.Draft.definition(draft) do
+          {:ok, _definition} -> []
+          {:error, errors} -> Enum.filter(errors, &(&1[:rule] == "input_field"))
+        end
+
+      assert {spec.name, refused} == {spec.name, []}
     end
   end
 
