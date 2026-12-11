@@ -68,6 +68,7 @@ defmodule MishkaAutomation.Alert do
   postgres do
     table "mishka_automation_alerts"
     repo Application.compile_env!(:mishka_cms_core, :repo)
+    migration_defaults deliver: ~S|["bell"]|
 
     references do
       reference :site, on_delete: :delete
