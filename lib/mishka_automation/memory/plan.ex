@@ -439,7 +439,7 @@ defmodule MishkaAutomation.Memory.Plan do
 
   @doc """
   Erases, in one batch, the plans retired (`put/1`) more than `grace_ms` ago, and answers how
-  many. `MishkaAutomation.Memory.Triggers` calls it each minute with a grace of a minute, longer
+  many. `MishkaAutomation.Memory.Keeper` calls it each minute with a grace of a minute, longer
   than a memory run may take.
   """
   @spec sweep(non_neg_integer()) :: non_neg_integer()
@@ -456,8 +456,11 @@ defmodule MishkaAutomation.Memory.Plan do
   end
 
   @doc false
-  @spec kept_table() :: atom()
-  def kept_table, do: @kept
+  @spec tables() :: :ok
+  def tables do
+    :ets.new(@kept, [:named_table, :public, :set])
+    :ok
+  end
 
   @doc """
   Erases the kept plan of `version_id`. `:persistent_term.erase/1` makes every process scan its

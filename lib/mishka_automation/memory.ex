@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Memory do
   process: it reads the site's switch and limits from the settings cache, takes a place
   (`MishkaAutomation.Memory.Admission.take/2`, atomic ETS counters) and starts the run's task
   under `MishkaAutomation.Memory.Runs`, a `PartitionSupervisor` of `Task.Supervisor`s (one a
-  scheduler, so no one supervisor's mailbox is the limit). `call/3` does the same and waits for
+  scheduler, so no one supervisor's mailbox is the limit), in a partition picked by a number of
+  its own, never by the caller's key. The processes are laid out in
+  `MishkaAutomation.Memory.Supervisor`. `call/3` does the same and waits for
   the run's answer, for a caller that answers with it (a webhook's `respond: "output"`).
 
   A start is refused, and nothing runs, with:
@@ -87,22 +89,6 @@ defmodule MishkaAutomation.Memory do
   @typedoc "Why a start was refused."
   @type refusal ::
           :off | :not_memory_capable | :too_large | :rate_limit | :site_limit | :node_limit
-
-  @doc """
-  The children the application starts for memory runs: the run supervisors, the admission and
-  the trigger cache (`MishkaAutomation.Memory.Triggers`).
-  """
-  @spec children() :: [Supervisor.child_spec() | {module(), term()}]
-  def children do
-    [
-      {PartitionSupervisor,
-       child_spec: {Task.Supervisor, max_children: 2_000},
-       name: @runs,
-       partitions: System.schedulers_online()},
-      Admission,
-      MishkaAutomation.Memory.Triggers
-    ]
-  end
 
   @doc "The master-only setting that lists the sites memory runs are on for."
   @spec sites_key() :: String.t()
@@ -192,21 +178,14 @@ defmodule MishkaAutomation.Memory do
 
     heap = Defaults.get(plan.site_id).scripts.max_mb
 
-    started =
+    {:ok, pid} =
       Task.Supervisor.start_child(
-        {:via, PartitionSupervisor, {@runs, key}},
+        {:via, PartitionSupervisor, {@runs, :erlang.unique_integer([:positive])}},
         fn -> run(plan, input, ctx, meta, heap) end,
         restart: :temporary
       )
 
-    case started do
-      {:ok, pid} ->
-        {:ok, %{key: key, pid: pid}}
-
-      {:error, _full} ->
-        Admission.release(plan.site_id)
-        rejected(plan, :node_limit)
-    end
+    {:ok, %{key: key, pid: pid}}
   end
 
   defp run_ms(plan, limits) do

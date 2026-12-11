@@ -155,7 +155,6 @@ config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepT
 # each change at once, and the throttle's own test sets it back.
 config :mishka_automation, :control_refresh_every, 0
 
-# Memory runs' samples and minute counts are written by the tests themselves
-# (`MishkaAutomation.Memory.Stats`): a process of the admission's own may not reach the sandbox.
-config :mishka_automation, MishkaAutomation.Memory.Admission, flush: false
-config :mishka_automation, MishkaAutomation.Memory.Triggers, warm: false
+# Memory runs' samples and minute counts are written by the tests themselves, and no plan is
+# warmed as the app starts (`MishkaAutomation.Memory.Keeper`): its tasks may not reach the sandbox.
+config :mishka_automation, MishkaAutomation.Memory.Keeper, flush: false, warm: false

@@ -1,0 +1,88 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Memory.Keeper do
+  @moduledoc """
+  The owner of memory runs' tables on this node (#142, ADR 0017), first child of
+  `MishkaAutomation.Memory.Supervisor`. It makes every table as it starts
+  (`MishkaAutomation.Memory.Admission`, `MishkaAutomation.Memory.Stats`,
+  `MishkaAutomation.Memory.Triggers`, `MishkaAutomation.Memory.Plan`), so the tables live and die
+  with it, and with them the runs they count: the supervisor is `rest_for_one`.
+
+  It takes no call; nothing waits for it. It hears the notices on `"automation:memory"` and
+  forgets the trigger entries they name, and it ticks:
+
+    * each second, the admission's sweep (`MishkaAutomation.Memory.Admission.sweep/0`), the level
+      telemetry, and the samples waiting to be written, handed to a task under
+      `MishkaAutomation.Memory.Tasks`;
+    * each minute, the counts (`MishkaAutomation.Memory.Stats.flush/0`, in a task), the event ids
+      heard ten minutes ago, and a retired plan (`MishkaAutomation.Memory.Plan.sweep/1`).
+
+  As it starts it tells `[:mishka_cms, :automation_memory, :gate, :changed]` with `scope: :node`
+  and `state: :open`: a test that killed it waits for that.
+
+  With `flush: false` in its config (`config :mishka_automation, MishkaAutomation.Memory.Keeper`)
+  it writes no sample and no count, and a caller flushes them itself: the test suite, whose
+  database a process of its own may not reach.
+  """
+
+  use GenServer
+
+  alias MishkaAutomation.Memory.{Admission, Plan, Stats, Triggers}
+
+  @tasks MishkaAutomation.Memory.Tasks
+  @tick 1_000
+  @minute 60_000
+  @gate [:mishka_cms, :automation_memory, :gate, :changed]
+
+  @doc false
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+
+  @impl true
+  def init(_opts) do
+    Process.flag(:message_queue_data, :off_heap)
+    :ok = Admission.tables()
+    :ok = Stats.tables()
+    :ok = Triggers.tables()
+    :ok = Plan.tables()
+    :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Triggers.topic())
+    Process.send_after(self(), :tick, @tick)
+    Process.send_after(self(), :minute, @minute)
+    :telemetry.execute(@gate, %{}, %{scope: :node, id: node(), state: :open, node: node()})
+    {:ok, %{flush?: config(:flush)}}
+  end
+
+  @doc false
+  @spec config(atom()) :: boolean()
+  def config(key),
+    do: Keyword.get(Application.get_env(:mishka_automation, __MODULE__, []), key, true)
+
+  @impl true
+  def handle_info(:tick, state) do
+    Admission.sweep()
+    Admission.level()
+    if state.flush? and Stats.samples?(), do: in_task(&Stats.flush_samples/0)
+    Process.send_after(self(), :tick, @tick)
+    {:noreply, state}
+  end
+
+  def handle_info(:minute, state) do
+    if state.flush?, do: in_task(&Stats.flush/0)
+    Triggers.sweep()
+    Plan.sweep(@minute)
+    Process.send_after(self(), :minute, @minute)
+    {:noreply, state}
+  end
+
+  def handle_info({:automation_memory, :forget, workflow_id}, state) do
+    Triggers.drop(workflow_id)
+    {:noreply, state}
+  end
+
+  def handle_info(_message, state), do: {:noreply, state}
+
+  defp in_task(fun) do
+    {:ok, _pid} = Task.Supervisor.start_child(@tasks, fun, restart: :temporary)
+  end
+end

@@ -13,42 +13,19 @@ defmodule MishkaAutomation.Memory.Admission do
   the place back at once when that passed a limit: `{:error, :site_limit}`, `:node_limit` or
   `:rate_limit`. A run gives its place back when it ends (`release/1`, in its task's `after`).
 
-  ## The process
-
-  This module's process only owns the tables (made in `init/1`) and keeps them true: it takes no
-  call. Every second it
-
-    * kills a run past its deadline, which then gives no place back itself;
-    * gives back the place of a run whose task is gone without its `after` (killed from outside),
-      read from the table of runs in flight (`track/3`);
-    * drops the start counts of seconds gone;
-    * sends `[:mishka_cms, :automation_memory, :admission, :level]` with `in_flight` and the
-      metadata `sites`, each site's in flight.
-
-  It also owns the tables of `MishkaAutomation.Memory.Stats`: every second it hands the samples
-  waiting to be written to `MishkaAutomation.Memory.Stats.flush_samples/0`, and every minute
-  the counts to `MishkaAutomation.Memory.Stats.flush/0`, each in a task of its own. With
-  `flush: false` in its config (`config :mishka_automation, MishkaAutomation.Memory.Admission`)
-  it writes neither and a caller flushes them itself: the test suite, whose database a process of
-  its own may not reach.
+  Its tables are made and owned by `MishkaAutomation.Memory.Keeper` (`tables/0`), so they live
+  as long as the runs they count: when the Keeper restarts, the runs restart with it and the
+  counts start again from zero (`MishkaAutomation.Memory.Supervisor`).
   """
-
-  use GenServer
-
-  alias MishkaAutomation.Memory.Stats
 
   @table __MODULE__
   @runs MishkaAutomation.Memory.Admission.Runs
   @node :node
-  @tick 1_000
-  @flush 60_000
   @level [:mishka_cms, :automation_memory, :admission, :level]
 
   @doc false
-  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
-
-  @impl true
-  def init(_opts) do
+  @spec tables() :: :ok
+  def tables do
     :ets.new(@table, [
       :named_table,
       :public,
@@ -58,11 +35,7 @@ defmodule MishkaAutomation.Memory.Admission do
     ])
 
     :ets.new(@runs, [:named_table, :public, :set, write_concurrency: true])
-    :ok = Stats.tables()
-    flush? = Keyword.get(Application.get_env(:mishka_automation, __MODULE__, []), :flush, true)
-    Process.send_after(self(), :tick, @tick)
-    if flush?, do: Process.send_after(self(), :flush, @flush)
-    {:ok, %{flush?: flush?}}
+    :ok
   end
 
   @doc """
@@ -143,7 +116,7 @@ defmodule MishkaAutomation.Memory.Admission do
 
   @doc """
   Puts the counts right now: kills a run past its deadline and gives back the place of every run
-  whose task is gone. The process does it every second; a test calls it to wait for nothing.
+  whose task is gone. The Keeper does it every second; a test calls it to wait for nothing.
   """
   @spec sweep() :: :ok
   def sweep do
@@ -167,25 +140,12 @@ defmodule MishkaAutomation.Memory.Admission do
     :ok
   end
 
-  @impl true
-  def handle_info(:tick, state) do
-    sweep()
-    level()
-    samples(state.flush? and Stats.samples?())
-    Process.send_after(self(), :tick, @tick)
-    {:noreply, state}
-  end
-
-  def handle_info(:flush, state) do
-    _task = Task.start(&Stats.flush/0)
-    Process.send_after(self(), :flush, @flush)
-    {:noreply, state}
-  end
-
-  defp samples(true), do: Task.start(&Stats.flush_samples/0)
-  defp samples(false), do: :ok
-
-  defp level do
+  @doc """
+  Sends `[:mishka_cms, :automation_memory, :admission, :level]` with this node's runs in flight
+  and each site's (`:sites`). The Keeper calls it each second.
+  """
+  @spec level() :: :ok
+  def level do
     sites =
       for {{:site, site_id}, count} <- :ets.tab2list(@table),
           count > 0,

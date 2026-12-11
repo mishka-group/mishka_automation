@@ -19,19 +19,12 @@ defmodule MishkaAutomation.Memory.Triggers do
   not kept over a restart, where a durable workflow's ids are kept as rows for the site's
   `dedupe_hours`.
 
-  Its process owns the two tables, and the one of kept plans (`MishkaAutomation.Memory.Plan.put/1`)
-  whose retired ones it has erased each minute (`MishkaAutomation.Memory.Plan.sweep/1`), and
-  listens for the notices; it is on no caller's way: a
-  lookup reads the table itself. As it starts it has every live memory version's plan built
-  (`MishkaAutomation.Memory.Plan.warm/0`, in a task), unless its config says `warm: false` (the
-  test suite, whose database a process of its own may not reach).
+  Its tables are made and owned by `MishkaAutomation.Memory.Keeper` (`tables/0`), which hears
+  the notices and calls `drop/1`, and each minute `sweep/0`; a lookup reads the table itself, so
+  no process is on a caller's way.
   """
 
-  use GenServer
-
   require Ash.Query
-
-  alias MishkaAutomation.Memory.Plan
 
   @table __MODULE__
   @seen MishkaAutomation.Memory.Triggers.Seen
@@ -39,28 +32,14 @@ defmodule MishkaAutomation.Memory.Triggers do
   @pubsub MishkaCmsCore.PubSub
   @ttl_ms 30_000
   @seen_ms 600_000
-  @sweep 60_000
   @engine %{private: %{ash_oban?: true}}
 
   @doc false
-  def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
-
-  @impl true
-  def init(_opts) do
+  @spec tables() :: :ok
+  def tables do
     :ets.new(@table, [:named_table, :public, :set, read_concurrency: true])
     :ets.new(@seen, [:named_table, :public, :set, write_concurrency: true])
-    :ets.new(Plan.kept_table(), [:named_table, :public, :set])
-    :ok = Phoenix.PubSub.subscribe(@pubsub, @topic)
-    Process.send_after(self(), :sweep, @sweep)
-    {:ok, %{}, {:continue, :warm}}
-  end
-
-  @impl true
-  def handle_continue(:warm, state) do
-    if Keyword.get(Application.get_env(:mishka_automation, __MODULE__, []), :warm, true),
-      do: Task.start(&Plan.warm/0)
-
-    {:noreply, state}
+    :ok
   end
 
   @doc "The PubSub topic the notices of a changed trigger or workflow go on."
@@ -106,11 +85,13 @@ defmodule MishkaAutomation.Memory.Triggers do
   """
   @spec forget(String.t()) :: :ok
   def forget(workflow_id) do
-    dropped(workflow_id)
+    drop(workflow_id)
     Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_memory, :forget, workflow_id})
   end
 
-  defp dropped(workflow_id), do: :ets.match_delete(@table, {:_, :_, workflow_id, :_, :_})
+  @doc "Forgets the entries of `workflow_id`'s triggers on this node."
+  @spec drop(String.t()) :: true
+  def drop(workflow_id), do: :ets.match_delete(@table, {:_, :_, workflow_id, :_, :_})
 
   @doc """
   Whether `event_id` is the first this node heard for the trigger `trigger_id` within ten
@@ -121,19 +102,10 @@ defmodule MishkaAutomation.Memory.Triggers do
   def first?(trigger_id, event_id),
     do: :ets.insert_new(@seen, {{trigger_id, event_id}, System.monotonic_time(:millisecond)})
 
-  @impl true
-  def handle_info({:automation_memory, :forget, workflow_id}, state) do
-    dropped(workflow_id)
-    {:noreply, state}
-  end
-
-  def handle_info(:sweep, state) do
+  @doc "Forgets the event ids heard more than ten minutes ago. The Keeper calls it each minute."
+  @spec sweep() :: non_neg_integer()
+  def sweep do
     old = System.monotonic_time(:millisecond) - @seen_ms
     :ets.select_delete(@seen, [{{:_, :"$1"}, [{:<, :"$1", old}], [true]}])
-    _erased = Plan.sweep(@sweep)
-    Process.send_after(self(), :sweep, @sweep)
-    {:noreply, state}
   end
-
-  def handle_info(_message, state), do: {:noreply, state}
 end
