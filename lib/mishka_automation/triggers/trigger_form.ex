@@ -287,22 +287,16 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     ]
   end
 
-  @doc "How a webhook's call is checked; \"Nothing\" only while the site allows an unsigned one."
+  @doc """
+  How a webhook's call is checked (`MishkaAutomation.Workflow.Trigger.Webhook.verify_options/1`);
+  "Nothing" only while the site allows an unsigned one.
+  """
   @spec verify_options(map()) :: [{String.t(), String.t()}]
   def verify_options(state) do
-    signed = [
-      {dgettext("mishka_gervaz", "A signature in a header (recommended)"), "hmac_sha256"},
-      {dgettext("mishka_gervaz", "A secret in the address"), "address"}
-    ]
-
-    case state |> Map.get(:defaults, %{}) |> Map.get(:signed, true) do
-      true ->
-        signed
-
-      false ->
-        signed ++
-          [{dgettext("mishka_gervaz", "Nothing: anyone with the address can start it"), "none"}]
-    end
+    state
+    |> Map.get(:defaults, %{})
+    |> Map.get(:signed, true)
+    |> MishkaAutomation.Workflow.Trigger.Webhook.verify_options()
   end
 
   @doc "Whether the form's event hands fields it knows, which `event_fields/1` names."

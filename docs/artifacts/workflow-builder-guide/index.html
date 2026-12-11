@@ -247,7 +247,7 @@ SPDX-License-Identifier: Apache-2.0
   <thead><tr><th>Tile</th><th>Tooltip</th><th>Real-world example</th><th>Settings</th></tr></thead>
   <tbody>
     <tr><td>Schedule</td><td>On a schedule</td><td>Every night at 02:00, check the site's health.</td><td>Cron (required), Timezone (default Etc/UTC), Missed: once, skip or each.</td></tr>
-    <tr><td>Webhook</td><td>A signed webhook</td><td>A payment service calls the address when an order is paid.</td><td>Verify: hmac_sha256 (default), address, none.</td></tr>
+    <tr><td>Webhook</td><td>A signed webhook</td><td>A payment service calls the address when an order is paid.</td><td>How we know the call is real: "A signature in a header (recommended)" (the default), "A secret in the address", and "Nothing: anyone with the address can start it" only while the site lets a webhook go unchecked (Settings, Triggers). The same words as the Triggers page.</td></tr>
     <tr><td>CMS event</td><td>A CMS event</td><td>When a blog post is published, tell the editors.</td><td>Event (required, picked from a searchable list, 20 to a page and grouped by extension then resource, of every event the core and the extensions this site has fire, written <code>app:resource:action</code>, for example <code>blog:blog_post:after_publish</code>; a note under it lists the fields the event hands the run), Only when.</td></tr>
     <tr><td>Chat message</td><td>"By hand" (see <a href="#gaps">Known gaps</a>)</td><td>A message in a channel starts a run.</td><td>Channel (required), Starts with.</td></tr>
     <tr><td>Signal</td><td>A signal</td><td>Another workflow, or an extension, sends <code>issue.labeled</code>.</td><td>Name (required).</td></tr>
@@ -261,7 +261,7 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>Schedule.</figcaption>
 </figure>
 <figure>
-  <img src="images/trig-webhook.webp" loading="lazy" alt="The Inspector for a Webhook trigger with the Verify select open, showing hmac_sha256, address and none.">
+  <img src="images/trig-webhook.webp" loading="lazy" alt="The Inspector for a Webhook trigger with its select of how a call is checked.">
   <figcaption>Webhook. The address is <code>/webhooks/automation/&lt;id&gt;/&lt;token&gt;</code>. The secret is sealed and shown once.</figcaption>
 </figure>
 <figure>
@@ -754,19 +754,17 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <div class="gap"><b>3. The Assistant tab is an empty state, not a sample.</b> It reads "No assistant is connected". Nothing there can be tried until an assistant extension exists. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>.</div>
 
-<div class="gap"><b>4. Webhook "Verify" shows raw values.</b> The Inspector's select lists <code>hmac_sha256</code>, <code>address</code> and <code>none</code> as they are stored, not as words (the Triggers page shows words). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/136">#136</a>.</div>
+<div class="gap"><b>4. Fan out, For each and Join overlap the group's options.</b> A Together or For each group compiles to a Fan out or For each step plus a Join with the group's rules, yet the Library also offers Fan out, For each and Join as steps with the same settings. The screen does not say which to use. This guide recommends the group's own options first. The owner decides what the Library does. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/133">#133</a>.</div>
 
-<div class="gap"><b>5. Fan out, For each and Join overlap the group's options.</b> A Together or For each group compiles to a Fan out or For each step plus a Join with the group's rules, yet the Library also offers Fan out, For each and Join as steps with the same settings. The screen does not say which to use. This guide recommends the group's own options first. The owner decides what the Library does. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/133">#133</a>.</div>
+<div class="gap"><b>5. Names on the run page differ from the builder.</b> A Together group shows on the run page as "Check twice: start together", its Done when as "Check twice: A Lua expression", and a loop's check as "Score again". These are the compiled steps' names, and nothing in the builder says so. Their kind column now reads in words ("Together", "For each", "Join", "Choose a path"). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/137">#137</a>.</div>
 
-<div class="gap"><b>6. Names on the run page differ from the builder.</b> A Together group shows on the run page as "Check twice: start together", its Done when as "Check twice: A Lua expression", and a loop's check as "Score again". These are the compiled steps' names, and nothing in the builder says so. Their kind column now reads in words ("Together", "For each", "Join", "Choose a path"). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/137">#137</a>.</div>
+<div class="gap"><b>6. A sandbox try answers a person's step by itself.</b> A step that asks a person (Ask for approval, Ask a question) does not open a card in a try: the sandbox answers it at once with its first outcome, so an approval is always approved, and the run page reads "Approved (sandbox)". To try another outcome, set "Answer with my outcome" on the step's Sandbox tab. The owner decides whether a try should ask the person who started it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/134">#134</a>.</div>
 
-<div class="gap"><b>7. A sandbox try answers a person's step by itself.</b> A step that asks a person (Ask for approval, Ask a question) does not open a card in a try: the sandbox answers it at once with its first outcome, so an approval is always approved, and the run page reads "Approved (sandbox)". To try another outcome, set "Answer with my outcome" on the step's Sandbox tab. The owner decides whether a try should ask the person who started it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/134">#134</a>.</div>
+<div class="gap"><b>7. The canvas flows top to bottom.</b> Tidy up lays groups out in rows and pipes leave a group's foot and enter its head. Whether it should flow left to right is the owner's decision. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/135">#135</a>.</div>
 
-<div class="gap"><b>8. The canvas flows top to bottom.</b> Tidy up lays groups out in rows and pipes leave a group's foot and enter its head. Whether it should flow left to right is the owner's decision. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/135">#135</a>.</div>
+<div class="gap"><b>8. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
 
-<div class="gap"><b>9. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
-
-<div class="gap"><b>10. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
+<div class="gap"><b>9. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
 
 <h3>Notes, not gaps</h3>
 

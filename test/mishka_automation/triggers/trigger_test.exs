@@ -248,6 +248,32 @@ defmodule MishkaAutomation.TriggerTest do
     assert {:ok, _trigger} = add(ctx, %{type: "webhook", settings: %{"verify" => "none"}})
   end
 
+  test "the builder's webhook Verify reads in the Triggers page's words, Nothing only when allowed",
+       ctx do
+    verify = fn settings ->
+      %{settings_module: MishkaAutomation.Workflow.Trigger.Webhook, site_id: ctx.site.id}
+      |> Map.put(:settings, settings)
+      |> MishkaAutomation.Builder.Typed.setup_keys()
+      |> Enum.find(&(&1[:name] == :verify))
+    end
+
+    signed = verify.(%{"verify" => "hmac_sha256"})
+    assert signed[:type] == :select
+    assert Enum.map(signed[:options], &elem(&1, 1)) == ["hmac_sha256", "address"]
+    assert {"A signature in a header (recommended)", "hmac_sha256"} in signed[:options]
+
+    kept = verify.(%{"verify" => "none"})
+    assert List.keyfind(kept[:options], "none", 1), "a stored Nothing is not dropped unseen"
+
+    Settings.put(Defaults.key("signed"), false, site_id: ctx.site.id)
+
+    assert Enum.map(verify.(%{}) |> Keyword.fetch!(:options), &elem(&1, 1)) ==
+             ["hmac_sha256", "address", "none"]
+
+    assert verify.(%{})[:options] ==
+             MishkaAutomation.Triggers.TriggerForm.verify_options(%{defaults: %{signed: false}})
+  end
+
   test "a schedule says its time in words: the small hours are the night" do
     title = &MishkaAutomation.TriggerType.Schedule.title(%{"cron" => &1})
 

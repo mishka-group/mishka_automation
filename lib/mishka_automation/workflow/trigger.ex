@@ -155,13 +155,71 @@ defmodule MishkaAutomation.Workflow.Trigger do
     `hmac_sha256`, a signature of the body made with the trigger's secret, in a header; `address`,
     the whole secret in the address; `none`, anyone with the address. The secret is kept sealed on
     the trigger's row (`MishkaAutomation.Trigger`), never in a definition.
+
+    In the builder's Inspector (`setup_keys/1`) and on the Triggers page
+    (`MishkaAutomation.Triggers.TriggerForm`) the choices read in words (`verify_options/1`), and
+    "Nothing" is offered only while the site lets a webhook go unchecked
+    (`MishkaAutomation.Triggers.Defaults`, `signed`).
     """
     use GuardedStruct
+    use Gettext, backend: MishkaCmsCore.Gettext
+
+    alias MishkaAutomation.Triggers.Defaults
+    alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
     guardedstruct authorized_fields: true do
       field :verify, String.t(),
         default: "hmac_sha256",
         derives: "sanitize(trim, downcase) validate(enum=String[hmac_sha256::address::none])"
+    end
+
+    @doc """
+    How a webhook's call can be checked, as `{words, stored value}`: a signature or a secret
+    address, and "Nothing" too when `signed?` is false (the site lets a webhook go unchecked).
+    """
+    @spec verify_options(boolean()) :: [{String.t(), String.t()}]
+    def verify_options(signed?) do
+      signed = [
+        {dgettext("mishka_gervaz", "A signature in a header (recommended)"), "hmac_sha256"},
+        {dgettext("mishka_gervaz", "A secret in the address"), "address"}
+      ]
+
+      case signed? do
+        true -> signed
+        false -> signed ++ [unchecked()]
+      end
+    end
+
+    defp unchecked,
+      do: {dgettext("mishka_gervaz", "Nothing: anyone with the address can start it"), "none"}
+
+    @doc """
+    The keys of its Setup in the builder (`MishkaAutomation.Builder.Typed.setup_keys/1`): `verify`
+    is a select of `verify_options/1` for the site in `defaults` (`:site_id`). A trigger that
+    already keeps `none` on a site that now needs a check keeps "Nothing" among the choices, so
+    its value is not changed unseen.
+    """
+    @spec setup_keys(map()) :: [keyword()]
+    def setup_keys(defaults) do
+      signed? = Defaults.get("signed", defaults[:site_id])
+      options = signed? |> verify_options() |> kept(defaults[:settings])
+
+      for key <- GuardedKeys.keys(__MODULE__) do
+        case key[:name] do
+          :verify ->
+            Keyword.merge(key, options: options, label: gettext("How we know the call is real"))
+
+          _other ->
+            key
+        end
+      end
+    end
+
+    defp kept(options, settings) do
+      case MishkaAutomation.Shapes.to_data(settings) do
+        %{"verify" => "none"} -> Enum.uniq(options ++ [unchecked()])
+        _other -> options
+      end
     end
   end
 
