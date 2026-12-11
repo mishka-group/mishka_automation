@@ -35,7 +35,8 @@ defmodule MishkaAutomation.Memory do
       Lua off;
     * `:rate_limit`, `:workflow_limit`, `:site_limit`, `:node_limit`: a limit was full: the
       workflow's own `memory_at_once` (`:at_once` here), or one of
-      `MishkaAutomation.Settings.Defaults.memory/1`.
+      `MishkaAutomation.Settings.Defaults.memory/1`;
+    * `:draining`: the node is stopping (`drain/1`).
 
   ## The run's task
 
@@ -63,7 +64,10 @@ defmodule MishkaAutomation.Memory do
       `:step_id` and `:outcome`, only for a workflow that asks for step events
       (`limits.memory.step_events`);
     * `[:mishka_cms, :automation_memory, :admission, :level]`, each second, `%{in_flight: n}`
-      with `:sites`, each site's in flight.
+      with `:sites`, each site's in flight;
+    * `[:mishka_cms, :automation_memory, :drain, :start]`, `%{count: n}` the runs in flight, and
+      `[:mishka_cms, :automation_memory, :drain, :stop]`, `%{duration: native, left: n}` the runs
+      still running when the drain stopped waiting (`drain/1`).
 
   Their metadata never holds an input, a setting or a secret.
 
@@ -79,6 +83,16 @@ defmodule MishkaAutomation.Memory do
 
   A run that was not sampled has no page.
 
+  ## A deploy drains
+
+  When the app stops (`MishkaAutomation.Application.prep_stop/1`, before its supervisors), the
+  node closes to new memory runs (`drain/1`): each start is refused with `:draining`, or spilled
+  to a durable run when the workflow says `on_full: "spill"`, and the node waits for the runs in
+  flight to end, at most the app's `:memory` `drain_ms` (10,000 by default, `memory.max_run_ms`).
+  The run that brings the node's count to zero tells the waiter: nothing polls. The host stops
+  first (it depends on the extension), so its endpoint has answered the callers it held. What
+  still runs after the wait is ended with its supervisor, counted in `left`.
+
   Limits are counted per node: on a cluster a site's real cap is its limit times the nodes its
   starts reach.
   """
@@ -90,6 +104,7 @@ defmodule MishkaAutomation.Memory do
 
   @runs MishkaAutomation.Memory.Runs
   @span [:mishka_cms, :automation_memory, :run]
+  @drain [:mishka_cms, :automation_memory, :drain]
   @rejected [:mishka_cms, :automation_memory, :run, :rejected]
   @sites "automation.memory.sites"
 
@@ -103,6 +118,7 @@ defmodule MishkaAutomation.Memory do
           | :workflow_limit
           | :site_limit
           | :node_limit
+          | :draining
 
   @doc "The master-only setting that lists the sites memory runs are on for."
   @spec sites_key() :: String.t()
@@ -195,6 +211,7 @@ defmodule MishkaAutomation.Memory do
       script_ms: gate.script_ms,
       script_mb: gate.script_mb,
       depth: opts[:depth] || 0,
+      started_by_kind: opts[:started_by_kind],
       start_key: opts[:start_key] || "trigger",
       start_type: opts[:start_type]
     }
@@ -211,7 +228,6 @@ defmodule MishkaAutomation.Memory do
 
     partition = rem(:erlang.unique_integer([:positive]), PartitionSupervisor.partitions(@runs))
     watcher = Watcher.of(partition)
-      started_by_kind: opts[:started_by_kind],
 
     {:ok, pid} =
       Task.Supervisor.start_child(
@@ -326,6 +342,45 @@ defmodule MishkaAutomation.Memory do
 
   defp down(_crashed),
     do: {:crashed, %{error: gettext("The run stopped before it answered."), step: nil}}
+
+  @doc """
+  Closes this node to new memory runs and waits for those in flight to end, at most `ms` (the
+  app's `:memory` `drain_ms`, 10,000 by default): answers how many still run. See "A deploy
+  drains" in the moduledoc. The node stays closed; `MishkaAutomation.Memory.Admission.open/0`
+  opens it again.
+  """
+  @spec drain(non_neg_integer()) :: non_neg_integer()
+  def drain(ms \\ drain_ms()) do
+    started = System.monotonic_time()
+    :ok = Admission.close(self())
+    running = Admission.in_flight(:node)
+    :telemetry.execute(@drain ++ [:start], %{count: running}, %{})
+    left = drained(running, ms)
+    Admission.waited()
+
+    receive do
+      {Admission, :drained} -> :ok
+    after
+      0 -> :ok
+    end
+
+    duration = System.monotonic_time() - started
+    :telemetry.execute(@drain ++ [:stop], %{duration: duration, left: left}, %{})
+    left
+  end
+
+  defp drained(0, _ms), do: 0
+
+  defp drained(_running, ms) do
+    receive do
+      {Admission, :drained} -> 0
+    after
+      ms -> Admission.in_flight(:node)
+    end
+  end
+
+  defp drain_ms,
+    do: Keyword.get(Application.get_env(:mishka_automation, :memory, []), :drain_ms, 10_000)
 
   @doc "The last failures this node kept of `workflow_id` (`MishkaAutomation.Memory.Stats.failures/1`)."
   @spec failures(String.t()) :: [map()]

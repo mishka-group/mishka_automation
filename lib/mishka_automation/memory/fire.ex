@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Memory.Fire do
        waits for the answer (`respond: "output"`), `{:answered, outcome, answer}` once it ended
        (`MishkaAutomation.Memory.call/3`). A start a limit refused is `{:refused, reason}`, or
        `:spill` when the workflow says to run it durable when full (`limits.memory.on_full:
-       "spill"`): the caller then fires the trigger as a durable one.
+       "spill"`), or while the node drains for a deploy: the caller then fires the trigger as a
+       durable one.
 
   A durable workflow's start limit a minute (`per_minute`) does not hold here; a memory
   workflow's starts are held by the site's starts a second (`automation.memory.per_second`), and
@@ -41,7 +42,7 @@ defmodule MishkaAutomation.Memory.Fire do
   alias MishkaAutomation.Memory.{Plan, Triggers}
   alias MishkaAutomation.Settings.Switch
 
-  @limits [:rate_limit, :workflow_limit, :site_limit, :node_limit]
+  @limits [:rate_limit, :workflow_limit, :site_limit, :node_limit, :draining]
 
   @typedoc "What a memory fire did."
   @type fired ::

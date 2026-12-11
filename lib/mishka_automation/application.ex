@@ -141,4 +141,15 @@ defmodule MishkaAutomation.Application do
     :ok = MishkaAutomation.Engine.QueueTime.attach()
     Supervisor.start_link(children, strategy: :one_for_one, name: MishkaAutomation.Supervisor)
   end
+
+  @doc """
+  Before the app's supervisors stop (a deploy), drains this node's memory runs
+  (`MishkaAutomation.Memory.drain/1`): no new one starts, and those in flight get up to the app's
+  `:memory` `drain_ms` to end.
+  """
+  @impl true
+  def prep_stop(state) do
+    _left = MishkaAutomation.Memory.drain()
+    state
+  end
 end

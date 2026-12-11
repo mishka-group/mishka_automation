@@ -12,8 +12,10 @@ defmodule MishkaAutomation.Memory.Admission do
   `take/4` counts one more start of the site this second, one more in flight for the workflow, the
   site and the node, and gives them back at once when that passed a limit:
   `{:error, :rate_limit}`, `:workflow_limit` (its own `memory_at_once`), `:site_limit` or
-  `:node_limit`. The workflow's and site's counts and the seconds are rows of one ETS table (`:ets.update_counter/4`, whose keys appear at run time); the node's
-  count, which every start touches, is an `:atomics` counter kept in a persistent term.
+  `:node_limit`, or `:draining` while the node is closed for a deploy (`close/1`). The workflow's
+  and site's counts and the seconds are rows of one ETS table (`:ets.update_counter/4`, whose keys appear at run time); the node's
+  count, which every start touches, is an `:atomics` counter kept in a persistent term, beside
+  the node's gate (1 while it is closed for a deploy).
 
   A run's place is given back by its watcher (`MishkaAutomation.Memory.Watcher`) when its task
   ends, however it ends: the caller writes the run down (`track/1`) and the watcher takes the row
@@ -75,7 +77,7 @@ defmodule MishkaAutomation.Memory.Admission do
     ])
 
     :ets.new(@entering, [:named_table, :public, :set, write_concurrency: true])
-    :persistent_term.put(@atomics, :atomics.new(1, signed: true))
+    :persistent_term.put(@atomics, :atomics.new(2, signed: true))
     :ok
   end
 
@@ -139,7 +141,7 @@ defmodule MishkaAutomation.Memory.Admission do
   refused only past its cap), the site's, then the node's.
   """
   @spec take(String.t(), workflow(), map(), integer()) ::
-          :ok | {:error, :rate_limit | :workflow_limit | :site_limit | :node_limit}
+          :ok | {:error, :draining | :rate_limit | :workflow_limit | :site_limit | :node_limit}
   def take(site_id, workflow, limits, now \\ System.system_time(:second))
 
   def take(site_id, {workflow_id, cap}, %{at_once: at_once, per_second: per_second} = limits, now) do
@@ -148,6 +150,9 @@ defmodule MishkaAutomation.Memory.Admission do
     site = {:site, site_id}
 
     cond do
+      closed?() ->
+        {:error, :draining}
+
       bump(second, 1) > per_second ->
         back([second], {:error, :rate_limit})
 
@@ -183,8 +188,52 @@ defmodule MishkaAutomation.Memory.Admission do
   def untake(site_id, workflow_id) do
     bump({:workflow, workflow_id}, -1)
     bump({:site, site_id}, -1)
-    :atomics.sub(counter(), 1, 1)
+    node_back()
   end
+
+  # The node's place back; the last one of a closed node tells the drain's waiter (`close/1`).
+  defp node_back do
+    case :atomics.sub_get(counter(), 1, 1) do
+      0 -> if closed?(), do: drained()
+      _more -> :ok
+    end
+
+    :ok
+  end
+
+  defp drained do
+    case :ets.lookup(@table, :drain) do
+      [{:drain, waiter}] -> send(waiter, {__MODULE__, :drained})
+      [] -> :ok
+    end
+  end
+
+  @doc """
+  Closes this node to new memory runs (a deploy, `MishkaAutomation.Memory.drain/1`): `take/4`
+  refuses each start with `:draining` from now on, and the run that gives back the node's last
+  place sends `waiter` `{MishkaAutomation.Memory.Admission, :drained}`.
+  """
+  @spec close(pid()) :: :ok
+  def close(waiter) do
+    :ets.insert(@table, {:drain, waiter})
+    :atomics.put(counter(), 2, 1)
+  end
+
+  @doc "The drain's waiter of `close/1` stopped waiting: no run tells it any more; the node stays closed."
+  @spec waited() :: true
+  def waited, do: :ets.delete(@table, :drain)
+
+  @doc "Opens this node to memory runs again after `close/1`."
+  @spec open() :: :ok
+  def open do
+    :atomics.put(counter(), 2, 0)
+    :ets.delete(@table, :drain)
+    :ok
+  end
+
+  @doc "Whether this node is closed to new memory runs (`close/1`)."
+  @spec closed?() :: boolean()
+  def closed?, do: :atomics.get(counter(), 2) == 1
 
   @doc "Writes down a run in flight (`t:run/0`), before its watcher is told."
   @spec track(run()) :: true
@@ -201,7 +250,7 @@ defmodule MishkaAutomation.Memory.Admission do
       [{^pid, _partition, run}] ->
         bump({:workflow, run.workflow_id}, -1)
         bump({:site, run.site_id}, -1)
-        :atomics.sub(counter(), 1, 1)
+        node_back()
         {:ok, run}
 
       [] ->
