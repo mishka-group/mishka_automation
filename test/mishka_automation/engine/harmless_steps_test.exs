@@ -126,6 +126,7 @@ defmodule MishkaAutomation.Engine.HarmlessStepsTest do
     end
   end
 
+  @tag :capture_log
   test "the twins answer alike, and only the Durable one writes a Durable record" do
     ref = watch_telemetry([[:mishka_cms, :automation_piece, :stop]])
 
