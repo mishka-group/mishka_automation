@@ -38,8 +38,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
 
-  def update(assigns, socket),
-    do: {:ok, assign(socket, Map.take(assigns, [:id, :part, :record, :context]))}
+  def update(assigns, socket), do: {:ok, Frame.given(socket, assigns)}
 
   defp heard(socket, {:form_dirty, @form <> _round, dirty?}), do: assign(socket, :dirty?, dirty?)
 
