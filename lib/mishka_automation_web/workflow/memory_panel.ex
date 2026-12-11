@@ -205,7 +205,9 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         <p class="m-0 mt-3 text-xs font-medium text-[#5c5a54]" data-testid="memory-on-full">
           <span class="font-bold text-[#17161a]">{gettext("When it is full:")}</span>
           {full_words(@on_full)}
-          <span class="text-[#8a8780]">{gettext("The builder's limits set it.")}</span>
+          <span class="text-[#8a8780]">{gettext(
+            "Its draft's limits set it, in the builder's Code view, from the next publish."
+          )}</span>
         </p>
       </div>
 

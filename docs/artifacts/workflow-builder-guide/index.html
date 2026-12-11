@@ -123,8 +123,15 @@ SPDX-License-Identifier: Apache-2.0
     </li>
     <li><a href="#demo">6. Walkthrough: Lua demo</a></li>
     <li><a href="#top-bar">7. Sandbox, Audit, History, Drafts, Publish</a></li>
-    <li><a href="#assistant">8. The Assistant tab and AI parts</a></li>
-    <li><a href="#gaps">9. Known gaps</a></li>
+    <li><a href="#memory">8. Running in memory</a>
+      <ul>
+        <li><a href="#memory-on">Turning it on</a></li>
+        <li><a href="#memory-panel">How it runs</a></li>
+        <li><a href="#memory-control">The Control room</a></li>
+      </ul>
+    </li>
+    <li><a href="#assistant">9. The Assistant tab and AI parts</a></li>
+    <li><a href="#gaps">10. Known gaps</a></li>
   </ol>
 </nav>
 
@@ -309,7 +316,7 @@ SPDX-License-Identifier: Apache-2.0
 </figure>
 <figure>
   <img src="images/trig-chat.webp" loading="lazy" alt="The Inspector for a Chat message trigger with the fields Channel and Starts with, and a card subtitle that reads By hand.">
-  <figcaption>Chat message. The card's subtitle reads "By hand" (a gap, see section 9).</figcaption>
+  <figcaption>Chat message. The card's subtitle reads "By hand" (a gap, see section 10).</figcaption>
 </figure>
 <figure>
   <img src="images/trig-signal.webp" loading="lazy" alt="The Inspector for a Signal trigger with a single field, Name.">
@@ -828,7 +835,33 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 
 <!-- 8 -->
-<h2 id="assistant">8. The Assistant tab and other AI parts</h2>
+<h2 id="memory">8. Running in memory</h2>
+<p>A workflow runs <strong>durable</strong> by default: every run is written down, can wait for a person, retries, and goes on after a restart. A workflow can instead run <strong>in memory</strong>: each run is one task on a server, so thousands run at once and a webhook can answer with the run's result in milliseconds. In exchange it keeps no journal, never waits for a person, and a run in flight is lost if the server stops. One run in a thousand (and the first failures of each minute) is still kept as a run you can open, marked "memory".</p>
+
+<h3 id="memory-on">Turning it on</h3>
+<ol>
+  <li><strong>A master turns memory runs on for the site.</strong> Automation's <strong>Settings</strong>, <strong>Memory runs</strong>: search the sites by name, pick them and press <strong>Save the sites</strong>. A site admin reads there whether memory runs are on for their site. A site taken off the list runs its memory workflows durable from their next start; the runs in flight finish.</li>
+  <li><strong>The workflow picks it.</strong> Its <strong>Settings</strong> tab, <strong>How it runs</strong>: "In memory: fast, no journal, lost on a restart". It holds from the next publish. On a site whose memory runs are off the choice reads that it runs durable until a master turns them on, and the workflow's other settings still save.</li>
+  <li><strong>The Audit checks the draft.</strong> Under <strong>Run mode</strong> it lists each part that cannot run in memory: a step that waits or asks a person, a step type, group, trigger, loop, script or retry that memory does not run, and memory being off for the site. Each stops a publish until it is fixed or the workflow is switched back to durable.</li>
+</ol>
+<p>The site's own limits are two rows of <strong>Settings</strong>, <strong>Limits</strong>: <strong>Memory runs at once on this site</strong> (500, never more than 30% of a server) and <strong>Memory runs started in a second</strong> (2,000). A start past a limit is refused with <code>429</code>, or runs durable when the workflow says so (its <code>on_full</code> is <code>"spill"</code>).</p>
+
+<h3 id="memory-panel">How it runs</h3>
+<p>The workflow's <strong>Settings</strong> tab gains a <strong>How it runs</strong> panel while it runs in memory, or will from its next publish. It shows:</p>
+<ul>
+  <li>Its state: <strong>In memory</strong>, <strong>Paused</strong>, <strong>Runs durable</strong>, or the site's ("Paused by the site") when that holds over its own. With memory off for the site it reads "Runs durable: memory is off for this site".</li>
+  <li><strong>Pause</strong>, <strong>Move to durable</strong>, <strong>Turn on again</strong> and <strong>Stop what is in flight</strong>. Each asks why (optional for the first three, which Undo takes back; required for Stop, which cannot be undone) and is kept in the activity log. A paused workflow's webhook answers <code>503</code>.</li>
+  <li>Its numbers each second, of every server: runs in flight against its cap, and the last minute's ended, well, failed, refused and run durable, with the run time p50 and p99 ("p50 ≤ 10 ms · p99 ≤ 1 s"). The last minute slides; it does not fall to zero each minute.</li>
+  <li><strong>At most at once in memory</strong>: its own cap on each server, empty for the site's. <strong>Save the cap</strong> offers Undo.</li>
+  <li><strong>When it is full</strong>: refused with <code>429</code>, or runs durable. Its draft's limits set it, in the builder's Code view, from the next publish (see <a href="#gaps">Known gaps</a>).</li>
+  <li><strong>Last failures</strong>: this server's, the newest first, with when, the step, why and the caller's event id, and the input only when the workflow keeps it and you may control it.</li>
+</ul>
+
+<h3 id="memory-control">The Control room</h3>
+<p>The Control room's <strong>Memory runs</strong> part shows the site's vital signs (in flight against the cap, starts a second, ended and refused in the last minute with p50 and p99) and a table of its memory workflows with the same presses as the panel. A site admin also has <strong>Pause on this site</strong>, <strong>Move to durable</strong>, <strong>Turn on again</strong> and <strong>Stop all in flight</strong>; a master on All sites picks a site in the top bar first. A master also sees the <strong>Servers</strong> tab: each server's numbers, <strong>Stop taking memory runs</strong> (for a deploy; not saved, and Undo takes them again), <strong>Take them again</strong> and <strong>Cancel everything in flight</strong>. The part hides itself where memory runs are off, at once when a master changes the list in another tab.</p>
+
+<!-- 9 -->
+<h2 id="assistant">9. The Assistant tab and other AI parts</h2>
 <p>The <strong>Assistant</strong> tab is real but empty: it says "No assistant is connected". It will build or change a workflow from a sentence and explain a run. What it changes will be an undo step like your own, shown in History and checked before it is kept. The "Find one among the extensions" link is hidden until an assistant extension and a page to pick it exist (see <code>TODO.md</code>).</p>
 <figure>
   <img src="images/assistant-tab.webp" loading="lazy" alt="The Assistant tab with the heading No assistant is connected and a sentence about what it will do.">
@@ -836,8 +869,8 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 <p>Other AI parts of the admin, such as model facts, costs and evals, are drawn from samples marked with a "Sample" chip until the AI plugin ships. <code>TODO.md</code> lists each one. The workflow builder steps in this guide do not need them.</p>
 
-<!-- 9 -->
-<h2 id="gaps">9. Known gaps</h2>
+<!-- 10 -->
+<h2 id="gaps">10. Known gaps</h2>
 <p>These are the places where what the screen shows, what the code does and what this guide was asked to cover do not line up. Each was checked against the code on 2026-12-11, and each open one has a line in <code>TODO.md</code> and a GitHub issue. When one is fixed, the same change removes its callout here.</p>
 
 <div class="gap"><b>1. Chat message says "By hand".</b> The Library tile's tooltip and the trigger card's subtitle both read "By hand". Cause: no chat trigger type is registered in <code>MishkaAutomation.Plugins</code> (<code>:trigger_types</code> has event, manual, schedule, signal and webhook only), so <code>Design.trigger_text</code> falls back to "By hand". The settings (Channel, Starts with) exist, but no workflow can start from a chat message yet. The Audit now warns "No installed trigger type runs this start: it will not fire." (it still publishes). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/46">#46</a>.</div>
@@ -845,6 +878,10 @@ return { score = score, long = score &gt; 10 }</code></pre>
 <div class="gap"><b>2. The Assistant tab is an empty state, not a sample.</b> It reads "No assistant is connected". Nothing there can be tried until an assistant extension exists. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>.</div>
 
 <div class="gap"><b>3. A call to the site's own address starts a new chain.</b> A "Call a web address" step that calls the site's own webhook or API loses where it came from, so the loop guard does not stop a workflow that starts itself that way; only the starts-a-minute limit slows it, and the Audit does not warn about it yet. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/147">#147</a>.</div>
+
+<div class="gap"><b>4. A memory workflow's own memory limits have no form.</b> When it is full (<code>on_full</code>), whether a failure keeps its input, how many failures and one sample in how many runs are kept are set only in the draft's <code>limits.memory</code>, in the builder's Code view. "How it runs" shows when it is full but cannot change it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/163">#163</a>.</div>
+
+<div class="gap"><b>5. Memory caps are each server's own.</b> On a cluster a site's real memory cap is its cap times the servers its starts reach, and "Last failures" is the failures of the server the page is on. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/159">#159</a>.</div>
 
 <h3>Notes, not gaps</h3>
 

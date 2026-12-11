@@ -126,8 +126,16 @@ _Avoid_: wildcard, catch-all, generic event
 **Tap**:
 The installer plugin Automation makes at run time on a CMS event while at least one active trigger
 of any site names it (`MishkaAutomation.Triggers.Taps`), and drops when the last one goes. It looks
-the site up in the listened set in memory and queues the run; it never answers the caller.
+the site up in the listened set in memory and queues the run; it never answers the caller. It is
+an ephemeral installer plugin (see Ephemeral plugin).
 _Avoid_: listener, subscription, watcher (a watcher is the builder's)
+
+**Ephemeral plugin**:
+An installer plugin registered with `ephemeral: true`, whose module lives only in its node's memory
+(`MishkaInstaller.Event.Event.ephemeral?/1`). A node that boots without its module drops it with a
+debug line, not the "no longer has this module" warning; a node that still holds it registers it
+again.
+_Avoid_: temporary plugin, run-time plugin, released tap
 
 **Listened set**:
 The CMS events each site's active triggers name, kept in memory on every node (the taps' table) and
@@ -262,6 +270,12 @@ What the Control room and "How it runs" count: the counts since the node's last 
 minute before, weighed by how much of it is still in the last 60 seconds, so the numbers slide
 instead of falling to zero each minute. p50 and p99 come from run time buckets counted with them.
 _Avoid_: this minute, per-minute window
+
+**Servers tab (memory runs)**:
+The master's tab of the Control room's Memory runs part: each node heard in the last 5 seconds, its
+in flight, cap, starts a second and refused, and Stop taking memory runs, Take them again and
+Cancel everything in flight. A closed node is not saved and opens again on restart.
+_Avoid_: nodes tab, cluster tab, drain
 
 **Drain**:
 What a node does as it stops for a deploy: it closes its gate to new memory starts and waits up to

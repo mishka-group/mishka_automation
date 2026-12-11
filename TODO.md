@@ -154,6 +154,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell or a decision card; the chats are offered in its form as "Needs a plugin" and skipped until a channel plugin delivers them on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 
 - [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
+- [ ] **A memory workflow's own memory limits have no form:** `on_full`, `keep_failure_input`, `keep_failures` and `sample_every` are set only in the draft's `limits.memory` (the builder's Code view); "How it runs" shows `on_full` read-only. `workflow/memory_panel.ex` (#163)
 
 ## Later version
 
