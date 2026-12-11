@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Engine.QueueIsolationTest do
   import MishkaAutomation.Test.Factory
   import MishkaCmsCore.Test.Factory
 
-  alias MishkaAutomation.{Repo, Trigger, Wait}
+  alias MishkaAutomation.{Repo, Wait}
 
   @oban MishkaAutomation.Engine.QueueIsolationTest.Oban
   @engine %{private: %{ash_oban?: true}}
