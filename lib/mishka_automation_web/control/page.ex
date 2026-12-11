@@ -122,8 +122,8 @@ defmodule MishkaAutomationWeb.Control.Page do
       |> Reads.counted()
 
     %{
-      started: spans(counts, "started"),
-      flight: spans(counts, "flight"),
+      started: spans(counts, :started),
+      flight: spans(counts, :flight),
       last_minute: got(counts, :last_minute),
       busy: got(counts, :busy),
       held: got(counts, :held),
@@ -134,20 +134,20 @@ defmodule MishkaAutomationWeb.Control.Page do
   defp got(counts, name), do: Map.get(counts, name) || 0
 
   defp spans(counts, name),
-    do: for(index <- 0..(@spans - 1), do: got(counts, :"#{name}_#{index}"))
+    do: for(index <- 0..(@spans - 1), do: got(counts, Reads.key(name, index)))
 
   defp started(ends) do
     for {to, index} <- Enum.with_index(ends) do
       start = DateTime.add(to, -@span, :second)
 
-      {:"started_#{index}", :count,
+      {Reads.key(:started, index), :count,
        query: Ash.Query.filter(Run, inserted_at >= ^start and inserted_at < ^to)}
     end
   end
 
   defp flight(ends) do
     for {to, index} <- Enum.with_index(ends) do
-      {:"flight_#{index}", :count,
+      {Reads.key(:flight, index), :count,
        query:
          Ash.Query.filter(
            Run,
@@ -192,7 +192,7 @@ defmodule MishkaAutomationWeb.Control.Page do
         start = DateTime.add(from, index * @span, :second)
         to = DateTime.add(start, @span, :second)
 
-        {:"asks_#{index}", :count,
+        {Reads.key(:asks, index), :count,
          query: Ash.Query.filter(decision, inserted_at >= ^start and inserted_at < ^to)}
       end
 
@@ -220,7 +220,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       asked: got(counts, :asked),
       answered: got(counts, :answered),
       expired: got(counts, :expired),
-      asks: spans(counts, "asks")
+      asks: spans(counts, :asks)
     }
   end
 
@@ -260,18 +260,19 @@ defmodule MishkaAutomationWeb.Control.Page do
 
     by_state =
       for state <- @states -- [:healthy],
-          do: {:"state_#{state}", :count, query: state_query(state)}
+          do: {Reads.key(:state, state), :count, query: state_query(state)}
 
     by_trigger =
       for kind <- kinds, state <- [nil, :running, :failing, :waiting] do
         query = kind_query(kind, named)
         query = if state, do: shown(query, state), else: query
-        {:"trigger_#{kind}_#{state || :total}", :count, query: query}
+        {Reads.key(Reads.key(:trigger, kind), state || :total), :count, query: query}
       end
 
     by_level =
       for level <- Design.levels(),
-          do: {:"level_#{level}", :count, query: Ash.Query.filter(Workflow, level == ^level)}
+          do:
+            {Reads.key(:level, level), :count, query: Ash.Query.filter(Workflow, level == ^level)}
 
     aggregates =
       [
@@ -294,16 +295,16 @@ defmodule MishkaAutomationWeb.Control.Page do
       total: count.(:total),
       owners: count.(:owners),
       projects: count.(:projects),
-      states: with_healthy(count.(:total), &count.(:"state_#{&1}")),
+      states: with_healthy(count.(:total), &count.(Reads.key(:state, &1))),
       triggers:
         Map.new(kinds, fn kind ->
           {kind,
            Map.new(
              [:total, :running, :failing, :waiting],
-             &{&1, count.(:"trigger_#{kind}_#{&1}")}
+             &{&1, count.(Reads.key(Reads.key(:trigger, kind), &1))}
            )}
         end),
-      levels: Map.new(Design.levels(), &{&1, count.(:"level_#{&1}")})
+      levels: Map.new(Design.levels(), &{&1, count.(Reads.key(:level, &1))})
     }
   end
 
@@ -524,7 +525,7 @@ defmodule MishkaAutomationWeb.Control.Page do
 
     aggregates =
       for {alert, index} <- numbered,
-          do: {:"alert_#{index}", :count, query: Watch.matching(alert, now)}
+          do: {Reads.key(:alert, index), :count, query: Watch.matching(alert, now)}
 
     counts =
       user
@@ -534,7 +535,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       |> Reads.counted()
 
     for {alert, index} <- numbered do
-      count = Map.get(counts, :"alert_#{index}") || 0
+      count = Map.get(counts, Reads.key(:alert, index)) || 0
       %{alert: alert, count: count, hot?: count > alert.more_than}
     end
   end
@@ -630,13 +631,13 @@ defmodule MishkaAutomationWeb.Control.Page do
     levels =
       for level <- Log.levels() do
         query = Log.filter(base, Map.merge(others, %{level: level, source: args[:source]}))
-        {:"level_#{level}", :count, query: query}
+        {Reads.key(:level, level), :count, query: query}
       end
 
     sources =
       for source <- Log.sources() do
         query = Log.filter(base, Map.merge(others, %{level: args[:level], source: source}))
-        {:"source_#{source}", :count, query: query}
+        {Reads.key(:source, source), :count, query: query}
       end
 
     counts =
@@ -648,8 +649,8 @@ defmodule MishkaAutomationWeb.Control.Page do
 
     %{
       total: Map.get(counts, :total) || 0,
-      levels: Map.new(Log.levels(), &{&1, Map.get(counts, :"level_#{&1}") || 0}),
-      sources: Map.new(Log.sources(), &{&1, Map.get(counts, :"source_#{&1}") || 0})
+      levels: Map.new(Log.levels(), &{&1, Map.get(counts, Reads.key(:level, &1)) || 0}),
+      sources: Map.new(Log.sources(), &{&1, Map.get(counts, Reads.key(:source, &1)) || 0})
     }
   end
 

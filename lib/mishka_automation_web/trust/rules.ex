@@ -40,6 +40,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   require Ash.Query
 
   alias MishkaAutomation.{BlockRule, Plugins, Scope, StepRun, Tools, Wait}
+  alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Trust.Gate
   alias MishkaAutomationWeb.Helpers
 
@@ -102,7 +103,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   defp asked(_user, _since, []), do: %{}
 
   defp asked(user, since, keys) do
-    named = Enum.with_index(keys, fn key, index -> {:"class_#{index}", key} end)
+    named = Enum.with_index(keys, fn key, index -> {Reads.key(:class, index), key} end)
     cards = Ash.Query.filter(Wait, kind == :decision and inserted_at >= ^since)
 
     aggregates =
@@ -148,7 +149,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   defp refused(_user, _since, []), do: %{}
 
   defp refused(user, since, rules) do
-    named = Enum.with_index(rules, fn rule, index -> {:"rule_#{index}", rule} end)
+    named = Enum.with_index(rules, fn rule, index -> {Reads.key(:rule, index), rule} end)
 
     aggregates =
       for {name, rule} <- named do

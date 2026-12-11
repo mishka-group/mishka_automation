@@ -106,14 +106,15 @@ defmodule MishkaAutomationWeb.Control.Receipts do
 
     %{
       total: Map.get(counts, :total) || 0,
-      levels: Map.new(Log.levels(), &{&1, Map.get(counts, :"level_#{&1}") || 0}),
+      levels: Map.new(Log.levels(), &{&1, Map.get(counts, Reads.key(:level, &1)) || 0}),
       receipt: Map.get(counts, :receipt) || 0,
-      statuses: Map.new(ReceiptLog.statuses(), &{&1, Map.get(counts, :"status_#{&1}") || 0}),
-      who: Map.new(ReceiptLog.who(), &{&1, Map.get(counts, :"who_#{&1}") || 0}),
+      statuses:
+        Map.new(ReceiptLog.statuses(), &{&1, Map.get(counts, Reads.key(:status, &1)) || 0}),
+      who: Map.new(ReceiptLog.who(), &{&1, Map.get(counts, Reads.key(:who, &1)) || 0}),
       operations:
         operations
         |> Enum.with_index()
-        |> Enum.map(fn {name, index} -> {name, Map.get(counts, :"op_#{index}") || 0} end)
+        |> Enum.map(fn {name, index} -> {name, Map.get(counts, Reads.key(:op, index)) || 0} end)
         |> Enum.filter(fn {name, count} -> count > 0 or name == args[:op] end)
     }
   end
@@ -125,19 +126,21 @@ defmodule MishkaAutomationWeb.Control.Receipts do
 
     levels =
       for level <- Log.levels(),
-          do: {:"level_#{level}", :count, query: keep.(%{level: level, source: args[:source]})}
+          do:
+            {Reads.key(:level, level), :count,
+             query: keep.(%{level: level, source: args[:source]})}
 
     statuses =
       for status <- ReceiptLog.statuses(),
-          do: {:"status_#{status}", :count, query: keep.(%{level: level, rstatus: status})}
+          do: {Reads.key(:status, status), :count, query: keep.(%{level: level, rstatus: status})}
 
     who =
       for who <- ReceiptLog.who(),
-          do: {:"who_#{who}", :count, query: keep.(%{level: level, rsource: who})}
+          do: {Reads.key(:who, who), :count, query: keep.(%{level: level, rsource: who})}
 
     ops =
       for {name, index} <- Enum.with_index(operations),
-          do: {:"op_#{index}", :count, query: keep.(%{level: level, op: name})}
+          do: {Reads.key(:op, index), :count, query: keep.(%{level: level, op: name})}
 
     levels ++ [{:receipt, :count, query: keep.(%{level: level})}] ++ statuses ++ who ++ ops
   end

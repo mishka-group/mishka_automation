@@ -293,10 +293,10 @@ defmodule MishkaAutomationWeb.Overview.Page do
     for {{from, _to}, index} <- Enum.with_index(edges) do
       %{
         at: local(from, zone),
-        ok: Map.get(counts, :"ok_#{index}") || 0,
-        asked: Map.get(counts, :"asked_#{index}") || 0,
-        failed: Map.get(counts, :"failed_#{index}") || 0,
-        total: Map.get(counts, :"total_#{index}") || 0,
+        ok: Map.get(counts, Reads.key(:ok, index)) || 0,
+        asked: Map.get(counts, Reads.key(:asked, index)) || 0,
+        failed: Map.get(counts, Reads.key(:failed, index)) || 0,
+        total: Map.get(counts, Reads.key(:total, index)) || 0,
         now?: index == last
       }
     end
@@ -306,12 +306,12 @@ defmodule MishkaAutomationWeb.Overview.Page do
     span = Ash.Query.filter(Run, inserted_at >= ^from and inserted_at < ^to)
 
     [
-      {:"ok_#{index}", :count,
+      {Reads.key(:ok, index), :count,
        query: Ash.Query.filter(span, state == :succeeded and not asked and not sandbox)},
-      {:"asked_#{index}", :count,
+      {Reads.key(:asked, index), :count,
        query: Ash.Query.filter(span, state == :succeeded and asked and not sandbox)},
-      {:"failed_#{index}", :count, query: Ash.Query.filter(span, state == :failed)},
-      {:"total_#{index}", :count, query: span}
+      {Reads.key(:failed, index), :count, query: Ash.Query.filter(span, state == :failed)},
+      {Reads.key(:total, index), :count, query: span}
     ]
   end
 

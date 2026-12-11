@@ -97,10 +97,10 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   }
 
   @more [
-    {"yuki.tanaka", "Commerce", :editor},
-    {"paul.meyer", "Support", :runner},
-    {"rosa.lima", "Marketing", :runner},
-    {"kai.larsen", "Operations", :runner}
+    {:yuki, "yuki.tanaka", "Commerce", :editor},
+    {:paul, "paul.meyer", "Support", :runner},
+    {:rosa, "rosa.lima", "Marketing", :runner},
+    {:kai, "kai.larsen", "Operations", :runner}
   ]
 
   @specials [
@@ -268,10 +268,10 @@ defmodule MishkaAutomation.Dev.DesignSamples do
     users =
       Seeds.seed_role_accounts(
         site_id,
-        for({account, _p, _r} <- @more, do: {account, Samples.areas()})
+        for({_key, account, _p, _r} <- @more, do: {account, Samples.areas()})
       )
 
-    for {user, {account, project, role}} <- Enum.zip(users, @more), into: %{} do
+    for {user, {key, _account, project, role}} <- Enum.zip(users, @more), into: %{} do
       project_id = given.projects[project]
 
       if !member?(project_id, user.id, site_id) do
@@ -280,7 +280,7 @@ defmodule MishkaAutomation.Dev.DesignSamples do
         |> Generator.generate()
       end
 
-      {account |> String.split(".") |> hd() |> String.to_atom(), user}
+      {key, user}
     end
   end
 
