@@ -10,7 +10,9 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     * `automation:run:failed` and `automation:run:held`, what a workflow's owner hears about its
       runs (`MishkaAutomation.Resources.Notifiers.TellOwner`);
     * `automation:card:new`, `automation:card:reminder` and `automation:card:given`, what the
-      people who may answer a card hear (`MishkaAutomation.Decisions.Notices`).
+      people who may answer a card hear (`MishkaAutomation.Decisions.Notices`);
+    * `automation:level:answered`, what the person who asked a workflow to go up hears when the
+      request is approved or refused (`MishkaAutomation.Trust.AnswerNotice`).
 
   Each is a boolean, on by default, under the **Automation** tab in a **Notifications** group,
   keyed `MishkaCmsCore.Notify.setting_key/1`, with `scope: :both`: a value for every site that a
@@ -75,6 +77,14 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       label: gettext_noop("Tell a person when a card is given to them"),
       description: gettext_noop("When someone hands a card on, the person it goes to hears."),
       own: gettext_noop("Cards given to me")
+    },
+    %{
+      type: "automation:level:answered",
+      permission: @runs,
+      label: gettext_noop("Tell the person who asked a workflow to go up how it was answered"),
+      description:
+        gettext_noop("When a request for the next level is approved or refused, with the reason."),
+      own: gettext_noop("Answers to my requests to go up")
     }
   ]
 

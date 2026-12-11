@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   require Ash.Query
 
   alias MishkaAutomation.{LevelChange, Scope, Wait, Workflow}
+  alias MishkaAutomation.Trust.AnswerNotice
   alias MishkaAutomation.Workflow.Trust
 
   @reader ["admin:dashboard:automation:workflow"]
@@ -138,6 +139,12 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     until = DateTime.add(DateTime.utc_now(), 30, :day)
     {:ok, put} = Scope.update(card, :put_evidence, %{line: "expiry", until: until}, person)
     put
+  end
+
+  defp told(ctx, person) do
+    MishkaCmsCore.Notify.Notification
+    |> Ash.Query.filter(user_id == ^person.id and type == ^AnswerNotice.type())
+    |> Ash.read!(authorize?: false, tenant: ctx.site.id)
   end
 
   defp ledger(ctx) do
@@ -326,6 +333,12 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert entry.evidence["clean"] == Trust.rule(nil).runs
       assert entry.evidence["on_record"] == 8
       assert entry.until
+
+      assert [notice] = told(ctx, ctx.publisher)
+      assert notice.title == "Your request to go up was approved"
+      assert notice.body == ~s("Nightly check" now runs at level 3.)
+      assert notice.link == MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id, "trust")
+      assert told(ctx, ctx.admin) == []
     end
 
     test "a publisher puts lines on record but may not approve the raise", ctx do
@@ -387,7 +400,9 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       end
     end
 
-    test "refusing keeps the reason in the ledger and the level stays", ctx do
+    test "refusing keeps the reason in the ledger, tells the asker why, and the level stays",
+         ctx do
+      ref = watch_telemetry([AnswerNotice.told_event()])
       earned(ctx)
       card = ask!(ctx)
       answer = %{"answer" => "rejected", "note" => "No tested undo", "reason_kind" => "other"}
@@ -398,6 +413,14 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       assert [%{kind: :refused, from: 2, level: 3, reason: "No tested undo"} | _rest] =
                ledger(ctx)
+
+      assert [notice] = told(ctx, ctx.publisher)
+      assert notice.type == "automation:level:answered"
+      assert notice.title == "Your request to go up was refused"
+      assert notice.body == ~s("Nightly check" stays at level 2. Why: No tested undo)
+
+      card_id = card.id
+      assert_received {_event, ^ref, %{count: 1}, %{wait_id: ^card_id, kind: :rejected}}
     end
   end
 

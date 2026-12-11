@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
     * rejected: the ledger keeps the refusal with its reason (`:level_changed`, kind `refused`),
       and the workflow stays where it is.
 
+  Either way the person who asked hears it in the bell, with the reason of a refusal
+  (`MishkaAutomation.Trust.AnswerNotice`).
+
   Asking for changes or answering it as a question is refused. A card of a run is left alone.
   """
 
@@ -25,6 +28,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
   alias MishkaAutomation.Engine.Signals
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Scope
+  alias MishkaAutomation.Trust.AnswerNotice
   alias MishkaAutomation.Workflow.Trust
 
   @impl true
@@ -60,8 +64,10 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
           evidence: Map.put(snapshot, "until_before", until_text(workflow.level_until))
         }
 
-        with {:ok, _raised} <- Scope.update(workflow, :raise_level, params, actor),
-             do: {:ok, wait}
+        with {:ok, _raised} <- Scope.update(workflow, :raise_level, params, actor) do
+          AnswerNotice.tell(wait, workflow, :approved, actor)
+          {:ok, wait}
+        end
 
       missing ->
         Helpers.refuse_answer(
@@ -83,7 +89,10 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
       evidence: snapshot
     }
 
-    with :ok <- Ash.Signals.emit(changeset, Signals, :level_changed, fields), do: {:ok, wait}
+    with :ok <- Ash.Signals.emit(changeset, Signals, :level_changed, fields) do
+      AnswerNotice.tell(wait, workflow, :rejected, actor)
+      {:ok, wait}
+    end
   end
 
   defp until_text(nil), do: nil
