@@ -177,8 +177,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]
 
-  # credo:disable-for-next-line
-  # TODO: read the title, subject, body, chips, look, evidence and risk from the step type (an AI step's output) once AI steps exist; until then the sample runs carry them in their input under "card"
+  # TODO: read the title, subject, body, chips, look, evidence and risk from the step type
+  # (an AI step's output) once AI steps exist; until then the sample runs carry them in their
+  # input under "card"
   defp from_input(%{input: %{"card" => %{} = card}}),
     do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
 

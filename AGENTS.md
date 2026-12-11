@@ -376,6 +376,8 @@ comment, a PR body. A gap lives in the plan: written once, it is tracked in `TOD
   guide, the docs, the code comment.
 - Before a task ends, `grep -rni "gap" docs` and `grep -rn "# TODO" lib`, and check each hit
   against `TODO.md`.
+- `test/mishka_automation/todo_lines_test.exs` fails when a `# TODO` line's file is named by no
+  open `- [ ]` line of `TODO.md`. Credo's `TagTODO` only lists the markers.
 
 ## Task end
 
