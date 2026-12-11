@@ -82,6 +82,30 @@ around it:
   (`Jido.Catalog` already maps `{id, vsn}` to modules) instead of MD5. If it can, a piece may span
   waits and this ADR is revisited.
 
+## Amendment, 2026-12-11: a step harmless to repeat keeps no Durable record (#141)
+
+A Durable record is what makes a repeat safe: the step's answer is saved, and starting the piece
+again returns it. A step that changes nothing outside its run gains nothing from it and paid the
+100 queries above. A step type now says what a repeat of it does (`repeat:` on
+`MishkaAutomation.StepType`: `harmless`, `ours`, `keyed` or `unsafe`). A `harmless` step runs the
+same Action with Jido's immediate executor (`Jido.Exec.run/4`) under
+`MishkaAutomation.Engine.Steps`, with the same time limit and answers, and writes no Durable record.
+Its log lines and its done line are one insert, and where the run or branch is gets written only
+next to a step kept in a Durable record (the job's end writes it otherwise).
+
+Measured cost (2026-12-11, `step_cost_test.exs`, local Postgres; queries per step, a run of six
+less a run of one, over five):
+
+| Step | Before | After |
+|---|---|---|
+| Write to the log (`flow.log`, harmless) | 107 (100 Durable) | 4 (record, started line, settle, log and done lines) |
+| HTTP POST (kept in a Durable record) | 106 (100 Durable) | 106 |
+
+Accepted: during a long harmless step the run page's current step stays at the last boundary, and a
+job killed in a chain of harmless steps runs them again from there (each step run and line is still
+written once, by its key). The Durable cost of a step with an effect is unchanged; a draft upstream
+issue about it waits for the owner.
+
 ## Evidence
 
 The PoC (`mix test` in a throwaway project on Jido `14424fe4`, Ash 3.38, AshPostgres, Postgres):
