@@ -76,7 +76,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     person
   end
 
-  defp card!(ctx, asked) do
+  defp card!(ctx, asked, look \\ %{}) do
     run =
       start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
 
@@ -87,11 +87,16 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
         run_id: run.id,
         step_id: "ask",
         kind: :decision,
-        decision: %{
-          "kind" => "approval",
-          "prompt" => "Send the newsletter",
-          "answered_by" => asked
-        }
+        purpose: if(look == %{}, do: :step, else: :review),
+        decision:
+          Map.merge(
+            %{
+              "kind" => "approval",
+              "prompt" => "Send the newsletter",
+              "answered_by" => asked
+            },
+            look
+          )
       },
       tenant: ctx.site.id,
       authorize?: false
@@ -544,6 +549,14 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view |> element("[data-testid=person-tabs-made]") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=person-made-row]", ctx.workflow.name)
+    end
+
+    test "Has to answer names a look's card by what its step's Guard asked for", ctx do
+      runner = person!(ctx, :runner, true)
+      card!(ctx, ["role:runner"], %{"review" => "error"})
+
+      view = open(as(ctx.admin), @path <> "/" <> runner.id)
+      assert has_element?(view, "[data-testid=person-card]", "Its Guard: a look when it fails")
     end
 
     test "a role with its cards off says so; Edit's save turns them on, Undo back off", ctx do

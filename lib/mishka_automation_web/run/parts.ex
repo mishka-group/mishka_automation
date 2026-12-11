@@ -93,6 +93,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
         </:title>
         <div :if={@card} class="mt-1" data-testid="run-card">
           <div class="text-[13px] font-bold text-[#17161a]">{card_title(@card)}</div>
+          <div
+            :if={MishkaAutomation.Decisions.Card.look_name(@card.decision)}
+            class="mt-0.5 text-[11.5px] font-bold text-[#4f4bcc]"
+            data-testid="run-card-look"
+          >
+            {MishkaAutomation.Decisions.Card.look_name(@card.decision)}
+          </div>
           <div class="mt-0.5 text-[12px] font-medium" data-testid="run-card-context">
             {risk_or_why(@card)}
             <MishkaAutomationWeb.Decisions.Parts.time_left

@@ -333,7 +333,8 @@ _Avoid_: trust level, mode
 **Look at a step**:
 A step's Guard "When a person looks at this step" (`review`): by the level (none), `before` it
 runs, its `result` before the run goes on, or on `error` after its tries; each a Decisions card
-of the level gate's kind, whatever the workflow's level.
+of its own wait purpose (`:review`, a **look's card**), whatever the workflow's level. Refusing
+Before or After stops the run; refusing If it fails lets the failure go on.
 _Avoid_: review step, manual check, checkpoint (a checkpoint is a step's own `continue`)
 
 **Group level**:

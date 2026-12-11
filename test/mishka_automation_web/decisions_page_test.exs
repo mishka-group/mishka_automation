@@ -168,6 +168,21 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert later |> left() |> LazyHTML.text() =~ ~r/\d+ h \d+ min/
   end
 
+  test "a look's card names its Guard's look and says a refusal stops the run", ctx do
+    looked = run!(ctx, "Looked", [Map.put(check("c"), "review", "before")])
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+    assert has_element?(view, "[data-testid=chosen-look]", "Its Guard: a look before it runs")
+
+    view |> element("[data-testid=chosen-reject]") |> render_click()
+    assert render(view) =~ "The run stops with your reason. The step never runs."
+
+    reject(view, %{"note" => "Not this one.", "reason_kind" => "not_now"})
+    drain()
+    assert reload_run(ctx, looked).state == :cancelled
+  end
+
   defp left(html),
     do: html |> LazyHTML.from_fragment() |> LazyHTML.query("[data-testid=card-left]")
 

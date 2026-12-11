@@ -1533,6 +1533,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         </div>
 
         <div class="flex min-w-0 flex-col gap-3.5 px-[22px] py-5">
+          <span
+            :if={Card.look_name(@d)}
+            class="inline-flex w-fit items-center rounded-[20px] bg-[#eeedfb] px-[11px] py-1 text-[10.5px] font-bold text-[#4f4bcc]"
+            data-testid="chosen-look"
+          >
+            {Card.look_name(@d)}
+          </span>
           <div :if={@d["why"]}>
             <div class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Why it asks")}</div>
             <div

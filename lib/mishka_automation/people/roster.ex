@@ -445,6 +445,7 @@ defmodule MishkaAutomation.People.Roster do
         title: card.title,
         asked: card.asked || [],
         level?: card.purpose == :level,
+        look: MishkaAutomation.Decisions.Card.look_name(card.decision),
         until: card.until,
         inserted_at: card.inserted_at,
         asked_by: (card.decision || %{})["asked_by"],

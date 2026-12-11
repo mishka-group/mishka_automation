@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Trust.StepReviewTest do
   require Ash.Query
 
   alias MishkaAutomation.Builder.{StepGuard, Typed}
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Test.Work
   alias MishkaAutomation.Wait
 
@@ -87,8 +88,14 @@ defmodule MishkaAutomation.Trust.StepReviewTest do
     assert run.state == :waiting
     assert calls(run, "a") == 0
     assert [card] = open_cards(ctx, run)
-    assert card.purpose == :level_gate
+    assert {card.purpose, card.decision["review"]} == {:review, "before"}
     assert card.decision["subject"] =~ "as its Guard says"
+    assert card.decision["on_reject"] == "stop"
+
+    assert Card.reject_text(card.decision) ==
+             "The run stops with your reason. The step never runs."
+
+    assert Card.look_name(card.decision) == "Its Guard: a look before it runs"
 
     answer!(ctx, card, %{"answer" => "approved"})
 
@@ -105,6 +112,11 @@ defmodule MishkaAutomation.Trust.StepReviewTest do
     assert {calls(run, "a"), calls(run, "b")} == {1, 0}
     assert [card] = open_cards(ctx, run)
     assert card.decision["title"] =~ ~s(Go on after "Do a")
+    assert {card.purpose, card.decision["review"]} == {:review, "result"}
+    assert [%{"id" => "b"}] = card.decision["next"]
+
+    assert Card.reject_text(card.decision) ==
+             "The run stops with your reason. Nothing after this step runs."
 
     answer!(ctx, card, %{"answer" => "approved"})
 
@@ -144,6 +156,10 @@ defmodule MishkaAutomation.Trust.StepReviewTest do
     assert [card] = open_cards(ctx, run)
     assert card.decision["title"] =~ ~s(Try "Do a" once more?)
     assert card.decision["subject"] =~ "failed once"
+    assert {card.purpose, card.decision["review"]} == {:review, "error"}
+    assert card.decision["on_reject"] == "fail"
+    assert Card.reject_text(card.decision) == "The failure goes on: the run fails."
+    assert Card.reject_label(card.decision) == "Reject"
 
     answer!(ctx, card, %{"answer" => "approved"})
 
@@ -193,5 +209,73 @@ defmodule MishkaAutomation.Trust.StepReviewTest do
     assert Enum.find(ops.("level"), &(&1["path"] == ["review"]))["value"] == nil
 
     assert Enum.map(StepGuard.reviews(), &elem(&1, 1)) == ["level", "before", "result", "error"]
+  end
+
+  test "If it fails names the error path a refusal takes, and a refusal takes it", ctx do
+    steps = [work("a", %{"review" => "error"}), Map.merge(work("mend"), %{"group" => "mend"})]
+
+    draft = %{
+      "meta" => %{"name" => "Mended"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}, %{"key" => "mend", "name" => "Mend"}],
+      "steps" => steps,
+      "pipes" => [%{"from" => "main", "to" => "mend", "kind" => "failure", "on" => "error"}]
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx, ctx.admin))
+      |> at_level!(4)
+
+    run =
+      start_run!(
+        %{workflow_id: workflow.id, input: %{"fail_steps" => ["a"]}},
+        opts(ctx, ctx.admin)
+      )
+
+    drain()
+    [card] = open_cards(ctx, reread(ctx, run))
+    assert Card.on_reject(card.decision) == {"fail", "Do mend", nil}
+    assert Card.reject_text(card.decision) =~ "The failure goes on: the run takes its error path"
+
+    answer!(ctx, card, %{"answer" => "rejected", "note" => "Mend it.", "reason_kind" => "not_now"})
+
+    run = reread(ctx, run)
+    assert {run.state, calls(run, "mend")} == {:succeeded, 1}
+  end
+
+  test "a look nobody answers in time is refused: After stops the run, If it fails lets the failure go on",
+       ctx do
+    result = run!(ctx, [work("a", %{"review" => "result"}), work("b")])
+    [card] = open_cards(ctx, result)
+    expire!(ctx, card)
+
+    result = reread(ctx, result)
+    assert result.state == :cancelled
+    assert result.error =~ ~s(Nobody looked at the result of "Do a" in time)
+
+    failed = run!(ctx, [work("a", %{"review" => "error"})], %{"fail_steps" => ["a"]})
+    [card] = open_cards(ctx, failed)
+    expire!(ctx, card)
+
+    failed = reread(ctx, failed)
+    assert failed.state == :failed
+    assert failed.error =~ "Step a failed"
+
+    assert Card.expired_text(card.decision) ==
+             "Nobody answered in time, so it was not tried again. The failure went on: the run failed"
+  end
+
+  defp expire!(ctx, card) do
+    {:ok, _expired} =
+      card
+      |> Ash.Changeset.for_update(:expire, %{},
+        tenant: ctx.site.id,
+        context: %{private: %{ash_oban?: true}},
+        authorize?: false
+      )
+      |> Ash.update()
+
+    drain()
   end
 end

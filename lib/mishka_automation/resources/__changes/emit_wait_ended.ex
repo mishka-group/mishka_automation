@@ -11,8 +11,9 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
   `%{"timeout" => true}` when nobody answered in time (or the run a "Run another workflow" step
   waits for did not end before its own run's time limit), how that run ended
   (`MishkaAutomation.Resources.Changes.ChildEnded`), or nothing before the next attempt of a
-  failed step. The answer to a card the level gate opened is handed as `%{"level_gate" => answer}`, so
-  the engine tells it from the step's own (`MishkaAutomation.Engine.Walk`). `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
+  failed step. The answer to a card the level gate opened is handed as `%{"level_gate" => answer}`,
+  and to a look's card (`purpose: :review`) as `%{"review" => answer}`, so the engine tells them
+  from the step's own (`MishkaAutomation.Engine.Walk`). `MishkaAutomation.Run` (or `MishkaAutomation.Branch`) wakes on it, in this
   transaction. A person's card then gives its run back the time it waited, when the run does not
   count waiting (`MishkaAutomation.Run :spare_waiting`).
 
@@ -93,6 +94,9 @@ defmodule MishkaAutomation.Resources.Changes.EmitWaitEnded do
 
   defp payload(%{purpose: :level_gate} = wait),
     do: %{"level_gate" => payload(%{wait | purpose: :step})}
+
+  defp payload(%{purpose: :review} = wait),
+    do: %{"review" => payload(%{wait | purpose: :step})}
 
   defp payload(%{state: :answered, answer: answer}), do: answer
   defp payload(%{state: :expired, kind: :decision}), do: %{"timeout" => true}

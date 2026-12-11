@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.People.Page do
   require Ash.Expr
   require Ash.Query
 
+  alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
@@ -195,7 +196,8 @@ defmodule MishkaAutomationWeb.People.Page do
 
   @doc """
   Where a card comes from and who asked: "Publish a post · asked by Lena Fischer". A level card
-  names who asked for it from `askers` (their id to their name, as the reader may read it).
+  names who asked for it from `askers` (their id to their name, as the reader may read it); a
+  look's card names what its step's Guard asked for (`look`, `MishkaAutomation.Decisions.Card.look_name/1`).
   """
   @spec card_from(map(), %{String.t() => String.t()}) :: String.t()
   def card_from(%{level?: true} = card, askers) do
@@ -209,6 +211,13 @@ defmodule MishkaAutomationWeb.People.Page do
         gettext("%{workflow} · go up a level · asked by %{who}", workflow: workflow, who: who)
     end
   end
+
+  def card_from(%{look: look} = card, _askers) when is_binary(look),
+    do:
+      gettext("%{workflow} · %{look}",
+        workflow: card.workflow || gettext("A workflow"),
+        look: look
+      )
 
   def card_from(card, _askers) do
     case card.asked_by do
@@ -546,6 +555,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
     %{
       level?: card.purpose == :level,
+      look: Card.look_name(decision),
       workflow: card.calculations[:workflow_name],
       asked_by: decision["asked_by"],
       asked_by_id: decision["asked_by_id"]

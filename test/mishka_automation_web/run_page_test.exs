@@ -631,6 +631,31 @@ defmodule MishkaAutomationWeb.RunPageTest do
     refute has_element?(view, "[data-testid=run-change-step]")
   end
 
+  test "a run held by its step's look names the look on its card", ctx do
+    draft = %{
+      "meta" => %{"name" => "Looked"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "a",
+          "group" => "main",
+          "type" => "test.work",
+          "name" => "Do a",
+          "review" => "result",
+          "retry" => %{"max_attempts" => 1}
+        }
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    assert has_element?(view, "[data-testid=run-card-look]", "Its Guard: a look at its result")
+  end
+
   describe "a run that waits for a person" do
     setup ctx do
       draft = %{

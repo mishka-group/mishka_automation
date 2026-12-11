@@ -57,8 +57,9 @@ defmodule MishkaAutomation.Engine.Walk do
       with the step never run again; `"error"` waits on a card ("Try ... once more?") only when
       it failed after its tries: approved, it is tried once more as its next attempt, refused, its
       failure goes on as it would have (its `error` edge, or the cursor fails). What such a card
-      waits on is kept under `reviewing` in the cursor's data. A step that asks a person itself
-      never takes one, and a sandbox run is never held.
+      waits on is kept under `reviewing` in the cursor's data. Its cards are a look's (`purpose: :review`, the card's `review`),
+      apart from the level gate's. A step that asks a person itself never takes one, and a
+      sandbox run is never held.
     * Before that, a step whose type the site's blocklist names (`MishkaAutomation.BlockRule`,
       read once per job, `with_blocks/1`) never runs, at any level and whatever a person said: its
       step run fails with `level_gate: :blocked` and the rule in `blocked_by`, and the owner stops
@@ -296,6 +297,7 @@ defmodule MishkaAutomation.Engine.Walk do
   # The answer to a card the level gate opened comes back as `%{"level_gate" => answer}`
   # (`MishkaAutomation.Resources.Changes.EmitWaitEnded`): it is the gate's, never the step's.
   defp gate_answer(%{"level_gate" => answer}), do: {answer, nil}
+  defp gate_answer(%{"review" => answer}), do: {answer, nil}
   defp gate_answer(resume), do: {nil, resume}
 
   @doc """
@@ -434,32 +436,45 @@ defmodule MishkaAutomation.Engine.Walk do
   defp gate_way(way), do: way
 
   # The level gate holds the step: a card for that step, under its own key, so the step's own
-  # wait after it is a wait of its own.
+  # wait after it is a wait of its own. A step whose Guard says "Before" is held by its look
+  # instead (`purpose: :review`), whatever the level says.
   defp ask_person(step_run, piece, state) do
     settle!(state, step_run, %{state: :waiting, ran_ms: 0})
+    {purpose, key, look} = held_by(review(piece.step))
 
-    decision = %{
-      kind: "approval",
-      level_gate: true,
-      title: gettext(~s(Let "%{step}" run?), step: step_name(piece.step)),
-      prompt: asked_why(review(piece.step), piece.step),
-      answered_by: ["role:publisher"],
-      may_send_back: false,
-      expires_at: nil
-    }
+    decision =
+      Map.merge(look, %{
+        kind: "approval",
+        level_gate: true,
+        title: gettext(~s(Let "%{step}" run?), step: step_name(piece.step)),
+        prompt: asked_why(review(piece.step), piece.step),
+        answered_by: ["role:publisher"],
+        may_send_back: false,
+        expires_at: nil
+      })
 
     wait =
       open_wait!(state, piece, %{
         kind: :decision,
-        purpose: :level_gate,
+        purpose: purpose,
         until: nil,
         decision: decision,
-        key: Piece.durable_id(piece) <> ":level_gate"
+        key: Piece.durable_id(piece) <> key
       })
 
     Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
     state |> state.owner.asked() |> wait()
   end
+
+  defp held_by("before"),
+    do:
+      {:review, ":review_before",
+       %{
+         review: "before",
+         why: gettext("Its Guard asks a person before it runs, at every level.")
+       }}
+
+  defp held_by(_review), do: {:level_gate, ":level_gate", %{}}
 
   defp asked_why("before", step),
     do:
@@ -705,7 +720,7 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   # "After" and "If it fails": the step is settled, and a person looks at it before the run goes
-  # on. The card is the level gate's kind (`purpose: :level_gate`), under a key of its own; what
+  # on. The card is a look's (`purpose: :review`, `review` on the card), under a key of its own; what
   # it waits on is kept in the cursor's data under `reviewing`, so the answer goes on from there
   # without running the step again (`reviewed/3`).
   defp look_at(state, piece, step_run, review) do
@@ -720,7 +735,7 @@ defmodule MishkaAutomation.Engine.Walk do
     wait =
       open_wait!(state, piece, %{
         kind: :decision,
-        purpose: :level_gate,
+        purpose: :review,
         until: nil,
         decision: looked_at(on, piece.step, review),
         key: Piece.durable_id(piece) <> ":review_" <> on
@@ -737,7 +752,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp looked_at("result", step, _review) do
     %{
       kind: "approval",
-      level_gate: true,
+      review: "result",
       title: gettext(~s(Go on after "%{step}"?), step: step_name(step)),
       prompt:
         gettext(~s("%{step}" ran. Look at its result before the run goes on.),
@@ -753,7 +768,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp looked_at("error", step, %{"message" => message}) do
     %{
       kind: "approval",
-      level_gate: true,
+      review: "error",
       title: gettext(~s(Try "%{step}" once more?), step: step_name(step)),
       prompt:
         gettext(~s("%{step}" failed after its tries: %{message}),
@@ -762,7 +777,7 @@ defmodule MishkaAutomation.Engine.Walk do
         ),
       why:
         gettext(
-          "Its Guard asks a person when it fails. Approve to try it once more; reject to let the failure go on as its Guard and group say."
+          "Its Guard asks a person when it fails after its tries, at every level. Approve to try it once more."
         ),
       answered_by: ["role:publisher"],
       may_send_back: false,

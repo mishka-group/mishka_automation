@@ -21,8 +21,10 @@ defmodule MishkaAutomation.Decisions.Card do
       opened names the workflow's level;
     * `on_reject`: what a rejection leads to, read once from the definition so no view queries
       for it: `stop` (the run stops), `path` (the run takes the pipe for a rejection, to the step
-      named `reject_to`), or `group` (the card is a branch of a together or for-each group: only
-      the branch ends, and the group's join rule, its key in `reject_rule`, decides);
+      named `reject_to`), `group` (the card is a branch of a together or for-each group: only
+      the branch ends, and the group's join rule, its key in `reject_rule`, decides), or `fail`
+      (a look's card when its step failed: the failure goes on, to its error path `reject_to`,
+      or the run fails);
     * `on_expire`: what follows when nobody answers in time, read the same way with the step
       type's `timeout_outcome/1` (its `on_timeout`): `stop`, `path` (to the step named
       `expire_to`), `group` (only the branch ends, counted as refused), `approve` (the step goes
@@ -32,6 +34,10 @@ defmodule MishkaAutomation.Decisions.Card do
       refused when it ends, as when rejected;
     * `level_gate`: true on a card the level gate opened before a step (`MishkaAutomation.Engine.Walk`):
       it covers that step only, so `next` is the step itself and its kind is read from it;
+    * `review`: on a look's card (`purpose: :review`, a step's Guard "When a person looks at this
+      step"), `before`, `result` or `error`. A refusal of `before` or `result` stops the run (or
+      only its branch, and the group decides); one of `error` lets the failure go on (`on_reject`
+      `fail`: its error path, to `reject_to`, or the run fails). `look_name/1` names it;
     * `may_send_back`: whether the run may be sent back once more (`Engine.Walk.sent_back/2`
       against `loops.default`), so "Ask for changes" is offered only while it may;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
@@ -124,9 +130,13 @@ defmodule MishkaAutomation.Decisions.Card do
     field :may_send_back, boolean(), default: false, derives: "validate(boolean)"
     field :level_gate, boolean(), default: false, derives: "validate(boolean)"
 
+    field :review, String.t(),
+      derives: "validate(optional=[enum=String[before::result::error]])",
+      doc: "On a look's card (`purpose: :review`), what its step's Guard asked for."
+
     field :on_reject, String.t(),
       default: "stop",
-      derives: "validate(enum=String[stop::path::group])"
+      derives: "validate(enum=String[stop::path::group::fail])"
 
     field :reject_to, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :reject_rule, String.t(), derives: "validate(optional=[string, max_len=80])"
@@ -151,9 +161,9 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec build(map(), struct(), String.t(), map()) :: {:ok, map(), String.t()} | {:error, term()}
   def build(decision, definition, step_id, run) do
     step = Enum.find(definition.steps, &(&1.id == step_id))
-    gate? = Map.get(decision, :level_gate) == true or Map.get(decision, "level_gate") == true
-    after_steps = covers(gate?, step, definition, step_id)
     given = Map.new(decision, fn {key, value} -> {to_string(key), value} end)
+    gate? = given["level_gate"] == true or given["review"] == "error"
+    after_steps = covers(gate?, step, definition, step_id)
     input = from_input(run)
     class = class_of(step, after_steps, given["card_class"])
 
@@ -162,7 +172,7 @@ defmodule MishkaAutomation.Decisions.Card do
       |> read(step, step_id, after_steps, run)
       |> Map.put("subject", given["prompt"])
       |> Map.put("why", why(gate?, class, run.level_at_start || 2))
-      |> Map.merge(ends(definition, step, step_id, gate?))
+      |> Map.merge(ends(definition, step, step_id, {gate?, given["review"]}))
       |> Map.merge(input)
       |> Map.merge(Map.reject(given, fn {_key, value} -> is_nil(value) end))
       |> Map.merge(%{
@@ -342,10 +352,25 @@ defmodule MishkaAutomation.Decisions.Card do
   defp reason(class), do: CardClass.fetch(class).info().summary
 
   # What a rejection and an expiry lead to, read with one walk to the step's join.
-  defp ends(definition, step, step_id, gate?) do
+  # A look's card (`review`) never takes the step's own pipes for an answer: a refusal stops the
+  # run, or lets the failure go on; an ended look is refused.
+  defp ends(definition, step, step_id, {gate?, review}) do
     by_id = Map.new(definition.steps, &{&1.id, &1})
     rule = definition.edges |> join_of(by_id, [step_id], MapSet.new([step_id])) |> rule_of()
-    rejection = rejection(definition.edges, by_id, step_id, gate?, rule)
+    gate? = gate? or review != nil
+
+    rejection =
+      case review do
+        "error" ->
+          %{
+            "on_reject" => "fail",
+            "reject_to" => to_label(pipe(definition.edges, step_id, "error"), by_id)
+          }
+
+        _other ->
+          rejection(definition.edges, by_id, step_id, gate?, rule)
+      end
+
     expiry = expiry(gate?, timeout_outcome(step), {definition.edges, by_id, step_id}, rule)
 
     rejection
@@ -452,8 +477,27 @@ defmodule MishkaAutomation.Decisions.Card do
   run stops, takes its path for a rejection, or only the branch ends and the group decides.
   """
   @spec reject_text(map() | nil) :: String.t()
+  def reject_text(%{"review" => review} = decision) when review in ["before", "result"] do
+    case {on_reject(decision), review} do
+      {{"stop", _to, _rule}, "before"} ->
+        gettext("The run stops with your reason. The step never runs.")
+
+      {{"stop", _to, _rule}, "result"} ->
+        gettext("The run stops with your reason. Nothing after this step runs.")
+
+      _branch ->
+        decision |> Map.delete("review") |> reject_text()
+    end
+  end
+
   def reject_text(decision) do
     case on_reject(decision) do
+      {"fail", to, _rule} when is_binary(to) ->
+        gettext("The failure goes on: the run takes its error path, to \"%{step}\".", step: to)
+
+      {"fail", nil, _rule} ->
+        gettext("The failure goes on: the run fails.")
+
       {"path", to, _rule} ->
         gettext("The run takes its path for a rejection, to \"%{step}\".", step: to)
 
@@ -481,6 +525,12 @@ defmodule MishkaAutomation.Decisions.Card do
   @spec rejected_text(map() | nil) :: String.t()
   def rejected_text(decision) do
     case on_reject(decision) do
+      {"fail", to, _rule} when is_binary(to) ->
+        gettext("The failure went on: the run took its error path, to \"%{step}\".", step: to)
+
+      {"fail", nil, _rule} ->
+        gettext("The failure went on: the run failed.")
+
       {"path", to, _rule} ->
         gettext("The run took its path for a rejection, to \"%{step}\".", step: to)
 
@@ -504,6 +554,15 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp answered({"group", _to, _rule}, :approved), do: gettext("Approved. The group counts it.")
   defp answered(_on_reject, :approved), do: gettext("Approved. The run goes on.")
+
+  defp answered({"fail", to, _rule}, :rejected) when is_binary(to),
+    do:
+      gettext("Rejected. The failure goes on: the run takes its error path, to \"%{step}\".",
+        step: to
+      )
+
+  defp answered({"fail", nil, _rule}, :rejected),
+    do: gettext("Rejected. The failure goes on: the run fails.")
 
   defp answered({"stop", _to, _rule}, :rejected),
     do: gettext("Rejected. The run was stopped and the reason was kept.")
@@ -536,6 +595,7 @@ defmodule MishkaAutomation.Decisions.Card do
     do: rejected_then(on_reject) <> " " <> kept(lesson?)
 
   defp rejected_then("group"), do: gettext("Counted by the group.")
+  defp rejected_then("fail"), do: gettext("The failure went on.")
   defp rejected_then("path"), do: gettext("The run took its path for a rejection.")
   defp rejected_then(_stop), do: gettext("Stopped.")
 
@@ -548,6 +608,11 @@ defmodule MishkaAutomation.Decisions.Card do
   refused, the step went on as approved, or it failed as set.
   """
   @spec expired_text(map() | nil) :: String.t()
+  def expired_text(%{"review" => "error"} = decision),
+    do:
+      gettext("Nobody answered in time, so it was not tried again.") <>
+        " " <> String.trim_trailing(rejected_text(decision), ".")
+
   def expired_text(decision), do: decision |> on_expire() |> expired_line()
 
   defp expired_line({"path", to, _rule}),
@@ -602,13 +667,27 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @doc """
   What a rejection of the card `decision` leads to: `{"stop", nil, nil}`, `{"path", step, nil}`
-  with the name of the step its path for a rejection leads to, or `{"group", nil, rule}` with the
-  label of its group's join rule. A card that does not say is `stop`.
+  with the name of the step its path for a rejection leads to, `{"group", nil, rule}` with the
+  label of its group's join rule, or, on a look's card when its step failed, `{"fail", step, nil}`
+  with the step its error path leads to (nil when the run fails). A card that does not say is
+  `stop`.
   """
   @spec on_reject(map() | nil) :: {String.t(), String.t() | nil, String.t() | nil}
   def on_reject(%{"on_reject" => "path", "reject_to" => to}), do: {"path", to, nil}
   def on_reject(%{"on_reject" => "group"} = d), do: {"group", nil, rule_label(d["reject_rule"])}
+  def on_reject(%{"on_reject" => "fail"} = d), do: {"fail", d["reject_to"], nil}
   def on_reject(_decision), do: {"stop", nil, nil}
+
+  @doc """
+  What a look's card is, named for the pages that list it (Decisions, the run page, a person's
+  "Has to answer"): its step's Guard asked a person before it runs, at its result, or when it
+  failed; nil for any other card.
+  """
+  @spec look_name(map() | nil) :: String.t() | nil
+  def look_name(%{"review" => "before"}), do: gettext("Its Guard: a look before it runs")
+  def look_name(%{"review" => "result"}), do: gettext("Its Guard: a look at its result")
+  def look_name(%{"review" => "error"}), do: gettext("Its Guard: a look when it fails")
+  def look_name(_decision), do: nil
 
   defp rule_label(key) do
     case MishkaAutomation.Plugins.fetch(:join_rules, key || "all") do
