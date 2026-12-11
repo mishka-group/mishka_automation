@@ -196,24 +196,6 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
       {:ok, plan} = Plan.fetch(published.live_version_id)
       assert %{on_full: "reject", sample_every: 7, keep_failure_input: true} = plan.memory
     end
-
-    test "a builder save keeps them, so an open builder never puts back older ones", ctx do
-      {:ok, _saved} =
-        MishkaAutomation.control_workflow_memory(
-          reread(ctx),
-          %{limits: %{on_full: "reject", keep_failures: 9}},
-          actor: ctx.admin,
-          tenant: ctx.site.id
-        )
-
-      older = put_in(ctx.workflow.draft, ["limits", "memory"], %{"on_full" => "spill"})
-
-      saved =
-        MishkaAutomation.Scope.update(reread(ctx), :save_draft, %{draft: older}, ctx.admin)
-
-      assert {:ok, %{draft: %{"limits" => %{"memory" => memory}}}} = saved
-      assert %{"on_full" => "reject", "keep_failures" => 9} = memory
-    end
   end
 
   test "links to its kept memory runs on the Runs page", ctx do

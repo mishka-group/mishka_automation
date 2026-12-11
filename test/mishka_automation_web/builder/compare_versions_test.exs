@@ -123,7 +123,7 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     session = MishkaAutomation.Test.EditorSession.session(workflow)
 
     assert rolled.draft_revision > before.draft_revision
-    assert session.stamp == rolled.draft_revision
+    assert elem(session.stamp, 0) == rolled.draft_revision
     refute session.dirty?
     assert Enum.map(session.document.nodes, & &1.id) -- ["trigger"] == ["wait"]
     assert Enum.map(rolled.draft["steps"], & &1["id"]) == ["wait"]

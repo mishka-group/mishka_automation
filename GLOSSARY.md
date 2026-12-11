@@ -269,7 +269,7 @@ _Avoid_: fallback run, overflow, queueing
 A memory workflow's own `limits.memory`: when it is full (`on_full`, refuse or run durable), the
 failures each server keeps and whether with their input, and one run in how many written down as a
 sampled run. Set on "How it runs" into the draft, so they hold from its next publish; a builder
-save keeps them.
+save keeps them unless the person changed them in its Code view.
 _Avoid_: memory settings, memory options, run limits (those are the durable ones)
 
 **How it ran (filter)**:

@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       from_b = graph |> Graph.dump() |> named("fetch", "From B")
 
       assert {:ok, %{stamp: newer}} = Document.save(from_b, stamped(ctx, stamp))
-      assert newer == stamp + 1
+      assert elem(newer, 0) == elem(stamp, 0) + 1
 
       assert {:error, "Someone saved a newer draft; reload to see it."} =
                Document.save(from_a, stamped(ctx, stamp))
@@ -114,7 +114,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert Graph.get(kept, "fetch").label == "From B"
 
       assert {:ok, %{stamp: next}} = Document.save(from_a, stamped(ctx, newer))
-      assert next == newer + 1
+      assert elem(next, 0) == elem(newer, 0) + 1
     end
 
     test "a publish or a pause between two saves leaves the stamp, so the next save goes through",
@@ -146,7 +146,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       assert {:ok, restored} =
                MishkaAutomation.Scope.update(published, :restore, %{version_id: first.id}, admin)
 
-      assert restored.draft_revision == stamp + 1
+      assert restored.draft_revision == elem(stamp, 0) + 1
 
       assert {:error, "Someone saved a newer draft; reload to see it."} =
                Document.save(document, stamped(ctx, stamp))
@@ -167,7 +167,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
                  admin
                )
 
-      assert lowered.draft_revision == stamp
+      assert lowered.draft_revision == elem(stamp, 0)
       assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))
 
       kept = Ash.get!(Workflow, workflow.id, action: :read_any, actor: admin)
@@ -201,11 +201,68 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
       assert {:ok, _saved} = Document.save(Graph.dump(graph), stamped(ctx, stamp))
       assert {:ok, %{stamp: written}} = Document.save(Graph.dump(graph), ctx(ctx))
-      assert written == stamp + 2
+      assert elem(written, 0) == elem(stamp, 0) + 2
     end
   end
 
   defp stamped(ctx, stamp), do: Map.put(ctx(ctx), :stamp, stamp)
+
+  describe "the memory limits How it runs writes" do
+    # How it runs puts the limits in the draft without moving the stamp's revision (#163).
+    defp limits!(ctx, limits) do
+      workflow = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+
+      {:ok, _saved} =
+        MishkaAutomation.control_workflow_memory(workflow, %{limits: limits},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+    end
+
+    defp memory(ctx) do
+      workflow = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+      workflow.draft["limits"]["memory"]
+    end
+
+    defp code_view(document, memory),
+      do: %{
+        document
+        | meta: put_in(document.meta, ["draft", Access.key("limits", %{}), "memory"], memory)
+      }
+
+    test "a session that left them alone keeps the ones the form saved", ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      limits!(ctx, %{on_full: "spill", keep_failures: 9})
+
+      document = graph |> Graph.dump() |> named("fetch", "Fetch it")
+      assert {:ok, %{stamp: saved}} = Document.save(document, stamped(ctx, stamp))
+      assert %{"on_full" => "spill", "keep_failures" => 9} = memory(ctx)
+
+      assert {:ok, _next} = Document.save(document, stamped(ctx, saved))
+      assert %{"on_full" => "spill", "keep_failures" => 9} = memory(ctx)
+    end
+
+    test "a change in the Code view is saved", ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      edited = %{"on_full" => "spill", "sample_every" => 3}
+      document = graph |> Graph.dump() |> code_view(edited)
+
+      assert {:ok, %{stamp: saved}} = Document.save(document, stamped(ctx, stamp))
+      assert memory(ctx) == edited
+      assert {:ok, %{stamp: ^saved}} = Document.load(ctx(ctx))
+    end
+
+    test "a Code view change over newer ones the form saved is refused as stale", ctx do
+      {:ok, %{document: graph, stamp: stamp}} = Document.load(ctx(ctx))
+      limits!(ctx, %{keep_failures: 9})
+      document = graph |> Graph.dump() |> code_view(%{"on_full" => "spill"})
+
+      assert {:error, "Someone saved a newer draft; reload to see it."} =
+               Document.save(document, stamped(ctx, stamp))
+
+      assert %{"keep_failures" => 9, "on_full" => "reject"} = memory(ctx)
+    end
+  end
 
   defp named(document, id, label),
     do: %{

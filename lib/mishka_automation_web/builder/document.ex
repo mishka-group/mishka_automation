@@ -7,10 +7,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   The workflow builder's document (`MishkaCmsCore.Builder.Kind.Document`): how the builder reads,
   checks and writes one workflow's draft (`MishkaAutomation.Workflow.Draft`).
 
-  The draft's stamp is the workflow's `draft_revision`: `load/1` answers it as `stamp`, `save/2`
-  writes from the one in `ctx.stamp` and answers the next. A session holding an older draft than
-  the record's is refused with "Someone saved a newer draft; reload to see it.", and its edits stay
-  unsaved in the builder. A restore moves the stamp; a rename, a level change or a publish leaves
+  The draft's stamp is `{draft_revision, memory_mark}`: the workflow's `draft_revision` and the
+  mark of the memory limits (`limits.memory`) the session's document holds. `load/1` answers it as
+  `stamp`, `save/2` writes from the one in `ctx.stamp` and answers the next. A session holding an
+  older draft than the record's is refused with "Someone saved a newer draft; reload to see it.",
+  and its edits stay unsaved in the builder. "How it runs" writes the memory limits without moving
+  the revision (#163); the mark tells the save what the session left them as
+  (`MishkaAutomation.Resources.Changes.SaveDraft`): untouched, the workflow keeps the ones it
+  holds; changed in the Code view, the person's are saved, unless the workflow's changed since the
+  session read them, which is refused the same way. A restore moves the stamp; a rename, a level change or a publish leaves
   it, so none of them makes a save stale, and a save writes the workflow's own `meta` (its name
   and what it does), so it never puts back the name a rename replaced.
 
@@ -124,6 +129,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
+  alias MishkaAutomation.Resources.Changes.SaveDraft
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
@@ -209,7 +215,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       crumbs: [{gettext("Workflows"), @base <> "/workflows"}],
       back: @base <> "/workflows",
       saved_at: workflow.updated_at,
-      stamp: workflow.draft_revision,
+      stamp: stamp(workflow.draft_revision, workflow.draft),
       meta: %{
         workflow_id: workflow.id,
         site_id: workflow.site_id,
@@ -968,12 +974,13 @@ defmodule MishkaAutomationWeb.Builder.Document do
   # does not edit it, and a rename writes it at once without moving the stamp.
   defp write(document, id, actor, stamp) do
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
-         params = descended(%{draft: held_meta(to_draft(document), workflow)}, stamp),
+         draft = held_meta(to_draft(document), workflow),
+         params = descended(%{draft: draft}, stamp),
          {:ok, saved} <- MishkaAutomation.Scope.update(workflow, :save_draft, params, actor) do
       {:ok,
        %{
          saved_at: saved.updated_at,
-         stamp: saved.draft_revision,
+         stamp: stamp(saved.draft_revision, draft),
          problems: Audit.pinned(saved.draft_problems, document)
        }}
     else
@@ -984,8 +991,15 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp held_meta(draft, %{draft: %{"meta" => %{} = meta}}), do: Map.put(draft, "meta", meta)
   defp held_meta(draft, _workflow), do: draft
 
+  defp descended(params, {revision, mark}) when is_integer(revision),
+    do: Map.merge(params, %{stamp: revision, memory_mark: mark})
+
   defp descended(params, stamp) when is_integer(stamp), do: Map.put(params, :stamp, stamp)
   defp descended(params, _no_stamp), do: params
+
+  # The draft stamp: the workflow's `draft_revision` and the mark of the memory limits the
+  # session's document holds (`MishkaAutomation.Resources.Changes.SaveDraft.memory_mark/1`).
+  defp stamp(revision, draft), do: {revision, SaveDraft.memory_mark(draft)}
 
   defp refusal(%Ash.Error.Invalid{errors: errors} = error) do
     case Enum.any?(errors, &match?(%Ash.Error.Changes.StaleRecord{}, &1)) do

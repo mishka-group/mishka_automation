@@ -61,8 +61,10 @@ function call a step in a task took 0.73 s.
    writes nothing. Counters are a node's own. A workflow's own memory limits (`on_full`,
    `keep_failures`, `keep_failure_input`, `sample_every`) are pressed the same way on "How it
    runs" (#163), but into its draft's `limits.memory`, so they hold from its next publish, as
-   every other part of a version does; the draft's stamp does not move, and a builder save keeps
-   the limits the workflow holds, so an open builder never puts back older ones. A sampled run is
+   every other part of a version does. The draft's revision does not move; the builder's stamp
+   also carries a mark of the limits its session read, so a save that left them alone keeps the
+   workflow's, one that changed them in the Code view saves the person's, and one that changed
+   them over newer ones the form saved is refused as stale. A sampled run is
    a `Run` row with `mode: :memory`, which the Runs page's "How it ran" filter keeps, and "How it
    runs" links to them.
 9. **A site taken off the memory sites runs its memory workflows durable.** Its gate reads

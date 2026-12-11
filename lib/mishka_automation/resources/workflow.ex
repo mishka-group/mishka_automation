@@ -414,6 +414,10 @@ defmodule MishkaAutomation.Workflow do
         description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
       end
 
+      argument :memory_mark, :integer do
+        description "The mark of the memory limits the saving session read (`MishkaAutomation.Resources.Changes.SaveDraft.memory_mark/1`): it tells an untouched copy, which keeps the workflow's, from a person's change (#163)."
+      end
+
       change filter(expr(draft_revision == ^arg(:stamp))), where: present(:stamp)
       change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
@@ -432,6 +436,10 @@ defmodule MishkaAutomation.Workflow do
 
       argument :stamp, :integer do
         description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
+      end
+
+      argument :memory_mark, :integer do
+        description "The mark of the memory limits the saving session read (`MishkaAutomation.Resources.Changes.SaveDraft.memory_mark/1`): it tells an untouched copy, which keeps the workflow's, from a person's change (#163)."
       end
 
       change filter(expr(draft_revision == ^arg(:stamp))), where: present(:stamp)
