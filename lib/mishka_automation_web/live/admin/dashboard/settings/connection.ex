@@ -60,6 +60,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   made in another tab shows at once and a removed one says so, and the connection's calls
   (`MishkaAutomation.Topics.connection_calls/1`): a call a step makes while the page is open is put
   on top of Calls, and the numbers are read again once for a burst of them.
+
+  Opened from something that uses more than one connection, a workflow or a provider with a
+  second key (`?from=workflow:<id>`, `?from=provider:<id>`), the page says "You came from
+  something that uses N connections" under its head, with a switch between them
+  (`Connections.came_from/3`, read once for that `from`). A press shows the other connection on
+  the same page and tab (`push_patch`), the address keeping where the reader came from.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -102,6 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         gone?: false,
         tab: "overview",
         params: %{},
+        came_from: %{from: nil, connections: []},
         round: 0,
         log_filter: "all",
         call: nil,
@@ -130,14 +137,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   def handle_params(%{"slug" => key} = params, _uri, socket) do
     tab = if params["tab"] in @tabs, do: params["tab"], else: "overview"
     site_id = Params.uuid(params["site"])
+    from = from(params["from"])
 
     new_socket =
       socket
-      |> assign(tab: tab, params: %{"tab" => params["tab"], "site" => site_id})
+      |> assign(tab: tab, params: %{"tab" => params["tab"], "site" => site_id, "from" => from})
       |> load(key, site_id)
+      |> came_from(from)
 
     {:noreply, new_socket}
   end
+
+  defp from("workflow:" <> _id = from) when byte_size(from) <= 80, do: from
+  defp from("provider:" <> _id = from) when byte_size(from) <= 80, do: from
+  defp from(_other), do: nil
+
+  # What the reader came from is read once for each `from`, not again for each connection of it.
+  defp came_from(%{assigns: %{came_from: %{from: from}}} = socket, from), do: socket
+
+  defp came_from(%{assigns: %{connection: %Connection{} = connection}} = socket, from) do
+    connections = Connections.came_from(socket.assigns.current_user, connection, from)
+    assign(socket, :came_from, %{from: from, connections: connections})
+  end
+
+  defp came_from(socket, _from), do: socket
 
   defp load(%{assigns: %{connection: %Connection{slug: key, site_id: site}}} = socket, key, at)
        when at in [nil, site],
@@ -154,11 +177,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   # An older address that named the connection by its id: the same page at its slug.
   defp moved(%{assigns: %{params: params, current_user: user}}, connection) do
     tab = if params["tab"] in @tabs, do: params["tab"]
-    Routes.connection_path(connection, tab: tab, site: is_nil(user.site_id))
+    Routes.connection_path(connection, tab: tab, site: is_nil(user.site_id), from: params["from"])
   end
 
   defp put(socket, connection) do
     socket
+    |> switched(connection)
     |> assign(
       connection: connection,
       page_title: to_string(connection.name),
@@ -173,6 +197,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     |> read_calls()
   end
 
+  # Another connection on the same page (the switch of what the reader came from): what was
+  # shown of the one before (a test's band, a call's drawer, its settings form) is put away.
+  defp switched(%{assigns: %{connection: %Connection{id: id}}} = socket, %Connection{id: id}),
+    do: socket
+
+  defp switched(%{assigns: %{connection: %Connection{}}} = socket, _connection) do
+    socket
+    |> assign(tested: nil, replaced: nil, call: nil, testing?: false, dirty_inline: MapSet.new())
+    |> update(:round, &(&1 + 1))
+    |> Windows.close(@call)
+  end
+
+  defp switched(socket, _connection), do: socket
+
   defp added_by(_user, %Connection{owner_id: nil}), do: nil
 
   defp added_by(user, %Connection{owner_id: id}),
@@ -186,8 +224,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   # The page hears the calls of the connection it shows, once it is connected.
   defp follow_calls(%{assigns: %{connection: %{id: id}, followed: id}} = socket), do: socket
 
-  defp follow_calls(%{assigns: %{connection: %{id: id}}} = socket) do
+  defp follow_calls(%{assigns: %{connection: %{id: id}, followed: before}} = socket) do
     if connected?(socket) do
+      if before,
+        do:
+          Enum.each(
+            Topics.connection_calls(before),
+            &Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, &1)
+          )
+
       Enum.each(Topics.connection_calls(id), &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
     end
 
@@ -307,6 +352,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   ## What the person presses
 
   @impl true
+  def handle_event("came_from", %{"slug" => slug}, socket) do
+    %{came_from: %{from: from, connections: connections}, tab: tab} = socket.assigns
+
+    case Enum.find(connections, &(&1.slug == slug)) do
+      nil ->
+        {:noreply, socket}
+
+      connection ->
+        to =
+          Routes.connection_path(connection,
+            tab: tab != "overview" && tab,
+            site: is_nil(socket.assigns.current_user.site_id),
+            from: from
+          )
+
+        {:noreply, push_patch(socket, to: to)}
+    end
+  end
+
   def handle_event("test", _params, %{assigns: %{connection: %{health: :paused}}} = socket),
     do:
       {:noreply,
@@ -734,6 +798,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         </:actions>
       </RecordPage.head>
       <LivePage.live_band held={@live_held} testid="page-live-band" />
+      <.came_from came_from={@came_from} connection={@connection} />
 
       <.testing :if={@testing?} />
       <.tested :if={@tested && !@testing?} test={@tested} />
@@ -914,6 +979,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   end
 
   ## The band under the head
+
+  attr(:came_from, :map, required: true)
+  attr(:connection, :map, required: true)
+
+  defp came_from(%{came_from: %{connections: [_, _ | _]}} = assigns) do
+    ~H"""
+    <div class="flex flex-wrap items-center gap-2.5" data-testid="connection-came-from">
+      <span class="text-xs font-medium text-[#6f6d68]">
+        {gettext("You came from something that uses %{count} connections:",
+          count: length(@came_from.connections)
+        )}
+      </span>
+      <Components.segmented
+        options={Enum.map(@came_from.connections, &%{value: &1.slug, label: to_string(&1.name)})}
+        value={@connection.slug}
+        event="came_from"
+        param="slug"
+        label={gettext("Its connections")}
+        testid="connection-came-from-pick"
+      />
+    </div>
+    """
+  end
+
+  defp came_from(assigns), do: ~H""
 
   defp testing(assigns) do
     ~H"""

@@ -277,7 +277,12 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           </.link>
           <.link
             :if={@banner[:connection]}
-            navigate={MishkaAutomationWeb.Routes.connection_path(@banner.connection, site: true)}
+            navigate={
+              MishkaAutomationWeb.Routes.connection_path(@banner.connection,
+                site: true,
+                from: "workflow:" <> @banner.run.workflow_id
+              )
+            }
             class={[@b2, @rose]}
             data-testid="workflow-open-connection"
           >

@@ -29,6 +29,8 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Connection
   alias MishkaAutomationWeb.{Components, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -201,6 +203,69 @@ defmodule MishkaAutomationWeb.Settings.Connections do
     |> case do
       {:ok, %{results: changes}} -> changes
       {:error, _refused} -> []
+    end
+  end
+
+  @came_from 12
+
+  @doc """
+  The connections of what the reader came from, when it names one (`from`, as
+  `MishkaAutomationWeb.Routes.connection_path/2` puts it), in `connection`'s site, as `actor`
+  may read them, `connection` among them:
+
+    * `"workflow:<id>"`: the connections its steps name (`MishkaAutomation.Workflow`'s
+      `connections`, its draft's and its live version's), by name;
+    * `"provider:<id>"`: the provider's keys, the connection named as its key and those named
+      after it ("Anthropic key 2"), as the provider's page lists them.
+
+  At most #{@came_from}, by name for a workflow and oldest first for a provider; `[]` for
+  anything else, a workflow or provider `actor` may not read, or a list `connection` is not in.
+  Two queries for a workflow (it, then its connections), one for a provider.
+  """
+  @spec came_from(map(), Connection.t(), String.t() | nil) :: [Connection.t()]
+  def came_from(actor, %Connection{} = connection, "workflow:" <> id) do
+    with id when is_binary(id) <- Helpers.uuid(id),
+         {:ok, [%{connections: [_, _ | _] = names}]} <-
+           MishkaAutomation.Workflow
+           |> Ash.Query.filter(id == ^id)
+           |> Ash.Query.select([:id, :site_id, :connections])
+           |> Ash.read(actor: actor, tenant: connection.site_id, page: false) do
+      connection
+      |> siblings(actor, Ash.Query.filter(Connection, name in ^names))
+      |> Enum.sort_by(&String.downcase(to_string(&1.name)))
+    else
+      _not_one -> []
+    end
+  end
+
+  def came_from(actor, %Connection{} = connection, "provider:" <> id) do
+    case MishkaAutomation.Settings.Sample.provider(id) do
+      %{connection: name} when is_binary(name) ->
+        query =
+          Connection
+          |> Ash.Query.filter(name == ^name or like(name, ^(name <> " %")))
+          |> Ash.Query.sort(:inserted_at)
+
+        siblings(connection, actor, query)
+
+      _none ->
+        []
+    end
+  end
+
+  def came_from(_actor, _connection, _from), do: []
+
+  defp siblings(connection, actor, query) do
+    query
+    |> Ash.Query.select([:id, :name, :slug, :site_id])
+    |> Ash.Query.limit(@came_from)
+    |> Ash.read(actor: actor, tenant: connection.site_id, page: false)
+    |> case do
+      {:ok, [_, _ | _] = found} ->
+        if Enum.any?(found, &(&1.id == connection.id)), do: found, else: []
+
+      _one_or_refused ->
+        []
     end
   end
 

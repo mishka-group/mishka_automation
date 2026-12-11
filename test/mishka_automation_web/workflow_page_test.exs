@@ -380,6 +380,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     assert [href] = all_attr(view, "[data-testid=workflow-open-connection]", "href")
     assert href =~ "/settings/connections/#{connection.slug}"
+    assert URI.decode_query(URI.parse(href).query)["from"] == "workflow:" <> workflow.id
   end
 
   test "failing: without a connection call the banner keeps its plain sentence", ctx do

@@ -186,7 +186,10 @@ defmodule MishkaAutomationWeb.Routes do
     * `site: true` names the connection's site (`?site=<site_id>`), for a reader who sees every
       site (a master on All sites, a note in a bell): two sites may hold the same slug, and the page
       reads it in the site the link names. A site user's page reads only its own site whatever
-      the link says.
+      the link says;
+    * `from:` names what the reader came from when it uses more than one connection
+      (`"workflow:<id>"`, `"provider:<id>"`, `?from=`): the page then offers a switch between
+      them (`MishkaAutomationWeb.Settings.Connections.came_from/3`).
 
   An address with the connection's id in place of its slug still opens it, at its slug.
   """
@@ -197,9 +200,10 @@ defmodule MishkaAutomationWeb.Routes do
         URI.encode(slug, &URI.char_unreserved?/1)
 
     query =
-      Enum.reject([tab: opts[:tab], site: opts[:site] == true && site_id], fn {_key, value} ->
-        value in [nil, false]
-      end)
+      Enum.reject(
+        [tab: opts[:tab], site: opts[:site] == true && site_id, from: opts[:from]],
+        fn {_key, value} -> value in [nil, false, ""] end
+      )
 
     case query do
       [] -> path
