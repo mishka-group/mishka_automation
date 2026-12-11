@@ -1,0 +1,438 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Triggers.Taps do
+  @moduledoc """
+  How a CMS event reaches the triggers that listen on it (#144): one tap, a mishka_installer plugin
+  made at run time, on each event at least one active trigger names, and nothing on any other.
+
+  ## The listened set
+
+  This node keeps, in an ETS table read by every process, which sites listen on which event: the
+  event triggers that are on, not removed, of a workflow that is live (the Trigger's `:listened`
+  read). It changes when one of them changes:
+
+    * a trigger is added, edited, switched, removed or brought back, or a publish moves the
+      builder's rows (`MishkaAutomation.Resources.Notifiers.ListenedEvents` on the Trigger);
+    * a workflow is published, paused, archived, restored or deleted (the same notifier on the
+      Workflow).
+
+  The notifier reads the site's set once, after the commit, in the process that made the change,
+  and broadcasts it on `MishkaCmsCore.PubSub` (`sync/1`), so every node of a cluster keeps the same
+  set. When a node starts, the Trigger's `:listen_all` (`@reboot`) reads every site's set in one
+  query (`sync_all/0`); a node that starts later asks the others for theirs.
+
+  ## The taps
+
+  When the first site starts listening on an event, the event gets a tap: a module made at run
+  time (`tap_module/1`) whose `call/2` is `heard/3`, registered and started on the event through
+  `MishkaInstaller.Event.Event`, so the event's compiled chain calls it. When the last site stops,
+  the tap is unregistered. An event nobody listens on keeps its compiled chain as it was, or no
+  module at all. Only an event some code fires, or an extension described
+  (`MishkaAutomation.Triggers.Events.known?/1`), gets a tap.
+
+  A tap module exists only in the memory of a node. Every node that hears a tap registered makes
+  its own copy and recompiles the event, so the event never waits on a module it cannot load;
+  when the installer drops a tap whose module a restarted node no longer has, a node that still
+  listens registers it again.
+
+  ## Hearing an event
+
+  `heard/3` runs in the process that fired the event and answers its data unchanged. It costs one
+  ETS lookup for a site with no trigger on the event, and reads nothing. For a listening site it
+  checks the site's switch (`MishkaAutomation.Settings.Switch.on?/1`, the settings cache), then
+  hands the event to a task (`MishkaAutomation.Triggers.Events.heard/3`, the `:listening` read and
+  one `:hear` job per trigger whose "Only when" holds), so the caller never waits. The tasks run
+  under one `Task.Supervisor` with at most `:tasks` children (500); over that the event is dropped
+  with a warning.
+
+  ## Options
+
+  `config :mishka_automation, #{inspect(__MODULE__)}, tasks: 500`.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_tap, :heard]` once for each event a tap heard, with the
+      measurement `:queued` (the `:hear` jobs queued) and the metadata `:event`, `:site_id` and
+      `:outcome`: `:no_site`, `:not_listening`, `:off` (the site's Automation is off), `:queued`
+      (from the task, once it ended) or `:dropped` (the tasks were full).
+    * `[:mishka_cms, :automation_tap, :synced]` after this node took a site's set, with the
+      measurement `:events` and the metadata `:site_id`.
+    * `[:mishka_cms, :automation_tap, :tapped]` when this node added a tap, and
+      `[:mishka_cms, :automation_tap, :untapped]` when it removed one, with the metadata `:event`
+      and `:outcome` (`:ok`, `:unknown` for an event nothing fires, or `:error`).
+  """
+
+  use GenServer
+
+  require Logger
+
+  alias MishkaAutomation.Settings.Switch
+  alias MishkaAutomation.Trigger
+  alias MishkaAutomation.Triggers.Events
+  alias MishkaInstaller.Event.{Event, EventHandler}
+
+  @table __MODULE__
+  @tasks MishkaAutomation.Triggers.Taps.Tasks
+  @topic "automation:taps"
+  @pubsub MishkaCmsCore.PubSub
+  @engine %{private: %{ash_oban?: true}}
+  @prefix "Elixir.MishkaAutomation.Triggers.Taps.Tap"
+  @heard [:mishka_cms, :automation_tap, :heard]
+  @synced [:mishka_cms, :automation_tap, :synced]
+  @tapped [:mishka_cms, :automation_tap, :tapped]
+  @untapped [:mishka_cms, :automation_tap, :untapped]
+
+  @typedoc "The events one site listens on, each with how its triggers take it."
+  @type events :: %{String.t() => :background}
+
+  @doc "The telemetry event of an event a tap heard, see the moduledoc."
+  @spec heard_event() :: [atom()]
+  def heard_event, do: @heard
+
+  @doc "The telemetry event of a site's set taken by this node, see the moduledoc."
+  @spec synced_event() :: [atom()]
+  def synced_event, do: @synced
+
+  @doc "The telemetry events of a tap added and removed, see the moduledoc."
+  @spec tap_events() :: [[atom()]]
+  def tap_events, do: [@tapped, @untapped]
+
+  @doc "The children `MishkaAutomation.Application` starts: the tasks' supervisor and the server."
+  @spec children() :: [Supervisor.child_spec() | module() | {module(), keyword()}]
+  def children,
+    do: [{Task.Supervisor, name: @tasks, max_children: option(:tasks, 500)}, __MODULE__]
+
+  @doc false
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
+
+  @doc "Whether `site_id` has an active trigger on `event`, on this node. One ETS lookup."
+  @spec listening?(String.t(), String.t()) :: boolean()
+  def listening?(event, site_id), do: :ets.member(@table, {event, site_id})
+
+  @doc """
+  The module of `event`'s tap. It exists only while the event is tapped. Its name is an atom, so
+  it is asked only for an event the code fires (`MishkaAutomation.Triggers.Events.known?/1`): the
+  names are as many as the events, never one per typed name.
+  """
+  @spec tap_module(String.t()) :: module()
+  # sobelow_skip ["DOS.ModuleConcat"]
+  def tap_module(event),
+    do: Module.concat(__MODULE__, "Tap" <> Base.encode16(:crypto.hash(:sha256, event)))
+
+  @doc "Whether `event` has a tap registered with the installer. `false` for an unknown event."
+  @spec tapped?(String.t()) :: boolean()
+  def tapped?(event),
+    do: Events.known?(event) and not is_nil(Event.get(:name, tap_module(event)))
+
+  @doc """
+  The events `site_id` listens on: its event triggers that are on, not removed, of a live
+  workflow. One query.
+  """
+  @spec listened(String.t()) :: events()
+  def listened(site_id) do
+    Trigger
+    |> Ash.Query.for_read(:listened)
+    |> Ash.read!(tenant: site_id, context: @engine)
+    |> Map.new(&{&1.settings["event"], :background})
+  end
+
+  @doc """
+  Reads `site_id`'s set (`listened/1`) and hands it to every node, which add and remove their taps
+  to match. The node's own server takes it after the call returns: wait on `synced_event/0`.
+  """
+  @spec sync(String.t()) :: :ok
+  def sync(site_id) when is_binary(site_id), do: put(site_id, listened(site_id))
+
+  @doc """
+  Hands every node `events` as `site_id`'s whole set (`%{}` forgets the site), which they add and
+  remove their taps to match, as `sync/1` does with the set it read.
+  """
+  @spec put(String.t(), events()) :: :ok
+  def put(site_id, events),
+    do: Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_taps, :site, site_id, events})
+
+  @doc "Reads every site's set in one query and hands them to every node, as when a node starts."
+  @spec sync_all() :: :ok
+  def sync_all do
+    by_site =
+      Trigger
+      |> Ash.Query.for_read(:listened)
+      |> Ash.read!(context: @engine)
+      |> Enum.group_by(& &1.site_id)
+      |> Map.new(fn {site_id, rows} ->
+        {site_id, Map.new(rows, &{&1.settings["event"], :background})}
+      end)
+
+    Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_taps, :all, by_site})
+  end
+
+  @doc """
+  What a tap runs when its event fires (see "Hearing an event"): answers `{:reply, data}` with the
+  data unchanged, whatever happens.
+  """
+  @spec heard(String.t(), term(), map() | nil) :: {:reply, term()}
+  def heard(event, data, meta) do
+    site_id = Events.site_id(data, meta)
+    hear(event, site_id, data)
+    {:reply, data}
+  end
+
+  defp hear(event, nil, _data), do: told(event, nil, :no_site, 0)
+
+  defp hear(event, site_id, data) do
+    case {listening?(event, site_id), Switch.on?(site_id)} do
+      {false, _on?} -> told(event, site_id, :not_listening, 0)
+      {true, false} -> told(event, site_id, :off, 0)
+      {true, true} -> hand_over(event, site_id, data)
+    end
+  end
+
+  defp hand_over(event, site_id, data) do
+    task = fn ->
+      queued = Events.heard(event, data, %{site_id: site_id})
+      told(event, site_id, :queued, queued)
+    end
+
+    case Task.Supervisor.start_child(@tasks, task) do
+      {:ok, _pid} ->
+        :ok
+
+      {:error, reason} ->
+        Logger.warning("automation: #{event} on site #{site_id} was dropped: #{inspect(reason)}")
+        told(event, site_id, :dropped, 0)
+    end
+  end
+
+  defp told(event, site_id, outcome, queued),
+    do:
+      :telemetry.execute(@heard, %{queued: queued}, %{
+        event: event,
+        site_id: site_id,
+        outcome: outcome
+      })
+
+  @impl true
+  def init(_opts) do
+    :ets.new(@table, [:named_table, :set, :protected, read_concurrency: true])
+    Phoenix.PubSub.subscribe(@pubsub, @topic)
+    MishkaInstaller.subscribe("event")
+
+    :telemetry.attach(
+      {__MODULE__, self()},
+      [:mishka_installer, :event, :discovery, :stop],
+      &__MODULE__.rediscovered/4,
+      self()
+    )
+
+    {:ok, %{sites: %{}, events: %{}}, {:continue, :ask}}
+  end
+
+  @doc false
+  def rediscovered(_event, _measurements, _metadata, server), do: send(server, :rediscovered)
+
+  @impl true
+  def handle_continue(:ask, state) do
+    Phoenix.PubSub.broadcast_from(@pubsub, self(), @topic, {:automation_taps, :ask})
+    {:noreply, state}
+  end
+
+  @impl true
+  def handle_info({:automation_taps, :site, site_id, events}, state) do
+    new_state = put_site(state, site_id, events)
+    {:noreply, new_state}
+  end
+
+  def handle_info({:automation_taps, :all, by_site}, state) do
+    sites = Map.keys(state.sites) ++ Map.keys(by_site)
+
+    new_state =
+      sites
+      |> Enum.uniq()
+      |> Enum.reduce(state, &put_site(&2, &1, Map.get(by_site, &1, %{})))
+
+    {:noreply, new_state}
+  end
+
+  def handle_info({:automation_taps, :ask}, %{sites: sites} = state) when sites != %{} do
+    Phoenix.PubSub.broadcast_from(@pubsub, self(), @topic, {:automation_taps, :answer, sites})
+    {:noreply, state}
+  end
+
+  def handle_info({:automation_taps, :answer, by_site}, %{sites: sites} = state)
+      when sites == %{} do
+    new_state =
+      Enum.reduce(by_site, state, fn {site_id, events}, acc -> put_site(acc, site_id, events) end)
+
+    {:noreply, new_state}
+  end
+
+  def handle_info(%{channel: "event", status: status, data: %{name: name, event: event}}, state)
+      when is_atom(name) and is_binary(event) do
+    case tap_of?(name, event) do
+      true -> heal(status, name, event, Map.has_key?(state.events, event))
+      false -> :ok
+    end
+
+    {:noreply, state}
+  end
+
+  def handle_info(:rediscovered, state) do
+    for event <- Map.keys(state.events), not tapped?(event), do: tap(event)
+    {:noreply, state}
+  end
+
+  def handle_info(_message, state), do: {:noreply, state}
+
+  defp tap_of?(name, event),
+    do: String.starts_with?(Atom.to_string(name), @prefix) and tap_module(event) == name
+
+  defp heal(:unregister, _name, event, true), do: tap(event)
+
+  defp heal(status, name, event, _listening?)
+       when status in [:register, :start, :restart, :enable] do
+    case Code.ensure_loaded?(name) do
+      true ->
+        :ok
+
+      false ->
+        define(name, event)
+        EventHandler.do_compile(event, :automation_tap)
+    end
+  end
+
+  defp heal(_status, _name, _event, _listening?), do: :ok
+
+  defp put_site(state, site_id, events) do
+    old = Map.get(state.sites, site_id, %{})
+
+    for {event, _how} <- old,
+        not is_map_key(events, event),
+        do: :ets.delete(@table, {event, site_id})
+
+    for {event, how} <- events, do: :ets.insert(@table, {{event, site_id}, how})
+
+    counts =
+      state.events
+      |> drop_site(Map.keys(old), site_id)
+      |> add_site(Map.keys(events), site_id)
+
+    for event <- Map.keys(state.events), not is_map_key(counts, event), do: untap(event)
+
+    for event <- Map.keys(events),
+        not is_map_key(state.events, event) or not tapped?(event),
+        do: tap(event)
+
+    :telemetry.execute(@synced, %{events: map_size(events)}, %{site_id: site_id})
+
+    sites =
+      case events == %{} do
+        true -> Map.delete(state.sites, site_id)
+        false -> Map.put(state.sites, site_id, events)
+      end
+
+    %{state | sites: sites, events: counts}
+  end
+
+  defp drop_site(counts, events, site_id) do
+    Enum.reduce(events, counts, fn event, acc ->
+      left = acc |> Map.get(event, MapSet.new()) |> MapSet.delete(site_id)
+
+      case MapSet.size(left) do
+        0 -> Map.delete(acc, event)
+        _some -> Map.put(acc, event, left)
+      end
+    end)
+  end
+
+  defp add_site(counts, events, site_id) do
+    Enum.reduce(events, counts, fn event, acc ->
+      Map.update(acc, event, MapSet.new([site_id]), &MapSet.put(&1, site_id))
+    end)
+  end
+
+  defp tap(event) do
+    outcome =
+      case Events.known?(event) do
+        true -> register(tap_module(event), event)
+        false -> :unknown
+      end
+
+    :telemetry.execute(@tapped, %{}, %{event: event, outcome: outcome})
+  end
+
+  defp register(module, event) do
+    define(module, event)
+
+    with {:ok, plugin} <- Event.register(module, event, %{priority: 90}),
+         :ok <- started(plugin) do
+      :ok
+    else
+      error ->
+        Logger.warning("automation: could not tap #{event}: #{inspect(error)}")
+        :error
+    end
+  end
+
+  defp started(%{status: :registered, name: name}) do
+    case Event.start(:name, name, false) do
+      {:ok, _plugin} -> :ok
+      error -> error
+    end
+  end
+
+  defp started(_plugin), do: :ok
+
+  defp untap(event) do
+    outcome =
+      case Event.get(:name, tap_module(event)) do
+        nil ->
+          :ok
+
+        _plugin ->
+          case Event.unregister(:name, tap_module(event), false) do
+            {:ok, _plugin} -> :ok
+            _error -> :error
+          end
+      end
+
+    :telemetry.execute(@untapped, %{}, %{event: event, outcome: outcome})
+  end
+
+  defp define(module, event) do
+    case Code.ensure_loaded?(module) do
+      true ->
+        :ok
+
+      false ->
+        config = [
+          app: :mishka_automation,
+          __plugin__: module,
+          __event__: event,
+          __initial__: %{priority: 90},
+          __queue__: false,
+          __checking__: 1000
+        ]
+
+        Module.create(
+          module,
+          quote do
+            @moduledoc false
+            def config, do: unquote(Macro.escape(config))
+            def config(key), do: Keyword.get(config(), key)
+
+            def call(data, meta),
+              do: MishkaAutomation.Triggers.Taps.heard(unquote(event), data, meta)
+          end,
+          Macro.Env.location(__ENV__)
+        )
+
+        :ok
+    end
+  end
+
+  defp option(key, default),
+    do: :mishka_automation |> Application.get_env(__MODULE__, []) |> Keyword.get(key, default)
+end

@@ -400,10 +400,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     ["Etc/UTC" | known]
   end
 
-  @doc "The CMS events a workflow may start on (`MishkaAutomation.Triggers.Events`)."
-  @spec event_options() :: [{String.t(), String.t()}]
-  def event_options, do: MishkaAutomation.Triggers.Events.options()
-
   @doc "How a webhook's call is checked."
   @spec verify_options() :: [{String.t(), String.t()}]
   def verify_options do

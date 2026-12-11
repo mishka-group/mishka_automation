@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
   alias MishkaAutomation.Resources.Changes.StoreSignal
   alias MishkaAutomation.Settings.{Defaults, Switch}
   alias MishkaAutomation.Test.Engine
-  alias MishkaAutomation.Triggers.Events
+  alias MishkaAutomation.Triggers.{Events, Taps}
   alias MishkaCmsCore.Settings
 
   @engine %{private: %{ash_oban?: true}}
@@ -529,7 +529,11 @@ defmodule MishkaAutomation.Triggers.FireTest do
     refute_received {[:mishka_cms, :automation_trigger, :unmatched], ^ref, _measures, _meta}
   end
 
-  test "an installer event reaches its listener and starts the run", ctx do
+  test "an installer event reaches its tap and starts the run", ctx do
+    ref = watch_telemetry([Taps.heard_event()])
+    site_id = ctx.site.id
+    on_exit(fn -> Taps.put(site_id, %{}) end)
+
     {:ok, _trigger} =
       MishkaAutomation.add_trigger(
         %{
@@ -541,8 +545,8 @@ defmodule MishkaAutomation.Triggers.FireTest do
         tenant: ctx.site.id
       )
 
-    listener = MishkaAutomation.Triggers.Listeners.CmsCoreMediaAfterCreate
-    MishkaCmsCore.Test.Installer.register!(listener, "cms_core:media:after_create")
+    :sys.get_state(Taps)
+    assert Taps.tapped?("cms_core:media:after_create")
 
     MishkaInstaller.Event.Hook.call(
       "cms_core:media:after_create",
@@ -550,6 +554,9 @@ defmodule MishkaAutomation.Triggers.FireTest do
       meta: %{site_id: ctx.site.id},
       return: false
     )
+
+    assert_receive {[:mishka_cms, :automation_tap, :heard], ^ref, %{queued: 1},
+                    %{site_id: ^site_id, outcome: :queued}}
 
     Oban.drain_queue(queue: :automation)
     assert [%{started_by_kind: :event}] = runs(ctx)

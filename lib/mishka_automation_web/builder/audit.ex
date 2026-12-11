@@ -23,6 +23,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `inner_read`: a step outside a for-each group (or a pipe's condition) reads a step inside it, which holds one answer per item (`MishkaAutomation.Workflow.Definition.warnings/1`); the sentence names `steps.<join>.output` | warning | Steps | — |
   | `step_type`: no installed step type runs it | error | Steps | "Remove the step" |
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
+  | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
+  | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
@@ -388,6 +390,35 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         suggestion:
           gettext(
             "Read the group's list of items through its last step, as the sentence says, or move the read into the group."
+          ),
+        fixes: []
+      })
+
+  defp described(found, "input_field", _problem, _at),
+    do:
+      Map.merge(found, %{
+        field: "rules",
+        group: steps_group(),
+        detail:
+          gettext(
+            "A run started by a CMS event holds in input only the fields that event hands, so a read of any other never holds."
+          ),
+        suggestion:
+          gettext("Read one of the fields the trigger's event lists, under input., in the Setup."),
+        fixes: []
+      })
+
+  defp described(found, "trigger_event", _problem, _at),
+    do:
+      Map.merge(found, %{
+        group: publish_group(),
+        detail:
+          gettext(
+            "Nothing installed fires this event, so nothing starts a run from it: a typo, or an extension that is not installed."
+          ),
+        suggestion:
+          gettext(
+            "Pick the event again in the trigger's Setup, or install the extension it comes from."
           ),
         fixes: []
       })

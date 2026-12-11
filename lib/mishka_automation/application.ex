@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Application do
   engine's Jido instance runs under once it is first needed (`MishkaAutomation.Engine`), the
   registry a job lends the person a run's steps act as through (`MishkaAutomation.Engine.Actor`), the task
   supervisor every Lua script runs under (`MishkaAutomation.Script`), the writer of agent receipts
-  (`MishkaAutomation.Receipts.Writer`), and the bridges that turn listed telemetry events and PubSub messages into signals
+  (`MishkaAutomation.Receipts.Writer`), the taps on the CMS events a trigger listens on
+  (`MishkaAutomation.Triggers.Taps`), and the bridges that turn listed telemetry events and PubSub messages into signals
   (`MishkaAutomation.Triggers.Bridges`).
   """
 
@@ -42,8 +43,9 @@ defmodule MishkaAutomation.Application do
   @step_type_page [MishkaAutomation.Hooks.StepTypePage]
 
   # Track E: the triggers' parts of One workflow and of Settings (`dashboard:page_parts`), and the
-  # listeners of the CMS events a trigger may start on.
-  @triggers [MishkaAutomationWeb.Triggers.Parts | MishkaAutomation.Triggers.Listeners.all()]
+  # names of the events the Ash resources fire, for the installer's Discovery
+  # (`mishka_installer:event:discovery`).
+  @triggers [MishkaAutomationWeb.Triggers.Parts, MishkaAutomation.Hooks.ResourceEvents]
 
   # Track F: the Templates page's own buttons and One workflow's "Save as a template"
   # (`dashboard:page_parts`), and the saved templates of the gallery (`automation:templates`).
@@ -120,6 +122,7 @@ defmodule MishkaAutomation.Application do
         {Task.Supervisor, name: MishkaAutomation.Script.tasks()},
         MishkaAutomation.Receipts.Writer
       ] ++
+        MishkaAutomation.Triggers.Taps.children() ++
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 
     Supervisor.start_link(children, strategy: :one_for_one, name: MishkaAutomation.Supervisor)

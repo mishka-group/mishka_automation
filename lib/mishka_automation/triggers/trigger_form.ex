@@ -19,8 +19,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.StartDraft
-  alias MishkaAutomation.Triggers.{Events, TriggerForm}
-  alias MishkaAutomationWeb.FormState
+  alias MishkaAutomation.Triggers.TriggerForm
+  alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
   mishka_gervaz do
@@ -123,12 +123,23 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         end
 
         field :event, :select do
-          options &Events.options/0
+          mode :search
+          page_size 20
+          options &Pickers.events/1
           visible fn state -> FormState.value(state, :kind, "schedule") == "event" end
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Which event") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the events by name or key") end
+            empty_text fn -> dgettext("mishka_gervaz", "No event matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Every event the CMS and this site's extensions fire. The fields it hands show below once one is picked."
+              )
+            end
           end
         end
 
@@ -185,6 +196,15 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
               )
             end
           end
+        end
+      end
+
+      layout do
+        notice :event_fields do
+          position {:after_group, :settings}
+          type :neutral
+          content &TriggerForm.event_fields/1
+          show_when &TriggerForm.event_fields?/1
         end
       end
 
@@ -285,6 +305,31 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     end
   end
 
+  @doc "Whether the form's event hands fields it knows, which `event_fields/1` names."
+  @spec event_fields?(map()) :: boolean()
+  def event_fields?(state),
+    do: FormState.value(state, :kind, "schedule") == "event" and picked_fields(state) != []
+
+  @doc """
+  The sentence under the event's settings naming the fields the picked event hands a run, which
+  "Only when" and the steps read (`MishkaAutomation.Triggers.Events.field_paths/1`).
+  """
+  @spec event_fields(map()) :: String.t()
+  def event_fields(state) do
+    dgettext(
+      "mishka_gervaz",
+      "This event hands the run: %{fields}. A step reads them under input.",
+      fields: Enum.join(picked_fields(state), ", ")
+    )
+  end
+
+  defp picked_fields(state) do
+    case FormState.value(state, :event, "") do
+      "" -> []
+      event -> MishkaAutomation.Triggers.Events.field_paths(event)
+    end
+  end
+
   @doc """
   What the form starts from: a new trigger with the site's defaults, or `trigger`'s own values.
   """
@@ -294,6 +339,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
     base = %{
       workflow_id: workflow_id,
+      site_id: site_id,
       kind: "schedule",
       how_often: "day",
       timezone: site["timezone"],

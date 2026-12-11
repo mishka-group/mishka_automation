@@ -184,7 +184,8 @@ defmodule MishkaAutomation.PluginPointsTest do
   # not show; `Plugins.event/1` names it instead.
   test "every event Automation fires is named in Events, and every one it names is fired" do
     fired =
-      for %{event: event, modules: modules} <- MishkaInstaller.Event.Discovery.scan(),
+      for %{event: event, modules: modules, functions: [_ | _]} <-
+            MishkaInstaller.Event.Discovery.scan(),
           Enum.any?(modules, &automation_module?/1),
           do: event
 
@@ -281,7 +282,7 @@ defmodule MishkaAutomation.PluginPointsTest do
     :ok = plug_in(Events.trigger_events(), MishkaAutomation.Test.Hooks.ProbeTriggerEvents)
 
     assert {:ok, %{label: "Probe: a parcel is shipped"}} = Triggers.Events.fetch(key)
-    assert {"Probe: a parcel is shipped", key} in Triggers.Events.options()
+    assert {"Probe: a parcel is shipped · #{key}", key} in Triggers.Events.flat_options(nil)
     assert MishkaAutomation.TriggerType.Event.title(%{"event" => key}) =~ "a parcel is shipped"
   end
 end

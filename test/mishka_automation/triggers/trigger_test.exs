@@ -182,9 +182,9 @@ defmodule MishkaAutomation.TriggerTest do
 
   test "a trigger is added, edited, switched, removed and brought back", ctx do
     {:ok, trigger} =
-      add(ctx, %{type: "event", settings: %{"event" => "blog:blog_post:after_publish"}})
+      add(ctx, %{type: "event", settings: %{"event" => "cms_core:media:after_create"}})
 
-    assert trigger.title == "Blog: a post is published"
+    assert trigger.title == "Media: After create"
     assert is_nil(trigger.next_at)
 
     {:ok, edited} =

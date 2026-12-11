@@ -248,7 +248,7 @@ SPDX-License-Identifier: Apache-2.0
   <tbody>
     <tr><td>Schedule</td><td>On a schedule</td><td>Every night at 02:00, check the site's health.</td><td>Cron (required), Timezone (default Etc/UTC), Missed: once, skip or each.</td></tr>
     <tr><td>Webhook</td><td>A signed webhook</td><td>A payment service calls the address when an order is paid.</td><td>Verify: hmac_sha256 (default), address, none.</td></tr>
-    <tr><td>CMS event</td><td>A CMS event</td><td>When a blog post is published, tell the editors.</td><td>Event (required, picked from a searchable list of the CMS events a trigger may start on, written <code>app:resource:action</code>, for example <code>blog:blog_post:after_publish</code>), Only when.</td></tr>
+    <tr><td>CMS event</td><td>A CMS event</td><td>When a blog post is published, tell the editors.</td><td>Event (required, picked from a searchable list, 20 to a page and grouped by extension then resource, of every event the core and the extensions this site has fire, written <code>app:resource:action</code>, for example <code>blog:blog_post:after_publish</code>; a note under it lists the fields the event hands the run), Only when.</td></tr>
     <tr><td>Chat message</td><td>"By hand" (see <a href="#gaps">Known gaps</a>)</td><td>A message in a channel starts a run.</td><td>Channel (required), Starts with.</td></tr>
     <tr><td>Signal</td><td>A signal</td><td>Another workflow, or an extension, sends <code>issue.labeled</code>.</td><td>Name (required).</td></tr>
     <tr><td>By hand</td><td>By hand</td><td>Someone presses Run now, or another workflow starts it.</td><td>None. "It has nothing to set up."</td></tr>

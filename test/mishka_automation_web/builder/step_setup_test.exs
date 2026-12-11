@@ -915,7 +915,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
   describe "a CMS event trigger's Setup" do
     @event_draft %{
       "triggers" => [
-        %{"type" => "event", "settings" => %{"event" => "blog:blog_post:after_publish"}}
+        %{"type" => "event", "settings" => %{"event" => "cms_core:media:after_create"}}
       ],
       "groups" => [%{"key" => "main", "name" => "Main"}],
       "steps" => [
@@ -954,14 +954,14 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       assert has_element?(
                view,
-               "#{event_picker()}[type=hidden][value='blog:blog_post:after_publish']"
+               "#{event_picker()}[type=hidden][value='cms_core:media:after_create']"
              )
 
       refute has_element?(view, "#{event_picker()}[type=text]")
 
       assert has_element?(
                view,
-               "[data-testid=trigger-setup] input[role=combobox][value='Blog: a post is published']"
+               "[data-testid=trigger-setup] input[role=combobox][value='Media: After create · cms_core:media:after_create']"
              )
 
       picker =
@@ -969,20 +969,27 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       view |> element(picker) |> render_hook("relation_focus", %{"filter" => "settings.event"})
 
+      view
+      |> element(picker)
+      |> render_hook("relation_search", %{
+        "filter" => "settings.event",
+        "value" => "media:after_upd"
+      })
+
       assert has_element?(
                view,
                "[data-testid=trigger-setup] [role=option]",
-               "Blog: a comment is created"
+               "Media: After update"
              )
 
       view
       |> element(picker)
       |> render_hook("relation_select", %{
         "filter" => "settings.event",
-        "id" => "blog:comment:after_create"
+        "id" => "cms_core:media:after_update"
       })
 
-      assert kept_event(workflow) == "blog:comment:after_create"
+      assert kept_event(workflow) == "cms_core:media:after_update"
     end
 
     test "an event no extension offers any more stays chosen under its key", ctx do

@@ -167,12 +167,13 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
   defmodule Event do
     @moduledoc """
-    Starts on a CMS event, such as `blog:blog_post:after_publish`
-    (`MishkaAutomation.Triggers.Events`), when `only_when` holds for the event's record
-    (`MishkaAutomation.Triggers.OnlyWhen`, such as `language is "en"`); empty means always.
+    Starts on a CMS event, such as `blog:post:published` (`MishkaAutomation.Triggers.Events`),
+    when `only_when` holds for the event's data (`MishkaAutomation.Triggers.OnlyWhen`, such as
+    `language is "en"`); empty means always.
 
     In the builder's Inspector (`setup_keys/1`) the event is a search picker of the events a
-    trigger may start on, the core's and every extension's, as the Triggers page offers them.
+    trigger may start on in the workflow's site, as the Triggers page offers them, 20 at a time,
+    and "Only when" suggests the fields the chosen event hands.
     """
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
@@ -204,10 +205,11 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
     @doc """
     The keys of its Setup in the builder (`MishkaAutomation.Builder.Typed.setup_keys/1`): every
-    field, with `event` a searchable select of `MishkaAutomation.Triggers.Events.options/0` (the
-    list grows with each extension that adds events). An event the trigger keeps that is no longer
-    offered (its extension was removed) stays among the choices under its key, so it is not
-    dropped unseen.
+    field, with `event` a searchable select of the site's events
+    (`MishkaAutomation.Triggers.Events.flat_options/2`, `defaults`' `site_id`), and `only_when`'s
+    placeholder a condition on the first field the kept event hands. An event the trigger keeps
+    that is no longer offered (its extension was removed) stays among the choices under its key,
+    so it is not dropped unseen.
     """
     @spec setup_keys(map()) :: [keyword()]
     def setup_keys(defaults) do
@@ -219,10 +221,14 @@ defmodule MishkaAutomation.Workflow.Trigger do
             Keyword.merge(key,
               type: :select,
               mode: :search,
-              options: event_options(kept),
+              page_size: 20,
+              options: Events.flat_options(Map.get(defaults, :site_id), kept),
               label: gettext("Which event"),
-              placeholder: gettext("Search the events")
+              placeholder: gettext("Search the events by name or key")
             )
+
+          :only_when ->
+            Keyword.put(key, :placeholder, example(kept))
 
           _other ->
             key
@@ -237,12 +243,12 @@ defmodule MishkaAutomation.Workflow.Trigger do
       end
     end
 
-    defp event_options(kept) do
-      options = Events.options()
+    defp example(nil), do: ~s(language is "en")
 
-      case is_nil(kept) or List.keymember?(options, kept, 1) do
-        true -> options
-        false -> options ++ [{kept, kept}]
+    defp example(event) do
+      case Events.field_paths(event) do
+        [field | _rest] -> ~s(#{field} is "...")
+        [] -> ~s(language is "en")
       end
     end
   end

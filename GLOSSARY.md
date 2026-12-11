@@ -68,6 +68,24 @@ signal shape. A workflow keeps a list of them (`triggers`); the first is its mai
 other one names the group it starts in.
 _Avoid_: hook, starter, event (when meaning the trigger)
 
+**CMS event**:
+A name the core or an extension fires through the installer (`Hook.call("shop:order:paid", data)`),
+read from the compiled code (`MishkaInstaller.Event.Discovery`) and offered to the "A CMS event"
+trigger when it reads `app:thing:what`; a `before_*` one asks "may this happen?" and is not offered
+to a trigger that runs in the background.
+_Avoid_: hook (the plugin that answers one), signal (a name Automation's own `signal/4` sends)
+
+**Tap**:
+The installer plugin Automation makes at run time on a CMS event while at least one active trigger
+of any site names it (`MishkaAutomation.Triggers.Taps`), and drops when the last one goes. It looks
+the site up in the listened set in memory and queues the run; it never answers the caller.
+_Avoid_: listener, subscription, watcher (a watcher is the builder's)
+
+**Listened set**:
+The CMS events each site's active triggers name, kept in memory on every node (the taps' table) and
+put again on every trigger and workflow change; a site missing from it costs a fired event no read.
+_Avoid_: subscriptions, listening table
+
 **Start**:
 One trigger of a workflow with the top-level group it starts in; the first is the main start
 (`trigger`), each other one has its own `key`. A run keeps the start it came in by (`start_key`).

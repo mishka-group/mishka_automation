@@ -4,8 +4,9 @@
 
 defmodule MishkaAutomation.TriggerType.Event do
   @moduledoc """
-  The core trigger type `event`: a CMS event (`MishkaAutomation.Triggers.Events`), such as a post
-  being published, when its "Only when" holds (`MishkaAutomation.Triggers.OnlyWhen`).
+  The core trigger type `event`: a CMS event (`MishkaAutomation.Triggers.Events`), any event the
+  core or an installed extension fires, when its "Only when" holds
+  (`MishkaAutomation.Triggers.OnlyWhen`). Its title is the event's label.
   """
   use MishkaAutomation.TriggerType,
     key: "event",
@@ -15,7 +16,7 @@ defmodule MishkaAutomation.TriggerType.Event do
     icon: "bolt",
     started_by: :event,
     source: "cms",
-    example: "blog:blog_post:after_publish"
+    example: "cms_core:media:after_create"
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

@@ -26,9 +26,10 @@ defmodule MishkaAutomation.Trigger do
     * `schedule`: every minute AshOban's `:tick` scheduler reads, over every site at once
       (`:engine_read`), the rows whose `next_at` has come, and each job fires its row once
       (`MishkaAutomation.Resources.Changes.Tick`), then moves `next_at` on.
-    * `event`: a listener of the CMS event (`MishkaAutomation.Triggers.Events.heard/3`) runs
-      `:signal`, which queues the `:hear` job of each row of the site that listens on it, with the
-      event's id and data.
+    * `event`: the tap Automation adds to the CMS event while an active row names it
+      (`MishkaAutomation.Triggers.Taps`, kept by `:listened` and `:listen_all`) checks the site
+      in memory, then `MishkaAutomation.Triggers.Events.heard/3` runs `:signal`, which queues the
+      `:hear` job of each row of the site that listens on it, with the event's id and data.
     * `webhook`: `MishkaAutomationWeb.WebhookController` checks the call and fires the row.
     * `signal`: `MishkaAutomation.signal/4` runs `:signal`, which queues `:hear` on each row with
       that name (`MishkaAutomation.Resources.Actions.SignalTriggers`).
@@ -64,7 +65,7 @@ defmodule MishkaAutomation.Trigger do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshOban],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.ListenedEvents]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
@@ -101,6 +102,15 @@ defmodule MishkaAutomation.Trigger do
   end
 
   oban do
+    scheduled_actions do
+      schedule :listen_all, "@reboot" do
+        action :listen_all
+        queue(:automation)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.Triggers.Workers.ListenAll)
+      end
+    end
+
     triggers do
       trigger :tick do
         action :tick
@@ -151,12 +161,13 @@ defmodule MishkaAutomation.Trigger do
     end
 
     read :listening do
-      description "The triggers of a site that start on one CMS event or named signal: switched on, not removed."
+      description "The triggers of a site that start on one CMS event or named signal: switched on, not removed, of a live workflow."
       argument :type, :string, allow_nil?: false
       argument :name, :string, allow_nil?: false
 
       filter expr(
                type == ^arg(:type) and on == true and is_nil(removed_at) and
+                 workflow.state == :active and
                  fragment(
                    "coalesce(? ->> 'event', ? ->> 'name') = ?",
                    settings,
@@ -164,6 +175,21 @@ defmodule MishkaAutomation.Trigger do
                    ^arg(:name)
                  )
              )
+    end
+
+    read :listened do
+      description "The CMS event triggers that start a run: switched on, not removed, of a live workflow; one site's, or every site's when no tenant is given (`MishkaAutomation.Triggers.Taps`)."
+      multitenancy :allow_global
+
+      filter expr(
+               type == "event" and on == true and is_nil(removed_at) and workflow.state == :active
+             )
+    end
+
+    action :listen_all do
+      description "Hands every site's CMS events to every node's taps, once a node starts (`MishkaAutomation.Triggers.Taps.sync_all/0`)."
+
+      run fn _input, _context -> MishkaAutomation.Triggers.Taps.sync_all() end
     end
 
     create :add do
@@ -389,7 +415,7 @@ defmodule MishkaAutomation.Trigger do
     end
 
     bypass [
-      action([:tick, :hear, :sync, :follow, :fired, :fire, :signal]),
+      action([:tick, :hear, :sync, :follow, :fired, :fire, :signal, :listen_all]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -398,6 +424,8 @@ defmodule MishkaAutomation.Trigger do
     policy action([
              :engine_read,
              :listening,
+             :listened,
+             :listen_all,
              :tick,
              :hear,
              :sync,

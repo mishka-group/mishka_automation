@@ -288,7 +288,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:risk_classes"` | `%{modules: [...]}` | `MishkaAutomation.RiskClass` modules, asked before the core's | `plugin_points_test.exs` |
 | `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
-| `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:}` choices of the event trigger | `plugin_points_test.exs` |
+| `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do | `workflow_to_do_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
 | `"automation:runs:filters"` | `%{query:, values:}` | the query, filtered | `runs_parts_test.exs` |
@@ -331,11 +331,18 @@ plug_in(:risk_classes, MyExtension.Test.RiskClasses)
 assert MishkaAutomation.RiskClass.classify(%{tool: %{name: "my_extension:wallet:send"}}) ==
          "my_extension.wallet"
 
-# An event of the event trigger: a choice in "Which event", with its label.
+# An event of the event trigger: any event the extension fires is a choice in "Which event"
+# with no plugin; this one only gives it a label and its fields.
 plug_in(MishkaAutomation.Events.trigger_events(), MyExtension.Test.TriggerEvents)
 assert {:ok, %{label: "Shop: an order is paid"}} =
          MishkaAutomation.Triggers.Events.fetch("shop:order:after_paid")
 ```
+
+An event the extension fires (`MishkaInstaller.Event.Hook.call("shop:order:paid", ...)`) starts
+workflows with no listener: Automation taps it while an active trigger names it
+(`MishkaAutomation.Triggers.Taps`). `taps_test.exs` shows the test: a module in `test/support`
+that fires its events (`MishkaAutomation.Test.ProbeShop`), a workflow listening on one, and the
+tap's telemetry (`Taps.heard_event/0`) waited on before the jobs are drained.
 
 ## Rules the kit keeps
 

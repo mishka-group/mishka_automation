@@ -922,7 +922,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@step_on_error), do: gettext("runs when a step fails")
   defp other_event_text(@limits), do: gettext("changes the engine's limits")
   defp other_event_text(@settings_limits), do: gettext("adds rows to the limits")
-  defp other_event_text(@trigger_events), do: gettext("adds CMS events a trigger starts on")
+  defp other_event_text(@trigger_events), do: gettext("labels the CMS events a trigger starts on")
 
   defp other_event_text(@workflow_to_do),
     do: gettext("adds what a workflow needs before it is published")

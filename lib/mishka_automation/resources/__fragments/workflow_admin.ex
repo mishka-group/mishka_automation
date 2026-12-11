@@ -738,18 +738,21 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         field :event, :select do
           virtual true
-          default "blog:blog_post:after_publish"
-          options &WorkflowParts.event_options/0
+          mode :search
+          page_size 20
+          options &Pickers.events/1
           visible fn state -> FormState.value(state, :trigger_type, "manual") == "event" end
 
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Which event") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the events by name or key") end
+            empty_text fn -> dgettext("mishka_gervaz", "No event matches") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Events come from the CMS and from every installed plugin."
+                "Every event the CMS and this site's extensions fire."
               )
             end
           end

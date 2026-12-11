@@ -10,6 +10,20 @@ for plugin <- MishkaAutomation.Application.plugins(),
   {:ok, _enabled} = MishkaInstaller.Event.Event.enable(plugin, false)
 end
 
+# A tap (`MishkaAutomation.Triggers.Taps`) is a module made at run time, so the record a run left in
+# the installer's Mnesia names a module this run has not made; until it is dropped, its event
+# answers without running any plugin. Every plugin whose module is gone is dropped first.
+MishkaInstaller.Event.Event.unregister_gone(false)
+
+# The installer leaves its children out when it is built for :test, and the core's boot supervises
+# them all but Discovery (`MishkaCmsCore.Application.installer_children/0`), which reads the events
+# the code fires for the CMS event trigger (`MishkaAutomation.Triggers.Events`). It runs here as it
+# runs in a host.
+if is_nil(Process.whereis(MishkaInstaller.Event.Discovery)) do
+  {:ok, _discovery} =
+    Supervisor.start_child(MishkaInstaller.Supervisor, MishkaInstaller.Event.Discovery)
+end
+
 # The CMS's test boot, as every extension's suite runs it: the repo and its sandbox, the endpoint,
 # the core's plugins and this extension's (`MishkaAutomation.Application.plugins/0`), awaited by
 # message, and the test plugins a killed run left behind swept first.

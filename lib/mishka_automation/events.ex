@@ -136,7 +136,7 @@ defmodule MishkaAutomation.Events do
   @spec settings_limits() :: String.t()
   def settings_limits, do: "automation:settings:limits"
 
-  @doc ~s(The CMS events a trigger may start on: `"automation:trigger_events"`.)
+  @doc ~s(Labels and field lists of the CMS events a trigger may start on: `"automation:trigger_events"`.)
   @spec trigger_events() :: String.t()
   def trigger_events, do: "automation:trigger_events"
 

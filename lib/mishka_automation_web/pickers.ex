@@ -300,6 +300,24 @@ defmodule MishkaAutomationWeb.Pickers do
 
   def workflow_label(workflow, _state), do: workflow.name
 
+  @doc """
+  The options of a CMS event picker (a `:select` field in `:search` mode): the events a trigger
+  may start on in the form's site (`MishkaAutomation.Triggers.Events.options/2`), grouped by
+  extension and resource, each label holding its key so a search finds either. The event the form
+  already holds stays among them when it is no longer offered. No query: the events are read from
+  memory and the site's extensions from the settings cache.
+  """
+  @spec events(map()) :: [{String.t(), [{String.t(), String.t()}]}]
+  def events(state) do
+    kept =
+      case MishkaAutomationWeb.FormState.value(state, :event, "") do
+        "" -> nil
+        event -> event
+      end
+
+    MishkaAutomation.Triggers.Events.options(site_id(state), kept)
+  end
+
   @doc "A picker of sites for a master's form: the active ones, by name."
   @spec sites(Ash.Query.t(), map()) :: Ash.Query.t()
   def sites(query, _state),

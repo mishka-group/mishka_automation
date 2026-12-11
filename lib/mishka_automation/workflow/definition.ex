@@ -53,7 +53,11 @@ defmodule MishkaAutomation.Workflow.Definition do
       Refunds never pass Step 2." (`rule: "line_read"`, the start named by its start group,
       `MishkaAutomation.Workflow.Draft.start_names/2`). A step its own line reaches is read as
       before, even on a path a run may skip, so a workflow with one start never meets this rule;
-      judged once the edges, the reach and the loops are sound.
+      judged once the edges, the reach and the loops are sound;
+    * a step a CMS event's start reaches reads under `input.` only what that event hands: when
+      the event's fields are known (`MishkaAutomation.Triggers.Events.field_paths/1`), a rule or a
+      for-each that reads `input.order.nonsense` is refused as "Step 5 reads input.order.nonsense,
+      but Shop: an order is paid hands no such field." (`rule: "input_field"`).
 
   An error of a trigger, a step or an edge carries `:trigger` (its place, from 1), `:step` (the
   step's id, or its place from 1 when it has no id yet) or `:edge` (its place, from 1) beside
@@ -68,6 +72,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   use GuardedStruct
   alias MishkaAutomation.Plugins
+  alias MishkaAutomation.Triggers.Events
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
@@ -265,6 +270,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
         graph
         |> Kernel.++(line_reads(graph, %{parts | triggers: triggers}, by_id))
+        |> Kernel.++(input_reads(graph, %{parts | triggers: triggers}))
         |> Kernel.++(entry_errors(triggers, by_id))
         |> Kernel.++(paths)
         |> checked(Map.merge(attrs, %{parts | triggers: triggers}))
@@ -691,6 +697,50 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp line_reads(_errors, _parts, _by_id), do: []
 
+  # For each start on a CMS event whose fields are known, a step its line reaches reads under
+  # `input.` only a field the event hands, or a part of one.
+  defp input_reads([], %{steps: steps, edges: edges} = parts) do
+    pairs = pairs(edges)
+
+    for %{type: "event", settings: %{event: event}, entry: entry} <- parts.triggers,
+        is_binary(entry),
+        [_ | _] = fields <- [Events.field_paths(event)],
+        line = reach(pairs, [entry]),
+        step <- steps,
+        MapSet.member?(line, step.id),
+        {"input." <> path, _at} <- step |> Shapes.to_data() |> reads(),
+        not handed?(path, fields),
+        found <- found(input_field(step, path, event)),
+        uniq: true,
+        do: found
+  end
+
+  defp input_reads(_errors, _parts), do: []
+
+  defp handed?(path, fields) do
+    Enum.any?(fields, fn field ->
+      field == path or String.starts_with?(path, field <> ".") or
+        String.starts_with?(field, path <> ".")
+    end)
+  end
+
+  defp input_field(step, path, event) do
+    label =
+      case Events.fetch(event) do
+        {:ok, %{label: label}} -> label
+        :error -> event
+      end
+
+    message =
+      gettext("%{step} reads input.%{path}, but %{event} hands no such field.",
+        step: named(step),
+        path: path,
+        event: label
+      )
+
+    error(:steps, message, step: step.id, rule: "input_field")
+  end
+
   defp line_read(step, read, start) do
     message =
       gettext("%{step} reads %{read}, but runs from %{start} never pass %{read}.",
@@ -719,10 +769,27 @@ defmodule MishkaAutomation.Workflow.Definition do
     * `rule: "trigger_type"`: a start whose trigger type no installed extension runs
       (`MishkaAutomation.Plugins.fetch(:trigger_types, type)`) never fires, since nothing makes
       its trigger row; shown on the trigger (`:trigger`, its place from 1).
+    * `rule: "trigger_event"`: a start on a CMS event no code fires and no extension described
+      (`MishkaAutomation.Triggers.Events.known?/1`): a typo, or an extension that is not
+      installed; shown on the trigger.
   """
   @spec warnings(t()) :: [map()]
   def warnings(%__MODULE__{} = definition),
-    do: inner_reads(definition) ++ unrun_starts(definition.triggers)
+    do:
+      inner_reads(definition) ++
+        unrun_starts(definition.triggers) ++ unheard_events(definition.triggers)
+
+  defp unheard_events(triggers) do
+    for {%{type: "event", settings: %{event: event}}, n} <- Enum.with_index(triggers, 1),
+        is_binary(event),
+        not Events.known?(event) do
+      %{
+        trigger: n,
+        rule: "trigger_event",
+        message: gettext("No code fires %{event}: this start will not fire.", event: event)
+      }
+    end
+  end
 
   defp unrun_starts(triggers) do
     for {%{type: type}, n} <- Enum.with_index(triggers, 1),
