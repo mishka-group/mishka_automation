@@ -991,6 +991,21 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       trigger["settings"]["event"]
     end
 
+    test "its event picker takes the rail's whole width, so an event reads on one line", ctx do
+      workflow = event_workflow(ctx)
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "trigger"))
+
+      assert has_element?(
+               view,
+               "[data-testid=trigger-setup] div.sm\\:col-span-2 > label[for$='_event']"
+             )
+
+      refute has_element?(
+               view,
+               "[data-testid=trigger-setup] div.sm\\:col-span-2 > label[for$='_only_when']"
+             )
+    end
+
     test "picks its event from the CMS events by search, never as free text", ctx do
       workflow = event_workflow(ctx)
       {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "trigger"))

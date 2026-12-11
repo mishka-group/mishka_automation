@@ -122,7 +122,8 @@ defmodule MishkaAutomation.StepType.Subflow do
   @impl MishkaAutomation.StepType
   @doc """
   Its Setup: the workflow, picked by name from the live workflows of the site the person may see
-  (a search picker, for a site with many), then its input.
+  (a search picker, for a site with many, on the rail's whole width so a long name reads on one
+  line), then its input.
   """
   def setup_keys(context) do
     workflow = [
@@ -130,7 +131,8 @@ defmodule MishkaAutomation.StepType.Subflow do
       type: :select,
       mode: :search,
       options: workflows(context[:site_id], context[:actor]),
-      label: gettext("Workflow it runs")
+      label: gettext("Workflow it runs"),
+      span: 2
     ]
 
     rest =

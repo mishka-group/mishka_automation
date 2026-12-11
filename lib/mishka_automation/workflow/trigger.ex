@@ -281,7 +281,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
     @doc """
     The keys of its Setup in the builder (`MishkaAutomation.Builder.Typed.setup_keys/1`): every
     field, with `event` a searchable select of the site's events
-    (`MishkaAutomation.Triggers.Events.flat_options/2`, `defaults`' `site_id`), and `only_when`'s
+    (`MishkaAutomation.Triggers.Events.flat_options/2`, `defaults`' `site_id`) on the whole width
+    of the rail, so each event reads on one line, and `only_when`'s
     placeholder a condition on the first field the kept event hands. An event the trigger keeps
     that is no longer offered (its extension was removed) stays among the choices under its key,
     so it is not dropped unseen.
@@ -299,7 +300,8 @@ defmodule MishkaAutomation.Workflow.Trigger do
               page_size: 20,
               options: Events.flat_options(Map.get(defaults, :site_id), kept),
               label: gettext("Which event"),
-              placeholder: gettext("Search the events by name or key")
+              placeholder: gettext("Search the events by name or key"),
+              span: 2
             )
 
           :only_when ->
