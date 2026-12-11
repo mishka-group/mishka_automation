@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   @moduledoc """
-  People (#32) at `/admin/dashboard/automation/people?q=&project=&kind=`: every person who takes
+  People (#32) at `/admin/dashboard/automation/people?q=&project=&filter=`: every person who takes
   part in Automation on the site, what they made, the runs they started, the cards they answered
   and the cards waiting for them; the cards waiting on people, what a role allows, and Give
   access.
@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     * The numbers at the top, the segment counts, "Waiting on people" and "What a role allows"
       come from one read of everyone, one of the roles and one of the waiting cards, off the page's
       first paint (`start_async/3`).
-    * The table is a stream read a page at a time (`more`), its words, project and kind in the
+    * The table is a stream read a page at a time (`more`), its words, project and kind (`filter`) in the
       address.
     * **Give access** opens `MishkaAutomation.People.AccessForm`, which gives a person of the site
       a role in a project through `MishkaAutomation.ProjectMember`'s own actions; its toast opens
@@ -79,9 +79,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   def handle_params(params, _uri, socket) do
     new_socket =
       socket
-      |> assign(params: Map.take(params, ~w(q project kind)))
+      |> assign(params: Map.take(params, ~w(q project filter)))
       |> assign(q: Helpers.search_text(params["q"]), project: Helpers.uuid(params["project"]))
-      |> assign(kind: Helpers.pick(params["kind"], @kinds, "all"))
+      |> assign(kind: Helpers.pick(params["filter"], @kinds, "all"))
       |> read()
 
     {:noreply, new_socket}
@@ -201,8 +201,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   ## What the person presses
 
   @impl true
-  def handle_event("kind", %{"kind" => kind}, socket) when kind in @kinds,
-    do: {:noreply, go(socket, %{"kind" => kind})}
+  def handle_event("filter", %{"filter" => kind}, socket) when kind in @kinds,
+    do: {:noreply, go(socket, %{"filter" => kind})}
 
   def handle_event("retry", _params, socket), do: {:noreply, read(socket)}
 

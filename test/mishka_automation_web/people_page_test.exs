@@ -171,10 +171,13 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       approver = person!(ctx, :runner, true)
       viewer = person!(ctx, :viewer)
 
-      view = open(as(ctx.admin), @path <> "?kind=approvers")
+      view = open(as(ctx.admin), @path <> "?filter=approvers")
       rows = texts(view, "[data-testid=people-row]")
       assert Enum.any?(rows, &(&1 =~ name(approver)))
       refute Enum.any?(rows, &(&1 =~ name(viewer)))
+
+      view |> element("[data-testid=people-kind-makers]") |> render_click()
+      assert_patch(view, @path <> "?filter=makers")
 
       view = open(as(ctx.admin), @path <> "?q=nobody-like-this")
       assert has_element?(view, "[data-testid=people-empty]", "nobody-like-this")

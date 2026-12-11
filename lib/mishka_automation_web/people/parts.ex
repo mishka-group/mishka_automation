@@ -237,8 +237,8 @@ defmodule MishkaAutomationWeb.People.Parts do
               %{value: "approvers", label: gettext("Approvers"), count: @kinds["approvers"]}
             ]}
             value={@kind}
-            event="kind"
-            param="kind"
+            event="filter"
+            param="filter"
             label={gettext("Kind of person")}
             testid="people-kind"
           />
