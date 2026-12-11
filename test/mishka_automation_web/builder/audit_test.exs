@@ -1145,4 +1145,43 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert ruled(Audit.findings(fixed, ctx(ctx)), "repeat_unsafe") == []
     end
   end
+
+  describe "a workflow that runs in memory" do
+    defp memory_rows(ctx, draft) do
+      draft
+      |> document()
+      |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+      |> Enum.filter(&(&1.group == "Run mode"))
+      |> Enum.map(&{&1.rule, &1[:node]})
+    end
+
+    defp in_memory(draft), do: Map.put(draft, "limits", %{"run_mode" => "memory"})
+
+    test "each part that may not run in memory is an error under Run mode, and the site's switch",
+         ctx do
+      assert memory_rows(ctx, in_memory(@draft)) == [
+               {"memory_off", nil},
+               {"memory_waits", "approve"}
+             ]
+
+      {:ok, _on} =
+        MishkaCmsCore.Settings.put(MishkaAutomation.Memory.sites_key(), [ctx.site.id])
+
+      assert memory_rows(ctx, in_memory(@draft)) == [{"memory_waits", "approve"}]
+
+      [%{detail: detail, suggestion: suggestion}] =
+        @draft
+        |> in_memory()
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+        |> ruled("memory_waits")
+
+      assert detail =~ "waits for a person"
+      assert suggestion =~ "Settings tab"
+    end
+
+    test "a durable workflow has no Run mode finding", ctx do
+      assert memory_rows(ctx, @draft) == []
+    end
+  end
 end

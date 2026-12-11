@@ -46,6 +46,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `script`: a group's Lua Done when or a Lua loop reads a name its place does not hand it (`MishkaAutomation.Script.Help.entries/2`) nor Lua has, one row per name (`MishkaAutomation.Script.Expression.unknown_names/2`) | warning | Groups and pipes | — |
   | `script`: a Done when or a loop in a script language other than Lua, where it runs (`MishkaAutomation.ScriptLanguage` `isolation`) | note | Groups and pipes | — |
   | `script`: a Done when or a loop in a script language a master has not turned on for the site (`MishkaAutomation.ScriptLanguages.on?/2`), which the save refuses too | error | Groups and pipes | — |
+  | `memory_off`: the workflow runs in memory (`limits.run_mode`) on a site a master has not turned memory runs on for | error | Run mode | — |
+  | `memory_waits`, `memory_asks`, `memory_step_type`, `memory_group`, `memory_trigger`, `memory_loop`, `memory_script`, `memory_retry`: in a workflow that runs in memory, a part that may not (`MishkaAutomation.Memory.Plan.findings/3`, the sentence its own); the person switches it to durable on its Settings tab | error | Run mode | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
@@ -107,7 +109,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         outside_unasked(document) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
-        scripts(draft, ctx) ++ script_loops(document, ctx) ++ sandbox(ctx, draft)
+        scripts(draft, ctx) ++ script_loops(document, ctx) ++ memory(draft, ctx) ++
+        sandbox(ctx, draft)
 
     checklist(own) ++ own
   end
@@ -697,6 +700,130 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   end
 
   defp tries(step), do: get_in(step, ["retry", "max_attempts"]) || 3
+
+  # Run mode (#142, ADR 0015): a workflow that runs in memory, every step that may not, with the
+  # sentence `MishkaAutomation.Memory.Plan.findings/3` gives, and the site's switch. A publish
+  # refuses the same. A draft that does not build has its own findings already.
+  defp memory(%{"limits" => %{"run_mode" => "memory"}} = draft, ctx) do
+    site_id = Document.site_of(ctx)
+
+    found =
+      case Draft.definition(draft, site_id) do
+        {:ok, definition} ->
+          definition
+          |> MishkaAutomation.Workflow.Definition.dump()
+          |> MishkaAutomation.Memory.Plan.findings(site_id,
+            level: get_in(draft, ["limits", "level"]),
+            retry: own_retries(draft)
+          )
+
+        {:error, _errors} ->
+          []
+      end
+
+    memory_off(site_id) ++ Enum.map(found, &memory_row/1)
+  end
+
+  defp memory(_draft, _ctx), do: []
+
+  defp own_retries(draft),
+    do:
+      for(
+        %{"id" => id, "retry" => %{"max_attempts" => _tries} = retry} <- List.wrap(draft["steps"]),
+        into: %{},
+        do: {id, retry}
+      )
+
+  defp memory_off(site_id) do
+    case MishkaAutomation.Memory.on?(site_id) do
+      true ->
+        []
+
+      false ->
+        [
+          %{
+            rule: "memory_off",
+            level: :error,
+            group: run_mode_group(),
+            message: gettext("Memory runs are off for this site"),
+            detail:
+              gettext(
+                "A memory run keeps no journal and is lost if the server stops, so a master turns memory runs on for a site."
+              ),
+            suggestion:
+              gettext(
+                "Ask a master to turn memory runs on for this site, or switch this workflow to durable on its Settings tab."
+              ),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  defp memory_row(found) do
+    {message, suggestion} = memory_words(found.rule)
+
+    %{
+      rule: found.rule,
+      level: :error,
+      group: run_mode_group(),
+      message: message,
+      detail: found.message,
+      suggestion: suggestion,
+      fixes: []
+    }
+    |> memory_target(found)
+  end
+
+  defp memory_target(row, %{step: step}) when is_binary(step), do: Map.put(row, :node, step)
+
+  defp memory_target(row, %{trigger: trigger}) when is_binary(trigger),
+    do: Map.put(row, :node, trigger)
+
+  defp memory_target(row, %{group: group}) when is_binary(group),
+    do: Map.put(row, :container, group)
+
+  defp memory_target(row, _found), do: row
+
+  defp memory_words("memory_waits"),
+    do:
+      {gettext("Waits, which a memory run cannot"),
+       gettext("Switch this workflow to durable on its Settings tab, or take the wait out.")}
+
+  defp memory_words("memory_asks"),
+    do:
+      {gettext("A person would be asked before it"),
+       gettext("Raise the workflow's level, or switch it to durable on its Settings tab.")}
+
+  defp memory_words("memory_step_type"),
+    do:
+      {gettext("This step does not run in memory"),
+       gettext("Use a step that runs in memory, or switch this workflow to durable.")}
+
+  defp memory_words("memory_group"),
+    do:
+      {gettext("This group does not run in memory"),
+       gettext("Run its steps one after another, or switch this workflow to durable.")}
+
+  defp memory_words("memory_trigger"),
+    do:
+      {gettext("This start does not run in memory"),
+       gettext("Start it from a webhook, a CMS event or by hand, or switch it to durable.")}
+
+  defp memory_words("memory_loop"),
+    do:
+      {gettext("This loop goes round too often for memory"),
+       gettext("Lower the loop's cap, or switch this workflow to durable.")}
+
+  defp memory_words("memory_script"),
+    do:
+      {gettext("This script cannot run in memory"),
+       gettext("Read only input() and settings(), or switch this workflow to durable.")}
+
+  defp memory_words("memory_retry"),
+    do:
+      {gettext("This step waits too long between tries"),
+       gettext("Shorten its pause between tries, or switch this workflow to durable.")}
 
   # Lua (#94): a script step that cannot run on this site, or runs with limits it did not choose,
   # and a group whose Done when is empty or cannot be read; in either, each call it may not make. An empty
@@ -1474,6 +1601,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp people_group, do: gettext("People")
   defp groups_group, do: gettext("Groups and pipes")
   defp publish_group, do: gettext("Before you publish")
+  defp run_mode_group, do: gettext("Run mode")
 
   defp plain(%_{} = struct), do: struct |> Map.from_struct() |> Value.string_keys()
   defp plain(map), do: Value.string_keys(map)
