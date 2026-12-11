@@ -88,6 +88,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       :if={@may.run and @workflow.shown_state not in [:draft, :paused]}
       icon="play"
       phx-click="run_now"
+      class={Components.wide_only()}
       data-testid="workflow-run-now"
     >
       {gettext("Run now")}
@@ -96,6 +97,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       :if={@may.publish and @workflow.shown_state not in [:draft, :paused]}
       icon="pause"
       phx-click="pause"
+      class={Components.wide_only()}
       data-testid="workflow-pause"
     >
       {gettext("Pause")}
@@ -104,6 +106,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       :if={@may.publish and @workflow.shown_state == :paused}
       icon="play"
       phx-click="resume"
+      class={Components.wide_only()}
       data-testid="workflow-resume"
     >
       {gettext("Turn on again")}
@@ -138,6 +141,103 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         {gettext("Edit in the builder")}
       </Components.action_button>
     <% end %>
+    """
+  end
+
+  ## On a phone
+
+  @doc """
+  One workflow's status box on a phone (board "Mobile"): its state, its level and what it does
+  now, the line the Workflows list shows. Wider than 640px the head says the same.
+  """
+  attr(:workflow, :map, required: true)
+  attr(:user, :map, default: nil)
+
+  def phone_status(assigns) do
+    assigns =
+      assign(assigns, :look, Design.workflow_state(assigns.workflow.shown_state || :paused))
+
+    ~H"""
+    <div
+      class="hidden items-center gap-2.5 rounded-2xl border border-[#ecebe6] bg-white px-3.5 py-3 max-[640px]:flex"
+      data-testid="workflow-phone-status"
+    >
+      <span class={["h-2.5 w-2.5 flex-none rounded-full", @look.dot]}></span>
+      <span class="min-w-0 flex-auto">
+        <span class="block text-[13px] font-extrabold text-[#17161a]">
+          {@look.label} · {gettext("Level %{level}", level: @workflow.level)}
+        </span>
+        <span class="block truncate text-xs font-medium text-[#6f6d68]">
+          {MishkaAutomationWeb.Templates.WorkflowParts.latest_line(@workflow, @user)}
+        </span>
+      </span>
+    </div>
+    """
+  end
+
+  @doc """
+  The big actions at the bottom of One workflow on a phone, over the bar for the thumb: Run now
+  and Pause (or Turn on again), each opening its window as a full-screen sheet. Wider than 640px
+  they sit in the head.
+  """
+  attr(:workflow, :map, required: true)
+  attr(:may, :map, required: true)
+
+  def phone_actions(assigns) do
+    state = assigns.workflow.shown_state
+    may = assigns.may
+    live? = assigns.workflow.state != :archived and state not in [:draft, :paused]
+
+    assigns =
+      assign(assigns,
+        run?: may.run and live?,
+        pause?: may.publish and live?,
+        resume?: may.publish and state == :paused and assigns.workflow.state != :archived
+      )
+
+    ~H"""
+    <div
+      :if={@run? or @pause? or @resume?}
+      class="hidden h-[64px] max-[640px]:block"
+      aria-hidden="true"
+    >
+    </div>
+    <div
+      :if={@run? or @pause? or @resume?}
+      class="fixed inset-x-0 bottom-[66px] z-[44] hidden gap-2.5 border-t border-[#ecebe6] bg-white px-3 py-2.5 max-[640px]:flex"
+      data-testid="workflow-phone-actions"
+    >
+      <button
+        :if={@run?}
+        type="button"
+        phx-click="run_now"
+        class="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#17161a] text-[13px] font-extrabold text-white"
+        data-testid="workflow-phone-run-now"
+      >
+        <Components.glyph name="play" size={15} />
+        {gettext("Run now")}
+      </button>
+      <button
+        :if={@pause?}
+        type="button"
+        phx-click="pause"
+        class="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border border-[#ecebe6] bg-white text-[13px] font-extrabold text-[#3a382f]"
+        data-testid="workflow-phone-pause"
+      >
+        <Components.glyph name="pause" size={15} />
+        {gettext("Pause")}
+      </button>
+      <button
+        :if={@resume?}
+        type="button"
+        phx-click="resume"
+        class="flex h-11 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-[#17161a] text-[13px] font-extrabold text-white"
+        data-testid="workflow-phone-resume"
+      >
+        <Components.glyph name="play" size={15} />
+        {gettext("Turn on again")}
+      </button>
+    </div>
     """
   end
 

@@ -667,6 +667,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       </RecordPage.head>
       <LivePage.live_band held={@live_held} testid="page-live-band" />
 
+      <Parts.phone_status workflow={@workflow} user={@current_user} />
       <Components.phone_builder_note :if={@may.edit} />
       <Origin.line origin={@origin} />
       <Parts.banner banner={@banner} workflow={@workflow} may={@may} />
@@ -678,18 +679,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         context={@context}
       />
 
-      <RecordPage.tabs
-        tabs={
-          RecordPage.tab_links(
-            @tabs,
-            @workflow,
-            MishkaAutomationWeb.Routes.workflow_path(@workflow.id),
-            @params
-          )
-        }
-        tab={@tab && @tab.key}
-        guard={Windows.inline_dirty?(assigns)}
-      />
+      <div class="max-[640px]:[&>nav]:flex-nowrap max-[640px]:[&>nav]:[scrollbar-width:none]">
+        <RecordPage.tabs
+          tabs={
+            RecordPage.tab_links(
+              @tabs,
+              @workflow,
+              MishkaAutomationWeb.Routes.workflow_path(@workflow.id),
+              @params
+            )
+          }
+          tab={@tab && @tab.key}
+          guard={Windows.inline_dirty?(assigns)}
+        />
+      </div>
       <PageParts.part
         :if={@tab}
         part={@tab}
@@ -698,6 +701,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         context={@context}
       />
 
+      <Parts.phone_actions workflow={@workflow} may={@may} />
       <Parts.run_window
         workflow={@workflow}
         sandbox={@run_sandbox}

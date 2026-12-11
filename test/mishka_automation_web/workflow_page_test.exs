@@ -153,6 +153,37 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "#workflow-run-window input[type=checkbox][checked]")
   end
 
+  test "on a phone: a status box, the tabs scroll, and Run now and Pause sit at the bottom",
+       ctx do
+    workflow = live!(ctx)
+    run!(ctx, workflow, %{state: "succeeded", steps_done: 2})
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "[data-testid=workflow-phone-status]", "Healthy · Level 2")
+    assert has_element?(view, "[data-testid=workflow-phone-status]", "Finished")
+    assert has_element?(view, "[data-testid=workflow-phone-actions]")
+    refute has_element?(view, "[data-testid=workflow-phone-resume]")
+
+    [head_run] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=workflow-run-now]")
+      |> LazyHTML.attribute("class")
+
+    assert head_run =~ "max-[640px]:hidden"
+
+    view |> element("[data-testid=workflow-phone-run-now]") |> render_click()
+    assert has_element?(view, "[data-testid=run-note]")
+
+    view |> element("[data-testid=workflow-phone-pause]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "On the train"})
+
+    assert has_element?(view, "[data-testid=workflow-phone-status]", "Paused")
+    assert has_element?(view, "[data-testid=workflow-phone-resume]")
+    refute has_element?(view, "[data-testid=workflow-phone-run-now]")
+  end
+
   test "healthy: Run now, Pause and Edit in the builder, and the green line", ctx do
     workflow = live!(ctx)
     run!(ctx, workflow, %{state: "succeeded", steps_done: 2})
