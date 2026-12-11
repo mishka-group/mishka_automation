@@ -593,8 +593,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         value:
           gettext("%{date}, %{days} days", date: Calendar.strftime(until, "%d %b"), days: days)
       },
-      restarted(run)
+      restarted(run),
+      parent(run)
     ]
+    |> Enum.concat(children(run))
     |> Enum.reject(&is_nil/1)
   end
 
@@ -648,6 +650,51 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     }
 
   defp restarted(_run), do: nil
+
+  # The run whose "Run another workflow" step started this one, and the runs this one's started.
+  defp parent(%{parent_run: %Run{id: id} = parent}),
+    do: %{
+      key: "parent_run",
+      label: gettext("Started by the run"),
+      value:
+        gettext("%{run} of %{workflow}",
+          run: Words.number(parent),
+          workflow: parent.workflow.name
+        ),
+      navigate: MishkaAutomationWeb.Routes.run_path(id)
+    }
+
+  defp parent(_run), do: nil
+
+  defp children(%{child_runs: [_ | _] = children} = run) do
+    children
+    |> Enum.map(fn child ->
+      %{
+        key: "child_run_" <> child.id,
+        label: gettext("Started the run"),
+        value:
+          gettext("%{run} of %{workflow}",
+            run: Words.number(child),
+            workflow: child.workflow.name
+          ),
+        navigate: MishkaAutomationWeb.Routes.run_path(child.id)
+      }
+    end)
+    |> Enum.concat(more_children(run.child_count - length(children)))
+  end
+
+  defp children(_run), do: []
+
+  defp more_children(count) when count > 0,
+    do: [
+      %{
+        key: "child_runs_more",
+        label: gettext("Started the run"),
+        value: ngettext("and %{count} more", "and %{count} more", count)
+      }
+    ]
+
+  defp more_children(_none), do: []
 
   @doc false
   def builder(%{workflow_id: id}, %{id: step_id, group: group}) do

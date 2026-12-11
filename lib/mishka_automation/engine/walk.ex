@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Engine.Walk do
     * The owner's progress when the cursor takes an edge, so a page follows it live and a job that
       is run again starts where this one stopped. Running a piece again returns its saved answer,
       so a repeat never runs a step twice.
-    * A `MishkaAutomation.Wait` when the cursor must wait: for a timer, for a person, or before
+    * A `MishkaAutomation.Wait` when the cursor must wait: for a timer, for a person, for the
+      run a "Run another workflow" step started (`MishkaAutomation.Engine.Subflow`), or before
       the next attempt of a step that failed (with its backoff, doubled for each attempt). It
       carries the key of the piece that opened it, so a job that runs again finds it instead of
       opening a second one; the journal's lines of one moment carry keys too
@@ -102,7 +103,7 @@ defmodule MishkaAutomation.Engine.Walk do
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Card
-  alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
+  alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece, Subflow}
   alias MishkaAutomation.{Shapes, StepType}
   alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -567,6 +568,24 @@ defmodule MishkaAutomation.Engine.Walk do
     wait = open_wait!(state, piece, %{kind: :timer, until: until})
     Lines.waiting(state.run, piece.step, step_run, :timer, wait.until)
     wait(state)
+  end
+
+  # A "Run another workflow" step: the engine starts the run it asks for and the wait that names it,
+  # in one transaction (`MishkaAutomation.Engine.Subflow`); a job that runs again finds the wait by
+  # the piece's key and starts no second run. A run that could not start fails the step at once.
+  defp answered({:wait, %{subflow: asked}}, step_run, piece, state) do
+    key = Piece.durable_id(piece)
+    open = &open_new!(state, piece, Map.put(&1, :key, key))
+
+    case opened(state, key) || Subflow.start(state, asked, open) do
+      {:error, message} ->
+        answered({:final, message}, step_run, piece, state)
+
+      wait ->
+        settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
+        Lines.waiting(state.run, piece.step, step_run, :subflow, wait)
+        wait(state)
+    end
   end
 
   # The card reads the steps done from the run's row (`MishkaAutomation.Decisions.Card`), so where

@@ -1460,6 +1460,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp started_by(:chat), do: gettext("A chat message")
   defp started_by(:bot), do: gettext("A bot")
   defp started_by(:signal), do: gettext("A signal")
+  defp started_by(:workflow), do: gettext("Another workflow")
   defp started_by(_source), do: gettext("A trigger")
 
   defp links(line) do

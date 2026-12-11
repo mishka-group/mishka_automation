@@ -258,7 +258,7 @@ SPDX-License-Identifier: Apache-2.0
 
 <h4 id="trigger-loops">Loops</h4>
 <p>A workflow may change what it listens on: it starts on a post being updated, and a step updates the post. A change a run makes carries where it came from, so it does not start that same workflow again. The second event is kept on the Triggers page as skipped, with "This workflow's own change did not start it again." A person's own edit still starts the workflow, also while its earlier run is going.</p>
-<p>Workflows that start each other (A changes what B listens on, B what C listens on, C what A listens on, or a "Send a signal" step in the chain) go on up to the site's <strong>Workflows that start each other</strong> (Settings, Limits; 3 unless the site changes it, at most 10). The next change starts nothing. A signal counts in the same chain and keeps its own limit of signals in a row (5).</p>
+<p>Workflows that start each other (A changes what B listens on, B what C listens on, C what A listens on, or a "Send a signal" or "Run another workflow" step in the chain) go on up to the site's <strong>Workflows that start each other</strong> (Settings, Limits; 3 unless the site changes it, at most 10). The next change starts nothing. A signal counts in the same chain and keeps its own limit of signals in a row (5).</p>
 <p>A CMS event trigger has <strong>A change its own run makes</strong>: "Starts nothing (recommended)", the default, or "Starts it again, up to the site's chain limit". The Audit's <code>trigger_loop</code> warning, under Before you publish, says when a step may change what the workflow's own start listens on, or sends a signal its own start listens on. It is not shown once the trigger chose "Starts it again".</p>
 <p>What it does not stop: a "Call a web address" step that calls the site's own webhook or API. The call leaves the server, so where it came from is lost and it starts a new chain. The starts-a-minute limit of a workflow still slows such a loop (see <a href="#gaps">Known gaps</a>).</p>
 
@@ -337,6 +337,12 @@ SPDX-License-Identifier: Apache-2.0
   <p>"Sends a named signal, so the workflows that listen for it start." Example: when a build passes, send <code>build.passed</code> so the deploy workflow starts.</p>
   <p>Settings: <strong>Signal name</strong> (required) and <strong>Data it sends</strong>, names and values. A value that is only <code>{{path}}</code> takes the run's value as it is, and <code>{{path}}</code> inside longer text is written in. Output: which triggers heard it (<code>heard</code>), how many (<code>count</code>) and how deep in a chain of signals it was (<code>depth</code>). A chain deeper than the site's limit (5 when not set) is refused, so two workflows that signal each other stop. A sandbox run writes the signal down and sends nothing.</p>
   <figure><img src="images/step-send-signal.webp" loading="lazy" alt="The Inspector for a Send a signal step: Signal name and Data it sends."><figcaption>Send a signal.</figcaption></figure>
+</div>
+
+<div class="step-card" id="step-subflow">
+  <h4>Run another workflow</h4>
+  <p>"Starts another workflow of the site, waits for it to end, and hands on what it did." Example: an order workflow runs the shared "Check the stock" workflow and goes on with its answer.</p>
+  <p>Settings: <strong>Workflow it runs</strong> (a search picker of the site's live workflows) and <strong>Input it starts with</strong>, names and values with <code>{{path}}</code> placeholders. The run it starts acts as the person this run acts as, says on its page which run started it, and this run's page lists the runs it started. No job runs while it waits. Outcomes: <code>succeeded</code>, or <code>failed</code> when the other run failed or was stopped. Output: that run's <code>run_id</code>, <code>state</code>, <code>error</code> and <code>steps</code> (read <code>steps.&lt;this step&gt;.output.steps.&lt;its step&gt;.output</code>). A workflow that is paused, or that the person may not run, fails the step. It counts in the chain of <strong>Workflows that start each other</strong>, so a workflow that runs itself stops at the site's limit. When this run's time limit comes first the step fails and the other run goes on alone; stopping this run does not stop it. A sandbox run writes the step down and starts nothing.</p>
 </div>
 
 <div class="step-card" id="step-write-log">

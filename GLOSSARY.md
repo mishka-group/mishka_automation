@@ -82,7 +82,8 @@ _Avoid_: source (a signal's `source` is the trigger kind), cause, parent
 
 **Chain depth**:
 A run's place in a chain of workflows that start each other, by CMS events their runs caused and
-by signals alike (`signal_depth`): 0 for a run a person, a schedule or an outside call started.
+by signals and by "Run another workflow" steps alike (`signal_depth`): 0 for a run a person, a
+schedule or an outside call started.
 A chain stops at the site's `runs.event_depth` (events) and `runs.signal_depth` (signals).
 _Avoid_: hop count, recursion level, signal depth (when meaning both)
 
@@ -186,6 +187,12 @@ _Avoid_: visit, iteration
 **Run**:
 One execution of one workflow version; every step run is a row written before and after the step.
 _Avoid_: execution, job, instance
+
+**Subflow**:
+A run that a "Run another workflow" step (`flow.subflow`) started and waits for: the child, whose
+`parent_run_id` names the parent run. Its end answers the parent's wait (kind `:subflow`), and the
+parent's step goes on with how it ended (ADR 0017).
+_Avoid_: sub-run, nested workflow, child workflow (the workflow is not a child; its run is)
 
 **Held run**:
 A run (fired by a trigger or started by hand) while its workflow already ran `max_parallel_runs` at once; it waits, oldest first, and starts by itself when a run ends.

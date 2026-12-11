@@ -75,6 +75,19 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
       description "The failed run it was started again from."
     end
 
+    belongs_to :parent_run, MishkaAutomation.Run do
+      public? true
+
+      description "The run whose \"Run another workflow\" step started it (`MishkaAutomation.StepType.Subflow`)."
+    end
+
+    has_many :child_runs, MishkaAutomation.Run do
+      public? true
+      destination_attribute :parent_run_id
+      sort inserted_at: :asc
+      description "The runs its \"Run another workflow\" steps started."
+    end
+
     has_many :newer_runs, MishkaAutomation.Run do
       public? true
       no_attributes? true
@@ -84,6 +97,11 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
   end
 
   aggregates do
+    count :child_count, :child_runs do
+      public? true
+      description "How many runs its \"Run another workflow\" steps started."
+    end
+
     count :newer_count, :newer_runs do
       public? true
       description "How many runs of its workflow started after it."

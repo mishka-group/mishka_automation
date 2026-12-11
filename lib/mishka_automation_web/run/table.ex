@@ -150,7 +150,8 @@ defmodule MishkaAutomationWeb.Run.Table do
       "event" => gettext("A CMS event"),
       "chat" => gettext("A chat message"),
       "webhook" => gettext("A webhook"),
-      "signal" => gettext("A signal")
+      "signal" => gettext("A signal"),
+      "workflow" => gettext("Another workflow")
     }
 
     Enum.map(RunList.starters(), fn {word, _kind} -> {words[word], word} end)

@@ -117,11 +117,15 @@ defmodule MishkaAutomation.Run do
       reference :started_by, on_delete: :nilify
       reference :stopped_by, on_delete: :nilify
       reference :restarted_from, on_delete: :nilify
+      reference :parent_run, on_delete: :nilify
     end
 
     custom_indexes do
       index [:site_id, :state]
       index [:started_by_id, :inserted_at]
+
+      # the runs a run's "Run another workflow" steps started, read on its page
+      index [:parent_run_id], where: "parent_run_id IS NOT NULL"
 
       # the runs of a range (the tiles' counts, `MishkaAutomation.Run.List.run_counts/3`), and
       # those that started or ended in the Control room's last two minutes
@@ -539,7 +543,18 @@ defmodule MishkaAutomation.Run do
       allow_nil? false
       public? true
       default :person
-      constraints one_of: [:person, :bot, :schedule, :event, :webhook, :chat, :signal, :source]
+
+      constraints one_of: [
+                    :person,
+                    :bot,
+                    :schedule,
+                    :event,
+                    :webhook,
+                    :chat,
+                    :signal,
+                    :source,
+                    :workflow
+                  ]
     end
 
     attribute :reason, :string, public?: true, description: "Why, as the person wrote it."

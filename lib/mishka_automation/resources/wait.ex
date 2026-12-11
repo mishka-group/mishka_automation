@@ -15,7 +15,10 @@ defmodule MishkaAutomation.Wait do
   When its branch's gate closes it closes too, after commit (`:gate_closed`, delivered by
   `AshOban.Signals`, so a closing gate never waits for a wait row). When its run is cancelled it
   closes, as the listener of `:run_cancelled`
-  (`MishkaAutomation.Engine.Signals`). Only the engine opens one. A person answers a decision when it names them
+  (`MishkaAutomation.Engine.Signals`). A wait of kind `:subflow` waits for the run a "Run another
+  workflow" step started (`child_run_id`, `MishkaAutomation.StepType.Subflow`): when that run
+  ends, its `:run_ended` (delivered by `AshOban.Signals`, after commit) answers the wait with
+  how it ended (`:child_ended`), and the waiting step wakes as after a person's answer. Only the engine opens one. A person answers a decision when it names them
   (`MishkaAutomation.Resources.Validations.MayAnswer`); a master answers, gives and takes back a
   card through `:master_answer`, `:master_give` and `:master_take_back`, with no tenant, on the
   card's site (`MishkaAutomation.Scope`). The engine queues a wait's `:expire` job for its own time as it opens it
@@ -54,6 +57,7 @@ defmodule MishkaAutomation.Wait do
       reference :run, on_delete: :delete
       reference :workflow, on_delete: :delete
       reference :branch, on_delete: :delete
+      reference :child_run, on_delete: :nilify
       reference :answered_by, on_delete: :nilify
       # Track D
       reference :given_to, on_delete: :nilify
@@ -64,6 +68,12 @@ defmodule MishkaAutomation.Wait do
       index [:site_id, :state]
       index [:answered_by_id]
       index [:run_id], all_tenants?: true
+
+      # the open wait a run that ended wakes (`:open_of_child`)
+      index [:child_run_id],
+        name: "mishka_automation_waits_open_child_run_index",
+        where: "state = 'open' AND child_run_id IS NOT NULL",
+        all_tenants?: true
 
       index [:until],
         name: "mishka_automation_waits_open_until_index",
@@ -126,6 +136,18 @@ defmodule MishkaAutomation.Wait do
       filter expr(run_id == ^arg(:run_id) and state == :open)
     end
 
+    read :open_of_child do
+      description "The open wait of a \"Run another workflow\" step whose run has ended: the one `:run_ended` answers. A run that only parked (it waits, too) is no end."
+      argument :run_id, :uuid, allow_nil?: false
+
+      filter expr(
+               child_run_id == ^arg(:run_id) and state == :open and
+                 child_run.state in [:succeeded, :failed, :cancelled]
+             )
+
+      pagination keyset?: true, required?: false
+    end
+
     read :open_of_gate do
       description "The open waits of a gate's branches: the ones `:gate_closed` closes, after commit."
       argument :gate_id, :uuid, allow_nil?: false
@@ -135,7 +157,19 @@ defmodule MishkaAutomation.Wait do
 
     create :open do
       description "The engine opens a wait when a step asks for one."
-      accept [:run_id, :branch_id, :step_id, :visit, :kind, :purpose, :until, :decision, :key]
+
+      accept [
+        :run_id,
+        :branch_id,
+        :step_id,
+        :visit,
+        :kind,
+        :purpose,
+        :until,
+        :decision,
+        :key,
+        :child_run_id
+      ]
     end
 
     create :open_level do
@@ -193,6 +227,19 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:state, :cancelled)
     end
 
+    update :child_ended do
+      description "The run a \"Run another workflow\" step waits for has ended: the wait is answered with how it ended, and its run goes on."
+      require_atomic? false
+      validate attribute_equals(:state, :open)
+      validate attribute_equals(:kind, :subflow)
+      change set_attribute(:state, :answered)
+      change set_attribute(:answered_at, &DateTime.utc_now/0)
+      change MishkaAutomation.Resources.Changes.ChildEnded
+      emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
+      emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
+      change MishkaAutomation.Resources.Changes.EmitWaitEnded
+    end
+
     update :expire do
       description "Its time came: a timer ends, a decision times out; its run goes on. A run or branch that ended meanwhile is not woken (`Changes.Expire`)."
       require_atomic? false
@@ -243,6 +290,13 @@ defmodule MishkaAutomation.Wait do
     end
 
     bypass [
+      action([:open_of_child, :child_ended]),
+      signal_in(MishkaAutomation.Engine.Signals, :run_ended)
+    ] do
+      authorize_if always()
+    end
+
+    bypass [
       action([:open_of_gate, :close]),
       signal_in(MishkaAutomation.Engine.Signals, :gate_closed)
     ] do
@@ -252,6 +306,8 @@ defmodule MishkaAutomation.Wait do
     policy action([
              :engine_read,
              :open_of_gate,
+             :open_of_child,
+             :child_ended,
              :open,
              :open_level,
              :expire,
@@ -290,7 +346,9 @@ defmodule MishkaAutomation.Wait do
     attribute :kind, :atom do
       allow_nil? false
       public? true
-      constraints one_of: [:timer, :decision]
+      constraints one_of: [:timer, :decision, :subflow]
+
+      description "`subflow`: it waits for the run a \"Run another workflow\" step started (`child_run_id`)."
     end
 
     attribute :state, :atom do
@@ -341,6 +399,12 @@ defmodule MishkaAutomation.Wait do
 
     belongs_to :branch, MishkaAutomation.Branch, public?: true
 
+    belongs_to :child_run, MishkaAutomation.Run do
+      public? true
+
+      description "The run a \"Run another workflow\" step started and waits for (kind `:subflow`)."
+    end
+
     belongs_to :answered_by, MishkaCmsCore.Accounts.User do
       domain MishkaCmsCore.Accounts
       public? true
@@ -350,6 +414,11 @@ defmodule MishkaAutomation.Wait do
   signals_in do
     from MishkaAutomation.Engine.Signals do
       on :run_cancelled, :close, read_action: :open_of_run, args: [:run_id]
+
+      on :run_ended, :child_ended,
+        read_action: :open_of_child,
+        args: [:run_id],
+        delivery: {AshOban.Signals, queue: :automation}
 
       on :gate_closed, :close_of_gate,
         action: :close,

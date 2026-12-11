@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Engine.Lines do
   | `step_done` | a step answered | "{step}: done"; a person's step says the answer ("{step}: approved", "rejected", "answered", "changes asked") or "{step}: the card ended with no answer. {what followed}" (`MishkaAutomation.Decisions.Card.expired_text/1`); in the sandbox "recorded, not done", "answered by the sandbox" for a person's step, or "answered by its stand-in" |
   | `step_retried` | a step failed and is tried again | "{step} failed: {error}. Try {n} starts in {s} seconds." |
   | `step_failed` | a step failed for good | "{step} failed: {error}" |
-  | `step_waiting` | a step waits for a timer | "{step}: waits until {time}" |
+  | `step_waiting` | a step waits for a timer, or for the run it started | "{step}: waits until {time}", "{step}: started another workflow's run and waits for it to end" |
   | `log_debug`, `log_info`, `log_warn`, `log_error` | a step answered lines to write (`log:`, `MishkaAutomation.StepType.Log`) | "{step}: {its line}", at the level it named |
   | `wait_opened` | a step asks a person | "{step}: a card was sent. The run is parked." |
   | `chunk_step` | a step of a for-each's chunk ran | "{step}: {n} items of chunk {key}, {failed} failed" (one line per chunk, never per item) |
@@ -215,12 +215,24 @@ defmodule MishkaAutomation.Engine.Lines do
     write(run, "step_failed", message, step_run, at(step_run), once("step_failed", step_run))
   end
 
-  @doc "A step waits: for a timer until `until`, or for a person's answer."
-  @spec waiting(map(), map(), map(), :timer | :decision, DateTime.t() | nil) :: :ok
+  @doc """
+  A step waits: for a timer until `until`, for a person's answer, or (`:subflow`, given its wait)
+  for the run it started.
+  """
+  @spec waiting(map(), map(), map(), :timer | :decision | :subflow, DateTime.t() | map() | nil) ::
+          :ok
   def waiting(run, step, step_run, :decision, until) do
     message = gettext("%{step}: a card was sent. The run is parked.", step: name(step))
     meta = Map.put(at(step_run), "until", until)
     write(run, "wait_opened", message, step_run, meta, once("wait_opened", step_run))
+  end
+
+  def waiting(run, step, step_run, :subflow, wait) do
+    message =
+      gettext("%{step}: started another workflow's run and waits for it to end", step: name(step))
+
+    meta = Map.put(at(step_run), "child_run_id", wait.child_run_id)
+    write(run, "step_waiting", message, step_run, meta, once("step_waiting", step_run))
   end
 
   def waiting(run, step, step_run, :timer, until) do

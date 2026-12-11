@@ -35,6 +35,10 @@ defmodule MishkaAutomationWeb.Run.Page do
   alias MishkaAutomation.{Run, StepRun, Wait}
   alias MishkaAutomationWeb.Builder.Library
 
+  # The runs its "Run another workflow" steps started that the page names, oldest first; the rest
+  # are counted (`child_count`).
+  @children_shown 10
+
   @doc "What the page's read loads on the run."
   @spec loads() :: list()
   def loads do
@@ -47,6 +51,12 @@ defmodule MishkaAutomationWeb.Run.Page do
 
     waits = Ash.Query.filter(Wait, state == :open)
 
+    child_runs =
+      Run
+      |> Ash.Query.select([:id, :number, :workflow_id, :parent_run_id, :inserted_at])
+      |> Ash.Query.load(workflow: [:name])
+      |> Ash.Query.limit(@children_shown)
+
     [
       :shown_state,
       :started_by_text,
@@ -54,11 +64,14 @@ defmodule MishkaAutomationWeb.Run.Page do
       :newer_count,
       :newest_id,
       :card_ends,
+      :child_count,
       workflow: [:actor_role, :trigger_kind, :live_version],
       version: [:number],
       site: [:name],
       stopped_by: [:email, :name],
       restarted_from: [:number],
+      parent_run: [:number, workflow: [:name]],
+      child_runs: child_runs,
       step_runs: step_runs,
       waits: waits
     ]

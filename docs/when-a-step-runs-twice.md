@@ -34,7 +34,7 @@ The built-in steps:
 | Step | Repeat |
 |---|---|
 | Write to the log, Choose a path, Run a Lua script, Wait, Health check, Caught, Recover, Approval, Question, Join, Fan out, For each | harmless |
-| Notify people, Send a signal | ours |
+| Notify people, Send a signal, Run another workflow (the engine starts its run once, with its wait) | ours |
 | Call a web address, GET or HEAD | harmless (it only reads) |
 | Call a web address, any other method | keyed; unsafe when its receiver is set to "Ignores it" |
 

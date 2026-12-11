@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Resources.Calculations.StartedByText do
   defp what(%{started_by_kind: :webhook}), do: gettext("a webhook")
   defp what(%{started_by_kind: :bot}), do: gettext("a bot")
   defp what(%{started_by_kind: :signal}), do: gettext("a signal")
+  defp what(%{started_by_kind: :workflow}), do: gettext("another workflow")
   defp what(_run), do: gettext("a trigger")
 
   defp who(%{started_by: %{email: email} = person}) when not is_nil(email),

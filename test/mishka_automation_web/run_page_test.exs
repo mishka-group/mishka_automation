@@ -459,6 +459,41 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(again, "[data-testid=run-fact-restarted_from]")
   end
 
+  test "a run another run's step started links to that run, and that run links back", ctx do
+    child = workflow!(ctx, ["a"])
+
+    draft = %{
+      "meta" => %{"name" => "Parent"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "g", "name" => "g"}],
+      "steps" => [
+        %{
+          "id" => "sub",
+          "type" => "flow.subflow",
+          "name" => "Run the child",
+          "group" => "g",
+          "settings" => %{"workflow_id" => child.id}
+        }
+      ]
+    }
+
+    parent = published_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+    run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+    drain()
+
+    run = Ash.load!(run, :child_runs, ctx.opts)
+    [started] = run.child_runs
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    assert has_element?(view, "[data-testid=run-fact-child_run_#{started.id}]", "Three steps")
+    assert has_element?(view, ~s(a[href="#{@root}#{started.id}"]))
+
+    {:ok, child_view, _html} = live(ctx.conn, @root <> started.id)
+    assert has_element?(child_view, "[data-testid=run-fact-parent_run]", "Parent")
+    assert has_element?(child_view, ~s(a[href="#{@root}#{run.id}"]))
+    assert has_element?(child_view, "[data-testid=run-fact-started_by]", "Run #")
+  end
+
   describe "a Lua script step" do
     defp script_run!(ctx, code) do
       draft = %{

@@ -221,26 +221,53 @@ defmodule MishkaAutomationWeb.Control.Trace do
 
       Map.merge(span.(wait.inserted_at, to || wait.inserted_at), %{
         name: wait_name(wait),
-        kind: if(wait.kind == :decision, do: :human, else: :timer),
-        icon: if(wait.kind == :decision, do: "user", else: "clock"),
+        kind: wait_kind(wait),
+        icon: wait_icon(wait),
         state: if(wait.state == :open, do: :wait, else: :held),
         note: wait_note(wait, to),
-        href: if(wait.kind == :decision, do: MishkaAutomationWeb.Routes.decisions_path(wait.id)),
+        href: wait_href(wait),
         child?: true
       })
     end
   end
+
+  defp wait_kind(%{kind: :decision}), do: :human
+  defp wait_kind(%{kind: :subflow}), do: :tool
+  defp wait_kind(_timer), do: :timer
+
+  defp wait_icon(%{kind: :decision}), do: "user"
+  defp wait_icon(%{kind: :subflow}), do: "play"
+  defp wait_icon(_timer), do: "clock"
+
+  defp wait_href(%{kind: :decision} = wait),
+    do: MishkaAutomationWeb.Routes.decisions_path(wait.id)
+
+  defp wait_href(%{kind: :subflow, child_run_id: id}) when is_binary(id),
+    do: MishkaAutomationWeb.Routes.run_path(id)
+
+  defp wait_href(_wait), do: nil
 
   defp wait_name(%{kind: :decision, decision: %{"title" => title}})
        when is_binary(title) and title != "",
        do: title
 
   defp wait_name(%{kind: :decision}), do: gettext("A person decides")
+  defp wait_name(%{kind: :subflow}), do: gettext("The other workflow's run")
   defp wait_name(%{purpose: :retry}), do: gettext("The pause before the next try")
   defp wait_name(_timer), do: gettext("Waits for its time")
 
   defp wait_note(%{state: :open, kind: :decision}, _to), do: gettext("waiting for a person")
+  defp wait_note(%{state: :open, kind: :subflow}, _to), do: gettext("waiting for it to end")
   defp wait_note(%{state: :open}, _to), do: gettext("waiting")
+
+  defp wait_note(
+         %{state: :answered, kind: :subflow, answer: %{"child" => %{"state" => state}}},
+         _to
+       ),
+       do: gettext("it ended: %{state}", state: state)
+
+  defp wait_note(%{state: :expired, kind: :subflow}, _to),
+    do: gettext("it did not end before the time limit")
 
   defp wait_note(%{state: :answered} = wait, to),
     do: gettext("answered after %{time}", time: RunPage.ms(gap(wait.inserted_at, to)))

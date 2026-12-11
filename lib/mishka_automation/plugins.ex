@@ -87,6 +87,7 @@ defmodule MishkaAutomation.Plugins do
         StepType.Signal,
         StepType.Script,
         StepType.Log,
+        StepType.Subflow,
         StepType.Notify,
         StepType.Transform,
         StepType.SendEmail,

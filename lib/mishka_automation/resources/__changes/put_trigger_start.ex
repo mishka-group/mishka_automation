@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   (`:first` or `:behind`) in the changeset's `held_spell` context for
   `MishkaAutomation.Resources.Notifiers.TellOwner`. A run a "Send a signal" step, or a CMS event
   another run caused, started keeps its place in that chain of workflows (`signal_depth`,
-  `MishkaAutomation.StepType.Signal`, `MishkaAutomation.Engine.Origin`).
+  `MishkaAutomation.StepType.Signal`, `MishkaAutomation.Engine.Origin`). A run a "Run another
+  workflow" step started (`started_by: :workflow`) keeps the run that waits for it
+  (`parent_run_id`, `MishkaAutomation.StepType.Subflow`).
   """
 
   use Ash.Resource.Change
@@ -35,7 +37,8 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
           start_key: given[:start_key] || MishkaAutomation.Workflow.Trigger.main_key(),
           state: state(held_for),
           held_for: held_for,
-          signal_depth: given[:signal_depth] || 0
+          signal_depth: given[:signal_depth] || 0,
+          parent_run_id: given[:parent_run_id]
         })
         |> Changeset.set_context(%{held_spell: spell})
 

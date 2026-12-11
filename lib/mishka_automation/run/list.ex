@@ -72,7 +72,8 @@ defmodule MishkaAutomation.Run.List do
     {"event", :event},
     {"chat", :chat},
     {"webhook", :webhook},
-    {"signal", :signal}
+    {"signal", :signal},
+    {"workflow", :workflow}
   ]
 
   @ranges ~w(today 24h week month)
