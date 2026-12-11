@@ -396,6 +396,12 @@ defmodule MishkaAutomation.StepType.Http do
     end
   end
 
+  defp send_request(request, settings, _context) do
+    request
+    |> Net.request()
+    |> answered(settings.expect_status)
+  end
+
   @final [:not_here, :unattended]
 
   defp refused(sentence, %{vars: vars}) when is_list(vars) do
@@ -406,12 +412,6 @@ defmodule MishkaAutomation.StepType.Http do
   end
 
   defp refused(sentence, _refusal), do: {:error, sentence}
-
-  defp send_request(request, settings, _context) do
-    request
-    |> Net.request()
-    |> answered(settings.expect_status)
-  end
 
   defp used(connection, status) do
     MishkaAutomation.connection_used!(connection, status in [401, 403],
