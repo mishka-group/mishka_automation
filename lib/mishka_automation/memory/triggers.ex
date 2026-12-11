@@ -19,7 +19,9 @@ defmodule MishkaAutomation.Memory.Triggers do
   not kept over a restart, where a durable workflow's ids are kept as rows for the site's
   `dedupe_hours`.
 
-  Its process owns the two tables and listens for the notices; it is on no caller's way: a
+  Its process owns the two tables, and the one of kept plans (`MishkaAutomation.Memory.Plan.put/1`)
+  whose retired ones it has erased each minute (`MishkaAutomation.Memory.Plan.sweep/1`), and
+  listens for the notices; it is on no caller's way: a
   lookup reads the table itself. As it starts it has every live memory version's plan built
   (`MishkaAutomation.Memory.Plan.warm/0`, in a task), unless its config says `warm: false` (the
   test suite, whose database a process of its own may not reach).
@@ -28,6 +30,8 @@ defmodule MishkaAutomation.Memory.Triggers do
   use GenServer
 
   require Ash.Query
+
+  alias MishkaAutomation.Memory.Plan
 
   @table __MODULE__
   @seen MishkaAutomation.Memory.Triggers.Seen
@@ -45,6 +49,7 @@ defmodule MishkaAutomation.Memory.Triggers do
   def init(_opts) do
     :ets.new(@table, [:named_table, :public, :set, read_concurrency: true])
     :ets.new(@seen, [:named_table, :public, :set, write_concurrency: true])
+    :ets.new(Plan.kept_table(), [:named_table, :public, :set])
     :ok = Phoenix.PubSub.subscribe(@pubsub, @topic)
     Process.send_after(self(), :sweep, @sweep)
     {:ok, %{}, {:continue, :warm}}
@@ -53,7 +58,7 @@ defmodule MishkaAutomation.Memory.Triggers do
   @impl true
   def handle_continue(:warm, state) do
     if Keyword.get(Application.get_env(:mishka_automation, __MODULE__, []), :warm, true),
-      do: Task.start(&MishkaAutomation.Memory.Plan.warm/0)
+      do: Task.start(&Plan.warm/0)
 
     {:noreply, state}
   end
@@ -125,6 +130,7 @@ defmodule MishkaAutomation.Memory.Triggers do
   def handle_info(:sweep, state) do
     old = System.monotonic_time(:millisecond) - @seen_ms
     :ets.select_delete(@seen, [{{:_, :"$1"}, [{:<, :"$1", old}], [true]}])
+    _erased = Plan.sweep(@sweep)
     Process.send_after(self(), :sweep, @sweep)
     {:noreply, state}
   end

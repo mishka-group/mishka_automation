@@ -173,6 +173,29 @@ defmodule MishkaAutomation.Memory.PlanTest do
     assert plan.memory.sample_every == 1000
   end
 
+  test "a workflow's superseded plan is retired, and erased once its grace has passed" do
+    workflow_id = Ecto.UUID.generate()
+    first = plan!([%{"id" => "t", "type" => "test.memory_tries"}], [], workflow_id: workflow_id)
+    second = plan!([%{"id" => "t", "type" => "test.memory_tries"}], [], workflow_id: workflow_id)
+
+    Plan.put(first)
+    Plan.put(second)
+    _older = Plan.sweep(60_000)
+    assert %Plan{} = Plan.cached(first.version_id)
+
+    assert Plan.sweep(-1) >= 1
+    assert Plan.cached(first.version_id) == nil
+    assert %Plan{} = Plan.cached(second.version_id)
+
+    Plan.put(first)
+    Plan.put(second)
+    Plan.put(first)
+    assert Plan.sweep(-1) >= 1
+    assert Plan.cached(second.version_id) == nil
+    assert %Plan{} = Plan.cached(first.version_id)
+    Plan.forget(first.version_id)
+  end
+
   test "a memory version's plan is kept as it is published, read again once, and warmed as a node starts" do
     ctx = automation_site(%{})
     {:ok, _on} = Settings.put(MishkaAutomation.Memory.sites_key(), [ctx.site.id])

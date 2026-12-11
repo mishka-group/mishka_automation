@@ -36,7 +36,10 @@ defmodule MishkaAutomation.Memory.Plan do
   `{MishkaAutomation.Memory, version_id}` (`put/1`, `fetch/1`): a lookup copies nothing. It is
   put when a memory version is published, for every live memory version as a node starts
   (`warm/0`), and on first use; `fetch/1` builds it once, with one read of the version. A
-  superseded version's plan is erased by `forget/1`.
+  superseded version's plan is retired as its workflow's next one is kept, and erased a minute
+  later in one batch (`sweep/1`), since `:persistent_term.erase/1` makes every process scan its
+  heap. A workflow switched to durable keeps its last memory plan until the node restarts: one
+  plan a workflow at most.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -47,6 +50,7 @@ defmodule MishkaAutomation.Memory.Plan do
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Trust.Gate
 
+  @kept MishkaAutomation.Memory.Plan.Kept
   @starts ~w(webhook event manual)
   @groups ~w(fan_out for_each join)
   @waits ~w(approval question recover caught)
@@ -414,12 +418,46 @@ defmodule MishkaAutomation.Memory.Plan do
     |> Enum.count(&match?({:ok, _plan}, built({:ok, &1})))
   end
 
-  @doc "Keeps `plan` for its version and answers it."
+  @doc """
+  Keeps `plan` for its version and answers it. The version its workflow had kept before is marked
+  retired as of now, and `sweep/1` erases it once its runs have ended; a retired version kept
+  again is not retired.
+  """
   @spec put(t()) :: t()
-  def put(%__MODULE__{version_id: id} = plan) do
+  def put(%__MODULE__{version_id: id, workflow_id: workflow_id} = plan) do
     :persistent_term.put({MishkaAutomation.Memory, id}, plan)
+    retire(:ets.lookup(@kept, {:live, workflow_id}), id)
+    :ets.insert(@kept, {{:live, workflow_id}, id})
+    :ets.delete(@kept, {:retired, id})
     plan
   end
+
+  defp retire([{_live, old}], id) when old != id,
+    do: :ets.insert(@kept, {{:retired, old}, System.monotonic_time(:millisecond)})
+
+  defp retire(_kept, _id), do: true
+
+  @doc """
+  Erases, in one batch, the plans retired (`put/1`) more than `grace_ms` ago, and answers how
+  many. `MishkaAutomation.Memory.Triggers` calls it each minute with a grace of a minute, longer
+  than a memory run may take.
+  """
+  @spec sweep(non_neg_integer()) :: non_neg_integer()
+  def sweep(grace_ms) do
+    old = System.monotonic_time(:millisecond) - grace_ms
+    retired = :ets.select(@kept, [{{{:retired, :"$1"}, :"$2"}, [{:<, :"$2", old}], [:"$1"]}])
+
+    Enum.each(retired, fn id ->
+      forget(id)
+      :ets.delete(@kept, {:retired, id})
+    end)
+
+    length(retired)
+  end
+
+  @doc false
+  @spec kept_table() :: atom()
+  def kept_table, do: @kept
 
   @doc """
   Erases the kept plan of `version_id`. `:persistent_term.erase/1` makes every process scan its
