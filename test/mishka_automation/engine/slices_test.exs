@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Engine.SlicesTest do
   test "a step's time limit counts all its calls", ctx do
     Application.put_env(:mishka_automation, :engine, slice_seconds: 0)
     run = start!(ctx, %{"timeout_seconds" => 5, "retry" => %{"max_attempts" => 1}})
-    Oban.drain_queue(queue: :automation)
+    Oban.drain_queue(queue: :automation_runs)
 
     # one call ran and the job yielded; the calls so far are said to have taken ten seconds
     Repo.query!("UPDATE mishka_automation_step_runs SET run_ms = 10000 WHERE run_id = $1", [
@@ -89,8 +89,8 @@ defmodule MishkaAutomation.Engine.SlicesTest do
     run = start!(ctx, %{})
 
     # the first job makes call 0 and keeps its checkpoint; the second makes call 1 and keeps it
-    Oban.drain_queue(queue: :automation)
-    Oban.drain_queue(queue: :automation)
+    Oban.drain_queue(queue: :automation_runs)
+    Oban.drain_queue(queue: :automation_runs)
     assert %{slices: 2} = step_run(ctx, run)
 
     # the job died after call 1 ran and before its checkpoint was written: the row says one call

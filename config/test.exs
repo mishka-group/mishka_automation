@@ -76,7 +76,7 @@ case System.get_env("AUTOMATION_SCALE") do
     config :mishka_automation, Oban,
       repo: MishkaAutomation.Repo,
       testing: :disabled,
-      queues: [automation: 10, automation_branches: 10],
+      queues: [automation: 10, automation_runs: 10, automation_branches: 10],
       plugins: false,
       stage_interval: 100
 end
@@ -104,7 +104,10 @@ config :esbuild,
   version: "0.28.2",
   mishka_automation_js: [
     args: [],
-    env: %{"NODE_PATH" => Path.expand("../priv/static/temp/js_assets/node_modules", __DIR__)}
+    env: %{
+      "NODE_PATH" =>
+        Path.join(Path.expand("..", __DIR__), "priv/static/temp/js_assets/node_modules")
+    }
   ]
 
 config :tailwind,

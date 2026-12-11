@@ -125,7 +125,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       ])
 
     start_run!(%{workflow_id: workflow.id}, ctx.opts)
-    Oban.drain_queue(queue: :automation)
+    drain()
 
     assert_receive {[:mishka_cms, :automation_step_type, :numbers], ^ref, %{runs_today: 1},
                     %{key: "delay"}}
@@ -145,7 +145,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       |> published_workflow!(ctx.opts)
 
     run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
-    Oban.drain_queue(queue: :automation)
+    drain()
 
     other = create_site!()
 
@@ -159,7 +159,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     |> published_workflow!(other_opts)
     |> then(&start_run!(%{workflow_id: &1.id}, other_opts))
 
-    Oban.drain_queue(queue: :automation)
+    drain()
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=runs")
     render_async(view)

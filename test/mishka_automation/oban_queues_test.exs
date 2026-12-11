@@ -3,19 +3,61 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomation.ObanQueuesTest do
+  @moduledoc """
+  The engine's three queues (`MishkaAutomation.Engine`, "Queues"): a run's steps on
+  `automation_runs`, a group's branches on `automation_branches`, and everything that keeps time
+  on `automation`, every scheduler job included, so a slow step never holds a slot a tick, an
+  expiry or an alert needs.
+  """
   use ExUnit.Case, async: true
 
-  test "every AshOban trigger runs on a queue the extension declares for the CMS" do
+  @own %{
+    {MishkaAutomation.Run, :advance} => :automation_runs,
+    {MishkaAutomation.Branch, :advance} => :automation_branches
+  }
+
+  defp triggers do
+    for resource <- Ash.Domain.Info.resources(MishkaAutomation),
+        AshOban in Spark.extensions(resource),
+        trigger <- AshOban.Info.oban_triggers(resource),
+        do: {resource, trigger}
+  end
+
+  defp scheduled_actions do
+    for resource <- Ash.Domain.Info.resources(MishkaAutomation),
+        AshOban in Spark.extensions(resource),
+        schedule <- AshOban.Info.oban_scheduled_actions(resource),
+        do: {resource, schedule}
+  end
+
+  test "a run's steps and a group's branches have their own queue, and every other job is on automation" do
+    for {resource, trigger} <- triggers() do
+      assert trigger.queue == Map.get(@own, {resource, trigger.name}, :automation),
+             "#{inspect(resource)} #{trigger.name} runs on #{trigger.queue}"
+    end
+
+    for {resource, schedule} <- scheduled_actions() do
+      assert schedule.queue == :automation, "#{inspect(resource)} #{schedule.name}"
+    end
+
+    assert Map.keys(@own) -- Enum.map(triggers(), fn {r, t} -> {r, t.name} end) == []
+  end
+
+  test "every trigger's scheduler job runs on automation, the queue that keeps time" do
+    for {resource, trigger} <- triggers() do
+      assert trigger.scheduler_queue == :automation, "#{inspect(resource)} #{trigger.name}"
+    end
+  end
+
+  test "the declared queues, the queues the jobs use and the queues a test drains agree" do
     declared = Keyword.keys(Application.fetch_env!(:mishka_automation, :oban_queues))
 
     used =
-      for resource <- Ash.Domain.Info.resources(MishkaAutomation),
-          AshOban in Spark.extensions(resource),
-          trigger <- AshOban.Info.oban_triggers(resource),
-          uniq: true,
-          do: trigger.queue
+      Enum.map(triggers(), fn {_resource, trigger} -> trigger.queue end) ++
+        Enum.map(scheduled_actions(), fn {_resource, schedule} -> schedule.queue end)
 
-    assert used != []
-    assert used -- declared == []
+    assert Enum.sort(Enum.uniq(used)) == Enum.sort(declared)
+    assert MishkaAutomation.Test.Engine.queues() == declared
+    assert declared == [:automation, :automation_runs, :automation_branches]
   end
 end

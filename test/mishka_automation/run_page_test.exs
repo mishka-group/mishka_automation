@@ -228,7 +228,7 @@ defmodule MishkaAutomation.RunPageTest do
         |> published_workflow!(opts(ctx))
 
       run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
-      Oban.drain_queue(queue: :automation)
+      drain()
 
       {:ok, waiting} = Page.read(run.id, ctx.admin)
       assert Page.panel(waiting) == :timer

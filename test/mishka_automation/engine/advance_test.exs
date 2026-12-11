@@ -286,7 +286,7 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
 
     for _round <- 1..3,
-        queue <- [:automation, :automation_branches],
+        queue <- queues(),
         do: Oban.drain_queue(queue: queue, with_recursion: true)
 
     run = reload(ctx, run)

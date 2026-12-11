@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
         opts(ctx)
       )
 
-    Oban.drain_queue(queue: :automation)
+    Oban.drain_queue(queue: :automation_runs)
     run
   end
 
@@ -120,7 +120,7 @@ defmodule MishkaAutomation.Engine.BranchLimitsTest do
         opts(ctx)
       )
 
-    Oban.drain_queue(queue: :automation)
+    Oban.drain_queue(queue: :automation_runs)
     run = MishkaAutomation.get_run!(run.id, opts(ctx))
 
     assert run.state == :failed

@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Engine.WakeTest do
     }
 
     run = start_run!(%{workflow_id: workflow!(ctx, step).id}, opts(ctx))
-    Oban.drain_queue(queue: :automation)
+    Oban.drain_queue(queue: :automation_runs)
 
     wait = open_wait(ctx, run)
     assert wait.kind == :timer
@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Engine.WakeTest do
       ]
     )
 
-    Oban.drain_queue(queue: :automation, with_scheduled: true, with_recursion: true)
+    drain(scheduled: true)
 
     assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
   end
@@ -84,7 +84,7 @@ defmodule MishkaAutomation.Engine.WakeTest do
     }
 
     run = start_run!(%{workflow_id: workflow!(ctx, step).id}, opts(ctx))
-    Oban.drain_queue(queue: :automation)
+    Oban.drain_queue(queue: :automation_runs)
 
     wait = open_wait(ctx, run)
     assert wait.kind == :decision

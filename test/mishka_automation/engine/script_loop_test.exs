@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Engine.ScriptLoopTest do
   defp run!(ctx, draft) do
     workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
-    Oban.drain_queue(queue: :automation, with_recursion: true)
+    drain()
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
 

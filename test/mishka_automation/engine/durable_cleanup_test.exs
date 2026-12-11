@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     :ok = MishkaAutomation.Engine.ensure_started()
     before = records()
     run = start_run!(%{workflow_id: workflow.id}, opts)
-    Oban.drain_queue(queue: :automation, with_recursion: true)
+    drain()
     assert MishkaAutomation.get_run!(run.id, opts).state == :succeeded
     assert records() > before
 

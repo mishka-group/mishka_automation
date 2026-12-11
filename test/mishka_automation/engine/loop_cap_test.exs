@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
       |> published_workflow!(opts(ctx))
 
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
-    Oban.drain_queue(queue: :automation, with_recursion: true)
+    drain()
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
 

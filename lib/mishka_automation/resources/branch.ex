@@ -66,6 +66,7 @@ defmodule MishkaAutomation.Branch do
         use_tenant_from_record?(true)
         where expr(state in [:ready, :running])
         queue(:automation_branches)
+        scheduler_queue(:automation)
         scheduler_cron("*/5 * * * *")
         lock_for_update?(false)
         max_attempts(5)

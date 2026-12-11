@@ -69,7 +69,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
 
     workflow = workflow |> MishkaAutomation.publish_workflow!(opts) |> at_level!(4)
     run = start_run!(%{workflow_id: workflow.id}, opts)
-    Oban.drain_queue(queue: :automation, with_recursion: true)
+    drain()
 
     assert_receive {:called, key}
     run = MishkaAutomation.get_run!(run.id, opts)
@@ -92,7 +92,7 @@ defmodule MishkaAutomation.Engine.UncertainTest do
     )
     |> Ash.update!()
 
-    Oban.drain_queue(queue: :automation, with_recursion: true)
+    drain()
 
     assert_receive {:called, ^key}
     assert MishkaAutomation.get_run!(run.id, opts).state == :succeeded

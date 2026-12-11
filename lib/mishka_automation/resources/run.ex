@@ -155,7 +155,8 @@ defmodule MishkaAutomation.Run do
         read_action :engine_read
         use_tenant_from_record?(true)
         where expr(state in [:queued, :running])
-        queue(:automation)
+        queue(:automation_runs)
+        scheduler_queue(:automation)
         scheduler_cron("*/5 * * * *")
         lock_for_update?(false)
         max_attempts(5)

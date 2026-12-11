@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Engine.BranchCancelTest do
        ctx do
     work = %{"id" => "get", "group" => "each", "type" => "test.work", "name" => "Get"}
     run = start!(ctx, [work], [1, 2])
-    Oban.drain_queue(queue: :automation)
+    Oban.drain_queue(queue: :automation_runs)
     assert branches(ctx, run) == [:ready, :ready]
 
     {:ok, _} =
