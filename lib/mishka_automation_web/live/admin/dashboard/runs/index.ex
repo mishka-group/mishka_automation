@@ -10,11 +10,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   The page is thin. Five tiles count the runs (`MishkaAutomation.Run.List.tiles/2`, a block that
   reads by itself, `MishkaCmsCoreWeb.Live.Admin.Panel`) and each one filters the list; the list is
   `MishkaAutomationWeb.Run.Table`, `MishkaAutomation.Run`'s gervaz table. The page owns its
-  address in #29's parameters, `state`, `q`, `project`, `by`, `range` (today, week, month, and
+  address in #29's parameters, `state`, `q`, `project`, `by`, `mode` (how it ran, durable or in
+  memory), `range` (today, week, month, and
   24h, which the Overview's pulse links to and the Time control shows only while it is picked) and
   `workflow` (the runs of one workflow, as its page's "All runs of this workflow" opens it: a chip
   above the list names it and clears it), which every control changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`),
-  so a shared link opens the same list. Search, State and Started by are the table's own filters in
+  so a shared link opens the same list. Search, State, Started by and How it ran are the table's own filters in
   one form that sends the page the new values (`MishkaAutomationWeb.PageFilters.form/1`). Project is the table's combobox of the projects the reader
   sees, whose pick the table hands the page (`MishkaAutomationWeb.PageFilters`). "Clear the filters" clears all but the range.
 
@@ -64,8 +65,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @path "/admin/dashboard/automation/runs"
   @table "runs-table"
   @export_window MishkaAutomation.Hooks.RunsPage.export_window()
-  @filters ~w(q state project by workflow)
-  @form_filters ~w(q state by)
+  @filters ~w(q state project by mode workflow)
+  @form_filters ~w(q state by mode)
 
   @impl true
   def mount(_params, _session, socket) do

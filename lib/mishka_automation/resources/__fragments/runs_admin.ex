@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
       argument :state, :string
       argument :project_id, :uuid
       argument :by, :string
+      argument :mode, :string
       argument :range, :string
       argument :workflow_id, :uuid
       argument :extra, :map
@@ -59,6 +60,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
       argument :state, :string
       argument :project_id, :uuid
       argument :by, :string
+      argument :mode, :string
       argument :range, :string
       argument :workflow_id, :uuid
       argument :extra, :map
@@ -207,6 +209,16 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
           ui do
             label fn -> dgettext("mishka_gervaz", "Started by") end
             prompt dgettext_noop("mishka_gervaz", "Anything")
+          end
+        end
+
+        filter :mode, :select do
+          options &RunTable.mode_options/0
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :mode, value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How it ran") end
+            prompt dgettext_noop("mishka_gervaz", "Either way")
           end
         end
 

@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Run.List do
 
     * `filter/2`, the filters of the list, each from an argument of the read: the words of the
       search (`q`), the state (`state`, the words of #29's State select), the project
-      (`project_id`), what started the run (`by`, its `started_by_kind`), the time range (`range`:
+      (`project_id`), what started the run (`by`, its `started_by_kind`), how it ran (`mode`,
+      `durable` or `memory`, a memory run kept as a sample, #142), the time range (`range`:
       today, the last 24 hours, the last 7 or 30 days)
       and the workflow (`workflow_id`). They add up. What another extension filters on is
       `extra`, handed to the `"automation:runs:filters"` event (see `extra/2`).
@@ -78,6 +79,7 @@ defmodule MishkaAutomation.Run.List do
   ]
 
   @ranges ~w(today 24h week month)
+  @modes ~w(durable memory)
   @tiles_event [:mishka_cms, :automation_runs, :tiles]
   @filters_event MishkaAutomation.Events.runs_filters()
 
@@ -97,6 +99,10 @@ defmodule MishkaAutomation.Run.List do
   def starters do
     Enum.reject(@starters, fn {word, _kind} -> word == "chat" and not Features.on?(:chat) end)
   end
+
+  @doc "The words of the How it ran filter: `durable` and `memory` (`MishkaAutomation.Run`'s `mode`)."
+  @spec modes() :: [String.t()]
+  def modes, do: @modes
 
   @doc """
   The time ranges: today, the last 24 hours (the Overview's pulse, so its numbers and their links
@@ -201,6 +207,7 @@ defmodule MishkaAutomation.Run.List do
     |> state(args[:state])
     |> project(args[:project_id])
     |> starter(args[:by])
+    |> mode(args[:mode])
     |> in_range(args[:range])
     |> workflow(args[:workflow_id])
     |> extra(args[:extra])
@@ -254,6 +261,13 @@ defmodule MishkaAutomation.Run.List do
   end
 
   defp starter(query, _word), do: query
+
+  defp mode(query, word) when word in @modes do
+    mode = String.to_existing_atom(word)
+    Ash.Query.filter(query, mode == ^mode)
+  end
+
+  defp mode(query, _word), do: query
 
   defp in_range(query, range) when range in @ranges do
     since = since(range, DateTime.utc_now(), zone(query.tenant))

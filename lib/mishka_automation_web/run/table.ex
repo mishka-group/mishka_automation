@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.Run.Table do
       </Run.Table.table>
 
   The page builds `url_state` with `MishkaCmsCoreWeb.Live.Admin.UrlNames` and `names/1`, and keeps
-  its filters in its own address: `q`, `state`, `project`, `by`, `range`, and `workflow` for one
+  its filters in its own address: `q`, `state`, `project`, `by`, `mode`, `range`, and `workflow` for one
   workflow's runs.
 
   ## What other extensions add
@@ -108,7 +108,8 @@ defmodule MishkaAutomationWeb.Run.Table do
   them; `extra` are the keys of the `:filter` parts the page drew, packed into one value (`x`).
   """
   @spec names() :: keyword()
-  def names, do: [prefix: "rn", filters: [:q, :state, :project, :by, :range, :workflow, :x]]
+  def names,
+    do: [prefix: "rn", filters: [:q, :state, :project, :by, :mode, :range, :workflow, :x]]
 
   @doc """
   The address's parameters for the table, with the values of the `:filter` parts packed into `x`
@@ -157,6 +158,13 @@ defmodule MishkaAutomationWeb.Run.Table do
     }
 
     Enum.map(RunList.starters(), fn {word, _kind} -> {words[word], word} end)
+  end
+
+  @doc "The choices of the How it ran filter, each as `{label, value}` (`MishkaAutomation.Run.List.modes/0`)."
+  @spec mode_options() :: [{String.t(), String.t()}]
+  def mode_options do
+    words = %{"durable" => gettext("Durable"), "memory" => gettext("In memory, kept as a sample")}
+    Enum.map(RunList.modes(), &{words[&1], &1})
   end
 
   @doc "The table: gervaz's table of runs, with the page's filter row and the card's heading."

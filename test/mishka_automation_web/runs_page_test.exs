@@ -289,6 +289,28 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert has_element?(view, "[data-testid=runs-filter-state] option[selected][value=failed]")
   end
 
+  test "How it ran keeps the memory runs or the durable ones, from the address too", ctx do
+    durable = run(ctx)
+    memory = run(ctx, %{mode: :memory})
+    view = open(ctx.conn)
+
+    assert has_element?(view, "[data-testid=runs-filter-mode] select[name=mode]")
+    assert length(numbers(view)) == 2
+
+    view |> filter_form() |> render_change(%{"mode" => "memory"})
+    assert_patch(view, @path <> "?mode=memory")
+    render_async(view)
+    assert numbers(view) == ["##{memory.number}"]
+
+    view |> filter_form() |> render_change(%{"mode" => "durable"})
+    render_async(view)
+    assert numbers(view) == ["##{durable.number}"]
+
+    view = open(ctx.conn, @path <> "?mode=memory&workflow=#{ctx.digest.id}&range=month")
+    assert numbers(view) == ["##{memory.number}"]
+    assert has_element?(view, "[data-testid=runs-filter-mode] option[selected][value=memory]")
+  end
+
   test "the filters live in the address and Clear keeps the range", ctx do
     run(ctx)
     old = run(ctx, %{inserted_at: DateTime.add(DateTime.utc_now(), -3, :day), number: 48_214})

@@ -90,6 +90,7 @@ SPDX-License-Identifier: Apache-2.0
           <PageFilters.filter table={table} name={:state} testid="runs-filter-state" />
           <PageFilters.filter table={table} name={:project} testid="runs-filter-project" />
           <PageFilters.filter table={table} name={:by} testid="runs-filter-by" />
+          <PageFilters.filter table={table} name={:mode} testid="runs-filter-mode" />
         </PageFilters.form>
         <form :if={@parts.filter != []} id="runs-parts-form" phx-change="filter" class="contents">
           <div :for={part <- @parts.filter} data-testid="runs-plugin-filter">
