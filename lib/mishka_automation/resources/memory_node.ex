@@ -76,6 +76,10 @@ defmodule MishkaAutomation.MemoryNode do
           requires [:id, :closed?, :in_flight]
           label fn -> "" end
           render &MemoryNodes.actions_cell/1
+
+          ui do
+            width "max-content"
+          end
         end
       end
 

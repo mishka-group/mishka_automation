@@ -726,10 +726,10 @@ defmodule MishkaAutomationWeb.Control.Memory do
       <div
         :if={@memory.nodes?}
         id="control-memory-pane-nodes"
-        class="hidden pt-3"
+        class="hidden px-5 pt-3 pb-5"
         data-testid="control-memory-nodes"
       >
-        <p class="m-0 px-5 pb-2 text-[11.5px] font-medium text-[#6f6d68]">
+        <p class="m-0 pb-2 text-[11.5px] font-medium text-[#6f6d68]">
           {gettext(
             "Every server, each second. Stopping one from taking memory runs is for a deploy: it is not saved, and a restarted server takes them again."
           )}
