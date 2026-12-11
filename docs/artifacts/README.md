@@ -14,5 +14,6 @@ Every artifact is listed in [../INDEX.md](../INDEX.md) with its slug. Every labe
 | Slug | Holds |
 |---|---|
 | [workflow-builder-guide](workflow-builder-guide/index.html) | a step-by-step guide to every option of the workflow builder |
+| [automation-test-guide](automation-test-guide/index.html) | a hands-on test of every page that is not AI, as master and as site admin, with Pass/Broken marks and a copyable report |
 
 A "Gap." callout in a guide links its GitHub issue and has a line in [../../TODO.md](../../TODO.md); the PR that fixes the gap removes both (see AGENTS.md, "Known gaps").
