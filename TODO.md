@@ -65,7 +65,7 @@ grep -rn "# TODO" lib
 ## Templates
 
 - [ ] **Usual cost** of a template. Needs recorded run costs of the workflows made from it. `workflow/sample.ex` `usual_cost`
-- [ ] **Describe what you want:** opens Start empty until the assistant exists. `hooks/templates_page.ex`
+- [ ] **Describe what you want:** the AI assistant drafts a workflow from what a person writes; until it exists the button opens Start empty and carries the "Sample" chip. `hooks/templates_page.ex` (#19; the page #34)
 
 ## Decisions
 

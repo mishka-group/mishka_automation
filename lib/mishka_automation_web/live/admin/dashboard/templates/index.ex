@@ -61,7 +61,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   ## Parts
 
   Through `MishkaCmsCoreWeb.Live.Admin.PageParts` for the page `automation.templates` (ours in
-  `MishkaAutomation.Hooks.TemplatesPage`): `:header_action` (the buttons of the head) and
+  `MishkaAutomation.Hooks.TemplatesPage`): `:header_action` (the buttons of the head; one with
+  `tone: :sample` carries the "Sample" chip, as "Describe what you want" does until the assistant
+  exists) and
   `:setup_step` (blocks another extension draws in the setup panel). Every part is given
   `%{actor:, site_id:}`.
   """
@@ -612,6 +614,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
             data-testid={"templates-header-#{part.key}"}
           >
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
+            <Components.sample_chip
+              :if={part.tone == :sample}
+              title={
+                gettext(
+                  "Soon: the assistant drafts a workflow from what you write. Until then this opens a new empty workflow."
+                )
+              }
+              testid={"templates-header-#{part.key}-sample"}
+            />
           </Components.action_button>
         </:actions>
       </Components.page_head>

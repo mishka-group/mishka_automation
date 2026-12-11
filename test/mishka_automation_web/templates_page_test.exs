@@ -230,10 +230,17 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert_patch(view, @root <> "?template=call_after_approval")
   end
 
-  test "the head offers Describe what you want and Start empty, each opening the New workflow form",
+  test "the head offers Describe what you want, a Sample until the assistant exists, and Start empty, each opening the New workflow form",
        ctx do
     {view, _html} = open(ctx, "")
     assert has_element?(view, "[data-testid=templates-header-start_empty]", "Start empty")
+    refute has_element?(view, "[data-testid=templates-header-start_empty-sample]")
+
+    assert has_element?(
+             view,
+             "[data-testid=templates-header-describe] [data-testid=templates-header-describe-sample]",
+             "Sample"
+           )
 
     view
     |> element("[data-testid=templates-header-describe]", "Describe what you want")

@@ -9,7 +9,9 @@ defmodule MishkaAutomation.Hooks.TemplatesPage do
   extension's:
 
     * `:header_action`: `describe` (10), "Describe what you want", and `start_empty` (20), "Start
-      empty", which open the shared "New workflow" form.
+      empty", which open the shared "New workflow" form. "Describe what you want" is the AI
+      assistant's (#19): until it exists it opens the same form, and its `tone: :sample` draws the
+      "Sample" chip on it, as on the other AI parts not built yet.
     * `:setup_step`: none of its own. Another extension's part is drawn in the setup panel under
       the body of the step its `area` names (`"pick"`, `"connect"`, `"fill"` or `"try"`; `"pick"`
       when empty), given the chosen template (`MishkaAutomation.Template.Page.Entry`) as `record`.
@@ -40,6 +42,7 @@ defmodule MishkaAutomation.Hooks.TemplatesPage do
         label: gettext_noop("Describe what you want"),
         order: 10,
         icon: "spark",
+        tone: :sample,
         handle: {__MODULE__, :describe}
       },
       %{
