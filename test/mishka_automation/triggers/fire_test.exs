@@ -88,6 +88,8 @@ defmodule MishkaAutomation.Triggers.FireTest do
     ref = watch_telemetry([Fire.fired_event()])
     due(ctx.row, 5)
 
+    # The next time is the minute after the tick, which a clock read after it may have passed.
+    ticked_at = DateTime.utc_now()
     tick()
 
     assert [run] = runs(ctx)
@@ -101,7 +103,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
     row = Ash.get!(Trigger, ctx.row.id, tenant: ctx.site.id, authorize?: false)
     assert row.last_fired_at
-    assert DateTime.compare(row.next_at, DateTime.utc_now()) == :gt
+    assert DateTime.compare(row.next_at, ticked_at) == :gt
 
     tick()
     assert length(signals(ctx)) == 1, "nothing is due until its next time"
@@ -126,10 +128,11 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
   test "a missed time runs once, is skipped, or runs each, as the trigger says", ctx do
     due(ctx.row, 600)
+    ticked_at = DateTime.utc_now()
     tick()
     assert [_once] = runs(ctx)
     row = Ash.get!(Trigger, ctx.row.id, tenant: ctx.site.id, authorize?: false)
-    assert DateTime.compare(row.next_at, DateTime.utc_now()) == :gt
+    assert DateTime.compare(row.next_at, ticked_at) == :gt
 
     {:ok, skip} =
       MishkaAutomation.add_trigger(
