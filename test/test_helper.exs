@@ -36,8 +36,11 @@ end
     sweep: ["Elixir.MishkaAutomation.Test.Hooks."]
   )
 
-# The scale benchmark runs only when asked (`--include scale`).
-ExUnit.start(assert_receive_timeout: 2_000, exclude: [:scale])
+# The scale benchmark runs only when asked (`--include scale`); the query benchmarks (`:bench`,
+# test/mishka_automation/engine/step_cost_test.exs) run on CI, and locally when asked
+# (`--include bench`).
+bench = if System.get_env("CI"), do: [], else: [:bench]
+ExUnit.start(assert_receive_timeout: 2_000, exclude: [:scale | bench])
 Ecto.Adapters.SQL.Sandbox.mode(MishkaAutomation.Repo, :manual)
 
 # The engine tests' step type (`MishkaAutomation.Test.Work`) counts its calls in a table this
