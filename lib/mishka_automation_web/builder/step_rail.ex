@@ -60,8 +60,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.Script.Help
   alias MishkaAutomationWeb.Builder.{Document, FormWindow, Guard, Library, Snapshot, TriggerPart}
+  alias MishkaAutomationWeb.Builder.Values
   alias MishkaCmsBuilder.{DocumentSession, Graph}
   alias MishkaCmsBuilderWeb.Live.{GraphCanvas, KindHost}
+  alias Phoenix.LiveView.JS
 
   @impl true
   def mount(socket),
@@ -280,8 +282,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def handle_event("chip", %{"chip" => chip}, socket),
     do: {:noreply, assign(socket, chip: chip, removing?: false)}
 
-  def handle_event("open", %{"form" => "move_step"}, socket),
-    do: {:noreply, assign(socket, :form, :move_step)}
+  def handle_event("open", %{"form" => form}, socket) when form in ["move_step", "value_pick"],
+    do: {:noreply, assign(socket, :form, String.to_existing_atom(form))}
 
   def handle_event("close_form", _params, socket), do: {:noreply, assign(socket, :form, nil)}
 
@@ -450,7 +452,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         info: info,
         group: group,
         level: MishkaAutomationWeb.Builder.Live.level(assigns) || 2,
-        ready: ready(assigns)
+        ready: ready(assigns),
+        uses: Values.uses(assigns.session.document, assigns.step),
+        gives: Values.gives(assigns.step),
+        fields: FormWindow.text_fields(assigns.step)
       )
 
     ~H"""
@@ -546,6 +551,12 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         <p :if={@info} class="mb-2 text-[11.5px] font-medium text-(--pb-text-hint)">
           {@info.summary}
         </p>
+        <.flows :if={@info} uses={@uses} gives={@gives} />
+        <div :if={@info && @fields != [] && is_nil(@kept.setup[:looked])} class="mb-2">
+          <Parts.small id="step-value-pick" click="open" value="value_pick" target={@myself}>
+            {gettext("+ Value from a step")}
+          </Parts.small>
+        </div>
         <p
           :if={Library.by_hand_note(@step.type)}
           class="mb-2 rounded-[9px] bg-(--pb-subtle) px-2.5 py-2 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)"
@@ -630,6 +641,65 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         current_user={@current_user}
         close={{__MODULE__, @id}}
       />
+    </div>
+    """
+  end
+
+  attr(:uses, :list, required: true)
+  attr(:gives, :list, required: true)
+
+  # The chips "Uses from earlier steps" and "Gives to later steps", each opening its list of paths
+  # in place.
+  defp flows(assigns) do
+    ~H"""
+    <div class="mb-2 flex flex-wrap gap-1.5" data-testid="step-flows">
+      <button
+        :for={
+          {key, label, list} <- [
+            {"uses", gettext("Uses from earlier steps"), @uses},
+            {"gives", gettext("Gives to later steps"), @gives}
+          ]
+        }
+        type="button"
+        id={"step-flow-#{key}"}
+        data-testid={"step-flow-#{key}"}
+        aria-controls={"step-flow-#{key}-list"}
+        phx-click={
+          JS.toggle(to: "#step-flow-#{key}-list")
+          |> JS.toggle_attribute({"aria-expanded", "true", "false"})
+        }
+        aria-expanded="false"
+        class="inline-flex h-7 items-center gap-1.5 rounded-full border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
+      >
+        {label}
+        <span class="rounded-full bg-(--pb-subtle) px-1.5 text-[10.5px] text-(--pb-text-3)">
+          {length(list)}
+        </span>
+      </button>
+      <ul
+        :for={
+          {key, list, empty} <- [
+            {"uses", @uses, gettext("It reads nothing from earlier steps.")},
+            {"gives", @gives, gettext("Its type does not say what it hands on.")}
+          ]
+        }
+        id={"step-flow-#{key}-list"}
+        data-testid={"step-flow-#{key}-list"}
+        class="m-0 hidden w-full list-none rounded-[10px] bg-(--pb-subtle) p-2.5 text-[11.5px]"
+      >
+        <li :if={list == []} class="font-medium text-(--pb-text-hint)">{empty}</li>
+        <li :for={value <- list} class="flex flex-wrap items-baseline gap-x-2 py-0.5">
+          <code class="font-mono text-[11px] text-(--pb-ink)" data-testid="step-flow-path">
+            {value.path}
+          </code>
+          <span :if={value[:kind]} class="text-[10.5px] font-semibold text-(--pb-text-hint)">
+            {value.kind}
+          </span>
+          <span :if={value[:from]} class="text-[10.5px] font-medium text-(--pb-text-3)">
+            {gettext("from %{step}", step: value.from)}
+          </span>
+        </li>
+      </ul>
     </div>
     """
   end

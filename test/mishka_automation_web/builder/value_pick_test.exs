@@ -1,0 +1,156 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Builder.ValuePickTest do
+  @moduledoc """
+  "+ Value from a step" and the chips "Uses from earlier steps" and "Gives to later steps" on a
+  step's Setup (#155): the window offers what the steps before it give, and a value picked is
+  written as `{{path}}` at the end of the setting chosen.
+  """
+  # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsBuilder.DocumentSession
+  alias MishkaCmsBuilder.States.EditorSessionState
+
+  @draft %{
+    "triggers" => [%{"type" => "manual"}],
+    "groups" => [
+      %{"key" => "collect", "name" => "Collect", "x" => 40, "y" => 40},
+      %{"key" => "tell", "name" => "Tell", "x" => 400, "y" => 40}
+    ],
+    "steps" => [
+      %{
+        "id" => "fetch",
+        "group" => "collect",
+        "type" => "http",
+        "name" => "Fetch the price",
+        "settings" => %{"url" => "https://example.com"}
+      },
+      %{
+        "id" => "note",
+        "group" => "tell",
+        "type" => "flow.log",
+        "name" => "Note it",
+        "settings" => %{"level" => "info", "message" => "Price for {{input.sku}} "}
+      }
+    ],
+    "pipes" => [%{"from" => "collect", "to" => "tell"}]
+  }
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    admin = create_admin("automation@example.com")
+    project = create_project!(%{name: "Ops"}, actor: admin, tenant: site.id)
+
+    workflow =
+      create_workflow!(%{name: "Price watch", project_id: project.id, draft: @draft},
+        actor: admin,
+        tenant: site.id
+      )
+
+    on_exit(fn ->
+      for token <- EditorSessionState.tokens(),
+          match?({:ok, _session}, DocumentSession.fetch(token)),
+          do: DocumentSession.close(token)
+    end)
+
+    %{workflow: workflow}
+  end
+
+  defp live_step(workflow, id) do
+    id_of = workflow.id
+
+    {:ok, %{document: document}} =
+      EditorSessionState.tokens()
+      |> Enum.map(&DocumentSession.fetch/1)
+      |> Enum.find(&match?({:ok, %{resource_id: ^id_of}}, &1))
+
+    MishkaCmsBuilder.Graph.get(document, id).data
+  end
+
+  @picker ~s|[data-testid=builder-form-value_pick] [id^="search-select-"][id$="-path"]|
+
+  defp opened(view) do
+    view |> element("#step-value-pick") |> render_click()
+    view |> element(@picker) |> render_hook("relation_focus", %{"filter" => "path"})
+    render_async(view)
+    view
+  end
+
+  defp picked(view, path, label) do
+    view
+    |> element(@picker)
+    |> render_hook("relation_select", %{"filter" => "path", "id" => path, "label" => label})
+
+    view
+  end
+
+  test "the chips name what the step reads and what it hands on", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "note"))
+
+    assert view |> element("#step-flow-uses") |> render() =~ "1"
+    assert has_element?(view, "#step-flow-uses-list [data-testid=step-flow-path]", "input.sku")
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "fetch"))
+
+    for field <- ~w(status headers body) do
+      assert has_element?(
+               view,
+               "#step-flow-gives-list [data-testid=step-flow-path]",
+               "steps.fetch.output.#{field}"
+             )
+    end
+
+    assert has_element?(view, "#step-flow-uses-list", "It reads nothing from earlier steps.")
+  end
+
+  test "+ Value from a step offers the earlier step's output and writes it at the end of the setting",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "note"))
+    view = opened(view)
+
+    window = "[data-testid=builder-form-value_pick]"
+    assert has_element?(view, @picker, "Fetch the price · steps.fetch.output.status · number")
+    assert has_element?(view, @picker, "By hand · input · {…}")
+    refute has_element?(view, @picker, "steps.note.output")
+    assert has_element?(view, "#{window} select[name='form[field]'] option[value=message]")
+
+    view
+    |> picked("steps.fetch.output.body", "Fetch the price · steps.fetch.output.body · any")
+    |> form("#{window} form", %{"form" => %{"field" => "message"}})
+    |> render_submit()
+
+    assert live_step(workflow, "note")["settings"]["message"] ==
+             "Price for {{input.sku}} {{steps.fetch.output.body}}"
+
+    refute has_element?(view, window)
+    assert has_element?(view, "#step-flow-uses-list", "steps.fetch.output.body")
+  end
+
+  test "a path that starts nowhere a run holds is refused in words", %{
+    conn: conn,
+    workflow: workflow
+  } do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "note"))
+    window = "[data-testid=builder-form-value_pick]"
+
+    html =
+      view
+      |> opened()
+      |> picked("price.body", "price.body")
+      |> form("#{window} form", %{"form" => %{"field" => "message"}})
+      |> render_submit()
+
+    assert html =~ "A value starts with input, steps or trigger"
+    assert live_step(workflow, "note")["settings"]["message"] == "Price for {{input.sku}} "
+  end
+end

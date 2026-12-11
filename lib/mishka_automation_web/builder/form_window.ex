@@ -27,13 +27,12 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.{PipeKind, Plugins, Shapes}
+  alias MishkaAutomation.Builder.Typed
   alias MishkaAutomation.Resources.Validations.ScriptWriter
   alias MishkaAutomation.ScriptLanguages
-  alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
-  alias MishkaAutomationWeb.Builder.TriggerPart
+  alias MishkaAutomationWeb.Builder.{TriggerPart, Values}
   alias MishkaAutomationWeb.Components
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilder.Graph
@@ -44,6 +43,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     rename_step: MishkaAutomation.Builder.Rename,
     rename_group: MishkaAutomation.Builder.Rename,
     move_step: MishkaAutomation.Builder.MoveStep,
+    value_pick: MishkaAutomation.Builder.ValuePick,
     add_pipe: MishkaAutomation.Builder.AddPipe,
     add_loop: MishkaAutomation.Builder.AddPipe
   }
@@ -124,6 +124,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     |> started(item, home, groups)
     |> Map.merge(%{groups: groups})
     |> with_readable(form, graph)
+    |> with_values(form, graph, subject)
   end
 
   defp with_readable(defaults, form, graph) when form in [:add_pipe, :add_loop],
@@ -133,58 +134,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   # Per top-level group, the values a pipe's rule leaving it may read.
   defp readable(graph) do
-    parents = Map.new(graph.containers, &{&1.id, &1.parent})
-    modes = Map.new(graph.containers, &{&1.id, Shapes.to_data(&1.data || %{})["mode"]})
-
-    backwards =
-      for edge <- graph.edges, forward?(edge), do: {edge.to, edge.from}
-
-    homes =
-      for node <- graph.nodes,
-          into: %{},
-          do: {node.id, home_of(node.container, parents, modes, [])}
-
-    for %{id: id, parent: nil} <- graph.containers, into: %{} do
-      before = Definition.reach(backwards, [id])
-
-      values =
-        graph.nodes
-        |> Enum.filter(&readable?(&1, homes[&1.id], before))
-        |> Enum.map(&value_of/1)
-        |> Enum.uniq_by(&elem(&1, 1))
-
-      {id, values}
-    end
-  end
-
-  # The top-level group a node sits in, and whether a for-each group holds it on the way up.
-  defp home_of(nil, _parents, _modes, _seen), do: {nil, false}
-
-  defp home_of(id, parents, modes, seen) do
-    case {id in seen, parents[id]} do
-      {true, _parent} ->
-        {nil, false}
-
-      {false, nil} ->
-        {id, modes[id] == "for_each"}
-
-      {false, parent} ->
-        {top, each?} = home_of(parent, parents, modes, [id | seen])
-        {top, each? or modes[id] == "for_each"}
-    end
-  end
-
-  defp readable?(node, {top, each?}, before) do
-    TriggerPart.trigger?(node) or (MapSet.member?(before, top) and not each?)
-  end
-
-  # A pipe that runs forwards: not a loop back to a group the run passed.
-  defp forward?(%Graph.Edge{max_visits: cap}) when is_integer(cap), do: false
-
-  defp forward?(edge) do
-    case Plugins.fetch(:pipe_kinds, Shapes.to_data(edge.data || %{})["kind"] || "always") do
-      {:ok, kind} -> not PipeKind.back?(kind)
-      :error -> true
+    for {id, nodes} <- Values.readable(graph), into: %{} do
+      {id, nodes |> Enum.map(&value_of/1) |> Enum.uniq_by(&elem(&1, 1))}
     end
   end
 
@@ -220,6 +171,19 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   defp started(:move_step, item, home, _groups),
     do: %{subject: item.id, name: item.label, from: home, to: home}
 
+  defp started(:value_pick, item, _home, _groups) do
+    fields = text_fields(item)
+
+    %{
+      subject: item.id,
+      name: item.label,
+      fields: fields,
+      field: fields |> List.first({nil, nil}) |> elem(1),
+      texts: texts(item),
+      at: ["settings"]
+    }
+  end
+
   defp started(:add_pipe, _item, home, groups),
     do: %{
       loop: false,
@@ -238,6 +202,42 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       name: gettext("Redo"),
       rounds: 3
     }
+
+  @doc """
+  The settings of the step `node` that take a `{{path}}`, as `{label, key}`: those its Setup draws
+  as a text or a text box.
+  """
+  @spec text_fields(Graph.Node.t() | nil) :: [{String.t(), String.t()}]
+  def text_fields(%Graph.Node{type: type, data: data}) do
+    case Typed.setup_defaults(type, (data || %{})["settings"] || %{}) do
+      {:ok, defaults} ->
+        for key <- Typed.setup_keys(defaults),
+            key[:type] in [:text, :textarea],
+            do: {to_string(key[:label] || key[:name]), to_string(key[:name])}
+
+      :error ->
+        []
+    end
+  end
+
+  def text_fields(_node), do: []
+
+  defp texts(%Graph.Node{data: data}) do
+    for {key, value} <- (data || %{})["settings"] || %{},
+        is_binary(value),
+        into: %{},
+        do: {to_string(key), value}
+  end
+
+  defp with_values(defaults, :value_pick, graph, subject) do
+    values =
+      for value <- Values.earlier(graph, subject),
+          do: {"#{value.from} · #{value.path} · #{value.kind}", value.path}
+
+    Map.put(defaults, :values, values)
+  end
+
+  defp with_values(defaults, _form, _graph, _subject), do: defaults
 
   defp other(groups, home) do
     Enum.find_value(groups, home, fn {_label, id} -> id != home && id end)
@@ -394,6 +394,18 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       title: gettext(~s(Move "%{step}" to another group), step: item && item.label),
       sub: gettext("It goes to the end of that group. You can also drag it in the canvas view."),
       button: gettext("Move it")
+    }
+  end
+
+  defp head(:value_pick, item) do
+    %{
+      icon: "plus",
+      title: gettext("Value from a step"),
+      sub:
+        gettext(~s("%{step}" reads it when it runs, from what a step before it gave.),
+          step: item && item.label
+        ),
+      button: gettext("Add the value")
     }
   end
 

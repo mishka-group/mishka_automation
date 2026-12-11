@@ -37,6 +37,7 @@ defmodule MishkaAutomation do
   resources do
     resource MishkaAutomation.Builder.Rename
     resource MishkaAutomation.Builder.MoveStep
+    resource MishkaAutomation.Builder.ValuePick
     resource MishkaAutomation.Builder.AddPipe
     resource MishkaAutomation.Builder.StepSetup
     resource MishkaAutomation.Builder.ConditionSetup

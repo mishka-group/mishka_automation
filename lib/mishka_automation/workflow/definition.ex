@@ -687,7 +687,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         line = reach(pairs, [entry]),
         %{id: id} = step <- steps,
         MapSet.member?(line, id),
-        read <- step |> Shapes.to_data() |> reads() |> read_steps(),
+        read <- step |> Shapes.to_data() |> uses() |> read_steps(),
         is_map_key(by_id, read),
         not MapSet.member?(line, read),
         found <- found(line_read(step, by_id[read], named[key])),
@@ -708,7 +708,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         line = reach(pairs, [entry]),
         step <- steps,
         MapSet.member?(line, step.id),
-        {"input." <> path, _at} <- step |> Shapes.to_data() |> reads(),
+        {"input." <> path, _at} <- step |> Shapes.to_data() |> uses(),
         not handed?(path, fields),
         found <- found(input_field(step, path, event)),
         uniq: true,
@@ -885,7 +885,7 @@ defmodule MishkaAutomation.Workflow.Definition do
     by_id = Map.new(steps, &{&1.id, &1})
 
     for step <- steps,
-        read <- step |> Shapes.to_data() |> reads() |> read_steps(),
+        read <- step |> Shapes.to_data() |> uses() |> read_steps(),
         %{} = inner <- [by_id[read]],
         group <- [outside_group(inner, step, each, parents)],
         is_binary(group),
@@ -954,6 +954,43 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp reads(%{"type" => "for_each", "settings" => %{"items" => path}}), do: dotted(path, nil)
   defp reads(_step), do: []
+
+  @placeholder ~r/\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}/
+
+  @doc """
+  The paths a step (as data, string keys) reads, each once, in the order it reads them: each
+  rule of a Choose a path step, the list of a for-each step, and every `{{path}}` in its settings,
+  at any depth (filled as `MishkaAutomation.StepType.Helpers.filled/2` fills them). Each comes
+  with the rule's place from 1, or nil. The checks of what a step reads (`line_read`,
+  `input_field`, `inner_read`) judge these, and the builder's "Uses from earlier steps" shows
+  them.
+
+      iex> MishkaAutomation.Workflow.Definition.uses(%{"type" => "log", "settings" => %{"message" => "Paid {{ steps.pay.output.id }}"}})
+      [{"steps.pay.output.id", nil}]
+  """
+  @spec uses(map()) :: [{String.t(), pos_integer() | nil}]
+  def uses(%{} = step) do
+    placed = for path <- placeholders(step["settings"], []), do: {path, nil}
+    Enum.uniq_by(reads(step) ++ placed, &elem(&1, 0))
+  end
+
+  defp placeholders(text, found) when is_binary(text) do
+    @placeholder
+    |> Regex.scan(text, capture: :all_but_first)
+    |> Enum.reduce(found, fn [path], acc -> acc ++ [path] end)
+  end
+
+  defp placeholders(%{} = map, found),
+    do:
+      map
+      |> Enum.sort_by(&to_string(elem(&1, 0)))
+      |> Enum.map(&elem(&1, 1))
+      |> placeholders(found)
+
+  defp placeholders(list, found) when is_list(list),
+    do: Enum.reduce(list, found, &placeholders/2)
+
+  defp placeholders(_value, found), do: found
 
   defp dotted(path, at) when is_binary(path) do
     path = String.trim(path)

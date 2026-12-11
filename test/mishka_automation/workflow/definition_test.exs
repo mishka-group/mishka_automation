@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.Workflow.DefinitionTest do
   use ExUnit.Case, async: true
 
+  doctest MishkaAutomation.Workflow.Definition
+
   alias MishkaAutomation.StepType.{Approval, Condition, Http}
   alias MishkaAutomation.Workflow.{Definition, Edge, Step, Trigger}
 

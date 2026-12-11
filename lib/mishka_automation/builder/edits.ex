@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Builder.Edits do
   |---|---|---|
   | `MishkaAutomation.Builder.Rename` | `:rename` | `:rename` of the step or the group (`of`) |
   | `MishkaAutomation.Builder.MoveStep` | `:move` | `:move_node` to the end of the group |
+  | `MishkaAutomation.Builder.ValuePick` | `:pick` | `:set_data` of one text setting, `{{path}}` written at its end |
   | `MishkaAutomation.Builder.AddPipe` | `:add` | `:add_edge`, a `condition` pipe (green), or a `loop` with its cap (`rounds`), a `script_loop` when it goes round while a Lua expression is true (`while`, `script`) |
 
   The form is opened with `defaults` naming what it edits: `subject` (a step or group id), `from`
@@ -41,6 +42,25 @@ defmodule MishkaAutomation.Builder.Edits do
     %{
       op: %{"kind" => "move_node", "id" => id, "container" => to},
       said: gettext(~s("%{step}" was moved.), step: name),
+      select: {:node, id}
+    }
+  end
+
+  def made(:value_pick, %{subject: id, field: field, path: path} = args) do
+    at = String.split(args[:at] || "settings", ".") ++ [field]
+
+    %{
+      op: %{
+        "kind" => "set_data",
+        "id" => id,
+        "path" => at,
+        "value" => (args[:was] || "") <> "{{" <> path <> "}}"
+      },
+      said:
+        gettext(~s({{%{path}}} was added to "%{field}".),
+          path: path,
+          field: args[:label] || field
+        ),
       select: {:node, id}
     }
   end
@@ -175,7 +195,10 @@ defmodule MishkaAutomation.Builder.Edits.Make do
     args =
       changeset.arguments
       |> Map.merge(changeset.attributes)
-      |> Map.new(fn {key, value} -> {key, blank(value)} end)
+      |> Map.new(fn
+        {:was, value} -> {:was, value}
+        {key, value} -> {key, blank(value)}
+      end)
 
     made = Edits.made(opts[:form], args)
     {:ok, struct(changeset.resource, Map.put(made, :id, Ash.UUID.generate()))}

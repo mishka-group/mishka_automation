@@ -187,6 +187,12 @@ Which of the site's workflows may use a connection: everyone on the site (the de
 workflows of some projects, or only the person who added it; and whether runs that start by
 themselves may. It narrows a connection; it still belongs to the site.
 _Avoid_: owner, visibility, sharing
+**Uses and gives**:
+A step's two chips on its Setup: "Uses from earlier steps", the paths it reads (each `{{path}}`
+in its settings, a rule's path, a for-each list), and "Gives to later steps", the paths of what
+it hands on (`steps.<id>.output.<field>`). "+ Value from a step" picks one of the earlier steps'
+values and writes it as `{{path}}`.
+_Avoid_: inputs/outputs (a workflow's inputs are another thing), variables, bindings
 
 ## Running
 
