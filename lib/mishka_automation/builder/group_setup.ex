@@ -129,7 +129,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         field :on_failure, :select do
-          options fn -> GroupSetup.choices(:failure_rules) end
+          options &GroupSetup.defaulted_choices(&1, :failure_rules)
+          default ""
 
           ui do
             label fn -> dgettext("mishka_gervaz", "If a step fails") end
@@ -201,7 +202,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         field :retry_then, :select do
-          options fn -> GroupSetup.choices(:fallbacks) end
+          options &GroupSetup.defaulted_choices(&1, :fallbacks)
+          default ""
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Then") end
@@ -300,6 +302,32 @@ defmodule MishkaAutomation.Builder.GroupSetup do
       false -> choices(:join_rules)
     end
   end
+
+  @doc """
+  The choices of "If a step fails" (`:failure_rules`) or retry "Then" (`:fallbacks`), led by the
+  empty one, which names what the group takes while nothing is chosen, as Level's "Same as the
+  workflow" does: the value the run uses (`MishkaAutomation.Workflow.GroupRules.resolve/3`, kept
+  as `defaults.inherited`), by its plugin's label.
+  """
+  @spec defaulted_choices(map(), :failure_rules | :fallbacks) :: [{String.t(), String.t()}]
+  def defaulted_choices(state, kind) do
+    empty =
+      case inherited_label(kind, (state.defaults[:inherited] || %{})[kind]) do
+        nil -> dgettext("mishka_gervaz", "The workflow's default")
+        label -> dgettext("mishka_gervaz", "The workflow's default (%{label})", label: label)
+      end
+
+    [{empty, ""} | choices(kind)]
+  end
+
+  defp inherited_label(kind, key) when is_binary(key) do
+    case Plugins.fetch(kind, key) do
+      {:ok, module} -> module.info().label
+      :error -> key
+    end
+  end
+
+  defp inherited_label(_kind, _key), do: nil
 
   @doc "Done when's note, which tells a person who may not write Lua why it offers none."
   @spec join_words(map()) :: String.t()

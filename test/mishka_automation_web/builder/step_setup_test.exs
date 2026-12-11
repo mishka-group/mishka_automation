@@ -722,6 +722,32 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert has_element?(view, field)
     end
 
+    test "If a step fails and Then name what the group takes while nothing is chosen, and keep it unset",
+         %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      failure = "#group-setup-each-form select[name='form[on_failure]']"
+      then = "#group-setup-each-form select[name='form[retry_then]']"
+
+      assert has_element?(view, failure <> " option[value='']", "The workflow's default (Stop)")
+
+      assert has_element?(
+               view,
+               then <> " option[value='']",
+               "The workflow's default (Take the If-it-fails pipe)"
+             )
+
+      refute has_element?(view, failure <> " option", "Select...")
+      refute has_element?(view, then <> " option", "Select...")
+
+      view
+      |> form("#group-setup-each-form", %{"form" => %{"mode" => "together"}})
+      |> render_change()
+
+      rules = live_group(workflow, "each")["rules"] || %{}
+      refute Map.has_key?(rules, "on_failure")
+      refute Map.has_key?(rules["retry"] || %{}, "then")
+    end
+
     test "Level for this group offers the workflow's level and below, keeps a lower one and refuses a higher",
          %{conn: conn, workflow: workflow} do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))

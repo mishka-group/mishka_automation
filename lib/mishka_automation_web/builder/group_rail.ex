@@ -127,6 +127,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           ),
         retry_times: retry["times"],
         retry_then: retry["then"],
+        inherited: inherited_keys(session),
         max_parallel: rules["max_parallel"],
         max_items: rules["max_items"],
         time_limit_seconds: rules["time_limit_seconds"],
@@ -349,9 +350,17 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
   defp pipes(graph, id), do: Enum.map(Graph.edges_from(graph, id), &PipeRail.describe(graph, &1))
 
   # What the group's empty rules take, in words: the resolved value of each, named by its plugin.
-  defp inherited(session) do
+  defp inherited(session), do: session |> resolved() |> rule_words()
+
+  # The failure rule and the fallback an empty choice takes, by plugin kind, for the form's notes.
+  defp inherited_keys(session) do
+    resolved = resolved(session)
+    %{failure_rules: resolved["on_failure"], fallbacks: get_in(resolved, ["retry", "then"])}
+  end
+
+  defp resolved(session) do
     limits = get_in(session.document.meta || %{}, ["draft", "limits"]) || %{}
-    %{rules: %{}} |> GroupRules.resolve(atomized(limits), Defaults.get()) |> rule_words()
+    GroupRules.resolve(%{rules: %{}}, atomized(limits), Defaults.get())
   end
 
   @doc """
