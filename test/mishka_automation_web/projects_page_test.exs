@@ -10,6 +10,8 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
   require Ash.Query
 
+  import ExUnit.CaptureLog
+
   alias MishkaAutomation.{Project, ProjectMember}
 
   @path "/admin/dashboard/automation/projects"
@@ -63,6 +65,36 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     send(view.pid, {:row_action, event, %{"id" => project.id}})
     render_async(view)
     view
+  end
+
+  # A table renamed inside the test's transaction: every read of it fails until it is named back,
+  # and the rollback at the end of the test undoes both.
+  defp rename!(from, to),
+    do: Ecto.Adapters.SQL.query!(MishkaAutomation.Repo, "ALTER TABLE #{from} RENAME TO #{to}")
+
+  test "a project's drawer that could not be read says so with Try again, which reads it again",
+       ctx do
+    view = open(ctx.admin_conn)
+    ref = watch_telemetry([MishkaAutomationWeb.PageRead.failed_event()])
+    rename!("mishka_automation_projects", "mishka_automation_projects_gone")
+
+    log =
+      capture_log(fn ->
+        send(view.pid, {:row_action, "project_people", %{"id" => ctx.project.id}})
+        render_async(view)
+      end)
+
+    assert log =~ "could not read its opened_read"
+    assert_received {_event, ^ref, %{count: 1}, %{part: :opened_read}}
+    assert has_element?(view, "[data-testid=project-read-error]", "could not be read")
+    refute has_element?(view, "[data-testid=project-drawer]")
+
+    rename!("mishka_automation_projects_gone", "mishka_automation_projects")
+    view |> element("[data-testid=project-read-retry]") |> render_click()
+    render_async(view)
+
+    refute has_element?(view, "[data-testid=project-read-error]")
+    assert has_element?(view, "[data-testid=project-drawer]")
   end
 
   defp role(ctx, project, user) do

@@ -96,11 +96,20 @@ SPDX-License-Identifier: Apache-2.0
     sub={gettext("Who has a role in it, and what each role may do.")}
     icon="hero-folder"
   >
-    <div :if={@opened} class="flex flex-col gap-5" data-testid="project-drawer">
-      <section :for={part <- @panels} data-testid={"project-panel-#{part.key}"}>
-        <PageParts.part part={part} id={panel_id(part.key)} record={@opened} context={@context} />
-      </section>
-    </div>
+    <Components.read_state
+      :if={@opened_id}
+      read={@opened_read}
+      key="opened_read"
+      title={gettext("This project could not be read")}
+      testid="project-read"
+      rows={4}
+    >
+      <div :if={@opened} class="flex flex-col gap-5" data-testid="project-drawer">
+        <section :for={part <- @panels} data-testid={"project-panel-#{part.key}"}>
+          <PageParts.part part={part} id={panel_id(part.key)} record={@opened} context={@context} />
+        </section>
+      </div>
+    </Components.read_state>
   </Windows.drawer>
 
   <Ask.window question={@question} />

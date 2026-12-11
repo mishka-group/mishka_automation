@@ -23,6 +23,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
   follows its projects, their workflows and their people live through its own `realtime`, its
   broadcasts handed to it by `MishkaGervaz.Table.Realtime.attach/1`, so a write here or in another
   tab reads only the rows it touched.
+
+  The People drawer opens at once and reads its project after (`MishkaAutomationWeb.PageRead`), a
+  skeleton until then; a failed read says so with **Try again**. Rename and Delete say so in a
+  toast when the project cannot be read, or is not here any more.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -38,7 +42,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   alias MishkaAutomation.{Project, ProjectMember}
   alias MishkaAutomation.Project.PeopleForm
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, UIAdapter}
   alias MishkaAutomationWeb.Projects.People
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
   alias MishkaGervaz.Toast
@@ -59,7 +63,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       |> assign(page_title: gettext("Projects"), context: context)
       |> assign(header_parts: PageParts.all(@page, :header_action, context))
       |> assign(form_round: 0, editing: nil)
-      |> assign(opened: nil, panels: [])
+      |> assign(opened: nil, opened_id: nil, panels: [])
+      |> PageRead.ok(:opened_read)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -97,7 +102,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   def handle_event("do_delete", %{"id" => id}, socket) do
     new_socket =
-      with {:ok, project} <- project(socket, id),
+      with {:ok, project} <- project(socket.assigns, id),
            :ok <- destroy(socket.assigns.current_user, project) do
         Toast.push(socket, :ok, gettext(~s("%{name}" was deleted.), name: project.name))
       else
@@ -107,37 +112,35 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     {:noreply, new_socket}
   end
 
+  def handle_event("read_retry", %{"key" => "opened_read"}, socket),
+    do: {:noreply, read_opened(socket, socket.assigns.opened_id)}
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   @impl true
   def handle_info({:row_action, "project_people", %{"id" => id}}, socket) do
+    panels = PageParts.all(@page, :panel, socket.assigns.context)
+
     new_socket =
-      case project(socket, id) do
-        {:ok, project} ->
-          panels = PageParts.all(@page, :panel, socket.assigns.context)
-
-          socket
-          |> assign(opened: project, panels: panels)
-          |> Windows.open(@drawer, :drawer)
-
-        {:error, _error} ->
-          socket
-      end
+      socket
+      |> assign(opened: nil, opened_id: id, panels: panels)
+      |> Windows.open(@drawer, :drawer)
+      |> read_opened(id)
 
     {:noreply, new_socket}
   end
 
   def handle_info({:row_action, "project_rename", %{"id" => id}}, socket) do
     new_socket =
-      case project(socket, id) do
+      case project(socket.assigns, id) do
         {:ok, project} ->
           socket
           |> assign(:editing, project)
           |> update(:form_round, &(&1 + 1))
           |> Windows.open(@window)
 
-        {:error, _error} ->
-          socket
+        {:error, error} ->
+          not_read(socket, error)
       end
 
     {:noreply, new_socket}
@@ -145,7 +148,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   def handle_info({:row_action, "project_delete", %{"id" => id}}, socket) do
     new_socket =
-      case project(socket, id) do
+      case project(socket.assigns, id) do
         {:ok, project} ->
           confirm = [
             title: gettext(~s(Delete "%{name}"?), name: project.name),
@@ -159,8 +162,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
           Ask.ask(socket, confirm, project, "do_delete", %{"id" => project.id})
 
-        {:error, _error} ->
-          socket
+        {:error, error} ->
+          not_read(socket, error)
       end
 
     {:noreply, new_socket}
@@ -221,9 +224,45 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   ## Reading one project
 
-  defp project(socket, id) do
+  defp read_opened(socket, id) do
+    user = socket.assigns.current_user
+    PageRead.start(socket, :opened_read, fn -> project(user, id) end)
+  end
+
+  @impl true
+  def handle_async(:opened_read, {:ok, {:ok, project}}, socket),
+    do: {:noreply, socket |> assign(opened: project) |> PageRead.ok(:opened_read)}
+
+  def handle_async(:opened_read, {:ok, {:error, :not_found}}, socket) do
+    new_socket =
+      socket
+      |> PageRead.ok(:opened_read)
+      |> Windows.close(@drawer)
+      |> not_read(:not_found)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:opened_read, {:ok, {:error, reason}}, socket),
+    do: {:noreply, PageRead.failed(socket, :opened_read, __MODULE__, reason)}
+
+  def handle_async(:opened_read, {:exit, reason}, socket),
+    do: {:noreply, PageRead.failed(socket, :opened_read, __MODULE__, reason)}
+
+  defp not_read(socket, :not_found),
+    do: Toast.push(socket, :warn, gettext("This project is not here any more."))
+
+  defp not_read(socket, reason) do
+    socket
+    |> PageRead.failed(:project, __MODULE__, reason)
+    |> Toast.push(:error, gettext("The project could not be read. Try again in a moment."))
+  end
+
+  defp project(%{current_user: user}, id), do: project(user, id)
+
+  defp project(user, id) do
     Project
-    |> Ash.Query.for_read(:read_any, %{}, actor: socket.assigns.current_user)
+    |> Ash.Query.for_read(:read_any, %{}, actor: user)
     |> Ash.Query.filter(id == ^id)
     |> Ash.read_one()
     |> case do
