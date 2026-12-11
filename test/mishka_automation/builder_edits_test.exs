@@ -235,12 +235,12 @@ defmodule MishkaAutomation.Builder.EditsTest do
       loop = %{@pipe | to: "decide", name: "Redo"} |> Map.merge(%{rounds: 2})
       assert {:ok, edit} = make(AddPipe, :add, loop)
       item = edit.op["item"]
-      assert %{"tone" => "loop", "max_visits" => 2, "label" => "Redo, max 2"} = item
+      assert %{"tone" => "loop", "max_visits" => 2, "label" => "Redo, at most 2 runs"} = item
       assert item["data"]["at_cap"] == "pipe"
       assert edit.said =~ ~s(The loop "Redo" was added to the draft.)
 
       too_many = make(AddPipe, :add, Map.put(loop, :rounds, 6))
-      assert Enum.any?(messages(too_many), fn {_f, m} -> m =~ "At least 1, at most 5." end)
+      assert Enum.any?(messages(too_many), fn {_f, m} -> m =~ "At least 2, at most 5." end)
     end
 
     test "a loop that goes round while a Lua expression is true is a Lua loop with its script" do

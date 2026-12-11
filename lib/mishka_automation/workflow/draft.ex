@@ -34,8 +34,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   one `on` are tried in order, each condition's `false` leading to the next, and a pipe without a
   condition is the one taken when none holds. A pipe with a Lua expression (`script`, a Lua
   loop's) is a pipe with a condition whose step holds that expression in place of a rule.
-  `max_visits` is kept on the edge that enters the group, so a loop is capped where the
-  Definition looks for it.
+  A pipe's `max_visits` counts the runs of its group, the first one too; its edge, which enters
+  the group, keeps one fewer (the times a run goes back, as the engine counts them), so a loop is
+  capped where the Definition looks for it.
 
   ## Starts and lines
 
@@ -245,7 +246,7 @@ defmodule MishkaAutomation.Workflow.Draft do
       field :max_visits, integer(),
         derives: "validate(optional=[integer])",
         doc:
-          "How many times a run may take it; every loop needs it. From 1 to `MishkaAutomation.Settings.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
+          "For a loop, how many times its group runs, the first run counted (4 means 4 runs, so a run takes the pipe back 3 times); every loop needs it. From 2 to `MishkaAutomation.Settings.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
 
       field :route, map(),
         doc:
@@ -880,14 +881,23 @@ defmodule MishkaAutomation.Workflow.Draft do
   end
 
   defp loop_error(%{max_visits: visits}, n, max)
-       when is_integer(visits) and (visits < 1 or visits > max),
+       when is_integer(visits) and (visits < 2 or visits > max),
        do:
-         error(:pipes, gettext("A loop goes round from 1 to %{max} times.", max: max),
+         error(:pipes, loop_words(max),
            pipe: n,
            rule: "loop_cap"
          )
 
   defp loop_error(_pipe, _n, _max), do: nil
+
+  @doc "The sentence that says how many runs a loop's group may make, `max` the most."
+  @spec loop_words(pos_integer()) :: String.t()
+  def loop_words(max),
+    do:
+      gettext(
+        "A loop runs its group from 2 to %{max} times, the first run counted: 4 means 4 runs.",
+        max: max
+      )
 
   defp joins_error(pipe, n, by_key, {filled, start, pipes}) do
     cond do
@@ -1661,7 +1671,7 @@ defmodule MishkaAutomation.Workflow.Draft do
           taken(
             check.id,
             by_key[pipe.to].entry,
-            [pipe: n, max_visits: pipe.max_visits] ++ at_cap(pipe, next)
+            [pipe: n, max_visits: goes_back(pipe.max_visits)] ++ at_cap(pipe, next)
           )
 
         {[check | steps], out ++ into ++ edges, {check.id, "false"}}
@@ -1671,7 +1681,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     plain_edges =
       for {pipe, n} <- plain, from != nil, by_key[pipe.to].entry != nil do
-        origin = [pipe: n, max_visits: pipe.max_visits] ++ at_cap(pipe, nil)
+        origin = [pipe: n, max_visits: goes_back(pipe.max_visits)] ++ at_cap(pipe, nil)
         Parts.edge(from, by_key[pipe.to].entry, from_on, origin)
       end
 
@@ -1698,6 +1708,11 @@ defmodule MishkaAutomation.Workflow.Draft do
     checks = Enum.map(conditional, fn {_pipe, n} -> "pipe" <> @made <> Integer.to_string(n) end)
     Enum.drop(checks, 1) ++ [fallback]
   end
+
+  # A pipe's cap counts the runs of its group, the first one too; its edge counts the times a run
+  # goes back, one fewer.
+  defp goes_back(runs) when is_integer(runs), do: runs - 1
+  defp goes_back(nil), do: nil
 
   # What a capped pipe's edge does once its rounds are used up: "Take the next pipe" goes to
   # `next`, or ends the path where there is none, as a condition that does not hold would;
@@ -1743,11 +1758,24 @@ defmodule MishkaAutomation.Workflow.Draft do
     label = pipe.label || gettext("Pipe %{n}", n: n)
     to = Map.get(names, pipe.to, pipe.to)
 
-    with {:ok, kind} <- Plugins.fetch(:pipe_kinds, pipe.kind || "always"),
-         true <- PipeKind.back?(kind) do
-      gettext("%{pipe} (loop back to %{group})", pipe: label, group: to)
-    else
-      _forwards -> gettext("%{pipe} (the pipe to %{group})", pipe: label, group: to)
+    case back?(pipe) do
+      true -> gettext("%{pipe} (loop back to %{group})", pipe: label, group: to)
+      false -> gettext("%{pipe} (the pipe to %{group})", pipe: label, group: to)
+    end
+  end
+
+  # A pipe stored without a kind (`always`) is a loop when it has a cap, as the builder reads it.
+  defp back?(pipe) do
+    kind =
+      case pipe do
+        %{kind: kind} when kind not in [nil, "always"] -> kind
+        %{max_visits: cap} when is_integer(cap) -> "loop"
+        _plain -> "always"
+      end
+
+    case Plugins.fetch(:pipe_kinds, kind) do
+      {:ok, kind} -> PipeKind.back?(kind)
+      :error -> false
     end
   end
 

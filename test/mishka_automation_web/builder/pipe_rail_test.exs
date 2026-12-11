@@ -125,7 +125,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     pick(view, %{"kind" => "loop", "max_visits" => "3", "at_cap" => "pipe", "name" => "Redo"})
 
     assert edge(workflow, "call", "pause").max_visits == 3
-    assert edge(workflow, "call", "pause").label == "Redo, max 3"
+    assert edge(workflow, "call", "pause").label == "Redo, at most 3 runs"
 
     view |> element("[data-testid=pipe-rail-remove]") |> render_click()
 

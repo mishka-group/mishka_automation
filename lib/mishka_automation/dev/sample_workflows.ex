@@ -708,7 +708,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                "from" => "check",
                "to" => "write",
                "on" => "true",
-               "max_visits" => 2,
+               "max_visits" => 3,
                "at_cap" => "pipe",
                "label" => "Write it again",
                "condition" => tone

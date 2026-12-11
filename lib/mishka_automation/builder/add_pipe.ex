@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
   @moduledoc """
   "Add a condition and a pipe" and "Add a loop" (#33), one form: a green pipe from one group to
   another, taken when a value an earlier step handed on fits; or, opened with `loop: true` in its
-  defaults, an amber pipe back to an earlier group (or the same one) with a cap of 1 to 5 rounds,
+  defaults, an amber pipe back to an earlier group (or the same one) with a cap of 2 to 5 runs (the first counted),
   after which the run takes the group's next pipe, or its path ends there when there is none.
 
   "When this value" offers only what a rule may read where the pipe leaves (`values/1`), and
@@ -200,12 +200,12 @@ defmodule MishkaAutomation.Builder.AddPipe do
           visible fn state -> state.defaults[:loop] == true end
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "At most this many rounds") end
+            label fn -> dgettext("mishka_gervaz", "At most this many runs") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Every loop needs a cap. After it, the run takes the group's next pipe, or its path ends there when there is none."
+                "The runs of the group, the first one counted: 4 means 4 runs. Every loop needs a cap. After it, the run takes the group's next pipe, or its path ends there when there is none."
               )
             end
           end
@@ -261,9 +261,9 @@ defmodule MishkaAutomation.Builder.AddPipe do
             "A pipe goes to another group. For the same group, add a loop."
           )
 
-      validate compare(:rounds, greater_than_or_equal_to: 1, less_than_or_equal_to: 5),
+      validate compare(:rounds, greater_than_or_equal_to: 2, less_than_or_equal_to: 5),
         where: [present(:rounds)],
-        message: dgettext_noop("mishka_gervaz", "At least 1, at most 5.")
+        message: dgettext_noop("mishka_gervaz", "At least 2, at most 5.")
 
       validate one_of(:while, ["value", "lua"]),
         message: dgettext_noop("mishka_gervaz", "Choose a value or a Lua expression.")

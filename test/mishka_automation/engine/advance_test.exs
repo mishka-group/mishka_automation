@@ -254,7 +254,9 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     run = run!(ctx, workflow)
     assert run.state == :failed
     assert run.error =~ "limit"
-    assert run.data["visits"]["fetch"] == 3
+
+    assert run.data["visits"]["fetch"] == 2,
+           "a cap of 2 runs the group twice, the first run counted"
   end
 
   test "a group whose steps run together runs each of them, side by side, and the run goes on",

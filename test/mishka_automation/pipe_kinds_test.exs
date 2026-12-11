@@ -231,18 +231,21 @@ defmodule MishkaAutomation.PipeKindsTest do
     end
 
     test "a loop keeps its cap within the ceiling and what it does when its rounds are used up" do
-      assert {:ok, %{max_visits: 2, at_cap: "pipe"}} = PipeKind.Loop.apply(%{}, %{}, %{})
+      assert {:ok, %{max_visits: 3, at_cap: "pipe"}} = PipeKind.Loop.apply(%{}, %{}, %{}),
+             "a new loop runs its group loops.default + 1 times, the first run counted"
+
+      assert {:error, _sentence} = PipeKind.Loop.apply(%{}, %{"max_visits" => "1"}, %{})
 
       assert {:ok, %{max_visits: 3, at_cap: "fail"}} =
                PipeKind.Loop.apply(%{}, %{"max_visits" => "3", "at_cap" => "fail"}, %{})
 
       assert {:error, _sentence} = PipeKind.Loop.apply(%{}, %{"max_visits" => "99"}, %{})
       assert {:error, _sentence} = PipeKind.Loop.apply(%{}, %{"max_visits" => "two"}, %{})
-      assert PipeKind.Loop.badge(%{"max_visits" => 2}, %{}) == "Go back, max 2"
+      assert PipeKind.Loop.badge(%{"max_visits" => 2}, %{}) == "Runs at most 2 times"
     end
 
     test "a Lua loop is a loop that keeps its Lua expression, or starts with none" do
-      assert {:ok, %{max_visits: 2, at_cap: "pipe", script: ""}} =
+      assert {:ok, %{max_visits: 3, at_cap: "pipe", script: ""}} =
                PipeKind.ScriptLoop.apply(%{}, %{}, %{back?: true})
 
       assert {:ok, %{max_visits: 3, script: "round < 2"}} =
@@ -256,7 +259,7 @@ defmodule MishkaAutomation.PipeKindsTest do
                )
 
       assert {:error, _sentence} = PipeKind.ScriptLoop.apply(%{}, %{"max_visits" => "99"}, %{})
-      assert PipeKind.ScriptLoop.badge(%{"max_visits" => 2}, %{}) == "Go back, max 2"
+      assert PipeKind.ScriptLoop.badge(%{"max_visits" => 2}, %{}) == "Runs at most 2 times"
       assert PipeKind.read_kind(%{"script" => "true", "max_visits" => 2}, []) == "script_loop"
     end
 
@@ -350,7 +353,7 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert {redo.data["kind"], redo.tone, redo.label} ==
                {"failure", :no, "If rejected or expired"}
 
-      assert {back.data["kind"], back.tone, back.label} == {"loop", :loop, "Go back, max 2"}
+      assert {back.data["kind"], back.tone, back.label} == {"loop", :loop, "Runs at most 2 times"}
     end
 
     test "draft to graph to draft keeps every pipe's kind, outcome and tone" do
@@ -686,7 +689,7 @@ defmodule MishkaAutomation.PipeKindsTest do
       assert {:ops, ops, _label} = Audit.fix("loop_cap", "cap", [{:edge, id}], document, %{})
       edge = graph |> applied({:ops, ops, nil}) |> Graph.get(id)
 
-      assert {edge.data["kind"], edge.tone, edge.max_visits} == {"test.redo", "redo", 2}
+      assert {edge.data["kind"], edge.tone, edge.max_visits} == {"test.redo", "redo", 3}
     end
   end
 end

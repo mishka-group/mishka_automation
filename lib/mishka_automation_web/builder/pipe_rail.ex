@@ -204,7 +204,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
         Parts.say(
           socket,
           :info,
-          gettext("A loop goes round 1 to %{max} times.", max: Defaults.loop_ceiling())
+          MishkaAutomation.Workflow.Draft.loop_words(Defaults.loop_ceiling())
         )
     end
   end
@@ -348,7 +348,11 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp with_cap(text, cap),
     do:
       text <>
-        " · " <> gettext("goes back, at most %{cap} visits, then takes the other pipe", cap: cap)
+        " · " <>
+        gettext(
+          "runs the group at most %{cap} times, the first run counted, then takes the other pipe",
+          cap: cap
+        )
 
   attr(:pipe, :map, required: true, doc: "a pipe as `describe/2` gives it")
   attr(:target, :any, required: true, doc: "the rail tab its buttons talk to")

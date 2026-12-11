@@ -72,7 +72,14 @@ defmodule MishkaAutomation.Builder.PipeSetup do
           visible &PipeSetup.looped?/1
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "At most this many rounds") end
+            label fn -> dgettext("mishka_gervaz", "At most this many runs") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The runs of the group, the first one counted: 4 means 4 runs, so the run goes back 3 times."
+              )
+            end
           end
         end
 

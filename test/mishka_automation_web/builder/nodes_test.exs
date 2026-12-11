@@ -5,7 +5,7 @@
 defmodule MishkaAutomationWeb.Builder.NodesTest do
   @moduledoc """
   The words a pipe's label draws are the words the canvas makes room for: a loop's name with its
-  cap, so the router and Tidy up size its pill for "Redo, max 3", not for "Redo".
+  cap, so the router and Tidy up size its pill for "Redo, at most 3 runs", not for "Redo".
   """
   use ExUnit.Case, async: true
 
@@ -27,8 +27,8 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
   }
 
   test "a loop's label text is its name and its cap, and a plain pipe's is its label" do
-    assert Nodes.label_text(@loop) == "Redo, max 3"
-    assert Nodes.label_text(%{@loop | data: %{}, label: nil}) == "Go back, max 3"
+    assert Nodes.label_text(@loop) == "Redo, at most 3 runs"
+    assert Nodes.label_text(%{@loop | data: %{}, label: nil}) == "Runs at most 3 times"
     assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b", label: "if ok"}) == "if ok"
     assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b"}) == nil
   end
@@ -64,12 +64,12 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
   test "the workflow canvas sizes a loop's label by the text it draws" do
     opts = Scene.options(WorkflowKind)
 
-    assert Layout.label_text(@loop, opts) == "Redo, max 3"
+    assert Layout.label_text(@loop, opts) == "Redo, at most 3 runs"
     assert Layout.label_width(Layout.label_text(@loop, opts)) > Layout.label_width(@loop.label)
   end
 
   test "the drawn label shows the same text" do
-    assert render_component(&Nodes.pipe_label/1, edge: @loop) =~ "Redo, max 3"
+    assert render_component(&Nodes.pipe_label/1, edge: @loop) =~ "Redo, at most 3 runs"
   end
 
   test "a pipe that joins a group says which, and a cut badge keeps the whole words in its title" do

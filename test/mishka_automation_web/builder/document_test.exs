@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
              %{id: "approve", container: "decide"}
            ] = graph.nodes
 
-    assert [%{id: "p1", from: "collect"}, %{id: "p2", label: "Redo, max 2", tone: :loop}] =
+    assert [%{id: "p1", from: "collect"}, %{id: "p2", label: "Redo, at most 2 runs", tone: :loop}] =
              graph.edges
   end
 
@@ -590,7 +590,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:ok, _saved} = Document.save(Graph.dump(graph), ctx(ctx))
 
     {:ok, %{document: reloaded}} = Document.load(ctx(ctx))
-    assert [%{id: "p2", label: "Redo, max 2"}, %{id: "e7", tone: :ok}] = reloaded.edges
+    assert [%{id: "p2", label: "Redo, at most 2 runs"}, %{id: "e7", tone: :ok}] = reloaded.edges
   end
 
   test "a pipe's problem is pinned on the edge at its place, whatever its id", ctx do
@@ -764,7 +764,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       loop = Enum.find(plain.edges, &(&1.from == "decide" and &1.to == "collect"))
       op = %{kind: :set_edge, id: loop.id, item: %{"max_visits" => 50}}
       assert {:error, message} = Document.check(op, plain, %{})
-      assert message =~ "from 1 to"
+      assert message =~ "from 2 to"
     end
 
     test "a second pipe between two groups a pipe already joins is refused", %{plain: plain} do

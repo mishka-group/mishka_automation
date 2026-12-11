@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
 
-  test "checks go back at most twice, then a person is asked", ctx do
+  test "a cap of 2 runs the check twice, the first run counted, then a person is asked", ctx do
     ref =
       watch_telemetry([[:mishka_cms, :automation_loop, :exhausted]])
 
@@ -82,7 +82,7 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
 
     assert run.state == :waiting
     assert run.current_step_id == "ask"
-    assert run.data["visits"]["check"] == 3
+    assert run.data["visits"]["check"] == 2
     run_id = run.id
 
     assert_received {[:mishka_cms, :automation_loop, :exhausted], ^ref, _,
@@ -100,7 +100,7 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
     run = run!(ctx, last(draft("pipe")))
 
     assert run.state == :succeeded
-    assert run.data["visits"]["check"] == 3
+    assert run.data["visits"]["check"] == 2
     run_id = run.id
 
     assert_received {[:mishka_cms, :automation_loop, :exhausted], ^ref, _,
@@ -116,12 +116,12 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
 
   test "the limit's sentence names the pipe and the step, not their ids", ctx do
     run = run!(ctx, draft("fail"))
-    assert run.error =~ "from Pipe 1 to Check"
+    assert run.error =~ "from Pipe 1 (loop back to Check) to Check"
     refute run.error =~ "pipe__1"
 
     named = put_in(draft("fail"), ["pipes", Access.at(0), "label"], "Again")
     run = run!(ctx, named)
-    assert run.error =~ "from Again to Check"
+    assert run.error =~ "from Again (loop back to Check) to Check"
   end
 
   test "a loop with no condition ends its path at its cap when its cap takes the next pipe",
@@ -129,7 +129,7 @@ defmodule MishkaAutomation.Engine.LoopCapTest do
     run = run!(ctx, plain(draft("pipe")))
 
     assert run.state == :succeeded
-    assert run.data["visits"]["check"] == 3
+    assert run.data["visits"]["check"] == 2
   end
 
   test "a loop with no condition whose cap fails the run fails it", ctx do

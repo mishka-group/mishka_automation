@@ -82,7 +82,10 @@ defmodule MishkaAutomation.Engine.ScriptLoopTest do
     run = run!(ctx, draft("true", 2))
 
     assert run.current_step_id == "ask"
-    assert run.data["visits"]["check"] == 3
+
+    assert run.data["visits"]["check"] == 2,
+           "a cap of 2 runs its group twice, the first run counted"
+
     run_id = run.id
 
     assert_received {[:mishka_cms, :automation_loop, :exhausted], ^ref, _,
@@ -106,7 +109,7 @@ defmodule MishkaAutomation.Engine.ScriptLoopTest do
     run = run!(ctx, draft)
 
     assert run.state == :succeeded
-    assert run.data["visits"]["check"] == 3
+    assert run.data["visits"]["check"] == 2
   end
 
   test "an expression that calls what the sandbox refuses fails the run with a short sentence",

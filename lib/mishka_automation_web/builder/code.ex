@@ -310,7 +310,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
       {pipe, n} ->
         message =
           gettext(
-            ~s(Pipe %{n}: it goes back to "%{to}" and makes a loop with no cap. Give it "max_visits" from 1 to %{max}.),
+            ~s(Pipe %{n}: it goes back to "%{to}" and makes a loop with no cap. Give it "max_visits" from 2 to %{max}: the runs of its group, the first one counted.),
             n: n,
             to: pipe["to"],
             max: Defaults.loop_ceiling()

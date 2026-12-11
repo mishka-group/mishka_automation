@@ -235,7 +235,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       while: "value",
       is: "eq",
       name: gettext("Redo"),
-      rounds: 2
+      rounds: 3
     }
 
   defp other(groups, home) do

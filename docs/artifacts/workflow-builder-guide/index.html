@@ -498,7 +498,7 @@ return { received = data.input }</code></pre>
   <li><strong>A value compares</strong> (<code>value</code>): the same fields as a condition: a value, an operator and what to compare with.</li>
   <li><strong>A Lua expression is true</strong> (<code>lua</code>): an editor, "Go round again while this Lua expression is true". It is offered only to a person with the script permission.</li>
 </ul>
-<p>Then <strong>Name on the pipe</strong> (default "Redo") and <strong>At most this many rounds</strong> (default 2, the cap must be at least 1 and no more than the site's loop ceiling; the source describes 1 to 5). "Every loop needs a cap. After it, the run takes the group's next pipe, or its path ends there when there is none."</p>
+<p>Then <strong>Name on the pipe</strong> (default "Redo") and <strong>At most this many runs</strong> (default 3, from 2 up to the site's loop ceiling, 5 unless set). The cap counts the runs of the group, the first one too: 4 means the group runs 4 times, so the run goes back 3 times. "Every loop needs a cap. After it, the run takes the group's next pipe, or its path ends there when there is none."</p>
 <figure>
   <img src="images/dialog-loop-value.webp" loading="lazy" alt="The Add a loop dialog with Go round again when set to A value compares, and the value, operator and Compared with fields.">
   <figcaption>The loop dialog, "A value compares".</figcaption>
@@ -520,7 +520,7 @@ return { received = data.input }</code></pre>
 <h4>The loop pipe Inspector</h4>
 <p>Choose <strong>Loop</strong> ("A run goes back, at most a few rounds") or <strong>Loop while Lua</strong> ("A run goes back while a short Lua expression says true, at most a few rounds"). Then:</p>
 <ul>
-  <li><strong>At most this many rounds</strong>, the cap.</li>
+  <li><strong>At most this many runs</strong>, the cap: the runs of the group, the first one counted ("The runs of the group, the first one counted: 4 means 4 runs, so the run goes back 3 times."). The pipe's label reads "Runs at most 4 times", or its name with ", at most 4 runs".</li>
   <li><strong>When the rounds are used up</strong>: "Take the next pipe" (<code>pipe</code>) or "Fail the run" (<code>fail</code>).</li>
   <li>For Loop while Lua, the editor, with the text "The rounds above still cap it."</li>
   <li><strong>Name on the pipe</strong>.</li>
@@ -626,7 +626,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 <h3>Step 3: the pipe and the loop</h3>
 <p>A grey "Always" pipe goes from Start to Check twice. The loop "Score again, max 3" goes back from Check twice to Start. It is a <strong>Loop while Lua</strong> with this expression:</p>
 <pre><code>round &lt; 2 and not steps.lua.output.result.long</code></pre>
-<p>It goes round again while fewer than 2 rounds have gone and the text was not long. <code>round</code> is 0 after the first pass. So a short text gives three passes: after pass 1 (round 0) and pass 2 (round 1) it goes back, and after pass 3 (round 2) it stops. The cap is 3 and "When the rounds are used up" is "Take the next pipe", but the expression stops it first.</p>
+<p>It goes round again while fewer than 2 rounds have gone and the text was not long. <code>round</code> is 0 after the first pass. So a short text gives three passes: after pass 1 (round 0) and pass 2 (round 1) it goes back, and after pass 3 (round 2) it stops. The cap is 3 runs and "When the rounds are used up" is "Take the next pipe", so the cap would stop it after pass 3 too.</p>
 <figure>
   <img src="images/demo-loop-pipe.webp" loading="lazy" alt="The Inspector of the loop pipe Score again, max 3: at most 3 rounds, When the rounds are used up set to Take the next pipe, and the Lua editor with the expression.">
   <figcaption>The loop pipe's Inspector.</figcaption>

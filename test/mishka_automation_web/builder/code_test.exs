@@ -207,7 +207,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
              Code.from_code(text, document, %{})
 
     assert message =~ "Pipe 3"
-    assert message =~ "from 1 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()}"
+    assert message =~ "from 2 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()}"
   end
 
   test "a loop's cap outside its range says the range in a sentence" do
@@ -223,7 +223,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
                )
 
       assert message =~
-               "Pipe 2: A loop goes round from 1 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()} times."
+               "Pipe 2: A loop runs its group from 2 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()} times, the first run counted: 4 means 4 runs."
 
       refute message =~ "max_visits field"
     end
@@ -317,7 +317,12 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
       changed = edit(text, ~s("max_visits": 2), ~s("max_visits": 3))
 
       assert {:ok,
-              [%{"kind" => "set_edge", "item" => %{"max_visits" => 3, "label" => "Redo, max 3"}}]} =
+              [
+                %{
+                  "kind" => "set_edge",
+                  "item" => %{"max_visits" => 3, "label" => "Redo, at most 3 runs"}
+                }
+              ]} =
                Code.from_part_code({:edge, loop}, changed, document, %{})
     end
 

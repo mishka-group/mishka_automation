@@ -908,14 +908,14 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def site_of(ctx), do: ctx[:site_id]
 
   @doc """
-  The words on a pipe: its name, and for a loop its cap ("Go back, max 2", or the name with
-  ", max 2").
+  The words on a pipe: its name, and for a loop its cap, the runs of its group with the first
+  ("Runs at most 3 times", or the name with ", at most 3 runs").
   """
   @spec pipe_label(map()) :: String.t() | nil
   def pipe_label(%{"max_visits" => cap} = pipe) when is_integer(cap) do
     case pipe["label"] do
-      name when name in [nil, ""] -> gettext("Go back, max %{cap}", cap: cap)
-      name -> gettext("%{name}, max %{cap}", name: name, cap: cap)
+      name when name in [nil, ""] -> gettext("Runs at most %{cap} times", cap: cap)
+      name -> gettext("%{name}, at most %{cap} runs", name: name, cap: cap)
     end
   end
 
@@ -1709,8 +1709,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
     ceiling = Defaults.loop_ceiling()
 
     case cap do
-      cap when cap < 1 or cap > ceiling ->
-        {:error, gettext("A loop goes round from 1 to %{max} times.", max: ceiling)}
+      cap when cap < 2 or cap > ceiling ->
+        {:error, MishkaAutomation.Workflow.Draft.loop_words(ceiling)}
 
       _cap ->
         label_rule(item)

@@ -326,9 +326,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     |> Map.merge(%{
       group: groups_group(),
       detail:
-        gettext("A loop goes round from 1 to %{max} times, so no run goes round forever.",
-          max: Defaults.loop_ceiling()
-        ),
+        MishkaAutomation.Workflow.Draft.loop_words(Defaults.loop_ceiling()) <>
+          " " <> gettext("So no run goes round forever."),
       suggestion: gettext("Give the loop a cap in the pipe's Inspector.")
     })
     |> with_fixes(fixes)
@@ -1244,7 +1243,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   def answer_field,
     do: %{"name" => "answer", "label" => gettext("Answer"), "type" => "text", "required" => true}
 
-  defp loop_cap, do: min(Defaults.get().loops.default, Defaults.loop_ceiling())
+  defp loop_cap, do: Defaults.loop_runs()
 
   defp defaults_of(at, node) do
     settings =

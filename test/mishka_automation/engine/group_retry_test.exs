@@ -188,7 +188,7 @@ defmodule MishkaAutomation.Engine.GroupRetryTest do
       "steps" => [work("score", "start") | steps],
       "pipes" => [
         %{"from" => "start", "to" => "check"},
-        %{"from" => "check", "to" => "start", "max_visits" => 1, "at_cap" => "pipe"}
+        %{"from" => "check", "to" => "start", "max_visits" => 2, "at_cap" => "pipe"}
       ]
     }
   end

@@ -664,20 +664,20 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              MishkaAutomation.Workflow.Draft.compile(draft)
   end
 
-  test "a loop with no cap is capped at 2", ctx do
+  test "a loop with no cap is capped at 3 runs, the first counted", ctx do
     pipes = @draft["pipes"] ++ [%{"from" => "decide", "to" => "decide"}]
     doc = @draft["steps"] |> with_steps(@draft["groups"], pipes) |> document()
 
-    assert [%{edge: edge, fixes: [%{fix: "cap", label: "Cap it at 2"}]}] =
+    assert [%{edge: edge, fixes: [%{fix: "cap", label: "Cap it at 3"}]}] =
              ruled(Audit.findings(doc, ctx(ctx)), "loop_cap")
 
-    assert {:ops, ops, "Fixed: capped a loop at 2"} =
+    assert {:ops, ops, "Fixed: capped a loop at 3"} =
              Audit.fix("loop_cap", "cap", [{:edge, edge}], doc, ctx(ctx))
 
     fixed = applied(doc, ops)
     assert ruled(Audit.findings(fixed, ctx(ctx)), "loop_cap") == []
 
-    assert %{label: "Go back, max 2", max_visits: 2, data: %{"kind" => "loop"}} =
+    assert %{label: "Runs at most 3 times", max_visits: 3, data: %{"kind" => "loop"}} =
              Enum.find(fixed.edges, &(&1.id == edge))
   end
 

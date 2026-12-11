@@ -273,8 +273,9 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {"pipe__2", "post", "true"} in paths(attrs)
       assert {"approve", "tell", "rejected"} in paths(attrs)
 
-      assert %{"max_visits" => 2, "pipe" => 3} =
-               Enum.find(attrs["edges"], &(&1["from"] == "pipe__2" and &1["on"] == "false"))
+      assert %{"max_visits" => 1, "pipe" => 3} =
+               Enum.find(attrs["edges"], &(&1["from"] == "pipe__2" and &1["on"] == "false")),
+             "a cap of 2 runs counts the first, so the edge goes back once"
 
       assert {:ok, _definition} = Definition.builder(attrs)
     end

@@ -144,15 +144,22 @@ defmodule MishkaAutomation.Settings.Defaults do
   end
 
   @doc """
-  The most rounds a loop may go: the loops' `max`, never above the `loops` ceiling. A pipe's
-  `max_visits` is from 1 to this; the draft, the builder's pipe rail and its Code view all say so
-  with this one number.
+  The most runs a loop's group may make, the first run counted: the loops' `max`, never above the
+  `loops` ceiling. A pipe's `max_visits` is from 2 to this (a loop that runs its group once goes
+  nowhere); the draft, the builder's pipe rail and its Code view all say so with this one number.
   """
   @spec loop_ceiling() :: pos_integer()
   def loop_ceiling do
     %{loops: %{max: max}, ceilings: %{loops: hard}} = get()
     min(max, hard)
   end
+
+  @doc """
+  The runs a new loop's group makes, the first run counted: one more than the times a run may be
+  sent back (`loops.default`), never above `loop_ceiling/0`.
+  """
+  @spec loop_runs() :: pos_integer()
+  def loop_runs, do: min(get().loops.default + 1, loop_ceiling())
 
   @doc """
   The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
