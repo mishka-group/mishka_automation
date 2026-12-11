@@ -131,7 +131,7 @@ SPDX-License-Identifier: Apache-2.0
 <main>
 <h1>The workflow builder, step by step</h1>
 <p class="lead">This guide walks through every part of the Mishka Automation workflow builder, in the order you meet it. Each screenshot comes from the running app. Each label, option and default also comes from the app or from the source in <code>lib/</code>. Where the screen and the code disagree, or something is missing, it is listed in <a href="#gaps">Known gaps</a>.</p>
-<p class="meta">Taken on 2026-12-10 and 2026-12-11 from the dev site at <code>localhost:4030</code>, level 1 workflows, signed in as a master, in a 1440 pixel wide window. The demo is the dev workflow "Lua demo: score and retry". The pictures retaken on 2026-12-11 (the Library, the step Setups with their chips, the value picker, Tidy up, the latest run, the Lua autocomplete, the group level, the loop dialogs and the loop pipe, the any-way events and the sandbox notes) use a scratch workflow named "E2E l1 builder guide" on a site that may also write Elixir, so their code boxes show <strong>Written in</strong>. The older ones use a scratch workflow named "Builder guide scratch".</p>
+<p class="meta">Taken on 2026-12-10 and 2026-12-11 from the dev site at <code>localhost:4030</code>, level 1 workflows, signed in as a master, in a 1440 pixel wide window. The demo is the dev workflow "Lua demo: score and retry"; its pictures, and the "loop added" one, were retaken on 2026-12-11 from a copy of it, "Lua demo: score and retry (copy)", so the demo itself stays as it is. The other pictures retaken on 2026-12-11 (the Library, the step Setups with their chips, the value picker, Tidy up, the latest run, the Lua autocomplete, the group level, the loop dialogs and the loop pipe, the any-way events and the sandbox notes) use a scratch workflow named "E2E l1 builder guide" on a site that may also write Elixir, so their code boxes show <strong>Written in</strong>. The older ones use a scratch workflow named "Builder guide scratch".</p>
 
 <!-- 1 -->
 <h2 id="layout">1. Where it lives and the layout</h2>
@@ -585,7 +585,7 @@ return { received = data.input }</code></pre>
   <figcaption>The loop dialog, filled in.</figcaption>
 </figure>
 <figure>
-  <img src="images/canvas-loop-added.webp" loading="lazy" alt="The canvas after a loop was added: a dashed orange line from the lower group back to the first, with a label that reads like Try again, max 3 (taken before the label became at most 3 runs).">
+  <img src="images/canvas-loop-added.webp" loading="lazy" alt="The canvas after a loop was added: a dashed orange line from Check twice back to Start labelled Try again, at most 3 runs, the new loop in the Layers panel, and the note The loop Try again was added to the draft.">
   <figcaption>A loop on the canvas: dashed and orange, going back.</figcaption>
 </figure>
 
@@ -608,7 +608,7 @@ return { received = data.input }</code></pre>
 </figure>
 
 <h4>Reading a loop label</h4>
-<p>The canvas label is "<em>name</em>, at most <em>N</em> runs" ("At most <em>N</em> runs" with no name, as on its badge). "Score again, at most 3 runs" means the pipe is named "Score again" and its group runs at most 3 times, the first run counted, so the run goes back at most twice. The cap is a safety limit. The expression usually stops the loop first (section 6). (The demo pictures and the "loop added" picture were taken before the label changed, so they still read "max 3".)</p>
+<p>The canvas label is "<em>name</em>, at most <em>N</em> runs" ("At most <em>N</em> runs" with no name, as on its badge). "Score again, at most 3 runs" means the pipe is named "Score again" and its group runs at most 3 times, the first run counted, so the run goes back at most twice. The cap is a safety limit. The expression usually stops the loop first (section 6).</p>
 
 <h4>Keep every round</h4>
 <p>A loop pipe's Inspector has <strong>Keep every round</strong> (<code>keep_rounds</code>). Off, a step the loop runs again keeps only its last round at <code>steps.&lt;id&gt;</code>. On, it also keeps every round, in order, at <code>steps.&lt;id&gt;.rounds</code>: one entry per round with <code>round</code> (1 the first time), <code>outcome</code> and <code>output</code>, so the group after the loop reads all of them. Every step reads <code>round</code> (in <code>input()</code>, a condition's path, or <code>{{round}}</code> in a setting): how many times it has run in this run, 1 the first time. The Lua loop expression's own <code>round</code> stays the rounds already gone, 0 the first time.</p>
@@ -677,7 +677,7 @@ return { received = data.input }</code></pre>
 <h2 id="demo">6. Walkthrough: "Lua demo: score and retry"</h2>
 <p>This workflow scores a text by its length. If the text is short, it checks twice and goes round again, at most three passes. The demo is only read here, never edited.</p>
 <figure>
-  <img src="images/demo-canvas-latest-run.webp" loading="lazy" alt="The demo workflow on the canvas: a Start group with By hand and Score the input, a Check twice group with two Write to the log steps and the badge at the same time, a grey pipe between them and an orange dashed loop below labelled Score again, max 3.">
+  <img src="images/demo-canvas-latest-run.webp" loading="lazy" alt="The demo workflow on the canvas: a Start group with By hand and Score the input, a Check twice group with two Write to the log steps and the badge at the same time, a grey pipe between them and an orange dashed loop below labelled Score again, at most 3 runs, and the latest run at the bottom.">
   <figcaption>The demo: two groups, one pipe and one loop.</figcaption>
 </figure>
 
@@ -695,13 +695,13 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 
 <h3>Step 2: "Check twice" (Together)</h3>
-<p>The second group runs <strong>Together</strong> (badge "at the same time"). It holds two Write to the log steps. The first writes "First check done" at level info. The second writes "Second check done". <strong>Done when</strong> is <strong>An expression</strong> (pictured as "A Lua expression"), written in Lua, with <code>ok &gt;= 2</code>: the group is done when two branches finished well.</p>
+<p>The second group runs <strong>Together</strong> (badge "at the same time"). It holds two Write to the log steps. The first writes "First check done" at level info. The second writes "Second check done". <strong>Done when</strong> is <strong>An expression</strong>, written in Lua, with <code>ok &gt;= 2</code>: the group is done when two branches finished well.</p>
 <figure>
-  <img src="images/demo-check-twice-group.webp" loading="lazy" alt="The Inspector of the Check twice group: How its steps run is Together, and Done when is A Lua expression.">
+  <img src="images/demo-check-twice-group.webp" loading="lazy" alt="The Inspector of the Check twice group: How its steps run is Together, and Done when is An expression.">
   <figcaption>"Check twice", top.</figcaption>
 </figure>
 <figure>
-  <img src="images/demo-check-twice-bottom.webp" loading="lazy" alt="The Done when Lua editor of Check twice with the expression ok >= 2, and the sentence about the names it reads.">
+  <img src="images/demo-check-twice-bottom.webp" loading="lazy" alt="The lower Inspector of Check twice: Written in set to Lua, the Done when editor with the expression ok >= 2, and the sentence about the names it reads.">
   <figcaption>"Check twice": Done when <code>ok &gt;= 2</code>.</figcaption>
 </figure>
 <figure>
@@ -710,11 +710,11 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 
 <h3>Step 3: the pipe and the loop</h3>
-<p>A grey "Always" pipe goes from Start to Check twice. The loop "Score again, at most 3 runs" (pictured as "max 3") goes back from Check twice to Start. It is a <strong>Loop while an expression</strong> (pictured as "Loop while Lua") with this expression:</p>
+<p>A grey "Always" pipe goes from Start to Check twice. The loop "Score again, at most 3 runs" goes back from Check twice to Start. It is a <strong>Loop while an expression</strong> with this expression:</p>
 <pre><code>round &lt; 2 and not steps.lua.output.result.long</code></pre>
 <p>It goes round again while fewer than 2 rounds have gone and the text was not long. <code>round</code> is 0 after the first pass. So a short text gives three passes: after pass 1 (round 0) and pass 2 (round 1) it goes back, and after pass 3 (round 2) it stops. The cap is 3 runs and "When the rounds are used up" is "Take the next pipe", so the cap would stop it after pass 3 too.</p>
 <figure>
-  <img src="images/demo-loop-pipe.webp" loading="lazy" alt="The Inspector of the loop pipe Score again, max 3: at most 3 rounds, When the rounds are used up set to Take the next pipe, and the Lua editor with the expression.">
+  <img src="images/demo-loop-pipe.webp" loading="lazy" alt="The Inspector of the loop pipe Score again, at most 3 runs: When the rounds are used up set to Take the next pipe, Written in set to Lua, and the editor with the expression.">
   <figcaption>The loop pipe's Inspector.</figcaption>
 </figure>
 <figure>
@@ -740,18 +740,18 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 <p>While it runs, a banner reads "Try in the sandbox", the run number and where it waits, with <strong>Open the run</strong> and <strong>Back to editing</strong>. The canvas shows each step as it runs, and the toolbar and Publish are dimmed: nothing can be changed until you go back to editing.</p>
 <figure>
-  <img src="images/sandbox-running-hi.webp" loading="lazy" alt="The canvas during the try: a banner that reads Sandbox run and waits at Check twice, A Lua expression, with Open the run and Back to editing, and dimmed toolbar buttons.">
+  <img src="images/sandbox-running-hi.webp" loading="lazy" alt="The canvas during the try: a banner that reads Try in the sandbox and that the sandbox run is running Check twice: Done when (An expression), with Open the run and Back to editing, and dimmed toolbar buttons.">
   <figcaption>The try, running.</figcaption>
 </figure>
 <figure>
-  <img src="images/sandbox-finished-hi.webp" loading="lazy" alt="The canvas after the try: the banner says It finished well in 0 s, and the bottom bar shows the run with Open the run.">
+  <img src="images/sandbox-finished-hi.webp" loading="lazy" alt="The canvas after the try: the banner says It finished well in 1 s, and the bottom bar shows the run with Open the run.">
   <figcaption>The try, finished.</figcaption>
 </figure>
 <p>On the run page for "hi" the timeline has the three passes. The Lua step's "What it received" has <code>"input": {"input": "hi"}</code> and its "What it handed on" is:</p>
 <pre><code>{ "log": ["scored 2"], "result": { "long": false, "score": 2 } }</code></pre>
-<p>Round 1: score 2, long false. <code>not long</code> is true and <code>round &lt; 2</code> is true, so the run goes back. Rounds 2 and 3 do the same, and the "What each step did" table shows a "round 2" and a "round 3" badge on each repeat. After pass 3 the journal reads "Check twice: An expression: 2 of 2 branches ended well", then "Run finished well".</p>
+<p>Round 1: score 2, long false. <code>not long</code> is true and <code>round &lt; 2</code> is true, so the run goes back. Rounds 2 and 3 do the same, and the "What each step did" table shows a "round 2" and a "round 3" badge on each repeat. After pass 3 the journal reads "Check twice: Done when (An expression): 2 of 2 branches ended well", then "Run finished well".</p>
 <figure>
-  <img src="images/run-hi-top.webp" loading="lazy" alt="The run page for the hi run: a Sandbox badge, a timeline with Score the input, the steps Check twice made, two Write to the log steps and the loop's check, all Done.">
+  <img src="images/run-hi-top.webp" loading="lazy" alt="The run page for the hi run: a Sandbox badge and a timeline with Score the input, Check twice: start the branches at the same time, two Write to the log steps, Check twice: Done when (An expression) and Score again (loop back to Start), all Done.">
   <figcaption>Run page, top.</figcaption>
 </figure>
 <figure>
