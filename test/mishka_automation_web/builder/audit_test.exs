@@ -2,6 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+defmodule MishkaAutomation.Test.AuditStepPlugin do
+  @moduledoc false
+  def call(data), do: {:reply, data}
+end
+
 defmodule MishkaAutomation.Test.AuditToDoPlugin do
   @moduledoc false
 
@@ -1178,6 +1183,23 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
       assert detail =~ "waits for a person"
       assert suggestion =~ "Settings tab"
+    end
+
+    test "a site with step plugins is warned they do not run in memory", ctx do
+      {:ok, _on} =
+        MishkaCmsCore.Settings.put(MishkaAutomation.Memory.sites_key(), [ctx.site.id])
+
+      :ok = plug_in("automation:step:before_run", MishkaAutomation.Test.AuditStepPlugin)
+
+      [warning] =
+        @draft
+        |> in_memory()
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+        |> ruled("memory_pipeline")
+
+      assert warning.level == :warning
+      assert warning.detail =~ "A memory run calls none of them"
     end
 
     test "a durable workflow has no Run mode finding", ctx do

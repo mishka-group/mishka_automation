@@ -19,12 +19,16 @@ defmodule MishkaAutomation.Memory.Plan do
   |---|---|
   | `memory_waits` | a step that waits: Ask for approval, Ask a question, Recover, Caught, or a Wait longer than `memory.max_delay_ms` |
   | `memory_asks` | the level gate would ask a person before the step, at the workflow's level |
-  | `memory_step_type` | a step whose type has not said `memory: true`, or whose settings it refuses (`MishkaAutomation.StepType.memory/1`) |
+  | `memory_step_type` | a step whose type has not said `memory: true`, whose effects are delivered after the run (`repeat: :ours`), or whose settings it refuses (`MishkaAutomation.StepType.memory/1`) |
   | `memory_group` | a together or for-each group (not in memory runs yet) |
   | `memory_trigger` | a start other than a webhook, a CMS event or by hand: a schedule or a signal needs rows |
   | `memory_loop` | a loop whose cap is above `memory.max_loops` |
   | `memory_script` | a Lua script that calls an action, or any Lua on a site that turned Lua off |
   | `memory_retry` | a step whose own retry waits longer than `memory.max_delay_ms` between tries |
+
+  The Audit adds one warning of its own beside these, `memory_pipeline`, when the site has a
+  plugin on a step event (`MishkaAutomation.Settings.Pipeline.plugged?/1`): a memory run calls
+  none of them.
 
   `memory_retry` reads a step's own `retry` as the builder's draft keeps it (`retry:` in `opts`);
   a version keeps every step's retry filled, so a plan tries a failed step again at once, at most

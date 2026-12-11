@@ -12,6 +12,11 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
     * on `MishkaAutomation.Workflow`: one deleted, or one whose `state`, `level`, `live_mode`,
       live version or `memory_at_once` changed (a publish, a pause, a level, a cap).
 
+  A connection (`MishkaAutomation.Connection`) deleted, or whose name, kind, options, address,
+  secret, end or pause changed, has every node forget the site's connections opened for memory
+  runs (`MishkaAutomation.Memory.Connections.forget/1`); a use, which moves only its times, tells
+  nothing.
+
   A workflow deleted, archived or moved to durable runs also has every node retire the plan it
   keeps (`MishkaAutomation.Memory.Plan.retire/1`), so it is erased a minute later.
 
@@ -24,6 +29,8 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
   alias Ash.Notifier.Notification
   alias MishkaAutomation.Memory.Triggers
 
+  @connection [:name, :kind, :options, :base_url, :sealed_secret, :ends_at, :paused_at]
+
   @watched %{
     MishkaAutomation.Trigger => [:type, :settings, :on, :dedupe, :secret, :removed_at],
     MishkaAutomation.Workflow => [:state, :level, :live_mode, :live_version_id, :memory_at_once]
@@ -34,6 +41,13 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
       when is_map_key(@watched, resource) do
     if moves?(notification, @watched[resource]), do: Triggers.forget(workflow_id(notification))
     if retires?(notification), do: Triggers.retire(notification.data.id)
+    :ok
+  end
+
+  def notify(%Notification{resource: MishkaAutomation.Connection} = notification) do
+    if moves?(notification, @connection),
+      do: MishkaAutomation.Memory.Connections.forget(notification.data.site_id)
+
     :ok
   end
 

@@ -30,6 +30,11 @@ defmodule MishkaAutomation.StepType.Http do
   until a person does. Any other refusal (a paused connection, its calls a minute used up) is
   tried again as the rule says.
 
+  In a memory run (`MishkaAutomation.Memory`) the connection comes from the node's memory
+  (`MishkaAutomation.Memory.Connections`): no row is read or written, so its last use and its
+  calls are not kept. The call waits at most what is left of the run's time (its context's
+  `:deadline`), when that is less than `timeout_ms`.
+
   ## Placeholders
 
   The address, the body and each header's value may hold `{{path}}` placeholders, filled from the
@@ -162,18 +167,6 @@ defmodule MishkaAutomation.StepType.Http do
       {false, _receiver} -> :keyed
     end
   end
-
-  @impl MishkaAutomation.StepType
-  @doc """
-  Whether a step with these stored settings runs in a memory run: a call to an address does; one
-  through a connection does not, since signing it reads the connection's secret from the database.
-  """
-  def memory_of(%{"connection" => name}) when is_binary(name) and name != "",
-    do:
-      {false,
-       gettext("A call through a connection does not run in memory yet: call the address itself.")}
-
-  def memory_of(_settings), do: true
 
   defp reads?(settings) do
     method = settings |> Map.get("method", "GET") |> to_string() |> String.upcase()
@@ -351,7 +344,10 @@ defmodule MishkaAutomation.StepType.Http do
 
   @impl Jido.Action
   def run(%{settings: settings} = params, context) do
-    request = filled(settings, Map.get(params, :input) || %{}, context)
+    request =
+      settings
+      |> filled(Map.get(params, :input) || %{}, context)
+      |> in_time(context[:deadline])
 
     case Enum.all?(Map.values(request.headers), &header_value?/1) do
       true -> request |> send_request(settings, context) |> with_made(request)
@@ -382,6 +378,27 @@ defmodule MishkaAutomation.StepType.Http do
 
   defp filled_header_error,
     do: gettext("A header's value, once its placeholders are filled, is not one line of text.")
+
+  defp in_time(request, nil), do: request
+
+  defp in_time(request, deadline) do
+    left = max(deadline - System.monotonic_time(:millisecond), 1)
+    %{request | timeout_ms: min(request.timeout_ms || left, left)}
+  end
+
+  defp send_request(request, %{connection: name} = settings, %{memory: true} = context)
+       when is_binary(name) and name != "" do
+    case MishkaAutomation.Memory.Connections.signed(context.site_id, name, request.url) do
+      {:ok, %{url: url, attach: attach}} ->
+        request
+        |> Map.merge(%{url: url, attach: attach})
+        |> Net.request()
+        |> answered(settings.expect_status)
+
+      {:error, sentence} ->
+        {:error, sentence}
+    end
+  end
 
   defp send_request(request, %{connection: name} = settings, context)
        when is_binary(name) and name != "" do

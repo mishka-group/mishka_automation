@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Test.Hooks.MemorySteps do
                [
                  MishkaAutomation.Test.MemorySteps.Tries,
                  MishkaAutomation.Test.MemorySteps.Unsafe,
-                 MishkaAutomation.Test.MemorySteps.Durable
+                 MishkaAutomation.Test.MemorySteps.Durable,
+                 MishkaAutomation.Test.MemorySteps.Ours
                ]
        }}
 end
@@ -22,19 +23,23 @@ end
 defmodule MishkaAutomation.Test.MemorySteps do
   @moduledoc """
   Step types an extension would add, for the memory-run tests (#142): `test.memory_tries` and
-  `test.memory_unsafe` say `memory: true`, `test.memory_durable` does not. Each tells the pid in
-  the run's `input.pid` that it ran (`{:tried, step_id, visit, key}`) and answers what
-  `input.answer` names: `"ok"`, `"again"` (a failure another try may fix), `"final"` (one it
-  will not), `"nap"` (a wait of 10 ms, then `ok`), `"ask"` (a wait for a person), `"raise"`, or
-  `"hold"` (it waits for the message `:go`, then `ok`), or `"trap"` (it traps exits, then holds).
+  `test.memory_unsafe` say `memory: true`, `test.memory_durable` does not, and
+  `test.memory_ours` says it but delivers its effects after the run (`repeat: :ours`). Each tells
+  the pid in the run's `input.pid` that it ran (`{:tried, step_id, visit, key}`, then
+  `{:context, context}`) and answers what `input.answer` names: `"ok"`, `"again"` (a failure
+  another try may fix), `"final"` (one it will not), `"nap"` (a wait of 10 ms, then `ok`), `"ask"`
+  (a wait for a person), `"raise"`, `"effects"` (`ok` with an effect to deliver), or `"hold"` (it
+  waits for the message `:go`, then `ok`), or `"trap"` (it traps exits, then holds).
   """
 
   @doc false
   def answer(%{input: data}, context) do
     input = data["input"] || %{}
 
-    if is_pid(input["pid"]),
-      do: send(input["pid"], {:tried, context.step_id, context.visit, context.key})
+    if is_pid(input["pid"]) do
+      send(input["pid"], {:tried, context.step_id, context.visit, context.key})
+      send(input["pid"], {:context, context})
+    end
 
     answered(input["answer"] || "ok", context)
   end
@@ -60,6 +65,9 @@ defmodule MishkaAutomation.Test.MemorySteps do
       :go -> answered("ok", context)
     end
   end
+
+  defp answered("effects", _context),
+    do: {:ok, %{outcome: "ok", output: %{}, effects: [%{"to" => "someone"}]}}
 
   defp answered("trap", context) do
     Process.flag(:trap_exit, true)
@@ -111,5 +119,24 @@ defmodule MishkaAutomation.Test.MemorySteps do
 
     @impl Jido.Action
     def run(params, context), do: MishkaAutomation.Test.MemorySteps.answer(params, context)
+  end
+
+  defmodule Ours do
+    @moduledoc false
+    use MishkaAutomation.StepType,
+      key: "test.memory_ours",
+      label: "Ours",
+      summary: "Says it runs in memory, but its effects are delivered after the run.",
+      kind: :tool,
+      effect: :undoable,
+      repeat: :ours,
+      memory: true,
+      outcomes: ["ok"]
+
+    @impl Jido.Action
+    def run(params, context), do: MishkaAutomation.Test.MemorySteps.answer(params, context)
+
+    @impl MishkaAutomation.StepType
+    def deliver(_payload, _context), do: :ok
   end
 end

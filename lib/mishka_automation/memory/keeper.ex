@@ -6,15 +6,16 @@ defmodule MishkaAutomation.Memory.Keeper do
   @moduledoc """
   The owner of memory runs' tables on this node (#142, ADR 0017), first child of
   `MishkaAutomation.Memory.Supervisor`. It makes every table as it starts
-  (`MishkaAutomation.Memory.Admission`, `MishkaAutomation.Memory.Gate`,
+  (`MishkaAutomation.Memory.Admission`, `MishkaAutomation.Memory.Connections`,
+  `MishkaAutomation.Memory.Gate`,
   `MishkaAutomation.Memory.Stats`, `MishkaAutomation.Memory.Triggers`,
   `MishkaAutomation.Memory.Plan`), so the tables live and die with it, and with them the runs they
   count: the supervisor is `rest_for_one`.
 
   It takes no call; nothing waits for it. It hears:
 
-    * the notices on `"automation:memory"`, and forgets the trigger entries they name or retires
-      the plan they name;
+    * the notices on `"automation:memory"`, and forgets the trigger entries, the opened
+      connections or retires the plan they name;
     * a changed setting (`"setting:updated"`, `"setting:destroyed"`) under `automation.`, a
       changed blocklist (`"automation:block_rule:changed"`) and a step type turned off or on
       (`"automation:step_type_switch:changed"`), and drops the gate row of its site, or of every
@@ -39,7 +40,7 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   use GenServer
 
-  alias MishkaAutomation.Memory.{Admission, Gate, Plan, Stats, Triggers}
+  alias MishkaAutomation.Memory.{Admission, Connections, Gate, Plan, Stats, Triggers}
 
   @tasks MishkaAutomation.Memory.Tasks
   @tick 1_000
@@ -59,6 +60,7 @@ defmodule MishkaAutomation.Memory.Keeper do
   def init(_opts) do
     Process.flag(:message_queue_data, :off_heap)
     :ok = Admission.tables()
+    :ok = Connections.tables()
     :ok = Gate.tables()
     :ok = Stats.tables()
     :ok = Triggers.tables()
@@ -98,6 +100,11 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   def handle_info({:automation_memory, :forget, workflow_id}, state) do
     Triggers.drop(workflow_id)
+    {:noreply, state}
+  end
+
+  def handle_info({:automation_memory, :connections, site_id}, state) do
+    Connections.drop(site_id)
     {:noreply, state}
   end
 

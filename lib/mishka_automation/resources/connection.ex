@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Connection do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub],
+    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.MemoryNotices],
     extensions: [AshOban],
     fragments: [MishkaAutomation.Resources.Fragments.ConnectionAdmin]
 

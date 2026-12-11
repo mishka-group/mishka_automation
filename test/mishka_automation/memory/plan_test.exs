@@ -80,8 +80,10 @@ defmodule MishkaAutomation.Memory.PlanTest do
     assert rules([%{"id" => "x", "type" => "test.memory_durable"}]) == ["memory_step_type"]
     assert rules([%{"id" => "n", "type" => "notify"}]) == ["memory_step_type"]
 
+    assert rules([%{"id" => "o", "type" => "test.memory_ours"}]) == ["memory_step_type"]
+
     assert rules([%{"id" => "h", "type" => "http", "settings" => %{"connection" => "shop"}}]) ==
-             ["memory_step_type"]
+             []
 
     assert rules([%{"id" => "d", "type" => "delay", "settings" => %{"mode" => "until"}}]) ==
              ["memory_step_type"]

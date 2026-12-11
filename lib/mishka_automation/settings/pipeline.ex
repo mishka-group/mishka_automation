@@ -210,6 +210,21 @@ defmodule MishkaAutomation.Settings.Pipeline do
   defp own_on?(hook), do: hook.on?
 
   @doc """
+  Whether the engine calls any plugin around a step of `site_id`, on any of the three step
+  events (`chain/2`), as a memory run would not (the Audit's `memory_pipeline`).
+  """
+  @spec plugged?(String.t() | nil) :: boolean()
+  def plugged?(site_id), do: Enum.any?(Map.keys(@events), &(called(&1, site_id) != []))
+
+  defp called(event, site_id) do
+    case chain(event, site_id) do
+      :none -> []
+      :installer -> ModuleStateCompiler.event_module(event).initialize().plugins
+      modules -> modules
+    end
+  end
+
+  @doc """
   The plugins the engine calls on `event` for `site_id`: `:none` when no plugin is on the event,
   `:installer` when the site keeps the installer's compiled chain as it is (or it cannot run), else the plugin
   modules to call, in order (see the moduledoc). A step event follows the site's order and

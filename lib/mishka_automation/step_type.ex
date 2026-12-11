@@ -356,8 +356,8 @@ defmodule MishkaAutomation.StepType do
       optional: true,
       doc: """
       For a type that says `memory: true`: whether one step of it, by its stored settings (string
-      keys), may run in a memory run, or `{false, why}` with the sentence the Audit shows. An
-      HTTP call through a connection may not (its secret is read from the database).
+      keys), may run in a memory run, or `{false, why}` with the sentence the Audit shows. A type
+      whose effects are ours (`repeat: :ours`) may not, whatever it says.
       """
 
     callback :prepared, [settings :: struct() | nil], term(),
@@ -553,8 +553,9 @@ defmodule MishkaAutomation.StepType do
 
   @doc """
   Whether `step` (a stored step, `%{"type" => key, "settings" => map}`) may run in a memory run:
-  its type says `memory: true` and, when it has `c:memory_of/1`, its settings allow it. `false`
-  with the sentence why otherwise; a type that is gone may not.
+  its type says `memory: true`, its effects are not ours (`repeat: :ours`, delivered from the
+  outbox a memory run has none of) and, when it has `c:memory_of/1`, its settings allow it.
+  `false` with the sentence why otherwise; a type that is gone may not.
   """
   @spec memory(map()) :: true | {false, String.t()}
   def memory(%{"type" => type} = step) do
@@ -563,6 +564,13 @@ defmodule MishkaAutomation.StepType do
       :error -> {false, gettext("Its step type is not installed.")}
     end
   end
+
+  defp memory_of(_module, %{memory: true, repeat: :ours}, _settings),
+    do:
+      {false,
+       gettext(
+         "Its effects are delivered after the run from the outbox, which a memory run does not keep: make this workflow durable."
+       )}
 
   defp memory_of(module, %{memory: true}, settings) do
     case function_exported?(module, :memory_of, 1) do

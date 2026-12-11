@@ -102,6 +102,38 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
     end
   end
 
+  @doc """
+  The connection `name` of `site_id` opened for memory runs (#142, ADR 0017): `{:ok, %{connection:,
+  attach:}}`, `attach` signing a request with its kind's `attach/3`, the secret inside it, or
+  `{:error, why, sentence}` as the action refuses. One read; `MishkaAutomation.Memory.Connections`
+  keeps the answer in this node's memory until the connection changes, so a memory run reads no
+  row. It tells `[:mishka_cms, :automation_connection, :opened]` with `:site_id`, `:connection`
+  and `run_id: nil`.
+  """
+  @spec for_memory(String.t(), String.t()) ::
+          {:ok, %{connection: Connection.t(), attach: (Req.Request.t() -> Req.Request.t())}}
+          | {:error, atom(), String.t()}
+  def for_memory(site_id, name) do
+    with {:ok, connection} <- found(site_id, name),
+         {:ok, kind} <- usable(connection),
+         {:ok, secret} <- opened(connection) do
+      meta = %{site_id: site_id, run_id: nil, connection: name}
+      :telemetry.execute([:mishka_cms, :automation_connection, :opened], %{}, meta)
+      settings = settings(kind, connection)
+      kept = %{connection | sealed_secret: nil}
+      {:ok, %{connection: kept, attach: &kind.attach(&1, settings, secret)}}
+    end
+  end
+
+  @doc """
+  The address a request of `connection` to `url` goes to: `{:ok, address}`, `url` put under the
+  connection's own address when it is a path, or `{:error, :other_host, sentence}` when it would
+  leave that host.
+  """
+  @spec address_of(Connection.t(), String.t() | nil) ::
+          {:ok, String.t()} | {:error, :other_host, String.t()}
+  def address_of(connection, url), do: address(connection, url)
+
   defp found(site_id, name) do
     Connection
     |> Ash.Query.filter(name == ^name)

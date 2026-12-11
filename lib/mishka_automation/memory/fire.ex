@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Memory.Fire do
   In order:
 
     1. the trigger is on and not removed, Automation is on for the site
-       (`MishkaAutomation.Settings.Switch`) and the workflow is live, else `{:skipped, sentence}`;
+       (`MishkaAutomation.Settings.Switch`), the workflow is live, and the event was not made by
+       a run of this same workflow while its trigger does not say `own_changes: "start"`
+       (`MishkaAutomation.Engine.Origin.not_own/3`), else `{:skipped, sentence}`;
     2. the same event id was not heard by this node's trigger within ten minutes, while the
        trigger keeps `dedupe` (`MishkaAutomation.Memory.Triggers.first?/2`), else
        `{:repeated, sentence}`. The id is forgotten again when the start is refused, or when the
@@ -34,6 +36,7 @@ defmodule MishkaAutomation.Memory.Fire do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.{Plan, Triggers}
   alias MishkaAutomation.Settings.Switch
@@ -50,12 +53,14 @@ defmodule MishkaAutomation.Memory.Fire do
 
   @doc """
   Fires the trigger of `entry` (`MishkaAutomation.Memory.Triggers.entry/2`) with `event_id` and
-  `payload`. `opts`: `:wait` (`true` to wait for the run's answer) and `:started_by_kind`
-  (`:webhook`, `:event`).
+  `payload`. `opts`: `:wait` (`true` to wait for the run's answer), `:started_by_kind`
+  (`:webhook`, `:event`), and for a CMS event a run caused, its `:origin` and the `:depth` the
+  new run is at.
   """
   @spec fire(map(), String.t() | nil, map(), keyword()) :: fired()
   def fire(%{trigger: trigger, workflow: workflow}, event_id, payload, opts \\ []) do
     with :ok <- live(trigger, workflow),
+         :ok <- Origin.not_own(trigger, workflow.id, Origin.from(opts[:origin])),
          {:ok, seen} <- fresh(trigger, event_id) do
       workflow
       |> plan()
@@ -119,7 +124,8 @@ defmodule MishkaAutomation.Memory.Fire do
       started_by_kind: opts[:started_by_kind] || :webhook,
       level: workflow.level,
       at_once: workflow.memory_at_once,
-      seen: opts[:seen]
+      seen: opts[:seen],
+      depth: opts[:depth]
     ]
 
     case opts[:wait] do

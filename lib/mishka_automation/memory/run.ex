@@ -21,14 +21,21 @@ defmodule MishkaAutomation.Memory.Run do
     * a step reads `input`, `steps`, `trigger` and `round` (how many times it ran in this run),
       and a step that keeps its rounds (`keep_rounds`) keeps each under `rounds`;
     * a step that asks to wait until a time (Wait) sleeps in the task when that is within the
-      site's `memory.max_delay_ms`, and is called again with `:resume`; any other wait fails it;
+      site's `memory.max_delay_ms` and the run's time left, and is called again with `:resume`;
+      any other wait fails it;
+    * a step that answers `effects:` (one of a type whose effects are delivered after the run,
+      `repeat: :ours`) fails it, since a memory run has no transaction to keep them in: never
+      dropped silently;
     * before each step the run's deadline and its `max_steps` are read; past either, it ends as
       `:timeout` or `:over_budget`.
 
   A step is handed the context a durable one is (`MishkaAutomation.Engine.Step.given/2`): the
   run's key as `:run_id`, `:step_id`, `:visit`, its stable key `"<run>:<step>:<visit>"` as
   `:key` (so a call that sends it lets the other side drop a repeat), `:site_id`, the person it
-  acts as (`:actor`) and `:memory` (`true`).
+  acts as (`:actor`), `:memory` (`true`), where its writes come from (`:origin`, the workflow,
+  the run's key and the depth of the event that started it, `MishkaAutomation.Engine.Origin`, so a
+  memory step that writes through Ash cannot start an endless chain) and the run's `:deadline`
+  (a monotonic millisecond), which a call out keeps to.
 
   `walk/3` answers `{outcome, answer}`: `:ok` with the last step's output, `:failed`,
   `:timeout` or `:over_budget` with the sentence, and the step it ended at.
@@ -45,8 +52,8 @@ defmodule MishkaAutomation.Memory.Run do
 
   @doc """
   Walks `plan` from the entry of the start `ctx.start_key` with `input`. `ctx` holds `:key` (the
-  run's key), `:site_id`, `:actor`, `:deadline` (a monotonic millisecond), `:max_delay_ms` and
-  `:start_type`.
+  run's key), `:site_id`, `:actor`, `:deadline` (a monotonic millisecond), `:max_delay_ms`,
+  `:start_type`, and `:depth`, the depth of the event that started it (0 when not given).
   """
   @spec walk(Plan.t(), map(), map()) :: {outcome(), map()}
   def walk(%Plan{} = plan, input, ctx) do
@@ -109,6 +116,8 @@ defmodule MishkaAutomation.Memory.Run do
       site_id: state.ctx.site_id,
       actor: state.ctx.actor,
       memory: true,
+      origin: %{workflow_id: state.plan.workflow_id, run_id: key, depth: state.ctx[:depth] || 0},
+      deadline: state.ctx.deadline,
       script_ms: state.ctx[:script_ms],
       script_mb: state.ctx[:script_mb]
     }
@@ -117,6 +126,13 @@ defmodule MishkaAutomation.Memory.Run do
 
   defp put_resume(context, nil), do: context
   defp put_resume(context, resume), do: Map.put(context, :resume, resume)
+
+  defp answer({:ok, %{effects: [_effect | _more]}}),
+    do:
+      {:final,
+       gettext(
+         "The step left an effect to deliver after the run, which a memory run cannot keep: run it durable."
+       )}
 
   defp answer({:ok, %{outcome: outcome, output: output}}), do: {:done, outcome, output}
   defp answer({:ok, %{wait: %{until: %DateTime{} = until}}}), do: {:sleep, until}
@@ -135,14 +151,18 @@ defmodule MishkaAutomation.Memory.Run do
 
   defp again({:sleep, until}, step, state, visit, try) do
     ms = DateTime.diff(until, DateTime.utc_now(), :millisecond)
+    left = state.ctx.deadline - System.monotonic_time(:millisecond)
 
-    case ms <= state.ctx.max_delay_ms do
+    case ms <= min(state.ctx.max_delay_ms, left) do
       true ->
         Process.sleep(max(ms, 0))
         attempt(step, state, visit, try, %{"timeout" => false})
 
       false ->
-        {:final, gettext("A memory run waits at most %{ms} ms.", ms: state.ctx.max_delay_ms)}
+        {:final,
+         gettext("A memory run waits at most %{ms} ms, and never past its own time.",
+           ms: state.ctx.max_delay_ms
+         )}
     end
   end
 

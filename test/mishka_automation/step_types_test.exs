@@ -160,10 +160,7 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert StepType.memory(%{"type" => "http", "settings" => %{"method" => "POST"}})
 
-      assert {false, why} =
-               StepType.memory(%{"type" => "http", "settings" => %{"connection" => "Shop"}})
-
-      assert why =~ "connection"
+      assert StepType.memory(%{"type" => "http", "settings" => %{"connection" => "Shop"}})
 
       assert {false, _why} =
                StepType.memory(%{"type" => "delay", "settings" => %{"mode" => "until"}})

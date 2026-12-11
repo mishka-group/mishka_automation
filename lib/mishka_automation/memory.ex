@@ -123,6 +123,8 @@ defmodule MishkaAutomation.Memory do
       sends the same one); a new one when not given;
     * `:level`, the workflow's level now; `:actor`, the person it acts as (nil for a trigger);
     * `:at_once`, the workflow's own cap of runs in flight (`memory_at_once`), nil for none;
+    * `:depth`, the depth of the event that started it in a chain of workflows
+      (`MishkaAutomation.Engine.Origin`), 0 when not given;
     * `:seen`, `{trigger_id, event_id}` a trigger's dedupe kept for this start, forgotten when the
       run does not end `:ok` (`MishkaAutomation.Memory.Triggers.unsee/1`);
     * `:reply_to`, `{pid, ref}` sent `{ref, outcome, answer}` when the run ends (`call/3`).
@@ -192,6 +194,7 @@ defmodule MishkaAutomation.Memory do
       max_delay_ms: gate.max_delay_ms,
       script_ms: gate.script_ms,
       script_mb: gate.script_mb,
+      depth: opts[:depth] || 0,
       start_key: opts[:start_key] || "trigger",
       start_type: opts[:start_type]
     }

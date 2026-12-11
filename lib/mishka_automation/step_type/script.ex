@@ -126,7 +126,10 @@ defmodule MishkaAutomation.StepType.Script do
   def sandbox_warnings(_settings, _context), do: []
 
   @impl MishkaAutomation.StepType
-  @doc "Its code compiled once for memory runs (`MishkaAutomation.Script.prepare/1`)."
+  @doc """
+  Its code compiled once for memory runs (`MishkaAutomation.Script.prepare/1`). A memory run runs
+  it in its own task, within the site's script limits and the run's time left.
+  """
   def prepared(%{code: code}), do: Script.prepare(code)
 
   @impl Jido.Action
@@ -137,7 +140,8 @@ defmodule MishkaAutomation.StepType.Script do
     opts = [
       input: input,
       settings: given(settings),
-      ms: min(settings.time_limit_ms || context.script_ms, context.script_ms),
+      ms:
+        Enum.min([settings.time_limit_ms || context.script_ms, context.script_ms, left(context)]),
       mb: min(settings.memory_mb || context.script_mb, context.script_mb)
     ]
 
@@ -164,6 +168,11 @@ defmodule MishkaAutomation.StepType.Script do
   end
 
   def run(_params, _context), do: {:error, gettext("A script runs only in a run.")}
+
+  defp left(%{deadline: deadline}) when is_integer(deadline),
+    do: max(deadline - System.monotonic_time(:millisecond), 1)
+
+  defp left(context), do: context.script_ms
 
   defp answered({:ok, done}),
     do: {:ok, %{outcome: "ok", output: %{"result" => done.result, "log" => done.log}}}

@@ -114,9 +114,14 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   defp in_memory(trigger, site_id, arguments) do
     {:ok, entry} = MemoryTriggers.entry(trigger.id, site_id)
 
-    case MemoryFire.fire(entry, arguments[:event_id], arguments[:payload] || %{},
-           started_by_kind: :event
-         ) do
+    fired =
+      MemoryFire.fire(entry, arguments[:event_id], arguments[:payload] || %{},
+        started_by_kind: :event,
+        origin: arguments[:origin],
+        depth: arguments[:depth]
+      )
+
+    case fired do
       :spill -> queue([trigger], arguments)
       _fired -> :ok
     end

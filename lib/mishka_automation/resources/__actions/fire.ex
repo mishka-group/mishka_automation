@@ -109,7 +109,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     locked(workflow, fn ->
       result =
         with :ok <- live(trigger, workflow),
-             :ok <- not_own(trigger, workflow, Origin.from(given[:origin])),
+             :ok <- Origin.not_own(trigger, workflow.id, Origin.from(given[:origin])),
              :ok <- not_repeated(trigger, given[:event_id], given[:once]),
              :ok <- not_too_often(workflow),
              {:ok, actor} <- runs_as(workflow, trigger) do
@@ -212,29 +212,6 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
         {:skipped, gettext("The workflow is not live, so it starts nothing.")}
 
       true ->
-        :ok
-    end
-  end
-
-  defp not_own(_trigger, _workflow, nil), do: :ok
-  defp not_own(%{settings: %{"own_changes" => "start"}}, _workflow, _origin), do: :ok
-
-  defp not_own(trigger, workflow, origin) do
-    case Origin.own?(origin, workflow.id) do
-      true ->
-        Origin.stopped(%{
-          site_id: trigger.site_id,
-          event: trigger.settings["event"],
-          workflow_id: workflow.id,
-          origin: origin,
-          depth: Origin.next_depth(origin),
-          limit: Origin.limit(trigger.site_id),
-          reason: :same_workflow
-        })
-
-        {:skipped, Origin.same_workflow_note()}
-
-      false ->
         :ok
     end
   end

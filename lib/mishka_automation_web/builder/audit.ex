@@ -723,7 +723,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           []
       end
 
-    memory_off(site_id) ++ Enum.map(found, &memory_row/1)
+    memory_off(site_id) ++ memory_pipeline(site_id) ++ Enum.map(found, &memory_row/1)
   end
 
   defp memory(_draft, _ctx), do: []
@@ -755,6 +755,34 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             suggestion:
               gettext(
                 "Ask a master to turn memory runs on for this site, or switch this workflow to durable on its Settings tab."
+              ),
+            fixes: []
+          }
+        ]
+    end
+  end
+
+  # The site's step plugins (Settings, "Step pipeline") are called by the durable walker around
+  # each step; a memory run calls none of them (#142, owner's answer of 2026-12-11).
+  defp memory_pipeline(site_id) do
+    case MishkaAutomation.Settings.Pipeline.plugged?(site_id) do
+      false ->
+        []
+
+      true ->
+        [
+          %{
+            rule: "memory_pipeline",
+            level: :warning,
+            group: run_mode_group(),
+            message: gettext("The site's step plugins do not run in memory"),
+            detail:
+              gettext(
+                "This site has plugins that run before or after each step (Settings, Step pipeline). A memory run calls none of them."
+              ),
+            suggestion:
+              gettext(
+                "If this workflow needs them, switch it to durable on its Settings tab; else nothing to do."
               ),
             fixes: []
           }

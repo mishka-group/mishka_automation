@@ -139,6 +139,37 @@ defmodule MishkaAutomation.Engine.Origin do
   def same_workflow_note, do: gettext("This workflow's own change did not start it again.")
 
   @doc """
+  `:ok` unless the event of `origin` was made by a run of `workflow_id`, the trigger's own, and
+  `trigger` does not say `own_changes: "start"`: then the hop is told (`stopped/1`, reason
+  `:same_workflow`) and the answer is `{:skipped, same_workflow_note()}`. A durable fire
+  (`MishkaAutomation.Resources.Actions.Fire`) and a memory one (`MishkaAutomation.Memory.Fire`)
+  both ask it.
+  """
+  @spec not_own(map(), String.t(), t() | nil) :: :ok | {:skipped, String.t()}
+  def not_own(_trigger, _workflow_id, nil), do: :ok
+  def not_own(%{settings: %{"own_changes" => "start"}}, _workflow_id, _origin), do: :ok
+
+  def not_own(trigger, workflow_id, origin) do
+    case own?(origin, workflow_id) do
+      true ->
+        stopped(%{
+          site_id: trigger.site_id,
+          event: trigger.settings["event"],
+          workflow_id: workflow_id,
+          origin: origin,
+          depth: next_depth(origin),
+          limit: limit(trigger.site_id),
+          reason: :same_workflow
+        })
+
+        {:skipped, same_workflow_note()}
+
+      false ->
+        :ok
+    end
+  end
+
+  @doc """
   Says once that a hop was refused (see the moduledoc): the telemetry event and one warning line.
   `facts` holds `:site_id`, `:event`, `:workflow_id`, `:origin`, `:depth`, `:limit` and `:reason`.
   """
