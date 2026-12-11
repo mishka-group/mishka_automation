@@ -627,7 +627,7 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   # The runs over hours before today: the board's runs of today for each whole day's weight of the
   # 24-hour pulse.
   defp older_total(hours),
-    do: round(@board.today.runs * Enum.sum(Enum.map(hours, & &1.weight)) / Enum.sum(@hours))
+    do: round(@board.today.runs * weight(hours) / Enum.sum(@hours))
 
   # The site's hours over the span, each with its share of the board's pulse: the last 24 by the
   # hours of the 24-hour pulse, the older ones by the six-hour bars of the 7-day pulse.
@@ -772,8 +772,10 @@ defmodule MishkaAutomation.Dev.DesignSamples do
   defp pick([], pool), do: Enum.random(pool)
   defp pick(picked, _pool), do: Enum.random(picked)
 
+  defp weight(hours), do: Enum.sum_by(hours, & &1.weight)
+
   defp at(hours) do
-    total = Enum.sum(Enum.map(hours, & &1.weight))
+    total = weight(hours)
     point = :rand.uniform() * total
 
     hour =

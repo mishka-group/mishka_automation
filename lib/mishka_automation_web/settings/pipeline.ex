@@ -214,9 +214,8 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
     assigns =
       assign(assigns,
         lists: lists,
-        total: lists |> Map.values() |> Enum.map(&length/1) |> Enum.sum(),
-        plugins:
-          lists |> Map.values() |> List.flatten() |> Enum.map(& &1.by) |> Enum.uniq() |> length()
+        total: lists |> Map.values() |> Enum.sum_by(&length/1),
+        plugins: lists |> Map.values() |> List.flatten() |> MapSet.new(& &1.by) |> MapSet.size()
       )
 
     ~H"""

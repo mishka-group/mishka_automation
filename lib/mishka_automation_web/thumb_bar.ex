@@ -135,10 +135,6 @@ defmodule MishkaAutomationWeb.ThumbBar do
     end
   end
 
-  defp waiting(counts) do
-    case counts do
-      %{"automation.decisions" => {count, _tone}} when is_integer(count) -> count
-      _none -> 0
-    end
-  end
+  defp waiting(%{"automation.decisions" => {count, _tone}}) when is_integer(count), do: count
+  defp waiting(_none), do: 0
 end

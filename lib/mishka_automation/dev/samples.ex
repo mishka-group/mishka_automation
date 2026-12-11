@@ -360,13 +360,16 @@ defmodule MishkaAutomation.Dev.Samples do
     count = length(notes)
 
     notes
-    |> Enum.with_index(1)
-    |> Enum.reduce(workflow, fn {note, number}, workflow ->
-      workflow
-      |> save(spec, number, count, author)
-      |> Generator.publish(note: note, actor: author)
-      |> Generator.generate()
+    |> Enum.reduce({workflow, 1}, fn note, {workflow, number} ->
+      published =
+        workflow
+        |> save(spec, number, count, author)
+        |> Generator.publish(note: note, actor: author)
+        |> Generator.generate()
+
+      {published, number + 1}
     end)
+    |> elem(0)
   end
 
   defp save(workflow, _spec, 1, 1, _author), do: workflow

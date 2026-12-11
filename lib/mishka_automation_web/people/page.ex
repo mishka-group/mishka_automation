@@ -145,7 +145,7 @@ defmodule MishkaAutomationWeb.People.Page do
         makers: Enum.count(shown, &(&1.made > 0)),
         approvers: Enum.count(shown, & &1.approver?),
         waiting: length(cards),
-        on: waited |> Enum.uniq() |> length()
+        on: waited |> MapSet.new() |> MapSet.size()
       },
       kinds: %{
         "all" => length(shown),
@@ -539,9 +539,7 @@ defmodule MishkaAutomationWeb.People.Page do
         askers = askers(shaped, reader)
 
         rows =
-          cards
-          |> Enum.zip(shaped)
-          |> Enum.map(fn {card, source} -> card_row(card, source, askers, now) end)
+          Enum.zip_with(cards, shaped, &card_row(&1, &2, askers, now))
 
         %{cards: rows, more?: more?}
 

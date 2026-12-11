@@ -226,7 +226,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           do: Map.put(shelf, :items, items)
 
     all = length(assigns.library.types)
-    shown = shelves |> Enum.map(&length(&1.items)) |> Enum.sum()
+    shown = Enum.sum_by(shelves, &length(&1.items))
 
     plugins =
       assigns.library.types |> Enum.reject(& &1.missing?) |> Enum.map(& &1.shelf) |> Enum.uniq()
@@ -429,7 +429,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
   def missing(assigns) do
     [first | _rest] = assigns.missing
-    assigns = assign(assigns, first: first, held: Enum.sum(Enum.map(assigns.missing, & &1.used)))
+    assigns = assign(assigns, first: first, held: Enum.sum_by(assigns.missing, & &1.used))
 
     ~H"""
     <.link

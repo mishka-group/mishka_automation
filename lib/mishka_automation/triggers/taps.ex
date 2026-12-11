@@ -265,7 +265,7 @@ defmodule MishkaAutomation.Triggers.Taps do
   defp hand_over(keys, event, site_id, data, origin) do
     task = fn ->
       meta = %{site_id: site_id, origin: origin}
-      queued = keys |> Enum.map(&Events.heard(&1, data, meta)) |> Enum.sum()
+      queued = Enum.sum_by(keys, &Events.heard(&1, data, meta))
       told(event, site_id, :queued, queued)
     end
 

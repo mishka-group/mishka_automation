@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @doc ~s(A step's share of what a run of its lane costs, "42%".)
   @spec cost_share(map(), [map()]) :: String.t()
   def cost_share(step, lane) do
-    case lane |> Enum.map(&step_cost(&1.kind)) |> Enum.sum() do
+    case lane_total(lane) do
       total when total > 0 -> "#{round(step_cost(step.kind) / total * 100)}%"
       _free -> "0%"
     end
@@ -150,8 +150,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   def run_cost(steps, upto \\ nil) when is_list(steps) do
     steps
     |> then(&if(is_integer(upto), do: Enum.take(&1, upto), else: &1))
-    |> Enum.map(&(&1 |> kind() |> step_cost()))
-    |> Enum.sum()
+    |> Enum.sum_by(&(&1 |> kind() |> step_cost()))
   end
 
   @doc """
@@ -177,7 +176,9 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   @doc "What one run of the workflow costs, from its lane, \"$0.66\"."
   @spec lane_cost([map()]) :: String.t()
-  def lane_cost(lane), do: lane |> Enum.map(&step_cost(&1.kind)) |> Enum.sum() |> money()
+  def lane_cost(lane), do: lane |> lane_total() |> money()
+
+  defp lane_total(lane), do: Enum.sum_by(lane, &step_cost(&1.kind))
 
   ## What it uses
 
@@ -273,7 +274,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   # TODO: read the spend of this month and the cap from the workflow's budget once runs record their cost
   @spec budget(map(), [map()]) :: %{used: float(), cap: float(), percent: non_neg_integer()} | nil
   def budget(workflow, lane) do
-    case lane |> Enum.map(&step_cost(&1.kind)) |> Enum.sum() do
+    case lane_total(lane) do
       cost when cost > 0 ->
         used = Float.round(cost * min(workflow.run_count || 0, 120), 2)
         cap = max(10.0, Float.ceil(used * 1.6 / 10) * 10)
@@ -382,7 +383,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   @doc "How many checks its steps carry in all."
   @spec check_count([map()]) :: non_neg_integer()
-  def check_count(lane), do: lane |> checks() |> Enum.map(&length(&1.checks)) |> Enum.sum()
+  def check_count(lane), do: lane |> checks() |> Enum.sum_by(&length(&1.checks))
 
   @cases [
     gettext_noop("A normal input"),
@@ -483,7 +484,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   # TODO: read the usual cost of a template from the runs of the workflows made from it once runs record their cost
   @spec usual_cost([map()]) :: String.t()
   def usual_cost(steps) do
-    case steps |> Enum.map(&step_cost(&1[:kind])) |> Enum.sum() do
+    case Enum.sum_by(steps, &step_cost(&1[:kind])) do
       cost when cost > 0 -> gettext("about %{cost} a run", cost: money(cost))
       _free -> gettext("nothing, it calls no model")
     end
@@ -514,7 +515,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   # TODO: read the cap from the workflow's budget for one run and the spend from the run once both are stored
   @spec run_budget([map()]) :: %{spent: String.t(), cap: String.t(), pct: non_neg_integer()}
   def run_budget(lane) do
-    spent = lane |> Enum.map(&spent/1) |> Enum.sum()
+    spent = Enum.sum_by(lane, &spent/1)
 
     %{
       spent: cents(spent),

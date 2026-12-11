@@ -936,7 +936,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   defp models(assigns) do
     models = Sample.models()
-    total = models |> Enum.map(& &1.value) |> Enum.sum()
+    total = Enum.sum_by(models, & &1.value)
     assigns = assign(assigns, models: models, total: total)
 
     ~H"""

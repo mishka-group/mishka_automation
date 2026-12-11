@@ -1351,13 +1351,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   @doc false
-  def window_words(window) do
-    case window do
-      "day" -> gettext("the last 24 hours")
-      "week" -> gettext("the last 7 days")
-      _hour -> gettext("the last 60 minutes")
-    end
-  end
+  def window_words("day"), do: gettext("the last 24 hours")
+  def window_words("week"), do: gettext("the last 7 days")
+  def window_words(_hour), do: gettext("the last 60 minutes")
 
   @doc false
   def older_words(window) do

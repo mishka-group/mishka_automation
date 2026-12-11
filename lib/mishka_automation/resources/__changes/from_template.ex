@@ -49,19 +49,16 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
         |> Template.draft(answers)
         |> leveled(entry, named)
 
-      new_changeset =
-        changeset
-        |> Changeset.set_argument(:draft, draft)
-        |> Changeset.force_change_attributes(%{
-          name: named,
-          level: 1,
-          project_id: project_id,
-          template_key: entry.key,
-          template_try: Changeset.get_argument(changeset, :try) == true
-        })
-        |> refuse_name(name)
-
-      new_changeset
+      changeset
+      |> Changeset.set_argument(:draft, draft)
+      |> Changeset.force_change_attributes(%{
+        name: named,
+        level: 1,
+        project_id: project_id,
+        template_key: entry.key,
+        template_try: Changeset.get_argument(changeset, :try) == true
+      })
+      |> refuse_name(name)
     else
       {:error, errors} -> changeset |> Changeset.add_error(errors) |> refuse_name(name)
     end

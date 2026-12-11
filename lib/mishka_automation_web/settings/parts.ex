@@ -136,8 +136,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
     record[:site_id]
     |> Pipeline.hooks()
     |> Map.values()
-    |> Enum.map(&length/1)
-    |> Enum.sum()
+    |> Enum.sum_by(&length/1)
   end
 
   @doc "How many project roles there are."

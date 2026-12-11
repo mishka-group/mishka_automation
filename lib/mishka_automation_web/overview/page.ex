@@ -318,7 +318,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   # The numbers under the bars, as `MishkaAutomation.Run.List.run_counts/3` names them: finished
   # well (a person asked or not, sandbox runs aside), asked a person, failed, and all.
   defp bar_runs(bars) do
-    sum = fn key -> bars |> Enum.map(&Map.fetch!(&1, key)) |> Enum.sum() end
+    sum = fn key -> Enum.sum_by(bars, &Map.fetch!(&1, key)) end
     well = sum.(:ok) + sum.(:asked)
     total = sum.(:total)
 

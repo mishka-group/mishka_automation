@@ -353,7 +353,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   end
 
   defp head(floor, total, _one_site) do
-    projects = floor |> Enum.map(& &1.project_id) |> Enum.uniq() |> length()
+    projects = floor |> MapSet.new(& &1.project_id) |> MapSet.size()
 
     gettext("%{workflows} across %{projects}. You decide what may run on its own.",
       workflows: ngettext("1 workflow", "%{count} workflows", total, count: Parts.number(total)),

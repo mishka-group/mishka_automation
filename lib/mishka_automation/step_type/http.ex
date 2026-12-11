@@ -359,7 +359,7 @@ defmodule MishkaAutomation.StepType.Http do
       |> in_time(context[:deadline])
       |> with_origin(context)
 
-    case Enum.all?(Map.values(request.headers), &header_value?/1) do
+    case Enum.all?(request.headers, fn {_name, value} -> header_value?(value) end) do
       true -> request |> send_request(settings, context) |> with_made(request)
       false -> {:error, %{message: filled_header_error(), retryable: false}}
     end

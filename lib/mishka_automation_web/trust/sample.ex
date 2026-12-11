@@ -249,5 +249,5 @@ defmodule MishkaAutomationWeb.Trust.Sample do
   @spec money(number(), 0 | 2) :: String.t()
   def money(value, decimals \\ 2)
   def money(value, 0), do: "$" <> Integer.to_string(round(value))
-  def money(value, 2), do: "$" <> :erlang.float_to_binary(value * 1.0, decimals: 2)
+  def money(value, 2), do: "$" <> :erlang.float_to_binary(:erlang.float(value), decimals: 2)
 end
