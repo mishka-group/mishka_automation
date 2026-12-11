@@ -9,8 +9,9 @@ defmodule MishkaAutomation.ToolChange do
   or on (`:off`, `:on`), with who, when and why. One row is one line of the core's activity log
   (`MishkaAutomation.Activity.ToolChanges`).
 
-  `:record` saves the change, then keeps the line, through the site's settings (`MishkaAutomation.Settings.StandIns.set_tool_policy/4`, `set_tool/4`,
-  `MishkaAutomation.Resources.Changes.ToolChanged`): a change the settings refuse keeps no line.
+  `:record` writes the change in the site's settings and keeps the line in one transaction
+  (`MishkaAutomation.Settings.StandIns.tool_setting/3`,
+  `MishkaAutomation.Resources.Changes.ToolChanged`): both are kept, or neither.
   A change that loosens the tool (a policy that lets it do more alone, or turning it on) needs a
   `reason`; a stricter one may leave it empty. `site_id` nil is a master's change on All sites.
 

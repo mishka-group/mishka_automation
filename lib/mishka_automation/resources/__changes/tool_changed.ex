@@ -5,16 +5,20 @@
 defmodule MishkaAutomation.Resources.Changes.ToolChanged do
   @moduledoc """
   The change of `MishkaAutomation.ToolChange`'s `:record`: asks for a reason when the change
-  loosens the tool, keeps the policy it had (`from`), then saves the change in the site's settings
-  before the line's transaction (the settings' cache reads the row it wrote, which a transaction
-  would hold); a change the settings refuse adds the error and writes no line. Tells the open activity logs of the site once the line is kept.
+  loosens the tool, keeps the policy it had (`from`), and writes the change in the site's settings
+  in the line's own transaction (`MishkaAutomation.Settings.Store.write/4`), so the setting and
+  its line are kept together or not at all; a change the settings refuse adds the error and writes
+  neither. After the commit it refreshes the settings' memory and announces the setting
+  (`MishkaAutomation.Settings.Store.written/4`: the memory reads the saved row from its own
+  process, which the open transaction would hold back), then tells the open activity logs of the
+  site.
   """
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Changeset
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.{StandIns, Store}
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
   @changed [:mishka_cms, :automation_tool, :changed]
@@ -49,8 +53,8 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
 
       true ->
         changeset
-        |> Changeset.before_transaction(&save(&1, context.actor, tool, kind, to))
-        |> Changeset.after_action(fn _changeset, line -> kept(line) end)
+        |> Changeset.before_action(&save(&1, context.actor, tool, kind, to))
+        |> Changeset.after_transaction(&committed(&1, &2, context.actor))
     end
   end
 
@@ -81,21 +85,21 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
   defp save(changeset, actor, tool, kind, to) do
     site_id = changeset.to_tenant
 
-    outcome =
+    change =
       case kind do
-        :policy ->
-          StandIns.set_tool_policy(actor, site_id, tool, to && String.to_existing_atom(to))
-
-        :off ->
-          StandIns.set_tool(actor, site_id, tool, false)
-
-        :on ->
-          StandIns.set_tool(actor, site_id, tool, on_value(tool))
+        :policy -> {:policy, to && String.to_existing_atom(to)}
+        :off -> {:switch, false}
+        :on -> {:switch, on_value(tool)}
       end
 
+    outcome =
+      with {:ok, key, own} <- StandIns.tool_setting(site_id, tool, change),
+           {:ok, _own} <- Store.write(actor, site_id, key, own),
+           do: {:ok, key, own}
+
     case outcome do
-      {:ok, _value} ->
-        changeset
+      {:ok, key, own} ->
+        Changeset.put_context(changeset, :tool_setting, {key, own})
 
       {:error, :locked} ->
         Changeset.add_error(changeset,
@@ -113,6 +117,14 @@ defmodule MishkaAutomation.Resources.Changes.ToolChanged do
 
   defp on_value(%{follow: true}), do: nil
   defp on_value(_tool), do: true
+
+  defp committed(changeset, {:ok, line}, actor) do
+    {key, own} = changeset.context.tool_setting
+    :ok = Store.written(actor, changeset.to_tenant, key, {:ok, own})
+    kept(line)
+  end
+
+  defp committed(_changeset, error, _actor), do: error
 
   defp kept(line) do
     :telemetry.execute(@changed, %{count: 1}, %{

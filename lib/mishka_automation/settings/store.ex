@@ -15,6 +15,11 @@ defmodule MishkaAutomation.Settings.Store do
   (`setting:<site_id>:updated`), so an open Settings page follows it, and again as
   `{:automation_settings, site_id, key}` on the site's own topic (`topics/1`).
 
+  A write that must land in the same transaction as another (a tool's change and its line of the
+  activity log, `MishkaAutomation.ToolChange`) uses `write/4` inside it and `written/4` after the
+  commit: the core's memory reads the saved row from its own process, which a transaction not yet
+  committed would hold back, so it is told only once the row is there to read.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_setting, :saved]` (`saved_event/0`) when one was saved, with the
@@ -61,7 +66,51 @@ defmodule MishkaAutomation.Settings.Store do
   @spec put(map(), String.t() | nil, String.t(), term()) :: {:ok, term()} | {:error, term()}
   def put(actor, site_id, key, value) do
     outcome = Settings.put_as(actor, key, value, site_id: site_id, category: "automation")
+    told(actor, site_id, key, outcome)
+    outcome
+  end
 
+  @doc """
+  Writes `value` under `key` for `site_id` as `actor`, as `put/4` does, but leaves the core's
+  memory and the announcements to `written/4`: for a write inside a transaction, which calls
+  `written/4` after its commit.
+  """
+  @spec write(map(), String.t() | nil, String.t(), term()) :: {:ok, term()} | {:error, term()}
+  def write(%{site_id: nil} = actor, site_id, key, value),
+    do: create(:master_set, Map.put(params(key, value), :site_id, site_id), actor, nil, value)
+
+  def write(%{site_id: actor_site} = actor, site_id, key, value),
+    do: create(:set, params(key, value), actor, site_id || actor_site, value)
+
+  def write(_actor, _site_id, _key, _value), do: {:error, :no_actor}
+
+  defp params(key, value),
+    do: %{key: key, value: %{"value" => value}, category: "automation", source: :core}
+
+  defp create(action, params, actor, tenant, value) do
+    MishkaCmsCore.Runtime.Setting
+    |> Ash.Changeset.for_create(action, params, actor: actor, tenant: tenant)
+    |> Ash.create()
+    |> case do
+      {:ok, _setting} -> {:ok, value}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc """
+  After the commit of a `write/4` that ended in `outcome`: refreshes the core's memory of `key`
+  for `site_id` and announces it, as `put/4` does.
+  """
+  @spec written(map() | nil, String.t() | nil, String.t(), {:ok, term()} | {:error, term()}) ::
+          :ok
+  def written(actor, site_id, key, {:ok, _value} = outcome) do
+    MishkaCmsCore.Runtime.States.SettingsState.refresh_key(site_id, key)
+    told(actor, site_id, key, outcome)
+  end
+
+  def written(actor, site_id, key, outcome), do: told(actor, site_id, key, outcome)
+
+  defp told(actor, site_id, key, outcome) do
     if match?({:ok, _value}, outcome),
       do:
         Phoenix.PubSub.broadcast(
@@ -77,7 +126,7 @@ defmodule MishkaAutomation.Settings.Store do
       outcome: if(match?({:ok, _value}, outcome), do: :saved, else: :refused)
     })
 
-    outcome
+    :ok
   end
 
   @doc """

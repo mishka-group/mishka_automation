@@ -123,6 +123,25 @@ defmodule MishkaAutomationWeb.ToolPageTest do
              )
   end
 
+  test "the setting and its line are kept together: a line that cannot be written keeps no setting",
+       ctx do
+    Ecto.Adapters.SQL.query!(
+      MishkaAutomation.Repo,
+      "ALTER TABLE mishka_automation_tool_changes RENAME TO mishka_automation_tool_changes_gone"
+    )
+
+    subject = @create |> Tools.of() |> Map.from_struct() |> Map.put(:policy, :alone)
+
+    assert {:error, _error} =
+             MishkaAutomation.change_tool(%{tool: @create, kind: :off, subject: subject},
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+
+    refute MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
+    assert StandIns.own_tool_off(ctx.site.id, @create) == nil
+  end
+
   test "a policy set in another tab shows here at once, one read for the burst", ctx do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
     ref = watch_telemetry([LivePage.settled_event()])

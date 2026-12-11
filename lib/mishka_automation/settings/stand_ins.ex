@@ -397,13 +397,8 @@ defmodule MishkaAutomation.Settings.StandIns do
   """
   @spec set_tool_policy(map(), String.t() | nil, map(), atom() | nil) ::
           {:ok, map()} | {:error, term()}
-  def set_tool_policy(_actor, _site_id, %{locked?: true}, _policy), do: {:error, :locked}
-
-  def set_tool_policy(actor, site_id, %{name: name, missing?: false}, policy)
-      when policy in [:alone, :ask, :never, nil],
-      do: put_own(actor, site_id, @tool_policy, name, policy && Atom.to_string(policy))
-
-  def set_tool_policy(_actor, _site_id, _tool, _policy), do: {:error, :refused}
+  def set_tool_policy(actor, site_id, tool, policy),
+    do: put_tool(actor, site_id, tool_setting(site_id, tool, {:policy, policy}))
 
   @doc """
   Turns the tool `tool` off (`false`) or on (`true`) for `site_id`, as `actor`; nil takes the
@@ -411,19 +406,44 @@ defmodule MishkaAutomation.Settings.StandIns do
   """
   @spec set_tool(map(), String.t() | nil, map(), boolean() | nil) ::
           {:ok, map()} | {:error, term()}
-  def set_tool(actor, site_id, %{name: name, missing?: false}, on?) when is_boolean(on?),
-    do: put_own(actor, site_id, @tools_off, name, not on?)
+  def set_tool(actor, site_id, tool, on?),
+    do: put_tool(actor, site_id, tool_setting(site_id, tool, {:switch, on?}))
 
-  def set_tool(actor, site_id, %{name: name, missing?: false}, nil),
-    do: put_own(actor, site_id, @tools_off, name, nil)
+  defp put_tool(actor, site_id, {:ok, key, own}), do: put(actor, site_id, key, own)
+  defp put_tool(_actor, _site_id, {:error, _why} = error), do: error
 
-  def set_tool(_actor, _site_id, _tool, _on?), do: {:error, :refused}
+  @doc """
+  The setting a change of the tool `tool` on `site_id` writes, without writing it:
+  `{:ok, key, own}`, the key and the site's own map after the change, for
+  `MishkaAutomation.Settings.Store.write/4`. `change` is `{:policy, policy}` (as
+  `set_tool_policy/4`) or `{:switch, on?}` (as `set_tool/4`). A locked tool's policy answers
+  `{:error, :locked}`; a tool not installed, or a value it cannot take, `{:error, :refused}`.
+  """
+  @spec tool_setting(
+          String.t() | nil,
+          map(),
+          {:policy, atom() | nil} | {:switch, boolean() | nil}
+        ) ::
+          {:ok, String.t(), map()} | {:error, :locked | :refused}
+  def tool_setting(_site_id, %{locked?: true}, {:policy, _policy}), do: {:error, :locked}
 
-  defp put_own(actor, site_id, key, name, nil),
-    do: put(actor, site_id, key, Map.delete(own(key, site_id), name))
+  def tool_setting(site_id, %{name: name, missing?: false}, {:policy, policy})
+      when policy in [:alone, :ask, :never, nil],
+      do:
+        {:ok, @tool_policy,
+         own_after(@tool_policy, site_id, name, policy && Atom.to_string(policy))}
 
-  defp put_own(actor, site_id, key, name, value),
-    do: put(actor, site_id, key, Map.put(own(key, site_id), name, value))
+  def tool_setting(site_id, %{name: name, missing?: false}, {:switch, on?})
+      when is_boolean(on?),
+      do: {:ok, @tools_off, own_after(@tools_off, site_id, name, not on?)}
+
+  def tool_setting(site_id, %{name: name, missing?: false}, {:switch, nil}),
+    do: {:ok, @tools_off, own_after(@tools_off, site_id, name, nil)}
+
+  def tool_setting(_site_id, _tool, _change), do: {:error, :refused}
+
+  defp own_after(key, site_id, name, nil), do: Map.delete(own(key, site_id), name)
+  defp own_after(key, site_id, name, value), do: Map.put(own(key, site_id), name, value)
 
   # All sites' map with the site's own on top, key by key.
   defp merged(key, nil), do: own(key, nil)
