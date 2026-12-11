@@ -40,8 +40,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `retry_permanent`: a retried group runs a step that cannot be undone again | warning | Groups and pipes | — |
   | `no_way_out`: a group no pipe leaves, where a run ends | note | Groups and pipes | — |
   | `script`: a Run a Lua script step on a site that turned Lua off, one with no limits of its own, or one that asks for more than its site allows | warning | Steps | — |
-  | `script`: a group's Lua Done when expression is empty or not one expression | error | Groups and pipes | — |
-  | `script`: a Lua loop's expression is empty or not one expression, on its pipe | error | Groups and pipes | — |
+  | `script`: a group's Done when expression is empty ("Its Done when is empty") or not one expression of its language ("Its Done when cannot be read") | error | Groups and pipes | — |
+  | `script`: a loop's expression is empty ("Its loop is empty") or not one expression of its language ("Its loop cannot be read"), on its pipe | error | Groups and pipes | — |
   | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
   | `script`: a group's Lua Done when or a Lua loop reads a name its place does not hand it (`MishkaAutomation.Script.Help.entries/2`) nor Lua has, one row per name (`MishkaAutomation.Script.Expression.unknown_names/2`) | warning | Groups and pipes | — |
   | `script`: a Done when or a loop in a script language other than Lua, where it runs (`MishkaAutomation.ScriptLanguage` `isolation`) | note | Groups and pipes | — |
@@ -699,7 +699,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp tries(step), do: get_in(step, ["retry", "max_attempts"]) || 3
 
   # Lua (#94): a script step that cannot run on this site, or runs with limits it did not choose,
-  # and a group whose Lua Done when cannot be read; in either, each call it may not make. An empty
+  # and a group whose Done when is empty or cannot be read; in either, each call it may not make. An empty
   # code is `step_setting`'s already, and code that does not parse is named by the run.
   defp scripts(draft, ctx) do
     script = Plugins.key(MishkaAutomation.StepType.Script)
@@ -831,7 +831,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             level: :error,
             group: groups_group(),
             container: group["key"],
-            message: done_when_unread(language),
+            message: done_when_unread(expression),
             detail: sentence,
             suggestion: gettext("Write one expression over the counts, like ok >= 2."),
             fixes: []
@@ -840,17 +840,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp done_when_unread(language) do
-    case lua?(language) do
-      true ->
-        gettext("Its Lua Done when cannot be read")
+  defp done_when_unread(expression) when expression in [nil, ""],
+    do: gettext("Its Done when is empty")
 
-      false ->
-        gettext("Its %{language} Done when cannot be read",
-          language: ScriptLanguages.label(language)
-        )
-    end
-  end
+  defp done_when_unread(_expression), do: gettext("Its Done when cannot be read")
 
   defp lua?(language), do: ScriptLanguages.key(language) == ScriptLanguages.default()
 
@@ -979,7 +972,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             group: groups_group(),
             edge: edge,
             field: "script",
-            message: loop_unread(language),
+            message: loop_unread(unfit),
             detail: loop_unfit(unfit, language),
             suggestion: loop_suggestion(),
             fixes: []
@@ -988,15 +981,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp loop_unread(language) do
-    case lua?(language) do
-      true ->
-        gettext("Its Lua loop cannot be read")
-
-      false ->
-        gettext("Its %{language} loop cannot be read", language: ScriptLanguages.label(language))
-    end
-  end
+  defp loop_unread(:empty), do: gettext("Its loop is empty")
+  defp loop_unread(_unfit), do: gettext("Its loop cannot be read")
 
   defp loop_call(call, edge) do
     call
@@ -1007,7 +993,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       field: "script",
       detail:
         gettext(
-          "A Lua loop reads only round and the run's input, steps and trigger; a call the sandbox refuses fails the run there."
+          "A loop reads only round and the run's input, steps and trigger; a call the sandbox refuses fails the run there."
         ),
       suggestion: loop_suggestion()
     })
@@ -1022,12 +1008,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       field: "script",
       message:
         gettext(
-          "Reads %{name}, which a Lua loop does not have; it is nil when the run reaches it.",
+          "Reads %{name}, which a loop does not have; it is nil when the run reaches it.",
           name: name
         ),
       detail:
         gettext(
-          "A Lua loop reads round, the run's input, steps and trigger, and Lua's own names such as math and string."
+          "A loop reads round, the run's input, steps and trigger, and its language's own names."
         ),
       suggestion: loop_suggestion(),
       fixes: []

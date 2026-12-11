@@ -820,21 +820,29 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{node: "off", message: "Lua is off on this site"}] = ruled(found, "script")
     end
 
-    test "a group whose Lua Done when does not parse is an error on the group", ctx do
-      groups = [
-        %{
-          "key" => "collect",
-          "name" => "Collect",
-          "x" => 40,
-          "y" => 40,
-          "mode" => "together",
-          "rules" => %{"join" => "script", "join_options" => %{"expression" => "ok >="}}
-        },
-        Enum.at(@draft["groups"], 1)
-      ]
+    test "a group whose Done when is empty, or does not parse, says which, in no language's name",
+         ctx do
+      for {expression, message} <- [
+            {"ok >=", "Its Done when cannot be read"},
+            {"", "Its Done when is empty"}
+          ] do
+        groups = [
+          %{
+            "key" => "collect",
+            "name" => "Collect",
+            "x" => 40,
+            "y" => 40,
+            "mode" => "together",
+            "rules" => %{"join" => "script", "join_options" => %{"expression" => expression}}
+          },
+          Enum.at(@draft["groups"], 1)
+        ]
 
-      found = @draft |> Map.put("groups", groups) |> document() |> Audit.findings(ctx(ctx))
-      assert [%{container: "collect", level: :error}] = ruled(found, "script")
+        found = @draft |> Map.put("groups", groups) |> document() |> Audit.findings(ctx(ctx))
+
+        assert [%{container: "collect", level: :error, message: ^message}] =
+                 ruled(found, "script")
+      end
     end
 
     test "a Done when in Elixir says where it runs, and is an error until a master turns it on",
@@ -989,14 +997,18 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
 
     test "a Lua loop with no expression, or one that does not parse, is an error on its pipe",
          ctx do
-      for script <- ["", "round <", "round -- comment"] do
+      for {script, message} <- [
+            {"", "Its loop is empty"},
+            {"round <", "Its loop cannot be read"},
+            {"round -- comment", "Its loop cannot be read"}
+          ] do
         assert {[
                   %{
                     edge: edge,
                     field: "script",
                     level: :error,
                     group: "Groups and pipes",
-                    message: "Its Lua loop cannot be read"
+                    message: ^message
                   }
                 ], edge} = loop_findings(ctx, script),
                inspect(script)
@@ -1032,7 +1044,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
               ], edge} = loop_findings(ctx, "rou < 3")
 
       assert message ==
-               "Reads rou, which a Lua loop does not have; it is nil when the run reaches it."
+               "Reads rou, which a loop does not have; it is nil when the run reaches it."
 
       assert {[], _edge} = loop_findings(ctx, "round < 3")
       assert {[], _edge} = loop_findings(ctx, "math.max(round, 1) < 3 and type(input) == 'table'")

@@ -271,7 +271,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
 
   @doc """
   Done when's choices, `{label, key}`. A person who may not write Lua
-  (`MishkaAutomation.Builder.Typed.lua_read_only?/1`) is not offered "A Lua expression"
+  (`MishkaAutomation.Builder.Typed.lua_read_only?/1`) is not offered "An expression"
   (`MishkaAutomation.JoinRule.Script`), unless the group already ends by one, so the form still
   shows what the group holds.
   """
@@ -300,7 +300,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           " " <>
           dgettext(
             "mishka_gervaz",
-            "A Lua expression needs the script permission (admin:dashboard:automation:script)."
+            "An expression needs the script permission (admin:dashboard:automation:script)."
           )
 
       false ->
