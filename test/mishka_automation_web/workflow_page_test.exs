@@ -537,6 +537,27 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
     end
 
+    test "a step that uses a Library tool names that tool, linked to its Tool page", ctx do
+      step = %{
+        "id" => "use",
+        "group" => "fetch",
+        "type" => "cms.tool_call",
+        "name" => "Use",
+        "settings" => %{"tool" => "blog:blog_post:publish", "args" => %{}}
+      }
+
+      draft = Map.update!(@draft, "steps", &(&1 ++ [step]))
+      workflow = create_workflow!(%{project_id: ctx.project.id, draft: draft}, ctx.opts)
+      view = open(ctx.conn, workflow)
+      render_async(view)
+
+      assert has_element?(
+               view,
+               ~s([data-testid=uses-tools] [data-testid=uses-chip][href="#{MishkaAutomationWeb.Routes.tool_path("blog:blog_post:publish")}"]),
+               "blog:blog_post:publish"
+             )
+    end
+
     test "activity: 14 days from one grouped read, today's runs and failures apart", ctx do
       workflow = live!(ctx)
       run!(ctx, workflow, %{state: "succeeded"})

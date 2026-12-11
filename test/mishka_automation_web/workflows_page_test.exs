@@ -742,7 +742,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert length(offered(view)) == 15
 
       view |> element(@picker) |> render_hook("relation_load_more", %{"filter" => "template"})
-      assert length(offered(view)) == 19
+      assert length(offered(view)) == 22
     end
 
     test "the three newest templates sit under the search, a saved one first, and one press opens it",

@@ -25,7 +25,6 @@ grep -rn "# TODO" lib
 - [ ] **Cost a run** tile and step costs. Needs runs and step runs that record their spend. `workflow/sample.ex` `run_cost`, `step_cost`, `cost_of`
 - [ ] **Budget this month** ("$x of $y"). Needs stored budgets and recorded spend. `workflow/sample.ex` `budget`
 - [ ] **What it uses:**
-  - [ ] **Tools:** the tool each step calls, linked to its Tool page. Stays a sample: no step calls a Library tool yet. None of the 11 step types (`http`, `health_check`, `delay`, `condition`, `approval`, `question`, `fan_out`, `for_each`, `join`, `caught`, `recover`) names an `agent:operations` operation, and no installed extension adds a step type on `automation:step_types`. Real once a tool step records the operation it calls. `workflow/sample.ex` `tools`
   - [ ] **Skills:** linked to the Settings page until a Skill page exists. `workflow/sample.ex` `skills`
   - [ ] **Models:** from the AI step's settings. `workflow/sample.ex` `models`
   - [ ] **Knowledge:** linked to the Projects page until a Knowledge page exists. `workflow/sample.ex` `knowledge`
@@ -59,7 +58,9 @@ grep -rn "# TODO" lib
 - [ ] **A "joins here" chip cannot jump to its start:** the builder's mark chip is words only. Needs a target on a mark in the builder; Automation then passes it. `builder/document.ex` `marks/2` (mishka_cms_builder#72)
 - [ ] **Guide screenshots:** the Lua autocomplete popup, the result of Tidy up and Hide the latest run are not photographed. `docs/artifacts/workflow-builder-guide/index.html` (#138)
 - [ ] **Guide screenshots after script languages:** `group-done-when-lua.webp` and `dialog-loop-lua.webp` still show the old words "A Lua expression" and "this Lua expression is true", and no picture shows the Written in select of a site with Elixir on. `docs/artifacts/workflow-builder-guide/index.html` (#127)
+- [ ] **Guide screenshots of three step types:** Change the data, Send an email and Use a CMS tool have text and no picture. `docs/artifacts/workflow-builder-guide/index.html` (#156)
 - [ ] **Code box per script language:** the code box of a condition, a loop and a Done when highlights and completes Lua whatever its Written in says (`extra %{code: "lua"}` is fixed when the form compiles), and its help lists Lua's names. `builder/add_pipe.ex`, `builder/pipe_setup.ex`, `builder/group_setup.ex` (#127)
+- [ ] **A step that starts another workflow (`flow.subflow`):** not built. It needs a parent link on the run (a new attribute, made with `mix ash.codegen`), a wake of the parent's step when the child run ends (the timer wait cannot carry the child's id), the chain depth (`Engine.Origin`) and a link both ways on the run pages. Until then a "Send a signal" step starts another workflow without waiting for it. `step_type/`, `engine/walk.ex`, `resources/run.ex` (#12, #156)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
 
 ## Runs list and one run
@@ -72,6 +73,7 @@ grep -rn "# TODO" lib
 ## Templates
 
 - [ ] **Usual cost** of a template. Needs recorded run costs of the workflows made from it. `workflow/sample.ex` `usual_cost`
+- [ ] **Daily digest reads a tool no extension declares:** its default tool `blog:blog_post:read` is a missing tool (Blog declares writes only on `agent:operations`), so the person names one under "More options" until an extension declares a read. `template/daily_digest.ex` (#156)
 - [ ] **Describe what you want:** opens Start empty until the assistant exists. `hooks/templates_page.ex`
 
 ## Decisions
@@ -121,9 +123,8 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **How one step is put together** (the AI step and its five parts): a sample step. Real once AI steps exist and the Library draws one of the site's. `library/sample.ex` `anatomy/0`, `library/parts.ex` `anatomy/1`
 - [ ] **Skills** (the cards, their categories, loads and New skill): eleven sample skills; New skill and a card say so in a toast. Real once the skills plugin lists the site's skill folders and how often each loads. `library/sample.ex` `skills/0`, `categories/0`, `live/admin/dashboard/library/index.ex`
 - [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex`
-- [ ] **How much a tool is used** (Used by and Calls today columns, the tool page's four numbers, its 24-hour bars, Calls and Used by tabs): sample numbers by the tool's name, each block marked with the "Sample" chip. They follow the tool's default (Never: no calls, the old ones counted as refused) and a site with no workflow reads zeros. Real once AI steps, bots and the MCP hub call tools and keep a call log. `library/sample.ex` `tool_use/3`, `tool_calls/3`, `tool_used_by/3`
+- [ ] **How much a tool is used** (Used by and Calls today columns, the tool page's four numbers, its 24-hour bars, Calls and Used by tabs): sample numbers by the tool's name, each block marked with the "Sample" chip. They follow the tool's default (Never: no calls, the old ones counted as refused) and a site with no workflow reads zeros. Real once AI steps, bots, the MCP hub and the "Use a CMS tool" step (`cms.tool_call`, which calls tools today) keep a call log. `library/sample.ex` `tool_use/3`, `tool_calls/3`, `tool_used_by/3`
 - [ ] **One thing, used three ways** (the tool page's hub group): a sample group by its name. Real once the MCP hub groups the tools. Its third row's Open the hub is a toast until the hub has a page. `library/sample.ex` `hub_group/1`, `live/admin/dashboard/library/tool.ex` `handle_event("hub", ...)`
-- [ ] **What a tool may do alone, and a tool turned off**: kept per site (or as every site's default) as stand-ins nothing obeys yet. Real once the AI steps, the bots and the MCP hub read them before they call a tool. `settings/stand_ins.ex` `tool_policies/1`, `tools_off/1`
 - [ ] **Kept safe by the hub** (tool page, Policy tab): titled "Kept safe" and lists only what holds today (the permission a caller needs, the change kept as a setting, whether the tool is locked). Real once the MCP hub enforces the rest: it asks why when a default is loosened, writes each change to the activity log, lets a master lock a tool for all sites in Settings and gives each call an idempotency key. Then the panel takes the design's title and rows. `live/admin/dashboard/library/tool.ex` `policy/1`
 - [ ] **Try it** (tool page): a toast only. Real once the MCP hub can call a tool once, as a dry run or for real. `live/admin/dashboard/library/tool.ex`
 - [ ] **Connect a tool server**: a toast only. Real once the MCP hub connects outside servers. `live/admin/dashboard/library/index.ex`

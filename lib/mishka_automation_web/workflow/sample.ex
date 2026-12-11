@@ -204,11 +204,19 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   defp group(key, label, none, mono?, items),
     do: %{key: key, label: label, none: none, mono?: mono?, items: items}
 
-  # TODO: name the tool each tool step calls (its connection's action) once steps record it, and
-  # link each to its Tool page once that page exists
+  # A "Use a CMS tool" step names the Library tool it calls, linked to its Tool page; any other
+  # tool step (an HTTP call, an email) names its step type's page.
   defp tools(lane) do
-    for %{kind: :tool} = step <- lane,
-        do: %{label: "#{tool_family(step.type)}.#{slug(step.name)}", href: tool_href(step.type)}
+    for %{kind: :tool} = step <- lane do
+      case Map.get(step, :tool) do
+        tool when is_binary(tool) ->
+          %{label: tool, href: Routes.tool_path(tool)}
+
+        nil ->
+          %{label: "#{tool_family(step.type)}.#{slug(step.name)}", href: tool_href(step.type)}
+      end
+    end
+    |> Enum.uniq()
   end
 
   defp tool_family("http"), do: "web"

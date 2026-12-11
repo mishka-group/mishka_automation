@@ -140,7 +140,17 @@ defmodule MishkaAutomation.StepType.Signal do
            "name" => settings.name,
            "count" => length(heard),
            "depth" => depth,
-           "heard" => Enum.map(heard, &heard/1)
+           "heard" => Enum.map(heard, &heard/1),
+           "made" => [
+             MishkaAutomation.StepType.Made.line(
+               gettext("The signal %{name} was sent", name: settings.name),
+               ngettext(
+                 "%{count} workflow heard it",
+                 "%{count} workflows heard it",
+                 length(heard)
+               )
+             )
+           ]
          },
          effects: effects(heard, payload, depth)
        }}

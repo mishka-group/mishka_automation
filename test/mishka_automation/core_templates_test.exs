@@ -44,6 +44,15 @@ defmodule MishkaAutomation.CoreTemplatesTest do
     {Ash.get!(Run, run.id, ctx.opts), steps(ctx, run)}
   end
 
+  # A try published, so it runs for real; a step that reaches outside runs alone at level 4.
+  defp ran!(ctx, workflow, input) do
+    {:ok, published} = MishkaAutomation.publish_workflow(workflow, %{}, ctx.opts)
+    published = at_level!(published, 4)
+    run = start_run!(%{workflow_id: published.id, input: input}, ctx.opts)
+    drain()
+    {Ash.get!(Run, run.id, ctx.opts), steps(ctx, run)}
+  end
+
   defp steps(ctx, run) do
     StepRun
     |> Ash.Query.filter(run_id == ^run.id)
@@ -131,6 +140,102 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       |> Enum.sort()
 
     assert outcomes == ["healthy", "unhealthy"]
+  end
+
+  describe "the templates with no AI of #156" do
+    test "a welcome email starts on a sign-up and writes the email down in the sandbox", ctx do
+      workflow =
+        make(ctx, "welcome_email", %{"subject" => "Hello", "body" => "Hi {{input.email}}"})
+
+      assert [%{"type" => "event", "settings" => %{"event" => event}}] =
+               workflow.draft["triggers"]
+
+      assert event == MishkaAutomation.Template.WelcomeEmail.event()
+
+      {run, steps} = try!(ctx, workflow, %{"email" => "ana@example.org"})
+      assert run.state == :succeeded
+      assert steps["welcome"].recorded
+
+      assert steps["welcome"].output["would"] == %{
+               "to" => "ana@example.org",
+               "subject" => "Hello",
+               "body" => "Hi ana@example.org"
+             }
+    end
+
+    test "a welcome email, run for real, sends it and says so", ctx do
+      {run, steps} = ran!(ctx, make(ctx, "welcome_email"), %{"email" => "ana@example.org"})
+      assert run.state == :succeeded
+      assert steps["welcome"].outcome == "sent"
+
+      assert [%{"text" => "An email was sent to ana@example.org"}] =
+               steps["welcome"].output["made"]
+    end
+
+    test "a daily digest reads through a tool, counts and lists, then sends one email", ctx do
+      MishkaCmsCore.Test.Installer.register!(
+        MishkaAutomation.Test.Hooks.Tools,
+        MishkaCmsCore.Agent.Operation.event()
+      )
+
+      answers = %{
+        "to" => "team@example.org",
+        "tool" => "automation_test:project:read",
+        "field" => "name"
+      }
+
+      workflow = make(ctx, "daily_digest", answers)
+
+      assert [%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}}] =
+               workflow.draft["triggers"]
+
+      assert Enum.map(workflow.draft["steps"], & &1["type"]) ==
+               ["cms.tool_call", "data.transform", "cms.send_email"]
+
+      {tried, steps} = try!(ctx, workflow, %{})
+      assert tried.state == :succeeded
+      assert steps["read"].recorded
+      assert steps["sum"].output["count"] == 0
+      assert steps["send"].output["would"]["to"] == "team@example.org"
+
+      {run, steps} = ran!(ctx, workflow, %{})
+      assert run.state == :succeeded
+      assert steps["sum"].output == %{"count" => 1, "titles" => "Monitoring"}
+      assert steps["send"].outcome == "sent"
+    end
+
+    test "a nightly CVE check asks the feed and tells a person when a package is listed", ctx do
+      stub_net(fn conn ->
+        Req.Test.json(conn, %{"vulns" => [%{"id" => "GHSA-1"}, %{"id" => "GHSA-2"}]})
+      end)
+
+      {:ok, _feed} =
+        MishkaAutomation.create_connection(
+          %{
+            name: MishkaAutomation.Template.NightlyCveCheck.connection(),
+            kind: "api_key",
+            base_url: @public,
+            secret: "a-long-secret-1"
+          },
+          ctx.opts
+        )
+
+      workflow = make(ctx, "nightly_cve_check", %{"approver" => "role:publisher"})
+
+      assert [%{kind: :connection, name: "The advisory feed"}] =
+               MishkaAutomation.Template.NightlyCveCheck.info().needs
+
+      {tried, steps} = try!(ctx, workflow, %{})
+      assert tried.state == :succeeded
+      assert steps["feed"].recorded
+
+      {run, steps} = ran!(ctx, workflow, %{})
+      assert run.state == :succeeded
+      assert steps["count"].output["count"] == 2
+      assert steps["listed"].outcome == "true"
+      assert steps["tell"].outcome == "sent"
+      assert steps["tell"].output["to"] == ["role:publisher"]
+    end
   end
 
   describe "every option of a template reaches its draft" do

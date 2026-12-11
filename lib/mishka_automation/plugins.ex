@@ -87,7 +87,10 @@ defmodule MishkaAutomation.Plugins do
         StepType.Signal,
         StepType.Script,
         StepType.Log,
-        StepType.Notify
+        StepType.Notify,
+        StepType.Transform,
+        StepType.SendEmail,
+        StepType.ToolCall
       ]
     },
     group_modes: %{

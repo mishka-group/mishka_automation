@@ -335,8 +335,29 @@ defmodule MishkaAutomation.StepType.Http do
     request = filled(settings, Map.get(params, :input) || %{}, context)
 
     case Enum.all?(Map.values(request.headers), &header_value?/1) do
-      true -> send_request(request, settings, context)
+      true -> request |> send_request(settings, context) |> with_made(request)
       false -> {:error, %{message: filled_header_error(), retryable: false}}
+    end
+  end
+
+  # A request that changes something says so in a `made` line; a read makes nothing.
+  defp with_made({:ok, %{output: output} = answer}, %{method: method, url: url})
+       when method not in ["GET", "HEAD"] do
+    line =
+      MishkaAutomation.StepType.Made.line(
+        gettext("A %{method} request was answered by %{host}", method: method, host: host(url)),
+        gettext("status %{status}", status: output["status"])
+      )
+
+    {:ok, %{answer | output: Map.put(output, "made", [line])}}
+  end
+
+  defp with_made(answer, _request), do: answer
+
+  defp host(url) do
+    case URI.parse(url) do
+      %URI{host: host} when is_binary(host) -> host
+      _no_host -> url
     end
   end
 

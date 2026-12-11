@@ -88,7 +88,8 @@ defmodule MishkaAutomation.StepTypes.NotifyTest do
     assert run.data["steps"]["tell"]["output"] == %{
              "to" => to,
              "title" => "Order 42 is in",
-             "text" => "It costs 9 EUR."
+             "text" => "It costs 9 EUR.",
+             "made" => [%{"text" => "A notification was put in the bell: Order 42 is in"}]
            }
 
     assert [%{title: "Order 42 is in", body: "It costs 9 EUR.", source: "mishka_automation"} = n] =

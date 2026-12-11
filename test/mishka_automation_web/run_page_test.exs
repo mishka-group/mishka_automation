@@ -412,6 +412,29 @@ defmodule MishkaAutomationWeb.RunPageTest do
     |> Map.fetch!(:id)
   end
 
+  test "a finished run lists what its steps made, a link only to a path of the site", ctx do
+    run = run!(ctx)
+
+    made = [
+      %{"text" => "A post was published", "detail" => "post 7", "link" => "/admin/blog/7"},
+      %{"text" => "A request was answered", "link" => "//evil.example/x"},
+      %{"text" => "An email was sent to ana@example.org"}
+    ]
+
+    StepRun
+    |> Ash.get!(step_run_id(ctx, run, "c"), tenant: ctx.site.id, authorize?: false)
+    |> Ash.Seed.update!(%{output: %{"made" => made}})
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    refute has_element?(view, "[data-testid=run-made]", "The last step handed on its result")
+    assert has_element?(view, ~s([data-testid=run-made-link][href="/admin/blog/7"]), "published")
+    assert has_element?(view, "[data-testid=run-made-line]", "post 7")
+    assert has_element?(view, "[data-testid=run-made-line]", "A request was answered")
+    refute has_element?(view, ~s([data-testid=run-made-link][href^="//"]))
+    assert has_element?(view, "[data-testid=run-made-line]", "An email was sent")
+  end
+
   @tag :capture_log
   test "a failed run shows its error and starts again from the failed step", ctx do
     run = run!(ctx, %{"fail_once" => ["b"]})

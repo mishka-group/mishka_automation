@@ -352,12 +352,20 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         name: step["name"] || step["id"],
         type: step["type"],
         kind: MishkaAutomationWeb.Workflow.Sample.kind(step),
+        tool: tool_of(step),
         note: step["note"],
         error: error_of(workflow.latest_run, step["id"], :error),
         output: error_of(workflow.latest_run, step["id"], :output)
       })
     end
   end
+
+  # The Library tool a "Use a CMS tool" step calls (`MishkaAutomation.StepType.ToolCall`).
+  defp tool_of(%{"type" => "cms.tool_call", "settings" => %{"tool" => tool}})
+       when is_binary(tool),
+       do: tool
+
+  defp tool_of(_step), do: nil
 
   defp reached(%{step_runs: step_runs} = run) when is_list(step_runs) do
     step_runs

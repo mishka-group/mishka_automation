@@ -9,8 +9,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   right its facts (with its budget this month and who answers its cards), what it uses and its
   proof. A part of `automation.workflow`'s `:tab` slot (`MishkaAutomation.Hooks.WorkflowPage`).
 
-  What Automation keeps no record of yet (cost, budget, tools, skills, models, knowledge, checks
-  and evals) comes from `MishkaAutomationWeb.Workflow.Sample`.
+  What Automation keeps no record of yet (cost, budget, skills, models, knowledge, checks and
+  evals) comes from `MishkaAutomationWeb.Workflow.Sample`; its tools are read from its steps, a
+  "Use a CMS tool" step naming the Library tool it calls.
   """
 
   use Phoenix.LiveComponent

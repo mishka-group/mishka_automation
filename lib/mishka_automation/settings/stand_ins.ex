@@ -347,9 +347,10 @@ defmodule MishkaAutomation.Settings.StandIns do
   What each tool may do alone on `site_id`, as set: `%{name => :alone | :ask | :never}`. The
   default of every site (set by a master on All sites) comes first, and a site's own value wins for
   its tool, so a site that set one tool still follows All sites for the others. A tool set
-  nowhere keeps its default (`MishkaAutomation.Tools`).
+  nowhere keeps its default (`MishkaAutomation.Tools`). A "Use a CMS tool" step reads it each
+  time it runs (`MishkaAutomation.StepType.ToolCall.policy/2`), as any later caller of a tool
+  should.
   """
-  # TODO: let the AI steps, the bots and the MCP hub obey these once they call tools
   @spec tool_policies(String.t() | nil) :: %{String.t() => atom()}
   def tool_policies(site_id) do
     for {name, policy} <- merged(@tool_policy, site_id), policy in @policies, into: %{} do

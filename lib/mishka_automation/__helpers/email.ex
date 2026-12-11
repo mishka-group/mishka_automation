@@ -40,6 +40,23 @@ defmodule MishkaAutomation.Helpers.Email do
     do: ~s(<p>#{escape(text)}</p><p><a href="#{escape(url)}">#{escape(label)}</a></p>)
 
   @doc """
+  The HTML body of an email whose words a person wrote (a "Send an email" step): each part
+  between blank lines one paragraph, every part escaped, a single line break kept.
+
+      iex> MishkaAutomation.Helpers.Email.paragraphs("Hi <b>Ann</b>\\n\\nSee you\\nsoon")
+      ~s(<p>Hi &lt;b&gt;Ann&lt;/b&gt;</p><p>See you<br>soon</p>)
+  """
+  @spec paragraphs(String.t()) :: String.t()
+  def paragraphs(text) do
+    text
+    |> String.split(~r/\n\s*\n/, trim: true)
+    |> Enum.map_join(fn part ->
+      lines = part |> String.split("\n") |> Enum.map_join("<br>", &escape/1)
+      "<p>" <> lines <> "</p>"
+    end)
+  end
+
+  @doc """
   The plain-text body of a notice's email, the twin of `html/3`.
 
       iex> MishkaAutomation.Helpers.Email.text("A card waits", "/c", "Open the card")

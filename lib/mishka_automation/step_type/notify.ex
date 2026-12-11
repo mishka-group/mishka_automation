@@ -120,8 +120,17 @@ defmodule MishkaAutomation.StepType.Notify do
     output = sent(settings, data)
     audience = settings.to |> Notices.audience(site_id, run_id) |> on_site(site_id)
 
+    made =
+      MishkaAutomation.StepType.Made.line(
+        gettext("A notification was put in the bell: %{title}", title: output["title"])
+      )
+
     {:ok,
-     %{outcome: "sent", output: output, effects: effects(output, audience, settings, context)}}
+     %{
+       outcome: "sent",
+       output: Map.put(output, "made", [made]),
+       effects: effects(output, audience, settings, context)
+     }}
   end
 
   def run(_params, _context),

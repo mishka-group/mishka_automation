@@ -46,7 +46,10 @@ defmodule MishkaAutomationWeb.Builder.Library do
     "for_each" => "list",
     "join" => "route",
     "flow.log" => "doc",
-    "cms.notify" => "bell"
+    "cms.notify" => "bell",
+    "data.transform" => "wand",
+    "cms.send_email" => "mail",
+    "cms.tool_call" => "plug"
   }
 
   @tones %{ai: "ai", agent: "ai", human: "human", check: "checks"}

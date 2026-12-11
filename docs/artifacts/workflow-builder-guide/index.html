@@ -346,6 +346,12 @@ SPDX-License-Identifier: Apache-2.0
   <figure><img src="images/step-write-log.webp" loading="lazy" alt="The Inspector for a Write to the log step: Level set to info and Text it writes."><figcaption>Write to the log.</figcaption></figure>
 </div>
 
+<div class="step-card" id="step-transform">
+  <h4>Change the data</h4>
+  <p>"Picks, renames, joins, counts, sorts or filters values of the run, with no code." Example: count the posts a tool read and list their titles in one text.</p>
+  <p>Settings: <strong>Values it makes</strong>, each a name and either a text with <code>{{path}}</code> placeholders (a placeholder alone keeps its value as it is, a list or a number) or one rule: <code>path</code> (pick or rename a value), <code>length</code> (how many items), <code>join</code> (a list as one text, with <code>with</code> between items and <code>field</code> to take one field of each), <code>sort</code> (with <code>by</code> a field) and <code>filter</code> (with <code>where</code> the fields an item must hold). Outcome: <code>ok</code>. Output: each value under its name, so a later step reads <code>steps.sum.output.count</code>. A path the run does not have leaves its name out; the step never fails on it. It changes nothing outside the run, so a sandbox run makes its values too.</p>
+</div>
+
 <h3 id="actions">Actions</h3>
 
 <div class="step-card" id="step-http">
@@ -371,6 +377,18 @@ return { received = data.input }</code></pre>
   <p>"Puts a notification in the bell of the people it names." Example: tell the owners when a check fails.</p>
   <p>Settings: <strong>Who is told</strong> (a people picker; each person finds it in their bell), <strong>Title</strong> (required) and <strong>Text</strong>, both with <code>{{path}}</code> placeholders. A person is a user, a role of the run's project or a permission of the site. It tells only the run's site. Outcome: <code>sent</code>. Output: the names it told, the title and the text, filled. It changes the site only, so it runs alone at the levels where a site change runs alone, and a sandbox run writes down what it would send.</p>
   <figure><img src="images/step-notify.webp" loading="lazy" alt="The Inspector for a Notify people step: Who is told, Title and Text."><figcaption>Notify people.</figcaption></figure>
+</div>
+
+<div class="step-card" id="step-send-email">
+  <h4>Send an email</h4>
+  <p>"Sends one email through the site's mail provider." Example: welcome a person who signed up.</p>
+  <p>Settings: <strong>Send to</strong>, <strong>Subject</strong> and <strong>Text</strong>, all required and all with <code>{{path}}</code> placeholders (<code>{{input.email}}</code>). The text is sent as plain text and as HTML, each blank line a new paragraph, every value escaped. Outcome: <code>sent</code>. Output: <code>to</code>, <code>subject</code> and a made line, "An email was sent to …", which the finished run lists under What it produced. The email is sent once, even when the step or its delivery runs again, and a site with no ready mail provider tries it again later. It reaches outside the site, so below level 4 it asks first, and a sandbox run writes the email down and sends nothing.</p>
+</div>
+
+<div class="step-card" id="step-tool-call">
+  <h4>Use a CMS tool</h4>
+  <p>"Calls a tool of the Library, as its policy on the site allows." Example: publish a post once an approval says yes.</p>
+  <p>Settings: <strong>Tool</strong> (its name in the Library, such as <code>blog:blog_post:publish</code>), <strong>What it hands the tool</strong> (names and values, with <code>{{path}}</code> placeholders; an update or a removal names its record by <code>id</code>) and <strong>Who answers when it asks first</strong> (the person the run acts as when empty). It obeys the Library each time it runs: a tool turned off, or set to Never, fails the step; Ask first opens a card and calls the tool once it is approved (refused, the step ends <code>rejected</code>); Without asking calls it at once. It runs as the run's person on the run's site, so the CMS's own permissions hold, and its own change does not start the same workflow again. Outcomes: <code>ok</code> or <code>rejected</code>. Output: the record the tool answered, a read's records under <code>records</code>, and a made line. It is tried once: a repeat could call the tool twice. The workflow's Overview names the tool under What it uses, linked to its Tool page.</p>
 </div>
 
 <h3 id="people">People and checks</h3>

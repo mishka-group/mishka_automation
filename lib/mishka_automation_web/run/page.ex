@@ -286,15 +286,20 @@ defmodule MishkaAutomationWeb.Run.Page do
   def percent(_run), do: 0
 
   @doc """
-  What the run made: every `made` line its steps handed on (`%{"text" => ..., "detail" => ...}` in
-  a step's output, a step type's choice), in the order the steps ran.
+  What the run made: every `made` line its steps handed on (`%{"text" => ..., "detail" => ...,
+  "link" => ...}` in a step's output, `MishkaAutomation.StepType.Made`), in the order the steps
+  ran. A link is kept only when it is a path on the site itself.
   """
   @spec made(Run.t()) :: [map()]
   def made(run) do
     for %{output: %{"made" => lines}} <- own_step_runs(run),
         is_list(lines),
         %{"text" => text} = line when is_binary(text) <- lines,
-        do: %{text: text, detail: line["detail"]}
+        do: %{
+          text: text,
+          detail: line["detail"],
+          link: MishkaAutomation.StepType.Made.local(line["link"])
+        }
   end
 
   @doc "The sum of the steps' run times: how long the run took (#57: \"It took\")."

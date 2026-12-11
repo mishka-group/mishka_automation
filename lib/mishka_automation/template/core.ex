@@ -13,7 +13,12 @@ defmodule MishkaAutomation.Template.Core do
     * `MishkaAutomation.Template.CallAfterApproval`: by hand, one approval, then an HTTP call
       through the site's connection "The service";
     * `MishkaAutomation.Template.CheckAddresses`: by hand, a health check for each address of a
-      list, gathered in one list.
+      list, gathered in one list;
+    * `MishkaAutomation.Template.WelcomeEmail`: a person signs up, one email is sent to them;
+    * `MishkaAutomation.Template.DailyDigest`: every morning, the day's records read through a
+      Library tool, counted and listed in one email, with no AI;
+    * `MishkaAutomation.Template.NightlyCveCheck`: every night, an advisory feed asked through
+      the site's connection "The advisory feed", and a person told when a package is listed.
   """
 
   @doc "The core's template modules, in the gallery's order."
@@ -22,6 +27,9 @@ defmodule MishkaAutomation.Template.Core do
     do: [
       MishkaAutomation.Template.WatchSite,
       MishkaAutomation.Template.CallAfterApproval,
-      MishkaAutomation.Template.CheckAddresses
+      MishkaAutomation.Template.CheckAddresses,
+      MishkaAutomation.Template.WelcomeEmail,
+      MishkaAutomation.Template.DailyDigest,
+      MishkaAutomation.Template.NightlyCveCheck
     ]
 end

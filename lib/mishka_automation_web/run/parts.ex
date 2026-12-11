@@ -300,8 +300,12 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <li :if={@made == []} class="text-[12.5px] font-semibold">
         ✓ {gettext("The last step handed on its result")}
       </li>
-      <li :for={line <- @made} class="text-[12.5px] font-semibold">
-        ✓ {line.text}
+      <li :for={line <- @made} class="text-[12.5px] font-semibold" data-testid="run-made-line">
+        ✓
+        <.link :if={line.link} navigate={line.link} class="underline" data-testid="run-made-link">
+          {line.text}
+        </.link>
+        <span :if={!line.link}>{line.text}</span>
         <span :if={line.detail} class="ml-1 font-medium text-[#6f6d68]">{line.detail}</span>
       </li>
     </ul>

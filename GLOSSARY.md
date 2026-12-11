@@ -211,10 +211,23 @@ effect twice).
 _Avoid_: idempotent (say which of the four), retry-safe, durable: false
 
 **Outbox**:
-The effects of a step whose repeat is **ours** (Notify people, Send a signal), kept as rows
+The effects of a step whose repeat is **ours** (Notify people, Send a signal, Send an email), kept as rows
 (`MishkaAutomation.Effect`): the step only answers them, the engine writes each once by the step's
 key with the step's settle, and a job delivers each once.
 _Avoid_: queue (the engine queues are Oban's), side effect table, event log
+
+**Made line**:
+One short sentence a step with an outside effect hands on in its output under `"made"` ("An
+email was sent to ana@example.org"), with an optional detail and a link that must be a path of the
+site (`MishkaAutomation.StepType.Made`). A finished run lists every made line under "What it
+produced"; a run with none says the last step handed on its result.
+_Avoid_: result, receipt (a receipt is the Library's proof a tool's call landed), artifact
+
+**Tool step**:
+A "Use a CMS tool" step (`cms.tool_call`): it calls one Library tool, the Ash action an extension
+declares on `agent:operations`, as the run's person on the run's site, and obeys the site's tool
+policy (Without asking, Ask first, Never) and its "Turn it off" each time it runs.
+_Avoid_: action step, operation step (an operation is what the extension declares; the step calls it)
 
 **Human step**:
 A step that waits for a person on a decision card (approve, answer, fill in); nothing runs while it waits.

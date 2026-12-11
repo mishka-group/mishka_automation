@@ -200,6 +200,20 @@ Audit warns before the loop exists. A test proves both: `Definition.warnings/1` 
 of it on such a workflow starts once (`test/mishka_automation/triggers/loop_guard_test.exs` and
 its step type `test/support/touch_page.ex` show how).
 
+### A step type that makes something
+
+A step type with an outside effect says what it made in its output, under `"made"`, built with
+`MishkaAutomation.StepType.Made.line/3` (a sentence, an optional detail, and a link kept only
+when it is a path of the site), so a finished run lists it under "What it produced". A test
+asserts the line in the step's output (`run.data["steps"][id]["output"]["made"]`); the Run page
+draws it (`[data-testid=run-made-line]`, `[data-testid=run-made-link]`). A step that reaches
+outside waits for a person below level 4, so a test of a real run puts its workflow at level 4
+with `at_level!/2` after publishing (`test/mishka_automation/step_types/send_email_test.exs`).
+A test that calls a Library tool registers a test extension's tools on the core's
+`agent:operations` event (`MishkaAutomation.Test.Hooks.Tools`) and sets the site's policy with
+`MishkaAutomation.Settings.StandIns.set_tool_policy/4`
+(`test/mishka_automation/step_types/tool_call_test.exs`).
+
 ## A trigger type
 
 A trigger type and its hook:

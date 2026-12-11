@@ -144,6 +144,8 @@ defmodule MishkaAutomation.StepTypesTest do
       assert StepType.repeat(%{"type" => "http", "settings" => %{"method" => "POST"}}) == :keyed
       assert StepType.repeat(%{"type" => "http", "settings" => %{"method" => "get"}}) == :harmless
       assert StepType.repeat(%{"type" => "http", "settings" => %{}}) == :harmless
+      assert StepType.repeat(%{"type" => "cms.send_email"}) == :ours
+      assert StepType.repeat(%{"type" => "cms.tool_call"}) == :unsafe
       assert StepType.repeat(%{"type" => "gone"}) == :unsafe
     end
 
@@ -155,7 +157,7 @@ defmodule MishkaAutomation.StepTypesTest do
 
       assert Enum.sort(harmless) ==
                Enum.sort(~w(flow.log condition script.lua delay health_check caught recover
-                            approval question join fan_out for_each))
+                            approval question join fan_out for_each data.transform))
 
       for module <- Plugins.core(:step_types),
           StepType.harmless?(module),

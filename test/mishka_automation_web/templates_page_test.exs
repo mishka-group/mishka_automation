@@ -55,11 +55,12 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
   test "the gallery, its chips, its search and its empty state, in the address", ctx do
     {view, html} = open(ctx)
 
-    for key <- ~w(watch_site call_after_approval check_addresses),
+    for key <-
+          ~w(watch_site call_after_approval check_addresses welcome_email daily_digest nightly_cve_check),
         do: assert(has_element?(view, "[data-testid=template-card-#{key}]"))
 
-    assert has_element?(view, "[data-testid=templates-chip-all]", "3")
-    assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "2")
+    assert has_element?(view, "[data-testid=templates-chip-all]", "6")
+    assert has_element?(view, "[data-testid=templates-chip-Monitoring]", "3")
     refute has_element?(view, "[data-testid=templates-more]")
     assert html =~ "Describe what you want"
 

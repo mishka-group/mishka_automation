@@ -1,0 +1,157 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.StepTypes.ToolCallTest do
+  @moduledoc """
+  "Use a CMS tool" (`cms.tool_call`, #156): a step calls a Library tool's Ash action as the run's
+  person on the run's site, carrying the run's origin; it obeys the site's choices in the Library:
+  a tool turned off or set to Never fails the step, "Ask first" opens a card and calls it only
+  once approved.
+  """
+  # The test's tools are a plugin on a global event; the job queue is every test's.
+  use MishkaAutomation.Test.Case, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Plugins, Project, Run}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.StepType.ToolCall
+  alias MishkaAutomation.Tools
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Test.Installer
+
+  @create "automation_test:project:create"
+  @read "automation_test:project:read"
+
+  setup :automation_site
+
+  setup do
+    Installer.register!(MishkaAutomation.Test.Hooks.Tools, Operation.event())
+    :ok
+  end
+
+  defp run!(ctx, tool, args) do
+    draft = %{
+      "meta" => %{"name" => "Use a tool"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "g", "name" => "g"}],
+      "steps" => [
+        %{
+          "id" => "use",
+          "group" => "g",
+          "type" => "cms.tool_call",
+          "name" => "Use",
+          "retry" => %{"max_attempts" => 1},
+          "settings" => %{"tool" => tool, "args" => args}
+        }
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+    run = start_run!(%{workflow_id: workflow.id, input: %{"name" => "From a run"}}, opts(ctx))
+    drain()
+    Ash.get!(Run, run.id, opts(ctx))
+  end
+
+  defp policy!(ctx, name, policy),
+    do: {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), policy)
+
+  defp projects(ctx, name) do
+    Project
+    |> Ash.Query.filter(name == ^name)
+    |> Ash.read!(opts(ctx))
+  end
+
+  test "is a core step type that says which resource it may write" do
+    assert {:ok, ToolCall} = Plugins.fetch(:step_types, "cms.tool_call")
+    assert %{kind: :tool, effect: :undoable, repeat: :unsafe} = Plugins.values(ToolCall)
+    assert ToolCall.writes_for(%{tool: @create}) == ["automation_test:project"]
+    assert ToolCall.writes_for(%{tool: @read}) == []
+  end
+
+  test "an allowed tool runs as the run's person and says what it made", ctx do
+    policy!(ctx, @create, :alone)
+    run = run!(ctx, @create, %{"name" => "{{input.name}}"})
+
+    assert run.state == :succeeded
+    output = run.data["steps"]["use"]["output"]
+    assert [%{id: id}] = projects(ctx, "From a run")
+    assert output["id"] == id
+    assert [%{"text" => "The tool " <> _rest, "detail" => detail}] = output["made"]
+    assert detail =~ id
+  end
+
+  test "a read hands on its records", ctx do
+    policy!(ctx, @read, :alone)
+    run = run!(ctx, @read, %{})
+
+    assert run.state == :succeeded
+    assert [%{"id" => _id} | _rest] = run.data["steps"]["use"]["output"]["records"]
+  end
+
+  @tag :capture_log
+  test "a tool turned off fails the step and changes nothing", ctx do
+    policy!(ctx, @create, :alone)
+    {:ok, _} = StandIns.set_tool(ctx.admin, ctx.site.id, Tools.of(@create), false)
+    run = run!(ctx, @create, %{"name" => "Off"})
+
+    assert run.state == :failed
+    assert [step_run] = step_runs(run, opts(ctx))
+    assert step_run.error =~ "This tool is off."
+    assert projects(ctx, "Off") == []
+  end
+
+  @tag :capture_log
+  test "a tool set to Never fails the step", ctx do
+    policy!(ctx, @create, :never)
+    run = run!(ctx, @create, %{"name" => "Never"})
+
+    assert run.state == :failed
+    assert projects(ctx, "Never") == []
+  end
+
+  @tag :capture_log
+  test "a tool no extension declares fails the step", ctx do
+    run = run!(ctx, "automation_test:project:nothing", %{})
+    assert run.state == :failed
+  end
+
+  test "Ask first opens a card and calls the tool once it is approved", ctx do
+    policy!(ctx, @create, :ask)
+    run = run!(ctx, @create, %{"name" => "Asked"})
+
+    assert run.state == :waiting
+    assert projects(ctx, "Asked") == []
+
+    assert [card] =
+             opts(ctx)
+             |> MishkaAutomation.list_waits!()
+             |> Enum.filter(&(&1.run_id == run.id and &1.kind == :decision))
+
+    assert card.decision["answered_by"] == ["user:" <> ctx.admin.id]
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+
+    assert Ash.get!(Run, run.id, opts(ctx)).state == :succeeded
+    assert [_made] = projects(ctx, "Asked")
+  end
+
+  test "Ask first, refused, ends the step rejected and calls nothing", ctx do
+    policy!(ctx, @create, :ask)
+    run = run!(ctx, @create, %{"name" => "Refused"})
+    [card] = Enum.filter(MishkaAutomation.list_waits!(opts(ctx)), &(&1.run_id == run.id))
+
+    MishkaAutomation.answer_wait!(
+      card,
+      %{"answer" => "rejected", "note" => "Not now."},
+      opts(ctx)
+    )
+
+    drain()
+
+    run = Ash.get!(Run, run.id, opts(ctx))
+    assert run.data["steps"]["use"]["outcome"] == "rejected"
+    assert projects(ctx, "Refused") == []
+  end
+end
