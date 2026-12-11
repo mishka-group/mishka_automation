@@ -946,6 +946,28 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert {saved.keep_days, saved.tell_owner} == {30, :chat}
     end
 
+    test "How it runs offers memory only where a master turned it on, says what it gives up, and saves",
+         ctx do
+      field = "[id^=workflow-settings][id$=-field-run_mode]"
+      view = settings(ctx.conn, live!(ctx))
+
+      assert has_element?(view, field <> " option[value='durable']")
+      refute has_element?(view, field <> " option[value='memory']")
+      assert has_element?(view, field, "lost if the server stops")
+
+      {:ok, _on} =
+        MishkaCmsCore.Settings.put(MishkaAutomation.Memory.sites_key(), [ctx.site.id])
+
+      workflow = live!(ctx)
+      view = settings(ctx.conn, workflow)
+      assert has_element?(view, field <> " option[value='memory']")
+
+      save_settings(view, %{"run_mode" => "memory"})
+
+      assert %{run_mode: :memory, live_mode: :durable} =
+               MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
+    end
+
     test "the parallel-runs help says every run over the limit waits its turn", ctx do
       view = settings(ctx.conn, live!(ctx))
       field = "[id^=workflow-settings][id$=-field-max_parallel_runs]"

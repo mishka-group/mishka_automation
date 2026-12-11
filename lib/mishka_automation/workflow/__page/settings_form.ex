@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   @moduledoc """
   The Settings tab's inline form of One workflow (#56) as mishka_gervaz declares it: the
-  workflow's name, its sentence, its project and owner, and how it runs. It holds nothing of its
+  workflow's name, its sentence, its project and owner, and how it runs, its run mode among them
+  (`run_modes/1`). It holds nothing of its
   own: `:save` (`MishkaAutomation.Workflow.Page.SettingsForm.Save`) saves the workflow through
   `:update_settings`, as the person, and says whether anything changed.
 
@@ -36,7 +37,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     :max_parallel_runs,
     :step_retries,
     :max_run_seconds,
-    :keep_days
+    :keep_days,
+    :run_mode
   ]
 
   mishka_gervaz do
@@ -67,7 +69,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             :max_parallel_runs,
             :step_retries,
             :max_run_seconds,
-            :keep_days
+            :keep_days,
+            :run_mode
           ]
 
           ui do
@@ -274,6 +277,22 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             end
           end
         end
+
+        field :run_mode, :select do
+          options &__MODULE__.run_modes/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "How it runs") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Durable keeps a journal of every run and goes on after a restart. In memory runs thousands at once and can answer a webhook with its result, but keeps no journal, never waits for a person, and a run in flight is lost if the server stops. It holds from the next publish."
+              )
+            end
+          end
+        end
       end
 
       hooks do
@@ -309,6 +328,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     attribute :step_retries, :integer, public?: true
     attribute :max_run_seconds, :integer, public?: true
     attribute :keep_days, :integer, public?: true
+    attribute :run_mode, :atom, public?: true, constraints: [one_of: [:durable, :memory]]
 
     attribute :changed?, :boolean do
       public? true
@@ -443,6 +463,25 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
       _offered ->
         tell_owner_choices()
+    end
+  end
+
+  @doc """
+  The choices of "How it runs" (ADR 0017): durable, and in memory while a master has turned memory
+  runs on for the site (`memory_on` of the page's `defaults`), or the workflow already runs in
+  memory, so a value is never changed unseen.
+  """
+  @spec run_modes(map()) :: [{String.t(), String.t()}]
+  def run_modes(state) do
+    defaults = state.defaults || %{}
+    durable = {dgettext("mishka_gervaz", "Durable: a journal of every run"), "durable"}
+
+    memory =
+      {dgettext("mishka_gervaz", "In memory: fast, no journal, lost on a restart"), "memory"}
+
+    case defaults[:memory_on] == true or defaults[:run_mode] == "memory" do
+      true -> [durable, memory]
+      false -> [durable]
     end
   end
 

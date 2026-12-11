@@ -202,7 +202,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   What the settings form opens with for `workflow`, with the choices read for it: the site's run
   limit (`site_limit`), whether it counts time waiting for a person (`count_waiting`), and its
   cards' wait and reminder (`card_hours`, `remind_minutes`) under `site`, so the form names the
-  site's defaults and says when the site's limit ends a run or a card first.
+  site's defaults and says when the site's limit ends a run or a card first; and whether a master
+  turned memory runs on for the site (`memory_on`), which "How it runs" offers only then.
   """
   @spec defaults(map(), map()) :: map()
   def defaults(workflow, choices) do
@@ -220,6 +221,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       step_retries: value(workflow.step_retries),
       max_run_seconds: value(workflow.max_run_seconds),
       keep_days: value(workflow.keep_days),
+      run_mode: value(workflow.run_mode),
+      memory_on: MishkaAutomation.Memory.on?(workflow.site_id),
       run_limits: run_limits(workflow.max_run_seconds, choices.site_limit),
       site: choices
     }
