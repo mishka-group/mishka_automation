@@ -15,6 +15,10 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionRemind do
       needs no note: the reminder is cleared without one. The time is the changeset's
       `context.now`, else now.
 
+  "Warn me N days before it ends" (the connection's `warn_days`) keeps the same reminder by itself
+  (`MishkaAutomation.Resources.Changes.ConnectionWarn`), so it comes that many days ahead and is
+  sent even when that is more than the 7 days above.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_connection, :reminded]` when the note is sent, with the metadata
@@ -99,7 +103,8 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionRemind do
   defp tell(%{ends_at: nil}, _now), do: :ok
 
   defp tell(connection, now) do
-    case DateTime.diff(connection.ends_at, now, :day) < @soon_days do
+    case DateTime.diff(connection.ends_at, now, :day) <
+           max(@soon_days, (connection.warn_days || 0) + 1) do
       true -> deliver(connection, now)
       false -> :ok
     end

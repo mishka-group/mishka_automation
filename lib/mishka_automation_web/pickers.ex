@@ -223,6 +223,21 @@ defmodule MishkaAutomationWeb.Pickers do
     end
   end
 
+  @doc """
+  A picker of every project of the form's site, by name: the projects a connection of that site
+  may be kept for. The person already holds the site's Automation settings.
+  """
+  @spec site_projects(Ash.Query.t(), map()) :: Ash.Query.t()
+  def site_projects(query, state) do
+    case site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query |> Ash.Query.filter(site_id == ^site_id) |> Ash.Query.sort(name: :asc, id: :asc)
+    end
+  end
+
   defp mine(query, %{site_id: nil}, _roles), do: query
 
   defp mine(query, user, roles) do

@@ -25,6 +25,11 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
   kind's settings), Where it may be sent (a kind that is sent), Secret, It ends, and on an edit
   Paused. The secret is a password field that never shows what it holds; left empty on an edit it
   keeps the saved one.
+
+  Its second tab, Who may use it: Everyone on the site (the default), People of these projects (a
+  search of the site's projects) or Only me; Runs that start by themselves may use it; Calls a
+  minute, at most; Test it after saving; and on an edit Warn me this many days before it ends.
+  The engine obeys them where a step opens the connection (`MishkaAutomation.Resources.Actions.Sign`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -190,6 +195,42 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
             columns 2
           end
         end
+
+        group :who do
+          fields [
+            :who,
+            :project_ids,
+            :unattended,
+            :calls_per_minute,
+            :test_after_save,
+            :warn_days
+          ]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
+      layout do
+        mode :tabs
+        navigation :free
+
+        step :what do
+          groups [:what]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "The connection") end
+          end
+        end
+
+        step :who do
+          groups [:who]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Who may use it") end
+          end
+        end
       end
 
       fields do
@@ -307,6 +348,77 @@ defmodule MishkaAutomation.Resources.Fragments.ConnectionAdmin do
             note fn ->
               dgettext("mishka_gervaz", "No step can use it until it is switched on again.")
             end
+          end
+        end
+
+        field :who, :segmented do
+          default "site"
+          options &ConnectionCells.who_options/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Who may use it") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "It belongs to the site. This narrows which workflows' steps may use it."
+              )
+            end
+          end
+        end
+
+        field :project_ids, :relation do
+          resource MishkaAutomation.Project
+          display_field :name
+          search_field :name
+          mode :search_multi
+          load_action :pick
+          load &MishkaAutomationWeb.Pickers.site_projects/2
+          visible &ConnectionCells.names_projects?/1
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "These projects") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the projects by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No project of this site matches") end
+          end
+        end
+
+        field :unattended, :toggle do
+          default true
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Runs that start by themselves may use it") end
+
+            note fn ->
+              dgettext("mishka_gervaz", "A schedule, a webhook or an event starts them.")
+            end
+          end
+        end
+
+        field :calls_per_minute, :number do
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Calls a minute, at most") end
+            placeholder fn -> dgettext("mishka_gervaz", "No limit") end
+          end
+        end
+
+        field :test_after_save, :toggle do
+          default false
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Test it after saving") end
+          end
+        end
+
+        field :warn_days, :number do
+          show_on :update
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Warn me this many days before it ends") end
+            placeholder "14"
           end
         end
       end

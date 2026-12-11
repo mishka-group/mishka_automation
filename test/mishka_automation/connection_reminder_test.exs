@@ -7,7 +7,8 @@ defmodule MishkaAutomation.ConnectionReminderTest do
   "Remind me" on a connection whose secret ends soon (#72): the reminder is kept for the person who
   asks, in 3 days or the day before the end; the `:remind` trigger tells them in the bell once its
   time has come and not before; taken back, nothing is sent; a secret replaced meanwhile needs no
-  note. Only the settings area of the connection's site, or a master, sets one.
+  note. Only the settings area of the connection's site, or a master, sets one. "Warn me N days
+  before it ends" keeps the same reminder by itself.
   """
   use MishkaAutomation.Test.Case, async: false
 
@@ -143,5 +144,22 @@ defmodule MishkaAutomation.ConnectionReminderTest do
     run_reminders()
     assert [%{site_id: site_id}] = notes(master, ctx.site.id)
     assert site_id == ctx.site.id
+  end
+
+  test "a connection that ends in 14 days warns the person who set Warn me 14 days before", ctx do
+    ending =
+      Ash.Seed.update!(ctx.connection, %{ends_at: DateTime.add(DateTime.utc_now(), 14, :day)})
+
+    warned = MishkaAutomation.update_connection!(ending, %{warn_days: 14}, ctx.opts)
+    assert warned.remind_to_id == ctx.admin.id
+    assert DateTime.diff(warned.remind_at, DateTime.utc_now(), :minute) in -1..1
+
+    run_reminders()
+
+    assert [%{body: body}] = notes(ctx.admin, ctx.site.id)
+    assert body =~ ~s("Warehouse API" ends on)
+
+    later = MishkaAutomation.update_connection!(warned, %{warn_days: 3}, ctx.opts)
+    assert DateTime.diff(later.remind_at, later.ends_at, :day) == -3
   end
 end

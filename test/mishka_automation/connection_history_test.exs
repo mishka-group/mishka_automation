@@ -8,7 +8,8 @@ defmodule MishkaAutomation.ConnectionHistoryTest do
   pausing, resuming and removing it each keep one row with who and when, and the reason given;
   the history outlives a removed connection, never holds the secret, is written by no person, and
   a site reads only its own rows while a master reads any site's. Saved with `check`, a
-  connection is tested first and a failed check saves nothing (#34).
+  connection is tested first and a failed check saves nothing (#34). "Test it after saving" tests
+  once on each save and keeps the result, whatever it says.
   """
   # Req.Test's stub is shared with the processes the test's actions start.
   use MishkaAutomation.Test.Case, async: false
@@ -270,5 +271,35 @@ defmodule MishkaAutomation.ConnectionHistoryTest do
       assert error.message =~ "401"
       assert [_only_the_first] = MishkaAutomation.list_connections!(ctx.opts)
     end
+  end
+
+  test "Test it after saving tests once on each save and keeps what it found", ctx do
+    ref = watch_telemetry([MishkaAutomation.Resources.Changes.TestConnection.tested_event()])
+
+    created =
+      MishkaAutomation.create_connection!(
+        %{
+          name: "Stock API",
+          kind: "api_key",
+          base_url: @base,
+          secret: @secret,
+          test_after_save: true
+        },
+        ctx.opts
+      )
+
+    assert %{outcome: :answered} = created.__metadata__.test
+    assert_received {_event, ^ref, _measures, %{connection_id: id}} when id == created.id
+    refute_received {_event, ^ref, _measures, _meta}
+
+    stub_net(&Plug.Conn.send_resp(&1, 401, "token_expired"))
+    saved = MishkaAutomation.update_connection!(created, %{description: "Stock"}, ctx.opts)
+
+    assert %{outcome: :refused} = saved.__metadata__.test
+    assert_received {_event, ^ref, _measures, %{outcome: :refused}}
+    assert [%{kind: :tested, outcome: :refused} | _rest] = history(created, ctx.opts)
+
+    MishkaAutomation.update_connection!(ctx.connection, %{description: "Untested"}, ctx.opts)
+    refute_received {_event, ^ref, _measures, _meta}
   end
 end

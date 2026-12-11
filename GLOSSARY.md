@@ -182,6 +182,12 @@ What a step reads as `round`: how many times it has run in this run, 1 the first
 loop's expression reads its own `round`, the rounds already gone (0 the first time).
 _Avoid_: visit, iteration
 
+**Who may use it** (of a connection):
+Which of the site's workflows may use a connection: everyone on the site (the default), the
+workflows of some projects, or only the person who added it; and whether runs that start by
+themselves may. It narrows a connection; it still belongs to the site.
+_Avoid_: owner, visibility, sharing
+
 ## Running
 
 **Run**:

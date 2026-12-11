@@ -182,4 +182,25 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
       _create -> base
     end
   end
+
+  @doc ~s(The choices of "Who may use it": the site's people, a few projects, or only the person who added it.)
+  @spec who_options() :: [{String.t(), String.t()}]
+  def who_options do
+    [
+      {gettext("Everyone on the site"), "site"},
+      {gettext("People of these projects"), "projects"},
+      {gettext("Only me"), "owner"}
+    ]
+  end
+
+  @doc ~s(Whether "Who may use it" names projects in the form, so their picker shows.)
+  @spec names_projects?(map()) :: boolean()
+  def names_projects?(state),
+    do: to_string(MishkaAutomationWeb.FormState.value(state, :who, "site")) == "projects"
+
+  @doc "The plain words of a connection's `who`, for its page."
+  @spec who_text(atom()) :: String.t()
+  def who_text(:projects), do: gettext("People of these projects")
+  def who_text(:owner), do: gettext("Only the person who added it")
+  def who_text(_site), do: gettext("Everyone on the site")
 end

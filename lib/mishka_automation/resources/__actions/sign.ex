@@ -13,11 +13,15 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
       makes saved secrets unreadable; they are typed again.
     * The action is run by a step while it runs, and only then (`MishkaAutomation.sign_connection/4`):
       it finds the run's connection by its `name`, checks it may be used (not paused, not ended, of
-      a kind that is sent, the request going to its own host) and answers `%{url:, attach:,
+      a kind that is sent, the request going to its own host), that this run may use it ("Who may
+      use it": its workflow is of one of the connection's projects, or is the workflow of the person
+      who added it for "Only me"; a run that started by itself only when "Runs that start by
+      themselves" is on; fewer calls than "Calls a minute, at most" in the last minute) and answers `%{url:, attach:,
       connection:, workflow_id:}`: the request's address and a function that signs the step's `Req.Request`
       with the kind's `attach/3` (`MishkaAutomation.ConnectionKind`). The secret stays inside that
       function, for that one request; it is never written to a row, a line or a page. A refusal is an
-      `Ash.Error.Invalid` whose message is the sentence a person reads.
+      `Ash.Error.Invalid` whose message is the sentence a person reads, and whose `vars` carry
+      `why` (below).
 
   A sandbox run never reaches it: `MishkaAutomation.Engine.Sandbox` answers in place of a step
   with an outside effect, so a recorded call opens no secret.
@@ -28,7 +32,12 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
       `:site_id`, `:run_id` and `:connection` (its name, never the secret).
     * `[:mishka_cms, :automation_connection, :refused]` when it refuses, with `:site_id`,
       `:run_id`, `:connection` and `:why` (`:missing`, `:paused`, `:ended`, `:not_sent`,
-      `:other_host`, `:unreadable`).
+      `:other_host`, `:unreadable`, `:not_here` (not for this workflow), `:unattended`, `:busy`
+      (over its calls a minute)).
+
+  A run of a workflow the connection is not for fails with "This connection may not be used
+  here."; the run's workflow is read (its project and owner) only when the connection names who
+  may use it, and the last minute's calls are counted only when it has a limit.
   """
 
   use Ash.Resource.Actions.Implementation
@@ -37,7 +46,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   require Ash.Query
 
   alias Ash.Error.Action.InvalidArgument
-  alias MishkaAutomation.{Connection, Plugins, Run}
+  alias MishkaAutomation.{Connection, ConnectionCall, Plugins, Run, Workflow}
 
   @salt "mishka automation connection"
 
@@ -52,6 +61,8 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
     with {:ok, connection} <- found(run.site_id, name),
          {:ok, kind} <- usable(connection),
+         :ok <- allowed(connection, run),
+         :ok <- in_limit(connection),
          {:ok, address} <- address(connection, arguments[:url]),
          {:ok, secret} <- opened(connection) do
       :telemetry.execute([:mishka_cms, :automation_connection, :opened], %{}, meta)
@@ -67,7 +78,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
           Map.put(meta, :why, why)
         )
 
-        {:error, InvalidArgument.exception(field: :name, message: sentence)}
+        {:error, InvalidArgument.exception(field: :name, message: sentence, vars: [why: why])}
     end
   end
 
@@ -126,6 +137,69 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
       :error ->
         {:error, :not_sent,
          gettext(~s(The connection "%{name}" signs in a way no plugin knows now.), name: name)}
+    end
+  end
+
+  defp allowed(%Connection{unattended: false} = connection, %Run{started_by_kind: kind} = run)
+       when kind != :person do
+    case for_workflow(connection, run) do
+      :ok ->
+        {:error, :unattended,
+         gettext(~s(The connection "%{name}" may not be used by a run that started by itself.),
+           name: to_string(connection.name)
+         )}
+
+      refused ->
+        refused
+    end
+  end
+
+  defp allowed(connection, run), do: for_workflow(connection, run)
+
+  defp for_workflow(%Connection{who: :site}, _run), do: :ok
+
+  defp for_workflow(%Connection{} = connection, %Run{workflow_id: id, site_id: site_id}) do
+    workflow =
+      Workflow
+      |> Ash.Query.for_read(:read_any, %{}, authorize?: false, tenant: site_id)
+      |> Ash.Query.filter(id == ^id)
+      |> Ash.Query.select([:id, :project_id, :owner_id])
+      |> Ash.read_one!(authorize?: false, tenant: site_id)
+
+    case may_use?(connection, workflow) do
+      true -> :ok
+      false -> {:error, :not_here, gettext("This connection may not be used here.")}
+    end
+  end
+
+  defp may_use?(%Connection{who: :projects, project_ids: ids}, %{project_id: project}),
+    do: project in ids
+
+  defp may_use?(%Connection{who: :owner, owner_id: owner}, %{owner_id: owner})
+       when is_binary(owner),
+       do: true
+
+  defp may_use?(_connection, _workflow), do: false
+
+  defp in_limit(%Connection{calls_per_minute: nil}), do: :ok
+
+  defp in_limit(%Connection{id: id, site_id: site_id, calls_per_minute: most} = connection) do
+    since = DateTime.add(DateTime.utc_now(), -60, :second)
+
+    ConnectionCall
+    |> Ash.Query.filter(connection_id == ^id and source == :step and at > ^since)
+    |> Ash.count!(authorize?: false, tenant: site_id)
+    |> case do
+      count when count < most ->
+        :ok
+
+      _over ->
+        {:error, :busy,
+         gettext(
+           ~s(The connection "%{name}" made its %{count} calls of this minute. The step tries again after it.),
+           name: to_string(connection.name),
+           count: most
+         )}
     end
   end
 

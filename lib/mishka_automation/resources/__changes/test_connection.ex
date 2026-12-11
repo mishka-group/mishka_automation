@@ -37,6 +37,10 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   refused), so the history holds `secret_replaced` and then `tested`. A connection that is paused
   is not tested.
 
+  "Test it after saving" (the connection's `test_after_save`) tests it on every create and update
+  where no `check` asked for the stricter test above: as it will be saved, before the transaction,
+  and kept whatever it says, as a replaced secret's test is. A paused connection is not tested.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_connection, :tested]` after a test, with the measurement `:ms`
@@ -62,17 +66,22 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
   @impl true
   def change(changeset, opts, context) do
-    case {mode(opts), Changeset.get_argument(changeset, :check)} do
-      {:on_save, true} ->
+    after_save? = Changeset.get_attribute(changeset, :test_after_save) == true
+
+    case {mode(opts), Changeset.get_argument(changeset, :check), after_save?} do
+      {:on_save, true, _after_save?} ->
         Changeset.before_transaction(changeset, &on_save(&1, context.actor))
 
-      {:on_replace, true} ->
-        Changeset.before_transaction(changeset, &on_replace(&1, context.actor))
-
-      {:test, _check} ->
+      {:test, _check, _after_save?} ->
         Changeset.before_transaction(changeset, &check(&1, context.actor))
 
-      {_on_write, _unchecked} ->
+      {_on_write, _check, true} ->
+        Changeset.before_transaction(changeset, &after_save(&1, context.actor))
+
+      {:on_replace, true, false} ->
+        Changeset.before_transaction(changeset, &on_replace(&1, context.actor))
+
+      {_on_write, _unchecked, false} ->
         changeset
     end
   end
@@ -115,6 +124,17 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
     case {Changeset.changing_attribute?(changeset, :sealed_secret), connection.paused_at} do
       {true, nil} -> kept(changeset, actor, replaced_test(%{connection | health: :ok}))
       _untested -> changeset
+    end
+  end
+
+  defp after_save(%Changeset{valid?: false} = changeset, _actor), do: changeset
+
+  defp after_save(changeset, actor) do
+    {:ok, connection} = Changeset.apply_attributes(changeset)
+
+    case connection.paused_at do
+      nil -> kept(changeset, actor, replaced_test(%{connection | health: :ok}))
+      _paused -> changeset
     end
   end
 

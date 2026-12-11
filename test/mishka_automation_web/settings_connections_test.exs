@@ -82,6 +82,35 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
            )
   end
 
+  test "the form's Who may use it tab keeps the projects, the limit and the switches", ctx do
+    shop = create_project!(%{name: "Shop"}, ctx.opts)
+    {:ok, view, _html} = live(ctx.site_conn, @path)
+    view |> element("[data-testid=settings-connections-new]") |> render_click()
+
+    assert render(view) =~ "Who may use it"
+
+    params =
+      update_in(typed("Warehouse API")["form"], fn form ->
+        Map.merge(form, %{
+          "who" => "projects",
+          "project_ids" => [shop.id],
+          "unattended" => "false",
+          "calls_per_minute" => "30",
+          "test_after_save" => "false"
+        })
+      end)
+
+    view |> form("#connection-window form") |> render_change(params)
+    view |> form("#connection-window form") |> render_submit(params)
+    settled(view)
+
+    assert [connection] = MishkaAutomation.list_connections!(ctx.opts)
+
+    assert %{who: :projects, unattended: false, calls_per_minute: 30} = connection
+    assert connection.project_ids == [shop.id]
+    assert connection.owner_id == ctx.admin.id
+  end
+
   test "a short secret is refused under its field and nothing is saved", ctx do
     {:ok, view, _html} = live(ctx.site_conn, @path)
     view |> element("[data-testid=settings-connections-new]") |> render_click()

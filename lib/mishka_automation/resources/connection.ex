@@ -49,6 +49,19 @@ defmodule MishkaAutomation.Connection do
   `:master_get` across sites). A person who may build workflows reads the names, to pick one. The engine writes the last use
   through `:used`, which no person may call.
 
+  ## Who may use it
+
+  A connection belongs to its site, as it always did; "Who may use it" only narrows which of the
+  site's workflows may use it. `who` is `:site` (everyone on the site, the default, so a connection
+  saved before it existed changes nothing), `:projects` (the workflows of `project_ids`, projects of
+  the same site, `MishkaAutomation.Resources.Validations.ConnectionUsers`) or `:owner` (only the
+  workflows of the person who added it, `owner`). `unattended` off keeps it from runs that start
+  by themselves (a schedule, a webhook, an event, a signal); `calls_per_minute` holds the calls
+  over that many in a minute. All are obeyed where a step opens it
+  (`MishkaAutomation.Resources.Actions.Sign`). `test_after_save` tests it once on each save
+  (`MishkaAutomation.Resources.Changes.TestConnection`) and `warn_days` keeps its reminder that many
+  days before it ends (`MishkaAutomation.Resources.Changes.ConnectionWarn`).
+
   ## Real time
 
   Every write is announced in gervaz's realtime shape: `automation:connection:created|updated|
@@ -76,6 +89,7 @@ defmodule MishkaAutomation.Connection do
 
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
+  @access [:who, :project_ids, :unattended, :calls_per_minute, :test_after_save, :warn_days]
 
   postgres do
     table "mishka_automation_connections"
@@ -84,6 +98,7 @@ defmodule MishkaAutomation.Connection do
     references do
       reference :site, on_delete: :delete
       reference :remind_to, on_delete: :nilify
+      reference :owner, on_delete: :nilify
     end
 
     custom_indexes do
@@ -156,7 +171,7 @@ defmodule MishkaAutomation.Connection do
     create :create do
       description "Saves a new connection of the person's own site, its secret sealed."
       primary? true
-      accept [:name, :description, :kind, :options, :base_url]
+      accept [:name, :description, :kind, :options, :base_url] ++ @access
       allow_post_action_authorization? true
 
       argument :secret, :string do
@@ -177,6 +192,8 @@ defmodule MishkaAutomation.Connection do
       end
 
       validate {TenantContext, require_master: false}
+      validate MishkaAutomation.Resources.Validations.ConnectionUsers
+      change relate_actor(:owner, allow_nil?: true)
       change Changes.ConnectionSetup
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change {Changes.TestConnection, on_save: true}
@@ -186,7 +203,7 @@ defmodule MishkaAutomation.Connection do
 
     create :master_create do
       description "Saves a new connection of the site a master picks, its secret sealed."
-      accept [:name, :description, :kind, :options, :base_url, :site_id]
+      accept [:name, :description, :kind, :options, :base_url, :site_id] ++ @access
       allow_post_action_authorization? true
 
       argument :secret, :string do
@@ -209,6 +226,8 @@ defmodule MishkaAutomation.Connection do
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate MishkaAutomation.Resources.Validations.ConnectionUsers
+      change relate_actor(:owner, allow_nil?: true)
       change Changes.ConnectionSetup
       change {MishkaSlug.Change, from: :name, into: :slug, unique_suffix: true}
       change {Changes.TestConnection, on_save: true}
@@ -220,7 +239,7 @@ defmodule MishkaAutomation.Connection do
       description "Changes a connection of the person's own site; a new secret replaces the saved one, none keeps it."
       primary? true
       require_atomic? false
-      accept [:name, :description, :kind, :options, :base_url]
+      accept [:name, :description, :kind, :options, :base_url] ++ @access
 
       argument :secret, :string do
         sensitive? true
@@ -248,7 +267,9 @@ defmodule MishkaAutomation.Connection do
       end
 
       validate {TenantContext, require_master: false}
+      validate MishkaAutomation.Resources.Validations.ConnectionUsers
       change Changes.ConnectionSetup
+      change Changes.ConnectionWarn
       change {Changes.TestConnection, on_replace: true}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
@@ -257,7 +278,7 @@ defmodule MishkaAutomation.Connection do
     update :master_update do
       description "Changes a connection of any site: a master. A new secret replaces the saved one, none keeps it."
       require_atomic? false
-      accept [:name, :description, :kind, :options, :base_url]
+      accept [:name, :description, :kind, :options, :base_url] ++ @access
       multitenancy :bypass
 
       argument :secret, :string do
@@ -287,7 +308,9 @@ defmodule MishkaAutomation.Connection do
 
       validate {TenantContext, require_master: true}
       change TenantFromSite
+      validate MishkaAutomation.Resources.Validations.ConnectionUsers
       change Changes.ConnectionSetup
+      change Changes.ConnectionWarn
       change {Changes.TestConnection, on_replace: true}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
@@ -541,6 +564,49 @@ defmodule MishkaAutomation.Connection do
       description "When the person who asked (`remind_to`) is reminded that its secret ends; nil: no reminder."
     end
 
+    attribute :who, :atom do
+      allow_nil? false
+      public? true
+      default :site
+      constraints one_of: [:site, :projects, :owner]
+
+      description "Who may use it: everyone on the site, the workflows of `project_ids`, or only the workflows of the person who added it (`owner`)."
+    end
+
+    attribute :project_ids, {:array, :uuid} do
+      allow_nil? false
+      public? true
+      default []
+      description "The projects whose workflows may use it, when `who` is `:projects`."
+    end
+
+    attribute :unattended, :boolean do
+      allow_nil? false
+      public? true
+      default true
+      description "Runs that start by themselves (a schedule, a webhook, an event) may use it."
+    end
+
+    attribute :calls_per_minute, :integer do
+      public? true
+      constraints min: 1, max: 100_000
+      description "The most calls its steps make in a minute; nil: no limit."
+    end
+
+    attribute :test_after_save, :boolean do
+      allow_nil? false
+      public? true
+      default false
+      description "Test it once each time it is saved."
+    end
+
+    attribute :warn_days, :integer do
+      public? true
+      constraints min: 1, max: 90
+
+      description "Tell the person who added it this many days before it ends; nil: the 7 days its health says."
+    end
+
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
   end
@@ -549,6 +615,14 @@ defmodule MishkaAutomation.Connection do
     belongs_to :site, MishkaCmsCore.Runtime.Site do
       domain MishkaCmsCore.Runtime
       public? true
+    end
+
+    belongs_to :owner, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      read_action :related
+      sortable? false
+      description "Who added it: the person \"Only me\" names, and who is warned before it ends."
     end
 
     belongs_to :remind_to, MishkaCmsCore.Accounts.User do

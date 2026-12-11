@@ -668,6 +668,33 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      {Connection, [:create, :master_create],
+       "keeps a new connection for a project of another site",
+       fn actor, home, there ->
+         Scope.create(
+           Connection,
+           :create,
+           %{
+             name: "Theirs",
+             kind: "api_key",
+             base_url: "https://api.example",
+             secret: "a-long-secret-1",
+             who: :projects,
+             project_ids: [there.project.id]
+           },
+           actor,
+           home.site.id
+         )
+       end},
+      {Connection, [:update, :master_update], "keeps a connection for a project of another site",
+       fn actor, home, there ->
+         Scope.update(
+           fresh(home, Connection, hd(home.rows[Connection]).id),
+           :update,
+           %{who: :projects, project_ids: [there.project.id]},
+           actor
+         )
+       end},
       {LogExport, [:make], "exports the log of a run, a workflow or a project of another site",
        fn actor, home, there ->
          MishkaAutomation.make_log_export(
