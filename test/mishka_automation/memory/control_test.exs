@@ -287,5 +287,23 @@ defmodule MishkaAutomation.Memory.ControlTest do
 
     assert paused.message == "Paused memory runs of Orders."
     assert paused.link =~ "/automation/workflows/"
+
+    limits =
+      MemoryActions.entry_from_row(%{
+        "action" => "memory_limits",
+        "event_id" => "4",
+        "source_id" => Ecto.UUID.generate(),
+        "payload" => %{
+          "scope" => "workflow",
+          "workflow" => "Orders",
+          "to" => "spill,20,5,input"
+        }
+      })
+
+    assert limits.severity == :info
+    assert limits.badge_label == "LIMITS"
+
+    assert limits.message ==
+             "Changed the memory limits of Orders: when full, a start runs durable; keeps its last 20 failures with their input; writes one run in 5. They hold from its next publish."
   end
 end

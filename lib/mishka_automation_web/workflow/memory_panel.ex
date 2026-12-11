@@ -18,8 +18,12 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
     * **Its numbers**: runs in flight against its cap and the last minute's, with p50 and p99
       (`MishkaAutomationWeb.Control.MemoryNumbers`), every node's each second.
     * **Its cap** (`MishkaAutomation.Workflow.Page.MemoryCapForm`), saved with Undo, and **when it
-      is full**, the live version's `on_full`, which the builder's limits set.
-    * **Last failures** (`MishkaAutomation.MemoryFailure`), this server's.
+      is full**, the live version's `on_full`.
+    * **Its memory limits** (`MishkaAutomation.Workflow.Page.MemoryLimitsForm`, #163): when it
+      is full, the failures kept and with their input, and one run in how many written down, put
+      in its draft with Undo, so they hold from its next publish.
+    * **Last failures** (`MishkaAutomation.MemoryFailure`), this server's, and a link to its kept
+      memory runs on the Runs page (`mode=memory`).
 
   A person who may not change the workflow reads the same, without the presses or the form.
   """
@@ -29,6 +33,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
 
   alias MishkaAutomation.{Memory, MemoryFailure}
   alias MishkaAutomation.Memory.{Admission, Control, Plan, Stats}
+  alias MishkaAutomation.Workflow.Page.MemoryLimitsForm
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Control.MemoryNumbers
   alias MishkaAutomationWeb.Templates.MemoryRows
@@ -61,10 +66,14 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         pill: MemoryRows.row_state(site_state, workflow.memory_state),
         own_on?: workflow.memory_state in [nil, :on],
         site_held?: site_state != :on,
-        on_full: on_full(workflow.live_version_id),
         in_flight: in_flight(workflow),
         counts: Stats.counts(workflow.id),
-        cap_form: "memory-cap-#{workflow.id}-#{assigns.round}",
+        cap_form: "memory-cap-#{workflow.id}-#{assigns.round}-#{workflow.memory_at_once}",
+        limits: MemoryLimitsForm.defaults(workflow.draft),
+        limits_form: "memory-limits-#{workflow.id}-#{assigns.round}",
+        live_limits: live_limits(workflow.live_version_id),
+        runs_path:
+          Routes.runs_path(%{"workflow" => workflow.id, "mode" => "memory", "range" => "month"}),
         url_state:
           UrlNames.decode(
             %{"workflow" => workflow.id},
@@ -204,15 +213,56 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         </p>
         <p class="m-0 mt-3 text-xs font-medium text-[#5c5a54]" data-testid="memory-on-full">
           <span class="font-bold text-[#17161a]">{gettext("When it is full:")}</span>
-          {full_words(@on_full)}
-          <span class="text-[#8a8780]">{gettext(
-            "Its draft's limits set it, in the builder's Code view, from the next publish."
-          )}</span>
+          {full_words(@live_limits.on_full)}
+          <span :if={@live_limits != @limits} class="font-semibold text-[#4f4bcc]">
+            {gettext("Its saved limits hold from its next publish.")}
+          </span>
         </p>
       </div>
 
+      <div
+        :if={@may?}
+        class="mt-4 border-t border-[#f0efea] pt-4"
+        data-testid={"memory-limits-#{@workflow.id}"}
+      >
+        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Its memory limits")}</h3>
+        <p class="m-0 mt-1 text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("They hold from its next publish; the live version keeps its own until then.")}
+        </p>
+        <.live_component
+          module={MishkaGervaz.Form.Web.Live}
+          id={@limits_form <> "-" <> Integer.to_string(:erlang.phash2(@limits))}
+          resource={MemoryLimitsForm}
+          current_user={@actor}
+          submit={:external}
+          defaults={Map.put(@limits, :workflow_id, @workflow.id)}
+        />
+        <div class="mt-2 flex justify-end">
+          <Components.action_button
+            variant={:primary}
+            type="submit"
+            form={@limits_form <> "-" <> Integer.to_string(:erlang.phash2(@limits)) <> "-form"}
+            class="h-8! text-[12.5px]!"
+            data-testid="memory-limits-save"
+          >
+            {gettext("Save the limits")}
+          </Components.action_button>
+        </div>
+      </div>
+
       <div class="mt-4 border-t border-[#f0efea] pt-4" data-testid="memory-failures">
-        <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Last failures")}</h3>
+        <div class="flex flex-wrap items-center gap-2">
+          <h3 class="m-0 flex-auto text-[13px] font-bold text-[#17161a]">
+            {gettext("Last failures")}
+          </h3>
+          <.link
+            navigate={@runs_path}
+            class="text-[11.5px] font-bold text-[#4f4bcc] hover:underline"
+            data-testid={"memory-sampled-runs-#{@workflow.id}"}
+          >
+            {gettext("Its kept memory runs")}
+          </.link>
+        </div>
         <p class="m-0 mt-1 text-[11.5px] font-medium text-[#6f6d68]">
           {gettext("This server's, the newest first; lost when it stops.")}
         </p>
@@ -235,12 +285,11 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
     Admission.workflows() |> Map.get(workflow.site_id, %{}) |> Map.get(workflow.id, 0)
   end
 
-  defp on_full(nil), do: "reject"
-
-  defp on_full(version_id) do
-    case Plan.cached(version_id) do
-      %Plan{memory: %{on_full: on_full}} -> on_full
-      _none -> "reject"
+  # The live version's limits, from its kept plan; the defaults while none is kept.
+  defp live_limits(version_id) do
+    case version_id && Plan.cached(version_id) do
+      %Plan{memory: memory} -> Map.take(memory, Map.keys(MemoryLimitsForm.defaults(nil)))
+      _none -> MemoryLimitsForm.defaults(nil)
     end
   end
 

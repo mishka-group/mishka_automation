@@ -58,7 +58,13 @@ function call a step in a task took 0.73 s.
    run's watcher stops it with `{:shutdown, :cancelled}` and counts it as cancelled, even one that
    ended before the watcher saw it. Each press is a `MemoryAction` row (who, why, before and
    after, how many stopped) and a line of the activity log; a press of the state already kept
-   writes nothing. Counters are a node's own.
+   writes nothing. Counters are a node's own. A workflow's own memory limits (`on_full`,
+   `keep_failures`, `keep_failure_input`, `sample_every`) are pressed the same way on "How it
+   runs" (#163), but into its draft's `limits.memory`, so they hold from its next publish, as
+   every other part of a version does; the draft's stamp does not move, and a builder save keeps
+   the limits the workflow holds, so an open builder never puts back older ones. A sampled run is
+   a `Run` row with `mode: :memory`, which the Runs page's "How it ran" filter keeps, and "How it
+   runs" links to them.
 9. **A site taken off the memory sites runs its memory workflows durable.** Its gate reads
    `:off`, and a trigger starts the call as a durable run, as in the durable state
    (`Memory.spills?/2`), rather than refusing every call until a person changes each workflow.

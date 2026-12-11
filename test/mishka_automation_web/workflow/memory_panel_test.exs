@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
   @moduledoc """
   "How it runs" on a memory workflow's Settings tab (#142): its state and presses with Undo, its
-  live numbers, its cap saved with Undo, when it is full, and this server's last failures, for a
+  live numbers, its cap and its memory limits saved with Undo, when it is full, the link to its kept
+  memory runs, and this server's last failures, for a
   site admin and a master; a durable workflow has no panel, and a site whose memory runs are off
   says it runs durable.
   """
@@ -124,6 +125,105 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     render(view)
     assert reread(ctx).memory_at_once == nil
+  end
+
+  describe "its memory limits" do
+    test "a site admin saves them into the draft with a kept press, and Undo puts them back",
+         ctx do
+      view = open(ctx.admin, ctx.workflow)
+      id = ctx.workflow.id
+
+      assert has_element?(view, "[data-testid=memory-limits-#{id}]", "from its next publish")
+
+      view
+      |> form("[data-testid=memory-limits-#{id}] form", %{
+        "form" => %{
+          "on_full" => "reject",
+          "keep_failures" => "20",
+          "keep_failure_input" => "false",
+          "sample_every" => "5"
+        }
+      })
+      |> render_submit()
+
+      assert %{
+               "on_full" => "reject",
+               "keep_failures" => 20,
+               "keep_failure_input" => false,
+               "sample_every" => 5
+             } = reread(ctx).draft["limits"]["memory"]
+
+      assert render(view) =~ "Its memory limits are saved. They hold from its next publish."
+
+      assert text(view, "[data-testid=memory-on-full]") =~
+               "Its saved limits hold from its next publish."
+
+      assert [%{kind: :limits, from: "spill,50,1000,input", to: "reject,20,5,no_input"}] =
+               Ash.read!(MemoryAction, tenant: ctx.site.id, authorize?: false)
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      render(view)
+
+      assert %{"on_full" => "spill", "keep_failure_input" => true, "keep_failures" => 50} =
+               reread(ctx).draft["limits"]["memory"]
+    end
+
+    test "a value out of range is refused and nothing is kept", ctx do
+      before = reread(ctx).draft
+      view = open(ctx.admin, ctx.workflow)
+
+      view
+      |> form("[data-testid=memory-limits-#{ctx.workflow.id}] form", %{
+        "form" => %{"keep_failures" => "0"}
+      })
+      |> render_submit()
+
+      assert reread(ctx).draft == before
+      assert Ash.read!(MemoryAction, tenant: ctx.site.id, authorize?: false) == []
+    end
+
+    test "a master saves them on All sites, and the next publish runs on them", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(master, ctx.workflow)
+
+      view
+      |> form("[data-testid=memory-limits-#{ctx.workflow.id}] form", %{
+        "form" => %{"on_full" => "reject", "sample_every" => "7"}
+      })
+      |> render_submit()
+
+      published = MishkaAutomation.publish_workflow!(reread(ctx), opts(ctx))
+      {:ok, plan} = Plan.fetch(published.live_version_id)
+      assert %{on_full: "reject", sample_every: 7, keep_failure_input: true} = plan.memory
+    end
+
+    test "a builder save keeps them, so an open builder never puts back older ones", ctx do
+      {:ok, _saved} =
+        MishkaAutomation.control_workflow_memory(
+          reread(ctx),
+          %{limits: %{on_full: "reject", keep_failures: 9}},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      older = put_in(ctx.workflow.draft, ["limits", "memory"], %{"on_full" => "spill"})
+
+      saved =
+        MishkaAutomation.Scope.update(reread(ctx), :save_draft, %{draft: older}, ctx.admin)
+
+      assert {:ok, %{draft: %{"limits" => %{"memory" => memory}}}} = saved
+      assert %{"on_full" => "reject", "keep_failures" => 9} = memory
+    end
+  end
+
+  test "links to its kept memory runs on the Runs page", ctx do
+    view = open(ctx.admin, ctx.workflow)
+    id = ctx.workflow.id
+
+    assert has_element?(
+             view,
+             ~s([data-testid=memory-sampled-runs-#{id}][href*="mode=memory"][href*="workflow=#{id}"])
+           )
   end
 
   test "this server's last failures, with the input for one who may control it", ctx do

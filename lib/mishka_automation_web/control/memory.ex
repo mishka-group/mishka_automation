@@ -42,7 +42,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   alias MishkaAutomation.{Memory, MemoryWorkflow, Topics, Workflow}
   alias MishkaAutomation.Memory.{Control, Nodes, Stats}
   alias MishkaAutomation.Settings.{Defaults, Store}
-  alias MishkaAutomation.Workflow.Page.MemoryCapForm
+  alias MishkaAutomation.Workflow.Page.{MemoryCapForm, MemoryLimitsForm}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Control.{MemoryNodes, MemoryNumbers}
   alias MishkaAutomationWeb.Settings.Frame
@@ -176,6 +176,19 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp info({:toast_undo, {:memory_cap, id, before}}, socket),
     do: {:halt, cap_back(socket, id, before)}
+
+  defp info({:form_saved, :create, %MemoryLimitsForm{} = saved}, socket),
+    do:
+      {:halt,
+       MishkaGervaz.Toast.push(
+         socket,
+         :ok,
+         gettext("Its memory limits are saved. They hold from its next publish."),
+         undo: {:memory_limits, saved.workflow_id, saved.before}
+       )}
+
+  defp info({:toast_undo, {:memory_limits, id, before}}, socket),
+    do: {:halt, limits_back(socket, id, before)}
 
   defp info({:toast_undo, {:memory_row, id, state}}, socket),
     do:
@@ -345,6 +358,18 @@ defmodule MishkaAutomationWeb.Control.Memory do
              user
            ) do
       MishkaGervaz.Toast.push(socket, :info, cap_done(before))
+    else
+      _refused -> refused(socket)
+    end
+  end
+
+  defp limits_back(socket, id, before) do
+    user = socket.assigns.current_user
+
+    with {:ok, workflow} <- workflow(socket, id),
+         {:ok, _saved} <-
+           MishkaAutomation.Scope.update(workflow, :control_memory, %{limits: before}, user) do
+      MishkaGervaz.Toast.push(socket, :info, gettext("Its memory limits are back as they were."))
     else
       _refused -> refused(socket)
     end

@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.MemoryAction)
-  @kinds ~w(memory_paused memory_durable memory_on memory_cap memory_cancelled memory_closed memory_opened)a
+  @kinds ~w(memory_paused memory_durable memory_on memory_cap memory_limits memory_cancelled memory_closed memory_opened)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_memory"
@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Activity.MemoryActions do
       {"memory_durable", gettext("Memory runs were moved to durable")},
       {"memory_on", gettext("Memory runs were turned on again")},
       {"memory_cap", gettext("A workflow's memory cap was changed")},
+      {"memory_limits", gettext("A workflow's memory limits were changed")},
       {"memory_cancelled", gettext("Memory runs in flight were stopped")},
       {"memory_closed", gettext("A server stopped taking memory runs")},
       {"memory_opened", gettext("A server takes memory runs again")}
@@ -103,6 +104,7 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   defp badge(:memory_durable), do: gettext("DURABLE")
   defp badge(:memory_on), do: gettext("ON")
   defp badge(:memory_cap), do: gettext("CAP")
+  defp badge(:memory_limits), do: gettext("LIMITS")
   defp badge(:memory_cancelled), do: gettext("STOPPED")
   defp badge(:memory_closed), do: gettext("SERVER STOPPED")
   defp badge(:memory_opened), do: gettext("SERVER ON")
@@ -143,6 +145,14 @@ defmodule MishkaAutomation.Activity.MemoryActions do
     )
   end
 
+  defp what(:memory_limits, _workflow, payload) do
+    gettext(
+      "Changed the memory limits of %{workflow}: %{limits}. They hold from its next publish.",
+      workflow: payload["workflow"],
+      limits: limits_words(payload["to"])
+    )
+  end
+
   defp what(:memory_closed, _node, payload),
     do: gettext("Server %{node} stopped taking memory runs.", node: payload["node"])
 
@@ -168,4 +178,33 @@ defmodule MishkaAutomation.Activity.MemoryActions do
         count: payload["count"] || 0,
         workflow: payload["workflow"]
       )
+
+  # `on_full,keep_failures,sample_every,input` (`MemoryControlled.limits_text/1`) in words.
+  defp limits_words(text) when is_binary(text) do
+    case String.split(text, ",") do
+      [on_full, keep, every, input] ->
+        Enum.join(
+          [
+            full_words(on_full),
+            keep_words(keep, input),
+            gettext("writes one run in %{every}", every: every)
+          ],
+          "; "
+        )
+
+      _other ->
+        text
+    end
+  end
+
+  defp limits_words(_none), do: gettext("the defaults")
+
+  defp full_words("spill"), do: gettext("when full, a start runs durable")
+  defp full_words(_reject), do: gettext("when full, a start is refused")
+
+  defp keep_words(keep, "input"),
+    do: gettext("keeps its last %{count} failures with their input", count: keep)
+
+  defp keep_words(keep, _no_input),
+    do: gettext("keeps its last %{count} failures", count: keep)
 end

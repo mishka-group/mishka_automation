@@ -13,6 +13,11 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   is moved to the workflow's `run_mode` the same way: `"memory"` or `"durable"`. A workflow's first draft
   (`MishkaAutomation.Resources.Changes.StartDraft`) is put the same way, with `put/2`.
 
+  A saved draft never changes the workflow's memory limits (`limits.memory`, #163) either: it keeps
+  the ones the workflow holds, which only its "How it runs" form changes
+  (`MishkaAutomation.Resources.Changes.MemoryControlled`), so an open builder never puts back
+  older ones.
+
   A saved draft never changes the workflow's level: its `limits.level` is kept at the level the
   workflow holds, which only its own recorded actions change (`:raise_level`, `:lower_level` and
   the drop when a raise ends), each written to the ledger (`MishkaAutomation.LevelChange`).
@@ -30,7 +35,28 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
     changeset
     |> put(Changeset.get_argument(changeset, :draft))
     |> keep_level(changeset.data.level)
+    |> keep_memory(changeset.data.draft)
   end
+
+  # The builder never sets a workflow's memory limits: "How it runs" does
+  # (`MishkaAutomation.Resources.Changes.MemoryControlled`), so a save keeps the ones it holds.
+  defp keep_memory(changeset, held) do
+    draft = Changeset.get_attribute(changeset, :draft)
+    kept = held_memory(held)
+
+    case held_memory(draft) do
+      ^kept -> changeset
+      _other -> Changeset.force_change_attribute(changeset, :draft, memory_put(draft, kept))
+    end
+  end
+
+  defp memory_put(draft, nil), do: Map.update!(draft, "limits", &Map.delete(&1, "memory"))
+
+  defp memory_put(draft, kept),
+    do: Map.put(draft, "limits", Map.put(Map.get(draft, "limits") || %{}, "memory", kept))
+
+  defp held_memory(%{"limits" => %{"memory" => %{} = memory}}), do: memory
+  defp held_memory(_held), do: nil
 
   defp keep_level(changeset, level) when is_integer(level) do
     draft =

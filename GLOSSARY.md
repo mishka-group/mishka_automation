@@ -265,6 +265,18 @@ site taken off the memory sites, and when a limit is full or the node drains whi
 says `on_full: "spill"`. Counted as spilled, never as refused.
 _Avoid_: fallback run, overflow, queueing
 
+**Memory limits (a workflow's)**:
+A memory workflow's own `limits.memory`: when it is full (`on_full`, refuse or run durable), the
+failures each server keeps and whether with their input, and one run in how many written down as a
+sampled run. Set on "How it runs" into the draft, so they hold from its next publish; a builder
+save keeps them.
+_Avoid_: memory settings, memory options, run limits (those are the durable ones)
+
+**How it ran (filter)**:
+The Runs page's filter on a run's `mode`: `durable`, or `memory` for the memory runs kept as
+samples.
+_Avoid_: run mode filter, memory filter
+
 **Last minute (memory runs)**:
 What the Control room and "How it runs" count: the counts since the node's last flush plus the
 minute before, weighed by how much of it is still in the last 60 seconds, so the numbers slide

@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
       `:durable` (new starts run as durable runs); runs in flight finish. Read live from the
       trigger cache, so it holds from the next start, without a publish.
     * `:control_memory` (and `:master_control_memory`, any site): sets `memory_state` or
-      `memory_at_once`, or with `cancel: true` stops what is in flight, with a `reason`. Each
+      `memory_at_once`, puts its own memory `limits` in its draft (from its next publish, #163),
+      or with `cancel: true` stops what is in flight, with a `reason`. Each
       press is kept as a `MishkaAutomation.MemoryAction` row, one line of the activity log
       (`MishkaAutomation.Resources.Changes.MemoryControlled`). The workflow's publisher or owner,
       or a master, may press it, as they may change its settings.
@@ -40,6 +41,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
 
       argument :reason, :string, constraints: [max_length: 500]
 
+      argument :limits, :map do
+        description "Its own memory limits (`on_full`, `keep_failures`, `keep_failure_input`, `sample_every`), put in its draft's `limits.memory`: they hold from its next publish (#163)."
+      end
+
       change Changes.MemoryControlled
     end
 
@@ -57,6 +62,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
       end
 
       argument :reason, :string, constraints: [max_length: 500]
+
+      argument :limits, :map do
+        description "Its own memory limits (`on_full`, `keep_failures`, `keep_failure_input`, `sample_every`), put in its draft's `limits.memory`: they hold from its next publish (#163)."
+      end
 
       change Changes.MemoryControlled
     end

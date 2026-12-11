@@ -844,7 +844,8 @@ return { score = score, long = score &gt; 10 }</code></pre>
   <li><strong>The workflow picks it.</strong> Its <strong>Settings</strong> tab, <strong>How it runs</strong>: "In memory: fast, no journal, lost on a restart". It holds from the next publish. On a site whose memory runs are off the choice reads that it runs durable until a master turns them on, and the workflow's other settings still save.</li>
   <li><strong>The Audit checks the draft.</strong> Under <strong>Run mode</strong> it lists each part that cannot run in memory: a step that waits or asks a person, a step type, group, trigger, loop, script or retry that memory does not run, and memory being off for the site. Each stops a publish until it is fixed or the workflow is switched back to durable.</li>
 </ol>
-<p>The site's own limits are two rows of <strong>Settings</strong>, <strong>Limits</strong>: <strong>Memory runs at once on this site</strong> (500, never more than 30% of a server) and <strong>Memory runs started in a second</strong> (2,000). A start past a limit is refused with <code>429</code>, or runs durable when the workflow says so (its <code>on_full</code> is <code>"spill"</code>).</p>
+<p>The site's own limits are two rows of <strong>Settings</strong>, <strong>Limits</strong>: <strong>Memory runs at once on this site</strong> (500, never more than 30% of a server) and <strong>Memory runs started in a second</strong> (2,000). A start past a limit is refused with <code>429</code>, or runs durable when the workflow says so (its <strong>When it is full</strong> is "Run it durable").</p>
+<p>The <strong>Runs</strong> page's <strong>How it ran</strong> filter keeps the durable runs or the memory runs kept as samples (each marked "memory"); it lives in the address as <code>mode=durable</code> or <code>mode=memory</code>.</p>
 
 <h3 id="memory-panel">How it runs</h3>
 <p>The workflow's <strong>Settings</strong> tab gains a <strong>How it runs</strong> panel while it runs in memory, or will from its next publish. It shows:</p>
@@ -853,8 +854,9 @@ return { score = score, long = score &gt; 10 }</code></pre>
   <li><strong>Pause</strong>, <strong>Move to durable</strong>, <strong>Turn on again</strong> and <strong>Stop what is in flight</strong>. Each asks why (optional for the first three, which Undo takes back; required for Stop, which cannot be undone) and is kept in the activity log. A paused workflow's webhook answers <code>503</code>.</li>
   <li>Its numbers each second, of every server: runs in flight against its cap, and the last minute's ended, well, failed, refused and run durable, with the run time p50 and p99 ("p50 ≤ 10 ms · p99 ≤ 1 s"). The last minute slides; it does not fall to zero each minute.</li>
   <li><strong>At most at once in memory</strong>: its own cap on each server, empty for the site's. <strong>Save the cap</strong> offers Undo.</li>
-  <li><strong>When it is full</strong>: refused with <code>429</code>, or runs durable. Its draft's limits set it, in the builder's Code view, from the next publish (see <a href="#gaps">Known gaps</a>).</li>
-  <li><strong>Last failures</strong>: this server's, the newest first, with when, the step, why and the caller's event id, and the input only when the workflow keeps it and you may control it.</li>
+  <li><strong>When it is full</strong>: what the live version does, refused with <code>429</code> or run durable. When saved limits differ from the live ones it adds "Its saved limits hold from its next publish."</li>
+  <li><strong>Its memory limits</strong>: <strong>When it is full</strong> (Refuse it with 429, or Run it durable), <strong>Failures each server keeps</strong> (1 to 200, 50 by default), <strong>Write down one run in</strong> (1 to 1,000,000, 1,000 by default; 1 keeps every run) and <strong>A kept failure keeps the run's input</strong> (off by default; the input stays in the server's memory only). <strong>Save the limits</strong> puts them in the draft, offers Undo and is kept in the activity log. They hold from the next publish, so the live version keeps its own until then. A save in the builder keeps them as they are.</li>
+  <li><strong>Last failures</strong>: this server's, the newest first, with when, the step, why and the caller's event id, and the input only when the workflow keeps it and you may control it. <strong>Its kept memory runs</strong> opens the Runs page on the runs it wrote down in the last 30 days.</li>
 </ul>
 
 <h3 id="memory-control">The Control room</h3>
@@ -879,9 +881,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <div class="gap"><b>3. A call to the site's own address starts a new chain.</b> A "Call a web address" step that calls the site's own webhook or API loses where it came from, so the loop guard does not stop a workflow that starts itself that way; only the starts-a-minute limit slows it, and the Audit does not warn about it yet. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/147">#147</a>.</div>
 
-<div class="gap"><b>4. A memory workflow's own memory limits have no form.</b> When it is full (<code>on_full</code>), whether a failure keeps its input, how many failures and one sample in how many runs are kept are set only in the draft's <code>limits.memory</code>, in the builder's Code view. "How it runs" shows when it is full but cannot change it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/163">#163</a>.</div>
-
-<div class="gap"><b>5. Memory caps are each server's own.</b> On a cluster a site's real memory cap is its cap times the servers its starts reach, and "Last failures" is the failures of the server the page is on. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/159">#159</a>.</div>
+<div class="gap"><b>4. Memory caps are each server's own.</b> On a cluster a site's real memory cap is its cap times the servers its starts reach, and "Last failures" is the failures of the server the page is on. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/159">#159</a>.</div>
 
 <h3>Notes, not gaps</h3>
 

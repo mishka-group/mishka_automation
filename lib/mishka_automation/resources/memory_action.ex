@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.MemoryAction do
   @moduledoc """
   A press of a memory-run control (#142, ADR 0017), with who, when, what and why: a workflow's or
-  a site's memory runs paused, moved to durable or turned on again, a workflow's cap changed, or
-  what was in flight cancelled (`kind`). One row is one line of the core's activity log
+  a site's memory runs paused, moved to durable or turned on again, a workflow's cap or memory
+  limits changed, or what was in flight cancelled (`kind`). One row is one line of the core's activity log
   (`MishkaAutomation.Activity.MemoryActions`) and of the Control room's "What was changed".
 
   A workflow's control is its `:control_memory` action (`MishkaAutomation.Workflow`), which the
@@ -19,8 +19,8 @@ defmodule MishkaAutomation.MemoryAction do
   takes them again, or cancels every run in flight on it
   (`MishkaAutomation.Memory.Control.on_node/2`).
 
-  `from` and `to` are the values before and after (`on`, `paused`, `durable`, or a cap; empty
-  for the site's), `count` the runs a cancel stopped on the node it was pressed on (none for a
+  `from` and `to` are the values before and after (`on`, `paused`, `durable`, a cap, empty
+  for the site's, or memory limits as `MishkaAutomation.Resources.Changes.MemoryControlled.limits_text/1`), `count` the runs a cancel stopped on the node it was pressed on (none for a
   node's cancel pressed on another node, whose own Keeper stops them).
   """
 
@@ -138,9 +138,9 @@ defmodule MishkaAutomation.MemoryAction do
     attribute :kind, :atom do
       allow_nil? false
       public? true
-      constraints one_of: [:paused, :durable, :on, :cap, :cancelled, :closed, :opened]
+      constraints one_of: [:paused, :durable, :on, :cap, :limits, :cancelled, :closed, :opened]
 
-      description "What was pressed: a state, a cap, Cancel what is in flight, or a node stopped (`closed`) or taking memory runs again (`opened`)."
+      description "What was pressed: a state, a cap, a workflow's memory limits (#163), Cancel what is in flight, or a node stopped (`closed`) or taking memory runs again (`opened`)."
     end
 
     attribute :node, :string do
@@ -151,13 +151,14 @@ defmodule MishkaAutomation.MemoryAction do
 
     attribute :from, :string do
       public? true
-      constraints max_length: 20
-      description "The value before: a state, or a cap; empty for the site's."
+      constraints max_length: 40
+
+      description "The value before: a state, a cap (empty for the site's), or memory limits (`MishkaAutomation.Resources.Changes.MemoryControlled.limits_text/1`)."
     end
 
     attribute :to, :string do
       public? true
-      constraints max_length: 20
+      constraints max_length: 40
       description "The value after."
     end
 
