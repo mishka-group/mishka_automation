@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Builder.GroupSetup do
   @moduledoc """
   How a group runs and its rules for the whole group (#33's Group tab, `GROUP-SETTINGS.md`):
-  its mode, the group it sits inside, what a failed step does, when a together or for-each group is done, retrying the
+  its mode, the list a for-each group goes through or how many times it runs (`times`), the group it sits inside, what a failed step does, when a together or for-each group is done, retrying the
   group and what then, how many run at once, how long a list may be and how long the group may
   take, and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
   group `note`). Saved as you type (`MishkaAutomation.Builder.Typed`).
@@ -50,7 +50,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
 
       groups do
         group :how do
-          fields [:mode, :items, :parent, :on_failure]
+          fields [:mode, :items, :times, :parent, :on_failure]
         end
 
         group :done do
@@ -91,6 +91,21 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           ui do
             label fn -> dgettext("mishka_gervaz", "The list it goes through") end
             placeholder fn -> "steps.fetch.output.items" end
+          end
+        end
+
+        field :times, :number do
+          visible fn state -> FormState.value(state, :mode, "in_order") == "for_each" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "How many times") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Or, with no list: run this many times, each run on its own. Each reads item (1 up to the count) and index (0 up); the next group reads every answer at steps.<group>__join.output. At most the group's items limit."
+              )
+            end
           end
         end
 
@@ -293,6 +308,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
       accept [
         :mode,
         :items,
+        :times,
         :parent,
         :on_failure,
         :join,
@@ -314,6 +330,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     uuid_primary_key :id
     attribute :mode, :string, public?: true
     attribute :items, :string, public?: true
+    attribute :times, :integer, public?: true
     attribute :parent, :string, public?: true
     attribute :on_failure, :string, public?: true
     attribute :join, :string, public?: true

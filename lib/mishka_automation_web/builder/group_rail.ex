@@ -112,6 +112,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         parents: parents(session.document, group),
         looked: Snapshot.looked(session),
         items: rules["items"],
+        times: rules["times"],
         on_failure: rules["on_failure"],
         join: rules["join"],
         count: rules["count"],

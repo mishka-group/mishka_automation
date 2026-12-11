@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   ```text
   Draft
   ├── meta, triggers, inputs, limits, metadata  as the Definition takes them, passed on as given
-  ├── groups   key, name, mode, x, y, note, rules (items, for a group that runs for each item)
+  ├── groups   key, name, mode, x, y, note, rules (items or times, for a group that runs for each item)
   ├── steps    each a MishkaAutomation.Workflow.Step, with the key of its group
   └── pipes    from group, to group, kind, on, label, tone, condition or script, max_visits
   ```
@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     * `in_order`: its steps in a chain, each going on with its step type's first outcome.
     * `together`: a `fan_out` step, every step after it at once, and a `join` step after them.
-    * `for_each`: a `for_each` step reading the list at `rules.items`, the steps in a chain, and a
+    * `for_each`: a `for_each` step reading the list at `rules.items` (or counting to `rules.times`), the steps in a chain, and a
       `join` step.
 
   A pipe leaves its group from the group's last step (the join, for the last two modes) on `on`,
@@ -150,6 +150,11 @@ defmodule MishkaAutomation.Workflow.Draft do
             "sanitize(trim) validate(optional=[string, max_len=200, regex=^[a-z0-9_]+(\\.[a-z0-9_]+)*$])",
           doc:
             "For a group that runs for each item: the path of the list, `steps.fetch.output.items`."
+
+        field :times, integer(),
+          derives: "validate(optional=[integer, min_len=1, max_len=1000000])",
+          doc:
+            "For a group that runs for each item with no list: how many times it runs, each run reading `item` (1 to the count) and `index` (0 up); at most its items limit."
 
         field :on_failure, String.t(),
           derives: "sanitize(trim, downcase) validate(optional=[string, max_len=80])",
@@ -295,6 +300,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       [
         check_groups(groups, steps),
+        check_times(groups, Map.get(attrs, :limits)),
         check_nesting(groups, by_key, Map.get(attrs, :limits)),
         check_steps(steps, by_key),
         check_starts(starts, Map.get(attrs, :triggers), by_key, pipes),
@@ -374,6 +380,34 @@ defmodule MishkaAutomation.Workflow.Draft do
       found(group_error(Plugins.fetch(:group_modes, group.mode), group, members)) ++
         rule_errors(group) ++ ceiling_errors(group, ceilings)
     end)
+  end
+
+  # A counted for-each group runs at most as many times as its items limit allows: its own
+  # `max_items`, else the workflow's, else the app's, never above the app's ceiling.
+  defp check_times(groups, limits) do
+    defaults = Defaults.get()
+
+    for %{key: key, rules: %{times: times} = rules} <- groups,
+        is_integer(times),
+        max = times_limit(rules, limits, defaults),
+        times > max do
+      found(
+        error(
+          :groups,
+          gettext("This group runs %{times} times; its items limit allows at most %{max}.",
+            times: times,
+            max: max
+          ),
+          group: key
+        )
+      )
+    end
+    |> Enum.concat()
+  end
+
+  defp times_limit(rules, limits, defaults) do
+    asked = rules.max_items || limits_value(limits, :max_items) || defaults.groups.max_items
+    min(asked, defaults.ceilings.max_items)
   end
 
   # A group inside a group names a parent that exists, never comes back to itself, sits no

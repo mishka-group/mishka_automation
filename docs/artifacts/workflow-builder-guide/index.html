@@ -315,7 +315,7 @@ SPDX-License-Identifier: Apache-2.0
 <div class="step-card" id="step-for-each">
   <h4>For each</h4>
   <p>"Runs the steps after it once for each item of a list." Example: check every address from a list. A step inside a branch reads its item as <code>item</code> and its place as <code>index</code>.</p>
-  <p>Setting: <strong>The list it goes through</strong> (required), a path such as <code>steps.fetch.output.items</code>. A For each group makes one for you.</p>
+  <p>Setting: <strong>The list it goes through</strong>, a path such as <code>steps.fetch.output.items</code>, or <strong>How many times</strong> (<code>times</code>) to run with no list, each item then 1 up to the count. A For each group makes one for you.</p>
   <figure><img src="images/step-for-each.webp" loading="lazy" alt="The Inspector for a For each step with one required field, The list it goes through."><figcaption>For each.</figcaption></figure>
 </div>
 
@@ -409,7 +409,7 @@ return { received = data.input }</code></pre>
 <table>
   <thead><tr><th>Option</th><th>Choices and what they do</th></tr></thead>
   <tbody>
-    <tr><td><strong>How its steps run</strong></td><td><strong>In order</strong> (<code>in_order</code>): one after the other. <strong>Together</strong> (<code>together</code>, badge "at the same time"): every step starts at once. <strong>For each item</strong> (<code>for_each</code>, badge "for each item"): the steps run once for each item of a list, and a field "The list it goes through" appears (for example <code>steps.fetch.output.items</code>).</td></tr>
+    <tr><td><strong>How its steps run</strong></td><td><strong>In order</strong> (<code>in_order</code>): one after the other. <strong>Together</strong> (<code>together</code>, badge "at the same time"): every step starts at once. <strong>For each item</strong> (<code>for_each</code>, badge "for each item"): the steps run once for each item of a list, and a field "The list it goes through" appears (for example <code>steps.fetch.output.items</code>). Next to it, <strong>How many times</strong> runs the group a fixed number of times with no list (<code>rules.times</code>, 1 up to the group's items limit; the Audit refuses more): each run is on its own and reads <code>item</code> (1 up to the count) and <code>index</code> (0 up), and the next group reads every answer, in order, at <code>steps.&lt;group&gt;__join.output</code>. Typing one of the two clears the other.</td></tr>
     <tr><td><strong>Inside group</strong></td><td>"None: on the canvas", or another group. A group inside another runs as one step of it. It has no pipes. Its result goes back to its parent.</td></tr>
     <tr><td><strong>If a step fails</strong></td><td>Stop, or Carry on.</td></tr>
     <tr><td><strong>Done when</strong> (Together and For each only)</td><td><strong>Every branch</strong> (<code>all</code>): once every branch has finished, a refused one too. <strong>A number of them</strong> (<code>count</code>): once that many succeeded, 1 being any one, and a refused one never counts. <strong>Enough approvals</strong> (<code>approvals</code>): once that many were approved, and too many refused fails the group. <strong>A Lua expression</strong> (<code>script</code>): see below.</td></tr>

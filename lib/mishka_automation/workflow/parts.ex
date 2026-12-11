@@ -98,9 +98,14 @@ defmodule MishkaAutomation.Workflow.Parts do
     }
   end
 
-  @doc "The members as a chain once for each item of the list at `items`, gathered by a made `join` step."
-  @spec for_each(map(), [map()], String.t() | nil, map()) :: MishkaAutomation.GroupMode.part()
-  def for_each(group, members, items, join_settings \\ %{}) do
+  @doc """
+  The members as a chain once for each item of the list at `items` (its path), or of the made
+  step's settings `source` (`%{"items" => path}` or `%{"times" => count}`), gathered by a made
+  `join` step.
+  """
+  @spec for_each(map(), [map()], String.t() | map() | nil, map()) ::
+          MishkaAutomation.GroupMode.part()
+  def for_each(group, members, source, join_settings \\ %{}) do
     each =
       group
       |> made_step(
@@ -108,7 +113,7 @@ defmodule MishkaAutomation.Workflow.Parts do
         "for_each",
         gettext("%{group}: one run for each item", group: group.name)
       )
-      |> Map.put(:settings, %{"items" => items})
+      |> Map.put(:settings, each_settings(source))
 
     join =
       group
@@ -126,6 +131,9 @@ defmodule MishkaAutomation.Workflow.Parts do
       on: "ok"
     }
   end
+
+  defp each_settings(%{} = source), do: source
+  defp each_settings(items), do: %{"items" => items}
 
   defp link_chain(links, key) do
     links

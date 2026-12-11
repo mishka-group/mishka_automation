@@ -722,6 +722,29 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert has_element?(view, field)
     end
 
+    test "a for-each group asks How many times next to its list, and a count is kept as times",
+         %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      times = "#group-setup-each-form input[name='form[times]']"
+      refute has_element?(view, times)
+
+      view
+      |> form("#group-setup-each-form", %{"form" => %{"mode" => "for_each"}})
+      |> render_change()
+
+      assert has_element?(view, times)
+      assert render(view) =~ "How many times"
+
+      view
+      |> form("#group-setup-each-form", %{"form" => %{"mode" => "for_each", "times" => "4"}})
+      |> render_change()
+
+      assert %{"mode" => "for_each", "rules" => %{"times" => 4} = rules} =
+               live_group(workflow, "each")
+
+      refute Map.get(rules, "items")
+    end
+
     defp live_group(workflow, id) do
       id_of = workflow.id
 

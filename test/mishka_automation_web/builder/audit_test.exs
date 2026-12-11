@@ -503,14 +503,41 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       }
 
       [collect, decide] = @draft["groups"]
-      collect = Map.merge(collect, %{"mode" => mode, "rules" => rules(mode)})
+      collect = Map.merge(collect, %{"mode" => each_mode(mode), "rules" => rules(mode)})
       with_steps([Enum.at(@draft["steps"], 0), choose], [collect, decide], [pipe])
     end
 
     defp rules("for_each"), do: %{"items" => "input.pages"}
+    defp rules("counted"), do: %{"times" => 4}
     defp rules(_mode), do: %{}
 
+    defp each_mode("counted"), do: "for_each"
+    defp each_mode(mode), do: mode
+
     @plain %{"from" => "collect", "to" => "decide"}
+
+    test "from a later step of a group that runs a count names its join too", ctx do
+      found = "counted" |> each_draft(@plain) |> document() |> Audit.findings(ctx(ctx))
+
+      assert [%{node: "choose", level: :warning, message: message}] = ruled(found, "inner_read")
+      assert message =~ "steps.collect__join.output"
+    end
+
+    test "a count above the group's items limit is an error of the draft", ctx do
+      [collect, decide] = @draft["groups"]
+
+      collect =
+        Map.merge(collect, %{"mode" => "for_each", "rules" => %{"times" => 5, "max_items" => 3}})
+
+      draft = with_steps([Enum.at(@draft["steps"], 0)], [collect, decide], [@plain])
+      found = draft |> document() |> Audit.findings(ctx(ctx))
+
+      assert Enum.any?(
+               found,
+               &(&1.level == :error and
+                   &1.message =~ "runs 5 times; its items limit allows at most 3")
+             )
+    end
 
     test "from a later step is a warning on it, naming the group's join to read instead", ctx do
       found = "for_each" |> each_draft(@plain) |> document() |> Audit.findings(ctx(ctx))

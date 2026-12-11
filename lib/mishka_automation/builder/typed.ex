@@ -28,8 +28,9 @@ defmodule MishkaAutomation.Builder.Typed do
   alias MishkaAutomation.Plugins
 
   @unused_rules %{
-    "in_order" => ~w(items join count join_options max_parallel max_items time_limit_seconds),
-    "together" => ~w(items max_items)
+    "in_order" =>
+      ~w(items times join count join_options max_parallel max_items time_limit_seconds),
+    "together" => ~w(items times max_items)
   }
 
   alias MishkaAutomation.Builder.WorkflowInputs
@@ -297,7 +298,7 @@ defmodule MishkaAutomation.Builder.Typed do
           do: {[key], value}
 
     numbers =
-      for key <- ~w(count max_parallel max_items time_limit_seconds),
+      for key <- ~w(times count max_parallel max_items time_limit_seconds),
           key not in unused,
           value = number(values[key]),
           do: {[key], value}
@@ -325,7 +326,10 @@ defmodule MishkaAutomation.Builder.Typed do
     put(id, ["mode"], mode) ++
       Enum.flat_map(rules ++ numbers ++ expression ++ retry, fn {path, value} ->
         put(id, ["rules" | path], value)
-      end) ++ dropped ++ nest(id, values, defaults) ++ group_note(id, values)
+      end) ++
+      dropped ++
+      list_or_count(mode, id, values, defaults) ++
+      nest(id, values, defaults) ++ group_note(id, values)
   end
 
   def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
@@ -353,6 +357,23 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   def ops(_resource, _id, _values, _defaults), do: []
+
+  # A for-each group goes through a list or runs a count: the one just typed clears the other.
+  defp list_or_count("for_each", id, values, defaults) do
+    items = blank(values["items"])
+    times = number(values["times"])
+
+    cond do
+      times != nil and times != Map.get(defaults, :times) -> clear(id, "items")
+      items != nil and items != Map.get(defaults, :items) -> clear(id, "times")
+      true -> []
+    end
+  end
+
+  defp list_or_count(_mode, _id, _values, _defaults), do: []
+
+  defp clear(id, key),
+    do: [%{"kind" => "set_data", "id" => id, "path" => ["rules", key], "value" => nil}]
 
   # A list field of the settings is drawn as one line (a `:json` key, `GuardedKeys`), so what is
   # typed there is the list it means: `[200, 201]` as it is, a lone `200` or `"200, 201"` as their

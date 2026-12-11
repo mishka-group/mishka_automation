@@ -3,6 +3,8 @@
 Amended by ADR 0006: point 7 (the beat) is replaced by checkpointed slices, and groups may nest.
 Amended by ADR 0011: point 8 holds for a for-each group; a together group's join hands its
 branches' steps on to the run.
+Amended on 2026-12-11 (#131): a for-each opens its branches from a fixed count as well as from a
+list (see "Amendment").
 
 Amends ADR 0004 (decisions 1 and 4, and the job limits under decision 3). Owner, 2026-12-01.
 Evidence: the PoC of #12 (Jido `14424fe4`, Ash 3.38.1, AshOban 0.10.3, Oban 2.24.2, PostgreSQL 16)
@@ -71,3 +73,13 @@ costs when there are a thousand.
 - The beat writes the Oban jobs table, which Oban OSS has no call for; it is one `UPDATE` by the
   job's id through `Oban.Repo`, the way `Oban.Lifeline` writes it.
 - Not built: groups inside groups, and a group retried as a whole (#33).
+
+## Amendment (2026-12-11, #131)
+
+A for-each step may run a fixed number of times with no list (`times` in its settings, the
+group's `rules.times`): the gate opens one branch per count, each branch's item 1 up to the count
+and its index 0 up, as if it went through the list `[1, …, times]`. Nothing else changes: the same
+gate counts the branches, the same join keeps one answer per branch in order, and the same items
+limit holds (a count above it is a problem of the draft, `Workflow.Draft`). It is the tool for
+independent runs; a loop is the tool for runs that build on each other.
+

@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Engine.Branches do
   @moduledoc """
   Runs the groups of a workflow that go side by side (ADR 0005): a "together" group (a `fan_out`
   step, one branch per step after it) and a "for each" group (a `for_each` step, one branch per
-  item of its list), each ending at its `join` step.
+  item of its list, or one per count when it runs a fixed number of times, `times`, its items then
+  1 to the count), each ending at its `join` step.
 
   ## Opening, at the fan-out (`open/2`)
 
@@ -149,6 +150,14 @@ defmodule MishkaAutomation.Engine.Branches do
       |> Enum.map(&%{key: branch_key(&1.to), start: &1.to, item: nil})
 
     {:ok, starts}
+  end
+
+  defp starts(state, %{"type" => "for_each", "settings" => %{"times" => times}} = step)
+       when is_integer(times) do
+    case Walk.edge(state, step["id"], "ok") do
+      nil -> {:ok, []}
+      start -> {:ok, lane(state, step, Enum.to_list(1..times//1), start)}
+    end
   end
 
   defp starts(state, %{"type" => "for_each", "id" => id} = step) do
