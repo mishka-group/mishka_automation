@@ -106,6 +106,16 @@ job killed in a chain of harmless steps runs them again from there (each step ru
 written once, by its key). The Durable cost of a step with an effect is unchanged; a draft upstream
 issue about it waits for the owner.
 
+## Amendment, 2026-12-11: our own effects go through an outbox (#140)
+
+A step can run twice (a retry, a crash after it acted), and Durable's saved answer never covers a
+new attempt. Every step type with an effect now says what a repeat of it does (`repeat:`), and the
+walker never retries an `unsafe` one. For effects the engine itself makes (a notification, a
+signal) the step acts on nothing: it answers its effects, the engine writes them as rows of
+`MishkaAutomation.Effect` with the step's settle (one transaction, once by the step's key) and a
+job delivers each once. Such a step keeps no Durable record. A step with an outside effect sends
+its key, and the guide "When a step runs twice" says what its receiver must do.
+
 ## Evidence
 
 The PoC (`mix test` in a throwaway project on Jido `14424fe4`, Ash 3.38, AshPostgres, Postgres):

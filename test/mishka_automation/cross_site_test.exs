@@ -144,6 +144,22 @@ defmodule MishkaAutomation.CrossSiteTest do
     run = start_run!(%{workflow_id: workflow.id}, opts)
     drain()
 
+    [step_run | _step_runs] = step_runs(run, opts)
+
+    Ash.create!(
+      MishkaAutomation.Effect,
+      %{
+        run_id: run.id,
+        step_run_id: step_run.id,
+        kind: step_run.type,
+        key: step_run.key,
+        payload: %{}
+      },
+      action: :write,
+      tenant: site.id,
+      context: @engine
+    )
+
     [trigger] = MishkaAutomation.list_triggers!(workflow.id, opts)
 
     {:ok, _signal} =
@@ -681,6 +697,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Wait, :open_level},
     {Version, :create},
     {RunEvent, :write},
+    {MishkaAutomation.Effect, :write},
     {Connection, :sign},
     {ConnectionCall, :record},
     {ConnectionChange, :record},

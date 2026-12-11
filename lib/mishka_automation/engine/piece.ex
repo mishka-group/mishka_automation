@@ -256,7 +256,8 @@ defmodule MishkaAutomation.Engine.Piece do
          outcome: outcome,
          output: output,
          recorded: Map.get(done, :recorded, false),
-         log: Map.get(done, :log, [])
+         log: Map.get(done, :log, []),
+         effects: Map.get(done, :effects, [])
        }}
 
   defp step_answer({:ok, %{wait: wait}}), do: {:wait, wait}

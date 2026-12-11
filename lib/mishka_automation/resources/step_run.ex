@@ -255,6 +255,27 @@ defmodule MishkaAutomation.StepRun do
       argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
       change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
     end
+
+    update :settle_with_effects do
+      description "As `:settle`, for a step that answered effects of ours: they are written once by key, each with its delivery job, in the same transaction (`MishkaAutomation.Effect`)."
+      require_atomic? false
+
+      accept [
+        :state,
+        :outcome,
+        :output,
+        :error,
+        :finished_at,
+        :recorded,
+        :level_gate,
+        :blocked_by
+      ]
+
+      argument :ran_ms, :integer, allow_nil?: false, default: 0, constraints: [min: 0]
+      argument :effects, {:array, :map}, allow_nil?: false, default: []
+      change atomic_update(:run_ms, expr(run_ms + ^arg(:ran_ms)))
+      change Changes.WriteEffects
+    end
   end
 
   policies do
@@ -263,7 +284,7 @@ defmodule MishkaAutomation.StepRun do
     end
 
     bypass [
-      action([:record, :open_gate, :slice, :settle, :close_gate]),
+      action([:record, :open_gate, :slice, :settle, :settle_with_effects, :close_gate]),
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
@@ -300,6 +321,7 @@ defmodule MishkaAutomation.StepRun do
              :open_gate,
              :slice,
              :settle,
+             :settle_with_effects,
              :count_branch,
              :close_gate,
              :cancel_gate,

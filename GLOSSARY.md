@@ -198,6 +198,12 @@ sends the step's key and needs the receiver to honour it) or **unsafe** (a repea
 effect twice).
 _Avoid_: idempotent (say which of the four), retry-safe, durable: false
 
+**Outbox**:
+The effects of a step whose repeat is **ours** (Notify people, Send a signal), kept as rows
+(`MishkaAutomation.Effect`): the step only answers them, the engine writes each once by the step's
+key with the step's settle, and a job delivers each once.
+_Avoid_: queue (the engine queues are Oban's), side effect table, event log
+
 **Human step**:
 A step that waits for a person on a decision card (approve, answer, fill in); nothing runs while it waits.
 _Avoid_: approval step, manual step

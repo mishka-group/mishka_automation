@@ -513,7 +513,9 @@ defmodule MishkaAutomation.Engine.Walk do
   # stopped it after it ran.
   defp answered({:done, %{outcome: outcome, output: output} = done}, step_run, piece, state) do
     output = Shapes.to_data(output)
-    piece = Map.put(piece, :log, Map.get(done, :log, []))
+
+    piece =
+      Map.merge(piece, %{log: Map.get(done, :log, []), effects: Map.get(done, :effects, [])})
 
     case Hooks.after_run(state.run, piece.step, step_run, outcome, output) do
       :ok ->
@@ -592,13 +594,18 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp done(recorded?, outcome, output, step_run, piece, state) do
     settled =
-      settle!(state, step_run, %{
-        state: :succeeded,
-        outcome: outcome,
-        output: output,
-        recorded: recorded?,
-        ran_ms: ran_ms(piece)
-      })
+      settle!(
+        state,
+        step_run,
+        %{
+          state: :succeeded,
+          outcome: outcome,
+          output: output,
+          recorded: recorded?,
+          ran_ms: ran_ms(piece)
+        },
+        piece.effects
+      )
 
     Lines.step_done(
       state.run,
@@ -927,13 +934,22 @@ defmodule MishkaAutomation.Engine.Walk do
 
   @doc """
   Writes how `step_run` ended (`:settle` of `MishkaAutomation.StepRun`), with the time now as its
-  end, in the engine's options of `state`.
+  end, in the engine's options of `state`. With `effects` (a step whose effects are ours) it is
+  `:settle_with_effects`, which writes them in the same transaction (`MishkaAutomation.Effect`).
   """
-  @spec settle!(map(), Ash.Resource.Record.t(), map()) :: Ash.Resource.Record.t()
-  def settle!(state, step_run, attributes) do
+  @spec settle!(map(), Ash.Resource.Record.t(), map(), [map()]) :: Ash.Resource.Record.t()
+  def settle!(state, step_run, attributes, effects \\ [])
+
+  def settle!(state, step_run, attributes, []),
+    do: settled!(state, step_run, :settle, attributes)
+
+  def settle!(state, step_run, attributes, effects),
+    do: settled!(state, step_run, :settle_with_effects, Map.put(attributes, :effects, effects))
+
+  defp settled!(state, step_run, action, attributes) do
     step_run
     |> Ash.Changeset.for_update(
-      :settle,
+      action,
       Map.put(attributes, :finished_at, DateTime.utc_now()),
       state.opts
     )
