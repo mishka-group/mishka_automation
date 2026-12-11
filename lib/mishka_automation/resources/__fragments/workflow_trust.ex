@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.LevelChanged
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -127,14 +128,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
-        values: [
-          from: previous(:level),
-          reason: arg(:reason),
-          by_id: actor(:id),
-          kind: :raised,
-          evidence: arg(:evidence),
-          until: arg(:until)
-        ],
+        values: LevelChanged.by_person(:raised, [:reason, :evidence, :until]),
         where: [changing(:level)]
     end
 
@@ -152,14 +146,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
-        values: [
-          from: previous(:level),
-          reason: arg(:reason),
-          by_id: actor(:id),
-          kind: :raised,
-          evidence: arg(:evidence),
-          until: arg(:until)
-        ],
+        values: LevelChanged.by_person(:raised, [:reason, :evidence, :until]),
         where: [changing(:level)]
     end
 
@@ -174,12 +161,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
-        values: [
-          from: previous(:level),
-          by_id: actor(:id),
-          kind: :undone,
-          evidence: arg(:evidence)
-        ],
+        values: LevelChanged.by_person(:undone, [:evidence]),
         where: [changing(:level)]
     end
 
@@ -196,12 +178,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
-        values: [
-          from: previous(:level),
-          by_id: actor(:id),
-          kind: :undone,
-          evidence: arg(:evidence)
-        ],
+        values: LevelChanged.by_person(:undone, [:evidence]),
         where: [changing(:level)]
     end
 

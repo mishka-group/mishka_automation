@@ -112,6 +112,7 @@ defmodule MishkaAutomation.Workflow do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Engine.LevelChanged
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Resources.Checks.ProjectRole
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -608,7 +609,7 @@ defmodule MishkaAutomation.Workflow do
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
-        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id), kind: :dropped],
+        values: LevelChanged.by_person(:dropped, [:reason]),
         where: [changing(:level)]
     end
 
@@ -624,7 +625,7 @@ defmodule MishkaAutomation.Workflow do
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id],
-        values: [from: previous(:level), reason: arg(:reason), by_id: actor(:id), kind: :dropped],
+        values: LevelChanged.by_person(:dropped, [:reason]),
         where: [changing(:level)]
     end
 
