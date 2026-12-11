@@ -120,10 +120,10 @@ defmodule MishkaAutomationWeb.Routes do
   def workflows_path(query), do: workflows_path() <> "?" <> URI.encode_query(query)
 
   @doc """
-  The address of the Runs list with its filters in `query` (`state`, `range`, as the list names
-  them in its address).
+  The address of the Runs list with its filters in `query`, a keyword list or a map (`state`,
+  `range`, as the list names them in its address).
   """
-  @spec runs_path(keyword()) :: String.t()
+  @spec runs_path(keyword() | %{optional(atom() | String.t()) => term()}) :: String.t()
   def runs_path(query \\ [])
   def runs_path([]), do: "/admin/dashboard/automation/runs"
   def runs_path(query), do: runs_path() <> "?" <> URI.encode_query(query)
