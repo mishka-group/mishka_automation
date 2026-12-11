@@ -52,3 +52,33 @@ for it; the owner chose checkpoints.
 - Nesting multiplies rows: `limits.max_branches` bounds one run, beside `max_items` per list.
 - Slices do not count toward `max_steps`; the step's own time, the run's time and its cost bound
   them.
+
+## Amendment, 2026-12-11: three queues and a site's steps at once (#139)
+
+A step runs inside its run's job and holds the job's slot until it answers (point 7 cuts a long
+step into slices, but one call is still one held slot). With one `automation` queue, ten slow
+calls held every slot that ticks, wait expiries, alerts, exports, signal deliveries and every
+AshOban scheduler job need. Now:
+
+| Queue | Runs | Why apart |
+|---|---|---|
+| `automation` | every other trigger and scheduled action, and every trigger's scheduler job (`scheduler_queue(:automation)`) | the engine's clock: a slow step never takes its slots |
+| `automation_runs` | a run's `:advance` job, which runs its steps | a slow step can only slow other steps |
+| `automation_branches` | a branch's `:advance` job (ADR 0005) | a group of many items never holds every slot runs need |
+
+A site runs at most its "steps at once" (`automation.runs.steps_at_once`, 4) over all its runs and
+branches: a job counts the site's step runs still running elsewhere (one indexed count per job)
+and, at the limit, snoozes 5 s with `AshOban.Errors.SnoozeJob` (no attempt spent). Two jobs may
+pass the check at the same moment, so it is soft. A sandbox run is not held back. Telemetry:
+`[:mishka_cms, :automation_engine, :snoozed]` and `[:mishka_cms, :automation_queue, :waited]`.
+
+Not chosen:
+
+- **A queue per site.** A trigger's queue is one atom fixed at compile time, Oban needs a running
+  producer and a poll per queue, and a CMS may host thousands of sites.
+- **A long outside call as its own job, the run waiting on a `Wait`.** It only moves the slot to
+  another queue, unless the call runs outside Oban, which loses Oban's retry and Lifeline cover for
+  a call in flight; point 7 chose checkpointed slices over it. Look again only if slow calls stay a
+  problem with the queues above.
+- **A priority on `:advance`.** With its own queue a priority orders nothing among the other jobs,
+  and a priority never frees a slot.

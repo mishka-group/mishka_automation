@@ -16,6 +16,22 @@ defmodule MishkaAutomation.Engine do
   on first use, under `MishkaAutomation.Engine.Instances`, and a later call finds it running.
   Only the engine's own jobs reach it, never a request, with ids built from a row read under the
   site's policies, so one instance serves every site.
+
+  ## Queues
+
+  The engine's jobs run on three Oban queues, declared in the app env (`oban_queues`) and added
+  to the host's Oban config by the CMS (ADR 0006, 2026-12-11 amendment):
+
+  | Queue | Runs |
+  |---|---|
+  | `automation` | schedule ticks and heard signals, wait expiries, alert checks, exports, reminders, signal deliveries, nightly trims, and every trigger's scheduler job: the engine's clock |
+  | `automation_runs` | a run's `:advance` job, which runs its steps (`MishkaAutomation.Engine.Advance`) |
+  | `automation_branches` | a branch's `:advance` job (`MishkaAutomation.Engine.Branches`) |
+
+  A slow step holds a slot of `automation_runs` (or `automation_branches`), never of `automation`,
+  and one site runs at most its "steps at once" (`MishkaAutomation.Engine.Limits`). How long each
+  job waited for its slot is reported by `MishkaAutomation.Engine.QueueTime`. The host's own entry
+  for a queue wins over Automation's, so a site owner may raise a limit there.
   """
 
   @instance :mishka_automation_jido

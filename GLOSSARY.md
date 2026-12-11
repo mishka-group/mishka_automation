@@ -172,6 +172,17 @@ _Avoid_: execution, job, instance
 A run (fired by a trigger or started by hand) while its workflow already ran `max_parallel_runs` at once; it waits, oldest first, and starts by itself when a run ends.
 _Avoid_: skipped run, already running, queued run (queued is the state of a run waiting for the engine)
 
+**Engine queues**:
+The three Oban queues Automation runs on: `automation` (the engine's clock: ticks, expiries,
+alerts, exports, signal delivery, every scheduler job), `automation_runs` (a run's steps) and
+`automation_branches` (a group's branches).
+_Avoid_: the queue (say which), worker pool
+
+**Steps at once**:
+How many steps of one site's runs and branches run at the same time (`automation.runs.steps_at_once`,
+4); a job that finds its site at it snoozes a few seconds and spends no attempt.
+_Avoid_: concurrency, parallel steps, runs at once (that is how many runs, not steps)
+
 **Human step**:
 A step that waits for a person on a decision card (approve, answer, fill in); nothing runs while it waits.
 _Avoid_: approval step, manual step
