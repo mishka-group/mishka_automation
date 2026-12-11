@@ -29,7 +29,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       version keeps the mode it was published with; `live_mode` is the live version's. Memory
       is refused on a site a master has not turned it on for
       (`MishkaAutomation.Resources.Validations.MemoryOn`). The builder's draft carries it as
-      `limits.run_mode`, which `:save_draft` moves here as it does `max_run_seconds`.
+      `limits.run_mode`, which `:save_draft` moves here as it does `max_run_seconds`;
+    * `memory_at_once`: the most of its memory runs in flight at once on a node, empty for the
+      site's; read live from the trigger cache (`MishkaAutomation.Memory.Triggers`), so it holds
+      from the next start, without a publish.
 
   `:update_settings` saves them with the name, the sentence of what it does and the owner
   (publisher). Moving it to another project stays `:move`, asked first on the page.
@@ -79,7 +82,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :max_parallel_runs,
         :step_retries,
         :keep_days,
-        :run_mode
+        :run_mode,
+        :memory_at_once
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -115,7 +119,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :max_parallel_runs,
         :step_retries,
         :keep_days,
-        :run_mode
+        :run_mode,
+        :memory_at_once
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -331,6 +336,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   end
 
   attributes do
+    attribute :memory_at_once, :integer do
+      public? true
+      constraints min: 1, max: 100_000
+
+      description "The most of its memory runs in flight at once on a node; empty for the site's (`automation.memory.at_once`), which also holds it (#142)."
+    end
+
     attribute :run_mode, :atom do
       allow_nil? false
       default :durable

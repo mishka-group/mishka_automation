@@ -17,7 +17,7 @@ defmodule MishkaAutomation.MemoryTest do
   import MishkaAutomation.Test.Memory
 
   alias MishkaAutomation.Memory
-  alias MishkaAutomation.Memory.{Admission, Stats, Watcher}
+  alias MishkaAutomation.Memory.{Admission, Stats, Triggers, Watcher}
   alias MishkaCmsCore.Settings
 
   @run [:mishka_cms, :automation_memory, :run]
@@ -48,8 +48,11 @@ defmodule MishkaAutomation.MemoryTest do
     ref = watch_telemetry([@released])
     Enum.each(pids, &send(&1, :go))
 
-    for _pid <- pids,
-        do: assert_receive({@released, ^ref, _in_flight, %{site_id: ^site_id, reason: :normal}})
+    for pid <- pids,
+        do:
+          assert_receive(
+            {@released, ^ref, _in_flight, %{site_id: ^site_id, pid: ^pid, reason: :normal}}
+          )
 
     :telemetry.detach(ref)
   end
@@ -101,19 +104,67 @@ defmodule MishkaAutomation.MemoryTest do
     assert {:ok, _answer} = Memory.call(one, %{})
   end
 
-  test "a site's starts a second, and the node's places, have their own limits" do
+  test "a site's starts a second, a workflow's and the node's places, have their own limits" do
     site = Ecto.UUID.generate()
+    flow = {Ecto.UUID.generate(), nil}
     limits = %{at_once: 100, per_second: 2, node: 1_000_000}
 
-    assert :ok = Admission.take(site, limits, 10)
-    assert :ok = Admission.take(site, limits, 10)
-    assert {:error, :rate_limit} = Admission.take(site, limits, 10)
-    assert :ok = Admission.take(site, limits, 11)
-    for _three <- 1..3, do: Admission.untake(site)
+    assert :ok = Admission.take(site, flow, limits, 10)
+    assert :ok = Admission.take(site, flow, limits, 10)
+    assert {:error, :rate_limit} = Admission.take(site, flow, limits, 10)
+    assert :ok = Admission.take(site, flow, limits, 11)
+    assert Admission.in_flight({:workflow, elem(flow, 0)}) == 3
+
+    capped = {elem(flow, 0), 3}
+    assert {:error, :workflow_limit} = Admission.take(site, capped, limits, 12)
+    assert Admission.in_flight(site) == 3
+    for _three <- 1..3, do: Admission.untake(site, elem(flow, 0))
+    assert Admission.in_flight({:workflow, elem(flow, 0)}) == 0
 
     full = %{limits | node: Admission.in_flight(:node)}
-    assert {:error, :node_limit} = Admission.take(Ecto.UUID.generate(), full, 12)
+    assert {:error, :node_limit} = Admission.take(Ecto.UUID.generate(), flow, full, 12)
     assert Admission.in_flight(site) == 0
+    assert Admission.in_flight({:workflow, elem(flow, 0)}) == 0
+  end
+
+  test "an event id is forgotten when its start is refused or its run did not end ok", ctx do
+    plan = tries(ctx.one)
+    trigger_id = Ecto.UUID.generate()
+    seen = fn id -> {trigger_id, id} end
+
+    assert Triggers.first?(trigger_id, "ok")
+    assert {:ok, _answer} = Memory.call(plan, %{}, seen: seen.("ok"))
+    refute Triggers.first?(trigger_id, "ok")
+
+    assert Triggers.first?(trigger_id, "final")
+    assert {:failed, _answer} = Memory.call(plan, %{"answer" => "final"}, seen: seen.("final"))
+    assert Triggers.first?(trigger_id, "final")
+
+    ref = watch_telemetry([@released])
+    assert Triggers.first?(trigger_id, "raise")
+
+    assert {:crashed, _answer} =
+             Memory.call(plan, %{"answer" => "raise"}, seen: seen.("raise"), key: "seen-raise")
+
+    assert_receive {@released, ^ref, _in_flight, %{run_key: "seen-raise", reason: :crashed}}
+    assert Triggers.first?(trigger_id, "raise")
+  end
+
+  test "a workflow's own cap refuses its next start while another workflow of the site runs",
+       ctx do
+    ref = watch_telemetry([@rejected])
+    one = tries(ctx.one)
+    other = tries(ctx.one)
+    holding = held(one)
+    workflow_id = one.workflow_id
+
+    assert {:error, :workflow_limit} = Memory.start(one, %{}, at_once: 1)
+    assert_receive {@rejected, ^ref, _, %{workflow_id: ^workflow_id, reason: :workflow_limit}}
+    assert {:ok, _answer} = Memory.call(other, %{}, at_once: 1)
+
+    let_go([holding], ctx.one)
+    assert Admission.in_flight({:workflow, workflow_id}) == 0
+    assert {:ok, _answer} = Memory.call(one, %{}, at_once: 1)
   end
 
   test "a run whose step raises, or that is killed, gives its place back, and is counted", ctx do

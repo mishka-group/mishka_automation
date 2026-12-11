@@ -6,10 +6,12 @@ defmodule MishkaAutomation.Memory.Triggers do
   @moduledoc """
   What a trigger's call needs of its trigger and its workflow, kept in memory (#142, ADR 0017),
   so a webhook of a memory workflow reads no row: the trigger (its settings, switch, sealed
-  secret) and its workflow's `state`, `level`, `live_mode` and `live_version_id`.
+  secret) and its workflow's `state`, `level`, `live_mode`, `live_version_id` and
+  `memory_at_once`.
 
   `entry/2` answers the kept entry of a trigger, or reads it once (one query, the trigger with its
-  workflow) and keeps it for 30 seconds. A change of a trigger or of a workflow (a publish, a
+  workflow) and keeps it for 30 seconds; then the one caller that wins the entry's time
+  (`:ets.select_replace/2`) reads it again while the others go on with the one they read. A change of a trigger or of a workflow (a publish, a
   pause, a removal) is told to every node on `MishkaCmsCore.PubSub`'s `"automation:memory"`
   (`MishkaAutomation.Resources.Notifiers.MemoryNotices`), and each forgets that workflow's
   entries at once; the 30 seconds are the net for a notice that never came.
@@ -55,8 +57,28 @@ defmodule MishkaAutomation.Memory.Triggers do
     now = System.monotonic_time(:millisecond)
 
     case :ets.lookup(@table, id) do
-      [{^id, ^site_id, _workflow_id, entry, until}] when until > now -> {:ok, entry}
-      _none -> read(id, site_id, now)
+      [{^id, ^site_id, _workflow_id, entry, until}] when until > now ->
+        {:ok, entry}
+
+      [{^id, ^site_id, workflow_id, entry, until}] ->
+        renewed(id, site_id, workflow_id, entry, until, now)
+
+      _none ->
+        read(id, site_id, now)
+    end
+  end
+
+  # The one that moves the entry's time on reads it again; the others keep the entry they read.
+  defp renewed(id, site_id, workflow_id, entry, until, now) do
+    taken =
+      :ets.select_replace(@table, [
+        {{id, site_id, workflow_id, :"$1", until}, [],
+         [{{id, site_id, workflow_id, :"$1", now + @ttl_ms}}]}
+      ])
+
+    case taken do
+      1 -> id |> read(site_id, now) |> gone(id)
+      0 -> {:ok, entry}
     end
   end
 
@@ -64,7 +86,7 @@ defmodule MishkaAutomation.Memory.Triggers do
     MishkaAutomation.Trigger
     |> Ash.Query.for_read(:engine_read)
     |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.load(workflow: [:state, :level, :live_mode, :live_version_id])
+    |> Ash.Query.load(workflow: [:state, :level, :live_mode, :live_version_id, :memory_at_once])
     |> Ash.read_one(tenant: site_id, context: @engine, authorize?: false)
     |> kept(site_id, now)
   end
@@ -77,7 +99,14 @@ defmodule MishkaAutomation.Memory.Triggers do
 
   defp kept(_none, _site_id, _now), do: :error
 
-  defp fields, do: [:id, :site_id, :state, :level, :live_mode, :live_version_id]
+  defp gone(:error, id) do
+    :ets.delete(@table, id)
+    :error
+  end
+
+  defp gone(found, _id), do: found
+
+  defp fields, do: [:id, :site_id, :state, :level, :live_mode, :live_version_id, :memory_at_once]
 
   @doc """
   Forgets the entries of `workflow_id`'s triggers on this node at once, and tells every other node
@@ -111,6 +140,15 @@ defmodule MishkaAutomation.Memory.Triggers do
   @spec first?(String.t(), String.t()) :: boolean()
   def first?(trigger_id, event_id),
     do: :ets.insert_new(@seen, {{trigger_id, event_id}, System.monotonic_time(:millisecond)})
+
+  @doc """
+  Forgets that the trigger heard the event id of `seen` (`{trigger_id, event_id}`, from
+  `first?/2`), so the same call sent again starts a run: its start was refused, or its run did
+  not end `:ok`. `nil` (no dedupe) does nothing.
+  """
+  @spec unsee({String.t(), String.t()} | nil) :: true
+  def unsee(nil), do: true
+  def unsee(seen), do: :ets.delete(@seen, seen)
 
   @doc "Forgets the event ids heard more than ten minutes ago. The Keeper calls it each minute."
   @spec sweep() :: non_neg_integer()

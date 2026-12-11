@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
   @moduledoc """
   A webhook of a memory workflow (#142): its call starts a memory run and stores no row; it is
   answered with the run's output when the trigger says `respond: "output"`, or at once; a full
-  limit answers 429 with Retry-After, memory runs turned off answer 503, a repeated event id
-  starts nothing, and a paused workflow is seen at once though the trigger is kept in memory.
+  limit answers 429 with Retry-After and its event id may come again, memory runs turned off
+  answer 503, a repeated event id starts nothing, and a paused workflow is seen at once though the trigger is kept in memory.
   """
 
   # serve_localhost!/1 caches the master site for the whole node; the sites list is global.
@@ -115,18 +115,22 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
              json_response(call(address, ~s({"currency": "EUR"}), "evt-1"), 200)
   end
 
-  test "a full limit answers 429 with Retry-After, and memory runs turned off answer 503", ctx do
+  test "a full limit answers 429 with Retry-After, its event id may come again, and memory runs turned off answer 503",
+       ctx do
     address = webhook!(ctx, "output")
     limits = MishkaAutomation.Settings.Defaults.memory(ctx.site.id)
 
-    for _place <- 1..limits.at_once, do: :ok = Admission.take(ctx.site.id, limits)
+    held = {Ecto.UUID.generate(), nil}
+    for _place <- 1..limits.at_once, do: :ok = Admission.take(ctx.site.id, held, limits)
 
-    conn = call(address, ~s({"currency": "EUR"}))
+    conn = call(address, ~s({"currency": "EUR"}), "evt-busy")
     assert %{"error" => "busy", "reason" => "site_limit"} = json_response(conn, 429)
     assert get_resp_header(conn, "retry-after") == ["1"]
 
-    for _place <- 1..limits.at_once, do: Admission.untake(ctx.site.id)
-    assert %{"result" => "ok"} = json_response(call(address, ~s({"currency": "EUR"})), 200)
+    for _place <- 1..limits.at_once, do: Admission.untake(ctx.site.id, elem(held, 0))
+
+    assert %{"result" => "ok"} =
+             json_response(call(address, ~s({"currency": "EUR"}), "evt-busy"), 200)
 
     {:ok, _off} = Settings.put(Memory.sites_key(), [])
     MishkaAutomation.Test.Memory.gate_heard()

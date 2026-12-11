@@ -4,20 +4,22 @@
 
 defmodule MishkaAutomation.Memory.Admission do
   @moduledoc """
-  The back-pressure of memory runs (#142, ADR 0017): how many of a site's and of this node's are
-  in flight, and how many of a site's started this second. Taking a place is atomic and never
+  The back-pressure of memory runs (#142, ADR 0017): how many of a workflow's, a site's and this
+  node's are in flight, and how many of a site's started this second. Taking a place is atomic and never
   waits: no process stands between a trigger and its run, and there is no queue. A full limit
   answers at once with its name.
 
-  `take/3` counts one more start of the site this second, one more in flight for the site and
-  one more for the node, and gives them back at once when that passed a limit:
-  `{:error, :rate_limit}`, `:site_limit` or `:node_limit`. The site's counts and the seconds are
-  rows of one ETS table (`:ets.update_counter/4`, whose keys appear at run time); the node's
+  `take/4` counts one more start of the site this second, one more in flight for the workflow, the
+  site and the node, and gives them back at once when that passed a limit:
+  `{:error, :rate_limit}`, `:workflow_limit` (its own `memory_at_once`), `:site_limit` or
+  `:node_limit`. The workflow's and site's counts and the seconds are rows of one ETS table (`:ets.update_counter/4`, whose keys appear at run time); the node's
   count, which every start touches, is an `:atomics` counter kept in a persistent term.
 
   A run's place is given back by its watcher (`MishkaAutomation.Memory.Watcher`) when its task
   ends, however it ends: the caller writes the run down (`track/1`) and the watcher takes the row
-  out on the task's `:DOWN` (`release/1`). A run never gives back its own place.
+  out on the task's `:DOWN` (`release/1`). A run never gives back its own place. A caller killed
+  between taking a place and writing its run down leaves a note the Keeper finds each minute
+  (`enter/3`, `reconcile/0`).
 
   Its tables and counter are made by `MishkaAutomation.Memory.Keeper` (`tables/0`), so they live
   as long as the runs they count: when the Keeper restarts, the runs restart with it and the
@@ -30,6 +32,9 @@ defmodule MishkaAutomation.Memory.Admission do
   @reconciled [:mishka_cms, :automation_memory, :admission, :reconciled]
   @atomics {__MODULE__, :node}
   @level [:mishka_cms, :automation_memory, :admission, :level]
+
+  @typedoc "A workflow a place is taken for: its id and its own cap (`memory_at_once`), or nil."
+  @type workflow :: {String.t(), pos_integer() | nil}
 
   @typedoc """
   A run in flight, as its caller wrote it down: its task, the watcher partition that watches it,
@@ -75,19 +80,19 @@ defmodule MishkaAutomation.Memory.Admission do
   end
 
   @doc """
-  Takes a place as `take/3` does, for the calling process, and notes that it holds it until its
+  Takes a place as `take/4` does, for the calling process, and notes that it holds it until its
   run is written down (`entered/1`): `{:ok, note}` or the limit that refused it. A caller killed
   between the two would hold its place for ever; the Keeper finds its note each minute and gives
   the place back (`reconcile/0`).
   """
-  @spec enter(String.t(), map()) :: {:ok, reference()} | {:error, atom()}
-  def enter(site_id, limits) do
+  @spec enter(String.t(), workflow(), map()) :: {:ok, reference()} | {:error, atom()}
+  def enter(site_id, {workflow_id, _cap} = workflow, limits) do
     note = make_ref()
-    :ets.insert(@entering, {note, self(), site_id, :asking})
+    :ets.insert(@entering, {note, self(), site_id, workflow_id, :asking})
 
-    case take(site_id, limits) do
+    case take(site_id, workflow, limits) do
       :ok ->
-        :ets.update_element(@entering, note, {4, :taken})
+        :ets.update_element(@entering, note, {5, :taken})
         {:ok, note}
 
       refused ->
@@ -109,14 +114,14 @@ defmodule MishkaAutomation.Memory.Admission do
   @spec reconcile() :: non_neg_integer()
   def reconcile do
     gone =
-      for {note, caller, site_id, taken} <- :ets.tab2list(@entering),
+      for {note, caller, site_id, workflow_id, taken} <- :ets.tab2list(@entering),
           not Process.alive?(caller),
           :ets.take(@entering, note) != [],
           taken == :taken,
-          do: site_id
+          do: {site_id, workflow_id}
 
-    Enum.each(gone, &untake/1)
-    told(length(gone), Enum.frequencies(gone))
+    Enum.each(gone, fn {site_id, workflow_id} -> untake(site_id, workflow_id) end)
+    told(length(gone), gone |> Enum.map(&elem(&1, 0)) |> Enum.frequencies())
   end
 
   defp told(0, _sites), do: 0
@@ -127,33 +132,42 @@ defmodule MishkaAutomation.Memory.Admission do
   end
 
   @doc """
-  Takes one place for a run of `site_id` within `limits`
-  (`MishkaAutomation.Settings.Defaults.memory/1`: `at_once`, `per_second`, `node`): `:ok`, or
-  which limit refused it. `now` is the second it counts the start in.
+  Takes one place for a run of `site_id`'s workflow `workflow` (`{id, its own cap or nil}`)
+  within `limits` (a gate row, `MishkaAutomation.Memory.Gate`: `at_once`, `per_second`, `node`):
+  `:ok`, or which limit refused it. The most specific is asked first, each taken back on a
+  refusal: the site's starts in the second `now`, the workflow's runs in flight (counted always,
+  refused only past its cap), the site's, then the node's.
   """
-  @spec take(String.t(), map(), integer()) ::
-          :ok | {:error, :site_limit | :node_limit | :rate_limit}
-  def take(site_id, limits, now \\ System.system_time(:second))
+  @spec take(String.t(), workflow(), map(), integer()) ::
+          :ok | {:error, :rate_limit | :workflow_limit | :site_limit | :node_limit}
+  def take(site_id, workflow, limits, now \\ System.system_time(:second))
 
-  def take(site_id, %{at_once: at_once, per_second: per_second, node: node}, now) do
+  def take(site_id, {workflow_id, cap}, %{at_once: at_once, per_second: per_second} = limits, now) do
     second = {:rate, site_id, now}
+    flow = {:workflow, workflow_id}
     site = {:site, site_id}
 
     cond do
       bump(second, 1) > per_second ->
         back([second], {:error, :rate_limit})
 
-      bump(site, 1) > at_once ->
-        back([second, site], {:error, :site_limit})
+      over?(bump(flow, 1), cap) ->
+        back([second, flow], {:error, :workflow_limit})
 
-      :atomics.add_get(counter(), 1, 1) > node ->
+      bump(site, 1) > at_once ->
+        back([second, flow, site], {:error, :site_limit})
+
+      :atomics.add_get(counter(), 1, 1) > limits.node ->
         :atomics.sub(counter(), 1, 1)
-        back([second, site], {:error, :node_limit})
+        back([second, flow, site], {:error, :node_limit})
 
       true ->
         :ok
     end
   end
+
+  defp over?(_count, nil), do: false
+  defp over?(count, cap), do: count > cap
 
   defp bump(key, by), do: :ets.update_counter(@table, key, {2, by}, {key, 0})
 
@@ -164,9 +178,10 @@ defmodule MishkaAutomation.Memory.Admission do
 
   defp counter, do: :persistent_term.get(@atomics)
 
-  @doc "Gives back a place of `site_id` that `take/3` gave and no run took up."
-  @spec untake(String.t()) :: :ok
-  def untake(site_id) do
+  @doc "Gives back a place of `site_id`'s workflow `workflow_id` that `take/4` gave and no run took up."
+  @spec untake(String.t(), String.t()) :: :ok
+  def untake(site_id, workflow_id) do
+    bump({:workflow, workflow_id}, -1)
     bump({:site, site_id}, -1)
     :atomics.sub(counter(), 1, 1)
   end
@@ -184,6 +199,7 @@ defmodule MishkaAutomation.Memory.Admission do
   def release(pid) do
     case :ets.take(@runs, pid) do
       [{^pid, _partition, run}] ->
+        bump({:workflow, run.workflow_id}, -1)
         bump({:site, run.site_id}, -1)
         :atomics.sub(counter(), 1, 1)
         {:ok, run}
@@ -202,12 +218,17 @@ defmodule MishkaAutomation.Memory.Admission do
   @spec runs() :: [run()]
   def runs, do: :ets.select(@runs, [{{:_, :_, :"$1"}, [], [:"$1"]}])
 
-  @doc "How many runs of `site_id` (or of this node, with `:node`) are in flight."
-  @spec in_flight(String.t() | :node) :: non_neg_integer()
+  @doc """
+  How many runs of `site_id` are in flight, or of the workflow with `{:workflow, id}`, or of this
+  node with `:node`.
+  """
+  @spec in_flight(String.t() | {:workflow, String.t()} | :node) :: non_neg_integer()
   def in_flight(:node), do: max(:atomics.get(counter(), 1), 0)
+  def in_flight({:workflow, _id} = key), do: count(key)
+  def in_flight(site_id), do: count({:site, site_id})
 
-  def in_flight(site_id) do
-    case :ets.lookup(@table, {:site, site_id}) do
+  defp count(key) do
+    case :ets.lookup(@table, key) do
       [{_key, count}] -> max(count, 0)
       [] -> 0
     end

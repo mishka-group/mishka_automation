@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
 
     * on `MishkaAutomation.Trigger`: one made or deleted, or one whose `type`, `settings`, switch,
       `dedupe`, secret or `removed_at` changed; a fire, which moves only its times, tells nothing;
-    * on `MishkaAutomation.Workflow`: one deleted, or one whose `state`, `level`, `live_mode` or
-      live version changed (a publish, a pause, a level).
+    * on `MishkaAutomation.Workflow`: one deleted, or one whose `state`, `level`, `live_mode`,
+      live version or `memory_at_once` changed (a publish, a pause, a level, a cap).
 
   A workflow deleted, archived or moved to durable runs also has every node retire the plan it
   keeps (`MishkaAutomation.Memory.Plan.retire/1`), so it is erased a minute later.
@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
 
   @watched %{
     MishkaAutomation.Trigger => [:type, :settings, :on, :dedupe, :secret, :removed_at],
-    MishkaAutomation.Workflow => [:state, :level, :live_mode, :live_version_id]
+    MishkaAutomation.Workflow => [:state, :level, :live_mode, :live_version_id, :memory_at_once]
   }
 
   @impl true

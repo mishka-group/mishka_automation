@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Memory.Watcher do
     * on the task's `:DOWN` it takes the run out of the table, which gives its place back
       (`MishkaAutomation.Memory.Admission.release/1`), cancels the timer and tells
       `[:mishka_cms, :automation_memory, :run, :released]` with `%{in_flight: n}` (the node's)
-      and `:site_id`, `:workflow_id`, `:run_key` and `:reason`: `:normal`, `:crashed` (a step
+      and `:site_id`, `:workflow_id`, `:run_key`, `:pid` and `:reason`: `:normal`, `:crashed` (a step
       raised, or the task passed its memory), `:timeout`, `:cancelled` or `:shutdown`.
 
   A run that ended by itself counted its outcome and, as its last act, told its watcher
@@ -148,6 +148,7 @@ defmodule MishkaAutomation.Memory.Watcher do
       site_id: run.site_id,
       workflow_id: run.workflow_id,
       run_key: run.key,
+      pid: run.pid,
       reason: why
     })
   end
@@ -155,6 +156,7 @@ defmodule MishkaAutomation.Memory.Watcher do
   defp counted(why, _run) when why in [:normal, :shutdown], do: :ok
 
   defp counted(why, run) do
+    MishkaAutomation.Memory.Triggers.unsee(run[:seen])
     Stats.count(run, why, now() - run.started)
     Stats.failed(run, why, %{step: nil, error: sentence(why)}, run)
   end

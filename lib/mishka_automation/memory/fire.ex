@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Memory.Fire do
        (`MishkaAutomation.Settings.Switch`) and the workflow is live, else `{:skipped, sentence}`;
     2. the same event id was not heard by this node's trigger within ten minutes, while the
        trigger keeps `dedupe` (`MishkaAutomation.Memory.Triggers.first?/2`), else
-       `{:repeated, sentence}`;
+       `{:repeated, sentence}`. The id is forgotten again when the start is refused, or when the
+       run does not end `:ok` (`MishkaAutomation.Memory.Triggers.unsee/1`, from the run or its
+       watcher), so a caller told to come back, or whose run failed, may send it again;
     3. the live version's plan builds (`MishkaAutomation.Memory.Plan.fetch/1`), else
        `{:refused, :not_memory_capable}`;
     4. the run starts (`MishkaAutomation.Memory.start/3`): `{:started, key}`, or, when the caller
@@ -26,7 +28,8 @@ defmodule MishkaAutomation.Memory.Fire do
        "spill"`): the caller then fires the trigger as a durable one.
 
   A durable workflow's start limit a minute (`per_minute`) does not hold here; a memory
-  workflow's starts are held by the site's starts a second (`automation.memory.per_second`).
+  workflow's starts are held by the site's starts a second (`automation.memory.per_second`), and
+  by its own `memory_at_once` (`:workflow_limit`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -35,7 +38,7 @@ defmodule MishkaAutomation.Memory.Fire do
   alias MishkaAutomation.Memory.{Plan, Triggers}
   alias MishkaAutomation.Settings.Switch
 
-  @limits [:rate_limit, :site_limit, :node_limit]
+  @limits [:rate_limit, :workflow_limit, :site_limit, :node_limit]
 
   @typedoc "What a memory fire did."
   @type fired ::
@@ -53,9 +56,10 @@ defmodule MishkaAutomation.Memory.Fire do
   @spec fire(map(), String.t() | nil, map(), keyword()) :: fired()
   def fire(%{trigger: trigger, workflow: workflow}, event_id, payload, opts \\ []) do
     with :ok <- live(trigger, workflow),
-         :ok <- fresh(trigger, event_id),
-         {:ok, plan} <- plan(workflow) do
-      go(plan, payload, trigger, workflow, event_id, opts)
+         {:ok, seen} <- fresh(trigger, event_id) do
+      workflow
+      |> plan()
+      |> go(payload, trigger, workflow, event_id, Keyword.put(opts, :seen, seen))
     end
   end
 
@@ -79,12 +83,12 @@ defmodule MishkaAutomation.Memory.Fire do
 
   defp fresh(%{dedupe: true, id: id}, event_id) when is_binary(event_id) do
     case Triggers.first?(id, event_id) do
-      true -> :ok
+      true -> {:ok, {id, event_id}}
       false -> {:repeated, gettext("This event already started a run.")}
     end
   end
 
-  defp fresh(_trigger, _event_id), do: :ok
+  defp fresh(_trigger, _event_id), do: {:ok, nil}
 
   defp plan(workflow) do
     case Plan.fetch(workflow.live_version_id) do
@@ -102,27 +106,40 @@ defmodule MishkaAutomation.Memory.Fire do
     end
   end
 
-  defp go(plan, payload, trigger, workflow, event_id, opts) do
+  defp go({:refused, _reason} = refused, _payload, _trigger, _workflow, _event_id, opts) do
+    Triggers.unsee(opts[:seen])
+    refused
+  end
+
+  defp go({:ok, plan}, payload, trigger, workflow, event_id, opts) do
     start = [
       key: event_id,
       start_key: trigger.start_key,
       start_type: trigger.type,
       started_by_kind: opts[:started_by_kind] || :webhook,
-      level: workflow.level
+      level: workflow.level,
+      at_once: workflow.memory_at_once,
+      seen: opts[:seen]
     ]
 
     case opts[:wait] do
-      true -> plan |> Memory.call(payload, start) |> answered(plan)
-      _not -> plan |> Memory.start(payload, start) |> started(plan)
+      true -> plan |> Memory.call(payload, start) |> answered(plan, opts[:seen])
+      _not -> plan |> Memory.start(payload, start) |> started(plan, opts[:seen])
     end
   end
 
-  defp started({:ok, %{key: key}}, _plan), do: {:started, key}
-  defp started({:error, reason}, plan), do: refused(reason, plan)
+  defp started({:ok, %{key: key}}, _plan, _seen), do: {:started, key}
+  defp started({:error, reason}, plan, seen), do: refused(reason, plan, seen)
 
-  defp answered({:error, reason}, plan), do: refused(reason, plan)
-  defp answered({outcome, answer}, _plan), do: {:answered, outcome, answer}
+  defp answered({:error, reason}, plan, seen), do: refused(reason, plan, seen)
+  defp answered({outcome, answer}, _plan, _seen), do: {:answered, outcome, answer}
 
-  defp refused(reason, %{memory: %{on_full: "spill"}}) when reason in @limits, do: :spill
-  defp refused(reason, _plan), do: {:refused, reason}
+  # A start nothing ran forgets its event id, so the caller's next try is not a repeat.
+  defp refused(reason, plan, seen) do
+    Triggers.unsee(seen)
+    full(reason, plan)
+  end
+
+  defp full(reason, %{memory: %{on_full: "spill"}}) when reason in @limits, do: :spill
+  defp full(reason, _plan), do: {:refused, reason}
 end

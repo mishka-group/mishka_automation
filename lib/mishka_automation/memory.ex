@@ -33,8 +33,9 @@ defmodule MishkaAutomation.Memory do
     * `:blocked`: the site turned off one of the plan's step types or its blocklist
       (`MishkaAutomation.BlockRule`) blocks one, or the plan runs a Lua script and the site turned
       Lua off;
-    * `:rate_limit`, `:site_limit`, `:node_limit`: a limit of
-      `MishkaAutomation.Settings.Defaults.memory/1` was full.
+    * `:rate_limit`, `:workflow_limit`, `:site_limit`, `:node_limit`: a limit was full: the
+      workflow's own `memory_at_once` (`:at_once` here), or one of
+      `MishkaAutomation.Settings.Defaults.memory/1`.
 
   ## The run's task
 
@@ -55,7 +56,7 @@ defmodule MishkaAutomation.Memory do
       `:steps`;
     * `[:mishka_cms, :automation_memory, :run, :released]`, from the run's watcher once its task
       ended, however it ended (a killed task sends no `:stop`), `%{in_flight: n}` with
-      `:site_id`, `:workflow_id`, `:run_key` and `:reason` (`MishkaAutomation.Memory.Watcher`);
+      `:site_id`, `:workflow_id`, `:run_key`, `:pid` and `:reason` (`MishkaAutomation.Memory.Watcher`);
     * `[:mishka_cms, :automation_memory, :run, :rejected]`, `%{count: 1}`, with `:site_id`,
       `:workflow_id` and `:reason`;
     * `[:mishka_cms, :automation_memory, :step, :stop]` with `:site_id`, `:workflow_id`,
@@ -84,7 +85,7 @@ defmodule MishkaAutomation.Memory do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Memory.{Admission, Gate, Plan, Run, Stats, Watcher}
+  alias MishkaAutomation.Memory.{Admission, Gate, Plan, Run, Stats, Triggers, Watcher}
   alias MishkaCmsCore.Settings
 
   @runs MishkaAutomation.Memory.Runs
@@ -99,6 +100,7 @@ defmodule MishkaAutomation.Memory do
           | :too_large
           | :blocked
           | :rate_limit
+          | :workflow_limit
           | :site_limit
           | :node_limit
 
@@ -120,6 +122,9 @@ defmodule MishkaAutomation.Memory do
     * `:key`, the run's key, its steps' keys begin with (an event id, so a caller that tries again
       sends the same one); a new one when not given;
     * `:level`, the workflow's level now; `:actor`, the person it acts as (nil for a trigger);
+    * `:at_once`, the workflow's own cap of runs in flight (`memory_at_once`), nil for none;
+    * `:seen`, `{trigger_id, event_id}` a trigger's dedupe kept for this start, forgotten when the
+      run does not end `:ok` (`MishkaAutomation.Memory.Triggers.unsee/1`);
     * `:reply_to`, `{pid, ref}` sent `{ref, outcome, answer}` when the run ends (`call/3`).
   """
   @spec start(Plan.t(), map(), keyword()) :: {:ok, map()} | {:error, refusal()}
@@ -130,7 +135,7 @@ defmodule MishkaAutomation.Memory do
          :ok <- level(plan, opts[:level]),
          :ok <- fits(input, gate),
          :ok <- usable(plan, gate),
-         {:ok, note} <- Admission.enter(site_id, gate) do
+         {:ok, note} <- Admission.enter(site_id, {plan.workflow_id, opts[:at_once]}, gate) do
       begin(plan, input, opts, gate, note)
     else
       {:error, reason} -> rejected(plan, reason)
@@ -197,7 +202,8 @@ defmodule MishkaAutomation.Memory do
       start_key: ctx.start_key,
       started_by_kind: opts[:started_by_kind],
       level: opts[:level],
-      reply_to: opts[:reply_to]
+      reply_to: opts[:reply_to],
+      seen: opts[:seen]
     }
 
     partition = rem(:erlang.unique_integer([:positive]), PartitionSupervisor.partitions(@runs))
@@ -221,7 +227,8 @@ defmodule MishkaAutomation.Memory do
         deadline: deadline,
         started: System.monotonic_time(:millisecond),
         memory: plan.memory,
-        input: if(plan.memory.keep_failure_input, do: input)
+        input: if(plan.memory.keep_failure_input, do: input),
+        seen: opts[:seen]
       })
 
     Admission.entered(note)
@@ -264,7 +271,11 @@ defmodule MishkaAutomation.Memory do
   end
 
   defp failed(:ok, _plan, _answer, _meta), do: :ok
-  defp failed(outcome, plan, answer, meta), do: Stats.failed(plan, outcome, answer, meta)
+
+  defp failed(outcome, plan, answer, meta) do
+    Triggers.unsee(meta.seen)
+    Stats.failed(plan, outcome, answer, meta)
+  end
 
   defp reply({pid, ref}, outcome, answer), do: send(pid, {ref, outcome, answer})
   defp reply(nil, _outcome, _answer), do: :ok

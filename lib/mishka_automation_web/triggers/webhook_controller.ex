@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | `200` | `respond: "output"`: the run ended well, `%{result: "ok", output: the last step's output}`; or nothing started: `%{result: "skipped" or "repeated", note: sentence}` |
   | `502` | `respond: "output"`: the run failed, `%{result: "failed", error: sentence}` |
   | `504` | `respond: "output"`: the run ran past its time limit |
-  | `429` | a limit of the site or of the node is full: `%{error: "busy", reason: "site_limit"}`, with `retry-after: 1`; when the workflow says `on_full: "spill"` the call is fired as a durable one instead |
+  | `429` | a limit of the workflow, the site or the node is full: `%{error: "busy", reason: "site_limit"}`, with `retry-after: 1`; when the workflow says `on_full: "spill"` the call is fired as a durable one instead |
   | `413` | the body is over the site's `memory.max_input_kb` |
   | `503` | memory runs are off for the site, or the version may not run in memory |
   """
@@ -66,7 +66,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   @engine %{private: %{ash_oban?: true}}
   @window 300
-  @busy [:rate_limit, :site_limit, :node_limit]
+  @busy [:rate_limit, :workflow_limit, :site_limit, :node_limit]
 
   @doc false
   def receive(conn, %{"id" => id, "token" => token}) do

@@ -116,11 +116,12 @@ defmodule MishkaAutomation.Memory.GateTest do
     site_id = ctx.site_id
     gate = Gate.row(site_id)
     node_before = Admission.in_flight(:node)
+    workflow_id = Ecto.UUID.generate()
     parent = self()
 
     caller =
       spawn(fn ->
-        {:ok, _note} = Admission.enter(site_id, gate)
+        {:ok, _note} = Admission.enter(site_id, {workflow_id, nil}, gate)
         send(parent, :taken)
 
         receive do
@@ -139,6 +140,7 @@ defmodule MishkaAutomation.Memory.GateTest do
     assert Admission.reconcile() == 1
     assert_receive {@reconciled, ^ref, %{drift: 1}, %{sites: %{^site_id => 1}}}
     assert Admission.in_flight(site_id) == 0
+    assert Admission.in_flight({:workflow, workflow_id}) == 0
     assert Admission.in_flight(:node) == node_before
     assert Admission.reconcile() == 0
   end

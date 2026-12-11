@@ -77,11 +77,12 @@ defmodule MishkaAutomation.Memory.EventsTest do
   test "a workflow that spills runs durable when its site's limit is full", ctx do
     workflow = workflow!(ctx, %{"on_full" => "spill"})
     limits = MishkaAutomation.Settings.Defaults.memory(ctx.site.id)
-    for _place <- 1..limits.at_once, do: :ok = Admission.take(ctx.site.id, limits)
+    held = {Ecto.UUID.generate(), nil}
+    for _place <- 1..limits.at_once, do: :ok = Admission.take(ctx.site.id, held, limits)
 
     post = %{id: Ash.UUID.generate(), site_id: ctx.site.id, title: "Spilled"}
     assert Events.heard(@event, post, %{site_id: ctx.site.id}) == 1
-    for _place <- 1..limits.at_once, do: Admission.release(ctx.site.id)
+    for _place <- 1..limits.at_once, do: Admission.untake(ctx.site.id, elem(held, 0))
 
     Oban.drain_queue(queue: :automation)
 
