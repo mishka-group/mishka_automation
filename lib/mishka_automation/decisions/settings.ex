@@ -123,6 +123,8 @@ defmodule MishkaAutomation.Decisions.Settings do
   def quiet?(_at, %{quiet_hours: false}, _zone), do: false
   def quiet?(at, _defaults, zone), do: Watch.quiet_hour?(at, zone)
 
+  # NarratorDoc matches words inside others ("server" and "hold"), not a doc that restates the name.
+  # credo:disable-for-next-line ExSlop.Check.Readability.NarratorDoc
   @doc """
   The end of the quiet hours that hold `at`: the next 07:00 in `zone`, in UTC. A zone the server
   does not know is read as UTC; a 07:00 that a clock change skips is the first moment after it.

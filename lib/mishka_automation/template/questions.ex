@@ -22,7 +22,7 @@ defmodule MishkaAutomation.Template.Questions do
   (`MishkaAutomation.Template.Page.AnswersForm`):
 
     * the start of a scheduled template, `schedule_keys/0` and `schedule/1`: how often (the
-      choices of a new workflow's trigger, `MishkaAutomationWeb.Templates.WorkflowParts.how_often_options/0`),
+      choices of a new workflow's trigger, `WorkflowParts.how_often_options/0`),
       a cron line when it is "A cron line", the time zone and what a missed time does;
     * a person's card, `card_keys/0` and `card/3`: its text, how long it waits and what an
       approval does when nobody answers;
@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Template.Questions do
 
   use Gettext, backend: MishkaCmsCore.Gettext
   alias MishkaAutomation.Plugins
+  alias MishkaAutomationWeb.Templates.WorkflowParts
 
   require Ash.Query
 
@@ -115,7 +116,7 @@ defmodule MishkaAutomation.Template.Questions do
       [
         name: :how_often,
         type: :select,
-        options: MishkaAutomationWeb.Templates.WorkflowParts.how_often_options(),
+        options: WorkflowParts.how_often_options(),
         label: gettext("How often does it start?"),
         required: true
       ],
@@ -129,7 +130,7 @@ defmodule MishkaAutomation.Template.Questions do
         name: :timezone,
         type: :select,
         mode: :search,
-        options: MishkaAutomationWeb.Templates.WorkflowParts.timezone_options(),
+        options: WorkflowParts.timezone_options(),
         label: gettext("Time zone"),
         more: true
       ],
@@ -164,7 +165,7 @@ defmodule MishkaAutomation.Template.Questions do
 
   def schedule_words(%{how_often: how_often}) do
     Enum.find_value(
-      MishkaAutomationWeb.Templates.WorkflowParts.how_often_options(),
+      WorkflowParts.how_often_options(),
       gettext("Every day"),
       fn {label, value} -> value == how_often && label end
     )

@@ -138,7 +138,7 @@ defmodule MishkaAutomationWeb.WorkflowOriginTest do
 
     {html, reads} = queries(fn -> render.(nil) end)
     refute html =~ "Made from"
-    assert Enum.count(reads, &(&1 == "mishka_automation_saved_templates")) == 0
+    refute Enum.any?(reads, &(&1 == "mishka_automation_saved_templates"))
   end
 
   test "a template of a module is found too, and a workflow's name is stored beside its key",

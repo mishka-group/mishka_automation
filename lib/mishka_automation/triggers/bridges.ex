@@ -201,9 +201,18 @@ defmodule MishkaAutomation.Triggers.Bridges do
         rest
 
       {%Bridge{pubsub: topic}, rest} ->
-        if Enum.any?(rest, fn {_name, other} -> other.pubsub == topic end),
-          do: rest,
-          else: tap(rest, fn _ -> Phoenix.PubSub.unsubscribe(@pubsub, topic) end)
+        left(rest, topic)
+    end
+  end
+
+  defp left(rest, topic) do
+    case Enum.any?(rest, fn {_name, other} -> other.pubsub == topic end) do
+      true ->
+        rest
+
+      false ->
+        Phoenix.PubSub.unsubscribe(@pubsub, topic)
+        rest
     end
   end
 

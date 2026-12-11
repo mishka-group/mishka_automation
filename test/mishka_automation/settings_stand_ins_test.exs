@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Settings.StandInsTest do
     assert {:error, message} =
              StandIns.save_jobs(ctx.admin, ctx.site.id, %{job.id => %{"model" => "no-such-model"}})
 
-    assert is_binary(message)
+    assert message =~ "names a model no provider offers"
     assert Enum.find(StandIns.jobs(ctx.site.id), &(&1.id == job.id)).model == other_model
 
     writer = Enum.find(StandIns.jobs(ctx.site.id), &(&1.id == "writing"))
@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Settings.StandInsTest do
     assert {:error, message} =
              StandIns.save_provider_limits(ctx.admin, ctx.site.id, "anthropic", %{"rpm" => "-5"})
 
-    assert is_binary(message)
+    assert message =~ "a whole number between"
     assert StandIns.provider_limits("anthropic", ctx.site.id).values["rpm"] == 300
     assert {:error, :refused} = StandIns.save_provider_limits(ctx.admin, ctx.site.id, "nope", %{})
   end

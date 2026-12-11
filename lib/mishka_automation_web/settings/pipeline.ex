@@ -138,29 +138,27 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   """
   @spec movable?([map()], non_neg_integer(), -1 | 1) :: :ok | {:refused, String.t()}
   def movable?(list, at, by) do
-    hook = Enum.at(list, at)
-    first = List.first(list)
-
-    cond do
-      hook == nil ->
+    case Enum.at(list, at) do
+      nil ->
         {:refused, gettext("It is already the last one.")}
 
-      hook.pin? ->
+      %{pin?: true} = hook ->
         {:refused, gettext(~s("%{hook}" always runs first.), hook: hook.name)}
 
-      by == -1 and at == 0 ->
-        {:refused, gettext("It is already the first one.")}
-
-      by == -1 and at == 1 and first.pin? ->
-        {:refused, gettext(~s(Nothing may run before "%{hook}".), hook: first.name)}
-
-      by == 1 and at == length(list) - 1 ->
-        {:refused, gettext("It is already the last one.")}
-
-      true ->
-        :ok
+      _hook ->
+        moves(list, at, by)
     end
   end
+
+  defp moves(_list, 0, -1), do: {:refused, gettext("It is already the first one.")}
+
+  defp moves([%{pin?: true} = first | _rest], 1, -1),
+    do: {:refused, gettext(~s(Nothing may run before "%{hook}".), hook: first.name)}
+
+  defp moves(list, at, 1) when at == length(list) - 1,
+    do: {:refused, gettext("It is already the last one.")}
+
+  defp moves(_list, _at, _by), do: :ok
 
   defp flip(socket, place, at) do
     list = lists(socket.assigns)[place]

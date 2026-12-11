@@ -14,8 +14,8 @@ defmodule MishkaAutomation.TellOwnerTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Run
   alias MishkaAutomation.Resources.Notifiers.TellOwner
+  alias MishkaAutomation.Run
   alias MishkaCmsCore.Mail.Delivery
   alias MishkaCmsCore.Notify.Notification
 

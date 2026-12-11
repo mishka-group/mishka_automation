@@ -76,10 +76,16 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
   end
 
   test "a blank name or one over the workflow name's limit is refused on the name", ctx do
-    for name <- ["", "   ", String.duplicate("a", 121)] do
+    blank = "Give the workflow a name."
+
+    for {name, said} <- [
+          {"", blank},
+          {"   ", blank},
+          {String.duplicate("a", 121), "A name is 120 characters at most."}
+        ] do
       assert {:error, error} = make(ctx, %{name: name})
       assert [%{field: :name} = refused] = error.errors
-      assert is_binary(Exception.message(refused))
+      assert Exception.message(refused) =~ said
     end
 
     assert {:ok, at_limit} = make(ctx, %{name: String.duplicate("a", 120)})

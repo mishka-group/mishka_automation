@@ -287,6 +287,6 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       end)
 
     settings = MishkaCmsBuilder.Graph.get(session.document, "fetch").data["settings"]
-    settings["url"] || settings[:url]
+    settings["url"]
   end
 end

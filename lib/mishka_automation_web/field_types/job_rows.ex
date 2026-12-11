@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
     end
   end
 
-  @doc "The jobs as posted: `%{job_id => %{\"model\", \"effort\", \"fallback\"}}`."
+  @doc ~s(The jobs as posted: `%{job_id => %{"model", "effort", "fallback"}}`.)
   @impl true
   def parse_params(%{} = value, _config) when not is_struct(value) do
     for {id, %{} = row} <- value, into: %{} do

@@ -34,8 +34,8 @@ defmodule MishkaAutomationWeb.RunsPartsTest do
 
   import MishkaCmsCore.Test.Admin
 
-  alias MishkaCmsCore.Test.Installer
   alias MishkaAutomationWeb.Components
+  alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   @path "/admin/dashboard/automation/runs"

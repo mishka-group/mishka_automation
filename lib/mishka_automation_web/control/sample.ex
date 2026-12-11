@@ -66,6 +66,8 @@ defmodule MishkaAutomationWeb.Control.Sample do
     }
   end
 
+  # NarratorDoc matches words inside others ("providers" and "servers"), not a doc that restates the name.
+  # credo:disable-for-next-line ExSlop.Check.Readability.NarratorDoc
   @doc "The model providers, the MCP hub's servers, and the library's skills and knowledge."
   # TODO: read the providers, the hub's servers, skills and knowledge once the AI plugins add them
   @spec uses() :: %{providers: [map()], servers: [map()], skills: map(), knowledge: map()}

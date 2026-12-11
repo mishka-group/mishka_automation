@@ -143,6 +143,8 @@ defmodule MishkaAutomationWeb.Builder.DarkModeTest do
       end
     end
 
+    # It reads the builder's own source files, which VacuousTest cannot see as application code.
+    # credo:disable-for-next-line Jump.CredoChecks.VacuousTest
     test "types no colour in its parts: classes read tokens, a library tile too" do
       files = Path.wildcard("lib/mishka_automation_web/builder/*.ex")
       assert length(files) > 20

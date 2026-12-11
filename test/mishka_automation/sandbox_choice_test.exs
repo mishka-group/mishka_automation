@@ -13,9 +13,9 @@ defmodule MishkaAutomation.SandboxChoiceTest do
   # The job queue, the plugin event and the telemetry handlers are every test's.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Builder.{StepSandbox, Typed}
   alias MishkaAutomation.Engine.Sandbox.Ready
+  alias MishkaAutomation.{Run, StepRun}
   alias MishkaAutomation.Workflow.Definition
 
   require Ash.Query

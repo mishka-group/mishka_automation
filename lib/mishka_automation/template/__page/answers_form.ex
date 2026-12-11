@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
           collapsed true
 
           visible fn state ->
-            MishkaAutomation.Template.Page.AnswersForm.more_keys(state.defaults) != []
+            __MODULE__.more_keys(state.defaults) != []
           end
 
           ui do
@@ -96,10 +96,10 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
           live_errors true
 
           visible fn state ->
-            MishkaAutomation.Template.Page.AnswersForm.keys(state.defaults) != []
+            __MODULE__.keys(state.defaults) != []
           end
 
-          options fn state -> MishkaAutomation.Template.Page.AnswersForm.keys(state.defaults) end
+          options fn state -> __MODULE__.keys(state.defaults) end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "A few questions") end
@@ -110,7 +110,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
           live_errors true
 
           options fn state ->
-            MishkaAutomation.Template.Page.AnswersForm.more_keys(state.defaults)
+            __MODULE__.more_keys(state.defaults)
           end
 
           ui do
@@ -120,7 +120,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
       end
 
       hooks do
-        on_validate &MishkaAutomation.Template.Page.AnswersForm.changed/2
+        on_validate &__MODULE__.changed/2
       end
 
       submit do
@@ -143,8 +143,8 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
       description "Checks the answers to a template's questions; nothing is saved."
       accept [:template, :site_id, :name, :project_id, :answers, :more]
 
-      validate MishkaAutomation.Template.Page.AnswersForm.Answers
-      manual MishkaAutomation.Template.Page.AnswersForm.Checked
+      validate __MODULE__.Answers
+      manual __MODULE__.Checked
     end
   end
 
@@ -246,13 +246,14 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     use Gettext, backend: MishkaCmsCore.Gettext
 
     alias MishkaAutomation.Template
+    alias MishkaAutomation.Template.Page.AnswersForm
 
     @impl true
     def validate(changeset, _opts, context) do
       key = Ash.Changeset.get_attribute(changeset, :template)
 
       answers =
-        MishkaAutomation.Template.Page.AnswersForm.merged(
+        AnswersForm.merged(
           Ash.Changeset.get_attribute(changeset, :answers),
           Ash.Changeset.get_attribute(changeset, :more)
         )
@@ -284,7 +285,7 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
 
     defp more_names(key, site_id, actor) do
       %{template: key, site_id: site_id, actor: actor}
-      |> MishkaAutomation.Template.Page.AnswersForm.more_keys()
+      |> AnswersForm.more_keys()
       |> Enum.map(& &1[:name])
     end
 

@@ -3,6 +3,8 @@
 # SPDX-License-Identifier: Apache-2.0
 
 defmodule MishkaAutomationWeb.Settings.Frame do
+  # NarratorDoc matches words inside others ("plugin" and "providers"), not a doc that restates the name.
+  # credo:disable-for-next-line ExSlop.Check.Readability.NarratorDoc
   @moduledoc """
   The pieces the parts of the Settings page (#31) and its Connection, Provider and Plugin pages
   share, as the design draws them: a part's card with its head (`part/1`), a tile in one of the

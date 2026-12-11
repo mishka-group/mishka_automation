@@ -30,8 +30,8 @@ defmodule MishkaAutomationWeb.Control.Map do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Control.Helpers
-  alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Control.Sample
+  alias MishkaAutomationWeb.{Design, Routes}
   alias MishkaAutomationWeb.Overview.Parts, as: OverviewParts
 
   @height 660

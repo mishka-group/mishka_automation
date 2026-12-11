@@ -28,8 +28,8 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Signals
-  alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.{LevelChange, Scope, Workflow}
+  alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Workflow.Trust
 
   @reopened %{
