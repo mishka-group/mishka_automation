@@ -813,7 +813,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       testid="run-steps"
     >
       <div class="mt-3 overflow-x-auto">
-        <div class="min-w-[560px]">
+        <div class="min-w-[600px]">
           <Components.list_head cols={cols()}>
             <span>{gettext("Step")}</span>
             <span>{gettext("Kind")}</span>
@@ -875,7 +875,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
     """
   end
 
-  defp cols, do: "grid-cols-[minmax(0,2fr)_110px_70px_70px_minmax(0,1.5fr)]"
+  defp cols, do: "grid-cols-[minmax(0,2fr)_110px_70px_112px_minmax(0,1.5fr)]"
 
   defp row_bg(%{step_id: id}, id), do: "bg-[#f6f5fd]"
   defp row_bg(%{state: :failed}, _selected), do: "bg-[#fdf4f6]"
