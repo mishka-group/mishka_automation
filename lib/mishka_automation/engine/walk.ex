@@ -552,8 +552,11 @@ defmodule MishkaAutomation.Engine.Walk do
     wait(state)
   end
 
+  # The card reads the steps done from the run's row (`MishkaAutomation.Decisions.Card`), so where
+  # the cursor is gets written first, even between steps that are harmless to repeat.
   defp answered({:wait, %{decision: decision}}, step_run, piece, state) do
     settle!(state, step_run, %{state: :waiting, ran_ms: ran_ms(piece)})
+    state = progress(state, true)
 
     wait =
       open_wait!(state, piece, %{
@@ -805,9 +808,10 @@ defmodule MishkaAutomation.Engine.Walk do
     |> walk()
   end
 
-  # Where the cursor is gets written only next to a step kept in a Durable record (an effect):
-  # between steps that are harmless to repeat it is written by the job's end, and a job run again
-  # after a crash runs those steps again from the last boundary (ADR 0004, 2026-12-11).
+  # Where the cursor is gets written only next to a step kept in a Durable record (an effect) and
+  # before a card opens: between steps that are harmless to repeat it is written by the job's end,
+  # and a job run again after a crash runs those steps again from the last boundary (ADR 0004,
+  # 2026-12-11).
   defp progress(state, true), do: state |> state.owner.progress!() |> Map.put(:progressed, true)
   defp progress(state, false), do: state
 
