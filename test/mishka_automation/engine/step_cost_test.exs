@@ -48,6 +48,14 @@ defmodule MishkaAutomation.Engine.StepCostTest do
       "retry" => %{"max_attempts" => 1}
     }
 
+  defp tell(id, to),
+    do: %{
+      "id" => id,
+      "type" => "cms.notify",
+      "name" => id,
+      "settings" => %{"to" => [to], "title" => "Step #{id}", "text" => "Done."}
+    }
+
   defp workflow!(ctx, steps) do
     pipes =
       steps
@@ -124,18 +132,23 @@ defmodule MishkaAutomation.Engine.StepCostTest do
     )
   end
 
-  test "a pure step costs at most 10 queries and no Durable one, an effectful step at most 110",
+  test "a pure step costs at most 10 queries and no Durable one, an effectful step at most 110, one whose effects are ours at most 25 and no Durable one",
        ctx do
     pure = step_cost(ctx, &log/1)
     effectful = step_cost(ctx, &post/1)
+    ours = step_cost(ctx, &tell(&1, "user:" <> ctx.admin.id))
     report("flow.log", pure)
     report("http POST", effectful)
+    report("cms.notify", ours)
 
     {pure_per_step, _one, _six, pure_tables} = pure
     {effectful_per_step, _one, _six, _tables} = effectful
+    {ours_per_step, _one, _six, ours_tables} = ours
 
     assert Map.get(pure_tables, @durable, 0) == 0
     assert pure_per_step <= 10
     assert effectful_per_step <= 110
+    assert Map.get(ours_tables, @durable, 0) == 0
+    assert ours_per_step <= 25
   end
 end
