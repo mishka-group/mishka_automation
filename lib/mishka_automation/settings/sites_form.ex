@@ -60,6 +60,20 @@ defmodule MishkaAutomation.Settings.SitesForm do
     end
   end
 
+  @doc """
+  The master behind `actor`, as the master of every site, or nil for anyone else. A master with a
+  site picked in the top bar is handed to a page as that site's admin
+  (`MishkaCmsCore.Accounts.AdminSite.acting/2`); the list is still one for every site, so the form
+  is drawn and saved as the master.
+  """
+  @spec master(map() | nil) :: map() | nil
+  def master(actor) do
+    case MishkaCmsCore.Accounts.AdminSite.master?(actor) do
+      true -> %{actor | site_id: nil}
+      false -> nil
+    end
+  end
+
   actions do
     defaults [:read]
 

@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
     assigns =
       assign(assigns,
         languages: languages,
-        master?: match?(%{site_id: nil}, actor),
+        master: SitesForm.master(actor),
         site_id: site_id
       )
 
@@ -154,14 +154,16 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
                 }
               />
               <span
-                :if={not language.default? and @master? and MapSet.member?(@dirty, language.key)}
+                :if={
+                  not language.default? and @master != nil and MapSet.member?(@dirty, language.key)
+                }
                 class="mk-in inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
                 data-testid={"settings-script-#{language.key}-dirty"}
               >
                 {gettext("Changes not saved")}
               </span>
               <Components.action_button
-                :if={not language.default? and @master?}
+                :if={not language.default? and @master != nil}
                 variant={:primary}
                 type="submit"
                 form={language.form_id <> "-form"}
@@ -172,12 +174,12 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
               </Components.action_button>
             </div>
 
-            <div :if={not language.default? and @master?} class="mt-3">
+            <div :if={not language.default? and @master != nil} class="mt-3">
               <.live_component
                 module={MishkaGervaz.Form.Web.Live}
                 id={language.form_id}
                 resource={SitesForm}
-                current_user={@context.actor}
+                current_user={@master}
                 submit={:external}
                 notify_dirty
                 defaults={%{list: "script:" <> language.key, site_ids: language.ids}}
@@ -190,7 +192,7 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
             </div>
 
             <p
-              :if={not language.default? and not @master?}
+              :if={not language.default? and is_nil(@master)}
               class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]"
               data-testid={"settings-script-#{language.key}-master-only"}
             >

@@ -445,6 +445,43 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(view, picker, ctx.site.name)
     end
 
+    test "a master with a site picked in the top bar still picks the sites, and saves them",
+         ctx do
+      MishkaCmsCore.Settings.put(@memory_sites, [])
+
+      boss =
+        MishkaCmsCore.Accounts.User
+        |> Ash.Query.filter_input(%{email: "boss@example.com"})
+        |> Ash.read_one!(authorize?: false)
+
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(boss, ctx.site.id)
+      view = open(ctx.conn, @memory)
+
+      assert has_element?(view, "[data-testid=settings-memory-sites]", "Off for this site")
+      refute has_element?(view, "[data-testid=settings-memory-master-only]")
+
+      picker =
+        "[data-testid=settings-memory-sites] [id^=multi-select-memory-sites][id$=-site_ids]"
+
+      view
+      |> element(picker)
+      |> render_hook("relation_toggle", %{
+        "filter" => "site_ids",
+        "id" => ctx.site.id,
+        "label" => ctx.site.name
+      })
+
+      view |> form("[data-testid=settings-memory-sites] form") |> render_submit()
+      settled(view)
+
+      assert MishkaCmsCore.Settings.get(@memory_sites, []) == [ctx.site.id]
+      assert has_element?(view, "[data-testid=settings-memory-sites]", "On for this site")
+
+      scripts = open(ctx.conn, @path <> "?section=scripts")
+      assert has_element?(scripts, "[data-testid=settings-scripts] form")
+      refute has_element?(scripts, "[data-testid$=-master-only]")
+    end
+
     test "a site admin reads whether memory runs are on, and that a master chooses", ctx do
       MishkaCmsCore.Settings.put(@memory_sites, [])
       view = open(ctx.site_conn, @memory)

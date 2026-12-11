@@ -11,8 +11,9 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   A master picks the sites by name in a search over the active sites, one page at a time
   (`MishkaAutomation.Settings.SitesForm`, list `"memory"`, ADR 0019), and saves the list for every
   site with Save the sites, on the title line so the open list never covers it, beside "Changes
-  not saved" while the picks differ from what is kept. A site admin reads whether memory runs are
-  on for their site, and that a master chooses.
+  not saved" while the picks differ from what is kept. A master with one site picked in the top
+  bar sees whether memory runs are on for it and the same list. A site admin reads whether memory
+  runs are on for their site, and that a master chooses.
   """
 
   use Phoenix.LiveComponent
@@ -79,7 +80,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
         ids: ids,
         on?: Memory.on?(site_id),
         site_id: site_id,
-        master?: match?(%{site_id: nil}, assigns.context[:actor]),
+        master: SitesForm.master(assigns.context[:actor]),
         form_id: "#{@form}-#{assigns.round}"
       )
 
@@ -114,14 +115,14 @@ defmodule MishkaAutomationWeb.Settings.Memory do
               label={ngettext("One site may", "%{count} sites may", length(@ids))}
             />
             <span
-              :if={@master? and @dirty?}
+              :if={@master != nil and @dirty?}
               class="mk-in inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
               data-testid="settings-memory-dirty"
             >
               {gettext("Changes not saved")}
             </span>
             <Components.action_button
-              :if={@master?}
+              :if={@master != nil}
               variant={:primary}
               type="submit"
               form={@form_id <> "-form"}
@@ -132,12 +133,12 @@ defmodule MishkaAutomationWeb.Settings.Memory do
             </Components.action_button>
           </div>
 
-          <div :if={@master?} class="mt-3">
+          <div :if={@master != nil} class="mt-3">
             <.live_component
               module={MishkaGervaz.Form.Web.Live}
               id={@form_id}
               resource={SitesForm}
-              current_user={@context.actor}
+              current_user={@master}
               submit={:external}
               notify_dirty
               defaults={%{list: "memory", site_ids: @ids}}
@@ -150,7 +151,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
           </div>
 
           <p
-            :if={not @master?}
+            :if={is_nil(@master)}
             class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]"
             data-testid="settings-memory-master-only"
           >
