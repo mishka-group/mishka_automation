@@ -146,7 +146,8 @@ defmodule MishkaAutomation.Dev.Generator do
 
   @doc """
   A workflow (`MishkaAutomation.Workflow`, `:create`) in the project `project_id`, a draft with a
-  manual trigger and no steps unless a `draft` is given.
+  manual trigger and no steps unless a `draft` is given. Its first draft asks for a try in the
+  sandbox before it is published (`sandbox_first: true`, the action's default) unless told not to.
   """
   @spec workflow(keyword()) :: Ash.Generator.stream_data()
   def workflow(opts \\ []) do
@@ -175,6 +176,7 @@ defmodule MishkaAutomation.Dev.Generator do
         card_then: nil,
         new_project: nil,
         tell_owner: :admin,
+        sandbox_first: true,
         site_id: nil
       )
     )
@@ -401,7 +403,9 @@ defmodule MishkaAutomation.Dev.Generator do
   @doc """
   A connection (`MishkaAutomation.Connection`, `:create`): a webhook signing secret unless another
   `kind` is named, which needs no address, a secret that never ends, no check on save, and
-  everyone on the site may use it unless `who` says otherwise.
+  everyone on the site may use it unless `who` says otherwise; runs that start by themselves may
+  too, with no call limit, no test after saving and the health's own warning, as the resource's
+  defaults say.
   """
   @spec connection(keyword()) :: Ash.Generator.stream_data()
   def connection(opts \\ []) do
@@ -419,6 +423,10 @@ defmodule MishkaAutomation.Dev.Generator do
         check: false,
         who: :site,
         project_ids: [],
+        unattended: true,
+        calls_per_minute: nil,
+        test_after_save: false,
+        warn_days: nil,
         site_id: nil
       )
     )
@@ -445,7 +453,13 @@ defmodule MishkaAutomation.Dev.Generator do
           ends_in: "keep",
           paused: nil,
           reason: nil,
-          check: false
+          check: false,
+          who: connection.who,
+          project_ids: connection.project_ids,
+          unattended: connection.unattended,
+          calls_per_minute: connection.calls_per_minute,
+          test_after_save: connection.test_after_save,
+          warn_days: connection.warn_days
         ],
         connection
       )

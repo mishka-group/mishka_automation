@@ -272,7 +272,11 @@ defmodule MishkaAutomation.SavedTemplateFormTest do
       entry = Enum.find(entries, &(&1.key == "saved." <> saved.id))
       assert entry.group == Gettext.dgettext(MishkaCmsCore.Gettext, "default", "Monitoring")
 
-      assert %{count: 3} = Enum.find(Template.groups(entries), &(&1.value == entry.group)),
+      modules = Enum.count(raw, &(&1 == "Monitoring"))
+
+      assert %{count: count} = Enum.find(Template.groups(entries), &(&1.value == entry.group))
+
+      assert count == modules + 1,
              "it counts in the chip of the template modules that share the group"
     end
 
