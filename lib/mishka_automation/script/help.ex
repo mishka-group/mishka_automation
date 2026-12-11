@@ -204,8 +204,9 @@ defmodule MishkaAutomation.Script.Help do
   `%{label:, type:, detail:, info:}` for each function, action and value of `entries/2`, `label`
   the dotted name a script writes (`"log"`, `"automation.runs.list"`), `detail` how a function is
   called when that says more (`"log(text)"`) and `info` its summary; a key with nothing to say is
-  left out. Record types are left out: a script never writes one. A Lua code field asks for them
-  with `extra %{code: "lua", completions: place}` (`MishkaAutomationWeb.UIAdapter.textarea/1`).
+  left out. Record types are left out: a script never writes one. A code field asks for them
+  with `extra %{code: editor, completions: place}` (`MishkaAutomationWeb.UIAdapter.textarea/1`);
+  the names are the same in every language, so a box that follows "Written in" keeps them.
   """
   @spec completions(:script | :expression | :loop, String.t() | nil) :: [map()]
   def completions(place, site_id) do

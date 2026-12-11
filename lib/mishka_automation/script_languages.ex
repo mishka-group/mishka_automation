@@ -69,6 +69,18 @@ defmodule MishkaAutomation.ScriptLanguages do
     end
   end
 
+  @doc """
+  The code box's highlighting for the language of `key` (its `editor`); Lua's for nil, empty, or a
+  key no language has, so a box always draws.
+  """
+  @spec editor(String.t() | nil) :: String.t()
+  def editor(key) do
+    case fetch(key) do
+      {:ok, language} -> language.info().editor
+      :error -> "lua"
+    end
+  end
+
   @doc "Whether `language` runs an expression (a condition, a loop, a Done when)."
   @spec expression?(module()) :: boolean()
   def expression?(language),

@@ -148,4 +148,35 @@ defmodule MishkaAutomation.Builder.TypedTest do
       assert Enum.find(keys, &(&1[:name] == :url))[:label] == "Address"
     end
   end
+
+  describe "a code box's language" do
+    defp state(params, kept \\ %{}),
+      do: %{form: Phoenix.Component.to_form(params, as: :form), field_values: kept}
+
+    test "follows Written in as the form holds it, and is Lua while none is chosen" do
+      assert Typed.code_box(state(%{}), :expression) == %{code: "lua", completions: :expression}
+
+      assert Typed.code_box(state(%{"language" => "elixir"}), :loop) ==
+               %{code: "elixir", completions: :loop}
+
+      assert Typed.code_box(state(%{}, %{language: "elixir"}), :loop).code == "elixir"
+    end
+
+    test "a key no language has draws Lua's box" do
+      assert Typed.code_box(state(%{"language" => "nope"}), :loop).code == "lua"
+      assert MishkaAutomation.ScriptLanguages.editor(nil) == "lua"
+    end
+
+    test "the Done when and the loops take it from their form, each time they are drawn" do
+      for {form, field, place} <- [
+            {MishkaAutomation.Builder.GroupSetup, :join_expression, :expression},
+            {MishkaAutomation.Builder.PipeSetup, :script, :loop},
+            {MishkaAutomation.Builder.AddPipe, :script, :loop}
+          ] do
+        %{ui: %{extra: extra}} = MishkaGervaz.Resource.Info.Form.field(form, field)
+
+        assert extra.(state(%{"language" => "elixir"})) == %{code: "elixir", completions: place}
+      end
+    end
+  end
 end

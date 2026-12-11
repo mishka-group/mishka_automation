@@ -349,6 +349,31 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert length(session(workflow).past) == before + 1
   end
 
+  test "a loop's code box edits in the language its Written in names, as it changes",
+       %{conn: conn, site: site, workflow: workflow} do
+    MishkaCmsCore.Settings.put("automation.scripts.elixir.sites", [site.id])
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+
+    values = %{"kind" => "script_loop", "max_visits" => "2", "at_cap" => "pipe", "name" => ""}
+    pick(view, values)
+
+    box = "[data-testid=pipe-setup] [phx-hook=PbCodeEditor]"
+    assert has_element?(view, "[data-testid=pipe-setup] select[name='form[language]']")
+    assert has_element?(view, box <> "[data-language=lua]")
+
+    pick(view, Map.merge(values, %{"language" => "elixir", "script" => "round < 2"}))
+    assert has_element?(view, box <> "[data-language=elixir]")
+    refute has_element?(view, box <> "[data-language=lua]")
+
+    assert edge(workflow, "call", "pause").data["language"] == "elixir"
+
+    pick(view, Map.merge(values, %{"language" => "lua", "script" => "round < 2"}))
+    assert has_element?(view, box <> "[data-language=lua]")
+  end
+
   test "Go back to here in History shows a Lua loop's expression as it stood then",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

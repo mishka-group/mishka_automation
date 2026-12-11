@@ -114,6 +114,19 @@ defmodule MishkaAutomation.Builder.Typed do
   def languages(_state), do: [{"Lua", MishkaAutomation.ScriptLanguages.default()}]
 
   @doc """
+  The options of a code box whose language is the form's "Written in" (`:language`), read each
+  time the form is drawn (gervaz's `extra fn state -> map end`): `%{code: editor, completions:
+  place}`, the editor of the language the form holds now (`MishkaAutomation.ScriptLanguages.editor/1`),
+  Lua's while none is chosen. A change of "Written in" draws the box again in that language with
+  what was typed, with no reload (the core's code box redraws on a new `data-language`).
+  """
+  @spec code_box(map(), :expression | :loop) :: %{code: String.t(), completions: atom()}
+  def code_box(state, place) do
+    language = MishkaAutomationWeb.FormState.value(state, :language, "")
+    %{code: MishkaAutomation.ScriptLanguages.editor(language), completions: place}
+  end
+
+  @doc """
   Whether a form shows its language choice: only when more than one language is offered, so a
   site with Lua alone sees no choice.
   """

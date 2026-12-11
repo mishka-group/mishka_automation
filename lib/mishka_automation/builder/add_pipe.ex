@@ -184,7 +184,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
             end
 
             rows 3
-            extra %{code: "lua", completions: :loop}
+            extra &Typed.code_box(&1, :loop)
 
             description fn ->
               dgettext(

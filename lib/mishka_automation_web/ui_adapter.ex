@@ -379,8 +379,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
   design's inline text area leaves. A read-only code field is its code as text in the code box,
   posted unchanged with the form.
 
-  A Lua code field with `extra %{code: "lua", completions: place}` (`:script`, `:expression` or
-  `:loop`) hands the core's code box what that place may call as its completions
+  A code field with `extra %{code: editor, completions: place}` (`:script`, `:expression` or
+  `:loop`; the map, or the one a form's `extra fn state -> map end` gives each time it is drawn,
+  as a box that follows "Written in" does, `MishkaAutomation.Builder.Typed.code_box/2`) hands the
+  core's code box what that place may call as its completions
   (`MishkaAutomation.Script.Help.completions/2`) for the site in the form's `:site_id` default, so
   a plugin's functions are offered only while its package is on there. A form whose defaults
   already hold them (`completions: %{place => list}`, read once as the form opens, as a Lua
