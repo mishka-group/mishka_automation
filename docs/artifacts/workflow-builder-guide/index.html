@@ -790,13 +790,13 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <div class="gap"><b>2. The Assistant tab is an empty state, not a sample.</b> It reads "No assistant is connected". Nothing there can be tried until an assistant extension exists. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>.</div>
 
-<div class="gap"><b>3. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
+<div class="gap"><b>3. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
 
-<div class="gap"><b>4. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
-
-<div class="gap"><b>5. A call to the site's own address starts a new chain.</b> A "Call a web address" step that calls the site's own webhook or API loses where it came from, so the loop guard does not stop a workflow that starts itself that way; only the starts-a-minute limit slows it, and the Audit does not warn about it yet. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/147">#147</a>.</div>
+<div class="gap"><b>4. A call to the site's own address starts a new chain.</b> A "Call a web address" step that calls the site's own webhook or API loses where it came from, so the loop guard does not stop a workflow that starts itself that way; only the starts-a-minute limit slows it, and the Audit does not warn about it yet. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/147">#147</a>.</div>
 
 <h3>Notes, not gaps</h3>
+
+<div class="note"><b>A "joins here" chip takes you to its start.</b> Where two lines meet, pressing the chip "Main joins here" on the first step of the group they enter (or its row, when the chip holds several) chooses that start's group and scrolls the canvas to it. Tab to the chip and press Enter to do the same with the keyboard.</div>
 
 <div class="note"><b>Done when has six names, not eight.</b> A group's Lua expression reads <code>total</code>, <code>needed</code>, <code>ok</code>, <code>refused</code>, <code>failed</code> and <code>open</code>. There is no <code>approved</code> or <code>skipped</code>. The approved ones are <code>ok - refused</code>. The screen text lists the same six.</div>
 

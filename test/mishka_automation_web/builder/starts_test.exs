@@ -321,7 +321,7 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     refute Map.has_key?(overlay.steps, "trigger") or Map.has_key?(overlay.steps, "wait")
   end
 
-  test "where another line comes in is marked on the canvas and follows a delete and an undo",
+  test "where another line comes in is marked on the canvas, its chip goes to that start, and it follows a delete and an undo",
        ctx do
     workflow = workflow!(ctx, two_starts([%{"from" => "main", "to" => "back", "kind" => "meet"}]))
     {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
@@ -329,6 +329,10 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
 
     assert view |> element(mark) |> render() =~ "Main joins here"
     refute has_element?(view, "#pb-graph-stage #pb-graph-marks-wait")
+
+    view |> element(mark <> "[data-mark-target=main]") |> render_click()
+    assert has_element?(view, "#pb-graph-stage #pb-graph-container-main[data-selected]")
+    assert_push_event(view, "pb:graph-reveal", %{selected: true})
 
     [edge] = session(workflow).document.edges
 

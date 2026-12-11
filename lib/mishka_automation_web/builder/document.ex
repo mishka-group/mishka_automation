@@ -1152,14 +1152,17 @@ defmodule MishkaAutomationWeb.Builder.Document do
   Where lines meet, marked on the canvas: for each pipe that joins another line
   (`meet?/1`), "<start> joins here" on the first step of the group it enters (on the group when it
   has no steps yet), the start being the one whose line the pipe leaves; a pipe into a group in
-  no start's line marks nothing. The builder asks again
-  only when the document changes, so a mark follows an add, a delete and an undo.
+  no start's line marks nothing. Each mark names that start's group as its target, so pressing
+  the chip takes the reader there (`%{text:, target:}`, `MishkaCmsBuilderWeb.Live.GraphCanvas`).
+  The builder asks again only when the document changes, so a mark follows an add, a delete and
+  an undo.
   """
   @impl true
   def marks(document, _ctx) do
     draft = to_draft(document)
     lines = Draft.lines(draft)
     names = Map.new(Draft.start_names(draft["triggers"], draft["groups"]))
+    groups = Map.new(Draft.starts(draft), &{&1.key, &1.group})
 
     for edge <- document.edges,
         meet?(edge),
@@ -1168,8 +1171,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
         is_binary(line_key(lines, Helpers.field(edge, :to))),
         reduce: %{} do
       marks ->
-        words = gettext("%{start} joins here", start: names[key])
-        Map.update(marks, landing(draft, Helpers.field(edge, :to)), [words], &(&1 ++ [words]))
+        mark = %{text: gettext("%{start} joins here", start: names[key]), target: groups[key]}
+        Map.update(marks, landing(draft, Helpers.field(edge, :to)), [mark], &(&1 ++ [mark]))
     end
   end
 

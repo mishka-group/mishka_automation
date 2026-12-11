@@ -1134,7 +1134,10 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     test "marks where it comes in, and nothing when that group is in no start's line" do
       joined = two_lines([%{"from" => "a2", "to" => "b2", "kind" => "meet"}])
-      assert Document.marks(joined, %{}) == %{"b2_step" => ["a1 joins here"]}
+
+      assert Document.marks(joined, %{}) == %{
+               "b2_step" => [%{text: "a1 joins here", target: "a1"}]
+             }
 
       no_start = %{joined | nodes: Enum.reject(joined.nodes, &(&1.id == "refund"))}
       assert Document.marks(no_start, %{}) == %{}
