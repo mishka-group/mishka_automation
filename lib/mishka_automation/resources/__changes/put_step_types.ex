@@ -13,7 +13,10 @@ defmodule MishkaAutomation.Resources.Changes.PutStepTypes do
       or the live version changes;
     * `connections`, the names of the connections the steps of its draft and of its live version
       name in their settings (`"connection"`, as `MishkaAutomation.StepType.Http` keeps it), in
-      lower case as a connection's name is matched whatever its case, kept the same way, so a connection's page finds what uses it in one read (#72, "Used by").
+      lower case as a connection's name is matched whatever its case, kept the same way, so a connection's page finds what uses it in one read (#72, "Used by");
+    * `tools`, the Library tools its "Use a CMS tool" steps call (`cms.tool_call`, its `tool`),
+      kept the same way, so a tool's page finds what calls it in one read
+      (`MishkaAutomation.Tools.Use`).
 
   Its hook is added after the action's own (`:create`'s first draft, `:save_draft`, `:publish`),
   so it reads the draft the action put.
@@ -31,6 +34,7 @@ defmodule MishkaAutomation.Resources.Changes.PutStepTypes do
     held = Changeset.get_attribute(changeset, :draft)
     draft = types(held)
     named = connections(held)
+    called = tools(held)
 
     cond do
       Changeset.changing_attribute?(changeset, :live_version_id) ->
@@ -38,16 +42,20 @@ defmodule MishkaAutomation.Resources.Changes.PutStepTypes do
           live_step_types: draft,
           step_types: draft,
           live_connections: named,
-          connections: named
+          connections: named,
+          live_tools: called,
+          tools: called
         })
 
       Changeset.changing_attribute?(changeset, :draft) ->
         live = Changeset.get_attribute(changeset, :live_step_types) || []
         live_named = Changeset.get_attribute(changeset, :live_connections) || []
+        live_called = Changeset.get_attribute(changeset, :live_tools) || []
 
         Changeset.force_change_attributes(changeset, %{
           step_types: Enum.uniq(draft ++ live),
-          connections: Enum.uniq(named ++ live_named)
+          connections: Enum.uniq(named ++ live_named),
+          tools: Enum.uniq(called ++ live_called)
         })
 
       true ->
@@ -71,4 +79,17 @@ defmodule MishkaAutomation.Resources.Changes.PutStepTypes do
   end
 
   def connections(_draft), do: []
+
+  @doc "The tools the \"Use a CMS tool\" steps of a draft call (`MishkaAutomation.Tools.Use.tool_of/1`), each once."
+  @spec tools(map() | nil) :: [String.t()]
+  def tools(draft) when is_map(draft) do
+    for step <- List.wrap(Draft.get(draft, ["steps"])),
+        is_map(step),
+        name = MishkaAutomation.Tools.Use.tool_of(step),
+        is_binary(name),
+        uniq: true,
+        do: name
+  end
+
+  def tools(_draft), do: []
 end

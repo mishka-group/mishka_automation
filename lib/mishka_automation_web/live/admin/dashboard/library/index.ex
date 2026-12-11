@@ -17,7 +17,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       or Never asks first, then sets it for the site (`MishkaAutomation.Settings.StandIns`, under
       the settings area), with Undo; a looser one asks why, and each is a line of the activity
       log (`MishkaAutomationWeb.Library.ToolChanges`). A tool that deletes stays with a person
-      and says so.
+      and says so. Each says how many workflows call it and its calls today, from the step runs
+      of their "Use a CMS tool" steps (`MishkaAutomation.Tools.Use.library/3`, two queries), read
+      again once for a burst of calls (`MishkaAutomation.Topics.tool_calls/1`).
 
   The step types and tools are read after the page connects, with a skeleton until then; a failed
   read says so with **Try again** (`MishkaAutomationWeb.PageRead`).
@@ -26,8 +28,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   site's numbers and the default of every site.
 
   What needs AI steps, bots, skills or the MCP hub is drawn from `MishkaAutomationWeb.Library.Sample`
-  and says so when pressed: how one step is put together, the skills, the evals, how much each
-  tool is used, New skill and Connect a tool server.
+  and says so when pressed: how one step is put together, the skills, the evals, New skill and
+  Connect a tool server.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -69,7 +71,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> start_read()
       |> Ask.attach()
       |> Toast.attach()
-      |> LivePage.follow(&(Topics.workflows(&1) ++ StandIns.topics(&1)))
+      |> LivePage.follow(&(Topics.workflows(&1) ++ StandIns.topics(&1) ++ Topics.tool_calls(&1)))
 
     {:ok, new_socket}
   end
@@ -127,7 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
     PageRead.start(socket, :shelves, fn ->
       library = Page.step_types(site_id)
-      %{library: library, tools: Page.tools(site_id, library.workflows > 0)}
+      %{library: library, tools: Page.tools(site_id)}
     end)
   end
 
@@ -148,8 +150,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp read_library(socket), do: assign(socket, :library, Page.step_types(socket.assigns.site_id))
 
   defp read_tools(socket) do
-    %{site_id: site_id, library: library} = socket.assigns
-    assign(socket, :tools, Page.tools(site_id, library.workflows > 0))
+    assign(socket, :tools, Page.tools(socket.assigns.site_id))
   end
 
   ## What the person presses
@@ -301,9 +302,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     })
   end
 
-  # TODO: count the steps and bots that use a tool once AI steps and bots exist
   defp use_line(use),
-    do: gettext("%{who} use it now.", who: Parts.used_text(use))
+    do: gettext("Used by %{who} now.", who: Parts.used_text(use.workflows))
 
   defp set_policy(socket, nil, _policy, _reason, _undo?),
     do: Toast.push(socket, :warn, gettext("This tool is not installed any more."))

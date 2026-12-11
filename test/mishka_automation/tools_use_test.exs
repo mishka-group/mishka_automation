@@ -1,0 +1,181 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.ToolsUseTest do
+  @moduledoc """
+  How much a tool is used (`MishkaAutomation.Tools.Use`): a "Use a CMS tool" step's runs keep the
+  tool they call, a workflow the tools its steps call, and a tool's numbers, bars, calls and Used
+  by are read from them in one query each, the Library's columns for every tool in two.
+  """
+  # The test's tools are a plugin on a global event; the job queue is every test's.
+  use MishkaAutomation.Test.Case, async: false
+
+  alias MishkaAutomation.{Run, Topics, Workflow}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.Use
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Test.Installer
+
+  @create "automation_test:project:create"
+  @read "automation_test:project:read"
+
+  setup :automation_site
+
+  setup do
+    Installer.register!(MishkaAutomation.Test.Hooks.Tools, Operation.event())
+    :ok
+  end
+
+  defp workflow!(ctx, name, tool) do
+    draft = %{
+      "meta" => %{"name" => name},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "g", "name" => "g"}],
+      "steps" => [
+        %{
+          "id" => "use",
+          "group" => "g",
+          "type" => "cms.tool_call",
+          "name" => "Use it",
+          "retry" => %{"max_attempts" => 1},
+          "settings" => %{"tool" => tool, "args" => %{"name" => "{{input.name}}"}}
+        }
+      ]
+    }
+
+    published_workflow!(%{project_id: ctx.project.id, name: name, draft: draft}, opts(ctx))
+  end
+
+  defp run!(ctx, workflow) do
+    run = start_run!(%{workflow_id: workflow.id, input: %{"name" => "From a run"}}, opts(ctx))
+    drain()
+    Ash.get!(Run, run.id, opts(ctx))
+  end
+
+  defp policy!(ctx, name, policy),
+    do: {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), policy)
+
+  test "a step names its tool; any other step none" do
+    assert Use.tool_of(%{
+             "type" => "cms.tool_call",
+             "settings" => %{"tool" => " Blog:Post:Read "}
+           }) ==
+             "blog:post:read"
+
+    assert Use.tool_of(%{"type" => "http", "settings" => %{"tool" => @read}}) == nil
+    assert Use.tool_of(%{"type" => "cms.tool_call", "settings" => %{}}) == nil
+    assert Use.tool_of(nil) == nil
+  end
+
+  test "a workflow keeps the tools its steps call, and Used by finds it in one query", ctx do
+    workflow = workflow!(ctx, "Makes projects", @create)
+    assert {workflow.tools, workflow.live_tools} == {[@create], [@create]}
+    _other = workflow!(ctx, "Reads projects", @read)
+
+    {{:ok, used}, tables} = queries(fn -> Use.used_by(@create, ctx.site.id) end)
+    assert [_read, _count] = tables
+    assert hd(tables) == "mishka_automation_workflows"
+    assert used.count == 1
+    assert [%{name: "Makes projects", steps: ["Use it"], calls: 0}] = used.workflows
+
+    assert {:ok, %{count: 0}} = Use.used_by(@create, create_site!().id)
+  end
+
+  test "its numbers, bars and calls come from its steps' runs, each published on the site's topic",
+       ctx do
+    policy!(ctx, @create, :alone)
+    workflow = workflow!(ctx, "Makes projects", @create)
+    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, hd(Topics.tool_calls(ctx.site.id)))
+    ref = watch_telemetry([Use.event()])
+
+    run = run!(ctx, workflow)
+    assert run.state == :succeeded
+    assert_received %Phoenix.Socket.Broadcast{payload: %{data: %{tool: @create}}}
+
+    {{:ok, numbers}, tables} = queries(fn -> Use.numbers(@create, ctx.site.id) end)
+    assert tables == ["mishka_automation_step_runs"]
+    assert %{calls: 1, asked: 0, refused: 0} = numbers
+    assert is_integer(numbers.usual_ms)
+    assert Enum.sum(numbers.bars) == 1 and List.last(numbers.bars) == 1
+    assert_received {_event, ^ref, %{calls: 1}, %{tool: @create, site_id: site_id}}
+    assert site_id == ctx.site.id
+
+    {{:ok, [call]}, tables} = queries(fn -> Use.calls(@create, ctx.site.id) end)
+    assert tables == ["mishka_automation_step_runs"]
+
+    assert %{result: :answered, asked?: false, workflow_name: "Makes projects", run_number: n} =
+             call
+
+    assert {call.run_id, call.workflow_id, call.acts_as} ==
+             {run.id, workflow.id, ctx.admin.email |> to_string()}
+
+    assert is_integer(n) and is_integer(call.ms)
+    assert call.sent =~ @create
+
+    assert {:ok, %{workflows: [%{calls: 1}]}} = Use.used_by(@create, ctx.site.id)
+    assert {:ok, %{calls: 0}} = Use.numbers(@read, ctx.site.id)
+    assert {:ok, []} = Use.calls(@create, create_site!().id)
+  end
+
+  test "a tool that may never run is refused, and counts so", ctx do
+    policy!(ctx, @create, :never)
+    workflow = workflow!(ctx, "Makes projects", @create)
+    assert run!(ctx, workflow).state == :failed
+
+    assert {:ok, %{calls: 1, refused: 1}} = Use.numbers(@create, ctx.site.id)
+    assert {:ok, [%{result: :refused}]} = Use.calls(@create, ctx.site.id)
+  end
+
+  test "a call that asks a person first counts as asked, waiting and once answered", ctx do
+    policy!(ctx, @create, :ask)
+    workflow = workflow!(ctx, "Makes projects", @create)
+    run = run!(ctx, workflow)
+    assert run.state == :waiting
+
+    assert {:ok, %{calls: 1, asked: 1}} = Use.numbers(@create, ctx.site.id)
+    assert {:ok, [%{result: :asked, asked?: true, ms: nil}]} = Use.calls(@create, ctx.site.id)
+
+    [card] =
+      opts(ctx)
+      |> MishkaAutomation.list_waits!()
+      |> Enum.filter(&(&1.run_id == run.id and &1.kind == :decision))
+
+    MishkaAutomation.answer_wait!(card, %{"answer" => "approved"}, opts(ctx))
+    drain()
+
+    assert Ash.get!(Run, run.id, opts(ctx)).state == :succeeded
+    assert {:ok, %{calls: 1, asked: 1, refused: 0}} = Use.numbers(@create, ctx.site.id)
+    assert {:ok, [%{result: :answered, asked?: true}]} = Use.calls(@create, ctx.site.id)
+  end
+
+  test "the Library reads every tool's calls today and workflows in two queries", ctx do
+    policy!(ctx, @create, :alone)
+    workflow = workflow!(ctx, "Makes projects", @create)
+    run!(ctx, workflow)
+    workflow!(ctx, "Reads projects", @read)
+    names = Enum.map(Tools.all(), & &1.name)
+
+    {uses, tables} = queries(fn -> Use.library(names, ctx.site.id) end)
+    assert tables == ["mishka_automation_step_runs", "mishka_automation_workflows"]
+
+    assert uses[@create] == %{calls: 1, workflows: 1}
+    assert uses[@read] == %{calls: 0, workflows: 1}
+    assert Use.library(names, create_site!().id) == %{}
+    assert Use.library(names, nil) == %{}
+  end
+
+  test "an archived workflow is no longer one that calls it", ctx do
+    workflow = workflow!(ctx, "Makes projects", @create)
+
+    {:ok, _archived} =
+      workflow
+      |> Ash.Changeset.for_update(:archive, %{reason: "Done."}, opts(ctx))
+      |> Ash.update()
+
+    assert {:ok, %{count: 0}} = Use.used_by(@create, ctx.site.id)
+    assert Use.library([@create], ctx.site.id) == %{}
+    assert [%Workflow{tools: [@create]}] = Ash.read!(Workflow, opts(ctx))
+  end
+end

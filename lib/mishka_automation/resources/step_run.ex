@@ -12,7 +12,10 @@ defmodule MishkaAutomation.StepRun do
   Each keeps the kind of step it was and its risk class (`risk_kind`, `risk_class`,
   `MishkaAutomation.Trust.Gate`), as its step and step type said when it ran, so Trust counts the
   calls of each kind from them, and what the level gate did before it (`level_gate`), and the
-  blocklist rule that refused it (`blocked_by`).
+  blocklist rule that refused it (`blocked_by`). The step run of a "Use a CMS tool" step keeps the
+  tool it calls (`tool`), so a tool's page counts its calls in one read
+  (`MishkaAutomation.Tools.Use`); each one made or changed is published on its site's
+  `tool_called` topic (`MishkaAutomation.Topics.tool_calls/1`).
 
   ## The gate
 
@@ -51,6 +54,10 @@ defmodule MishkaAutomation.StepRun do
       index [:run_id], all_tenants?: true
       index [:branch_id], all_tenants?: true
 
+      index [:tool, :inserted_at],
+        name: "mishka_automation_step_runs_tool_index",
+        where: "tool IS NOT NULL"
+
       index [:inserted_at],
         name: "mishka_automation_step_runs_running_index",
         where: "state = 'running'"
@@ -76,7 +83,8 @@ defmodule MishkaAutomation.StepRun do
         :risk_kind,
         :risk_class,
         :level_gate,
-        :blocked_by
+        :blocked_by,
+        :tool
       ]
 
       upsert? true
@@ -339,6 +347,10 @@ defmodule MishkaAutomation.StepRun do
 
     publish_all :create, [:run_id]
     publish_all :update, [:run_id]
+
+    publish_all :create, [:site_id, "tool_called"], filter: &MishkaAutomation.Tools.Use.call?/1
+
+    publish_all :update, [:site_id, "tool_called"], filter: &MishkaAutomation.Tools.Use.call?/1
   end
 
   multitenancy do
@@ -468,6 +480,13 @@ defmodule MishkaAutomation.StepRun do
       description "What the level gate did before it (`MishkaAutomation.Trust.Gate`): ran it alone, found it covered by an approval, asked a person first, a person refused it, or the site's blocklist refused it; nil when it had nothing to say."
     end
 
+    attribute :tool, :string do
+      public? true
+      constraints max_length: 160
+
+      description "The Library tool a \"Use a CMS tool\" step calls (`MishkaAutomation.Tools.Use`), nil for any other step: a tool's numbers and calls are read by it."
+    end
+
     attribute :blocked_by, :string do
       public? true
       constraints max_length: 120
@@ -506,6 +525,61 @@ defmodule MishkaAutomation.StepRun do
         read_action: :open_gates_of_run,
         args: [:run_id],
         delivery: {AshOban.Signals, queue: :automation}
+    end
+  end
+
+  calculations do
+    calculate :workflow_name, :string, expr(run.workflow.name) do
+      public? true
+      description "The name of the workflow whose run made it, read in its own query."
+    end
+
+    calculate :workflow_id, :uuid, expr(run.workflow_id) do
+      public? true
+      description "The workflow whose run made it."
+    end
+
+    calculate :run_number, :integer, expr(run.number) do
+      public? true
+      description "The number of its run, in its site."
+    end
+
+    calculate :acts_as_email, :string, expr(run.started_by.email) do
+      public? true
+      description "The address of the person its run acts as, nil for a run nobody started."
+    end
+
+    calculate :started_by_kind, :atom, expr(run.started_by_kind) do
+      public? true
+      description "What started its run: a person, a schedule, an event..."
+    end
+
+    calculate :asked?,
+              :boolean,
+              expr(
+                state == :waiting or level_gate == :asked or outcome == "rejected" or
+                  exists(
+                    run.waits,
+                    kind == :decision and step_id == parent(step_id) and visit == parent(visit)
+                  )
+              ) do
+      public? true
+
+      description "Whether a person was asked before it ran: a card of its own, or the level gate's."
+    end
+
+    calculate :superseded?,
+              :boolean,
+              expr(
+                exists(
+                  run.step_runs,
+                  key == parent(key) and execution_id != parent(execution_id) and
+                    inserted_at > parent(inserted_at)
+                )
+              ) do
+      public? true
+
+      description "Whether a later row of the same piece followed it: the call it waited or failed before went on there, so one call is counted once."
     end
   end
 

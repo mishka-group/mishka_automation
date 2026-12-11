@@ -126,6 +126,10 @@ defmodule MishkaAutomation.Topics do
   @spec connection_calls(String.t()) :: [String.t()]
   def connection_calls(connection_id), do: ["automation:connection_call:#{connection_id}"]
 
+  @doc "The calls of the site's \"Use a CMS tool\" steps, each made or changed (`MishkaAutomation.Tools.Use`)."
+  @spec tool_calls(String.t() | nil) :: [String.t()]
+  def tool_calls(site_id), do: site(site_id, "automation:step_run", ["tool_called"])
+
   defp site(nil, prefix, events), do: Enum.map(events, &"#{prefix}:#{&1}")
   defp site(site_id, prefix, events), do: Enum.map(events, &"#{prefix}:#{site_id}:#{&1}")
 end

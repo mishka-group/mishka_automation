@@ -255,6 +255,14 @@ declares on `agent:operations`, as the run's person on the run's site, and obeys
 policy (Without asking, Ask first, Never) and its "Turn it off" each time it runs.
 _Avoid_: action step, operation step (an operation is what the extension declares; the step calls it)
 
+**Tool call**:
+One visit of a tool step to its tool, counted once (`MishkaAutomation.Tools.Use`): the step run
+keeps the tool it calls (`tool`), and a call that waited for a person or was tried again goes on
+in a later row of the same piece, which alone counts (`superseded?`). It is answered (it
+succeeded), asked (a person is deciding), or refused (blocked, off, Never, turned down or failed).
+A tool's calls, its numbers and its Used by are read from them.
+_Avoid_: invocation, tool run (a run is the workflow's)
+
 **Human step**:
 A step that waits for a person on a decision card (approve, answer, fill in); nothing runs while it waits.
 _Avoid_: approval step, manual step

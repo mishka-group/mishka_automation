@@ -6,12 +6,13 @@ defmodule MishkaAutomationWeb.Library.Sample do
   @moduledoc """
   What the Library (#35) and One tool (#64) draw from samples, because it needs AI steps, bots,
   skills or the MCP hub, none of which Automation has yet: the AI step of "How one step is put
-  together", the skills, the evals button, and how much each tool is used (by steps and bots,
-  its calls, who called it). Every value is shaped as the real one will be, so the page does not
+  together", the skills, the evals button, how many AI steps and bots may call a tool and its
+  group on the MCP hub. Every value is shaped as the real one will be, so the page does not
   change when it is real. Each function carries the `# TODO:` that says what makes it real, and
   `TODO.md` lists them under "Library".
 
-  The numbers of a tool are made from its name, so a tool always shows the same ones.
+  The numbers of a tool are made from its name, so a tool always shows the same ones. How much a
+  tool is used by workflows is real (`MishkaAutomation.Tools.Use`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -241,119 +242,15 @@ defmodule MishkaAutomationWeb.Library.Sample do
   def categories, do: ["Writing", "Engineering", "Support"]
 
   @doc """
-  How much the tool `name` is used: `%{steps:, bots:, calls:, asked:, refused:, usual_ms:, bars:}`,
-  made from its name, as the rules would make it: a tool that may never be called (`:never`) has
-  no call, and every call to it is refused; a site with no workflow (`workflows?` false) uses no
-  tool at all. A turned-off tool has no calls today; the page says so.
+  How many AI steps and bots may call the tool `name`: `%{steps:, bots:}`, made from its name. The
+  tool page's "One thing, used three ways" draws it under its "Sample" chip.
   """
-  # TODO: count the AI steps and bots that may call each tool, and its calls, from the MCP hub's
-  # call log once AI steps, bots and the hub exist
-  @spec tool_use(String.t(), atom(), boolean()) :: map()
-  def tool_use(name, policy \\ :alone, workflows? \\ true)
-
-  def tool_use(_name, _policy, false),
-    do: %{
-      steps: 0,
-      bots: 0,
-      calls: 0,
-      asked: 0,
-      refused: 0,
-      usual_ms: 0,
-      bars: List.duplicate(0, 24)
-    }
-
-  def tool_use(name, :never, true) do
-    use = tool_use(name, :alone, true)
-    %{use | calls: 0, asked: 0, refused: use.calls, bars: List.duplicate(0, 24)}
-  end
-
-  def tool_use(name, policy, true) do
+  # TODO: count the AI steps and bots that may call a tool once they exist
+  @spec ai_callers(String.t()) :: %{steps: non_neg_integer(), bots: non_neg_integer()}
+  def ai_callers(name) do
     seed = :erlang.phash2(name, 997)
-    calls = rem(seed * 7, 1400) + 4
-
-    %{
-      steps: rem(seed, 90) + 2,
-      bots: rem(seed, 4),
-      calls: calls,
-      asked: (policy == :ask && div(calls, 16)) || 0,
-      refused: rem(seed, 3),
-      usual_ms: 20 + rem(seed, 60),
-      bars: for(hour <- 0..23, do: 4 + rem(seed + hour * 17, 30))
-    }
+    %{steps: rem(seed, 90) + 2, bots: rem(seed, 4)}
   end
-
-  @doc """
-  The latest calls of a tool: each `%{at:, caller:, acts_as:, result:, ms:, sent:, back:}`. A tool
-  that may never be called has only refused ones, and a site with no workflow none.
-  """
-  # TODO: read a tool's calls from the MCP hub's call log once AI steps, bots and the hub call tools
-  @spec tool_calls(String.t(), atom(), boolean()) :: [map()]
-  def tool_calls(name, policy \\ :alone, workflows? \\ true)
-
-  def tool_calls(_name, _policy, false), do: []
-
-  def tool_calls(name, policy, true) do
-    now = DateTime.utc_now()
-
-    [
-      {2, gettext("Weekly digest"), :answered, 31},
-      {9, gettext("Editor bot"), :answered, 44},
-      {17, gettext("Publish a post"), :asked, nil},
-      {26, gettext("Weekly digest"), :answered, 29},
-      {41, gettext("A viewer"), :refused, 3},
-      {58, gettext("Release watcher"), :answered, 52}
-    ]
-    |> Enum.with_index()
-    |> Enum.map(fn {{minutes, caller, result, ms}, index} ->
-      {result, ms} = if policy == :never, do: {:refused, 2 + rem(index, 3)}, else: {result, ms}
-
-      %{
-        id: "#{name}-#{index}",
-        at: DateTime.add(now, -minutes * 60, :second),
-        caller: caller,
-        acts_as: gettext("the workflow, at its level"),
-        result: result,
-        ms: ms,
-        sent: ~s({"id": "#{1200 + index}"}),
-        back: if(result == :refused, do: ~s({"refused": "never"}), else: ~s({"ok": true}))
-      }
-    end)
-  end
-
-  @doc """
-  Where a tool is used: each `%{name:, where:, kind:, calls:, there:}`. Nothing on a site with no
-  workflow; no call where it may never be called.
-  """
-  # TODO: list the AI steps and bots that may call a tool once they exist
-  @spec tool_used_by(String.t(), atom(), boolean()) :: [map()]
-  def tool_used_by(name, policy, workflows? \\ true)
-
-  def tool_used_by(_name, _policy, false), do: []
-
-  def tool_used_by(name, policy, true) do
-    seed = :erlang.phash2(name, 97)
-    calls = fn count -> if policy == :never, do: 0, else: count end
-
-    [
-      %{
-        name: gettext("Draft the post"),
-        where: gettext("Publish a post"),
-        kind: gettext("AI step"),
-        calls: calls.(20 + rem(seed, 40)),
-        there: policy
-      },
-      %{
-        name: gettext("Editor bot"),
-        where: gettext("Content team"),
-        kind: gettext("Bot"),
-        calls: calls.(4 + rem(seed, 9)),
-        there: stricter(policy)
-      }
-    ]
-  end
-
-  defp stricter(:alone), do: :ask
-  defp stricter(policy), do: policy
 
   @doc "The MCP address a tool's group has on the hub: `{path, group}`."
   # TODO: read the tool's group from the MCP hub once it exists

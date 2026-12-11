@@ -20,9 +20,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   the activity log (`MishkaAutomationWeb.Library.ToolChanges`); a tool that deletes is locked to Never and says so. A master on All
   sites sets the default of every site.
 
-  How much it is used (the numbers, the last 24 hours, its calls and who uses it), Try it and its
-  place on the MCP hub need AI steps, bots and the hub, which Automation does not have yet: they
-  come from `MishkaAutomationWeb.Library.Sample`, each with its `# TODO:`.
+  How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps
+  (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton until then and
+  **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in three queries: the four
+  numbers and the 24 bars in one, the workflows that call it (Used by) with their calls today in
+  one, its latest calls (Calls, each opening what was sent and what came back) in one. A new or
+  changed call of this tool reads them again in place, once for a burst
+  (`MishkaAutomation.Topics.tool_calls/1`).
+
+  Try it, how many AI steps and bots may call it and its place on the MCP hub need AI steps, bots
+  and the hub, which Automation does not have yet: they come from
+  `MishkaAutomationWeb.Library.Sample` under a "Sample" chip, each with its `# TODO:`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -35,8 +43,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Tools
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomation.{Tools, Topics}
+  alias MishkaAutomation.Tools.Use
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
   alias MishkaAutomationWeb.Settings.Frame
@@ -56,10 +65,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       socket
       |> assign(page_title: gettext("Tool"), site_id: user.site_id, site: site(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil)
+      |> assign(use: Use.none(), used: %{workflows: [], count: 0}, calls: [], use_of: nil)
       |> Ask.attach()
       |> Windows.attach()
       |> Toast.attach()
-      |> LivePage.follow(&StandIns.topics/1)
+      |> LivePage.follow(&(StandIns.topics(&1) ++ Topics.tool_calls(&1)))
 
     {:ok, new_socket}
   end
@@ -74,6 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> assign(params: Map.take(params, ["tab"]))
       |> assign(tab: if(params["tab"] in @tabs, do: params["tab"], else: "overview"))
       |> read(String.slice(name, 0, 200))
+      |> start_use()
 
     {:noreply, new_socket}
   end
@@ -83,19 +94,56 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     tool = Tools.of(name)
     policy = Page.policy(tool, StandIns.tool_policies(site_id))
     off? = MapSet.member?(StandIns.tools_off(site_id), tool.name)
-    workflows? = Page.any_workflow?(site_id)
 
-    assign(socket,
-      page_title: tool.name,
-      tool: tool,
-      policy: policy,
-      off?: off?,
-      workflows?: workflows?,
-      use: Sample.tool_use(tool.name, policy, workflows?)
-    )
+    assign(socket, page_title: tool.name, tool: tool, policy: policy, off?: off?)
   end
 
   defp reread(socket), do: read(socket, socket.assigns.tool.name)
+
+  ## How much it is used
+
+  # A tab's patch keeps what was read for the same tool.
+  defp start_use(%{assigns: %{tool: %{name: name}, use_of: name}} = socket), do: socket
+
+  defp start_use(socket) do
+    %{tool: %{name: name}, site_id: site_id} = socket.assigns
+
+    socket
+    |> assign(:use_of, name)
+    |> PageRead.start(:use_read, fn -> read_use(name, site_id) end)
+  end
+
+  defp read_use(name, site_id) do
+    with {:ok, numbers} <- Use.numbers(name, site_id),
+         {:ok, used} <- Use.used_by(name, site_id),
+         {:ok, calls} <- Use.calls(name, site_id) do
+      %{name: name, use: numbers, used: used, calls: calls}
+    end
+  end
+
+  # A call of this tool made or changed: read again in place, no skeleton.
+  defp reread_use(socket) do
+    %{tool: %{name: name}, site_id: site_id} = socket.assigns
+    MishkaGervaz.Messages.start_async(socket, :use_read, fn -> read_use(name, site_id) end)
+  end
+
+  @impl true
+  def handle_async(:use_read, {:ok, %{name: name} = read}, %{assigns: %{use_of: name}} = socket) do
+    new_socket =
+      socket
+      |> assign(use: read.use, used: read.used, calls: read.calls)
+      |> PageRead.ok(:use_read)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:use_read, {:ok, %{name: _other}}, socket), do: {:noreply, socket}
+
+  def handle_async(:use_read, {:ok, {:error, reason}}, socket),
+    do: {:noreply, PageRead.failed(socket, :use_read, __MODULE__, reason)}
+
+  def handle_async(:use_read, {:exit, reason}, socket),
+    do: {:noreply, PageRead.failed(socket, :use_read, __MODULE__, reason)}
 
   ## What the person presses
 
@@ -147,14 +195,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do: {:noreply, switch(socket, true, params["reason"], false)}
 
   def handle_event("switch", _params, socket) do
-    %{tool: tool, use: use, site: site} = socket.assigns
+    %{tool: tool, used: used, site: site} = socket.assigns
 
     confirm = [
       title: gettext(~s(Turn "%{name}" off on %{site}?), name: tool.name, site: site),
       body:
         gettext(
-          "No step, bot or agent can call it until it is turned on again. %{who} use it: a run that reaches one of them stops there and tells its owner. Nothing is deleted.",
-          who: Parts.used_text(use)
+          "No step, bot or agent can call it until it is turned on again. Used by %{who}: a run that reaches it stops there and tells its owner. Nothing is deleted.",
+          who: Parts.used_text(used.count)
         ),
       tone: :danger,
       confirm_label: gettext("Turn it off"),
@@ -171,13 +219,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do: {:noreply, assign(socket, :filter, filter)}
 
   def handle_event("call", %{"id" => id}, socket) do
-    %{tool: tool, policy: policy, workflows?: workflows?} = socket.assigns
-
-    case Enum.find(Sample.tool_calls(tool.name, policy, workflows?), &(&1.id == id)) do
+    case Enum.find(socket.assigns.calls, &(&1.id == id)) do
       nil -> {:noreply, socket}
       call -> {:noreply, socket |> assign(:call, call) |> Windows.open(@drawer, :drawer)}
     end
   end
+
+  def handle_event("read_retry", %{"key" => "use"}, socket),
+    do: {:noreply, socket |> assign(:use_of, nil) |> start_use()}
 
   # TODO: open the tool's group on the MCP hub once the hub exists
   def handle_event("hub", _params, socket),
@@ -212,7 +261,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       )
 
   defp ask_policy(socket, policy) do
-    %{tool: tool, policy: before, use: use, site: site} = socket.assigns
+    %{tool: tool, policy: before, used: used, site: site} = socket.assigns
 
     lead =
       if Helpers.rank(policy) < Helpers.rank(before),
@@ -233,7 +282,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           [
             lead,
             Page.policy_text(policy),
-            gettext("%{who} use it now.", who: Parts.used_text(use))
+            gettext("Used by %{who} now.", who: Parts.used_text(used.count))
           ],
           " "
         ),
@@ -317,6 +366,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
     do: {:noreply, LivePage.soon(socket, &reread/1)}
 
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %{data: %{tool: name}}},
+        %{assigns: %{tool: %{name: name}}} = socket
+      ),
+      do: {:noreply, LivePage.soon(socket, &reread_use/1)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp tab_path(assigns, key),
@@ -326,18 +381,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   @impl true
   def render(assigns) do
-    %{tool: tool, policy: policy, workflows?: workflows?} = assigns
-    calls = Sample.tool_calls(tool.name, policy, workflows?)
-    users = Sample.tool_used_by(tool.name, policy, workflows?)
-
-    assigns =
-      assign(assigns,
-        calls: calls,
-        users: users,
-        tabs: tabs(assigns, calls, users),
-        state: state(assigns),
-        sample: sample_note()
-      )
+    assigns = assign(assigns, tabs: tabs(assigns), state: state(assigns))
 
     ~H"""
     <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="tool-page">
@@ -399,90 +443,100 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
       <.band :if={@off? or @tool.missing?} tool={@tool} site={@site} />
 
-      <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="tool-stats" data-sample="true">
-        <Frame.stat
-          compact
-          sample={@sample}
-          testid="tool-stat-used"
-          label={gettext("Used by")}
-          value={ngettext("1 step", "%{count} steps", @use.steps)}
-          note={
-            if @use.bots == 0,
-              do: gettext("and no bot"),
-              else: ngettext("and 1 bot", "and %{count} bots", @use.bots)
-          }
-        />
-        <Frame.stat
-          compact
-          sample={@sample}
-          testid="tool-stat-calls"
-          label={gettext("Calls today")}
-          value={Frame.number((@off? && 0) || @use.calls)}
-          note={calls_note(@off?, @policy, @use)}
-        />
-        <Frame.stat
-          compact
-          sample={@sample}
-          testid="tool-stat-asked"
-          label={gettext("Asked a person")}
-          value={@use.asked}
-          note={
-            if @policy == :ask,
-              do: gettext("before the call went out"),
-              else: gettext("it does not ask")
-          }
-        />
-        <Frame.stat
-          compact
-          sample={@sample}
-          testid="tool-stat-refused"
-          label={gettext("Refused")}
-          value={@use.refused}
-          note={
-            if @policy == :never,
-              do: gettext("every call, by its default"),
-              else: gettext("a caller without the permission")
-          }
-        />
-      </div>
+      <Components.read_state
+        read={@use_read}
+        key="use"
+        title={gettext("How much this tool is used could not be read")}
+        testid="tool-use-read"
+        rows={2}
+      >
+        <div class="grid grid-cols-2 gap-3 lg:grid-cols-4" data-testid="tool-stats">
+          <Frame.stat
+            compact
+            testid="tool-stat-used"
+            label={gettext("Used by")}
+            value={ngettext("1 workflow", "%{count} workflows", @used.count)}
+            note={gettext("whose steps call it")}
+          />
+          <Frame.stat
+            compact
+            testid="tool-stat-calls"
+            label={gettext("Calls today")}
+            value={Frame.number(@use.calls)}
+            note={calls_note(@off?, @policy, @use)}
+          />
+          <Frame.stat
+            compact
+            testid="tool-stat-asked"
+            label={gettext("Asked a person")}
+            value={@use.asked}
+            note={
+              if @policy == :ask,
+                do: gettext("before the call went out"),
+                else: gettext("today, by its level")
+            }
+          />
+          <Frame.stat
+            compact
+            testid="tool-stat-refused"
+            label={gettext("Refused")}
+            value={@use.refused}
+            note={
+              if @policy == :never,
+                do: gettext("every call, by its default"),
+                else: gettext("today: blocked, turned down or failed")
+            }
+          />
+        </div>
+      </Components.read_state>
 
       <RecordPage.tabs tabs={@tabs} tab={@tab} />
 
-      <.overview :if={@tab == "overview"} tool={@tool} use={@use} off?={@off?} sample={@sample} />
-      <.calls
-        :if={@tab == "calls"}
-        calls={@calls}
-        filter={@filter}
-        off?={@off?}
+      <.overview
+        :if={@tab == "overview"}
+        tool={@tool}
         use={@use}
-        sample={@sample}
-      />
-      <.used
-        :if={@tab == "used"}
-        users={@users}
+        used={@used}
         off?={@off?}
-        use={@use}
-        policy={@policy}
-        sample={@sample}
+        read={@use_read}
       />
+      <Components.read_state
+        :if={@tab in ["calls", "used"]}
+        read={@use_read}
+        key="use"
+        title={gettext("The calls of this tool could not be read")}
+        testid="tool-list-read"
+      >
+        <.calls :if={@tab == "calls"} calls={@calls} filter={@filter} use={@use} />
+        <.used :if={@tab == "used"} used={@used} off?={@off?} policy={@policy} />
+      </Components.read_state>
       <.policy :if={@tab == "policy"} tool={@tool} policy={@policy} site={@site} />
 
       <Windows.drawer
         id="tool-call-drawer"
-        title={(@call && @call.caller) || gettext("Call")}
+        title={(@call && @call.workflow_name) || gettext("Call")}
         sub={@call && gettext("%{name} · %{when}", name: @tool.name, when: clock(@call.at))}
         icon="beaker"
         tone={@call && call_tone(@call.result)}
         ui={UIAdapter}
       >
-        <div :if={@call} class="flex flex-col gap-[18px]" data-testid="tool-call" data-sample="true">
+        <div :if={@call} class="flex flex-col gap-[18px]" data-testid="tool-call">
           <Components.drawer_section title={gettext("The call")}>
             <Components.drawer_rows rows={[
-              {gettext("Caller"), @call.caller},
-              {gettext("Acts as"), @call.acts_as},
+              {gettext("Workflow"), @call.workflow_name},
+              {gettext("Run"), run_text(@call)},
+              {gettext("Acts as"), acts_as(@call.acts_as)},
               {gettext("Result"), result_text(@call.result)},
-              {gettext("Took"), (@call.ms && "#{@call.ms} ms") || gettext("waiting")}
+              {gettext("Asked a person"), (@call.asked? && gettext("Yes")) || gettext("No")},
+              {gettext("Took"), took(@call)}
             ]} />
+            <.link
+              navigate={Routes.run_path(@call.run_id)}
+              class="mt-2 inline-block text-xs font-bold text-[#4f4bcc] no-underline"
+              data-testid="tool-call-run"
+            >
+              {gettext("Open the run")}
+            </.link>
           </Components.drawer_section>
           <Components.drawer_section title={gettext("What was sent")}>
             <pre class={[
@@ -505,19 +559,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
-  # TODO: read how much a tool is used from the MCP hub's call log once AI steps, bots and the hub exist
-  defp sample_note,
-    do:
-      gettext(
-        "AI steps, bots and the MCP hub do not call tools yet. Every number here is a sample until they do."
-      )
-
-  defp calls_note(true, _policy, _use), do: gettext("none since it is off")
+  defp calls_note(true, _policy, _use), do: gettext("it is off: a call is refused")
   defp calls_note(false, :never, _use), do: gettext("it may never be called")
   defp calls_note(false, _policy, %{calls: 0}), do: gettext("nobody called it today")
+  defp calls_note(false, _policy, %{usual_ms: nil}), do: gettext("none answered in 7 days")
 
   defp calls_note(false, _policy, use),
-    do: gettext("answered in %{ms} ms or less", ms: use.usual_ms)
+    do: gettext("usually answered in %{ms} ms", ms: use.usual_ms)
+
+  defp run_text(%{run_number: nil}), do: "—"
+  defp run_text(%{run_number: number}), do: "##{number}"
+
+  defp acts_as(email) when is_binary(email), do: email
+  defp acts_as(nil), do: gettext("nobody: no person started its run")
+  defp acts_as(kind), do: gettext("nobody: started by a %{kind}", kind: kind)
+
+  defp took(%{ms: nil, result: :asked}), do: gettext("waiting for a person")
+  defp took(%{ms: nil}), do: gettext("running")
+  defp took(%{ms: ms}), do: "#{ms} ms"
 
   defp state(%{tool: %{missing?: true}}), do: {:mute, gettext("Not installed")}
   defp state(%{off?: true}), do: {:mute, gettext("Turned off")}
@@ -525,13 +584,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp state(%{policy: :ask}), do: {:warn, Tools.default_label(:ask)}
   defp state(%{policy: :never}), do: {:bad, Tools.default_label(:never)}
 
-  defp tabs(assigns, calls, users) do
+  defp tabs(assigns) do
     path = Routes.tool_path(assigns.tool.name)
 
     [
       {"overview", gettext("Overview"), nil},
-      {"calls", gettext("Calls"), if(assigns.off?, do: nil, else: length(calls))},
-      {"used", gettext("Used by"), length(users)},
+      {"calls", gettext("Calls"), length(assigns.calls)},
+      {"used", gettext("Used by"), assigns.used.count},
       {"policy", gettext("Policy"), nil}
     ]
     |> Enum.map(fn {key, label, count} ->
@@ -602,11 +661,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   ## Overview
 
   @tool_step "cms.tool_call"
+  @no_bars List.duplicate(0, 24)
 
   attr(:tool, :map, required: true)
   attr(:use, :map, required: true)
+  attr(:used, :map, required: true)
   attr(:off?, :boolean, required: true)
-  attr(:sample, :string, required: true)
+  attr(:read, Phoenix.LiveView.AsyncResult, required: true)
 
   defp overview(assigns) do
     {path, group} = Sample.hub_group(assigns.tool.name)
@@ -615,6 +676,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       assign(assigns,
         path: path,
         group: group,
+        ai: Sample.ai_callers(assigns.tool.name),
         peak: max(Enum.max(assigns.use.bars), 1),
         way_cols: @way_cols,
         tool_step: @tool_step
@@ -637,34 +699,42 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         />
       </Frame.part>
 
-      <Frame.part
-        title={gettext("Calls, last 24 hours")}
-        sub={bars_text(@off?, @use)}
-        sample={@sample}
-        class="col-span-5 max-[980px]:col-span-1"
-        testid="tool-bars"
-      >
-        <div
-          class="mt-3.5 flex h-16 items-end gap-[3px] border-b border-[#ecebe6]"
-          data-sample="true"
+      <div class="col-span-5 max-[980px]:col-span-1">
+        <Components.read_state
+          read={@read}
+          key="use"
+          title={gettext("The calls of the last 24 hours could not be read")}
+          testid="tool-bars-read"
+          rows={3}
         >
-          <span
-            :for={{count, hour} <- Enum.with_index(@use.bars)}
-            class={[
-              "flex-[1_1_0] rounded-t-[2px]",
-              (hour == 23 && "bg-[#6d69e6]") || "bg-[#c9c7f2]"
-            ]}
-            style={"height: #{(@off? && 0) || round(count / @peak * 58)}px"}
-          ></span>
-        </div>
-        <div class={[
-          "mt-[5px] flex justify-between text-[10px] text-[#6f6d68]",
-          Components.mono_font()
-        ]}>
-          <span>{gettext("24 hours ago")}</span>
-          <span>{gettext("now")}</span>
-        </div>
-      </Frame.part>
+          <Frame.part
+            title={gettext("Calls, last 24 hours")}
+            sub={bars_text(@off?, @use)}
+            testid="tool-bars"
+          >
+            <div class="mt-3.5 flex h-16 items-end gap-[3px] border-b border-[#ecebe6]">
+              <span
+                :for={{count, hour} <- Enum.with_index(@use.bars)}
+                class={[
+                  "flex-[1_1_0] rounded-t-[2px]",
+                  (hour == 23 && "bg-[#6d69e6]") || "bg-[#c9c7f2]"
+                ]}
+                style={"height: #{round(count / @peak * 58)}px"}
+                title={ngettext("1 call", "%{count} calls", count)}
+                data-testid="tool-bar"
+                data-count={count}
+              ></span>
+            </div>
+            <div class={[
+              "mt-[5px] flex justify-between text-[10px] text-[#6f6d68]",
+              Components.mono_font()
+            ]}>
+              <span>{gettext("24 hours ago")}</span>
+              <span>{gettext("now")}</span>
+            </div>
+          </Frame.part>
+        </Components.read_state>
+      </div>
 
       <Frame.part
         title={gettext("One thing, used three ways")}
@@ -675,7 +745,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         }
         sample={
           gettext(
-            "How many steps and bots may call it, and its address on the MCP hub, are samples until AI steps, bots and the hub exist."
+            "How many AI steps and bots may call it, and its address on the MCP hub, are samples until AI steps, bots and the hub exist. Its workflows are real."
           )
         }
         flush
@@ -690,7 +760,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </Components.list_head>
         <.way
           name={gettext("A step in the builder")}
-          where={gettext(~s(As a "Tool call" step, with its inputs as fields))}
+          where={
+            gettext(~s(As a "Use a CMS tool" step, in %{workflows}),
+              workflows: ngettext("1 workflow", "%{count} workflows", @used.count)
+            )
+          }
           link={gettext("Open the step type")}
           navigate={Routes.step_type_path(@tool_step)}
         />
@@ -698,8 +772,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           name={gettext("A tool of an AI step or a bot")}
           where={
             gettext("%{steps} and %{bots} may call it",
-              steps: ngettext("1 step", "%{count} steps", @use.steps),
-              bots: ngettext("1 bot", "%{count} bots", @use.bots)
+              steps: ngettext("1 AI step", "%{count} AI steps", @ai.steps),
+              bots: ngettext("1 bot", "%{count} bots", @ai.bots)
             )
           }
           link={gettext("Open the Library")}
@@ -717,9 +791,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
-  defp bars_text(true, _use), do: gettext("It is off, so nothing calls it.")
-  defp bars_text(false, %{calls: 0}), do: gettext("Nobody called it in the last day.")
-  defp bars_text(false, _use), do: gettext("Each bar is one hour. The last one is this hour.")
+  defp bars_text(true, %{bars: @no_bars}), do: gettext("It is off, so nothing calls it.")
+  defp bars_text(false, %{bars: @no_bars}), do: gettext("Nobody called it in the last day.")
+  defp bars_text(_off?, _use), do: gettext("Each bar is one hour. The last one is this hour.")
 
   attr(:name, :string, required: true)
   attr(:where, :string, required: true)
@@ -805,9 +879,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   attr(:calls, :list, required: true)
   attr(:filter, :string, required: true)
-  attr(:off?, :boolean, required: true)
   attr(:use, :map, required: true)
-  attr(:sample, :string, required: true)
 
   defp calls(assigns) do
     shown =
@@ -834,7 +906,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     <Frame.part
       title={gettext("Calls, as they pass")}
       sub={gettext("Press a call to see what was sent and what came back.")}
-      sample={@sample}
       flush
       flush_top={16}
       testid="tool-calls"
@@ -849,11 +920,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           testid="tool-calls-filter"
         />
       </:tools>
-      <div class="overflow-x-auto" data-sample="true">
+      <div class="overflow-x-auto">
         <div class={["min-w-[620px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
           <Components.list_head cols={@cols} class={Components.card_mode(:head)}>
             <span>{gettext("Time")}</span>
-            <span>{gettext("Caller")}</span>
+            <span>{gettext("Workflow")}</span>
             <span>{gettext("Acts as")}</span>
             <span>{gettext("Result")}</span>
             <span class="text-right">{gettext("Took")}</span>
@@ -880,15 +951,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               {clock(call.at)}
             </span>
             <span class={["min-w-0", Components.card_mode(:cell)]}>
-              <Components.card_label>{gettext("Caller")}</Components.card_label>
+              <Components.card_label>{gettext("Workflow")}</Components.card_label>
               <span class="block max-w-full truncate text-[12.5px] font-bold text-[#17161a]">
-                {call.caller}
+                {call.workflow_name} <span class="font-medium text-[#6f6d68]">{run_text(call)}</span>
               </span>
             </span>
             <span class={["min-w-0", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Acts as")}</Components.card_label>
               <span class="block max-w-full truncate text-xs font-medium text-[#5c5a54]">
-                {call.acts_as}
+                {acts_as(call.acts_as)}
               </span>
             </span>
             <span class={Components.card_mode(:cell)}>
@@ -901,7 +972,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Took")}</Components.card_label>
-              {(call.ms && "#{call.ms} ms") || gettext("waiting")}
+              {took(call)}
             </span>
           </button>
           <div :if={@shown == []} class="px-5 py-8 text-center" data-testid="tool-calls-empty">
@@ -910,7 +981,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             </div>
             <div class="mt-1 text-xs font-medium text-[#6f6d68]">
               {(@calls == [] &&
-                  gettext("Nothing on this site calls it: it has no workflow yet.")) ||
+                  gettext(~s(No workflow step has called it yet. A "Use a CMS tool" step calls it.))) ||
                 gettext("None of its latest calls ended this way. Pick another filter.")}
             </div>
           </div>
@@ -918,19 +989,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       </div>
       <p class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
         {gettext(
-          "Showing the latest %{n} of %{total} calls today. The log keeps every call for 30 days. Secrets are replaced before a line is written.",
+          "Showing the latest %{n} calls; %{total} today. Secrets are hidden before a call is kept.",
           n: length(@calls),
-          total: Frame.number(calls_total(@off?, @use))
+          total: Frame.number(@use.calls)
         )}
       </p>
     </Frame.part>
     """
   end
-
-  # Every call today: a tool that may never be called has only refused ones.
-  defp calls_total(true, _use), do: 0
-  defp calls_total(false, %{calls: 0, refused: refused}), do: refused
-  defp calls_total(false, %{calls: calls}), do: calls
 
   defp clock(at), do: Calendar.strftime(at, "%H:%M:%S")
 
@@ -944,29 +1010,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   ## Used by
 
-  attr(:users, :list, required: true)
+  attr(:used, :map, required: true)
   attr(:off?, :boolean, required: true)
-  attr(:use, :map, required: true)
   attr(:policy, :atom, required: true)
-  attr(:sample, :string, required: true)
 
   defp used(assigns) do
-    assigns = assign(assigns, :cols, @used_cols)
+    assigns = assign(assigns, cols: @used_cols, users: assigns.used.workflows)
 
     ~H"""
     <Frame.part
       title={gettext("Where it is used")}
-      sub={gettext("A step or a bot can be stricter than the default, never looser.")}
-      sample={@sample}
+      sub={
+        gettext(
+          "The workflows whose steps call it, the busiest today first. AI steps and bots join this list once they exist."
+        )
+      }
       flush
       flush_top={16}
       testid="tool-used"
     >
-      <div class="overflow-x-auto" data-sample="true">
+      <div class="overflow-x-auto">
         <div class={["min-w-[620px] max-[980px]:px-5 max-[980px]:pt-1", Components.card_mode(:frame)]}>
           <Components.list_head cols={@cols} class={Components.card_mode(:head)}>
-            <span>{gettext("Step or bot")}</span>
-            <span>{gettext("In")}</span>
+            <span>{gettext("Steps")}</span>
+            <span>{gettext("Workflow")}</span>
             <span>{gettext("Kind")}</span>
             <span class="text-right">{gettext("Calls today")}</span>
             <span>{gettext("There it")}</span>
@@ -982,20 +1049,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             data-testid="tool-used-row"
           >
             <span class={["min-w-0", Components.card_mode(:cell)]}>
-              <Components.card_label>{gettext("Step or bot")}</Components.card_label>
+              <Components.card_label>{gettext("Steps")}</Components.card_label>
               <span class="block max-w-full truncate text-[12.5px] font-bold text-[#17161a]">
-                {user.name}
+                {Enum.join(user.steps, ", ")}
               </span>
             </span>
             <span class={["min-w-0", Components.card_mode(:cell)]}>
-              <Components.card_label>{gettext("In")}</Components.card_label>
-              <span class="block max-w-full truncate text-xs font-medium text-[#5c5a54]">
-                {user.where}
-              </span>
+              <Components.card_label>{gettext("Workflow")}</Components.card_label>
+              <.link
+                navigate={Routes.workflow_path(user.id)}
+                class="block max-w-full truncate text-xs font-semibold text-[#4f4bcc] no-underline"
+                data-testid="tool-used-workflow"
+              >
+                {user.name}
+              </.link>
             </span>
             <span class={["text-xs font-medium text-[#5c5a54]", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Kind")}</Components.card_label>
-              {user.kind}
+              {gettext("Workflow step")}
             </span>
             <span class={[
               "text-right text-xs text-[#17161a]",
@@ -1003,15 +1074,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Calls today")}</Components.card_label>
-              {(@off? && 0) || user.calls}
+              {user.calls}
             </span>
             <span class={Components.card_mode(:cell)}>
               <Components.card_label>{gettext("There it")}</Components.card_label>
               <Frame.pill
-                tone={(@off? && :mute) || policy_tone(stricter(user.there, @policy))}
-                label={
-                  (@off? && gettext("Off")) || Tools.default_label(stricter(user.there, @policy))
-                }
+                tone={(@off? && :mute) || policy_tone(@policy)}
+                label={(@off? && gettext("Off")) || Tools.default_label(@policy)}
               />
             </span>
           </div>
@@ -1019,25 +1088,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             <div class="text-sm font-bold text-[#17161a]">{gettext("Nothing uses it yet")}</div>
             <div class="mt-1 text-xs font-medium text-[#6f6d68]">
               {gettext(
-                "No step and no bot on this site has this tool. Add it to an AI step in the builder, or give it to a bot."
+                ~s(No workflow on this site calls this tool. Add a "Use a CMS tool" step to one in the builder.)
               )}
             </div>
           </div>
         </div>
       </div>
       <p :if={@users != []} class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
-        {gettext(
-          "Showing the %{n} you can open from here. All %{steps}: filter Workflows by this tool.",
-          n: length(@users),
-          steps: ngettext("1 step", "%{count} steps", @use.steps)
-        )}
+        {gettext("Showing %{n} of %{count} workflows.", n: length(@users), count: @used.count)}
       </p>
     </Frame.part>
     """
   end
-
-  defp stricter(there, policy),
-    do: if(Helpers.rank(there) > Helpers.rank(policy), do: there, else: policy)
 
   defp policy_tone(:alone), do: :ok
   defp policy_tone(:ask), do: :warn

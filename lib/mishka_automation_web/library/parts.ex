@@ -17,9 +17,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Library.{Page, Sample}
-  alias MishkaAutomation.Tools
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @title "m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]"
@@ -405,7 +405,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
     """
   end
 
-  @doc "The step types workflows hold that no installed plugin brings, opening the first one."
+  @doc "Keys workflows still hold after their plugin left, so a person sees what to install or remove; it opens the first one."
   attr(:missing, :list, required: true)
 
   def missing(%{missing: []} = assigns) do
@@ -504,11 +504,6 @@ defmodule MishkaAutomationWeb.Library.Parts do
               sources: @sources,
               site: @site
             )}
-            <Components.sample_chip
-              title={use_note()}
-              class="ml-1 py-0! leading-[14px]!"
-              testid="library-tools-sample"
-            />
           </div>
         </div>
         <div class="flex max-w-full flex-wrap items-center gap-2">
@@ -700,17 +695,20 @@ defmodule MishkaAutomationWeb.Library.Parts do
           {Tools.default_label(policy)}
         </button>
       </span>
-      <span class="text-xs font-semibold text-[#5c5a54] max-[1180px]:hidden" data-sample="true">
-        {used_text(@use)}
+      <span
+        class="text-xs font-semibold text-[#5c5a54] max-[1180px]:hidden"
+        data-testid="library-tool-used"
+      >
+        {used_text(@use.workflows)}
       </span>
       <span
         class={[
           "text-right text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a] max-[980px]:text-left",
           Components.space_font()
         ]}
-        data-sample="true"
+        data-testid="library-tool-calls"
       >
-        {num((@tool.off? && 0) || @use.calls)}
+        {num(@use.calls)}
         <span class="hidden text-xs font-semibold text-[#6f6d68] max-[980px]:inline">
           {gettext("calls today")}
         </span>
@@ -719,23 +717,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
     """
   end
 
-  # TODO: count a tool's steps, bots and calls from the MCP hub's call log once AI steps, bots and the hub exist
-  defp use_note,
-    do:
-      gettext(
-        "AI steps, bots and the MCP hub do not call tools yet. Who uses a tool and its calls are samples until they do."
-      )
-
-  @doc "Who uses a tool, in words: its steps and bots."
-  @spec used_text(map()) :: String.t()
-  def used_text(%{steps: 0, bots: 0}), do: gettext("nobody")
-  def used_text(%{steps: 0}), do: gettext("agents over the hub")
-  def used_text(%{steps: steps, bots: 0}), do: ngettext("1 step", "%{count} steps", steps)
-
-  def used_text(%{steps: steps, bots: bots}),
-    do:
-      ngettext("1 step", "%{count} steps", steps) <>
-        " · " <> ngettext("1 bot", "%{count} bots", bots)
+  @doc "Who uses a tool, in words: the workflows whose steps call it."
+  @spec used_text(non_neg_integer()) :: String.t()
+  def used_text(0), do: gettext("nobody")
+  def used_text(workflows), do: ngettext("1 workflow", "%{count} workflows", workflows)
 
   ## Skills
 
@@ -764,7 +749,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
       assign(assigns,
         hits: hits,
         shown: Enum.take(hits, cap),
-        more?: length(hits) > 7 and assigns.cat == "all" and is_nil(assigns.q),
+        more?: Enum.count_until(hits, 8) > 7 and assigns.cat == "all" and is_nil(assigns.q),
         options: [
           %{value: "all", label: gettext("All"), count: length(every)}
           | for(

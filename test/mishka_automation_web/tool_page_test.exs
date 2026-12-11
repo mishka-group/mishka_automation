@@ -7,7 +7,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   One tool (#35, #64): what it is, read from the operation its extension declares and its Ash
   action; four tabs in the address; what it may do alone set from its Policy cards after asking,
   with Undo; turned off after asking and on again; a locked tool kept with a person; a name no
-  extension declares opening as a missing tool with no buttons. The use and calls are samples.
+  extension declares opening as a missing tool with no buttons. Its numbers, bars, calls and Used
+  by are read from its "Use a CMS tool" steps' runs after a skeleton, and follow a new call.
   """
   # serve_localhost!/1 caches the master site for the whole node; the test's tools are a plugin on
   # a global event.
@@ -65,6 +66,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
           {"nope", "tool-overview"}
         ] do
       {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, tab))
+      render_async(view)
       assert has_element?(view, "[data-testid=#{testid}]")
     end
   end
@@ -197,22 +199,128 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert StandIns.tool_policies(ctx.site.id) == %{}
   end
 
-  test "its sample numbers keep the rules: nothing on a site with no workflow, no call to a Never tool",
-       ctx do
-    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
-    assert tile(view, "calls") =~ "nobody called it today"
-    assert tile(view, "used") =~ "0 steps"
-    assert has_element?(view, "[data-testid=tool-stat-calls-sample]")
+  defp workflow!(ctx, tool) do
+    draft = %{
+      "meta" => %{"name" => "Makes projects"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "g", "name" => "g"}],
+      "steps" => [
+        %{
+          "id" => "use",
+          "group" => "g",
+          "type" => "cms.tool_call",
+          "name" => "Make one",
+          "retry" => %{"max_attempts" => 1},
+          "settings" => %{"tool" => tool, "args" => %{"name" => "{{input.name}}"}}
+        }
+      ]
+    }
 
-    create_workflow!(%{project_id: ctx.project.id}, actor: ctx.admin, tenant: ctx.site.id)
+    published_workflow!(
+      %{project_id: ctx.project.id, name: "Makes projects", draft: draft},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+  end
+
+  defp run!(ctx, workflow) do
+    start_run!(%{workflow_id: workflow.id, input: %{"name" => "From a run"}},
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+
+    drain()
+  end
+
+  test "its numbers, bars, calls and Used by are read from its steps' runs, after a skeleton",
+       ctx do
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
+    workflow = workflow!(ctx, @create)
+    run!(ctx, workflow)
+
+    {:ok, view, html} = live(ctx.site_conn, Routes.tool_path(@create))
+    assert html =~ "tool-use-read-loading"
+    render_async(view)
+
+    assert tile(view, "used") =~ "1 workflow"
+    assert tile(view, "calls") =~ "1"
+    assert tile(view, "calls") =~ "usually answered in"
+    assert tile(view, "refused") =~ "0"
+    refute has_element?(view, "[data-testid=tool-stat-calls-sample]")
+    assert bars(view) |> Enum.sum() == 1
+    assert has_element?(view, "[data-testid=tool-ways]", "in 1 workflow")
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "used"))
+    render_async(view)
+    assert has_element?(view, "[data-testid=tool-used-row]", "Make one")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=tool-used-workflow][href="#{Routes.workflow_path(workflow.id)}"])
+           )
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(view)
+    assert has_element?(view, "[data-testid=tool-call-line]", "Answered")
+    assert has_element?(view, "[data-testid=tool-call-line]", "Makes projects")
+
+    [id] = lines(view)
+    render_click(view, "call", %{"id" => id})
+    assert has_element?(view, "[data-testid=tool-call]", @create)
+    assert has_element?(view, "[data-testid=tool-call-run]")
+
+    {:ok, other, _html} = live(ctx.site_conn, Routes.tool_path("automation_test:project:read"))
+    render_async(other)
+    assert tile(other, "calls") =~ "nobody called it today"
+    assert tile(other, "used") =~ "0 workflows"
+  end
+
+  test "a call made while the page is open shows at once, one read for the burst", ctx do
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
+    workflow = workflow!(ctx, @create)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(view)
+    assert lines(view) == []
+
+    ref = watch_telemetry([LivePage.settled_event()])
+    run!(ctx, workflow)
+    assert_receive {_event, ^ref, %{reads: 1}, %{page: Tool}}
+    render_async(view)
+
+    assert [_one] = lines(view)
+    assert tile(view, "calls") =~ "1"
+  end
+
+  test "a tool that may never be called counts each call refused", ctx do
+    workflow = workflow!(ctx, @destroy)
+    run!(ctx, workflow)
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy))
+    render_async(view)
     assert tile(view, "calls") =~ "it may never be called"
-    assert tile(view, "refused") =~ ~r/[1-9]/
+    assert tile(view, "refused") =~ "1"
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy, "calls"))
+    render_async(view)
     assert has_element?(view, "[data-testid=tool-call-line]", "Refused")
     refute has_element?(view, "[data-testid=tool-call-line]", "Answered")
+  end
+
+  defp lines(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=tool-call-line]")
+    |> LazyHTML.attribute("phx-value-id")
+  end
+
+  defp bars(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=tool-bar]")
+    |> LazyHTML.attribute("data-count")
+    |> Enum.map(&String.to_integer/1)
   end
 
   defp tile(view, name) do
@@ -249,19 +357,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert StandIns.tool_policies(ctx.site.id) == %{}
   end
 
-  test "the calls are samples, each opening in a drawer, and Try it says what it waits on", ctx do
-    create_workflow!(%{project_id: ctx.project.id}, actor: ctx.admin, tenant: ctx.site.id)
-    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
-
-    [line | _rest] =
-      view
-      |> render()
-      |> LazyHTML.from_fragment()
-      |> LazyHTML.query("[data-testid=tool-call-line]")
-      |> LazyHTML.attribute("phx-value-id")
-
-    render_click(view, "call", %{"id" => line})
-    assert has_element?(view, "[data-testid=tool-call]")
+  test "Try it says what it waits on", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
 
     view |> element("[data-testid=tool-try]") |> render_click()
     assert render(view) =~ "Trying a tool comes with the AI steps and the MCP hub."

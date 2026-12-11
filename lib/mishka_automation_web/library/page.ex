@@ -18,10 +18,8 @@ defmodule MishkaAutomationWeb.Library.Page do
 
     * `step_types/1`: one read of the workflows' `step_types` (archived ones left out) and one of
       the site's step type switches; the registry and the families are no query.
-    * `tools/2`: the registry (no query) and the site's two tool settings, read from the core's
-      settings;
-    * `any_workflow?/1`: one query, for a tool's own page, whose sample numbers are nothing on a
-      site with no workflow.
+    * `tools/1`: the registry (no query), the site's two tool settings, read from the core's
+      settings, and how much each tool is used (two queries, `MishkaAutomation.Tools.Use`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -30,7 +28,7 @@ defmodule MishkaAutomationWeb.Library.Page do
 
   alias MishkaAutomation.{Plugins, StepTypeSwitch, Tools, Workflow}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomationWeb.Library.Sample
+  alias MishkaAutomation.Tools.Use
 
   @per 10
   @top 6
@@ -159,10 +157,6 @@ defmodule MishkaAutomationWeb.Library.Page do
     |> Ash.Query.filter(state != :archived)
   end
 
-  @doc "Whether `site_id` (nil: any site) holds a workflow that is not archived: one query."
-  @spec any_workflow?(String.t() | nil) :: boolean()
-  def any_workflow?(site_id), do: site_id |> held() |> Ash.exists?(authorize?: false)
-
   defp on_site(query, nil), do: query
   defp on_site(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
 
@@ -232,15 +226,18 @@ defmodule MishkaAutomationWeb.Library.Page do
 
   @doc """
   The tools of `site_id`, each with what it may do there (`policy`), whether it is `off?` and how
-  much it is used (`use`, `MishkaAutomationWeb.Library.Sample.tool_use/3`, nothing on a site
-  with no workflow, `workflows?` false): the registry's tools with the site's own choices.
+  much it is used (`use`, its calls today and the workflows that call it,
+  `MishkaAutomation.Tools.Use.library/3`, two queries): the registry's tools with the site's own
+  choices.
   """
-  @spec tools(String.t() | nil, boolean()) :: [map()]
-  def tools(site_id, workflows? \\ true) do
+  @spec tools(String.t() | nil) :: [map()]
+  def tools(site_id) do
     policies = StandIns.tool_policies(site_id)
     off = StandIns.tools_off(site_id)
+    tools = Tools.all()
+    uses = tools |> Enum.map(& &1.name) |> Use.library(site_id)
 
-    for tool <- Tools.all() do
+    for tool <- tools do
       policy = policy(tool, policies)
 
       tool
@@ -249,7 +246,7 @@ defmodule MishkaAutomationWeb.Library.Page do
         tool: tool,
         policy: policy,
         off?: MapSet.member?(off, tool.name),
-        use: Sample.tool_use(tool.name, policy, workflows?)
+        use: Map.get(uses, tool.name, %{calls: 0, workflows: 0})
       })
     end
   end

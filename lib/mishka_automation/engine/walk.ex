@@ -1147,7 +1147,8 @@ defmodule MishkaAutomation.Engine.Walk do
         input: Map.get(piece, :input),
         risk_kind: Gate.kind(facts),
         risk_class: facts.risk_class,
-        level_gate: level_gate
+        level_gate: level_gate,
+        tool: MishkaAutomation.Tools.Use.tool_of(piece.step)
       },
       state.opts
     )

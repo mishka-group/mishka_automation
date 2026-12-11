@@ -20,7 +20,10 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       (`MishkaAutomation.Resources.Changes.StepTypesOn`);
     * `connections` and `live_connections`, the connection names its steps name, kept the same
       way, with `:holding_connection`, the workflows that name one: a connection's "Used by"
-      (#72), each with when it last used it (`connection_calls`).
+      (#72), each with when it last used it (`connection_calls`);
+    * `tools` and `live_tools`, the Library tools its "Use a CMS tool" steps call (`cms.tool_call`,
+      the step's `tool`), kept the same way, with `:holding_tool`, the workflows that call one: a
+      tool's "Used by" (`MishkaAutomation.Tools.Use`).
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [AshPostgres.DataLayer]
@@ -29,6 +32,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
     custom_indexes do
       index [:step_types], using: "GIN", all_tenants?: true
       index [:connections], using: "GIN", all_tenants?: true
+      index [:tools], using: "GIN", all_tenants?: true
     end
   end
 
@@ -96,6 +100,20 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
                fragment("? @> ARRAY[lower(?)]::text[]", connections, ^arg(:name)) and
                  state != :archived
              )
+
+      prepare build(sort: [updated_at: :desc])
+    end
+
+    read :holding_tool do
+      description "The workflows of the site whose steps call a tool of the Library, archived ones left out."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      argument :name, :string do
+        allow_nil? false
+        constraints max_length: 160
+      end
+
+      filter expr(fragment("? @> ARRAY[?]::text[]", tools, ^arg(:name)) and state != :archived)
 
       prepare build(sort: [updated_at: :desc])
     end
@@ -212,6 +230,20 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       public? true
       default []
       description "The connection names the steps of its live version name, in lower case."
+    end
+
+    attribute :tools, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      description "The tools the steps of its draft and of its live version call, each once."
+    end
+
+    attribute :live_tools, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      description "The tools the steps of its live version call, each once."
     end
   end
 end

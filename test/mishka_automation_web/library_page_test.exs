@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   found by words, default and source, ten to a page; what a tool may do alone set for the site
   after asking, with Undo, a locked tool kept with a person and a person without the settings area
   refused. A site admin reads their site, a master their picked site, or every site on All sites
-  where a choice is the default of every site. What needs AI says it is a sample.
+  where a choice is the default of every site. How much a tool is used is read from the steps that
+  call it. What needs AI says it is a sample.
   """
   # serve_localhost!/1 caches the master site for the whole node; the test's tools are a plugin on
   # a global event.
@@ -254,6 +255,42 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
              )
     end
 
+    test "Used by and Calls today come from the steps that call each tool, and follow a new call",
+         ctx do
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
+
+      tool_step = %{
+        "id" => "use",
+        "group" => "main",
+        "type" => "cms.tool_call",
+        "name" => "Make one",
+        "retry" => %{"max_attempts" => 1},
+        "settings" => %{"tool" => @create, "args" => %{"name" => "Made"}}
+      }
+
+      workflow =
+        published_workflow!(
+          %{
+            project_id: ctx.project.id,
+            draft: Map.put(draft("Makes projects", []), "steps", [tool_step])
+          },
+          ctx.opts
+        )
+
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
+      assert cell(view, @create, "used") == "1 workflow"
+      assert cell(view, @create, "calls") =~ "0"
+      assert cell(view, @destroy, "used") == "nobody"
+      refute has_element?(view, "[data-testid=library-tools-sample]")
+
+      ref = watch_telemetry([LivePage.settled_event()])
+      start_run!(%{workflow_id: workflow.id, input: %{}}, ctx.opts)
+      drain()
+      assert_receive {_event, ^ref, _measurements, %{page: Index}}
+
+      assert cell(view, @create, "calls") =~ "1"
+    end
+
     test "ten to a page, the last page saying so", ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
       assert length(ours(view)) == 10
@@ -491,6 +528,15 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     |> LazyHTML.from_fragment()
     |> LazyHTML.query("[data-testid=library-skill]")
     |> Enum.to_list()
+  end
+
+  defp cell(view, name, part) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(~s([data-name="#{name}"] [data-testid=library-tool-#{part}]))
+    |> LazyHTML.text()
+    |> String.trim()
   end
 
   defp open(conn, path) do
