@@ -518,6 +518,10 @@ defmodule MishkaAutomation.Memory.Plan do
     :ok
   end
 
+  @doc "How many workflows' live plans this node keeps."
+  @spec count() :: non_neg_integer()
+  def count, do: :ets.select_count(@kept, [{{{:live, :_}, :_}, [], [true]}])
+
   @doc """
   Erases the kept plan of `version_id`. `:persistent_term.erase/1` makes every process scan its
   heap, so a superseded version's plan is erased once its runs ended, not on each publish.

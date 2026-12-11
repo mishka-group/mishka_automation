@@ -231,9 +231,11 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.MemoryWorkflow
     resource MishkaAutomation.MemoryFailure
+    resource MishkaAutomation.MemoryNode
 
     resource MishkaAutomation.MemoryAction do
       define :control_site_memory, action: :control_site, args: [:kind]
+      define :control_node_memory, action: :control_node, args: [:kind, :node]
       define :list_memory_actions, action: :read
     end
 

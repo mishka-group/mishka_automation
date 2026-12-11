@@ -11,8 +11,9 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   Each entry is filed under `MishkaAutomation.MemoryAction`, read by whoever holds the workflows
   or the settings area, a site's admin their own site's and a master every site's. It says what
   was pressed and why ("Paused memory runs of Orders. Why: the shop is down", "Stopped 37 memory
-  runs on this site") and links to the workflow, or to the Control room for a site. A cancel is
-  a warning, the rest information.
+  runs on this site", "Server a@host stopped taking memory runs") and links to the workflow, or to
+  the Control room for a site or a server. A cancel and a stopped server are warnings, the rest
+  information. A server's press has no site, so only a master reads it.
   """
 
   use MishkaCmsCore.ProviderRegistry, event: "activity:sources", priority: 50
@@ -23,7 +24,7 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.MemoryAction)
-  @kinds ~w(memory_paused memory_durable memory_on memory_cap memory_cancelled)a
+  @kinds ~w(memory_paused memory_durable memory_on memory_cap memory_cancelled memory_closed memory_opened)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_memory"
@@ -38,7 +39,9 @@ defmodule MishkaAutomation.Activity.MemoryActions do
       {"memory_durable", gettext("Memory runs were moved to durable")},
       {"memory_on", gettext("Memory runs were turned on again")},
       {"memory_cap", gettext("A workflow's memory cap was changed")},
-      {"memory_cancelled", gettext("Memory runs in flight were stopped")}
+      {"memory_cancelled", gettext("Memory runs in flight were stopped")},
+      {"memory_closed", gettext("A server stopped taking memory runs")},
+      {"memory_opened", gettext("A server takes memory runs again")}
     ]
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -56,7 +59,7 @@ defmodule MishkaAutomation.Activity.MemoryActions do
             a.by_id::text AS user_id,
             a.at AS inserted_at,
             jsonb_build_object('scope', a.scope, 'workflow', w.name, 'from', a.from, 'to', a.to,
-                               'count', a.count, 'reason', a.reason) AS payload
+                               'count', a.count, 'reason', a.reason, 'node', a.node) AS payload
        FROM (SELECT * FROM #{table}
               WHERE TRUE#{Query.version_site_clause(read.site_id, false)}) a
        LEFT JOIN #{workflows} w ON w.id = a.workflow_id
@@ -74,7 +77,7 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   def entry_from_row(row) do
     payload = row["payload"] || %{}
     action = Enum.find(@kinds, :memory_on, &(Atom.to_string(&1) == row["action"]))
-    warn? = action == :memory_cancelled
+    warn? = action in [:memory_cancelled, :memory_closed]
 
     %{
       id: "automation-memory-" <> to_string(row["event_id"]),
@@ -101,6 +104,8 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   defp badge(:memory_on), do: gettext("ON")
   defp badge(:memory_cap), do: gettext("CAP")
   defp badge(:memory_cancelled), do: gettext("STOPPED")
+  defp badge(:memory_closed), do: gettext("SERVER STOPPED")
+  defp badge(:memory_opened), do: gettext("SERVER ON")
 
   defp message(action, payload) do
     what = what(action, payload["scope"], payload)
@@ -137,6 +142,22 @@ defmodule MishkaAutomation.Activity.MemoryActions do
       from: payload["from"] || gettext("the site's")
     )
   end
+
+  defp what(:memory_closed, _node, payload),
+    do: gettext("Server %{node} stopped taking memory runs.", node: payload["node"])
+
+  defp what(:memory_opened, _node, payload),
+    do: gettext("Server %{node} takes memory runs again.", node: payload["node"])
+
+  defp what(:memory_cancelled, "node", %{"count" => count} = payload) when is_integer(count),
+    do:
+      gettext("Stopped %{count} memory runs on server %{node}.",
+        count: count,
+        node: payload["node"]
+      )
+
+  defp what(:memory_cancelled, "node", payload),
+    do: gettext("Stopped the memory runs in flight on server %{node}.", node: payload["node"])
 
   defp what(:memory_cancelled, "site", payload),
     do: gettext("Stopped %{count} memory runs on this site.", count: payload["count"] || 0)

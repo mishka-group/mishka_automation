@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.{Memory, MemoryAction}
-  alias MishkaAutomation.Memory.{Control, Level}
+  alias MishkaAutomation.Memory.{Control, Level, Nodes}
   alias MishkaCmsCore.Settings
 
   @path "/admin/dashboard/automation/control"
@@ -233,5 +233,48 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     picked = open(master)
     assert has_element?(picked, "[data-testid=control-memory-pause]")
     refute has_element?(picked, "[data-testid=control-memory-pick]")
+  end
+
+  describe "the Servers tab" do
+    setup do
+      on_exit(fn -> MishkaAutomation.Memory.Admission.open() end)
+      Nodes.heard(Nodes.level(MapSet.new()))
+      :ok
+    end
+
+    test "a master reads each server, stops it taking memory runs with a reason, and Undo takes them again",
+         _ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(master)
+      name = to_string(node())
+
+      assert has_element?(view, "[data-testid=control-memory-tab-nodes]", "Servers")
+      assert has_element?(view, "[data-testid='memory-node-#{name}']", "This page's server")
+
+      view |> element("[data-testid='memory-node-close-#{name}']") |> render_click()
+      assert render(view) =~ "Stop taking memory runs on #{name}?"
+      render_submit(view, "question_confirm", %{"reason" => "A deploy"})
+
+      assert MishkaAutomation.Memory.Admission.closed?()
+      assert has_element?(view, "[data-testid='memory-node-closed-#{name}']")
+
+      assert [%{kind: :closed, node: ^name, reason: "A deploy"}] =
+               MemoryAction |> Ash.read!(authorize?: false) |> Enum.filter(&(&1.scope == :node))
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      render(view)
+      refute MishkaAutomation.Memory.Admission.closed?()
+      assert has_element?(view, "[data-testid='memory-node-close-#{name}']")
+    end
+
+    test "a site admin has no Servers tab and cannot press one", ctx do
+      view = open(ctx.admin)
+      name = to_string(node())
+
+      refute has_element?(view, "[data-testid=control-memory-tab-nodes]")
+      render_click(view, "memory_node", %{"node" => name, "do" => "closed"})
+      refute render(view) =~ "Stop taking memory runs on"
+      refute MishkaAutomation.Memory.Admission.closed?()
+    end
   end
 end

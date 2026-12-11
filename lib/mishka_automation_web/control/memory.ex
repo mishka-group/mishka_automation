@@ -17,6 +17,9 @@ defmodule MishkaAutomationWeb.Control.Memory do
       everything in flight, and Limits (Settings). Each asks why first, and is kept as a
       `MishkaAutomation.MemoryAction` row (`MishkaAutomation.control_site_memory/3`); a state
       change offers Undo.
+    * **The servers** (a master's only, the Servers tab, `MishkaAutomationWeb.Control.MemoryNodes`):
+      each server's numbers, and the presses to stop it taking memory runs, take them again, or
+      cancel everything in flight on it.
     * **The memory workflows**: a gervaz table (`MishkaAutomation.MemoryWorkflow`,
       `MishkaAutomationWeb.Templates.MemoryRows`) whose row controls come here as
       `"memory_press"` and act through the workflow's `:control_memory` (a master on All sites
@@ -34,15 +37,17 @@ defmodule MishkaAutomationWeb.Control.Memory do
   import Phoenix.LiveView, only: [attach_hook: 4, connected?: 1, send_update: 2]
 
   alias MishkaAutomation.{Memory, MemoryWorkflow, Topics, Workflow}
-  alias MishkaAutomation.Memory.Control
+  alias MishkaAutomation.Memory.{Control, Nodes}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Page.MemoryCapForm
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Control.MemoryNumbers
+  alias MishkaAutomationWeb.Control.{MemoryNodes, MemoryNumbers}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Templates.MemoryRows
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.Ask
+  alias Phoenix.LiveView.JS
 
   @table "control-memory-workflows"
   @stale_ms 5_000
@@ -68,14 +73,19 @@ defmodule MishkaAutomationWeb.Control.Memory do
     user = socket.assigns.current_user
     sites = Keyword.get_lazy(opts, :sites, fn -> sites(user) end)
 
+    nodes? = Keyword.get(opts, :nodes, true) and AdminSite.master?(user)
+
     if connected?(socket) do
       sites
       |> Enum.flat_map(&Topics.memory/1)
+      |> Enum.concat(if nodes?, do: [Nodes.topic()], else: [])
       |> Enum.each(&Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
     end
 
     memory = %{
       sites: sites,
+      nodes?: nodes?,
+      nodes: MapSet.new(),
       site_id: user.site_id,
       states: Map.new(sites, &{&1, Control.site_state(&1)}),
       caps: Map.new(sites, &{&1, Defaults.memory(&1).at_once}),
@@ -117,6 +127,15 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
     {:halt, assign(socket, :memory, %{memory | levels: Map.put(levels, site_id, fresh)})}
   end
+
+  defp info({:automation_memory_node, level}, socket) do
+    %{memory: memory} = socket.assigns
+    nodes = MemoryNodes.heard(memory.nodes, level)
+    {:halt, assign(socket, :memory, %{memory | nodes: nodes})}
+  end
+
+  defp info({:toast_undo, {:memory_node, name}}, socket),
+    do: {:halt, MemoryNodes.undo(socket, name)}
 
   defp info(%Phoenix.Socket.Broadcast{topic: "automation:memory_action:" <> _rest}, socket) do
     %{memory: memory} = socket.assigns
@@ -217,6 +236,9 @@ defmodule MishkaAutomationWeb.Control.Memory do
   def event("memory_press_do", %{"id" => id, "do" => press} = params, socket)
       when press in @row_do,
       do: row_press(socket, id, String.to_existing_atom(press), params["reason"])
+
+  def event("memory_node" <> _rest = event, params, socket),
+    do: MemoryNodes.event(event, params, socket)
 
   def event(_event, _params, socket), do: socket
 
@@ -581,7 +603,25 @@ defmodule MishkaAutomationWeb.Control.Memory do
         />
       </div>
 
-      <div class="border-t border-[#f0efea] pt-3">
+      <div
+        :if={@memory.nodes?}
+        id="control-memory-tabs"
+        role="tablist"
+        class="flex gap-1 border-t border-[#f0efea] px-5 pt-3"
+      >
+        <button
+          :for={{key, label} <- [{"workflows", gettext("Workflows")}, {"nodes", gettext("Servers")}]}
+          type="button"
+          role="tab"
+          aria-selected={to_string(key == "workflows")}
+          phx-click={tab(key)}
+          data-testid={"control-memory-tab-#{key}"}
+          class="rounded-[9px] px-3 py-1.5 text-[12px] font-bold text-[#6f6d68] aria-selected:bg-[#f2f1fc] aria-selected:text-[#4f4bcc]"
+        >
+          {label}
+        </button>
+      </div>
+      <div id="control-memory-pane-workflows" class="border-t border-[#f0efea] pt-3">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
           id={table()}
@@ -590,8 +630,36 @@ defmodule MishkaAutomationWeb.Control.Memory do
           url_state={nil}
         />
       </div>
+      <div
+        :if={@memory.nodes?}
+        id="control-memory-pane-nodes"
+        class="hidden pt-3"
+        data-testid="control-memory-nodes"
+      >
+        <p class="m-0 px-5 pb-2 text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext(
+            "Every server, each second. Stopping one from taking memory runs is for a deploy: it is not saved, and a restarted server takes them again."
+          )}
+        </p>
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={MemoryNodes.table()}
+          resource={MishkaAutomation.MemoryNode}
+          current_user={@user}
+          url_state={nil}
+        />
+      </div>
     </Frame.part>
     """
+  end
+
+  defp tab(key) do
+    other = if key == "workflows", do: "nodes", else: "workflows"
+
+    JS.hide(to: "#control-memory-pane-" <> other)
+    |> JS.show(to: "#control-memory-pane-" <> key)
+    |> JS.set_attribute({"aria-selected", "false"}, to: "#control-memory-tabs [role=tab]")
+    |> JS.set_attribute({"aria-selected", "true"})
   end
 
   attr(:state, :atom, default: :on)

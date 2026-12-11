@@ -27,16 +27,19 @@ defmodule MishkaAutomation.Memory.Control do
     * `[:mishka_cms, :automation_memory, :gate, :changed]` when a node applied a change of a
       site's state (`:site_id`, `:state`), from the Keeper.
     * `[:mishka_cms, :automation_memory, :run, :cancelled]`, `%{count: n}`, the runs a node asked
-      to stop, with `:scope`.
+      to stop, with `:scope` (`:node` for a node's cancel).
+    * `[:mishka_cms, :automation_memory, :gate, :changed]` with `scope: :node` and `state:
+      :closed` or `:open` when a node stopped or took memory runs again (`on_node/2`).
   """
 
-  alias MishkaAutomation.Memory.{Admission, Watcher}
+  alias MishkaAutomation.Memory.{Admission, Nodes, Watcher}
 
   @state "automation.memory.state"
   @states ~w(on paused durable)
   @topic "automation:memory"
   @pubsub MishkaCmsCore.PubSub
   @cancelled [:mishka_cms, :automation_memory, :run, :cancelled]
+  @gate [:mishka_cms, :automation_memory, :gate, :changed]
 
   @typedoc "A memory state."
   @type state :: :on | :paused | :durable
@@ -79,8 +82,38 @@ defmodule MishkaAutomation.Memory.Control do
     count
   end
 
+  @doc """
+  A master's press for the node `target` (the Control room's Nodes tab): `:close` stops it taking
+  memory runs (those in flight finish; not saved, so a restarted node takes them again), `:open`
+  takes them again, `:cancel` stops every run in flight on it. On this node at once, on another
+  when its Keeper hears it. Answers how many runs a cancel stopped here, else nil.
+  """
+  @spec on_node(:close | :open | :cancel, node()) :: non_neg_integer() | nil
+  def on_node(action, target) when action in [:close, :open, :cancel] do
+    case target == node() do
+      true ->
+        node_here(action)
+
+      false ->
+        Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_memory, :node, action, target})
+        nil
+    end
+  end
+
+  @doc false
+  @spec node_here(:close | :open | :cancel) :: non_neg_integer() | nil
+  def node_here(:cancel), do: stop(:node)
+
+  def node_here(action) do
+    :ok = if action == :close, do: Admission.close(), else: Admission.open()
+    Nodes.closed(action == :close)
+    state = if action == :close, do: :closed, else: :open
+    :telemetry.execute(@gate, %{}, %{scope: :node, id: node(), state: state, node: node()})
+    nil
+  end
+
   @doc "Asks the watchers of this node's runs in flight of `scope` to stop them; answers how many."
-  @spec stop(scope()) :: non_neg_integer()
+  @spec stop(scope() | :node) :: non_neg_integer()
   def stop(scope) do
     tasks = Admission.tasks(scope)
     Enum.each(tasks, fn {pid, partition} -> Watcher.cancel(Watcher.of(partition), pid) end)

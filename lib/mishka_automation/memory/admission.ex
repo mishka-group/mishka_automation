@@ -219,6 +219,14 @@ defmodule MishkaAutomation.Memory.Admission do
     :atomics.put(counter(), 2, 1)
   end
 
+  @doc """
+  Closes this node to new memory runs with no one waiting for the drain: a master's "Stop taking
+  memory runs on this node" (`MishkaAutomation.Memory.Control.on_node/2`). The runs in flight finish;
+  `open/0` takes them again, and a restarted node is open.
+  """
+  @spec close() :: :ok
+  def close, do: :atomics.put(counter(), 2, 1)
+
   @doc "The drain's waiter of `close/1` stopped waiting: no run tells it any more; the node stays closed."
   @spec waited() :: true
   def waited, do: :ets.delete(@table, :drain)
@@ -268,10 +276,12 @@ defmodule MishkaAutomation.Memory.Admission do
   def runs, do: :ets.select(@runs, [{{:_, :_, :"$1"}, [], [:"$1"]}])
 
   @doc """
-  The tasks of this node's runs in flight of a site (`{:site, id}`) or a workflow
-  (`{:workflow, id}`), each with its partition: `[{pid, partition}]`.
+  The tasks of this node's runs in flight of a site (`{:site, id}`), a workflow
+  (`{:workflow, id}`) or every one (`:node`), each with its partition: `[{pid, partition}]`.
   """
-  @spec tasks({:site | :workflow, String.t()}) :: [{pid(), non_neg_integer()}]
+  @spec tasks({:site | :workflow, String.t()} | :node) :: [{pid(), non_neg_integer()}]
+  def tasks(:node), do: :ets.select(@runs, [{{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}])
+
   def tasks({:site, site_id}),
     do: :ets.select(@runs, [{{:"$1", :"$2", %{site_id: site_id}}, [], [{{:"$1", :"$2"}}]}])
 

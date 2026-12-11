@@ -21,12 +21,15 @@ defmodule MishkaAutomation.Memory.Keeper do
       (`"automation:step_type_switch:changed"`), and drops the gate row of its site, or of every
       site for a setting of every site (`MishkaAutomation.Memory.Gate.drop/1`); a change of a
       site's memory state also tells `[:mishka_cms, :automation_memory, :gate, :changed]`;
-    * a cancel another node pressed (`MishkaAutomation.Memory.Control.stop/1`).
+    * a cancel another node pressed (`MishkaAutomation.Memory.Control.stop/1`), and a master's
+      press for this node (`MishkaAutomation.Memory.Control.on_node/2`);
+    * every node's numbers (`MishkaAutomation.Memory.Nodes`), which it keeps in its table.
 
   It ticks:
 
     * each second, the start counts of seconds gone, the level telemetry, each busy site's live
-      numbers for the dashboard (`MishkaAutomation.Memory.Level.publish/1`), and the samples
+      numbers for the dashboard (`MishkaAutomation.Memory.Level.publish/1`), this node's own
+      (`MishkaAutomation.Memory.Nodes.publish/1`), and the samples
       waiting to be written, handed to a task under `MishkaAutomation.Memory.Tasks`;
     * each minute, the counts (`MishkaAutomation.Memory.Stats.flush/0`) and the connections'
       uses (`MishkaAutomation.Memory.Connections.flush/0`), each in a task, the event ids
@@ -50,6 +53,7 @@ defmodule MishkaAutomation.Memory.Keeper do
     Control,
     Gate,
     Level,
+    Nodes,
     Plan,
     Stats,
     Triggers
@@ -77,9 +81,10 @@ defmodule MishkaAutomation.Memory.Keeper do
     :ok = Gate.tables()
     :ok = Stats.tables()
     :ok = Triggers.tables()
+    :ok = Nodes.tables()
     :ok = Plan.tables()
 
-    for topic <- [Triggers.topic() | @heard],
+    for topic <- [Triggers.topic(), Nodes.topic() | @heard],
         do: :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
 
     Process.send_after(self(), :tick, @tick)
@@ -98,6 +103,7 @@ defmodule MishkaAutomation.Memory.Keeper do
     Admission.drop_seconds()
     Admission.level()
     shown = Level.publish(state.shown)
+    Nodes.publish(shown)
     if state.flush? and Stats.samples?(), do: in_task(&Stats.flush_samples/0)
     Process.send_after(self(), :tick, @tick)
     {:noreply, %{state | shown: shown}}
@@ -120,6 +126,16 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   def handle_info({:automation_memory, :connections, site_id}, state) do
     Connections.drop(site_id)
+    {:noreply, state}
+  end
+
+  def handle_info({:automation_memory_node, level}, state) do
+    Nodes.heard(level)
+    {:noreply, state}
+  end
+
+  def handle_info({:automation_memory, :node, action, target}, state) do
+    if target == node(), do: Control.node_here(action)
     {:noreply, state}
   end
 

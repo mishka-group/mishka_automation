@@ -143,7 +143,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   # room's Memory runs part, attached once for its site.
   defp memory(socket, workflow) do
     case MemoryPanel.shown?(workflow) do
-      true -> ControlMemory.attach(socket, sites: [workflow.site_id])
+      true -> ControlMemory.attach(socket, sites: [workflow.site_id], nodes: false)
       false -> socket
     end
   end

@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Memory.ControlTest do
 
   alias MishkaAutomation.Activity.MemoryActions
   alias MishkaAutomation.{Memory, MemoryAction}
-  alias MishkaAutomation.Memory.{Admission, Control}
+  alias MishkaAutomation.Memory.{Admission, Control, Nodes}
   alias MishkaCmsCore.Settings
 
   @gate [:mishka_cms, :automation_memory, :gate, :changed]
@@ -164,6 +164,96 @@ defmodule MishkaAutomation.Memory.ControlTest do
     assert Admission.in_flight(ctx.site.id) == 0
   end
 
+  describe "a server" do
+    setup do
+      on_exit(fn -> Admission.open() end)
+      Nodes.heard(Nodes.level(MapSet.new()))
+      %{master: create_user_with_permissions!(["admin:dashboard:*"])}
+    end
+
+    defp node_rows do
+      MemoryAction
+      |> Ash.read!(authorize?: false)
+      |> Enum.filter(&(&1.scope == :node))
+      |> Enum.sort_by(& &1.at, DateTime)
+      |> Enum.map(&{&1.kind, &1.node, &1.count, &1.reason})
+    end
+
+    test "sends its numbers, and every server keeps the last of each", ctx do
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Nodes.topic())
+      pid = held(ctx.plan)
+      here = node()
+
+      :ok = Nodes.publish(MapSet.new([ctx.site.id]))
+      assert_receive {:automation_memory_node, %{node: ^here, in_flight: 1, closed?: false}}
+      _synced = :sys.get_state(MishkaAutomation.Memory.Keeper)
+
+      assert %{node: ^here, schedulers: schedulers} = Nodes.get(here)
+      assert schedulers == :erlang.system_info(:schedulers_online)
+      assert [%{node: ^here}] = Nodes.list()
+      send(pid, :go)
+    end
+
+    test "a master stops it taking memory runs, takes them again, and each press is kept",
+         ctx do
+      ref = watch_telemetry([@gate])
+      name = to_string(node())
+
+      assert {:ok, %{scope: :node}} =
+               MishkaAutomation.control_node_memory(:closed, name, %{reason: "A deploy"},
+                 actor: ctx.master
+               )
+
+      assert_receive {@gate, ^ref, _measurements, %{scope: :node, state: :closed}}
+      assert Admission.closed?()
+      assert {:error, :draining} = Memory.start(ctx.plan, %{})
+
+      assert {:ok, _opened} =
+               MishkaAutomation.control_node_memory(:opened, name, %{}, actor: ctx.master)
+
+      assert_receive {@gate, ^ref, _measurements, %{scope: :node, state: :open}}
+      refute Admission.closed?()
+
+      assert [{:closed, ^name, nil, "A deploy"}, {:opened, ^name, nil, nil}] = node_rows()
+    end
+
+    test "a master cancels everything in flight on it, of every site", ctx do
+      ref = watch_telemetry([@released])
+      pid = held(ctx.plan)
+
+      assert {:ok, %{count: 1}} =
+               MishkaAutomation.control_node_memory(
+                 :cancelled,
+                 to_string(node()),
+                 %{
+                   reason: "Stuck"
+                 },
+                 actor: ctx.master
+               )
+
+      assert_receive {@released, ^ref, _in_flight, %{pid: ^pid, reason: :cancelled}}
+      assert Admission.in_flight(:node) == 0
+    end
+
+    test "a site admin may not, and a server no longer heard is refused", ctx do
+      name = to_string(node())
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.control_node_memory(:closed, name, %{},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               MishkaAutomation.control_node_memory(:closed, "gone@nowhere", %{},
+                 actor: ctx.master
+               )
+
+      refute Admission.closed?()
+      assert node_rows() == []
+    end
+  end
+
   test "the activity log says what was pressed and why" do
     entry =
       MemoryActions.entry_from_row(%{
@@ -183,6 +273,17 @@ defmodule MishkaAutomation.Memory.ControlTest do
         "source_id" => Ecto.UUID.generate(),
         "payload" => %{"scope" => "workflow", "workflow" => "Orders"}
       })
+
+    closed =
+      MemoryActions.entry_from_row(%{
+        "action" => "memory_closed",
+        "event_id" => "3",
+        "source_id" => nil,
+        "payload" => %{"scope" => "node", "node" => "a@host", "reason" => "A deploy"}
+      })
+
+    assert closed.severity == :warn
+    assert closed.message == "Server a@host stopped taking memory runs. Why: A deploy"
 
     assert paused.message == "Paused memory runs of Orders."
     assert paused.link =~ "/automation/workflows/"

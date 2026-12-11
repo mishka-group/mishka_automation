@@ -14,10 +14,14 @@ defmodule MishkaAutomation.MemoryAction do
   (`MishkaAutomation.Resources.Changes.MemoryControlled`). A site's control is `:control_site`
   here, held to the settings area (`admin:dashboard:automation:settings`): it saves the site's
   memory state (`MishkaAutomation.Memory.Control.state_key/0`) and then keeps its row, or cancels the site's runs in flight on every node
-  (`MishkaAutomation.Memory.Control.cancel/1`). A master names the site (its tenant).
+  (`MishkaAutomation.Memory.Control.cancel/1`). A master names the site (its tenant). A node's
+  control is `:control_node`, a master's only (no site): it stops the node taking memory runs,
+  takes them again, or cancels every run in flight on it
+  (`MishkaAutomation.Memory.Control.on_node/2`).
 
   `from` and `to` are the values before and after (`on`, `paused`, `durable`, or a cap; empty
-  for the site's), `count` the runs a cancel stopped on the node it was pressed on.
+  for the site's), `count` the runs a cancel stopped on the node it was pressed on (none for a
+  node's cancel pressed on another node, whose own Keeper stops them).
   """
 
   use Ash.Resource,
@@ -68,6 +72,16 @@ defmodule MishkaAutomation.MemoryAction do
       change relate_actor(:by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.MemorySiteControlled
     end
+
+    create :control_node do
+      description "Stops or takes again memory runs on one node, or cancels every run in flight on it, and keeps why (a master)."
+      accept [:kind, :node, :reason]
+      validate one_of(:kind, [:closed, :opened, :cancelled])
+      validate present(:node)
+      change set_attribute(:scope, :node)
+      change relate_actor(:by, allow_nil?: true)
+      change MishkaAutomation.Resources.Changes.MemoryNodeControlled
+    end
   end
 
   policies do
@@ -77,6 +91,14 @@ defmodule MishkaAutomation.MemoryAction do
 
     policy action(:control_site) do
       authorize_if {AccessPermissions, permissions: @settings}
+    end
+
+    policy action(:control_node) do
+      authorize_if {AccessPermissions, permissions: @settings}
+    end
+
+    policy action(:control_node) do
+      authorize_if actor_attribute_equals(:site_id, nil)
     end
 
     policy action_type(:read) do
@@ -108,15 +130,23 @@ defmodule MishkaAutomation.MemoryAction do
     attribute :scope, :atom do
       allow_nil? false
       public? true
-      constraints one_of: [:site, :workflow]
-      description "What the control acted on: the site's memory runs, or one workflow's."
+      constraints one_of: [:site, :workflow, :node]
+
+      description "What the control acted on: the site's memory runs, one workflow's, or one node's (a master's)."
     end
 
     attribute :kind, :atom do
       allow_nil? false
       public? true
-      constraints one_of: [:paused, :durable, :on, :cap, :cancelled]
-      description "What was pressed: a state, a cap, or Cancel what is in flight."
+      constraints one_of: [:paused, :durable, :on, :cap, :cancelled, :closed, :opened]
+
+      description "What was pressed: a state, a cap, Cancel what is in flight, or a node stopped (`closed`) or taking memory runs again (`opened`)."
+    end
+
+    attribute :node, :string do
+      public? true
+      constraints max_length: 255
+      description "The node a node's control acted on."
     end
 
     attribute :from, :string do
