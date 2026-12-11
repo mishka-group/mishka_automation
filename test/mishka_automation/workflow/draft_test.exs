@@ -160,7 +160,7 @@ defmodule MishkaAutomation.Workflow.DraftTest do
 
       named = names.(attrs)
       assert named["check__together"] == "Check: start the branches at the same time"
-      assert named["check__join"] == "Check: Done when (A Lua expression)"
+      assert named["check__join"] == "Check: Done when (An expression)"
       assert named["pages__each"] == "Pages: one run for each item"
       assert named["pages__join"] == "Pages: all items finished"
       assert named["pipe__3"] == "Score again (loop back to Check)"

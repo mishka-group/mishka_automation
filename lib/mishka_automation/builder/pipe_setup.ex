@@ -189,7 +189,18 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     defaults [:read]
 
     create :keep do
-      accept [:kind, :on, :max_visits, :at_cap, :keep_rounds, :script, :language, :settings, :name]
+      accept [
+        :kind,
+        :on,
+        :max_visits,
+        :at_cap,
+        :keep_rounds,
+        :script,
+        :language,
+        :settings,
+        :name
+      ]
+
       manual Typed.Kept
     end
   end
@@ -300,8 +311,11 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   defp kind_params(values, key, pipe, state) do
     kept =
       case key == pipe["kind"] do
-        true -> Map.take(values, ["on", "max_visits", "at_cap", "keep_rounds", "script", "language"])
-        false -> %{}
+        true ->
+          Map.take(values, ["on", "max_visits", "at_cap", "keep_rounds", "script", "language"])
+
+        false ->
+          %{}
       end
 
     kept

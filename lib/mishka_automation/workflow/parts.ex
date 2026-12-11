@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Workflow.Parts do
   A made step's name is what the run page, the log and the Control room trace show, so it says
   what the step is in the builder's words, after its group's name: "Check twice: start the
   branches at the same time", "Check twice: all branches finished" (or "Check twice: Done when
-  (A Lua expression)" for a group with its own Done when), "Pages: one run for each item" and
+  (An expression)" for a group with its own Done when), "Pages: one run for each item" and
   "Pages: all items finished".
   """
 
