@@ -157,3 +157,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **A trace's tokens and cost**: the trace's chips are the design's (Started, Took against the workflow's usual time, Steps, Calls, Tokens, Cost, Project, Level); Tokens and Cost are samples until the AI steps plugin keeps usage rows. `control/sample.ex` `trace_usage/1`
 - [ ] **Alerts to Slack, Telegram or a decision card**: an alert tells its people only in their bell. More channels once Automation has its channels (a plugin point for where an alert goes); the alert form leaves out the design's "Slack #ops", "Telegram" and "A decision card". `alert/watch.ex` `tell/3`, `resources/alert.ex`
 
+
+## Later version
+
+- [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, a master lock of a tool for all sites, the Jizoku engine, Python and C++ script steps (#129, #130). The design boards show them; the pages show them as Sample rows or leave them out. (#157)
