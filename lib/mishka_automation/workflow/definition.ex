@@ -955,12 +955,10 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp reads(%{"type" => "for_each", "settings" => %{"items" => path}}), do: dotted(path, nil)
   defp reads(_step), do: []
 
-  @placeholder ~r/\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}/
-
   @doc """
   The paths a step (as data, string keys) reads, each once, in the order it reads them: each
   rule of a Choose a path step, the list of a for-each step, and every `{{path}}` in its settings,
-  at any depth (filled as `MishkaAutomation.StepType.Helpers.filled/2` fills them). Each comes
+  at any depth (`MishkaAutomation.StepType.Helpers.placeholders/1`, as the steps fill them). Each comes
   with the rule's place from 1, or nil. The checks of what a step reads (`line_read`,
   `input_field`, `inner_read`) judge these, and the builder's "Uses from earlier steps" shows
   them.
@@ -974,11 +972,8 @@ defmodule MishkaAutomation.Workflow.Definition do
     Enum.uniq_by(reads(step) ++ placed, &elem(&1, 0))
   end
 
-  defp placeholders(text, found) when is_binary(text) do
-    @placeholder
-    |> Regex.scan(text, capture: :all_but_first)
-    |> Enum.reduce(found, fn [path], acc -> acc ++ [path] end)
-  end
+  defp placeholders(text, found) when is_binary(text),
+    do: found ++ MishkaAutomation.StepType.Helpers.placeholders(text)
 
   defp placeholders(%{} = map, found),
     do:

@@ -115,12 +115,40 @@ defmodule MishkaAutomation.Builder.ValuePick do
       argument :label, :string
       manual {Make, form: :value_pick}
 
-      validate match(:path, ~r/^(input|steps|trigger)(\.[A-Za-z0-9_\-]+)*$/),
-        message:
-          dgettext_noop(
-            "mishka_gervaz",
-            "A value starts with input, steps or trigger, like steps.fetch.output.price."
-          )
+      validate {__MODULE__.Path, []}
+    end
+  end
+end
+
+defmodule MishkaAutomation.Builder.ValuePick.Path do
+  @moduledoc """
+  The value "+ Value from a step" writes is one a run holds: a path a placeholder may hold
+  (`MishkaAutomation.StepType.Helpers.placeholders/1`) under `input`, `steps` or `trigger`.
+  """
+  use Ash.Resource.Validation
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.StepType.Helpers
+
+  @roots ["input", "steps", "trigger"]
+
+  @impl true
+  def validate(changeset, _opts, _context) do
+    path = Ash.Changeset.get_argument(changeset, :path)
+
+    case is_binary(path) and Helpers.placeholders("{{" <> path <> "}}") == [path] and
+           hd(String.split(path, ".")) in @roots do
+      true ->
+        :ok
+
+      false ->
+        {:error,
+         field: :path,
+         message:
+           dgettext(
+             "mishka_gervaz",
+             "A value starts with input, steps or trigger, like steps.fetch.output.price."
+           )}
     end
   end
 end

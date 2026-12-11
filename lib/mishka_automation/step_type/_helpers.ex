@@ -7,13 +7,19 @@ defmodule MishkaAutomation.StepType.Helpers do
   Small pure functions the core step types share: filling a setting's `{{path}}` placeholders from
   the run's data a step is given (`input`, `steps`, `trigger`), read as a condition's rules read
   them (`MishkaAutomation.StepType.Condition.read/2`), as a value (`filled/2`), a text
-  (`written/2`) or a body that may be JSON (`written_body/2`), and checking a setting that holds
-  them before any run fills it (`masked/2`).
+  (`written/2`) or a body that may be JSON (`written_body/2`), checking a setting that holds
+  them before any run fills it (`masked/2`), and naming them (`placeholders/1`).
+
+  A placeholder is `{{`, a path of letters, digits, `_`, `.` and `-` with spaces allowed around
+  it, and `}}`; the text is read once, byte by byte (`parts/1`), with no regular expression.
   """
 
   alias MishkaAutomation.StepType.Condition
 
-  @placeholder ~r/\{\{\s*([A-Za-z0-9_.\-]+)\s*\}\}/
+  @spaces [?\s, ?\t, ?\n, ?\r, ?\f, ?\v]
+
+  @typedoc "A piece of a text: plain text, or a placeholder with its path and its text as written."
+  @type part :: {:text, String.t()} | {:path, String.t(), String.t()}
 
   @doc """
   `data` with each `{{path}}` filled from the run's `given` data: a value that is only a
@@ -41,9 +47,15 @@ defmodule MishkaAutomation.StepType.Helpers do
   @spec written(String.t() | nil, map()) :: String.t()
   def written(nil, _given), do: ""
 
-  def written(text, given) when is_binary(text),
-    do:
-      Regex.replace(@placeholder, text, fn _whole, path -> text(Condition.read(given, path)) end)
+  def written(text, given) when is_binary(text) do
+    text
+    |> parts()
+    |> Enum.map(fn
+      {:text, plain} -> plain
+      {:path, path, _written} -> text(Condition.read(given, path))
+    end)
+    |> IO.iodata_to_binary()
+  end
 
   @doc """
   `text` with each `{{path}}` replaced by `mask`: how a setting holding placeholders is checked
@@ -53,8 +65,93 @@ defmodule MishkaAutomation.StepType.Helpers do
       "https://x.com/orders/x"
   """
   @spec masked(String.t(), String.t()) :: String.t()
-  def masked(text, mask) when is_binary(text),
-    do: Regex.replace(@placeholder, text, fn _ -> mask end)
+  def masked(text, mask) when is_binary(text) do
+    text
+    |> parts()
+    |> Enum.map(fn
+      {:text, plain} -> plain
+      {:path, _path, _written} -> mask
+    end)
+    |> IO.iodata_to_binary()
+  end
+
+  @doc """
+  The paths of `text`'s `{{path}}` placeholders, in the order they are written, each as many
+  times as it is written; `[]` for anything but a text.
+
+      iex> MishkaAutomation.StepType.Helpers.placeholders("{{ input.id }} and {{steps.a.output}} {{ no way }}")
+      ["input.id", "steps.a.output"]
+  """
+  @spec placeholders(term()) :: [String.t()]
+  def placeholders(text) when is_binary(text),
+    do: for({:path, path, _written} <- parts(text), do: path)
+
+  def placeholders(_value), do: []
+
+  @doc """
+  `text` cut into its plain pieces and its placeholders, in order, read once byte by byte: at
+  `{{` a placeholder is read (spaces, a path, spaces, `}}`); when it is not one, the `{` stays
+  text and the reading goes on from the next byte.
+
+      iex> MishkaAutomation.StepType.Helpers.parts("a {{{ input.x }}}")
+      [{:text, "a {"}, {:path, "input.x", "{{ input.x }}"}, {:text, "}"}]
+  """
+  @spec parts(String.t()) :: [part()]
+  def parts(text) when is_binary(text), do: text |> cut(0, 0, []) |> Enum.reverse()
+
+  # `from` is where the plain piece being read began, `at` the byte being read.
+  defp cut(text, from, at, parts) when at >= byte_size(text), do: plain(text, from, at, parts)
+
+  defp cut(text, from, at, parts) do
+    case text do
+      <<_head::binary-size(^at), "{{", rest::binary>> ->
+        case placeholder(rest) do
+          {:ok, path, used} ->
+            written = binary_part(text, at, used + 2)
+            parts = [{:path, path, written} | plain(text, from, at, parts)]
+            cut(text, at + used + 2, at + used + 2, parts)
+
+          :error ->
+            cut(text, from, at + 1, parts)
+        end
+
+      _other ->
+        cut(text, from, at + 1, parts)
+    end
+  end
+
+  defp plain(_text, from, from, parts), do: parts
+  defp plain(text, from, at, parts), do: [{:text, binary_part(text, from, at - from)} | parts]
+
+  # After `{{`: spaces, a path, spaces and `}}`; the path and the bytes read up to the end.
+  defp placeholder(rest) do
+    {_spaces, after_spaces} = take(rest, &(&1 in @spaces))
+    {path, after_path} = take(after_spaces, &path_byte?/1)
+    {_spaces, after_end} = take(after_path, &(&1 in @spaces))
+
+    case {path, after_end} do
+      {"", _rest} -> :error
+      {path, "}}" <> left} -> {:ok, path, byte_size(rest) - byte_size(left)}
+      _not_closed -> :error
+    end
+  end
+
+  defp take(text, keep?), do: take(text, keep?, 0)
+
+  defp take(text, keep?, n) do
+    case text do
+      <<head::binary-size(^n), byte, _rest::binary>> ->
+        if keep?.(byte), do: take(text, keep?, n + 1), else: split(text, head, n)
+
+      _end ->
+        split(text, text, n)
+    end
+  end
+
+  defp split(text, head, n), do: {head, binary_part(text, n, byte_size(text) - n)}
+
+  defp path_byte?(byte),
+    do: byte in ?a..?z or byte in ?A..?Z or byte in ?0..?9 or byte in [?_, ?., ?-]
 
   @doc """
   A request body with each `{{path}}` filled from the run's `given` data. A body that is a JSON
@@ -82,13 +179,14 @@ defmodule MishkaAutomation.StepType.Helpers do
   # whether the last character there was a backslash), and fills each placeholder by where it is.
   defp json_written(text, given) do
     {parts, _at} =
-      @placeholder
-      |> Regex.split(text, include_captures: true)
-      |> Enum.reduce({[], {false, false}}, fn part, {parts, at} ->
-        case Regex.run(@placeholder, part) do
-          [^part, path] -> {[json_value(Condition.read(given, path), at) | parts], at}
-          _text -> {[part | parts], scan(part, at)}
-        end
+      text
+      |> parts()
+      |> Enum.reduce({[], {false, false}}, fn
+        {:path, path, _written}, {parts, at} ->
+          {[json_value(Condition.read(given, path), at) | parts], at}
+
+        {:text, plain}, {parts, at} ->
+          {[plain | parts], scan(plain, at)}
       end)
 
     parts |> Enum.reverse() |> IO.iodata_to_binary()
@@ -108,8 +206,8 @@ defmodule MishkaAutomation.StepType.Helpers do
   defp json_value(value, {false, _escaped}), do: JSON.encode!(value)
 
   defp fill(value, given) when is_binary(value) do
-    case Regex.run(@placeholder, value) do
-      [^value, path] -> Condition.read(given, path)
+    case parts(value) do
+      [{:path, path, _written}] -> Condition.read(given, path)
       _text -> written(value, given)
     end
   end

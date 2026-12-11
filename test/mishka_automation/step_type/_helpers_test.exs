@@ -51,4 +51,37 @@ defmodule MishkaAutomation.StepType.HelpersTest do
       assert Helpers.written_body(nil, @given) == nil
     end
   end
+
+  describe "placeholders/1 and parts/1" do
+    test "reads a path with spaces, tabs or line breaks around it, and nothing that is not closed or empty" do
+      assert Helpers.placeholders("{{\tinput.id\n}} {{ steps.a-b.output }}") ==
+               ["input.id", "steps.a-b.output"]
+
+      assert Helpers.placeholders("{{ input.id } {{}} {{ two words }} {{input.x") == []
+      assert Helpers.placeholders(%{"a" => "{{input.id}}"}) == []
+    end
+
+    test "keeps every byte of the text, letters beyond ASCII too" do
+      text = "Prix {{ input.price }} pour «{{steps.a.output}}» {{"
+      parts = Helpers.parts(text)
+
+      assert IO.iodata_to_binary(for(part <- parts, do: elem(part, tuple_size(part) - 1))) ==
+               text
+
+      assert [
+               {:text, "Prix "},
+               {:path, "input.price", "{{ input.price }}"},
+               {:text, " pour «"},
+               {:path, "steps.a.output", "{{steps.a.output}}"},
+               {:text, "» {{"}
+             ] = parts
+    end
+
+    test "fills and masks as before" do
+      given = %{"input" => %{"id" => 7}}
+      assert Helpers.written("a {{{ input.id }}} b", given) == "a {7} b"
+      assert Helpers.masked("x/{{ input.id }}/{{input.id}}", "0") == "x/0/0"
+      assert Helpers.filled(%{"n" => " {{input.id}}"}, given) == %{"n" => " 7"}
+    end
+  end
 end
