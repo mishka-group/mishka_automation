@@ -47,7 +47,6 @@ the Audit, in the save's permission check and in three builder forms.
 ## Consequences
 
 - An extension adds a language with one module and one hook; nothing in Automation changes.
-- The code box still highlights and completes Lua for every language (`TODO.md`).
 - A Done when written in a language that is later turned off keeps running until the workflow is
   saved again; the Audit shows it as an error at once.
 - Tests: `test/mishka_automation/script_languages_test.exs` (a test language on the kind).

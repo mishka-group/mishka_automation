@@ -972,39 +972,4 @@ defmodule MishkaAutomation.Settings.Sample do
     do: %{key: key, name: name, by: by, priority: priority, on?: on?, lock?: false}
 
   ## A connection
-
-  @doc """
-  What a connection's page draws beside the connection itself: `used` (workflows that use it),
-  `calls` today, `refused` today, the `bars` of its calls in the last 24 hours (`{ok, refused}`
-  each hour), its latest `log` lines and the `users` that use it.
-  """
-  # TODO: count a connection's calls and its users from the engine's journal
-  # (MishkaAutomation.RunEvent) once a step records the connection it used
-  @spec connection_use(String.t()) :: map()
-  def connection_use(name) do
-    seed = :erlang.phash2(name, 97)
-
-    %{
-      used: rem(seed, 40) + 2,
-      calls: 60 + rem(seed * 7, 120),
-      refused: 0,
-      bars: for(hour <- 0..23, do: {12 + rem(seed + hour * 13, 70), 0}),
-      log: [
-        {"14:21", gettext("Release watcher · GET /repos/…/releases"), gettext("200, 140 ms"),
-         :ok},
-        {"14:05", gettext("Fix an issue · POST /repos/…/issues/412/comments"),
-         gettext("201, 220 ms"), :ok},
-        {"13:52", gettext("Nightly CVE check · GET /advisories"), gettext("200, 310 ms"), :ok},
-        {"13:40", gettext("Triage new issues · GET /repos/…/issues"), gettext("200, 180 ms"), :ok}
-      ],
-      users: [
-        {gettext("Release watcher"), gettext("Read the release"), "http", gettext("5 min ago")},
-        {gettext("Fix an issue"), gettext("Open a pull request"), "agent.session",
-         gettext("1 h ago")},
-        {gettext("Nightly CVE check"), gettext("Read the advisories"), "http",
-         gettext("3 h ago")},
-        {gettext("Triage new issues"), gettext("Label the issue"), "http", gettext("yesterday")}
-      ]
-    }
-  end
 end

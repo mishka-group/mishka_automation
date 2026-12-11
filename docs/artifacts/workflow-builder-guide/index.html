@@ -844,9 +844,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <div class="gap"><b>2. The Assistant tab is an empty state, not a sample.</b> It reads "No assistant is connected". Nothing there can be tried until an assistant extension exists. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>.</div>
 
-<div class="gap"><b>3. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
-
-<div class="gap"><b>4. A call to the site's own address starts a new chain.</b> A "Call a web address" step that calls the site's own webhook or API loses where it came from, so the loop guard does not stop a workflow that starts itself that way; only the starts-a-minute limit slows it, and the Audit does not warn about it yet. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/147">#147</a>.</div>
+<div class="gap"><b>3. A call to the site's own address starts a new chain.</b> A "Call a web address" step that calls the site's own webhook or API loses where it came from, so the loop guard does not stop a workflow that starts itself that way; only the starts-a-minute limit slows it, and the Audit does not warn about it yet. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/147">#147</a>.</div>
 
 <h3>Notes, not gaps</h3>
 
