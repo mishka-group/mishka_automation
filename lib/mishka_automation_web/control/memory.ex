@@ -26,6 +26,9 @@ defmodule MishkaAutomationWeb.Control.Memory do
       through `:master_control_memory`). Each row's numbers are a
       `MishkaAutomationWeb.Control.MemoryNumbers` this part updates each second.
 
+  The part follows the sites that may run memory (`MishkaAutomation.Memory.sites_key/0`): a site
+  taken off the list in another tab hides the part, or its rows, at once.
+
   The Control room calls `attach/1` in `mount/3`, hands every `"memory_"` event to `event/3`, and
   draws `part/1`. The part's messages (the numbers, a press seen on another page, an Undo) are
   answered by its own `handle_info` hook and never reach the page.
@@ -38,7 +41,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   alias MishkaAutomation.{Memory, MemoryWorkflow, Topics, Workflow}
   alias MishkaAutomation.Memory.{Control, Nodes}
-  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Settings.{Defaults, Store}
   alias MishkaAutomation.Workflow.Page.MemoryCapForm
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Control.{MemoryNodes, MemoryNumbers}
@@ -71,19 +74,21 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   def attach(socket, opts) do
     user = socket.assigns.current_user
+    fixed? = Keyword.has_key?(opts, :sites)
     sites = Keyword.get_lazy(opts, :sites, fn -> sites(user) end)
-
     nodes? = Keyword.get(opts, :nodes, true) and AdminSite.master?(user)
 
     if connected?(socket) do
       sites
       |> Enum.flat_map(&Topics.memory/1)
       |> Enum.concat(if nodes?, do: [Nodes.topic()], else: [])
+      |> Enum.concat(if fixed?, do: [], else: Store.topics(nil))
       |> Enum.each(&Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
     end
 
     memory = %{
       sites: sites,
+      fixed?: fixed?,
       nodes?: nodes?,
       nodes: MapSet.new(),
       site_id: user.site_id,
@@ -128,6 +133,13 @@ defmodule MishkaAutomationWeb.Control.Memory do
     {:halt, assign(socket, :memory, %{memory | levels: Map.put(levels, site_id, fresh)})}
   end
 
+  defp info({:automation_settings, _site_id, key}, %{assigns: %{memory: memory}} = socket) do
+    case key == Memory.sites_key() and not memory.fixed? do
+      true -> {:cont, resited(socket)}
+      false -> {:cont, socket}
+    end
+  end
+
   defp info({:automation_memory_node, level}, socket) do
     %{memory: memory} = socket.assigns
     nodes = MemoryNodes.heard(memory.nodes, level)
@@ -170,6 +182,33 @@ defmodule MishkaAutomationWeb.Control.Memory do
       {:halt, row_press(socket, id, state, MishkaAutomationWeb.Library.ToolChanges.undo_reason())}
 
   defp info(_message, socket), do: {:cont, socket}
+
+  # The sites that may run memory changed in another tab: the part follows the new list, so a
+  # site taken off it is hidden at once and one put on it is drawn.
+  defp resited(socket) do
+    %{memory: memory, current_user: user} = socket.assigns
+    now = sites(user)
+    {gone, came} = {memory.sites -- now, now -- memory.sites}
+
+    gone
+    |> Enum.flat_map(&Topics.memory/1)
+    |> Enum.each(&Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, &1))
+
+    came
+    |> Enum.flat_map(&Topics.memory/1)
+    |> Enum.each(&Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+
+    if gone != [] or came != [],
+      do: send_update(MishkaGervaz.Table.Web.Live, id: @table, gervaz_refresh: true)
+
+    assign(socket, :memory, %{
+      memory
+      | sites: now,
+        states: Map.new(now, &{&1, Control.site_state(&1)}),
+        caps: Map.new(now, &{&1, Defaults.memory(&1).at_once}),
+        levels: Map.take(memory.levels, now)
+    })
+  end
 
   defp fresh(nodes, now),
     do: Map.filter(nodes, fn {_node, {at, _level}} -> now - at <= @stale_ms end)
@@ -409,11 +448,14 @@ defmodule MishkaAutomationWeb.Control.Memory do
       title: gettext("Pause memory runs on %{site}?", site: site_name(site_id)),
       body:
         gettext(
-          "New memory starts are refused: a webhook answers 503 and its caller tries again later. Runs in flight finish. Say why: it is kept in the activity log."
+          "New memory starts are refused: a webhook answers 503 and its caller tries again later. Runs in flight finish. A reason, when you give one, is kept in the activity log."
         ),
       tone: :warn,
       confirm_label: gettext("Pause memory runs"),
-      reason: [label: gettext("Why"), placeholder: gettext("The shop's database is down")]
+      reason: [
+        label: gettext("Why (optional)"),
+        placeholder: gettext("The shop's database is down")
+      ]
     ]
 
   defp site_question("durable", site_id),
@@ -425,7 +467,10 @@ defmodule MishkaAutomationWeb.Control.Memory do
         ),
       tone: :info,
       confirm_label: gettext("Move to durable"),
-      reason: [label: gettext("Why"), placeholder: gettext("We need every run traced today")]
+      reason: [
+        label: gettext("Why (optional)"),
+        placeholder: gettext("We need every run traced today")
+      ]
     ]
 
   defp site_question("on", site_id),
@@ -434,7 +479,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
       body: gettext("New starts run in memory again, each workflow as its own state says."),
       tone: :info,
       confirm_label: gettext("Turn on again"),
-      reason: [label: gettext("Why"), placeholder: gettext("The database is back")]
+      reason: [label: gettext("Why (optional)"), placeholder: gettext("The database is back")]
     ]
 
   defp site_question("cancelled", site_id),
@@ -458,7 +503,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
         ),
       tone: :warn,
       confirm_label: gettext("Pause"),
-      reason: [label: gettext("Why"), placeholder: gettext("Too many orders at once")]
+      reason: [label: gettext("Why (optional)"), placeholder: gettext("Too many orders at once")]
     ]
 
   defp row_question("durable", workflow),
@@ -470,7 +515,10 @@ defmodule MishkaAutomationWeb.Control.Memory do
         ),
       tone: :info,
       confirm_label: gettext("Move to durable"),
-      reason: [label: gettext("Why"), placeholder: gettext("We need to trace a failure")]
+      reason: [
+        label: gettext("Why (optional)"),
+        placeholder: gettext("We need to trace a failure")
+      ]
     ]
 
   defp row_question("on", workflow),
@@ -479,7 +527,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
       body: gettext("Its new starts run in memory again."),
       tone: :info,
       confirm_label: gettext("Turn on again"),
-      reason: [label: gettext("Why")]
+      reason: [label: gettext("Why (optional)")]
     ]
 
   defp row_question("cancelled", workflow),

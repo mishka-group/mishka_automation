@@ -50,11 +50,12 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
   @doc "The panel."
   def panel(assigns) do
     workflow = assigns.workflow
-    site_state = Control.site_state(workflow.site_id)
+    on? = Memory.on?(workflow.site_id)
+    site_state = if on?, do: Control.site_state(workflow.site_id), else: :off
 
     assigns =
       assign(assigns,
-        on?: Memory.on?(workflow.site_id),
+        on?: on?,
         live?: workflow.live_mode == :memory,
         site_state: site_state,
         pill: MemoryRows.row_state(site_state, workflow.memory_state),
@@ -83,7 +84,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
           <Components.glyph name="bolt" size={15} />
         </span>
         <h2 class={["m-0 flex-auto text-base font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("How it runs: in memory")}
+          {head(@on?)}
         </h2>
         <Components.pill
           :if={@live?}
@@ -224,6 +225,9 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
     </section>
     """
   end
+
+  defp head(true), do: gettext("How it runs: in memory")
+  defp head(false), do: gettext("How it runs: durable until memory runs are on for this site")
 
   defp in_flight(workflow) do
     Admission.workflows() |> Map.get(workflow.site_id, %{}) |> Map.get(workflow.id, 0)

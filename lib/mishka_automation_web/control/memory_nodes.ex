@@ -29,7 +29,6 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
   alias MishkaCmsCoreWeb.Live.Admin.Ask
 
   @table "control-memory-nodes"
-  @undo_ms 15_000
   @presses %{"closed" => :closed, "opened" => :opened, "cancelled" => :cancelled}
 
   @doc "The id of the tab's gervaz table."
@@ -97,7 +96,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
     end
   end
 
-  defp undo_toast(:closed, name), do: [undo: {:memory_node, name}, ms: @undo_ms]
+  defp undo_toast(:closed, name), do: [undo: {:memory_node, name}]
   defp undo_toast(_kind, _name), do: []
 
   defp done(:closed, name, _count),
@@ -127,7 +126,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
         ),
       tone: :warn,
       confirm_label: gettext("Stop taking them"),
-      reason: [label: gettext("Why"), placeholder: gettext("A deploy")]
+      reason: [label: gettext("Why (optional)"), placeholder: gettext("A deploy")]
     ]
 
   defp question("opened", name),
@@ -136,7 +135,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
       body: gettext("It takes new memory starts again."),
       tone: :info,
       confirm_label: gettext("Take them again"),
-      reason: [label: gettext("Why"), placeholder: gettext("The deploy is done")]
+      reason: [label: gettext("Why (optional)"), placeholder: gettext("The deploy is done")]
     ]
 
   defp question("cancelled", name),

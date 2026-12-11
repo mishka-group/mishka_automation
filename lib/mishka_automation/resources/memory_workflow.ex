@@ -139,7 +139,8 @@ defmodule MishkaAutomation.MemoryWorkflow do
 
   @doc """
   The rows `actor` may see: their site's memory workflows, or every site's for a master on All
-  sites, with this node's runs in flight and counts. No actor reads nothing.
+  sites, of the sites memory runs are on for, with this node's runs in flight and counts. No actor
+  reads nothing.
   """
   @spec rows(map() | nil) :: [struct()]
   def rows(nil), do: []
@@ -150,7 +151,10 @@ defmodule MishkaAutomation.MemoryWorkflow do
     all_sites? = is_nil(actor.site_id)
     names = if all_sites?, do: site_names(), else: %{}
 
-    workflows = workflows(actor)
+    on =
+      MapSet.new(List.wrap(MishkaCmsCore.Settings.get(MishkaAutomation.Memory.sites_key(), [])))
+
+    workflows = actor |> workflows() |> Enum.filter(&MapSet.member?(on, &1.site_id))
 
     site_states =
       workflows |> Enum.map(& &1.site_id) |> Enum.uniq() |> Map.new(&{&1, Control.site_state(&1)})

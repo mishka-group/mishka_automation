@@ -96,6 +96,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     assert text(view, "[data-testid=memory-minute-#{id}]") =~ "6 ended"
 
     view |> element("[data-testid=memory-pause-#{id}]") |> render_click()
+    assert render(view) =~ "Why (optional)"
     render_submit(view, "question_confirm", %{"reason" => "Too many orders"})
     assert reread(ctx).memory_state == :paused
 
@@ -153,6 +154,15 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     {:ok, _off} = Settings.put(Memory.sites_key(), [])
     view = open(ctx.admin, ctx.workflow)
     assert has_element?(view, "[data-testid=memory-panel-off]", "it runs durable until")
+
+    assert has_element?(
+             view,
+             "[data-testid=memory-panel] h2",
+             "durable until memory runs are on for this site"
+           )
+
+    assert text(view, "[data-testid=memory-state-#{ctx.workflow.id}]") ==
+             "Runs durable: memory is off for this site"
 
     durable = create_workflow!(%{project_id: ctx.project.id, name: "Durable"}, opts(ctx))
     refute has_element?(open(ctx.admin, durable), "[data-testid=memory-panel]")

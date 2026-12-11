@@ -235,6 +235,21 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     refute has_element?(picked, "[data-testid=control-memory-pick]")
   end
 
+  test "a site taken off the memory sites in another tab hides the part and its rows at once",
+       ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    view = open(master)
+    assert has_element?(view, "[data-testid=memory-workflow-#{ctx.workflow.id}]")
+
+    {:ok, _off} = MishkaAutomation.Settings.Store.put(master, nil, Memory.sites_key(), [])
+    refute has_element?(view, "[data-testid=control-memory]")
+
+    {:ok, _on} =
+      MishkaAutomation.Settings.Store.put(master, nil, Memory.sites_key(), [ctx.site.id])
+
+    assert has_element?(view, "[data-testid=control-memory]")
+  end
+
   describe "the Servers tab" do
     setup do
       on_exit(fn -> MishkaAutomation.Memory.Admission.open() end)

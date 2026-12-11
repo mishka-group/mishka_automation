@@ -56,9 +56,15 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
 
   @doc """
   A row's pill: its own state, or its site's when the site paused its memory runs or moved them to
-  durable and the workflow's own is not stricter (`MishkaAutomation.Memory.Control.state/2`).
+  durable and the workflow's own is not stricter (`MishkaAutomation.Memory.Control.state/2`);
+  `:off` for a site a master has not turned memory runs on for, whose starts run durable.
   """
   @spec row_state(atom() | nil, atom() | nil) :: map()
+  def row_state(:off, _own),
+    do:
+      Design.tone(:blue)
+      |> Map.merge(%{label: gettext("Runs durable: memory is off for this site"), pulse: nil})
+
   def row_state(site, own) do
     case {site, MishkaAutomation.Memory.Control.state(site || :on, own)} do
       {:paused, :paused} when own != :paused ->
