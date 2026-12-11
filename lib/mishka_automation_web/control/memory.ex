@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
       sites
       |> Enum.flat_map(&Topics.memory/1)
       |> Enum.concat(if nodes?, do: [Nodes.topic()], else: [])
-      |> Enum.concat(if fixed?, do: [], else: Store.topics(nil))
+      |> Enum.concat(if fixed?, do: fixed_topics(sites), else: Store.topics(nil))
       |> Enum.each(&Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
     end
 
@@ -94,13 +94,17 @@ defmodule MishkaAutomationWeb.Control.Memory do
       site_id: user.site_id,
       states: Map.new(sites, &{&1, Control.site_state(&1)}),
       caps: Map.new(sites, &{&1, Defaults.memory(&1).at_once}),
-      levels: %{}
+      levels: %{},
+      shown: MapSet.new()
     }
 
     socket
     |> assign(:memory, memory)
     |> attach_hook(:automation_memory, :handle_info, &info/2)
   end
+
+  # A workflow page follows its site's settings (the memory sites, the site's memory state).
+  defp fixed_topics(sites), do: sites |> Enum.flat_map(&Store.topics/1) |> Enum.uniq()
 
   defp sites(%{site_id: nil}) do
     active = MapSet.new(SiteState.get_active_sites(), & &1.id)
@@ -128,9 +132,14 @@ defmodule MishkaAutomationWeb.Control.Memory do
       )
 
     fresh = fresh(Map.get(levels, site_id), now)
-    Enum.each(rows(level, before, fresh), &send_update(MemoryNumbers, &1))
+    level |> rows(before, fresh) |> Enum.each(&numbers(memory, &1))
 
     {:halt, assign(socket, :memory, %{memory | levels: Map.put(levels, site_id, fresh)})}
+  end
+
+  defp info({:memory_rows_shown, ids, page?}, %{assigns: %{memory: memory}} = socket) do
+    shown = if page?, do: MapSet.new(ids), else: MapSet.union(memory.shown, MapSet.new(ids))
+    {:halt, assign(socket, :memory, %{memory | shown: shown})}
   end
 
   defp info({:automation_settings, _site_id, key}, %{assigns: %{memory: memory}} = socket) do
@@ -223,6 +232,16 @@ defmodule MishkaAutomationWeb.Control.Memory do
     })
   end
 
+  # A workflow page hands its row's numbers to the page, which gives them to its open tab; the
+  # Control room sends them to the rows its table shows (`{:memory_rows_shown, ids, page?}`, from
+  # `MishkaAutomation.MemoryWorkflow`'s read), so no number goes to a row that is not drawn.
+  defp numbers(%{fixed?: true}, row), do: send(self(), {:memory_numbers, row})
+
+  defp numbers(%{shown: shown}, row) do
+    if MapSet.member?(shown, row[:workflow_id]),
+      do: send_update(MemoryNumbers, Keyword.delete(row, :workflow_id))
+  end
+
   defp fresh(nodes, now),
     do: Map.filter(nodes, fn {_node, {at, _level}} -> now - at <= @stale_ms end)
 
@@ -240,6 +259,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
       [
         id: "memory-numbers-#{workflow_id}",
+        workflow_id: workflow_id,
         in_flight: Enum.sum(Enum.map(shared, &Map.get(&1, :in_flight, 0))),
         counts:
           Enum.reduce(

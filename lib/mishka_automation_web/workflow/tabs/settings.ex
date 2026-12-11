@@ -10,7 +10,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   (`MishkaAutomationWeb.Workflow.MemoryPanel`); and the Danger zone, Archive and Delete, which the
   page asks about first. A person who may not change it reads the same values without the form's buttons.
 
-  The page tells it when the form holds changes (`send_update/2` with `dirty:`).
+  The page tells it when the form holds changes (`send_update/2` with `dirty:`), and hands it what
+  it hears (`heard:`): "How it runs" takes its workflow's numbers each second (`{:memory_numbers,
+  row}`, from `MishkaAutomationWeb.Control.Memory`) and is drawn again when its site's memory runs
+  are turned on or off or its site's memory state changes (`{:automation_settings, site, key}`).
   """
 
   use Phoenix.LiveComponent
@@ -25,6 +28,23 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaGervaz.UIAdapters.Tailwind
 
   @impl true
+  def update(%{heard: {:memory_numbers, row}}, socket) do
+    case row[:workflow_id] == socket.assigns.workflow.id do
+      true ->
+        {:ok, assign(socket, :memory_numbers, Map.new(Keyword.take(row, [:in_flight, :counts])))}
+
+      false ->
+        {:ok, socket}
+    end
+  end
+
+  def update(%{heard: {:automation_settings, _site_id, key}}, socket) do
+    case key in [MishkaAutomation.Memory.sites_key(), MishkaAutomation.Memory.Control.state_key()] do
+      true -> {:ok, update(socket, :memory_seen, &(&1 + 1))}
+      false -> {:ok, socket}
+    end
+  end
+
   def update(%{heard: _message}, socket), do: {:ok, socket}
   def update(%{changed: true}, socket), do: {:ok, socket}
   def update(%{dirty: dirty?}, socket), do: {:ok, assign(socket, :dirty, dirty?)}
@@ -36,6 +56,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
       |> assign(workflow: assigns.record, context: assigns.context)
       |> assign_new(:dirty, fn -> false end)
       |> assign_new(:round, fn -> 0 end)
+      |> assign_new(:memory_seen, fn -> 0 end)
+      |> assign_new(:memory_numbers, fn -> nil end)
       |> read_once()
 
     {:ok, new_socket}
@@ -151,6 +173,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
           actor={@context.actor}
           may?={@may?}
           round={@round}
+          seen={@memory_seen}
+          numbers={@memory_numbers}
         />
         <section
           :if={@may?}

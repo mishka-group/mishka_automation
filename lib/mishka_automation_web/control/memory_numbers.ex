@@ -10,8 +10,10 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
   start the site or the workflow moved to durable, or a full limit spilled), and its run time p50
   and p99 from the buckets (`MishkaAutomation.Memory.Stats.percentile/2`). The row draws it with the numbers of
   its read; afterwards `MishkaAutomationWeb.Control.Memory` sends it every node's numbers each
-  second (`send_update/2` with `in_flight` and `counts`), so the row's stream item is never drawn
-  again for a number.
+  second (`send_update/2` with `in_flight` and `counts`), only to the rows its table shows, so the
+  row's stream item is never drawn again for a number. A workflow's "How it runs" panel draws it
+  `labelled`, with "In flight now / cap" and "In the last minute" over the numbers, and hands it
+  the numbers as it draws (`MishkaAutomationWeb.Workflow.MemoryPanel`).
   """
 
   use Phoenix.LiveComponent
@@ -24,8 +26,9 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
   def update(assigns, socket) do
     new_socket =
       socket
-      |> assign(Map.take(assigns, [:id, :workflow_id, :cap, :in_flight, :counts]))
+      |> assign(Map.take(assigns, [:id, :workflow_id, :cap, :in_flight, :counts, :labelled]))
       |> assign_new(:cap, fn -> nil end)
+      |> assign_new(:labelled, fn -> false end)
 
     {:ok, new_socket}
   end
@@ -52,6 +55,9 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
         data-testid={"memory-in-flight-#{@workflow_id}"}
       >
         <Components.card_label>{gettext("In flight / cap")}</Components.card_label>
+        <span :if={@labelled} class="mb-0.5 block text-[10.5px] font-bold text-[#6f6d68]">
+          {gettext("In flight now / cap")}
+        </span>
         <span class={["font-bold text-[#17161a]", Components.mono_font()]}>
           {@in_flight || 0}<span class="font-medium text-[#8a8780]"> / {@cap || gettext("site's")}</span>
         </span>
@@ -70,6 +76,9 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
         data-testid={"memory-minute-#{@workflow_id}"}
       >
         <Components.card_label>{gettext("Last minute")}</Components.card_label>
+        <span :if={@labelled} class="mb-0.5 block text-[10.5px] font-bold text-[#6f6d68]">
+          {gettext("In the last minute")}
+        </span>
         <span :if={@started == 0 and @refused == 0 and @spilled == 0} class="text-[#8a8780]">
           {gettext("Nothing yet")}
         </span>

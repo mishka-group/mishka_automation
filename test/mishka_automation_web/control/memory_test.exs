@@ -119,6 +119,25 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     "15 ended 14 well 1 failed 4 refused"
   end
 
+  test "a level naming a workflow the table does not draw sends no number to a missing row",
+       ctx do
+    view = open(ctx.admin)
+    # LiveView says at debug level that a send_update found no component.
+    :ok = Logger.put_application_level(:phoenix_live_view, :debug)
+    on_exit(fn -> Logger.delete_application_level(:phoenix_live_view) end)
+    gone = Ecto.UUID.generate()
+
+    log =
+      ExUnit.CaptureLog.capture_log([level: :debug], fn ->
+        level(ctx.site.id, node(), 1, %{gone => %{in_flight: 1, started: 2, ok: 2}})
+        render(view)
+        render(view)
+      end)
+
+    refute log =~ "send_update failed"
+    assert text(view, "[data-testid=control-memory-ended] [data-role=value]") == "2"
+  end
+
   test "a row's numbers go back to nothing once its node stops naming the workflow", ctx do
     view = open(ctx.admin)
     id = ctx.workflow.id

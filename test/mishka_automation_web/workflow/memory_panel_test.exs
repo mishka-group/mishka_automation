@@ -98,6 +98,8 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     render(view)
     assert text(view, "[data-testid=memory-minute-#{id}]") =~ "6 ended"
     assert text(view, "[data-testid=memory-time-#{id}]") == "p50 ≤ 10 ms · p99 ≤ 1 s"
+    assert text(view, "[data-testid=memory-minute-#{id}]") =~ "In the last minute"
+    assert text(view, "[data-testid=memory-in-flight-#{id}]") =~ "In flight now / cap"
 
     view |> element("[data-testid=memory-pause-#{id}]") |> render_click()
     assert render(view) =~ "Why (optional)"
@@ -196,6 +198,59 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
       {:ok, plan} = Plan.fetch(published.live_version_id)
       assert %{on_full: "reject", sample_every: 7, keep_failure_input: true} = plan.memory
     end
+  end
+
+  test "follows its site's memory switch from another tab, with no reload", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    view = open(ctx.admin, ctx.workflow)
+    id = ctx.workflow.id
+    assert text(view, "[data-testid=memory-state-#{id}]") == "In memory"
+
+    {:ok, _off} = MishkaAutomation.Settings.Store.put(master, nil, Memory.sites_key(), [])
+    render(view)
+    render(view)
+
+    assert has_element?(view, "[data-testid=memory-panel-off]", "it runs durable until")
+
+    assert text(view, "[data-testid=memory-state-#{id}]") ==
+             "Runs durable: memory is off for this site"
+
+    {:ok, _on} =
+      MishkaAutomation.Settings.Store.put(master, nil, Memory.sites_key(), [ctx.site.id])
+
+    render(view)
+    render(view)
+    refute has_element?(view, "[data-testid=memory-panel-off]")
+    assert text(view, "[data-testid=memory-state-#{id}]") == "In memory"
+  end
+
+  test "on another tab, its numbers go to no panel that is not drawn", ctx do
+    path = MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id, "runs")
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), ctx.admin), path)
+    # LiveView says at debug level that a send_update found no component.
+    :ok = Logger.put_application_level(:phoenix_live_view, :debug)
+    on_exit(fn -> Logger.delete_application_level(:phoenix_live_view) end)
+
+    log =
+      ExUnit.CaptureLog.capture_log([level: :debug], fn ->
+        Phoenix.PubSub.broadcast(
+          MishkaCmsCore.PubSub,
+          Level.topic(ctx.site.id),
+          {:automation_memory_level,
+           %{
+             node: node(),
+             site_id: ctx.site.id,
+             in_flight: 1,
+             per_second: 1,
+             workflows: %{ctx.workflow.id => %{in_flight: 1, started: 1, ok: 1}}
+           }}
+        )
+
+        render(view)
+        render(view)
+      end)
+
+    refute log =~ "send_update failed"
   end
 
   test "links to its kept memory runs on the Runs page", ctx do

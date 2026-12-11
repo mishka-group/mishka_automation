@@ -16,7 +16,9 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
       them to `MishkaAutomationWeb.Control.Memory`, attached for the workflow's site, which also
       sends the numbers.
     * **Its numbers**: runs in flight against its cap and the last minute's, with p50 and p99
-      (`MishkaAutomationWeb.Control.MemoryNumbers`), every node's each second.
+      (`MishkaAutomationWeb.Control.MemoryNumbers`, labelled), every node's each second, which
+      the page hands it (`numbers`). It is drawn again when its site's memory runs are turned on
+      or off (`seen`).
     * **Its cap** (`MishkaAutomation.Workflow.Page.MemoryCapForm`), saved with Undo, and **when it
       is full**, the live version's `on_full`.
     * **Its memory limits** (`MishkaAutomation.Workflow.Page.MemoryLimitsForm`, #163): when it
@@ -51,6 +53,8 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
   attr(:actor, :map, required: true)
   attr(:may?, :boolean, required: true)
   attr(:round, :integer, default: 0)
+  attr(:seen, :integer, default: 0, doc: "Moves when its site's memory settings changed.")
+  attr(:numbers, :map, default: nil, doc: "Every node's numbers of it, as the page last heard.")
 
   @doc "The panel."
   def panel(assigns) do
@@ -66,8 +70,8 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         pill: MemoryRows.row_state(site_state, workflow.memory_state),
         own_on?: workflow.memory_state in [nil, :on],
         site_held?: site_state != :on,
-        in_flight: in_flight(workflow),
-        counts: Stats.counts(workflow.id),
+        in_flight: (assigns.numbers && assigns.numbers[:in_flight]) || in_flight(workflow),
+        counts: (assigns.numbers && assigns.numbers[:counts]) || Stats.counts(workflow.id),
         cap_form: "memory-cap-#{workflow.id}-#{assigns.round}-#{workflow.memory_at_once}",
         limits: MemoryLimitsForm.defaults(workflow.draft),
         limits_form: "memory-limits-#{workflow.id}-#{assigns.round}",
@@ -132,6 +136,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
           cap={@workflow.memory_at_once}
           in_flight={@in_flight}
           counts={@counts}
+          labelled
         />
       </div>
 

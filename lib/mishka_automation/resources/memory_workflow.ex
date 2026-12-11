@@ -115,7 +115,9 @@ defmodule MishkaAutomation.MemoryWorkflow do
                  max_page_size: 50
 
       prepare fn query, context ->
-        Ash.DataLayer.Simple.set_data(query, __MODULE__.rows(context.actor))
+        query
+        |> Ash.DataLayer.Simple.set_data(__MODULE__.rows(context.actor))
+        |> Ash.Query.after_action(&__MODULE__.shown/2)
       end
     end
   end
@@ -135,6 +137,18 @@ defmodule MishkaAutomation.MemoryWorkflow do
     attribute :memory_at_once, :integer, public?: true
     attribute :in_flight, :integer, public?: true, default: 0
     attribute :counts, :map, public?: true, default: %{}
+  end
+
+  @doc """
+  Tells the page that read them which rows its table draws, `{:memory_rows_shown, ids, page?}`:
+  the read runs in the page's own process, and a read of a page (`page?`) replaces what was
+  drawn, while another read (a row read again) only adds to it. The Control room sends each
+  second's numbers only to those rows (`MishkaAutomationWeb.Control.Memory`).
+  """
+  @spec shown(Ash.Query.t(), [struct()]) :: {:ok, [struct()]}
+  def shown(query, records) do
+    send(self(), {:memory_rows_shown, Enum.map(records, & &1.id), query.page not in [nil, false]})
+    {:ok, records}
   end
 
   @doc """
