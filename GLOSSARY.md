@@ -283,6 +283,11 @@ minute before, weighed by how much of it is still in the last 60 seconds, so the
 instead of falling to zero each minute. p50 and p99 come from run time buckets counted with them.
 _Avoid_: this minute, per-minute window
 
+**Server cap (memory runs)**:
+The most memory runs one server holds in flight, every site together: a master's setting in
+Settings, Memory runs, never above the app's ceiling (`MishkaAutomation.Memory.NodeCap`).
+_Avoid_: node limit, global cap, cluster cap (#159 is the cluster's)
+
 **Servers tab (memory runs)**:
 The master's tab of the Control room's Memory runs part: each node heard in the last 5 seconds, its
 in flight, cap, starts a second and refused, and Stop taking memory runs, Take them again and

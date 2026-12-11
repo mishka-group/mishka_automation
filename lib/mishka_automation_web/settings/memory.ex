@@ -14,13 +14,17 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   not saved" while the picks differ from what is kept. A master with one site picked in the top
   bar sees whether memory runs are on for it and the same list. A site admin reads whether memory
   runs are on for their site, and that a master chooses.
+
+  A master also keeps each server's cap here (`MishkaAutomation.Settings.NodeCapForm`, for every
+  server, `MishkaAutomation.Memory.NodeCap`): Save the cap, with Undo; a site admin never sees it.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Memory
-  alias MishkaAutomation.Settings.SitesForm
+  alias MishkaAutomation.Memory.NodeCap
+  alias MishkaAutomation.Settings.{NodeCapForm, SitesForm, Store}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Settings
@@ -29,7 +33,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   @form "memory-sites"
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, round: 0, dirty?: false)}
+  def mount(socket), do: {:ok, assign(socket, round: 0, cap_round: 0, dirty?: false)}
 
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
@@ -52,6 +56,25 @@ defmodule MishkaAutomationWeb.Settings.Memory do
     assign(socket, round: socket.assigns.round + 1, dirty?: false)
   end
 
+  defp heard(socket, {:form_saved, _mode, %NodeCapForm{} = saved}) do
+    Toast.send_toast(:ok, cap_done(saved.node_at_once), undo: {:memory_node_cap, saved.before})
+    assign(socket, :cap_round, socket.assigns.cap_round + 1)
+  end
+
+  defp heard(socket, {:toast_undo, {:memory_node_cap, before}}) do
+    master = SitesForm.master(socket.assigns.context[:actor])
+
+    case master && Store.put(master, nil, NodeCap.key(), before) do
+      {:ok, _back} -> Toast.send_toast(:info, cap_done(before))
+      _refused -> Toast.send_toast(:error, gettext("The cap could not be put back."))
+    end
+
+    assign(socket, :cap_round, socket.assigns.cap_round + 1)
+  end
+
+  defp heard(socket, {:settings_changed, "automation.memory.node_at_once"}),
+    do: assign(socket, :cap_round, socket.assigns.cap_round + 1)
+
   defp heard(socket, {:settings_changed, "automation.memory.sites"}) do
     case socket.assigns.dirty? do
       false -> assign(socket, :round, socket.assigns.round + 1)
@@ -70,6 +93,15 @@ defmodule MishkaAutomationWeb.Settings.Memory do
 
   defp sites, do: List.wrap(Settings.get(Memory.sites_key(), []))
 
+  defp cap_done(nil),
+    do:
+      gettext("Each server holds at most %{count} memory runs at once, the app's ceiling.",
+        count: NodeCap.ceiling()
+      )
+
+  defp cap_done(cap),
+    do: gettext("Each server holds at most %{count} memory runs at once.", count: cap)
+
   @impl true
   def render(assigns) do
     site_id = assigns.context[:site_id]
@@ -81,7 +113,9 @@ defmodule MishkaAutomationWeb.Settings.Memory do
         on?: Memory.on?(site_id),
         site_id: site_id,
         master: SitesForm.master(assigns.context[:actor]),
-        form_id: "#{@form}-#{assigns.round}"
+        form_id: "#{@form}-#{assigns.round}",
+        cap_form: "memory-node-cap-#{assigns.cap_round}",
+        node_cap: Settings.get(NodeCap.key(), nil)
       )
 
     ~H"""
@@ -157,6 +191,44 @@ defmodule MishkaAutomationWeb.Settings.Memory do
           >
             {gettext("A master chooses the sites that may run workflows in memory.")}
           </p>
+        </section>
+
+        <section
+          :if={@master != nil}
+          class="mt-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-4 py-3"
+          data-testid="settings-memory-node-cap"
+        >
+          <div class="flex flex-wrap items-center gap-2.5">
+            <Frame.tile tone={:n} icon="server" size={30} />
+            <span class="min-w-0 flex-auto text-[13px] font-bold text-[#17161a]">
+              {gettext("Each server's cap")}
+            </span>
+            <Components.action_button
+              variant={:primary}
+              type="submit"
+              form={@cap_form <> "-form"}
+              class="h-8! text-[12.5px]!"
+              data-testid="settings-memory-node-cap-save"
+            >
+              {gettext("Save the cap")}
+            </Components.action_button>
+          </div>
+          <div class="mt-3">
+            <.live_component
+              module={MishkaGervaz.Form.Web.Live}
+              id={@cap_form}
+              resource={NodeCapForm}
+              current_user={@master}
+              submit={:external}
+              defaults={%{node_at_once: @node_cap}}
+            />
+            <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
+              {gettext(
+                "The app's ceiling is %{count}. A lower cap holds from the next start; the runs in flight finish.",
+                count: NodeCap.ceiling()
+              )}
+            </p>
+          </div>
         </section>
       </Frame.part>
     </div>

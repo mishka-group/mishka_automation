@@ -482,6 +482,34 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       refute has_element?(scripts, "[data-testid$=-master-only]")
     end
 
+    test "a master keeps each server's cap with Undo, and a site admin never sees it", ctx do
+      key = MishkaAutomation.Memory.NodeCap.key()
+
+      on_exit(fn ->
+        MishkaCmsCore.Settings.put(key, nil)
+        MishkaAutomation.Memory.NodeCap.refresh()
+      end)
+
+      view = open(ctx.conn, @memory)
+      assert has_element?(view, "[data-testid=settings-memory-node-cap]", "Each server's cap")
+
+      view
+      |> form("[data-testid=settings-memory-node-cap] form", %{
+        "form" => %{"node_at_once" => "2000"}
+      })
+      |> render_submit()
+
+      settled(view)
+      assert MishkaCmsCore.Settings.get(key, nil) == 2000
+      assert render(view) =~ "Each server holds at most 2000 memory runs at once."
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      settled(view)
+      assert MishkaCmsCore.Settings.get(key, nil) == nil
+
+      refute has_element?(open(ctx.site_conn, @memory), "[data-testid=settings-memory-node-cap]")
+    end
+
     test "a site admin reads whether memory runs are on, and that a master chooses", ctx do
       MishkaCmsCore.Settings.put(@memory_sites, [])
       view = open(ctx.site_conn, @memory)

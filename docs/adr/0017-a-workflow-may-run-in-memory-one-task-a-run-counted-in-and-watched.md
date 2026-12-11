@@ -85,7 +85,17 @@ function call a step in a task took 0.73 s.
     seconds, and each run lands in a run time bucket in the same counter write, from which p50
     and p99 are read (`Memory.Stats.percentile/2`). Each node also sends its own numbers on
     `automation:memory:nodes` (`Memory.Nodes`), read by the master's Servers tab, whose presses
-    close or open that node's gate (not saved) or stop its runs.
+    close or open that node's gate (not saved) or stop its runs. The numbers go only where they
+    are drawn: the Control room sends each row's to the rows its table's last read drew, and a
+    workflow page hands its own to its open tab, which draws them in "How it runs"; that panel
+    also follows its site's memory settings live.
+13. **Each server's cap is a master's setting, read from a persistent term.** A master keeps it
+    in Settings, Memory runs (`automation.memory.node_at_once`, every server), never above the
+    app's `ceilings.memory_at_once_node`, which holds while none is kept (`Memory.NodeCap`). A
+    start and the Keeper's numbers each second read it from a persistent term, put again only
+    when the setting changes (each node's Keeper hears `setting:updated`); before the core's
+    settings are loaded it answers the ceiling. A site's share (`memory_share` percent) stays a
+    share of the ceiling: the server's cap holds over it anyway.
 12. **A CMS event of a memory workflow starts its run with no read.** Each node keeps a site's
     listening triggers of each event for 30 seconds, renewed by one caller, forgotten on any change
     of a trigger or a workflow of the site.

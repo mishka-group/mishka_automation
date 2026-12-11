@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   settings page. Registered in `MishkaAutomation.Application`.
 
   It also declares the master-only list of the sites that may run workflows in memory
-  (`MishkaAutomation.Memory.sites_key/0`, ADR 0017) and, for each script language that is not on by default
+  (`MishkaAutomation.Memory.sites_key/0`, ADR 0017), each server's memory cap
+  (`MishkaAutomation.Memory.NodeCap.key/0`, a master's, drawn on the same Settings part) and, for each script language that is not on by default
   (`MishkaAutomation.ScriptLanguage`, such as Elixir), the master-only list of the sites that may
   write it (`MishkaAutomation.ScriptLanguages.sites_key/1`, scope `:master`, site ids). It is not
   drawn on the CMS's settings page (`visible: false`), where it could only be typed as ids: a
@@ -53,8 +54,25 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         permission: @areas
       )
-      | [memory_sites() | language_sites()]
+      | [memory_sites(), node_cap() | language_sites()]
     ]
+  end
+
+  defp node_cap do
+    Settings.define(MishkaAutomation.Memory.NodeCap.key(), :integer,
+      default: nil,
+      min: 1,
+      scope: :master,
+      category: "automation",
+      source: :plugin,
+      group: gettext_noop("Memory runs"),
+      visible: false,
+      label: gettext_noop("Memory runs at once on each server"),
+      description:
+        gettext_noop(
+          "Every server holds at most this many memory runs in flight; empty: the app's ceiling. Set on Automation's Settings page, Memory runs."
+        )
+    )
   end
 
   defp memory_sites do

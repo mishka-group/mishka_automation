@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Memory.Nodes do
       %{
         node: :"a@host",
         in_flight: 12,        # its runs in flight, of every site
-        cap: 10_000,          # the most it holds at once (`memory_at_once_node`, from the config)
+        cap: 10_000,          # the most it holds at once (`MishkaAutomation.Memory.NodeCap`)
         per_second: 40,       # its starts in the last full second
         refused: 3,           # refused since its last flush (at most a minute)
         schedulers: 8,        # schedulers online
@@ -25,8 +25,7 @@ defmodule MishkaAutomation.Memory.Nodes do
   once (`closed/1`).
   """
 
-  alias MishkaAutomation.Memory.{Admission, Plan, Stats}
-  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Memory.{Admission, NodeCap, Plan, Stats}
 
   @table __MODULE__
   @topic "automation:memory:nodes"
@@ -69,7 +68,7 @@ defmodule MishkaAutomation.Memory.Nodes do
     %{
       node: node(),
       in_flight: Admission.in_flight(:node),
-      cap: Map.get(Defaults.shipped().ceilings, :memory_at_once_node, 10_000),
+      cap: NodeCap.get(),
       per_second: Enum.reduce(busy, 0, &(Admission.per_second(&1, second) + &2)),
       refused: refused(),
       schedulers: :erlang.system_info(:schedulers_online),

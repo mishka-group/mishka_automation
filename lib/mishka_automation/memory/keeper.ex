@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Memory.Keeper do
       changed blocklist (`"automation:block_rule:changed"`) and a step type turned off or on
       (`"automation:step_type_switch:changed"`), and drops the gate row of its site, or of every
       site for a setting of every site (`MishkaAutomation.Memory.Gate.drop/1`); a change of a
-      site's memory state also tells `[:mishka_cms, :automation_memory, :gate, :changed]`;
+      site's memory state also tells `[:mishka_cms, :automation_memory, :gate, :changed]`, and
+      one of the server cap puts it again (`MishkaAutomation.Memory.NodeCap.refresh/0`);
     * a cancel another node pressed (`MishkaAutomation.Memory.Control.stop/1`), and a master's
       press for this node (`MishkaAutomation.Memory.Control.on_node/2`);
     * every node's numbers (`MishkaAutomation.Memory.Nodes`), which it keeps in its table.
@@ -53,6 +54,7 @@ defmodule MishkaAutomation.Memory.Keeper do
     Control,
     Gate,
     Level,
+    NodeCap,
     Nodes,
     Plan,
     Stats,
@@ -155,6 +157,7 @@ defmodule MishkaAutomation.Memory.Keeper do
       ) do
     if String.starts_with?(key, "automation."), do: Gate.drop(data.site_id || :all)
     if key == Control.state_key(), do: gate_changed(data.site_id)
+    if key == NodeCap.key(), do: NodeCap.refresh()
     {:noreply, state}
   end
 

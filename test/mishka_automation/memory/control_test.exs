@@ -16,7 +16,8 @@ defmodule MishkaAutomation.Memory.ControlTest do
 
   alias MishkaAutomation.Activity.MemoryActions
   alias MishkaAutomation.{Memory, MemoryAction}
-  alias MishkaAutomation.Memory.{Admission, Control, Nodes}
+  alias MishkaAutomation.Memory.{Admission, Control, NodeCap, Nodes}
+  alias MishkaAutomation.Settings.NodeCapForm
   alias MishkaCmsCore.Settings
 
   @gate [:mishka_cms, :automation_memory, :gate, :changed]
@@ -162,6 +163,76 @@ defmodule MishkaAutomation.Memory.ControlTest do
 
     assert_receive {@released, ^ref, _in_flight, %{pid: ^pid, reason: :cancelled}}
     assert Admission.in_flight(ctx.site.id) == 0
+  end
+
+  describe "each server's cap" do
+    setup do
+      on_exit(fn ->
+        MishkaCmsCore.Settings.put(NodeCap.key(), nil)
+        NodeCap.refresh()
+      end)
+
+      %{master: create_user_with_permissions!(["admin:dashboard:*"])}
+    end
+
+    defp cap!(actor, cap) do
+      :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, "setting:updated")
+
+      saved =
+        NodeCapForm
+        |> Ash.Changeset.for_create(:save, %{node_at_once: cap}, actor: actor)
+        |> Ash.create()
+
+      # The Keeper heard the same notice before this one reached the test; its state call waits
+      # until it has put the cap.
+      assert_receive %Phoenix.Socket.Broadcast{
+        payload: %{data: %{key: "automation.memory.node_at_once"}}
+      }
+
+      _synced = :sys.get_state(MishkaAutomation.Memory.Keeper)
+      saved
+    end
+
+    test "a master's cap holds every start of the server, and the Keeper puts it on the change",
+         ctx do
+      assert NodeCap.get() == NodeCap.ceiling()
+      assert {:ok, %{node_at_once: 1, before: nil}} = cap!(ctx.master, 1)
+
+      assert NodeCap.get() == 1
+      assert MishkaAutomation.Settings.Defaults.memory(ctx.site.id).node == 1
+      assert Nodes.level(MapSet.new()).cap == 1
+
+      pid = held(ctx.plan)
+
+      assert {:error, :node_limit} =
+               Memory.start(ctx.plan, %{"answer" => "hold", "pid" => self()})
+
+      send(pid, :go)
+
+      assert {:ok, %{node_at_once: nil, before: 1}} = cap!(ctx.master, nil)
+      assert NodeCap.get() == NodeCap.ceiling()
+    end
+
+    test "a cap above the ceiling is refused, and a site admin may not keep one", ctx do
+      assert {:error, _over} =
+               NodeCapForm
+               |> Ash.Changeset.for_create(:save, %{node_at_once: NodeCap.ceiling() + 1},
+                 actor: ctx.master
+               )
+               |> Ash.create()
+
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               NodeCapForm
+               |> Ash.Changeset.for_create(:save, %{node_at_once: 5}, actor: admin)
+               |> Ash.create()
+
+      assert MishkaCmsCore.Settings.get(NodeCap.key(), nil) == nil
+      assert NodeCap.held(0) == NodeCap.ceiling()
+      assert NodeCap.held("12") == NodeCap.ceiling()
+    end
   end
 
   describe "a server" do
