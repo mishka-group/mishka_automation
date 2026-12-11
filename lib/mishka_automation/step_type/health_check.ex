@@ -22,6 +22,7 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     kind: :check,
     effect: :none,
     repeat: :harmless,
+    memory: true,
     outcomes: ["healthy", "unhealthy"],
     failures: ["unhealthy"],
     settings: MishkaAutomation.StepType.HealthCheck.Settings

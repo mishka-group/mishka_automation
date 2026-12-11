@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Test.StepTypeCase do
   type says what it hands on (`output/0`), its output shape must be a guarded_struct that names
   every value it holds, and the `output:` example, an output as a run of it gives one, must build
   with that shape. It checks that the context the engine hands its `run/2` names the run's site
-  and the person who started it (`:site_id`, `:actor`).
+  and the person who started it (`:site_id`, `:actor`), and that a type that runs in memory
+  (`memory: true`) asks no person and writes no row of ours (`repeat: :ours`).
 
   A test that calls the step type's `run/2` itself hands it `context/1`, the context the engine
   hands it, so the step reads and writes as it does in a run:
@@ -37,15 +38,19 @@ defmodule MishkaAutomation.Test.StepTypeCase do
       @example unquote(example)
 
       test "#{inspect(@step_type)} names itself as a step type" do
-        MishkaAutomation.Test.StepTypeCase.check_names!(@step_type)
+        unquote(__MODULE__).check_names!(@step_type)
       end
 
       test "#{inspect(@step_type)} says what it hands on, in a shape its output builds with" do
-        MishkaAutomation.Test.StepTypeCase.check_output!(@step_type, @example)
+        unquote(__MODULE__).check_output!(@step_type, @example)
       end
 
       test "#{inspect(@step_type)} is handed its run's site and the person who started it" do
-        MishkaAutomation.Test.StepTypeCase.check_context!(@step_type)
+        unquote(__MODULE__).check_context!(@step_type)
+      end
+
+      test "#{inspect(@step_type)} runs in memory only if it asks nobody and writes no row of ours" do
+        unquote(__MODULE__).check_memory!(@step_type)
       end
     end
   end
@@ -89,6 +94,18 @@ defmodule MishkaAutomation.Test.StepTypeCase do
         assert [_ | _] = Output.entries(module), "its output shape names its values"
         assert is_binary(Output.code(module))
         example!(shape, example)
+    end
+  end
+
+  @doc false
+  def check_memory!(module) do
+    values = MishkaAutomation.Plugins.values(module)
+
+    if values.memory do
+      refute values.kind == :human, "a step that asks a person does not run in memory"
+
+      refute values.repeat == :ours,
+             "a step whose effects are rows of ours does not run in memory"
     end
   end
 

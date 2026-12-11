@@ -67,6 +67,11 @@ defmodule MishkaAutomation.StepType do
       whatever `:effect` says, as `%{setting => [values]}`, `nil` standing for a setting left
       out: an HTTP step reads when its `method` is GET or HEAD
       (`%{method: [nil, "GET", "HEAD"]}`). `nil` when not given: every step has `:effect`.
+    * `:memory`: `true` when a step of it may run in a memory run (`MishkaAutomation.Memory`, ADR
+      0015): it reads only its settings and its run's data, writes no row and never waits for a
+      person, so it can run in a task with no database. `false` when not given, so an extension's
+      step type opts in by itself; a type whose answer depends on its settings says so with
+      `c:memory_of/1`.
     * `:publishes`: `true` when a run of it makes something public (a post, a page), so a decision
       card before it is a Public change (`MishkaAutomation.CardClass`). `false` when not given.
     * `:risk_class`: the key of the `MishkaAutomation.RiskClass` a run of it falls in (a payment,
@@ -184,6 +189,7 @@ defmodule MishkaAutomation.StepType do
 
   use GuardedStruct, fragments: [MishkaAutomation.Fragments.Plugin]
 
+  use Gettext, backend: MishkaCmsCore.Gettext
   require Ash.Query
   alias MishkaAutomation.Plugins
 
@@ -234,6 +240,11 @@ defmodule MishkaAutomation.StepType do
     field :reads_when, map(),
       derives: "validate(optional=[map])",
       doc: "The settings under which a step of it only reads, `%{setting => [values]}`, or nil."
+
+    field :memory, boolean(),
+      default: false,
+      derives: "validate(boolean)",
+      doc: "Whether a step of it may run in a memory run (`MishkaAutomation.Memory`)."
 
     field :publishes, boolean(),
       default: false,
@@ -339,6 +350,14 @@ defmodule MishkaAutomation.StepType do
       What a repeat of one step of this type does, from its stored settings (a map with string
       keys), when it depends on them: an HTTP GET is harmless, a POST to a receiver that ignores
       the key is unsafe. One of the four `:repeat` values; without it, the type's `:repeat`.
+      """
+
+    callback :memory_of, [settings :: map()], true | {false, String.t()},
+      optional: true,
+      doc: """
+      For a type that says `memory: true`: whether one step of it, by its stored settings (string
+      keys), may run in a memory run, or `{false, why}` with the sentence the Audit shows. An
+      HTTP call through a connection may not (its secret is read from the database).
       """
 
     callback :deliver, [payload :: map(), context :: map()], :ok | {:error, term()},
@@ -522,6 +541,29 @@ defmodule MishkaAutomation.StepType do
 
     module |> Plugins.values() |> Map.get(:writes, []) |> Kernel.++(own) |> Enum.uniq()
   end
+
+  @doc """
+  Whether `step` (a stored step, `%{"type" => key, "settings" => map}`) may run in a memory run:
+  its type says `memory: true` and, when it has `c:memory_of/1`, its settings allow it. `false`
+  with the sentence why otherwise; a type that is gone may not.
+  """
+  @spec memory(map()) :: true | {false, String.t()}
+  def memory(%{"type" => type} = step) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> memory_of(module, Plugins.values(module), Map.get(step, "settings") || %{})
+      :error -> {false, gettext("Its step type is not installed.")}
+    end
+  end
+
+  defp memory_of(module, %{memory: true}, settings) do
+    case function_exported?(module, :memory_of, 1) do
+      true -> module.memory_of(settings)
+      false -> true
+    end
+  end
+
+  defp memory_of(_module, _values, _settings),
+    do: {false, gettext("Its step type does not run in memory.")}
 
   @doc "The settings a new step of the type `module` starts with: its `seed/0`, else none."
   @spec seed(module()) :: map()

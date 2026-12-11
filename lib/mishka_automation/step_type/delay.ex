@@ -30,6 +30,7 @@ defmodule MishkaAutomation.StepType.Delay do
     waits: true,
     effect: :none,
     repeat: :harmless,
+    memory: true,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Delay.Settings
 
@@ -112,6 +113,17 @@ defmodule MishkaAutomation.StepType.Delay do
         key
     end
   end
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  Whether a step with these stored settings runs in a memory run: a wait for some seconds does
+  (held to the site's `memory.max_delay_ms`, `MishkaAutomation.Memory.Plan`); a wait until a time
+  on the site's clock does not.
+  """
+  def memory_of(%{"mode" => "until"}),
+    do: {false, gettext("A wait until a clock time does not run in memory: wait some seconds.")}
+
+  def memory_of(_settings), do: true
 
   @impl Jido.Action
   def run(_params, %{resume: _resume}), do: {:ok, %{outcome: "ok", output: %{}}}

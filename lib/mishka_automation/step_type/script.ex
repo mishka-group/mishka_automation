@@ -45,6 +45,7 @@ defmodule MishkaAutomation.StepType.Script do
     kind: :tool,
     effect: :none,
     repeat: :harmless,
+    memory: true,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Script.Settings
 

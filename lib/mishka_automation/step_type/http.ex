@@ -55,6 +55,7 @@ defmodule MishkaAutomation.StepType.Http do
     kind: :tool,
     effect: :outside,
     repeat: :keyed,
+    memory: true,
     reads_when: %{method: [nil, "GET", "HEAD"]},
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Http.Settings
@@ -161,6 +162,18 @@ defmodule MishkaAutomation.StepType.Http do
       {false, _receiver} -> :keyed
     end
   end
+
+  @impl MishkaAutomation.StepType
+  @doc """
+  Whether a step with these stored settings runs in a memory run: a call to an address does; one
+  through a connection does not, since signing it reads the connection's secret from the database.
+  """
+  def memory_of(%{"connection" => name}) when is_binary(name) and name != "",
+    do:
+      {false,
+       gettext("A call through a connection does not run in memory yet: call the address itself.")}
+
+  def memory_of(_settings), do: true
 
   defp reads?(settings) do
     method = settings |> Map.get("method", "GET") |> to_string() |> String.upcase()

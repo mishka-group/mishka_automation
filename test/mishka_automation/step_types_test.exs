@@ -149,6 +149,31 @@ defmodule MishkaAutomation.StepTypesTest do
       assert StepType.repeat(%{"type" => "gone"}) == :unsafe
     end
 
+    test "the core step types that run in memory are the ones that ask nobody and write no row" do
+      memory =
+        for module <- Plugins.core(:step_types),
+            Plugins.values(module).memory,
+            do: Plugins.key(module)
+
+      assert Enum.sort(memory) ==
+               Enum.sort(~w(flow.log condition script.lua delay health_check http))
+
+      assert StepType.memory(%{"type" => "http", "settings" => %{"method" => "POST"}})
+
+      assert {false, why} =
+               StepType.memory(%{"type" => "http", "settings" => %{"connection" => "Shop"}})
+
+      assert why =~ "connection"
+
+      assert {false, _why} =
+               StepType.memory(%{"type" => "delay", "settings" => %{"mode" => "until"}})
+
+      assert StepType.memory(%{"type" => "delay", "settings" => %{"seconds" => 2}})
+      assert {false, _why} = StepType.memory(%{"type" => "approval"})
+      assert {false, _why} = StepType.memory(%{"type" => "cms.notify"})
+      assert {false, _why} = StepType.memory(%{"type" => "gone"})
+    end
+
     test "every core step type that changes nothing outside its run is harmless to repeat" do
       harmless =
         for module <- Plugins.core(:step_types),

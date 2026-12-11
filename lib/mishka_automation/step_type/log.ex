@@ -28,6 +28,7 @@ defmodule MishkaAutomation.StepType.Log do
     kind: :auto,
     effect: :none,
     repeat: :harmless,
+    memory: true,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Log.Settings
 

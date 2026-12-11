@@ -23,6 +23,7 @@ defmodule MishkaAutomation.StepType.Condition do
     kind: :branch,
     effect: :none,
     repeat: :harmless,
+    memory: true,
     outcomes: ["true", "false"],
     settings: MishkaAutomation.StepType.Condition.Settings
 
