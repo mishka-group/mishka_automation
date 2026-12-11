@@ -8,7 +8,9 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
   in view may write it, and for a language that is not on by default (Elixir) the sites that may.
 
   A master picks those sites by name in a search over the active sites, one page at a time
-  (`MishkaAutomation.Settings.ScriptSitesForm`), and saves the list for every site; the list is
+  (`MishkaAutomation.Settings.ScriptSitesForm`), and saves the list for every site with the
+  language's Save, which sits on its title line so the open list never covers it, beside "Changes
+  not saved" while the picks differ from what is kept; the list is
   the master-only setting `MishkaAutomation.ScriptLanguages.sites_key/1`, which the CMS's own
   settings page does not draw. Anyone else reads whether the site may write each language, and
   that a master chooses. Writing a language also takes its permission, which "Who may use it"
@@ -35,7 +37,7 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
     do: {:ok, assign(socket, Map.take(assigns, [:id, :part, :record, :context]))}
 
   defp heard(socket, {:form_dirty, "script-sites-" <> rest, dirty?}) do
-    key = rest |> String.split("-") |> List.first()
+    key = String.replace(rest, ~r/-\d+$/, "")
 
     dirty =
       case dirty? do
@@ -151,6 +153,23 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
                   )
                 }
               />
+              <span
+                :if={not language.default? and @master? and MapSet.member?(@dirty, language.key)}
+                class="mk-in inline-flex items-center whitespace-nowrap rounded-[20px] bg-[#fdf3dc] px-[11px] py-1 text-[10.5px] font-bold text-[#8a5a00]"
+                data-testid={"settings-script-#{language.key}-dirty"}
+              >
+                {gettext("Changes not saved")}
+              </span>
+              <Components.action_button
+                :if={not language.default? and @master?}
+                variant={:primary}
+                type="submit"
+                form={language.form_id <> "-form"}
+                class="h-8! text-[12.5px]!"
+                data-testid={"settings-script-#{language.key}-save"}
+              >
+                {gettext("Save the sites")}
+              </Components.action_button>
             </div>
 
             <div :if={not language.default? and @master?} class="mt-3">
@@ -163,17 +182,6 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
                 notify_dirty
                 defaults={%{language: language.key, site_ids: language.ids}}
               />
-              <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
-                <Components.action_button
-                  variant={:primary}
-                  type="submit"
-                  form={language.form_id <> "-form"}
-                  class="h-8! text-[12.5px]!"
-                  data-testid={"settings-script-#{language.key}-save"}
-                >
-                  {gettext("Save the sites")}
-                </Components.action_button>
-              </div>
               <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
                 {gettext(
                   "One list for every site. A person on a site named here also needs the permission to write it, which Who may use it gives; empty: no site writes it."

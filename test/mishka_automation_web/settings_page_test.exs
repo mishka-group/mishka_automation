@@ -369,8 +369,12 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
         "label" => ctx.site.name
       })
 
+      settled(view)
+      assert has_element?(view, "[data-testid=settings-script-elixir-dirty]", "Changes not saved")
+
       view |> form("[data-testid=settings-script-elixir] form") |> render_submit()
       settled(view)
+      refute has_element?(view, "[data-testid=settings-script-elixir-dirty]")
 
       assert MishkaCmsCore.Settings.get(@elixir_sites, []) == [ctx.site.id]
       assert has_element?(view, "[data-testid=settings-script-elixir]", "One site may write it")
