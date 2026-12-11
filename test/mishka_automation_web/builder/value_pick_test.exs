@@ -136,6 +136,29 @@ defmodule MishkaAutomationWeb.Builder.ValuePickTest do
     assert has_element?(view, "#step-flow-uses-list", "steps.fetch.output.body")
   end
 
+  test "the open list stays in the window's body, and the foot with the button stays in view",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "note"))
+    view = opened(view)
+
+    window = "[data-testid=builder-form-value_pick]"
+
+    assert has_element?(
+             view,
+             ~s|#{window} [data-testid=builder-form-body][data-role="gervaz-panel-body"] [data-role=gervaz-relation-list]|
+           )
+
+    refute has_element?(
+             view,
+             "#{window} [data-testid=builder-form-body] [data-testid=builder-form-save]"
+           )
+
+    assert has_element?(
+             view,
+             "#{window} [data-testid=builder-form-foot] [data-testid=builder-form-save]"
+           )
+  end
+
   test "a path that starts nowhere a run holds is refused in words", %{
     conn: conn,
     workflow: workflow

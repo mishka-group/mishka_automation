@@ -12,6 +12,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   the builder hands the line's ends as `params: %{from: from, to: to}`, and the form starts on
   them.
 
+  The window is never taller than the screen: its head and its foot (Cancel and the form's button)
+  stay, and only the body between them scrolls. The body is a gervaz panel body
+  (`data-role="gervaz-panel-body"`), so a search select's open list takes its place in the body's
+  flow and the body scrolls to it, never hanging past the window over the foot.
+
   The form's choices and first values come from the open draft (`defaults/3`). When the form saves,
   its `after_save` hook hands the saved edit here (`update/2` with `saved`), and the window makes
   its op through the editor's session (`MishkaCmsBuilder.DocumentSession.apply_op/3`), so the
@@ -285,11 +290,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       ]}
     >
       <div class={[
-        "group/window w-full bg-(--pb-float)",
+        "group/window flex max-h-[calc(100vh-64px)] w-full flex-col bg-(--pb-float)",
         @close &&
-          "max-h-[calc(100vh-64px)] max-w-[620px] overflow-y-auto rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
+          "max-w-[620px] rounded-[20px] shadow-[0_30px_80px_rgba(23,22,26,0.32)] max-[560px]:h-full max-[560px]:max-h-none max-[560px]:rounded-none"
       ]}>
-        <div class="flex items-start gap-[13px] px-6 pt-5 pb-3.5">
+        <div class="flex flex-none items-start gap-[13px] px-6 pt-5 pb-3.5">
           <span class="grid size-[42px] flex-none place-items-center rounded-[13px] bg-(--pb-focus-soft) text-(--pb-focus)">
             <Components.glyph name={@head.icon} size={19} />
           </span>
@@ -301,8 +306,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
           </div>
         </div>
         <div
-          class="px-6 pb-2"
+          class="min-h-0 flex-1 overflow-y-auto px-6 pb-2"
           data-testid="builder-form-body"
+          data-role="gervaz-panel-body"
           phx-mounted={JS.focus_first(to: "#" <> @form_id <> "-form")}
         >
           <p
@@ -322,7 +328,10 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
             defaults={@defaults}
           />
         </div>
-        <div class="flex flex-wrap items-center gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5">
+        <div
+          data-testid="builder-form-foot"
+          class="flex flex-none flex-wrap items-center gap-2 rounded-b-[20px] bg-(--pb-subtle) px-6 py-3.5"
+        >
           <p
             :if={@pipe?}
             class="m-0 flex-[1_1_200px] text-[11.5px] font-semibold text-(--pb-text-hint)"
