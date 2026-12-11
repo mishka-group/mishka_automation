@@ -159,6 +159,32 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   defp last_run_at(%{last_run_at: %DateTime{} = at}), do: at
   defp last_run_at(_trigger), do: nil
 
+  @doc """
+  What a trigger card says when a tap refused hops of a chain of workflows for their depth today
+  (`MishkaAutomation.Triggers.DeepStops`), with the last time; nil on any other day.
+  """
+  @spec deep_stops(map(), Date.t()) :: String.t() | nil
+  def deep_stops(
+        %{deep_stops: count, deep_stopped_on: on, deep_stopped_at: %DateTime{} = at},
+        today
+      )
+      when is_integer(count) and count > 0 do
+    case Date.compare(on, today) do
+      :eq ->
+        ngettext(
+          "Stopped once today: the chain was deeper than the site allows. Last %{when}.",
+          "Stopped %{count} times today: the chain was deeper than the site allows. Last %{when}.",
+          count,
+          when: Localized.ago(at)
+        )
+
+      _other_day ->
+        nil
+    end
+  end
+
+  def deep_stops(_trigger, _today), do: nil
+
   @doc "The second line of a trigger card: when it fires next, or how it fires."
   @spec next(MishkaAutomation.Trigger.t()) :: String.t()
   def next(%{on: false}), do: gettext("off: it starts nothing")

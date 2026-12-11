@@ -23,7 +23,7 @@ defmodule MishkaAutomation.Triggers.LoopGuardTest do
   alias MishkaAutomation.Signal
   alias MishkaAutomation.Test.Hooks.TouchPageSteps
   alias MishkaAutomation.Test.TouchPage
-  alias MishkaAutomation.Triggers.Taps
+  alias MishkaAutomation.Triggers.{DeepStops, Taps}
   alias MishkaAutomation.Workflow.{Definition, Draft}
   alias MishkaCmsCore.Settings
 
@@ -263,6 +263,53 @@ defmodule MishkaAutomation.Triggers.LoopGuardTest do
 
     ref = ctx.heard
     assert_received {_event, ^ref, %{queued: 0}, %{outcome: :too_deep}}
+  end
+
+  test "a hop refused for its depth is counted on its triggers in a batch, per day", ctx do
+    flow = workflow(ctx, "Counted", on_page(), [touch()])
+    other = workflow(ctx, "Elsewhere", %{"type" => "manual"}, [touch()])
+    origin = %{workflow_id: Ash.UUID.generate(), run_id: Ash.UUID.generate(), depth: 3}
+    meta = %{site_id: ctx.site.id, origin: origin}
+
+    [trigger] = triggers(ctx, flow)
+    yesterday = Date.add(Date.utc_today(), -1)
+
+    trigger
+    |> Ash.Changeset.for_update(:deep_stopped, %{count: 5, at: DateTime.utc_now(), on: yesterday},
+      authorize?: false
+    )
+    |> Ash.update!()
+
+    {_replies, queries} =
+      queries(fn ->
+        for _twice <- 1..2, do: Taps.heard(@saved, %{"title" => "a"}, meta)
+      end)
+
+    assert queries == []
+    assert [%{deep_stops: 5}] = triggers(ctx, flow)
+
+    :ok = DeepStops.flush()
+
+    assert [%{deep_stops: 2, deep_stopped_on: today, deep_stopped_at: %DateTime{}}] =
+             triggers(ctx, flow)
+
+    assert today == Date.utc_today()
+    assert [%{deep_stops: 0}] = triggers(ctx, other)
+
+    Taps.heard(@saved, %{"title" => "a"}, meta)
+    :ok = DeepStops.flush()
+    assert [%{deep_stops: 3}] = triggers(ctx, flow)
+
+    :ok = DeepStops.flush()
+    assert [%{deep_stops: 3}] = triggers(ctx, flow)
+  end
+
+  defp triggers(ctx, workflow) do
+    id = workflow.id
+
+    MishkaAutomation.Trigger
+    |> Ash.Query.filter(workflow_id == ^id)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
   describe "Origin" do

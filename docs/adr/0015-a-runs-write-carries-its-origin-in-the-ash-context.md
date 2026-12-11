@@ -38,8 +38,8 @@ moves `updated_at`), the per-minute limit only slowed the loop, and held runs wa
 ## Consequences
 
 - A person's edit carries no origin and goes on exactly as before.
-- A hop refused for depth stores no signal: the tap reads no trigger, so the Triggers page does not
-  show it; the telemetry event and the log line do (FRICTION).
+- A hop refused for depth stores no signal: the tap reads no trigger. It is counted instead, and the
+  Triggers tab says how often today (Amendment, "Refused hops on the Triggers tab").
 - An origin crosses HTTP only to the site's own webhook, signed (Amendment below); a call to the
   site's API or pages starts a new chain at depth 0, and the Audit warns about it (`own_address`).
 - A step type that writes through Ash without `Origin.opts/2` starts its own workflow again up to
@@ -74,3 +74,19 @@ limit slowed it.
    chain, but a change made through the site's API or pages starts a new one.
 
 Tests: `test/mishka_automation_web/triggers/own_address_test.exs`.
+
+## Amendment (2026-12-11, #147): refused hops on the Triggers tab
+
+A hop the tap refused for its depth showed only in telemetry and the log. The tap must stay a map
+read with no query, so it now does one more thing: `Triggers.DeepStops.count/2` bumps an ETS
+counter per site and event, with the last time (two ETS writes, no message, no query). A server
+takes the counters every minute (`:ets.take`, so a counter is written once, whatever the node)
+and writes them in one batch per site: one read of the site's live event triggers, then each one
+on a counted event gets `Trigger :deep_stopped`, which adds to the day's `deep_stops` or starts a
+new UTC day. The Triggers tab says "Stopped N times today: the chain was deeper than the site
+allows", with the last time. Counted per event, not per trigger: "Only when" is not read for a
+refused hop. Counters not written yet are lost when a node stops; the telemetry event and the log
+line still say each hop.
+
+Tests: `test/mishka_automation/triggers/loop_guard_test.exs`,
+`test/mishka_automation_web/triggers/tab_test.exs`.

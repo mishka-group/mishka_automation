@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.Triggers.Tab do
   @moduledoc """
   One workflow's Triggers tab (#56): a card for each of its triggers (`MishkaAutomation.Trigger`),
-  the builder's first, with its kind, title, detail, last and next time, its on/off switch (at
+  the builder's first, with its kind, title, detail, last and next time, how often today a chain
+  of workflows deeper than the site allows was stopped on it (`Words.deep_stops/2`), its on/off switch (at
   once, no publish), its code box with Copy, "Send a test" (a sandbox run as the person, for a
   runner of the project), Edit and the trash (with Undo); "Add a trigger" opens the trigger form
   (`MishkaAutomation.Triggers.TriggerForm`) in a window the page keeps
@@ -47,6 +48,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     {:ok,
      assign(socket,
        triggers: nil,
+       today: Date.utc_today(),
        editing: nil,
        removing: nil,
        secret: nil,
@@ -98,13 +100,20 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       {:ok, triggers} ->
         assign(socket,
           triggers: triggers,
+          today: Date.utc_today(),
           host: Words.host(workflow.site_id),
           may?: may?(workflow, context.actor),
           error?: false
         )
 
       {:error, _refused} ->
-        assign(socket, triggers: [], host: nil, may?: false, error?: true)
+        assign(socket,
+          triggers: [],
+          today: Date.utc_today(),
+          host: nil,
+          may?: false,
+          error?: true
+        )
     end
   end
 
@@ -462,6 +471,13 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             ]}></span>
           </button>
         </div>
+        <p
+          :if={Words.deep_stops(trigger, @today)}
+          class="m-0 mt-2 text-xs font-semibold text-[#8a6414]"
+          data-testid="trigger-deep-stops"
+        >
+          {Words.deep_stops(trigger, @today)}
+        </p>
         <p
           :if={trigger.from_draft and card_changed?(@record.draft, trigger)}
           class="m-0 mt-2 text-xs font-semibold text-[#8a6414]"

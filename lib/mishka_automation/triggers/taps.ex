@@ -244,6 +244,8 @@ defmodule MishkaAutomation.Triggers.Taps do
         hand_over(keys, event, site_id, data, origin)
 
       {:too_deep, depth, limit} ->
+        MishkaAutomation.Triggers.DeepStops.count(site_id, event)
+
         Origin.stopped(%{
           site_id: site_id,
           event: event,

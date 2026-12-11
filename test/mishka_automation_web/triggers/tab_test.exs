@@ -43,6 +43,32 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
   defp form(view), do: view |> element("#trigger-window form")
 
+  test "a trigger says how often today a chain deeper than the site allows stopped on it", ctx do
+    [trigger] =
+      MishkaAutomation.list_triggers!(ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
+
+    refute has_element?(open(ctx), "[data-testid=trigger-deep-stops]")
+
+    stopped = fn count, on ->
+      trigger
+      |> Ash.Changeset.for_update(:deep_stopped, %{count: count, at: DateTime.utc_now(), on: on},
+        authorize?: false
+      )
+      |> Ash.update!()
+    end
+
+    stopped.(4, Date.add(Date.utc_today(), -1))
+    refute has_element?(open(ctx), "[data-testid=trigger-deep-stops]")
+
+    stopped.(3, Date.utc_today())
+
+    assert has_element?(
+             open(ctx),
+             "[data-testid=trigger-deep-stops]",
+             "Stopped 3 times today: the chain was deeper than the site allows. Last"
+           )
+  end
+
   test "the builder's trigger and the By hand card are drawn, with the count", ctx do
     view = open(ctx)
 

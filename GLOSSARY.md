@@ -90,6 +90,12 @@ on with that run's chain).
 A chain stops at the site's `runs.event_depth` (events) and `runs.signal_depth` (signals).
 _Avoid_: hop count, recursion level, signal depth (when meaning both)
 
+**Deep stops**:
+How often today a CMS event tap refused a hop of a chain for its depth, kept on each event trigger
+that listens on that event (`deep_stops`, `MishkaAutomation.Triggers.DeepStops`): "Stopped 3 times
+today" on the Triggers tab.
+_Avoid_: loop errors, refused signals (a refused hop stores no signal)
+
 **CMS event**:
 A name the core or an extension fires through the installer (`Hook.call("shop:order:paid", data)`),
 read from the compiled code (`MishkaInstaller.Event.Discovery`) and offered to the "A CMS event"

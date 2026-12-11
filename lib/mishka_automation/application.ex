@@ -137,7 +137,8 @@ defmodule MishkaAutomation.Application do
         {Task.Supervisor, name: MishkaAutomation.Script.tasks()},
         {Task.Supervisor, name: MishkaAutomation.Engine.Steps},
         MishkaAutomation.Receipts.Writer,
-        MishkaAutomation.Memory.Supervisor
+        MishkaAutomation.Memory.Supervisor,
+        MishkaAutomation.Triggers.DeepStops
       ] ++
         MishkaAutomation.Triggers.Taps.children() ++
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()

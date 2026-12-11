@@ -355,6 +355,28 @@ defmodule MishkaAutomation.Trigger do
       accept [:last_fired_at, :next_at]
     end
 
+    update :deep_stopped do
+      description "The engine adds the hops a tap refused for their depth to the day's count (`MishkaAutomation.Triggers.DeepStops`)."
+
+      argument :count, :integer, allow_nil?: false, constraints: [min: 1]
+      argument :at, :utc_datetime_usec, allow_nil?: false
+      argument :on, :date, allow_nil?: false
+
+      change atomic_update(
+               :deep_stops,
+               expr(
+                 if deep_stopped_on == ^arg(:on) do
+                   deep_stops + ^arg(:count)
+                 else
+                   ^arg(:count)
+                 end
+               )
+             )
+
+      change set_attribute(:deep_stopped_on, arg(:on))
+      change set_attribute(:deep_stopped_at, arg(:at))
+    end
+
     action :fire, :struct do
       description "Fires a trigger with what arrived: the checks, the start and the stored signal, under the workflow's lock."
       constraints instance_of: MishkaAutomation.Signal
@@ -569,6 +591,25 @@ defmodule MishkaAutomation.Trigger do
     attribute :last_fired_at, :utc_datetime_usec, public?: true
     attribute :next_at, :utc_datetime_usec, public?: true
     attribute :removed_at, :utc_datetime_usec, public?: true
+
+    attribute :deep_stops, :integer do
+      allow_nil? false
+      default 0
+      public? true
+      constraints min: 0
+
+      description "Hops of a chain of workflows a tap refused for their depth on `deep_stopped_on` (`MishkaAutomation.Triggers.DeepStops`)."
+    end
+
+    attribute :deep_stopped_on, :date do
+      public? true
+      description "The UTC day `deep_stops` counts."
+    end
+
+    attribute :deep_stopped_at, :utc_datetime_usec do
+      public? true
+      description "When a tap last refused a hop for its depth."
+    end
 
     create_timestamp :inserted_at, public?: true
     update_timestamp :updated_at, public?: true
