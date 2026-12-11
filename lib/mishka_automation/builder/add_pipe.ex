@@ -50,19 +50,20 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
       groups do
         group :pipe do
-          fields [
-            :from,
-            :to,
-            :while,
-            :value,
-            :path,
-            :is,
-            :compared_with,
-            :language,
-            :script,
-            :name,
-            :rounds
-          ]
+          fields [:from, :to, :while, :value, :path, :is, :compared_with]
+
+          ui do
+            columns 2
+          end
+        end
+
+        # A code editor takes the whole width, with the language it is written in.
+        group :expression do
+          fields [:language, :script]
+        end
+
+        group :about do
+          fields [:name, :rounds]
 
           ui do
             columns 2
