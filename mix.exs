@@ -30,6 +30,7 @@ defmodule MishkaAutomation.MixProject do
         extras: [
           "README.md",
           "docs/testing-plugins.md",
+          "docs/when-a-step-runs-twice.md",
           "CHANGELOG.md",
           LICENSE: [title: "License"]
         ],

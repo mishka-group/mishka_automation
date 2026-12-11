@@ -672,7 +672,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           ),
         suggestion:
           gettext(
-            "Try it once, mark its receiver as honouring the key, or add a question before it."
+            "Try it once, mark its receiver as honouring the key, or add a question before it. How to check a receiver: %{guide}",
+            guide: StepType.repeat_guide()
           ),
         fixes: [%{fix: "once", label: gettext("Try it once")}]
       }

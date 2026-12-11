@@ -12,6 +12,7 @@ whether it is current.
 | [agents/jido.md](agents/jido.md) | where to read Jido 3, ash_jido and Ash AI, and how to fetch their source | current |
 | [agents/extension-wiring.md](agents/extension-wiring.md) | how the extension joins the CMS: application plugins, routes, sidebar, install, admin pages | current |
 | [agents/testing.md](agents/testing.md) | the test structure each feature brings, the models to copy, and keeping tests fast | current |
+| [when-a-step-runs-twice.md](when-a-step-runs-twice.md) | for a workflow's author and a step type's: when a step runs again, what each step does then (`repeat`), the key a receiver must honour, the HTTP Receiver setting and three safe patterns | current |
 | [testing-plugins.md](testing-plugins.md) | for a plugin's author: testing a step type, a trigger type or any kind with Automation's test kit; every plugin point, what it is handed and answers, and its probe test | current |
 | [agents/guarded-struct.md](agents/guarded-struct.md) | how every struct is declared: the feature for each shape, nested, in Ash | current |
 | [../FRICTION.md](../FRICTION.md) | the guesses log and what catches each one now | current |

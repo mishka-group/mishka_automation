@@ -1100,8 +1100,10 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
         |> ruled("repeat_unsafe")
 
     test "a POST tried three times to a receiver not known is a warning with its fix", ctx do
-      assert [%{level: :warning, node: "send", fixes: [%{fix: "once"}]}] =
+      assert [%{level: :warning, node: "send", fixes: [%{fix: "once"}], suggestion: suggestion}] =
                repeat_findings(ctx, post(%{}))
+
+      assert suggestion =~ MishkaAutomation.StepType.repeat_guide()
 
       ignores = put_in(post(%{})["settings"]["receiver"], "ignores")
       assert [%{node: "send"}] = repeat_findings(ctx, ignores)

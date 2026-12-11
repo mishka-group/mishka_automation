@@ -122,6 +122,21 @@ defmodule MishkaAutomation.StepTypesTest do
       end
     end
 
+    test "the guide on repeats is a page of the docs, and every extra page exists" do
+      extras = Mix.Project.config()[:docs][:extras]
+
+      names =
+        Enum.map(extras, fn
+          {name, _opts} -> to_string(name)
+          name -> name
+        end)
+
+      assert "docs/when-a-step-runs-twice.md" in names
+      assert StepType.repeat_guide() =~ "when-a-step-runs-twice.html"
+
+      for name <- names, String.ends_with?(name, ".md"), do: assert(File.exists?(name), name)
+    end
+
     test "a step's repeat comes from its type, or from its settings when the type reads them" do
       assert StepType.repeat(%{"type" => "flow.log", "settings" => %{}}) == :harmless
       assert StepType.repeat(%{"type" => "cms.notify"}) == :ours
@@ -320,6 +335,7 @@ defmodule MishkaAutomation.StepTypesTest do
       post = settings(Http, %{url: @public, method: "POST"})
       assert [warning] = Http.sandbox_warnings(post, %{})
       assert warning =~ "twice"
+      assert warning =~ StepType.repeat_guide()
       assert Http.sandbox_warnings(%{post | receiver: "honours"}, %{}) == []
       assert Http.sandbox_warnings(%{post | receiver: "ignores"}, %{}) == []
       assert Http.sandbox_warnings(settings(Http, %{url: @public}), %{}) == []

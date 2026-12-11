@@ -235,7 +235,8 @@ defmodule MishkaAutomation.StepType.Http do
       when method not in ["GET", "HEAD"],
       do: [
         gettext(
-          "Nobody said whether its receiver honours the step's key: a step tried again may reach it twice. Set Receiver of its key."
+          "Nobody said whether its receiver honours the step's key: a step tried again may reach it twice. Set Receiver of its key; how to check it: %{guide}",
+          guide: MishkaAutomation.StepType.repeat_guide()
         )
       ]
 

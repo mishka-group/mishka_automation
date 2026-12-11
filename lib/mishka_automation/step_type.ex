@@ -433,6 +433,15 @@ defmodule MishkaAutomation.StepType do
   def failures(%{failures: failures}) when is_list(failures), do: ["error" | failures]
   def failures(_info), do: ["error"]
 
+  @guide "https://hexdocs.pm/mishka_automation/when-a-step-runs-twice.html"
+
+  @doc """
+  The address of the guide "When a step runs twice" (`docs/when-a-step-runs-twice.md`), which the
+  Audit and a step's sandbox warnings point to; the one place it is written.
+  """
+  @spec repeat_guide() :: String.t()
+  def repeat_guide, do: @guide
+
   @doc """
   What a repeat of `step` (a stored step, `%{"type" => key, "settings" => map}`) does: its type's
   `c:repeat_of/1` on its settings when the type has one, else the type's `:repeat`; `:harmless`
