@@ -22,6 +22,12 @@ defmodule MishkaAutomation.Settings.Installed do
   on every run are used by every workflow. A package that is gone while workflows still name its
   step types is `missing/2`'s, shown as not installed.
 
+  ## Its own settings
+
+  An installed plugin's `settings` are the fields it declares on `"automation:plugin:settings"`
+  (`MishkaAutomation.Settings.PluginSettings`), read once for the whole list; its page shows and
+  saves them per site.
+
   ## On and off for a site
 
   A site switches an installed plugin off under `automation.plugins.off` (`%{package => true}`,
@@ -41,7 +47,7 @@ defmodule MishkaAutomation.Settings.Installed do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.Settings.{Sample, Store}
+  alias MishkaAutomation.Settings.{PluginSettings, Sample, Store}
 
   @off "automation.plugins.off"
   @core "mishka_automation"
@@ -304,12 +310,14 @@ defmodule MishkaAutomation.Settings.Installed do
   ## What the installer holds
 
   defp installed(site_id, only) do
+    declared = PluginSettings.declared()
+
     MishkaInstaller.Event.Event.get()
     |> Enum.filter(&(automation_event?(&1.event) and only?(&1.extension, only)))
     |> Enum.reject(&(&1.extension == :mishka_automation))
     |> Enum.group_by(& &1.extension)
     |> Enum.sort_by(fn {app, _hooks} -> app end)
-    |> Enum.map(fn {app, hooks} -> plugin(app, hooks, site_id) end)
+    |> Enum.map(fn {app, hooks} -> plugin(app, hooks, site_id, declared) end)
   end
 
   defp automation_event?("automation:" <> _rest), do: true
@@ -318,7 +326,7 @@ defmodule MishkaAutomation.Settings.Installed do
   defp only?(_app, nil), do: true
   defp only?(app, id), do: to_string(app) == id
 
-  defp plugin(app, hooks, site_id) do
+  defp plugin(app, hooks, site_id, declared) do
     hooks = Enum.sort_by(hooks, &{&1.event, &1.priority})
     events = hooks |> Enum.map(& &1.event) |> Enum.uniq()
     step_types = keys(:step_types, app)
@@ -336,7 +344,7 @@ defmodule MishkaAutomation.Settings.Installed do
       off?: false,
       page: :settings,
       gives: gives(hooks, step_types, trigger_types),
-      settings: [],
+      settings: Map.get(declared, to_string(app), []),
       sample?: false,
       installer_off?: Enum.all?(hooks, &(&1.status in [:stopped, :held])),
       version: version(app),

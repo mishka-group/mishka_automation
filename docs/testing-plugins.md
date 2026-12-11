@@ -319,6 +319,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:risk_classes"` | `%{modules: [...]}` | `MishkaAutomation.RiskClass` modules, asked before the core's | `plugin_points_test.exs` |
 | `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
+| `"automation:plugin:settings"` | `%{settings: %{}}` | `%{package => fields}`, the plugin's own settings, shown on its page and read with `PluginSettings.read/2` | `plugin_page_test.exs` |
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do | `workflow_to_do_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |

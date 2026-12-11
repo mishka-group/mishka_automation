@@ -8,7 +8,9 @@ defmodule MishkaAutomationWeb.PluginPageTest do
   each with how many of its steps are the plugin's, one site's for a site admin and every site's,
   named with their site, for a master on All sites, searched by name and a page at a time; its
   event words come from `MishkaAutomation.Events`; a plugin the workflows still name but that is
-  no longer installed shows as not installed.
+  no longer installed shows as not installed. An installed plugin shows the settings it declares,
+  saved per site and read back by the plugin; an event row opens a drawer with the hook's code;
+  the page follows a switch made in another tab.
   """
   # `plug_in/3` rebuilds a global event, and serve_localhost!/1 caches the master site for the
   # whole node.
@@ -17,12 +19,35 @@ defmodule MishkaAutomationWeb.PluginPageTest do
   import MishkaCmsCore.Test.Admin
 
   alias MishkaAutomation.{Events, Plugins}
-  alias MishkaAutomation.Settings.Installed
+  alias MishkaAutomation.Settings.{Installed, PluginSettings, SiteLimits}
   alias MishkaAutomation.Test.Factory
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin
   alias MishkaAutomationWeb.Routes
 
   @package "test"
+
+  defmodule DeclaresSettings do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "automation:plugin:settings", initial: %{priority: 50}
+
+    @impl true
+    def call(%{settings: settings} = data) do
+      fields = [
+        %{
+          name: "batch",
+          type: :number,
+          label: "Items in one batch",
+          min: 1,
+          max: 500,
+          default: 50
+        },
+        %{name: "loud", type: :toggle, label: "Tell the owner", default: false},
+        %{name: "broken"}
+      ]
+
+      {:reply, %{data | settings: Map.put(settings, "test", fields)}}
+    end
+  end
 
   setup :serve_localhost!
 
@@ -206,4 +231,89 @@ defmodule MishkaAutomationWeb.PluginPageTest do
 
   defp count_rows(html),
     do: html |> String.split(~s(data-testid="plugin-used-row")) |> length() |> Kernel.-(1)
+
+  defmodule AddsLimit do
+    @moduledoc false
+    use MishkaInstaller.Event.Hook, event: "automation:settings:limits", initial: %{priority: 50}
+
+    @impl true
+    def call(%{rows: rows} = data) do
+      row = %{
+        name: "test.crawl_hours",
+        key: "automation.test.crawl_hours",
+        type: :integer,
+        label: "Longest crawl",
+        unit: "hours",
+        min: 1,
+        max: 72,
+        default: 6
+      }
+
+      {:reply, %{data | rows: rows ++ [row]}}
+    end
+  end
+
+  describe "its own settings" do
+    test "the rows it adds to the limits show on its page with their values", ctx do
+      :ok = plug_in(SiteLimits.event(), AddsLimit, %{extension: :test})
+
+      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package, "settings"))
+      assert has_element?(view, "[data-testid=plugin-limit]", "Longest crawl")
+      assert has_element?(view, "[data-testid=plugin-limit]", "6 hours")
+      assert has_element?(view, "[data-testid=plugin-limits-open]")
+    end
+
+    @tag :capture_log
+    test "a plugin declares two settings; the page shows them, saves them per site and the plugin reads them",
+         ctx do
+      :ok = plug_in(PluginSettings.event(), DeclaresSettings, %{extension: :test})
+      shop = shop!(ctx)
+
+      assert PluginSettings.read(@package, ctx.site.id) == %{"batch" => 50, "loud" => false}
+
+      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package, "settings"))
+      assert has_element?(view, "[data-testid=plugin-setting]", "Items in one batch")
+      assert has_element?(view, "[data-testid=plugin-setting]", "Tell the owner")
+      refute has_element?(view, "[data-testid=plugin-setting]", "broken")
+
+      view |> element("[data-testid=plugin-settings-edit]") |> render_click()
+
+      view
+      |> form("#plugin-settings-form-1-form")
+      |> render_submit(%{"form" => %{"values" => %{"batch" => "120", "loud" => "true"}}})
+
+      assert render(view) =~ "are saved"
+      assert has_element?(view, "[data-testid=plugin-setting]", "120")
+      assert PluginSettings.read(@package, ctx.site.id) == %{"batch" => 120, "loud" => true}
+      assert PluginSettings.read(@package, shop.shop.id) == %{"batch" => 50, "loud" => false}
+    end
+  end
+
+  describe "events" do
+    test "an event row opens its drawer with the code of a hook on it", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package, "events"))
+
+      view |> element("[data-testid=plugin-event]", Events.step_types()) |> render_click()
+
+      assert has_element?(view, "[data-testid=plugin-event-drawer]")
+
+      assert has_element?(
+               view,
+               "[data-testid=plugin-event-code]",
+               ~s(event: "#{Events.step_types()}")
+             )
+
+      assert has_element?(view, "[data-testid=plugin-event-hook]", "WorkSteps")
+    end
+
+    test "a plugin switched off in another tab updates the open page", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package))
+      assert has_element?(view, "[data-testid=plugin-off]")
+
+      {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false)
+
+      assert has_element?(view, "[data-testid=plugin-on]")
+      refute has_element?(view, "[data-testid=plugin-off]")
+    end
+  end
 end

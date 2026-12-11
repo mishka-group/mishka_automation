@@ -321,7 +321,9 @@ defmodule MishkaAutomation.Settings.StandIns do
   @spec plugin_saved(String.t(), String.t() | nil) :: map()
   def plugin_saved(id, site_id), do: map(plugin_key(id), site_id)
 
-  defp plugin_key(id), do: "automation.plugin." <> id
+  @doc "The settings key the plugin `id`'s own settings are kept under."
+  @spec plugin_key(String.t()) :: String.t()
+  def plugin_key(id), do: "automation.plugin." <> id
 
   @doc """
   Saves the plugin `id`'s own settings `values` for `site_id` as `actor`: a switch on or off, a
@@ -331,12 +333,12 @@ defmodule MishkaAutomation.Settings.StandIns do
   @spec save_plugin_settings(map(), String.t() | nil, String.t(), map()) ::
           {:ok, map()} | {:error, term()}
   def save_plugin_settings(actor, site_id, id, values) do
-    case Sample.plugin(id) do
-      %{settings: [_ | _] = keys} ->
+    case MishkaAutomation.Settings.PluginSettings.fields(id) do
+      [_ | _] = keys ->
         with {:ok, kept} <- checked_values(keys, values),
              do: put(actor, site_id, plugin_key(id), kept)
 
-      _none ->
+      [] ->
         {:error, :refused}
     end
   end

@@ -35,6 +35,7 @@ defmodule MishkaAutomation.Events do
   |---|---|---|
   | `limits/0` | `"automation:limits"` | `MishkaAutomation.Settings.Defaults` |
   | `settings_limits/0` | `"automation:settings:limits"` | `MishkaAutomation.Settings.SiteLimits` |
+  | `plugin_settings/0` | `"automation:plugin:settings"` | `MishkaAutomation.Settings.PluginSettings` |
   | `trigger_events/0` | `"automation:trigger_events"` | `MishkaAutomation.Triggers.Events` |
   | `workflow_to_do/0` | `"automation:workflow:to_do"` | `MishkaAutomation.Workflow.ToDo` |
   | `export_columns/0` | `"automation:export:columns"` | `MishkaAutomation.Run.Export` |
@@ -140,6 +141,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The rows of the Settings page's Limits part: `"automation:settings:limits"`.)
   @spec settings_limits() :: String.t()
   def settings_limits, do: "automation:settings:limits"
+
+  @doc ~s(The settings an installed plugin declares for its page: `"automation:plugin:settings"`.)
+  @spec plugin_settings() :: String.t()
+  def plugin_settings, do: "automation:plugin:settings"
 
   @doc ~s(Labels and field lists of the CMS events a trigger may start on: `"automation:trigger_events"`.)
   @spec trigger_events() :: String.t()

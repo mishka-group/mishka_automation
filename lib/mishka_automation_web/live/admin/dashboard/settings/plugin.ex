@@ -14,7 +14,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
     * **What it adds**: what comes in through its installer events, and the facts about it;
     * **Settings**: its own settings on this site, changed in a window
-      (`MishkaAutomation.Settings.StandInForm`, `plugin:<id>`);
+      (`MishkaAutomation.Settings.StandInForm`, `plugin:<id>`): the fields an installed plugin
+      declares (`MishkaAutomation.Settings.PluginSettings`) or a plugin still to come's sample
+      ones, and the rows it adds to the Limits part with their values;
     * **Events and hooks**: the events it registers on and its hooks in the step pipeline
       (`MishkaAutomation.Settings.Pipeline.hooks/1`), with the order the site saved;
     * **Used by**: the workflows that hold what it adds, each with how many of its steps are the
@@ -47,7 +49,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Events, Plugins}
-  alias MishkaAutomation.Settings.{Installed, Pipeline, StandInForm, StandIns}
+  alias MishkaAutomation.Settings.{Installed, Pipeline, PluginSettings, StandInForm, StandIns}
+  alias MishkaAutomation.Settings.Store
   alias MishkaAutomationWeb.{Components, Design, PageFilters, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
@@ -57,6 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   @tabs ~w(adds settings events used)
   @window "plugin-settings-window"
+  @event_drawer "plugin-event-drawer"
   @per 20
 
   @run_before_start Events.run_before_start()
@@ -65,6 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @step_on_error Events.step_on_error()
   @limits Events.limits()
   @settings_limits Events.settings_limits()
+  @plugin_settings Events.plugin_settings()
   @trigger_events Events.trigger_events()
   @workflow_to_do Events.workflow_to_do()
   @export_columns Events.export_columns()
@@ -84,7 +89,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         params: %{},
         round: 0,
         q: nil,
-        used_page: 1
+        used_page: 1,
+        event: nil,
+        followed: false
       )
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
@@ -125,8 +132,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
     case Installed.fetch(id, site_id) || Installed.missing(id, site_id) do
       nil -> assign(socket, plugin: nil)
-      plugin -> socket |> assign(plugin: plugin, page_title: plugin.title) |> fresh()
+      plugin -> socket |> assign(plugin: plugin, page_title: plugin.title) |> fresh() |> follow()
     end
+  end
+
+  defp follow(%{assigns: %{followed: true}} = socket), do: socket
+
+  defp follow(socket) do
+    if connected?(socket) do
+      socket.assigns.current_user.site_id
+      |> Store.topics()
+      |> Enum.each(&Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+    end
+
+    assign(socket, :followed, true)
   end
 
   defp read_used(%{assigns: %{tab: "used", plugin: %{} = plugin}} = socket) do
@@ -150,9 +169,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       used_text: PluginsPart.used(plugin, count),
       used_count: used_count(plugin, count),
       values: StandIns.plugin_settings(plugin, site_id),
+      limits: limits(plugin, site_id),
       hooks: hooks(plugin, site_id)
     )
   end
+
+  defp limits(%{core?: false, sample?: false} = plugin, site_id) do
+    case plugin[:missing?] do
+      true -> []
+      _installed -> PluginSettings.limit_rows(plugin.id, site_id)
+    end
+  end
+
+  defp limits(_plugin, _site_id), do: []
 
   defp every_count(%{used: :all}, site_id), do: Installed.workflow_count(site_id)
   defp every_count(_plugin, _site_id), do: 0
@@ -243,6 +272,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   def handle_event("page", %{"page" => page}, socket),
     do: {:noreply, used_patch(socket, %{"q" => socket.assigns.q, "page" => page})}
 
+  def handle_event("open_event", %{"event" => event}, socket) do
+    new_socket =
+      socket
+      |> assign(:event, event)
+      |> Windows.open(@event_drawer, :drawer)
+
+    {:noreply, new_socket}
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   defp used_patch(socket, params) do
@@ -291,6 +329,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   def handle_info({:form_cancelled, StandInForm}, socket),
     do: {:noreply, Windows.close(socket, @window)}
+
+  def handle_info(
+        {:automation_settings, _site_id, key},
+        %{assigns: %{plugin: %{} = plugin}} = socket
+      ) do
+    case key == Installed.off_key() or key == StandIns.plugin_key(plugin.id) do
+      true -> {:noreply, load(socket, plugin.id)}
+      false -> {:noreply, socket}
+    end
+  end
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
@@ -556,8 +604,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             </span>
           </div>
         </div>
+        <div :if={@limits != []} class="mt-3.5 flex flex-col" data-testid="plugin-limits">
+          <div class="flex items-center justify-between gap-3 pb-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-[0.04em] text-[#6f6d68]">
+              {gettext("Its rows in the limits")}
+            </span>
+            <.link
+              patch={Routes.settings_path("limits")}
+              class="text-[11.5px] font-bold text-[#4f4bcc]"
+              data-testid="plugin-limits-open"
+            >
+              {gettext("Open the limits")}
+            </.link>
+          </div>
+          <div
+            :for={row <- @limits}
+            class="flex items-baseline justify-between gap-4 border-t border-[#f0efea] py-[11px]"
+            data-testid="plugin-limit"
+          >
+            <span class="text-[12.5px] font-bold text-[#17161a]">{row.label}</span>
+            <span class="flex-none text-[12.5px] font-bold text-[#17161a]">
+              {row.value} {row.unit}
+            </span>
+          </div>
+        </div>
         <div
-          :if={@plugin.settings == []}
+          :if={@plugin.settings == [] and @limits == []}
           class="flex flex-col items-center gap-1.5 px-5 py-7 text-center"
         >
           <div class="text-sm font-bold text-[#17161a]">
@@ -590,16 +662,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           }
         >
           <div :if={@plugin.events != []} class="mt-3 flex flex-col gap-1.5">
-            <div
+            <button
               :for={event <- @plugin.events}
-              class="flex items-center justify-between gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+              type="button"
+              phx-click="open_event"
+              phx-value-event={event}
+              class="flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px] text-left hover:border-[#d9d7d0]"
               data-testid="plugin-event"
             >
               <span class={["text-[11.5px] font-semibold text-[#4f4bcc]", Components.mono_font()]}>
                 {event}
               </span>
               <span class="text-[11.5px] font-medium text-[#6f6d68]">{event_text(event)}</span>
-            </div>
+            </button>
           </div>
           <p :if={@plugin.events == []} class="mt-3 mb-0 text-xs font-medium text-[#6f6d68]">
             {gettext("It registers on no event of another plugin. It is the one that offers them.")}
@@ -796,6 +871,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         </:footer>
       </UIAdapter.window>
 
+      <.event_drawer event={@event} hooks={event_hooks(@plugin, @event)} />
+
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
@@ -893,7 +970,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp value_text(%{type: :number, unit: unit}, value) do
     case Integer.parse(to_string(value)) do
-      {number, ""} -> Frame.number(number) <> " " <> unit
+      {number, ""} -> String.trim(Frame.number(number) <> " " <> (unit || ""))
       _not_a_number -> to_string(value)
     end
   end
@@ -902,6 +979,87 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp give_tone(at), do: Enum.at([:l, :b, :g, :a], rem(at, 4))
   defp give_icon(at), do: Enum.at(["layers", "bolt", "plug", "layout"], rem(at, 4))
+
+  defp event_hooks(_plugin, nil), do: []
+  defp event_hooks(plugin, event), do: Enum.filter(plugin.hooks, &(&1.event == event))
+
+  attr(:event, :string, default: nil)
+  attr(:hooks, :list, default: [])
+
+  defp event_drawer(assigns) do
+    assigns = assign(assigns, id: @event_drawer, code: hook_code(assigns.event))
+
+    ~H"""
+    <Windows.drawer
+      id={@id}
+      title={@event || gettext("An event")}
+      sub={@event && event_text(@event)}
+      icon="hero-bolt"
+    >
+      <div :if={@event} class="flex flex-col gap-4" data-testid="plugin-event-drawer">
+        <section>
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("What registering does")}</h3>
+          <p class="mt-1 mb-0 text-[13px] font-medium text-[#3a382f]">
+            {gettext(
+              "The engine calls this event and hands its data to every hook on it, the lowest number first. A hook answers the data it keeps, so it adds, replaces or drops what the event holds."
+            )}
+          </p>
+        </section>
+        <section :if={@hooks != []}>
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">
+            {gettext("This plugin's hooks on it")}
+          </h3>
+          <div
+            :for={hook <- @hooks}
+            class="flex justify-between gap-3 border-b border-[#f0efea] py-2"
+            data-testid="plugin-event-hook"
+          >
+            <span class={["text-[12px] font-semibold", Components.mono_font()]}>
+              {inspect(hook.module)}
+            </span>
+            <span class="text-[12px] font-semibold text-[#6f6d68]">{hook.priority}</span>
+          </div>
+        </section>
+        <section>
+          <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("A hook on it")}</h3>
+          <pre
+            class={[
+              "mt-1.5 mb-0 overflow-x-auto rounded-xl bg-[#17161a] px-3.5 py-3 text-[11.5px] leading-[1.55] text-[#e9e7ff]",
+              Components.mono_font()
+            ]}
+            data-testid="plugin-event-code"
+          >{@code}</pre>
+        </section>
+        <p class="m-0 rounded-xl bg-[#f2f1ec] px-3 py-2.5 text-xs font-medium text-[#5c5a54]">
+          {gettext(
+            "Any extension can register on the same event. Nothing in Automation changes for it; the installer starts and stops the hook."
+          )}
+        </p>
+      </div>
+      <:actions>
+        <Components.action_button
+          phx-click={Windows.ask_close(@id)}
+          data-testid="plugin-event-close"
+        >
+          {gettext("Close")}
+        </Components.action_button>
+      </:actions>
+    </Windows.drawer>
+    """
+  end
+
+  defp hook_code(nil), do: ""
+
+  defp hook_code(event) do
+    """
+    defmodule MyExtension.Hook do
+      use MishkaInstaller.Event.Hook, event: "#{event}", initial: %{priority: 50}
+
+      @impl true
+      def call(data), do: {:reply, data}
+    end\
+    """
+  end
 
   @doc """
   What registering on `event` does, in words, read from the event's name: a plugin kind's event
@@ -940,6 +1098,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@step_on_error), do: gettext("runs when a step fails")
   defp other_event_text(@limits), do: gettext("changes the engine's limits")
   defp other_event_text(@settings_limits), do: gettext("adds rows to the limits")
+  defp other_event_text(@plugin_settings), do: gettext("declares its own settings")
   defp other_event_text(@trigger_events), do: gettext("labels the CMS events a trigger starts on")
 
   defp other_event_text(@workflow_to_do),
