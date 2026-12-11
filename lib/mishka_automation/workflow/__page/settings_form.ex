@@ -191,7 +191,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         end
 
         field :tell_owner, :select do
-          options &__MODULE__.tell_owner_choices/0
+          options &__MODULE__.tell_owner_choices/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tell the owner") end
@@ -426,6 +426,25 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       {dgettext("mishka_gervaz", "In the admin"), "admin"},
       {dgettext("mishka_gervaz", "In the admin and by email"), "email"}
     ]
+
+  @doc """
+  The choices of "Tell the owner" in a form opened on a workflow (`tell_owner` in its
+  `defaults`): `tell_owner_choices/0`, and "In the admin and in their chat" while the workflow
+  keeps `:chat` (set over the API; the bell until chat channels come). A select shows the value it
+  holds only among its options, so without it the form would send no choice and every save of
+  the workflow's settings would be refused.
+  """
+  @spec tell_owner_choices(map()) :: [{String.t(), String.t()}]
+  def tell_owner_choices(state) do
+    case to_string((state.defaults || %{})[:tell_owner]) do
+      "chat" ->
+        tell_owner_choices() ++
+          [{dgettext("mishka_gervaz", "In the admin and in their chat"), "chat"}]
+
+      _offered ->
+        tell_owner_choices()
+    end
+  end
 
   @doc "The fields `:update_settings` saves, every one but the project."
   @spec fields() :: [atom()]

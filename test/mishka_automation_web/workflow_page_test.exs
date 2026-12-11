@@ -929,6 +929,22 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "There is nothing to discard."
     end
 
+    test "a workflow told in a chat keeps that choice shown, so its other settings still save",
+         ctx do
+      workflow = ctx |> live!() |> Ash.Seed.update!(%{tell_owner: :chat})
+      view = settings(ctx.conn, workflow)
+
+      assert has_element?(
+               view,
+               "[id^=workflow-settings] select[name='form[tell_owner]'] option[value=chat][selected]"
+             )
+
+      save_settings(view, %{"keep_days" => "30"})
+      assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."
+      saved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
+      assert {saved.keep_days, saved.tell_owner} == {30, :chat}
+    end
+
     test "the parallel-runs help says every run over the limit waits its turn", ctx do
       view = settings(ctx.conn, live!(ctx))
       field = "[id^=workflow-settings][id$=-field-max_parallel_runs]"

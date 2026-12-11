@@ -96,6 +96,16 @@ defmodule MishkaAutomationWeb.Builder.TellOwnerTest do
            )
   end
 
+  test "a workflow told in a chat shows that choice, not an empty one", ctx do
+    Ash.Seed.update!(ctx.workflow, %{tell_owner: :chat})
+    view = open(ctx.conn, ctx.workflow)
+
+    assert has_element?(
+             view,
+             "#workflow-tell-owner-form select[name='form[tell_owner]'] option[selected][value=chat]"
+           )
+  end
+
   test "a site's admin saves it on their own site", ctx do
     site_admin = create_admin("site-tell@example.com", ctx.site.id)
     conn = log_in(build_conn_for_host(), site_admin)

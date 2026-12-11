@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Builder.TellOwner do
         field :workflow_id, :hidden
 
         field :tell_owner, :select do
-          options &SettingsForm.tell_owner_choices/0
+          options &SettingsForm.tell_owner_choices/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tell the owner") end
