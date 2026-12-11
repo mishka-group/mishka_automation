@@ -49,8 +49,14 @@ defmodule MishkaAutomation.ActivityTest do
     MishkaAutomation.get_run!(run.id, opts(ctx))
   end
 
-  defp page(site_id, extra \\ %{}),
-    do: Query.page(Map.merge(%{site_id: site_id, limit: 20, resource: @resource}, extra))
+  # The core files the email a failed run sends under the run too (its `mail` source); these are
+  # Automation's own entries.
+  defp page(site_id, extra \\ %{}) do
+    %{site_id: site_id, limit: 20, resource: @resource}
+    |> Map.merge(extra)
+    |> Query.page()
+    |> Enum.filter(&String.starts_with?(&1.id, "automation-"))
+  end
 
   test "a run's start and its failure are entries of its site, linking to the run", ctx do
     run = failed_run!(ctx)
