@@ -497,7 +497,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "retry" => step["retry"] || %{},
         "note" => step["note"],
         "sandbox" => step["sandbox"],
-        "fallback" => step["fallback"]
+        "fallback" => step["fallback"],
+        "review" => step["review"]
       }
     }
   end
@@ -1111,7 +1112,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "retry" => data["retry"] || %{},
       "note" => data["note"],
       "sandbox" => data["sandbox"],
-      "fallback" => data["fallback"]
+      "fallback" => data["fallback"],
+      "review" => data["review"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end

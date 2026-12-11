@@ -157,6 +157,8 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           timeout_seconds: data["timeout_seconds"] || 300,
           attempts: get_in(data, ["retry", "max_attempts"]),
           fallback: data["fallback"],
+          review: data["review"] || "level",
+          asks_itself?: asks_itself?(step.type),
           in_order?: in_order?(session.document, step),
           round: round
         }),
@@ -173,6 +175,10 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
       false -> defaults
     end
   end
+
+  # A step that asks a person itself (an approval, a question) has no "When a person looks at
+  # this step": its card is the look.
+  defp asks_itself?(type), do: match?(%{kind: :human}, info(type))
 
   # Whether the step's group runs its steps in order, where its own "If it still fails" is read.
   defp in_order?(graph, step) do

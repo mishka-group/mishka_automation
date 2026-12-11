@@ -4,7 +4,9 @@
 
 defmodule MishkaAutomation.Builder.StepGuard do
   @moduledoc """
-  The Guard of a step (#33): how long one attempt may run, how often it is tried, and what happens
+  The Guard of a step (#33): when a person looks at it (`review`, #155: by the level, before it
+  runs, after it runs, or only if it fails, `reviews/0`; not offered on a step that asks a person
+  itself, `asks_itself?` in the form's `defaults`), how long one attempt may run, how often it is tried, and what happens
   if it still fails after its tries (`fallback`, one of the installed fallbacks,
   `MishkaAutomation.Fallback`, or its group's rules), saved as you type
   (`MishkaAutomation.Builder.Typed`), within `MishkaAutomation.Workflow.Step`'s bounds. "If it
@@ -14,7 +16,7 @@ defmodule MishkaAutomation.Builder.StepGuard do
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.{GroupSetup, Typed}
+  alias MishkaAutomation.Builder.{GroupSetup, StepGuard, Typed}
 
   mishka_gervaz do
     form do
@@ -33,7 +35,7 @@ defmodule MishkaAutomation.Builder.StepGuard do
 
       groups do
         group :guard do
-          fields [:timeout_seconds, :attempts, :fallback]
+          fields [:review, :timeout_seconds, :attempts, :fallback]
 
           ui do
             columns 2
@@ -42,6 +44,23 @@ defmodule MishkaAutomation.Builder.StepGuard do
       end
 
       fields do
+        field :review, :select do
+          options &StepGuard.reviews/0
+          visible fn state -> state.defaults[:asks_itself?] != true end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "When a person looks at this step") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A step can be stricter than the level, never looser."
+              )
+            end
+          end
+        end
+
         field :timeout_seconds, :number do
           ui do
             label fn -> dgettext("mishka_gervaz", "Timeout") end
@@ -95,8 +114,10 @@ defmodule MishkaAutomation.Builder.StepGuard do
     defaults [:read]
 
     create :keep do
-      accept [:timeout_seconds, :attempts, :fallback]
+      accept [:review, :timeout_seconds, :attempts, :fallback]
       manual Typed.Kept
+
+      validate one_of(:review, ["level", "before", "result", "error"])
 
       validate compare(:timeout_seconds,
                  greater_than_or_equal_to: 1,
@@ -114,5 +135,29 @@ defmodule MishkaAutomation.Builder.StepGuard do
     attribute :timeout_seconds, :integer, public?: true
     attribute :attempts, :integer, public?: true
     attribute :fallback, :string, public?: true
+
+    attribute :review, :string, public?: true
+  end
+
+  @doc """
+  The choices of "When a person looks at this step", each with what it does: by the level of the
+  workflow (the default), before the step runs, after it runs, or only if it fails.
+  """
+  @spec reviews() :: [{String.t(), String.t()}]
+  def reviews do
+    [
+      {dgettext("mishka_gervaz", "By the level: it follows the workflow's level, nothing extra"),
+       "level"},
+      {dgettext("mishka_gervaz", "Before: a person approves before it runs, at every level"),
+       "before"},
+      {dgettext(
+         "mishka_gervaz",
+         "After: it runs, then a person looks at the result before the run goes on"
+       ), "result"},
+      {dgettext(
+         "mishka_gervaz",
+         "If it fails: a person is asked only when it fails after its tries"
+       ), "error"}
+    ]
   end
 end

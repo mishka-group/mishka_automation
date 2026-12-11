@@ -1,0 +1,197 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Trust.StepReviewTest do
+  @moduledoc """
+  "When a person looks at this step" on a step's Guard (#155): Before holds the step on a card
+  before it runs at any level, After lets it run and holds its result on a card before the run
+  goes on, If it fails asks a person only when it failed after its tries; a step left by the
+  level, and a step that asks a person itself, are as they were.
+  """
+  # The engine runs: its Jido processes share the sandbox.
+  use MishkaAutomation.Test.Case, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.Builder.{StepGuard, Typed}
+  alias MishkaAutomation.Test.Work
+  alias MishkaAutomation.Wait
+
+  setup :automation_site
+
+  setup do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
+    Work.reset()
+    :ok
+  end
+
+  defp work(id, fields \\ %{}),
+    do:
+      Map.merge(
+        %{
+          "id" => id,
+          "group" => "main",
+          "type" => "test.work",
+          "name" => "Do " <> id,
+          "retry" => %{"max_attempts" => 1}
+        },
+        fields
+      )
+
+  defp run!(ctx, steps, input \\ %{}) do
+    draft = %{
+      "meta" => %{"name" => "Looked at"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => steps,
+      "pipes" => []
+    }
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx, ctx.admin))
+      |> at_level!(4)
+
+    run = start_run!(%{workflow_id: workflow.id, input: input}, opts(ctx, ctx.admin))
+    drain()
+    reread(ctx, run)
+  end
+
+  defp reread(ctx, %{id: id}), do: MishkaAutomation.get_run!(id, opts(ctx, ctx.admin))
+
+  defp open_cards(ctx, run) do
+    Wait
+    |> Ash.Query.filter(run_id == ^run.id and kind == :decision and state == :open)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+  end
+
+  # Calls of the step `step` in `run`, summed over its keys (`<run>:...:<step>:...`).
+  defp calls(run, step) do
+    for {key, n} <- Work.effects(),
+        String.starts_with?(key, run.id),
+        step in String.split(key, ":"),
+        reduce: 0,
+        do: (sum -> sum + n)
+  end
+
+  defp answer!(ctx, card, answer) do
+    {:ok, _answered} = MishkaAutomation.answer_wait(card, answer, opts(ctx, ctx.admin))
+    drain()
+  end
+
+  test "Before holds the step on a card at level 4, where it would run alone, and runs it once let",
+       ctx do
+    run = run!(ctx, [work("a", %{"review" => "before"}), work("b")])
+
+    assert run.state == :waiting
+    assert calls(run, "a") == 0
+    assert [card] = open_cards(ctx, run)
+    assert card.purpose == :level_gate
+    assert card.decision["subject"] =~ "as its Guard says"
+
+    answer!(ctx, card, %{"answer" => "approved"})
+
+    run = reread(ctx, run)
+    assert run.state == :succeeded
+    assert {calls(run, "a"), calls(run, "b")} == {1, 1}
+  end
+
+  test "After runs the step, then holds its result; let through, the run goes on without running it again",
+       ctx do
+    run = run!(ctx, [work("a", %{"review" => "result"}), work("b")])
+
+    assert run.state == :waiting
+    assert {calls(run, "a"), calls(run, "b")} == {1, 0}
+    assert [card] = open_cards(ctx, run)
+    assert card.decision["title"] =~ ~s(Go on after "Do a")
+
+    answer!(ctx, card, %{"answer" => "approved"})
+
+    run = reread(ctx, run)
+    assert run.state == :succeeded
+    assert {calls(run, "a"), calls(run, "b")} == {1, 1}
+    assert run.data["steps"]["a"]["outcome"] == "ok"
+  end
+
+  test "After refused stops the run there, and what follows never runs", ctx do
+    run = run!(ctx, [work("a", %{"review" => "result"}), work("b")])
+    [card] = open_cards(ctx, run)
+
+    answer!(ctx, card, %{
+      "answer" => "rejected",
+      "note" => "Wrong numbers.",
+      "reason_kind" => "not_now"
+    })
+
+    run = reread(ctx, run)
+    assert run.state == :cancelled
+    assert run.error =~ ~s(The result of "Do a" was not let through: Wrong numbers)
+    assert {calls(run, "a"), calls(run, "b")} == {1, 0}
+  end
+
+  test "If it fails asks nobody while the step works", ctx do
+    run = run!(ctx, [work("a", %{"review" => "error"}), work("b")])
+
+    assert run.state == :succeeded
+    assert open_cards(ctx, run) == []
+  end
+
+  test "If it fails asks a person once its tries are used up; let, it is tried once more", ctx do
+    run = run!(ctx, [work("a", %{"review" => "error"}), work("b")], %{"fail_once" => ["a"]})
+
+    assert run.state == :waiting
+    assert [card] = open_cards(ctx, run)
+    assert card.decision["title"] =~ ~s(Try "Do a" once more?)
+    assert card.decision["subject"] =~ "failed once"
+
+    answer!(ctx, card, %{"answer" => "approved"})
+
+    run = reread(ctx, run)
+    assert run.state == :succeeded
+    assert {calls(run, "a"), calls(run, "b")} == {2, 1}
+  end
+
+  test "If it fails refused goes on as the failure would have", ctx do
+    run = run!(ctx, [work("a", %{"review" => "error"}), work("b")], %{"fail_steps" => ["a"]})
+    [card] = open_cards(ctx, run)
+
+    answer!(ctx, card, %{
+      "answer" => "rejected",
+      "note" => "Leave it.",
+      "reason_kind" => "not_now"
+    })
+
+    run = reread(ctx, run)
+    assert run.state == :failed
+    assert run.error =~ "Step a failed: step a failed"
+    assert {calls(run, "a"), calls(run, "b")} == {1, 0}
+  end
+
+  test "a step left by the level, and one that asks a person itself, are as they were", ctx do
+    plain = run!(ctx, [work("a"), work("b")])
+    assert plain.state == :succeeded
+
+    approval = %{
+      "id" => "ok",
+      "group" => "main",
+      "type" => "approval",
+      "name" => "Agree",
+      "review" => "before",
+      "settings" => %{"prompt" => "Go on?", "answered_by" => ["role:publisher"]}
+    }
+
+    asked = run!(ctx, [approval, work("b")])
+    assert asked.state == :waiting
+    assert [%{purpose: :step}] = open_cards(ctx, asked)
+  end
+
+  test "the Guard keeps a choice, and By the level as none" do
+    ops = fn value -> Typed.ops(StepGuard, "a", %{"review" => value}, %{}) end
+
+    assert Enum.find(ops.("result"), &(&1["path"] == ["review"]))["value"] == "result"
+    assert Enum.find(ops.("level"), &(&1["path"] == ["review"]))["value"] == nil
+
+    assert Enum.map(StepGuard.reviews(), &elem(&1, 1)) == ["level", "before", "result", "error"]
+  end
+end

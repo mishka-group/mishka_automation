@@ -121,6 +121,34 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     refute get_in(data, ["retry", "max_attempts"])
   end
 
+  test "When a person looks at this step offers the four choices, keeps one, and keeps By the level as none",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "wait"))
+    view |> element("#step-chip-guard") |> render_click()
+
+    field = "[id^=step-guard-wait][id$=-form] select[name='form[review]']"
+    assert has_element?(view, field <> " option[selected][value=level]")
+
+    for value <- ~w(before result error),
+        do: assert(has_element?(view, field <> " option[value=#{value}]"))
+
+    assert render(view) =~ "A step can be stricter than the level, never looser."
+
+    view
+    |> form("[id^=step-guard-wait][id$=-form]", %{"form" => %{"review" => "result"}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    assert Enum.find(session.document.nodes, &(&1.id == "wait")).data["review"] == "result"
+
+    view
+    |> form("[id^=step-guard-wait][id$=-form]", %{"form" => %{"review" => "level"}})
+    |> render_change()
+
+    {:ok, session} = find_session(workflow.id)
+    refute Enum.find(session.document.nodes, &(&1.id == "wait")).data["review"]
+  end
+
   describe "a step's tries set by the Audit" do
     setup %{site: site, admin: admin, workflow: workflow} do
       post = %{

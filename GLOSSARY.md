@@ -324,6 +324,12 @@ _Avoid_: policy audit, tool log
 A level from 1 to 4 on a workflow or bot that decides which steps wait for a person.
 _Avoid_: trust level, mode
 
+**Look at a step**:
+A step's Guard "When a person looks at this step" (`review`): by the level (none), `before` it
+runs, its `result` before the run goes on, or on `error` after its tries; each a Decisions card
+of the level gate's kind, whatever the workflow's level.
+_Avoid_: review step, manual check, checkpoint (a checkpoint is a step's own `continue`)
+
 **Group level**:
 A group's own autonomy level ("Level for this group"), the workflow's or lower; its steps and the
 steps of the groups inside it take the lower of it and the run's level.

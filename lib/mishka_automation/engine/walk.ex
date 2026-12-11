@@ -51,6 +51,14 @@ defmodule MishkaAutomation.Engine.Walk do
       `:level_gate`). Approved, the step runs and is not asked again for its next attempts; refused or
       timed out, it never runs and the owner stops the cursor (`stopped/2`). Its step run keeps
       what the gate did (`level_gate`). A sandbox run is never held: nothing in it reaches the world.
+    * A step's Guard may ask a person to look at it whatever the level says (`review/1`, #155):
+      `"before"` holds it on the same card before it runs; `"result"` settles it, then waits on a
+      card ("Go on after ...?") before its outcome is followed, and a refusal stops the cursor
+      with the step never run again; `"error"` waits on a card ("Try ... once more?") only when
+      it failed after its tries: approved, it is tried once more as its next attempt, refused, its
+      failure goes on as it would have (its `error` edge, or the cursor fails). What such a card
+      waits on is kept under `reviewing` in the cursor's data. A step that asks a person itself
+      never takes one, and a sandbox run is never held.
     * Before that, a step whose type the site's blocklist names (`MishkaAutomation.BlockRule`,
       read once per job, `with_blocks/1`) never runs, at any level and whatever a person said: its
       step run fails with `level_gate: :blocked` and the rule in `blocked_by`, and the owner stops
@@ -222,10 +230,18 @@ defmodule MishkaAutomation.Engine.Walk do
     state.owner.yielded(state)
   end
 
-  defp run_step(%{current: id, data: data, owner: owner} = state, visit, attempt) do
+  defp run_step(%{current: id, data: data} = state, visit, attempt) do
+    {answer, resume} = gate_answer(resume(data["resume"], id, visit))
+
+    case get_in(data, ["reviewing", id]) do
+      %{"visit" => ^visit} = review -> reviewed(state, review, answer)
+      _none -> run_step(state, visit, attempt, {answer, resume})
+    end
+  end
+
+  defp run_step(%{current: id, owner: owner} = state, visit, attempt, {answer, resume}) do
     step = Map.fetch!(state.steps, id)
     place = owner.place(state)
-    {answer, resume} = gate_answer(resume(data["resume"], id, visit))
     facts = Gate.of(step)
     state = state |> with_blocks() |> with_actor()
     way = way(state, step, facts, answer, visit)
@@ -349,9 +365,30 @@ defmodule MishkaAutomation.Engine.Walk do
   defp unblocked(state, %{"id" => id} = step, facts, nil, visit) do
     case get_in(state.data, ["cleared", id]) do
       ^visit when is_integer(visit) -> :asked
-      _not_yet -> Gate.decide(level(state, step), facts, covered?(state, step))
+      _not_yet -> before(review(step), state, step, facts)
     end
   end
+
+  # "Before" asks a person whatever the level says; otherwise the level decides.
+  defp before("before", _state, _step, _facts), do: :ask
+
+  defp before(_review, state, step, facts),
+    do: Gate.decide(level(state, step), facts, covered?(state, step))
+
+  @doc """
+  "When a person looks at this step" (`review` on the step, as data, `MishkaAutomation.Workflow.Step`):
+  `"before"`, `"result"` or `"error"`, or nil when the level alone decides, and for a step that
+  asks a person itself, whose own card is the look.
+  """
+  @spec review(map()) :: String.t() | nil
+  def review(%{"review" => review} = step) when review in ["before", "result", "error"] do
+    case human?(step["type"]) do
+      true -> nil
+      false -> review
+    end
+  end
+
+  def review(_step), do: nil
 
   # The level a step runs at: the run's, or its group's when that is lower (`level` on the step,
   # `MishkaAutomation.Workflow.Draft`): a group is stricter than its workflow, never looser.
@@ -405,10 +442,7 @@ defmodule MishkaAutomation.Engine.Walk do
       kind: "approval",
       level_gate: true,
       title: gettext(~s(Let "%{step}" run?), step: step_name(piece.step)),
-      prompt:
-        gettext(~s(At this workflow's level, "%{step}" waits for a person before it runs.),
-          step: step_name(piece.step)
-        ),
+      prompt: asked_why(review(piece.step), piece.step),
       answered_by: ["role:publisher"],
       may_send_back: false,
       expires_at: nil
@@ -426,6 +460,18 @@ defmodule MishkaAutomation.Engine.Walk do
     Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
     state |> state.owner.asked() |> wait()
   end
+
+  defp asked_why("before", step),
+    do:
+      gettext(~s("%{step}" waits for a person before it runs, as its Guard says, at every level.),
+        step: step_name(step)
+      )
+
+  defp asked_why(_review, step),
+    do:
+      gettext(~s(At this workflow's level, "%{step}" waits for a person before it runs.),
+        step: step_name(step)
+      )
 
   # A person did not let the step run: it never runs, and the run stops with why.
   defp refused_to_run(step_run, piece, state, reason) do
@@ -650,10 +696,128 @@ defmodule MishkaAutomation.Engine.Walk do
       piece.log
     )
 
-    state
-    |> put_step(piece.step["id"], outcome, output)
-    |> go_on(outcome, output)
+    state = put_step(state, piece.step["id"], outcome, output)
+
+    case looks(state, piece.step) do
+      "result" -> look_at(state, piece, settled, %{"on" => "result", "outcome" => outcome})
+      _none -> go_on(state, outcome, output)
+    end
   end
+
+  # "After" and "If it fails": the step is settled, and a person looks at it before the run goes
+  # on. The card is the level gate's kind (`purpose: :level_gate`), under a key of its own; what
+  # it waits on is kept in the cursor's data under `reviewing`, so the answer goes on from there
+  # without running the step again (`reviewed/3`).
+  defp look_at(state, piece, step_run, review) do
+    id = piece.step["id"]
+    on = review["on"]
+
+    state =
+      state
+      |> put_in_data(["reviewing", id], Map.put(review, "visit", piece.visit))
+      |> progress(true)
+
+    wait =
+      open_wait!(state, piece, %{
+        kind: :decision,
+        purpose: :level_gate,
+        until: nil,
+        decision: looked_at(on, piece.step, review),
+        key: Piece.durable_id(piece) <> ":review_" <> on
+      })
+
+    Lines.waiting(state.run, piece.step, step_run, :decision, wait.until)
+    state |> state.owner.asked() |> wait()
+  end
+
+  # A sandbox run is never held by a person's look, as the level gate never holds it.
+  defp looks(%{run: %{sandbox: true}}, _step), do: nil
+  defp looks(_state, step), do: review(step)
+
+  defp looked_at("result", step, _review) do
+    %{
+      kind: "approval",
+      level_gate: true,
+      title: gettext(~s(Go on after "%{step}"?), step: step_name(step)),
+      prompt:
+        gettext(~s("%{step}" ran. Look at its result before the run goes on.),
+          step: step_name(step)
+        ),
+      why: gettext("Its Guard asks a person to look at its result, at every level."),
+      answered_by: ["role:publisher"],
+      may_send_back: false,
+      expires_at: nil
+    }
+  end
+
+  defp looked_at("error", step, %{"message" => message}) do
+    %{
+      kind: "approval",
+      level_gate: true,
+      title: gettext(~s(Try "%{step}" once more?), step: step_name(step)),
+      prompt:
+        gettext(~s("%{step}" failed after its tries: %{message}),
+          step: step_name(step),
+          message: String.trim_trailing(message, ".")
+        ),
+      why:
+        gettext(
+          "Its Guard asks a person when it fails. Approve to try it once more; reject to let the failure go on as its Guard and group say."
+        ),
+      answered_by: ["role:publisher"],
+      may_send_back: false,
+      expires_at: nil
+    }
+  end
+
+  # The answer to a look at a step after it ran (`look_at/3`), never running it again: a result let
+  # through goes on by its outcome, one refused stops the run; a failure let through tries the step
+  # once more, one refused goes on as the failure would have.
+  defp reviewed(state, _review, nil), do: wait(state)
+
+  defp reviewed(%{current: id} = state, review, answer) do
+    state =
+      state
+      |> Map.update!(
+        :data,
+        &(&1
+          |> Map.delete("resume")
+          |> Map.update("reviewing", %{}, fn r -> Map.delete(r, id) end))
+      )
+
+    step = state.steps[id]
+
+    case {review["on"], answer} do
+      {"result", %{"answer" => "approved"}} ->
+        go_on(state, review["outcome"], get_in(state.data, ["steps", id, "output"]))
+
+      {"result", answer} ->
+        state.owner.stopped(state, not_let_on(step, answer))
+
+      {"error", %{"answer" => "approved"}} ->
+        state |> put_in_data(["attempts", id], review["attempt"] + 1) |> walk()
+
+      {"error", _answer} ->
+        failed_on(state, step, review["message"])
+    end
+  end
+
+  defp not_let_on(step, %{"note" => note}) when is_binary(note) and note != "",
+    do:
+      gettext(~s(The result of "%{step}" was not let through: %{note}),
+        step: step_name(step),
+        note: String.trim_trailing(note, ".")
+      )
+
+  defp not_let_on(step, %{"timeout" => true}),
+    do:
+      gettext(
+        ~s(Nobody looked at the result of "%{step}" in time, and an ended card is never approved),
+        step: step_name(step)
+      )
+
+  defp not_let_on(step, _answer),
+    do: gettext(~s(The result of "%{step}" was not let through), step: step_name(step))
 
   # How a person's step woke, as its journal line says it: a card nobody answered in time says
   # what followed (its wait's card, read once, only then); an answer says the step's outcome.
@@ -732,9 +896,23 @@ defmodule MishkaAutomation.Engine.Walk do
   end
 
   defp again(false, _retry, message, piece, state) do
-    id = piece.step["id"]
     Lines.step_failed(state.run, piece.step, state.failed, message)
 
+    case looks(state, piece.step) do
+      "error" ->
+        look_at(state, piece, state.failed, %{
+          "on" => "error",
+          "message" => message,
+          "attempt" => piece.attempt
+        })
+
+      _none ->
+        failed_on(state, piece.step, message)
+    end
+  end
+
+  # A step failed for good: its "error" edge, or the cursor fails with its message.
+  defp failed_on(state, %{"id" => id}, message) do
     case edge(state, id, "error") do
       nil -> fail(state, gettext("Step %{id} failed: %{message}", id: id, message: message))
       _edge -> state |> put_step(id, "error", %{"error" => message}) |> follow("error")

@@ -117,6 +117,12 @@ defmodule MishkaAutomation.Workflow.Step do
       doc:
         "\"If it still fails\": the key of a fallback (`MishkaAutomation.Fallback`) its failure takes once its tries are used up; empty, its group decides. Read in a group that runs in order (`MishkaAutomation.Workflow.Draft`)."
 
+    field :review, String.t(),
+      derives:
+        "sanitize(trim, downcase) validate(optional=[enum=String[level::before::result::error]])",
+      doc:
+        "\"When a person looks at this step\": `level` (or empty), as the level says; `before`, a card before it runs at every level; `result`, a card on its result before the run goes on; `error`, a card only when it failed after its tries (`MishkaAutomation.Engine.Walk`). A step that asks a person itself never takes one."
+
     field :group, String.t(),
       derives:
         "sanitize(trim, downcase) validate(optional=[string, max_len=24, regex=^[a-z][a-z0-9_]*$])",
