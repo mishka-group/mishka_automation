@@ -33,6 +33,11 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   the main one has "Remove this start" (`TriggerPart.remove_start/2`), one undo step; when other
   lines meet into its line, a window names them first (`FormWindow.RemoveStart`).
 
+  The forms read the step's data with string keys at every depth (`MishkaAutomation.Shapes.to_data/1`):
+  a change whose value is a map or a list of maps (an Audit fix, a plugin's op) reaches the session
+  with the keys the builder's op made atoms of, and a form reading `"max_attempts"` would show it
+  blank.
+
   The typed forms keep their first values while the same step is chosen, so a change that comes
   back from the session does not start them over under the person typing. They start over when
   another step is chosen, when the trigger becomes another kind, when the canvas shows another
@@ -118,7 +123,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
          %{assigns: %{step: step, session: session, current_user: user}} = socket,
          round
        ) do
-    data = step.data || %{}
+    data = MishkaAutomation.Shapes.to_data(step.data || %{})
 
     base = %{
       token: session.token,

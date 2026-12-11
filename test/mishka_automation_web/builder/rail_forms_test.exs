@@ -121,6 +121,91 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     refute get_in(data, ["retry", "max_attempts"])
   end
 
+  describe "a step's tries set by the Audit" do
+    setup %{site: site, admin: admin, workflow: workflow} do
+      post = %{
+        "id" => "send",
+        "group" => "main",
+        "type" => "http",
+        "name" => "Send the order",
+        "settings" => %{"url" => "https://example.com/orders", "method" => "POST"}
+      }
+
+      draft = %{@draft | "steps" => [post]}
+
+      workflow =
+        workflow
+        |> Ash.Changeset.for_update(:save_draft, %{draft: draft}, actor: admin, tenant: site.id)
+        |> Ash.update!()
+
+      %{workflow: workflow}
+    end
+
+    defp tries?(view, value),
+      do: has_element?(view, "[id^=step-guard-send] [name='form[attempts]'][value='#{value}']")
+
+    test "show in the Guard after Try it once, also after a reload, and a blank Tries keeps them",
+         %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "send"))
+
+      render_hook(view, "audit_fix", %{
+        "rule" => "repeat_unsafe",
+        "fix" => "once",
+        "targets" => "node:send",
+        "id" => "send"
+      })
+
+      {:ok, session} = find_session(workflow.id)
+
+      assert get_in(Enum.find(session.document.nodes, &(&1.id == "send")).data, [
+               "retry",
+               "max_attempts"
+             ]) == 1
+
+      view |> element("#step-chip-guard") |> render_click()
+      assert tries?(view, 1)
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "send"))
+      view |> element("#step-chip-guard") |> render_click()
+      assert tries?(view, 1)
+
+      view
+      |> form("[id^=step-guard-send][id$=-form]", %{
+        "form" => %{"attempts" => "", "timeout_seconds" => "60"}
+      })
+      |> render_change()
+
+      {:ok, session} = find_session(workflow.id)
+
+      assert get_in(Enum.find(session.document.nodes, &(&1.id == "send")).data, [
+               "retry",
+               "max_attempts"
+             ]) == 1
+
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "send"))
+      view |> element("#step-chip-guard") |> render_click()
+      assert tries?(view, 1)
+    end
+
+    test "show in the Guard when a change put them as a whole map", %{
+      conn: conn,
+      workflow: workflow
+    } do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "send"))
+      {:ok, session} = find_session(workflow.id)
+
+      {:ok, _session} =
+        DocumentSession.apply_ops(
+          session.token,
+          [%{kind: :set_data, id: "send", path: ["retry"], value: %{"max_attempts" => 2}}],
+          "A plugin's change"
+        )
+
+      view |> element("#step-chip-guard") |> render_click()
+      assert tries?(view, 2)
+    end
+  end
+
   test "a group's note is saved in the draft as it is typed and shows on the group in the canvas",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "main"))

@@ -1122,12 +1122,15 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
         |> with_steps()
         |> document()
 
-      assert {:ops, [%{kind: :set_data, id: "send", path: ["retry"], value: retry}] = ops,
+      assert {:ops,
+              [%{kind: :set_data, id: "send", path: ["retry", "max_attempts"], value: 1}] = ops,
               "Fixed: a step is tried once"} =
                Audit.fix("repeat_unsafe", "once", [{:node, "send"}], doc, ctx(ctx))
 
-      assert retry == %{"max_attempts" => 1, "backoff_seconds" => 5}
-      assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "repeat_unsafe") == []
+      fixed = applied(doc, ops)
+      send = Enum.find(fixed.nodes, &(&1.id == "send"))
+      assert send.data["retry"] == %{"max_attempts" => 1, "backoff_seconds" => 5}
+      assert ruled(Audit.findings(fixed, ctx(ctx)), "repeat_unsafe") == []
     end
   end
 end

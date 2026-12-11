@@ -1225,20 +1225,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     {:ops, ops, label}
   end
 
-  defp fixed("repeat_unsafe", "once", found, document, _ctx) do
-    steps = Map.new(List.wrap(Document.to_draft(document)["steps"]), &{&1["id"], &1})
-
+  defp fixed("repeat_unsafe", "once", found, _document, _ctx) do
     ops =
-      Enum.map(found, fn finding ->
-        retry = get_in(steps, [finding.node, "retry"]) || %{}
-
-        %{
-          kind: :set_data,
-          id: finding.node,
-          path: ["retry"],
-          value: Map.put(retry, "max_attempts", 1)
-        }
-      end)
+      Enum.map(
+        found,
+        &%{kind: :set_data, id: &1.node, path: ["retry", "max_attempts"], value: 1}
+      )
 
     label =
       ngettext("Fixed: a step is tried once", "Fixed: %{count} steps are tried once", length(ops))
