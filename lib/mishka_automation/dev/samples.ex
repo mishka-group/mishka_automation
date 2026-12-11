@@ -39,9 +39,12 @@ defmodule MishkaAutomation.Dev.Samples do
   sorts a call, from `SampleWorkflows.connection_calls/0`), with one test by the master, and moved
   back over the last day. Every
   workflow made now that waits on a webhook, a CMS event or a named signal is fired once through
-  `MishkaAutomation.fire_trigger/3`, so the Triggers part lists real signals. The site's sample
+  `MishkaAutomation.fire_trigger/3`, so the Triggers part lists real signals; a workflow that runs
+  in memory is not, since its runs keep no rows to settle. The site's sample
   blocklist (`MishkaAutomation.Dev.SampleWorkflows.block_rules/0`) is added by the master before
-  any workflow runs, so "Remove unused libraries" is refused by it.
+  any workflow runs, so "Remove unused libraries" is refused by it. The master also names the site
+  among the sites that may run workflows in memory (`MishkaAutomation.Memory.sites_key/0`) before
+  any workflow is made, so "Route a payment event" can be published in memory.
 
   ## The dates
 
@@ -124,6 +127,7 @@ defmodule MishkaAutomation.Dev.Samples do
     projects = projects(site_id, master, people)
     people_states(site_id, master, projects, people)
     block_rules(site_id, master)
+    memory_on(site_id, master)
     there = names(site_id)
 
     made =
@@ -870,6 +874,27 @@ defmodule MishkaAutomation.Dev.Samples do
     :ok
   end
 
+  ## Memory runs
+
+  # A memory version is published only on a site a master named in `Memory.sites_key/0`, so the
+  # master adds the site before any workflow is made; the sites already named stay.
+  defp memory_on(site_id, master) do
+    named = List.wrap(MishkaCmsCore.Settings.get(MishkaAutomation.Memory.sites_key(), []))
+
+    case site_id in named do
+      true ->
+        :ok
+
+      false ->
+        {:ok, _saved} =
+          MishkaAutomation.Settings.Store.put(master, nil, MishkaAutomation.Memory.sites_key(), [
+            site_id | named
+          ])
+
+        :ok
+    end
+  end
+
   ## Signals
 
   # Each workflow made in this seed that starts on a webhook, a CMS event or a signal hears one,
@@ -880,7 +905,8 @@ defmodule MishkaAutomation.Dev.Samples do
     triggers =
       Trigger
       |> Ash.Query.filter(
-        type in ["webhook", "event", "signal"] and is_nil(removed_at) and workflow.name in ^made
+        type in ["webhook", "event", "signal"] and is_nil(removed_at) and workflow.name in ^made and
+          workflow.live_mode != :memory
       )
       |> Ash.read!(tenant: site_id, authorize?: false, page: false)
 

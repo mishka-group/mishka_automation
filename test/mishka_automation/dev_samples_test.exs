@@ -94,8 +94,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
 
   @tag :capture_log
   test "every state the pages draw has a workflow, and a second seed adds nothing", ctx do
-    assert Enum.take(ctx.made.workflows, 16) == SampleWorkflows.names()
-    assert length(ctx.made.workflows) == 32
+    assert Enum.take(ctx.made.workflows, 17) == SampleWorkflows.names()
+    assert length(ctx.made.workflows) == 33
 
     states = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.shown_state} end)
 
@@ -115,7 +115,8 @@ defmodule MishkaAutomation.Dev.SamplesTest do
              "Open an issue from a ticket" => :healthy,
              "Tell the team on Telegram" => :healthy,
              "Read the billing totals" => :draft,
-             "Remove unused libraries" => :healthy
+             "Remove unused libraries" => :healthy,
+             "Route a payment event" => :healthy
            }
 
     counts = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.run_count} end)
@@ -189,6 +190,18 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   end
 
   @tag :capture_log
+  test "Route a payment event runs in memory, on a site the seed turned memory runs on for",
+       ctx do
+    workflow = workflows(ctx)["Route a payment event"]
+
+    assert MishkaAutomation.Memory.on?(ctx.site.id)
+    assert workflow.live_mode == :memory
+    assert runs(ctx, "Route a payment event") == []
+
+    version = Ash.get!(Version, workflow.live_version_id, tenant: ctx.site.id, authorize?: false)
+    assert version.definition["limits"]["run_mode"] == "memory"
+  end
+
   test "the levels of Trust and budgets: raised, refused, dropped by itself, lowered and asked",
        ctx do
     levels = Map.new(workflows(ctx), fn {name, workflow} -> {name, workflow.level} end)
@@ -295,11 +308,11 @@ defmodule MishkaAutomation.Dev.SamplesTest do
     %{before: before, left: left, again: again} = ctx.cleared
 
     assert before.cards > 0
-    assert ctx.cleared.removed == 32
+    assert ctx.cleared.removed == 33
     assert left.names == ["Not a sample"]
     assert left.cards == 0
 
-    assert length(ctx.cleared.made) == 32
+    assert length(ctx.cleared.made) == 33
     assert again.workflows == before.workflows
     assert again.cards == before.cards
     assert again.other == ctx.cleared.other.id

@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   | Tell the team on Telegram | Operations | names the connection "Telegram bot", with its calls |
   | Read the billing totals | Commerce | a draft that names the paused "Internal billing API" |
   | Remove unused libraries | Engineering | its "Use a CMS tool" step calls `installer:library:uninstall`, which the site's blocklist refuses: every run is stopped there (healthy: a stopped run is no failure) |
+  | Route a payment event | Commerce | runs in memory (ADR 0017): a webhook with a secret address that answers with the run's output, a check and a log line; it keeps no runs, so the Control room's Memory runs part lists it with no numbers until it is called |
 
   ## The workflows of the Decisions page
 
@@ -74,7 +75,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   `{:pause, why}`, `{:archive, why}`); `trust` is what happens to its level after that
   (`{:ask, asker, lines}`, `{:raise, asker, lines}`, `{:refuse, asker, why}`, `:expire`,
   `{:runs, count}`, each a person's key or an action of the engine); `by_hand?` says whether its
-  owner starts its runs (a workflow that starts by itself is started by the seed's master).
+  owner starts its runs (a workflow that starts by itself is started by the seed's master); an
+  optional `limits` is merged into its draft's limits (`"run_mode" => "memory"`).
 
   A run is `{:run, input}`, `{:run, input, answers}`, `{:sandbox, input}` or `{:again, input}` (it
   fails, then it is started again from the step it failed at). Its answers are done to its open
@@ -289,7 +291,8 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       issue_from_ticket(),
       tell_the_team(),
       billing_totals(),
-      remove_libraries()
+      remove_libraries(),
+      route_payment()
     ]
   end
 
@@ -316,7 +319,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   defp draft(%{draft_parts: {groups, pipes, triggers}} = spec) do
     %{
       "meta" => %{"name" => spec.name, "description" => spec.description},
-      "limits" => %{"level" => spec.level},
+      "limits" => Map.merge(%{"level" => spec.level}, Map.get(spec, :limits, %{})),
       "triggers" => triggers,
       "groups" => Enum.map(groups, &elem(&1, 0)),
       "steps" => Enum.flat_map(groups, &elem(&1, 1)),
@@ -1006,6 +1009,34 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
                })
              ])
            ], [], manual()}
+      }
+    )
+  end
+
+  ## The workflow that runs in memory
+
+  defp route_payment do
+    spec(
+      "Route a payment event",
+      "Reads a payment provider's event and answers which queue takes it.",
+      "Commerce",
+      :sara,
+      %{
+        by_hand?: false,
+        limits: %{"run_mode" => "memory"},
+        draft_parts:
+          {[
+             group("route", "Route", [
+               has("auto_event", "Is it a payment event?", "input.type"),
+               log("log_event", "Note the event", "Payment event {{input.id}} ({{input.type}})")
+             ])
+           ], [],
+           [
+             %{
+               "type" => "webhook",
+               "settings" => %{"verify" => "address", "respond" => "output"}
+             }
+           ]}
       }
     )
   end
@@ -1768,6 +1799,14 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       "type" => "cms.tool_call",
       "name" => name,
       "settings" => %{"tool" => tool, "args" => args}
+    }
+
+  defp log(id, name, message),
+    do: %{
+      "id" => id,
+      "type" => "flow.log",
+      "name" => name,
+      "settings" => %{"level" => "info", "message" => message}
     }
 
   defp delay(id, name, seconds),
