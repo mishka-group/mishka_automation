@@ -80,6 +80,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @runs_filters Events.runs_filters()
   @tool_risks Events.tool_risks()
   @script_api Events.script_api()
+  @alert_deliver Events.alert_deliver()
   @receipt_links Events.receipt_links()
 
   @impl true
@@ -1184,6 +1185,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@tool_risks), do: gettext("sets how risky a tool is")
   defp other_event_text(@script_api), do: gettext("adds what a Lua script can call")
   defp other_event_text(@receipt_links), do: gettext("links a receipt to the record it changed")
+
+  defp other_event_text(@alert_deliver),
+    do: gettext("sends alerts to a place it adds, such as a chat")
+
   defp other_event_text(_event), do: gettext("an installer event")
 
   defp place_text(:before), do: gettext("Before the step")
