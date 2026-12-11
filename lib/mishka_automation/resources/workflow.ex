@@ -225,7 +225,7 @@ defmodule MishkaAutomation.Workflow do
     create :create do
       description "Starts a workflow as a draft on the person's own site: a name, and a draft from a template or an import."
       primary? true
-      accept [:name, :project_id]
+      accept [:name, :project_id, :tell_owner]
       allow_nil_input [:project_id]
       allow_post_action_authorization? true
 
@@ -265,6 +265,11 @@ defmodule MishkaAutomation.Workflow do
       argument :answered_by, {:array, :uuid}
       argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
       argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
+
+      argument :sandbox_first, :boolean do
+        description "Its first draft asks for a try in the sandbox before it is published (\"Try it in the sandbox first\"); off, the to-do and the Audit leave the try out."
+        default true
+      end
 
       argument :new_project, :string do
         description "A project to make for it, by name, when none is picked: its maker is the project's first publisher."
@@ -300,7 +305,7 @@ defmodule MishkaAutomation.Workflow do
 
     create :master_create do
       description "Starts a workflow as a draft on the site a master picks in the form."
-      accept [:name, :project_id, :site_id]
+      accept [:name, :project_id, :site_id, :tell_owner]
       allow_nil_input [:project_id]
       allow_post_action_authorization? true
 
@@ -340,6 +345,11 @@ defmodule MishkaAutomation.Workflow do
       argument :answered_by, {:array, :uuid}
       argument :card_wait, :string, constraints: [match: ~r/^(1h|4h|24h|3d)$/]
       argument :card_then, :string, constraints: [match: ~r/^(stop|next|owner)$/]
+
+      argument :sandbox_first, :boolean do
+        description "Its first draft asks for a try in the sandbox before it is published (\"Try it in the sandbox first\"); off, the to-do and the Audit leave the try out."
+        default true
+      end
 
       argument :new_project, :string do
         description "A project to make for it, by name, when none is picked: its maker is the project's first publisher."

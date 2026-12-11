@@ -934,6 +934,49 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
+  describe "Try it in the sandbox first and Tell the owner" do
+    defp create_from_form(ctx, name, answers) do
+      view = ctx.conn |> open_new() |> pick_site(ctx.site) |> pick_project(ctx.project)
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_submit(%{"form" => Map.put(answers, "name", name)})
+
+      [workflow] =
+        Workflow
+        |> Ash.Query.filter_input(%{name: name})
+        |> Ash.Query.load(MishkaAutomation.Workflow.ToDo.loads())
+        |> Ash.read!(opts(ctx))
+
+      {view, workflow}
+    end
+
+    test "the form asks both, the sandbox on and the owner told in the admin", ctx do
+      view = ctx.conn |> open_new() |> pick_site(ctx.site) |> pick_project(ctx.project)
+      html = render(view)
+
+      assert html =~ "Try it in the sandbox first"
+      assert html =~ "Tell the owner"
+      assert html =~ "In the admin and by email"
+    end
+
+    test "kept on, the draft's to-do asks for a sandbox try", ctx do
+      {_view, workflow} = create_from_form(ctx, "Kept on", %{"tell_owner" => "email"})
+
+      assert workflow.tell_owner == :email
+      assert MishkaAutomation.Workflow.ToDo.sandbox_first?(workflow.draft)
+      assert "sandbox" in Enum.map(MishkaAutomation.Workflow.ToDo.items(workflow), & &1.key)
+    end
+
+    test "turned off, the to-do leaves the sandbox try out", ctx do
+      {_view, workflow} = create_from_form(ctx, "Turned off", %{"sandbox_first" => "false"})
+
+      assert workflow.tell_owner == :admin
+      refute MishkaAutomation.Workflow.ToDo.sandbox_first?(workflow.draft)
+      refute "sandbox" in Enum.map(MishkaAutomation.Workflow.ToDo.items(workflow), & &1.key)
+    end
+  end
+
   test "Run now opens its form and starts a run", ctx do
     live = workflow(ctx, "Digest")
     view = open(ctx.conn)

@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Workflow.ToDo do
     * `answers`: "Someone answers its cards", done when no step asks a person, or someone is
       named for each one that does;
     * `sandbox`: "Try it once in the sandbox", done once a sandbox run of it started (action
-      `try`).
+      `try`); left out when "Try it in the sandbox first" was turned off in the "New workflow"
+      form (`sandbox_first?/1`).
 
   AI items (a budget, eval cases, a check on every AI step) come with the AI stage.
 
@@ -174,7 +175,15 @@ defmodule MishkaAutomation.Workflow.ToDo do
         action: "try"
       }
     ]
+    |> Enum.reject(&(&1.key == "sandbox" and not sandbox_first?(draft)))
   end
+
+  @doc """
+  Whether `draft` asks for a try in the sandbox before it is published: yes unless "Try it in the
+  sandbox first" was turned off when it was made (`metadata.sandbox_first` `false`).
+  """
+  @spec sandbox_first?(map() | nil) :: boolean()
+  def sandbox_first?(draft), do: Draft.get(draft || %{}, ["metadata", "sandbox_first"]) != false
 
   defp problem?(%{"warning" => true}), do: false
   defp problem?(_problem), do: true

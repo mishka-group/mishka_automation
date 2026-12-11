@@ -32,7 +32,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
   "New workflow" makes a draft through `:create`, or `:master_create` for a master on All sites,
   who picks its site in the Site field whatever number of sites there is, in five tabs: Start, Basics, Trigger, Trust and
-  People. A choice that needs a word of explanation (starting empty, starting by hand) has it in a
+  People. Trust ends with "Try it in the sandbox first" (on: the draft's to-do asks for a sandbox
+  try before it is published, `MishkaAutomation.Workflow.ToDo.sandbox_first?/1`), and People holds
+  "Tell the owner", the workflow's `tell_owner`. A choice that needs a word of explanation (starting empty, starting by hand) has it in a
   `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
   writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
 
@@ -531,11 +533,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         group :trust do
-          fields [:level]
+          fields [:level, :sandbox_first]
         end
 
         group :people do
-          fields [:owner_id, :answered_by, :card_wait, :card_then]
+          fields [:owner_id, :tell_owner, :answered_by, :card_wait, :card_then]
 
           ui do
             columns 2
@@ -810,6 +812,22 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
         end
 
+        field :sandbox_first, :toggle do
+          virtual true
+          default true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Try it in the sandbox first") end
+
+            note fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Before it is published, one run uses real input, and every outside action is only written down, not done."
+              )
+            end
+          end
+        end
+
         field :owner_id, :relation do
           virtual true
           resource MishkaCmsCore.Accounts.User
@@ -828,6 +846,16 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             description fn ->
               dgettext("mishka_gervaz", "The owner hears about failures and may change it.")
             end
+          end
+        end
+
+        field :tell_owner, :select do
+          default "admin"
+          options &MishkaAutomation.Workflow.Page.SettingsForm.tell_owner_choices/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Tell the owner") end
+            description fn -> dgettext("mishka_gervaz", "About failures and held runs.") end
           end
         end
 

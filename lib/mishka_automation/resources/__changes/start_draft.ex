@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
   A workflow started empty from the "New workflow" form also gets the form's answers: the
   sentence of what it does (`meta.description`), its main trigger, the first of `triggers`
   (`trigger_type` and the answers of that type), its level (`limits.level`), who answers its cards (`metadata.cards`), kept until the
-  steps that ask read them, and how it was started (`metadata.started`). How long a card waits
+  steps that ask read them, how it was started (`metadata.started`), and `metadata.sandbox_first`
+  `false` when "Try it in the sandbox first" was turned off (`MishkaAutomation.Workflow.ToDo`). How long a card waits
   and what happens then are the workflow's own settings (`card_wait_hours`, `card_then`).
 
   The draft is put as `:save_draft` puts one (`MishkaAutomation.Resources.Changes.SaveDraft.put/2`),
@@ -62,6 +63,10 @@ defmodule MishkaAutomation.Resources.Changes.StartDraft do
     |> put_in_draft(["limits", "level"], arguments[:level])
     |> put_in_draft(["metadata", "cards"], cards(arguments))
     |> put_in_draft(["metadata", "started"], arguments[:start_with])
+    |> put_in_draft(
+      ["metadata", "sandbox_first"],
+      if(arguments[:sandbox_first] == false, do: false)
+    )
   end
 
   defp triggers(%{trigger_type: type} = arguments) when is_binary(type),

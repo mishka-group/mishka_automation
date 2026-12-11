@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         outside_unasked(document) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
-        scripts(draft, ctx) ++ script_loops(document, ctx) ++ sandbox(ctx)
+        scripts(draft, ctx) ++ script_loops(document, ctx) ++ sandbox(ctx, draft)
 
     checklist(own) ++ own
   end
@@ -1088,14 +1088,17 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp sandbox(%{id: id, actor: actor}) when is_binary(id) do
-    case Publishing.workflow(id, actor, [:tried_in_sandbox]) do
-      {:ok, %{tried_in_sandbox: false}} -> [untried()]
-      _tried_or_unread -> []
+  defp sandbox(%{id: id, actor: actor}, draft) when is_binary(id) do
+    with true <- MishkaAutomation.Workflow.ToDo.sandbox_first?(draft),
+         {:ok, %{tried_in_sandbox: false}} <-
+           Publishing.workflow(id, actor, [:tried_in_sandbox]) do
+      [untried()]
+    else
+      _not_asked_tried_or_unread -> []
     end
   end
 
-  defp sandbox(_ctx), do: []
+  defp sandbox(_ctx, _draft), do: []
 
   # A warning, not an error: it does not stop the stage's button (the Preview it asks for refuses
   # the same errors), but `MishkaAutomation.Builder.Publishing.publish/3` waits for it, so the bar
