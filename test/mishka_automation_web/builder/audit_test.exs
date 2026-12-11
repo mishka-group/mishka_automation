@@ -1076,4 +1076,56 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{group: "Search", level: :error, message: "Give it a page title"}] =
              ruled(found, "seo_title")
   end
+
+  describe "a step that may reach its receiver twice" do
+    defp post(extra) do
+      Map.merge(
+        %{
+          "id" => "send",
+          "group" => "collect",
+          "type" => "http",
+          "name" => "Send the order",
+          "settings" => %{"url" => "https://example.com/orders", "method" => "POST"}
+        },
+        extra
+      )
+    end
+
+    defp repeat_findings(ctx, step),
+      do:
+        [step, Enum.at(@draft["steps"], 1)]
+        |> with_steps()
+        |> document()
+        |> Audit.findings(ctx(ctx))
+        |> ruled("repeat_unsafe")
+
+    test "a POST tried three times to a receiver not known is a warning with its fix", ctx do
+      assert [%{level: :warning, node: "send", fixes: [%{fix: "once"}]}] =
+               repeat_findings(ctx, post(%{}))
+
+      ignores = put_in(post(%{})["settings"]["receiver"], "ignores")
+      assert [%{node: "send"}] = repeat_findings(ctx, ignores)
+    end
+
+    test "a receiver that honours the key, one try or a GET is no warning", ctx do
+      honours = put_in(post(%{})["settings"]["receiver"], "honours")
+      assert repeat_findings(ctx, honours) == []
+      assert repeat_findings(ctx, post(%{"retry" => %{"max_attempts" => 1}})) == []
+      assert repeat_findings(ctx, put_in(post(%{})["settings"]["method"], "GET")) == []
+    end
+
+    test "Try it once sets its tries to one, and the warning goes", ctx do
+      doc =
+        [post(%{"retry" => %{"max_attempts" => 3, "backoff_seconds" => 5}})]
+        |> with_steps()
+        |> document()
+
+      assert {:ops, [%{kind: :set_data, id: "send", path: ["retry"], value: retry}] = ops,
+              "Fixed: a step is tried once"} =
+               Audit.fix("repeat_unsafe", "once", [{:node, "send"}], doc, ctx(ctx))
+
+      assert retry == %{"max_attempts" => 1, "backoff_seconds" => 5}
+      assert ruled(Audit.findings(applied(doc, ops), ctx(ctx)), "repeat_unsafe") == []
+    end
+  end
 end

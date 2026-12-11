@@ -228,6 +228,21 @@ defmodule MishkaAutomation.StepType.Http do
 
   @impl MishkaAutomation.StepType
   @doc """
+  What to check before trying it: a request other than GET or HEAD to a receiver nobody marked
+  may reach it twice when the step is tried again.
+  """
+  def sandbox_warnings(%{method: method, receiver: "unknown"}, _context)
+      when method not in ["GET", "HEAD"],
+      do: [
+        gettext(
+          "Nobody said whether its receiver honours the step's key: a step tried again may reach it twice. Set Receiver of its key."
+        )
+      ]
+
+  def sandbox_warnings(_settings, _context), do: []
+
+  @impl MishkaAutomation.StepType
+  @doc """
   The request a sandbox run writes down, its placeholders filled: method, address, headers (no
   secret), body, and the connection by its name. The connection is not opened.
   """

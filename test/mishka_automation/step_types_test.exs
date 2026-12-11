@@ -316,6 +316,15 @@ defmodule MishkaAutomation.StepTypesTest do
       refute_received :reached
     end
 
+    test "the sandbox warns about a write to a receiver nobody marked" do
+      post = settings(Http, %{url: @public, method: "POST"})
+      assert [warning] = Http.sandbox_warnings(post, %{})
+      assert warning =~ "twice"
+      assert Http.sandbox_warnings(%{post | receiver: "honours"}, %{}) == []
+      assert Http.sandbox_warnings(%{post | receiver: "ignores"}, %{}) == []
+      assert Http.sandbox_warnings(settings(Http, %{url: @public}), %{}) == []
+    end
+
     test "the sandbox preview writes the request down filled" do
       http =
         settings(Http, %{

@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
+  | `repeat_unsafe`: a step that may reach its receiver twice (`MishkaAutomation.StepType.repeat/1` is `:keyed` or `:unsafe`, and its receiver is not marked as honouring its key) is tried more than once | warning | Steps | "Try it once" |
   | `empty_group`: a group holds no step at any depth (`MishkaAutomation.Workflow.Draft.filled/2`), nor a trigger, and its pipes split or join | error | Groups and pipes | "Remove the group", with the empty groups inside it (never a start's) |
   | `empty_group`: an empty group a run skips (`MishkaAutomation.Workflow.Draft.skipped?/2`), or one inside another | warning | Groups and pipes | "Remove the group" |
   | `unreached`: nothing leads into a group | error | Groups and pipes | "Connect it" (from the group before it; for a group inside another, into the group on the canvas holding it) |
@@ -68,7 +69,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   alias MishkaAutomation.Builder.{Publishing, Typed}
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.{PipeKind, Plugins}
+  alias MishkaAutomation.{PipeKind, Plugins, StepType}
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.ScriptLanguages
@@ -103,6 +104,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         empty ++
         to_do ++
         outside_unasked(document) ++
+        repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
         scripts(draft, ctx) ++ script_loops(document, ctx) ++ sandbox(ctx)
 
@@ -651,6 +653,34 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
+  # A step tried more than once (its retries; 3 when not set) whose repeat may reach its receiver
+  # twice: it sends a key the receiver may not honour, or it may do its effect twice.
+  defp repeat_unsafe(draft) do
+    for step <- List.wrap(draft["steps"]),
+        StepType.repeat(step) in [:keyed, :unsafe],
+        get_in(step, ["settings", "receiver"]) != "honours",
+        tries(step) > 1 do
+      %{
+        rule: "repeat_unsafe",
+        level: :warning,
+        group: steps_group(),
+        node: step["id"],
+        message: gettext("May reach its receiver twice"),
+        detail:
+          gettext(
+            "It is tried again after a failure, and its receiver may do the work twice when it does not honour the step's key."
+          ),
+        suggestion:
+          gettext(
+            "Try it once, mark its receiver as honouring the key, or add a question before it."
+          ),
+        fixes: [%{fix: "once", label: gettext("Try it once")}]
+      }
+    end
+  end
+
+  defp tries(step), do: get_in(step, ["retry", "max_attempts"]) || 3
+
   # Lua (#94): a script step that cannot run on this site, or runs with limits it did not choose,
   # and a group whose Lua Done when cannot be read; in either, each call it may not make. An empty
   # code is `step_setting`'s already, and code that does not parse is named by the run.
@@ -1171,6 +1201,27 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         "Fixed: you answer the cards of %{count} steps",
         length(ops)
       )
+
+    {:ops, ops, label}
+  end
+
+  defp fixed("repeat_unsafe", "once", found, document, _ctx) do
+    steps = Map.new(List.wrap(Document.to_draft(document)["steps"]), &{&1["id"], &1})
+
+    ops =
+      Enum.map(found, fn finding ->
+        retry = get_in(steps, [finding.node, "retry"]) || %{}
+
+        %{
+          kind: :set_data,
+          id: finding.node,
+          path: ["retry"],
+          value: Map.put(retry, "max_attempts", 1)
+        }
+      end)
+
+    label =
+      ngettext("Fixed: a step is tried once", "Fixed: %{count} steps are tried once", length(ops))
 
     {:ops, ops, label}
   end
