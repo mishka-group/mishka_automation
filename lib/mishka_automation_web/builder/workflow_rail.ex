@@ -11,15 +11,24 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
   with why); for a workflow made from a template, "Made from <template>" with a link to it in the
   gallery (`MishkaAutomationWeb.Template.Origin`); "Tell the owner", how its owner hears of failed
   and held runs (`MishkaAutomation.Builder.TellOwner`, the workflow's own setting, saved at once
-  as on One workflow's Settings tab, read once when the tab opens); and how the canvas is used. Choosing a step, a group or a pipe opens its own tab in this one's place.
+  as on One workflow's Settings tab, read once when the tab opens); "What a run starts with", the
+  workflow's inputs (`MishkaAutomation.Builder.WorkflowInputs`), saved as you type, with a press
+  that moves a field up or down (one undo step each); and how the canvas is used. Choosing a step,
+  a group or a pipe opens its own tab in this one's place.
+
+  The inputs form keeps what is being typed while the shape changes from its own typing; when the
+  shape changes from anywhere else (the Code view, undo and redo, a move, a step of the History)
+  or the canvas shows another snapshot, it opens again on the shape as it is now
+  (`MishkaAutomation.Builder.Typed.edited/3`).
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Builder.Publishing
-  alias MishkaAutomationWeb.Builder.{Parts, StepRail, TriggerPart}
+  alias MishkaAutomation.Builder.{Publishing, Typed, WorkflowInputs}
+  alias MishkaAutomationWeb.Builder.{Parts, Snapshot, StepRail, TriggerPart}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Template.Origin
+  alias MishkaCmsBuilder.DocumentSession
 
   @impl true
   def update(%{saved: record}, socket) do
@@ -44,8 +53,80 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
       |> assign(:counts, counts(session.document))
       |> assign(:origin, origin(assigns))
       |> assign_new(:tell_owner, fn -> tell_owner(session, assigns[:current_user]) end)
+      |> keep_inputs(session)
 
     {:ok, new_socket}
+  end
+
+  # The inputs form opens again, under a new id, when the shape changed from anywhere but its own
+  # typing, or when the canvas shows another snapshot.
+  defp keep_inputs(socket, session) do
+    inputs = WorkflowInputs.of(session.document)
+    looked = Snapshot.looked(session)
+
+    case socket.assigns[:inputs] do
+      %{looked: ^looked, mark: mark, round: round} = kept ->
+        case Typed.edited(session, mark, inputs) do
+          :same ->
+            socket
+
+          :typed ->
+            assign(socket, :inputs, %{kept | mark: Typed.mark(inputs), fields: fields(inputs)})
+
+          :moved ->
+            assign(socket, :inputs, opened(inputs, looked, round + 1))
+        end
+
+      %{round: round} ->
+        assign(socket, :inputs, opened(inputs, looked, round + 1))
+
+      nil ->
+        assign(socket, :inputs, opened(inputs, looked, 0))
+    end
+  end
+
+  defp opened(inputs, looked, round),
+    do: %{
+      looked: looked,
+      mark: Typed.mark(inputs),
+      round: round,
+      rows: WorkflowInputs.rows(inputs),
+      fields: fields(inputs)
+    }
+
+  defp fields(inputs), do: Enum.map(WorkflowInputs.fields(inputs), & &1["name"])
+
+  defp inputs_defaults(assigns) do
+    session = assigns.session
+
+    %{
+      token: session.token,
+      actor: assigns[:current_user],
+      workflow_id: session.resource_id,
+      site_id: (session.meta || %{})[:site_id] || session.site_id,
+      subject: "inputs",
+      looked: assigns.inputs.looked,
+      fields: assigns.inputs.rows
+    }
+  end
+
+  @impl true
+  def handle_event("move_input", %{"at" => at, "by" => by}, socket) do
+    %{session: %{token: token, resource_id: id}} = socket.assigns
+
+    with {at, ""} <- Integer.parse(at),
+         by when by in ["-1", "1"] <- by,
+         false <- Typed.locked?(token),
+         {:ok, %{document: document}} <- DocumentSession.fetch(token),
+         moved = WorkflowInputs.moved(WorkflowInputs.of(document), at, String.to_integer(by)),
+         [_ | _] = ops <- WorkflowInputs.op(document, moved) do
+      DocumentSession.apply_ops(token, ops, gettext("Moved an input"),
+        actor: socket.assigns[:current_user],
+        params: %{"id" => id}
+      )
+    end
+
+    {:noreply, socket}
   end
 
   # How its owner hears of failures and held runs: the workflow's own setting, read once.
@@ -216,6 +297,56 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
               {gettext("Save")}
             </button>
           </div>
+        </section>
+
+        <section data-testid="workflow-rail-inputs">
+          <.live_component
+            module={MishkaGervaz.Form.Web.Live}
+            id={StepRail.form_id("workflow-inputs", "draft", @inputs.looked, @inputs.round)}
+            resource={WorkflowInputs}
+            current_user={assigns[:current_user]}
+            submit={:external}
+            defaults={inputs_defaults(assigns)}
+          />
+          <ol
+            :if={length(@inputs.fields) > 1 and is_nil(@inputs.looked)}
+            class="m-0 mt-2 flex list-none flex-col gap-1 p-0"
+            data-testid="workflow-rail-inputs-order"
+          >
+            <li
+              :for={{name, at} <- Enum.with_index(@inputs.fields)}
+              class="flex items-center gap-2 text-[11.5px] font-semibold text-(--pb-text-2)"
+              data-input={name}
+            >
+              <span class="min-w-0 flex-1 truncate">{name}</span>
+              <button
+                type="button"
+                data-testid="workflow-rail-input-up"
+                disabled={at == 0}
+                phx-click="move_input"
+                phx-value-at={at}
+                phx-value-by="-1"
+                phx-target={@myself}
+                aria-label={gettext("Move %{name} up", name: name)}
+                class="h-6 rounded-md border border-(--pb-border) bg-(--pb-float) px-2 text-[11px] font-bold hover:bg-(--pb-subtle) disabled:opacity-40"
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                data-testid="workflow-rail-input-down"
+                disabled={at == length(@inputs.fields) - 1}
+                phx-click="move_input"
+                phx-value-at={at}
+                phx-value-by="1"
+                phx-target={@myself}
+                aria-label={gettext("Move %{name} down", name: name)}
+                class="h-6 rounded-md border border-(--pb-border) bg-(--pb-float) px-2 text-[11px] font-bold hover:bg-(--pb-subtle) disabled:opacity-40"
+              >
+                ↓
+              </button>
+            </li>
+          </ol>
         </section>
 
         <ul class="m-0 flex list-none flex-col gap-2 p-0 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)">

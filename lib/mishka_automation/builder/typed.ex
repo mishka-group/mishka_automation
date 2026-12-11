@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Builder.Typed do
   @moduledoc """
   The builder's forms that save as you type (#33: "both are saved as you type"): the Setup, Guard
-  and Sandbox of a step, the rules of a group, and the workflow's own time limit for a run. Each is a gervaz form over a resource with no table,
+  and Sandbox of a step, the rules of a group, the workflow's own time limit for a run and its
+  inputs (`MishkaAutomation.Builder.WorkflowInputs`). Each is a gervaz form over a resource with no table,
   which is never submitted: its `on_validate` hook (`changed/2`) turns what was typed into ops of
   the builder's graph and makes them in the open editor's session
   (`MishkaCmsBuilder.DocumentSession.apply_ops/4`), as one undo step. The form names the session
@@ -31,6 +32,7 @@ defmodule MishkaAutomation.Builder.Typed do
     "together" => ~w(items max_items)
   }
 
+  alias MishkaAutomation.Builder.WorkflowInputs
   alias MishkaCmsBuilder.DocumentSession
   alias MishkaCmsBuilderWeb.Live.KindHost
   alias MishkaCmsCoreWeb.Forms.GuardedKeys
@@ -336,6 +338,17 @@ defmodule MishkaAutomation.Builder.Typed do
           n when is_integer(n) and n >= 0 and n <= 2_592_000 -> put(id, ["max_run_seconds"], n)
           _out_of_bounds -> []
         end
+    end
+  end
+
+  def ops(MishkaAutomation.Builder.WorkflowInputs, _id, %{"fields" => rows}, %{token: token}) do
+    case DocumentSession.fetch(token) do
+      {:ok, %{document: document}} ->
+        inputs = WorkflowInputs.from_rows(rows, WorkflowInputs.of(document))
+        WorkflowInputs.op(document, inputs)
+
+      :error ->
+        []
     end
   end
 

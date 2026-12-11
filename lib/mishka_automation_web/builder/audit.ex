@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `trigger_type`: no installed trigger type runs a start, so it never fires | warning | Before you publish | — |
   | `trigger_event`: a start names a CMS event no installed code fires (`MishkaAutomation.Triggers.Events.known?/1`) | warning | Before you publish | — |
   | `input_field`: a step a CMS event's start reaches reads a field under `input.` the event does not hand | error | Steps | — |
+  | `inputs`: the workflow's inputs are a shape `MishkaAutomation.Schema.builder/1` refuses (a name that is not small letters, a choice with no options…) | error | Before you publish | — |
   | `no_steps`: the workflow has no step | error | Steps | — |
   | `answers`: a step that asks a person names nobody | error | People | "Make me the answerer" |
   | `outside_unasked`: a step reaches outside and no step asks a person | warning | People | — |
@@ -205,6 +206,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp rule(%{"pipe" => _pipe}, _at), do: "pipe"
   defp rule(%{"group" => _group}, _at), do: "group"
   defp rule(%{"field" => "steps"}, _at), do: "no_steps"
+  defp rule(%{"field" => "inputs" <> _path}, _at), do: "inputs"
   defp rule(_problem, _at), do: "draft"
 
   defp refined("step_check", %{"step" => step}, at) do
@@ -443,6 +445,22 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         group: people_group(),
         detail: gettext("Only the people it names may answer its card."),
         suggestion: gettext("Name a person or a role in Who answers."),
+        fixes: []
+      })
+
+  defp described(found, "inputs", _problem, _at),
+    do:
+      Map.merge(found, %{
+        message: gettext("What a run starts with: %{message}", message: found.message),
+        group: publish_group(),
+        detail:
+          gettext(
+            "The workflow's inputs are the values a run starts with; a shape that does not hold together cannot be checked."
+          ),
+        suggestion:
+          gettext(
+            "Fix the field in the Workflow tab, under What a run starts with, or in the Code view."
+          ),
         fixes: []
       })
 

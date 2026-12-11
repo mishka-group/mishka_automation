@@ -48,6 +48,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Builder.StepGuard
     resource MishkaAutomation.Builder.StepSandbox
     resource MishkaAutomation.Builder.RunLimit
+    resource MishkaAutomation.Builder.WorkflowInputs
     resource MishkaAutomation.Builder.GroupSetup
     resource MishkaAutomation.Builder.PipeRule
     resource MishkaAutomation.Builder.PipeSetup
