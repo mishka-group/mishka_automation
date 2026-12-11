@@ -169,6 +169,14 @@ defmodule MishkaAutomation.Workflow.Page.MemoryLimitsForm do
     Map.take(Map.from_struct(built), @limits)
   end
 
+  @doc """
+  Whether a save changed the workflow's limits: the limits it kept differ from `before`, what they
+  were. A save that changes nothing writes no `MishkaAutomation.MemoryAction` row, so the page
+  says so and offers no Undo.
+  """
+  @spec changed?(struct()) :: boolean()
+  def changed?(%{before: before} = saved), do: Map.take(saved, @limits) != before
+
   defmodule Save do
     @moduledoc "Puts the limits in the workflow's draft through its `:control_memory`, as the person."
     use Ash.Resource.ManualCreate

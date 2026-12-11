@@ -67,6 +67,12 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     |> Enum.join(" ")
   end
 
+  defp limits_lines(site_id) do
+    %{site_id: site_id, limit: 20, resource: to_string(MemoryAction)}
+    |> MishkaCmsCore.Activity.Query.page()
+    |> Enum.filter(&(&1.action == :memory_limits))
+  end
+
   defp reread(ctx),
     do: Ash.get!(Workflow, ctx.workflow.id, authorize?: false, tenant: ctx.site.id)
 
@@ -168,6 +174,60 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
 
       assert %{"on_full" => "spill", "keep_failure_input" => true, "keep_failures" => 50} =
                reread(ctx).draft["limits"]["memory"]
+    end
+
+    test "a save and its Undo each write a LIMITS line in the activity log, a master's too",
+         ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      for {user, keep} <- [{ctx.admin, "20"}, {master, "30"}] do
+        view = open(user, ctx.workflow)
+
+        view
+        |> form("[data-testid=memory-limits-#{ctx.workflow.id}] form", %{
+          "form" => %{"keep_failures" => keep}
+        })
+        |> render_submit()
+
+        view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+        render(view)
+      end
+
+      lines = limits_lines(ctx.site.id)
+      assert length(lines) == 4
+      assert Enum.all?(lines, &(&1.badge_label == "LIMITS"))
+      assert Enum.all?(lines, &(&1.site_id == ctx.site.id))
+      assert Enum.all?(lines, &(&1.source_id == ctx.workflow.id))
+      assert Enum.count(lines, &(&1.message =~ "keeps its last 20 failures")) == 1
+      assert Enum.count(lines, &(&1.message =~ "keeps its last 30 failures")) == 1
+      assert Enum.count(lines, &(&1.message =~ "keeps its last 50 failures")) == 2
+
+      assert Enum.map(lines, & &1.user_id) |> Enum.frequencies() == %{
+               ctx.admin.id => 2,
+               master.id => 2
+             }
+    end
+
+    test "a save that changes nothing says so, keeps no line and offers no Undo; the cap's too",
+         ctx do
+      view = open(ctx.admin, ctx.workflow)
+
+      view
+      |> form("[data-testid=memory-limits-#{ctx.workflow.id}] form", %{
+        "form" => %{"on_full" => "spill", "keep_failures" => "50"}
+      })
+      |> render_submit()
+
+      assert render(view) =~ "Nothing changed."
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+
+      view
+      |> form("[data-testid=memory-cap] form", %{"form" => %{"memory_at_once" => ""}})
+      |> render_submit()
+
+      refute has_element?(view, "[data-role=gervaz-toast-undo]")
+      assert Ash.read!(MemoryAction, tenant: ctx.site.id, authorize?: false) == []
+      assert limits_lines(ctx.site.id) == []
     end
 
     test "a value out of range is refused and nothing is kept", ctx do

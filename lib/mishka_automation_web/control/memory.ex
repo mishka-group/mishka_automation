@@ -173,6 +173,9 @@ defmodule MishkaAutomationWeb.Control.Memory do
       {:halt,
        site_press(socket, site_id, state, MishkaAutomationWeb.Library.ToolChanges.undo_reason())}
 
+  defp info({:form_saved, :create, %MemoryCapForm{memory_at_once: same, before: same}}, socket),
+    do: {:halt, MishkaGervaz.Toast.push(socket, :info, gettext("Nothing changed."))}
+
   defp info({:form_saved, :create, %MemoryCapForm{} = saved}, socket),
     do:
       {:halt,
@@ -186,15 +189,23 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp info({:toast_undo, {:memory_cap, id, before}}, socket),
     do: {:halt, cap_back(socket, id, before)}
 
-  defp info({:form_saved, :create, %MemoryLimitsForm{} = saved}, socket),
-    do:
-      {:halt,
-       MishkaGervaz.Toast.push(
-         socket,
-         :ok,
-         gettext("Its memory limits are saved. They hold from its next publish."),
-         undo: {:memory_limits, saved.workflow_id, saved.before}
-       )}
+  defp info({:form_saved, :create, %MemoryLimitsForm{} = saved}, socket) do
+    new_socket =
+      case MemoryLimitsForm.changed?(saved) do
+        true ->
+          MishkaGervaz.Toast.push(
+            socket,
+            :ok,
+            gettext("Its memory limits are saved. They hold from its next publish."),
+            undo: {:memory_limits, saved.workflow_id, saved.before}
+          )
+
+        false ->
+          MishkaGervaz.Toast.push(socket, :info, gettext("Nothing changed."))
+      end
+
+    {:halt, new_socket}
+  end
 
   defp info({:toast_undo, {:memory_limits, id, before}}, socket),
     do: {:halt, limits_back(socket, id, before)}
