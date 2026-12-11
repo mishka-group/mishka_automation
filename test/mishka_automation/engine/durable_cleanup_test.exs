@@ -10,6 +10,11 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
 
   setup :automation_site
 
+  # a step type with an effect, so each piece keeps a Durable record (a harmless one keeps none)
+  setup do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
+  end
+
   defp records do
     %{rows: [[count]]} = Repo.query!("SELECT count(*) FROM mishka_automation_durable_records")
     count
@@ -33,9 +38,9 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     check = %{
       "id" => "check",
       "group" => "main",
-      "type" => "condition",
+      "type" => "test.work",
       "name" => "Check",
-      "settings" => %{"rules" => [%{"path" => "input.go", "op" => "empty"}]}
+      "retry" => %{"max_attempts" => 1}
     }
 
     draft = %{
@@ -64,6 +69,39 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     run_id = run.id
 
     assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 1, failed: 0},
+                     %{run_id: ^run_id}}
+  end
+
+  test "a run of steps that are harmless to repeat has no Durable record to delete", ctx do
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+    ref = watch_telemetry([[:mishka_cms, :automation_durable, :deleted]])
+
+    draft = %{
+      "meta" => %{"name" => "Pure"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "main", "name" => "Main"}],
+      "steps" => [
+        %{
+          "id" => "note",
+          "group" => "main",
+          "type" => "flow.log",
+          "name" => "Note",
+          "settings" => %{"message" => "hi"}
+        }
+      ]
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts)
+    :ok = MishkaAutomation.Engine.ensure_started()
+    before = records()
+    run = start_run!(%{workflow_id: workflow.id}, opts)
+    drain()
+    assert records() == before
+
+    AshOban.Test.schedule_and_run_triggers({Run, :forget_pieces}, with_recursion: true)
+    run_id = run.id
+
+    assert_received {[:mishka_cms, :automation_durable, :deleted], ^ref, %{pieces: 0, failed: 0},
                      %{run_id: ^run_id}}
   end
 
@@ -112,11 +150,7 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
     piece = %{
       run_id: run.id,
       scope: branch.scope,
-      step: %{
-        "id" => "late",
-        "type" => "condition",
-        "settings" => %{"rules" => [%{"path" => "input.x", "op" => "empty"}]}
-      },
+      step: %{"id" => "late", "type" => "test.work"},
       visit: 1,
       attempt: 1,
       data: %{}
@@ -132,7 +166,7 @@ defmodule MishkaAutomation.Engine.DurableCleanupTest do
         run_id: run.id,
         branch_id: branch.id,
         step_id: "late",
-        type: "condition",
+        type: "test.work",
         visit: 1,
         attempt: 1,
         key: "late",

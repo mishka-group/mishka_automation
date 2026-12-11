@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Engine.StepCostTest do
   @moduletag :bench
 
   @url "http://93.184.215.14/hook"
+  @durable "mishka_automation_durable_records"
 
   setup :set_req_test_to_shared
   setup :automation_site
@@ -123,13 +124,18 @@ defmodule MishkaAutomation.Engine.StepCostTest do
     )
   end
 
-  test "an effectful step costs at most 110 queries", ctx do
+  test "a pure step costs at most 10 queries and no Durable one, an effectful step at most 110",
+       ctx do
     pure = step_cost(ctx, &log/1)
     effectful = step_cost(ctx, &post/1)
     report("flow.log", pure)
     report("http POST", effectful)
 
+    {pure_per_step, _one, _six, pure_tables} = pure
     {effectful_per_step, _one, _six, _tables} = effectful
+
+    assert Map.get(pure_tables, @durable, 0) == 0
+    assert pure_per_step <= 10
     assert effectful_per_step <= 110
   end
 end

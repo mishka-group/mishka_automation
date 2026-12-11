@@ -83,9 +83,12 @@ defmodule MishkaAutomation.Engine.FirstJobTest do
   end
 
   test "a piece another job holds is not answered as a failure: the job raises and Oban tries later" do
+    # a step type kept in a Durable record: a harmless one has no record to hold
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.WorkSteps)
+
     piece = %{
       run_id: "run-#{System.unique_integer([:positive])}",
-      step: %{"id" => "check", "type" => "condition", "settings" => %{"rules" => []}},
+      step: %{"id" => "check", "type" => "test.work"},
       visit: 1,
       attempt: 1,
       data: %{}

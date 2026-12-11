@@ -9,6 +9,14 @@ defmodule MishkaAutomation.Engine.Piece do
   `MishkaAutomation.Engine.Step`. Starting the same piece again returns its saved result instead
   of running the step twice, so the host may always start a piece again after a crash.
 
+  A step whose type is harmless to repeat (`repeat: :harmless`, `MishkaAutomation.StepType`)
+  changes nothing outside its run, so a saved answer protects nothing: it runs the same Action
+  with Jido's immediate executor (`Jido.Exec.run/4`), in a task of
+  `MishkaAutomation.Engine.Steps` with the piece's timeout, and writes no Durable record (no
+  query; about 100 for a Durable piece). Its answers are the same as the Durable path's, a time
+  limit and a killed task included (`failed`, tried again). Started again after a crash, it runs
+  again.
+
   A retry is a new attempt, with its own id, that the host schedules with the step's backoff;
   Jido makes one attempt per execution.
 
@@ -47,7 +55,8 @@ defmodule MishkaAutomation.Engine.Piece do
 
   `[:mishka_cms, :automation_piece, :start | :stop | :exception]` around each piece, with
   `:run_id`, `:step_id`, `:type`, `:visit` and `:attempt` (never its settings or data); `:stop`
-  adds `:answer`: `:done`, `:wait`, `:failed`, `:final` or `:uncertain`.
+  adds `:answer`: `:done`, `:wait`, `:failed`, `:final` or `:uncertain`, and `:durable`: whether
+  the piece ran as a Durable execution.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -63,7 +72,10 @@ defmodule MishkaAutomation.Engine.Piece do
   end
 
   alias Jido.Flow.Ref
-  alias MishkaAutomation.Engine
+  alias MishkaAutomation.{Engine, Plugins, StepType}
+
+  @steps MishkaAutomation.Engine.Steps
+  @source "/mishka/automation"
 
   @flow Jido.Flow.new!(%{
           name: "automation_piece",
@@ -151,13 +163,32 @@ defmodule MishkaAutomation.Engine.Piece do
       attempt: piece.attempt
     }
 
+    durable? = durable?(piece.step)
+
     :telemetry.span([:mishka_cms, :automation_piece], metadata, fn ->
-      answer = Engine.Actor.lend(piece.run_id, Map.get(piece, :actor), fn -> execute(piece) end)
-      {answer, Map.put(metadata, :answer, elem(answer, 0))}
+      answer =
+        Engine.Actor.lend(piece.run_id, Map.get(piece, :actor), fn ->
+          execute(piece, durable?)
+        end)
+
+      {answer, Map.merge(metadata, %{answer: elem(answer, 0), durable: durable?})}
     end)
   end
 
-  defp execute(piece) do
+  @doc """
+  Whether a piece of `step` runs as a Durable execution: every step but one whose type is
+  harmless to repeat (`MishkaAutomation.StepType.harmless?/1`); a type that is gone counts as
+  Durable.
+  """
+  @spec durable?(map()) :: boolean()
+  def durable?(%{"type" => type}) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> not StepType.harmless?(module)
+      :error -> true
+    end
+  end
+
+  defp execute(piece, true) do
     id = durable_id(piece)
 
     with :ok <- Engine.ensure_started() do
@@ -167,31 +198,35 @@ defmodule MishkaAutomation.Engine.Piece do
     end
   end
 
-  defp signal(%{run_id: run_id, step: step, visit: visit, data: data} = piece, id) do
+  defp execute(piece, false) do
+    Engine.Step
+    |> Jido.Exec.run(params(piece), %{}, [{:task_supervisor, @steps} | exec_opts(piece)])
+    |> step_answer()
+  end
+
+  defp signal(piece, id),
+    do: Jido.Signal.new!("mishka.automation.piece", params(piece), source: @source, id: id)
+
+  defp params(%{run_id: run_id, step: step, visit: visit, data: data} = piece) do
     step_id = step["id"]
 
-    Jido.Signal.new!(
-      "mishka.automation.piece",
-      %{
-        type: step["type"],
-        settings: step["settings"],
-        data: data,
-        context: %{
-          run_id: run_id,
-          site_id: Map.get(piece, :site_id),
-          actor_id: Map.get(piece, :actor_id),
-          step_id: step_id,
-          visit: visit,
-          key: key(scope(piece), step_id, visit),
-          resume: Map.get(piece, :resume),
-          checkpoint: Map.get(piece, :checkpoint),
-          sandbox: sandbox(piece),
-          stand_in: Map.get(piece, :stand_in)
-        }
-      },
-      source: "/mishka/automation",
-      id: id
-    )
+    %{
+      type: step["type"],
+      settings: step["settings"],
+      data: data,
+      context: %{
+        run_id: run_id,
+        site_id: Map.get(piece, :site_id),
+        actor_id: Map.get(piece, :actor_id),
+        step_id: step_id,
+        visit: visit,
+        key: key(scope(piece), step_id, visit),
+        resume: Map.get(piece, :resume),
+        checkpoint: Map.get(piece, :checkpoint),
+        sandbox: sandbox(piece),
+        stand_in: Map.get(piece, :stand_in)
+      }
+    }
   end
 
   defp sandbox(%{sandbox: true}), do: true
