@@ -125,7 +125,25 @@ defmodule MishkaAutomation.StepType.Script do
 
   def sandbox_warnings(_settings, _context), do: []
 
+  @impl MishkaAutomation.StepType
+  @doc "Its code compiled once for memory runs (`MishkaAutomation.Script.prepare/1`)."
+  def prepared(%{code: code}), do: Script.prepare(code)
+
   @impl Jido.Action
+  def run(
+        %{settings: settings, input: input, prepared: {:lua, _chunk} = ready},
+        %{memory: true} = context
+      ) do
+    opts = [
+      input: input,
+      settings: given(settings),
+      ms: min(settings.time_limit_ms || context.script_ms, context.script_ms),
+      mb: min(settings.memory_mb || context.script_mb, context.script_mb)
+    ]
+
+    ready |> Script.run_prepared(opts) |> answered()
+  end
+
   def run(%{settings: settings, input: input}, %{run_id: run_id, site_id: site_id} = context)
       when is_binary(run_id) and is_binary(site_id) do
     opts = [

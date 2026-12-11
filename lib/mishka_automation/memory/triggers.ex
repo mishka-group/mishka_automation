@@ -89,6 +89,16 @@ defmodule MishkaAutomation.Memory.Triggers do
     Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_memory, :forget, workflow_id})
   end
 
+  @doc """
+  Tells every node to retire the memory plan of `workflow_id`
+  (`MishkaAutomation.Memory.Plan.retire/1`), and retires it on this one.
+  """
+  @spec retire(String.t()) :: :ok | {:error, term()}
+  def retire(workflow_id) do
+    MishkaAutomation.Memory.Plan.retire(workflow_id)
+    Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_memory, :retire, workflow_id})
+  end
+
   @doc "Forgets the entries of `workflow_id`'s triggers on this node."
   @spec drop(String.t()) :: true
   def drop(workflow_id), do: :ets.match_delete(@table, {:_, :_, workflow_id, :_, :_})

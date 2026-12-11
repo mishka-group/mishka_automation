@@ -300,6 +300,74 @@ defmodule MishkaAutomation.Script do
   defp dry(_wet, eval), do: eval.()
 
   @doc """
+  The script `code` made ready once for memory runs (#142, ADR 0017): `{:lua, chunk}`, the code
+  compiled as the body of a function (`return function(...) <code> end`, on its first line, so its
+  lines keep their numbers), or `nil` when it does not compile (the run then says so).
+  """
+  @spec prepare(String.t()) :: {:lua, Lua.Chunk.t()} | nil
+  def prepare(code) when is_binary(code) do
+    case Lua.parse_chunk("return function(...) " <> code <> "\nend") do
+      {:ok, chunk} -> {:lua, chunk}
+      {:error, _not_lua} -> nil
+    end
+  end
+
+  @doc """
+  Runs a script `prepare/1` made ready, in the calling process: a memory run's task, whose heap
+  cap holds its memory. No task of its own, no database and no other API than
+  `MishkaAutomation.Script.Api` (a memory run's script calls no action). `opts`: `:input`,
+  `:settings`, `:ms` (its time, as an instruction budget) and `:mb`. Answers as `run/2` does.
+  Its error is caught at `Lua.call_function/3`, the VM's own protected call, so nothing is
+  rescued here.
+  """
+  @spec run_prepared({:lua, Lua.Chunk.t()}, keyword()) :: {:ok, done()} | {:error, failure()}
+  def run_prepared({:lua, chunk}, opts) do
+    limits = %{ms: opts[:ms], mb: opts[:mb]}
+
+    lua =
+      [
+        max_instructions: instructions(nil, limits.ms),
+        max_string_bytes: div(limits.mb * 1_048_576, 4),
+        max_call_depth: @call_depth
+      ]
+      |> Lua.new()
+      |> Lua.put_private(@private, %{
+        input: opts[:input] || %{},
+        settings: opts[:settings] || %{},
+        try?: false,
+        printed: []
+      })
+      |> Lua.set!([:print], &printed/2)
+      |> Lua.load_api(MishkaAutomation.Script.Api)
+
+    {[body], lua} = Lua.eval!(lua, chunk, decode: false)
+
+    case Lua.call_function(lua, body, []) do
+      {:ok, values, lua} ->
+        {:ok,
+         %{result: AshLua.Encoder.encode_result(List.first(values)), log: lines(printed(lua))}}
+
+      {:error, exception, _lua} ->
+        {:error, script_failure(%{"message" => Exception.message(exception)}, limits)}
+    end
+  end
+
+  defp printed(args, lua) do
+    given = given(lua)
+    line = Enum.map_join(args, "\t", &print_arg/1)
+    {[], Lua.put_private(lua, @private, Map.update(given, :printed, [line], &[line | &1]))}
+  end
+
+  defp printed(lua), do: lua |> given() |> Map.get(:printed, []) |> Enum.reverse()
+
+  defp print_arg(nil), do: "nil"
+
+  defp print_arg(value) when is_binary(value) or is_number(value) or is_boolean(value),
+    do: to_string(value)
+
+  defp print_arg(_value), do: "<value>"
+
+  @doc """
   The Builder's Test run of a script (`MishkaAutomation.Builder.ScriptTry`): runs `code` as
   `run/2` does, dry, so nothing it writes is kept, and only for an `:actor` who may write Lua;
   anyone else is refused (`reason: :refused`) and nothing runs. `opts` are `run/2`'s, plus

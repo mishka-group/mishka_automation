@@ -26,6 +26,8 @@ defmodule MishkaAutomation.Memory.Admission do
 
   @table __MODULE__
   @runs MishkaAutomation.Memory.Admission.Runs
+  @entering MishkaAutomation.Memory.Admission.Entering
+  @reconciled [:mishka_cms, :automation_memory, :admission, :reconciled]
   @atomics {__MODULE__, :node}
   @level [:mishka_cms, :automation_memory, :admission, :level]
 
@@ -67,8 +69,61 @@ defmodule MishkaAutomation.Memory.Admission do
       decentralized_counters: false
     ])
 
+    :ets.new(@entering, [:named_table, :public, :set, write_concurrency: true])
     :persistent_term.put(@atomics, :atomics.new(1, signed: true))
     :ok
+  end
+
+  @doc """
+  Takes a place as `take/3` does, for the calling process, and notes that it holds it until its
+  run is written down (`entered/1`): `{:ok, note}` or the limit that refused it. A caller killed
+  between the two would hold its place for ever; the Keeper finds its note each minute and gives
+  the place back (`reconcile/0`).
+  """
+  @spec enter(String.t(), map()) :: {:ok, reference()} | {:error, atom()}
+  def enter(site_id, limits) do
+    note = make_ref()
+    :ets.insert(@entering, {note, self(), site_id, :asking})
+
+    case take(site_id, limits) do
+      :ok ->
+        :ets.update_element(@entering, note, {4, :taken})
+        {:ok, note}
+
+      refused ->
+        :ets.delete(@entering, note)
+        refused
+    end
+  end
+
+  @doc "The run of the place `note` noted is written down: the note goes."
+  @spec entered(reference()) :: true
+  def entered(note), do: :ets.delete(@entering, note)
+
+  @doc """
+  Gives back each place whose caller died between taking it and writing its run down, and tells
+  `[:mishka_cms, :automation_memory, :admission, :reconciled]` with `%{drift: n}` and the
+  metadata `sites` (each site's places given back) when there was any. The Keeper calls it each
+  minute, so such a place is held for a minute at most. Answers how many it gave back.
+  """
+  @spec reconcile() :: non_neg_integer()
+  def reconcile do
+    gone =
+      for {note, caller, site_id, taken} <- :ets.tab2list(@entering),
+          not Process.alive?(caller),
+          :ets.take(@entering, note) != [],
+          taken == :taken,
+          do: site_id
+
+    Enum.each(gone, &untake/1)
+    told(length(gone), Enum.frequencies(gone))
+  end
+
+  defp told(0, _sites), do: 0
+
+  defp told(drift, sites) do
+    :telemetry.execute(@reconciled, %{drift: drift}, %{sites: sites})
+    drift
   end
 
   @doc """

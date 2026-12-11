@@ -92,7 +92,7 @@ defmodule MishkaAutomation.Memory.Run do
   defp attempt(step, state, visit, try, resume) do
     data = Map.put(state.data, "round", visit)
 
-    %{settings: step.settings, input: data}
+    %{settings: step.settings, input: data, prepared: step.prepared}
     |> step.module.run(context(step, state, visit, resume))
     |> answer()
     |> again(step, state, visit, try)
@@ -108,7 +108,9 @@ defmodule MishkaAutomation.Memory.Run do
       key: "#{key}:#{step.id}:#{visit}",
       site_id: state.ctx.site_id,
       actor: state.ctx.actor,
-      memory: true
+      memory: true,
+      script_ms: state.ctx[:script_ms],
+      script_mb: state.ctx[:script_mb]
     }
     |> put_resume(resume)
   end

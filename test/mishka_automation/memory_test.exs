@@ -83,6 +83,7 @@ defmodule MishkaAutomation.MemoryTest do
 
   test "a site at its own limit is refused while another site still runs", ctx do
     {:ok, _two} = Settings.put("automation.memory.at_once", 2, site_id: ctx.one)
+    gate_heard()
     ref = watch_telemetry([@rejected])
     one = tries(ctx.one)
     other = tries(ctx.other)
@@ -256,6 +257,7 @@ defmodule MishkaAutomation.MemoryTest do
     site_id = create_site!().id
     {:ok, _on} = Settings.put(Memory.sites_key(), [site_id])
     {:ok, _many} = Settings.put("automation.memory.at_once", 1_000, site_id: site_id)
+    gate_heard()
 
     plan =
       plan!(
@@ -342,39 +344,5 @@ defmodule MishkaAutomation.MemoryTest do
     %{project_id: site.project.id, draft: draft}
     |> create_workflow!(opts(site))
     |> MishkaAutomation.publish_workflow!(opts(site))
-  end
-
-  defp queries_anywhere(fun) do
-    repo = Application.fetch_env!(:mishka_cms_core, :repo)
-    test = self()
-    handler = "memory-queries-#{inspect(test)}"
-
-    :ok =
-      :telemetry.attach(
-        handler,
-        repo.config()[:telemetry_prefix] ++ [:query],
-        &__MODULE__.queried/4,
-        test
-      )
-
-    result =
-      try do
-        fun.()
-      after
-        :telemetry.detach(handler)
-      end
-
-    {result, drained([])}
-  end
-
-  @doc false
-  def queried(_event, _measurements, meta, test), do: send(test, {:memory_query, meta[:source]})
-
-  defp drained(found) do
-    receive do
-      {:memory_query, source} -> drained([source | found])
-    after
-      0 -> Enum.reverse(found)
-    end
   end
 end

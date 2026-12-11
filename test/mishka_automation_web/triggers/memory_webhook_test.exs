@@ -129,6 +129,7 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     assert %{"result" => "ok"} = json_response(call(address, ~s({"currency": "EUR"})), 200)
 
     {:ok, _off} = Settings.put(Memory.sites_key(), [])
+    MishkaAutomation.Test.Memory.gate_heard()
 
     assert %{"error" => "unavailable", "reason" => "off"} =
              json_response(call(address, ~s({"currency": "EUR"})), 503)

@@ -6,12 +6,14 @@ defmodule MishkaAutomation.Memory.RunModeTest do
   @moduledoc """
   A workflow's run mode (#142): durable unless it is switched, switched only on a site a master
   turned memory runs on for, written into each version by its publish so a version keeps its
-  mode, and a memory version refused while a step may not run in memory.
+  mode, a memory version refused while a step may not run in memory, and a plan erased once its
+  workflow leaves memory runs.
   """
   # The sites list is one global setting.
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.{Memory, Version}
+  alias MishkaAutomation.Memory.Plan
   alias MishkaCmsCore.Settings
 
   setup :automation_site
@@ -68,6 +70,20 @@ defmodule MishkaAutomation.Memory.RunModeTest do
     assert version(ctx, second.live_version_id).definition["limits"]["run_mode"] == "durable"
     assert version(ctx, first.live_version_id).definition["limits"]["run_mode"] == "memory"
   end
+
+  test "a workflow moved back to durable runs has its memory plan erased", ctx do
+    {:ok, _on} = Settings.put(Memory.sites_key(), [ctx.site.id])
+    {:ok, workflow} = settings(ctx, workflow!(ctx), %{run_mode: :memory})
+    first = MishkaAutomation.publish_workflow!(workflow, opts(ctx))
+    assert %Plan{} = Plan.cached(first.live_version_id)
+
+    {:ok, durable} = settings(ctx, first, %{run_mode: :durable})
+    _second = MishkaAutomation.publish_workflow!(durable, opts(ctx))
+    erase_retired()
+    assert Plan.cached(first.live_version_id) == nil
+  end
+
+  defp erase_retired, do: if(Plan.sweep(-1) == 1, do: erase_retired())
 
   test "a memory version is refused while a step may not run in memory, or the site turned memory off",
        ctx do

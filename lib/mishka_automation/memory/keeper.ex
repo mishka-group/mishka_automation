@@ -6,17 +6,28 @@ defmodule MishkaAutomation.Memory.Keeper do
   @moduledoc """
   The owner of memory runs' tables on this node (#142, ADR 0017), first child of
   `MishkaAutomation.Memory.Supervisor`. It makes every table as it starts
-  (`MishkaAutomation.Memory.Admission`, `MishkaAutomation.Memory.Stats`,
-  `MishkaAutomation.Memory.Triggers`, `MishkaAutomation.Memory.Plan`), so the tables live and die
-  with it, and with them the runs they count: the supervisor is `rest_for_one`.
+  (`MishkaAutomation.Memory.Admission`, `MishkaAutomation.Memory.Gate`,
+  `MishkaAutomation.Memory.Stats`, `MishkaAutomation.Memory.Triggers`,
+  `MishkaAutomation.Memory.Plan`), so the tables live and die with it, and with them the runs they
+  count: the supervisor is `rest_for_one`.
 
-  It takes no call; nothing waits for it. It hears the notices on `"automation:memory"` and
-  forgets the trigger entries they name, and it ticks:
+  It takes no call; nothing waits for it. It hears:
+
+    * the notices on `"automation:memory"`, and forgets the trigger entries they name or retires
+      the plan they name;
+    * a changed setting (`"setting:updated"`, `"setting:destroyed"`) under `automation.`, a
+      changed blocklist (`"automation:block_rule:changed"`) and a step type turned off or on
+      (`"automation:step_type_switch:changed"`), and drops the gate row of its site, or of every
+      site for a setting of every site (`MishkaAutomation.Memory.Gate.drop/1`).
+
+  It ticks:
 
     * each second, the start counts of seconds gone, the level telemetry, and the samples waiting
       to be written, handed to a task under `MishkaAutomation.Memory.Tasks`;
     * each minute, the counts (`MishkaAutomation.Memory.Stats.flush/0`, in a task), the event ids
-      heard ten minutes ago, and a retired plan (`MishkaAutomation.Memory.Plan.sweep/1`).
+      heard ten minutes ago, a retired plan (`MishkaAutomation.Memory.Plan.sweep/1`), and the
+      places whose caller died before its run was written down
+      (`MishkaAutomation.Memory.Admission.reconcile/0`).
 
   As it starts it tells `[:mishka_cms, :automation_memory, :gate, :changed]` with `scope: :node`
   and `state: :open`: a test that killed it waits for that.
@@ -28,12 +39,18 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   use GenServer
 
-  alias MishkaAutomation.Memory.{Admission, Plan, Stats, Triggers}
+  alias MishkaAutomation.Memory.{Admission, Gate, Plan, Stats, Triggers}
 
   @tasks MishkaAutomation.Memory.Tasks
   @tick 1_000
   @minute 60_000
   @gate [:mishka_cms, :automation_memory, :gate, :changed]
+  @heard [
+    "setting:updated",
+    "setting:destroyed",
+    "automation:block_rule:changed",
+    "automation:step_type_switch:changed"
+  ]
 
   @doc false
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -42,10 +59,14 @@ defmodule MishkaAutomation.Memory.Keeper do
   def init(_opts) do
     Process.flag(:message_queue_data, :off_heap)
     :ok = Admission.tables()
+    :ok = Gate.tables()
     :ok = Stats.tables()
     :ok = Triggers.tables()
     :ok = Plan.tables()
-    :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, Triggers.topic())
+
+    for topic <- [Triggers.topic() | @heard],
+        do: :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+
     Process.send_after(self(), :tick, @tick)
     Process.send_after(self(), :minute, @minute)
     :telemetry.execute(@gate, %{}, %{scope: :node, id: node(), state: :open, node: node()})
@@ -70,12 +91,34 @@ defmodule MishkaAutomation.Memory.Keeper do
     if state.flush?, do: in_task(&Stats.flush/0)
     Triggers.sweep()
     Plan.sweep(@minute)
+    Admission.reconcile()
     Process.send_after(self(), :minute, @minute)
     {:noreply, state}
   end
 
   def handle_info({:automation_memory, :forget, workflow_id}, state) do
     Triggers.drop(workflow_id)
+    {:noreply, state}
+  end
+
+  def handle_info({:automation_memory, :retire, workflow_id}, state) do
+    Plan.retire(workflow_id)
+    {:noreply, state}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "setting:" <> _, payload: %{data: %{key: key} = data}},
+        state
+      ) do
+    if String.starts_with?(key, "automation."), do: Gate.drop(data.site_id || :all)
+    {:noreply, state}
+  end
+
+  def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "automation:" <> _, payload: %{data: data}},
+        state
+      ) do
+    Gate.drop(Map.get(data, :site_id) || :all)
     {:noreply, state}
   end
 

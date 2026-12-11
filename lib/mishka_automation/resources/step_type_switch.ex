@@ -16,6 +16,9 @@ defmodule MishkaAutomation.StepTypeSwitch do
   "Undo" and "Turn it on" are the same action, and the reason and the person who turned it off
   stay on the row after it is on again.
 
+  Each write is told on `"automation:step_type_switch:changed"` (and `…:<site_id>:changed`), so a
+  node drops the site's memory gate row (`MishkaAutomation.Memory.Gate`).
+
   The pages open it with the library area (`admin:dashboard:automation:library`); a site user
   reads and writes only their own site's. Both are a site's actions, with the site as the tenant:
   the One step type page offers the switch only in one site, a site admin's or the one a master
@@ -31,7 +34,8 @@ defmodule MishkaAutomation.StepTypeSwitch do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub]
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -96,6 +100,13 @@ defmodule MishkaAutomation.StepTypeSwitch do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if expr(site_id == ^actor(:site_id))
     end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:step_type_switch"
+
+    publish_all :create, [[nil, :site_id], "changed"]
   end
 
   multitenancy do

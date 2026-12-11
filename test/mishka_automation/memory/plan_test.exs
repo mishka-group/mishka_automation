@@ -16,8 +16,10 @@ defmodule MishkaAutomation.Memory.PlanTest do
 
   import MishkaAutomation.Test.Memory
 
-  alias MishkaAutomation.Memory.Plan
+  alias MishkaAutomation.Memory.{Plan, Run}
   alias MishkaCmsCore.Settings
+
+  @plan [:mishka_cms, :automation_memory, :plan]
 
   setup do
     :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.MemorySteps)
@@ -173,28 +175,75 @@ defmodule MishkaAutomation.Memory.PlanTest do
     assert plan.memory.sample_every == 1000
   end
 
-  test "a workflow's superseded plan is retired, and erased once its grace has passed" do
+  test "a workflow's superseded plan is retired, and erased one a sweep once its grace has passed" do
+    erase_retired()
+    ref = watch_telemetry([@plan ++ [:kept], @plan ++ [:erased]])
     workflow_id = Ecto.UUID.generate()
     first = plan!([%{"id" => "t", "type" => "test.memory_tries"}], [], workflow_id: workflow_id)
     second = plan!([%{"id" => "t", "type" => "test.memory_tries"}], [], workflow_id: workflow_id)
+    third = plan!([%{"id" => "t", "type" => "test.memory_tries"}], [], workflow_id: workflow_id)
+    first_id = first.version_id
 
     Plan.put(first)
+    assert_receive {[_, _, :plan, :kept], ^ref, %{count: 1}, %{version_id: ^first_id}}
     Plan.put(second)
-    _older = Plan.sweep(60_000)
+    Plan.put(third)
+    assert Plan.sweep(60_000) == 0
     assert %Plan{} = Plan.cached(first.version_id)
 
-    assert Plan.sweep(-1) >= 1
+    assert Plan.sweep(-1) == 1
+    assert_receive {[_, _, :plan, :erased], ^ref, %{count: 1}, %{version_id: ^first_id}}
     assert Plan.cached(first.version_id) == nil
     assert %Plan{} = Plan.cached(second.version_id)
 
-    Plan.put(first)
-    Plan.put(second)
-    Plan.put(first)
-    assert Plan.sweep(-1) >= 1
+    assert Plan.sweep(-1) == 1
     assert Plan.cached(second.version_id) == nil
-    assert %Plan{} = Plan.cached(first.version_id)
-    Plan.forget(first.version_id)
+    assert %Plan{} = Plan.cached(third.version_id)
+    assert Plan.sweep(-1) == 0
+
+    Plan.put(first)
+    Plan.put(third)
+    assert Plan.sweep(-1) == 1
+    assert %Plan{} = Plan.cached(third.version_id)
+    assert Plan.cached(first.version_id) == nil
+    Plan.put(first)
+    assert Plan.sweep(-1) == 1
+    assert Plan.cached(third.version_id) == nil
   end
+
+  test "a workflow moved to durable runs retires its plan" do
+    erase_retired()
+    plan = plan!([%{"id" => "t", "type" => "test.memory_tries"}], [])
+    Plan.put(plan)
+
+    Plan.retire(plan.workflow_id)
+    assert %Plan{} = Plan.cached(plan.version_id)
+    assert Plan.sweep(-1) == 1
+    assert Plan.cached(plan.version_id) == nil
+  end
+
+  test "a step type prepares its work once, as the plan is built, and a run is handed it" do
+    code = "log('adding')\nreturn input().input.n + 1"
+    plan = plan!([%{"id" => "s", "type" => "script.lua", "settings" => %{"code" => code}}], [])
+
+    assert {:lua, %Lua.Chunk{}} = plan.steps["s"].prepared
+    assert plan.lua?
+
+    assert {:ok, %{output: %{"result" => 2, "log" => ["adding"]}}} =
+             Run.walk(plan, %{"n" => 1}, ctx(plan))
+
+    broken =
+      plan!(
+        [%{"id" => "s", "type" => "script.lua", "settings" => %{"code" => "error('no')"}}],
+        []
+      )
+
+    assert {:failed, %{error: "The script failed: " <> _why, step: "s"}} =
+             Run.walk(broken, %{}, ctx(broken))
+  end
+
+  # Erases what earlier tests retired, so a sweep here meets only this test's plans.
+  defp erase_retired, do: if(Plan.sweep(-1) == 1, do: erase_retired())
 
   test "a memory version's plan is kept as it is published, read again once, and warmed as a node starts" do
     ctx = automation_site(%{})

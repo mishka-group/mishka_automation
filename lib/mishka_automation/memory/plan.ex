@@ -36,10 +36,14 @@ defmodule MishkaAutomation.Memory.Plan do
   `{MishkaAutomation.Memory, version_id}` (`put/1`, `fetch/1`): a lookup copies nothing. It is
   put when a memory version is published, for every live memory version as a node starts
   (`warm/0`), and on first use; `fetch/1` builds it once, with one read of the version. A
-  superseded version's plan is retired as its workflow's next one is kept, and erased a minute
-  later in one batch (`sweep/1`), since `:persistent_term.erase/1` makes every process scan its
-  heap. A workflow switched to durable keeps its last memory plan until the node restarts: one
-  plan a workflow at most.
+  superseded version's plan is retired as its workflow's next one is kept, or as its workflow is
+  moved to durable runs, archived or deleted (`retire/1`), and erased a minute later, one a minute
+  (`sweep/1`), since `:persistent_term.erase/1` makes every process scan its heap.
+
+  ## Prepared once
+
+  A step type with `c:MishkaAutomation.StepType.prepared/1` does its own work once, as the plan is
+  built (a script's parsed code), and a run hands it to the step as `params.prepared`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -51,6 +55,7 @@ defmodule MishkaAutomation.Memory.Plan do
   alias MishkaAutomation.Trust.Gate
 
   @kept MishkaAutomation.Memory.Plan.Kept
+  @plan_event [:mishka_cms, :automation_memory, :plan]
   @starts ~w(webhook event manual)
   @groups ~w(fan_out for_each join)
   @waits ~w(approval question recover caught)
@@ -67,6 +72,8 @@ defmodule MishkaAutomation.Memory.Plan do
     :starts,
     :limits,
     :memory,
+    types: [],
+    lua?: false,
     min_level: 1
   ]
 
@@ -312,6 +319,8 @@ defmodule MishkaAutomation.Memory.Plan do
       starts: Map.new(List.wrap(definition["triggers"]), &{&1["key"], &1["type"]}),
       limits: definition["limits"] || %{},
       memory: options(get_in(definition, ["limits", "memory"])),
+      types: steps |> Map.values() |> Enum.map(& &1.type) |> Enum.uniq(),
+      lua?: Enum.any?(Map.values(steps), &(&1.module == MishkaAutomation.StepType.Script)),
       min_level: min_level(Map.values(steps))
     }
   end
@@ -335,11 +344,19 @@ defmodule MishkaAutomation.Memory.Plan do
       type: step["type"],
       module: module,
       settings: settings,
+      prepared: prepare(module, settings),
       step: step,
       tries: min(retry["max_attempts"] || 1, @retries),
       unsafe: StepType.repeat(step) == :unsafe,
       keep_rounds: step["keep_rounds"] == true
     }
+  end
+
+  defp prepare(module, settings) do
+    case function_exported?(module, :prepared, 1) do
+      true -> module.prepared(settings)
+      false -> nil
+    end
   end
 
   defp settings(nil, _stored), do: {:ok, nil}
@@ -419,9 +436,10 @@ defmodule MishkaAutomation.Memory.Plan do
   end
 
   @doc """
-  Keeps `plan` for its version and answers it. The version its workflow had kept before is marked
-  retired as of now, and `sweep/1` erases it once its runs have ended; a retired version kept
-  again is not retired.
+  Keeps `plan` for its version and answers it, and tells
+  `[:mishka_cms, :automation_memory, :plan, :kept]` with `%{count: 1}` and its `version_id`. The
+  version its workflow had kept before is marked retired as of now, and `sweep/1` erases it once
+  its runs have ended; a retired version kept again is not retired.
   """
   @spec put(t()) :: t()
   def put(%__MODULE__{version_id: id, workflow_id: workflow_id} = plan) do
@@ -429,30 +447,60 @@ defmodule MishkaAutomation.Memory.Plan do
     retire(:ets.lookup(@kept, {:live, workflow_id}), id)
     :ets.insert(@kept, {{:live, workflow_id}, id})
     :ets.delete(@kept, {:retired, id})
+    :telemetry.execute(@plan_event ++ [:kept], %{count: 1}, %{version_id: id})
     plan
   end
 
-  defp retire([{_live, old}], id) when old != id,
-    do: :ets.insert(@kept, {{:retired, old}, System.monotonic_time(:millisecond)})
+  defp retire([{_live, old}], id) when old != id, do: retired(old)
 
   defp retire(_kept, _id), do: true
 
   @doc """
-  Erases, in one batch, the plans retired (`put/1`) more than `grace_ms` ago, and answers how
-  many. `MishkaAutomation.Memory.Keeper` calls it each minute with a grace of a minute, longer
-  than a memory run may take.
+  Retires the plan `workflow_id` keeps on this node, when it has one: its workflow was moved to
+  durable runs, archived or deleted (`MishkaAutomation.Resources.Notifiers.MemoryNotices`, on
+  every node through `MishkaAutomation.Memory.Keeper`). `sweep/1` erases it later, as a
+  superseded one.
   """
-  @spec sweep(non_neg_integer()) :: non_neg_integer()
+  @spec retire(String.t()) :: true
+  def retire(workflow_id) do
+    case :ets.take(@kept, {:live, workflow_id}) do
+      [{_live, id}] -> retired(id)
+      [] -> true
+    end
+  end
+
+  # When, and in which order: two retired in one millisecond are erased in the order they were.
+  defp retired(id) do
+    at = {System.monotonic_time(:millisecond), :erlang.unique_integer([:monotonic])}
+    :ets.insert(@kept, {{:retired, id}, at})
+  end
+
+  @doc """
+  Erases one plan retired more than `grace_ms` ago, the oldest, and answers how many it erased (0
+  or 1), telling `[:mishka_cms, :automation_memory, :plan, :erased]` with its `version_id`. One a
+  call, since each `:persistent_term.erase/1` is a pass over every process; a person's publish
+  retires a plan, so they never pile up. `MishkaAutomation.Memory.Keeper` calls it each minute
+  with a grace of a minute, longer than a memory run may take.
+  """
+  @spec sweep(non_neg_integer()) :: 0 | 1
   def sweep(grace_ms) do
     old = System.monotonic_time(:millisecond) - grace_ms
-    retired = :ets.select(@kept, [{{{:retired, :"$1"}, :"$2"}, [{:<, :"$2", old}], [:"$1"]}])
 
-    Enum.each(retired, fn id ->
-      forget(id)
-      :ets.delete(@kept, {:retired, id})
-    end)
+    @kept
+    |> :ets.select([
+      {{{:retired, :"$1"}, {:"$2", :"$3"}}, [{:<, :"$2", old}], [{{:"$2", :"$3", :"$1"}}]}
+    ])
+    |> Enum.min(fn -> nil end)
+    |> erase()
+  end
 
-    length(retired)
+  defp erase(nil), do: 0
+
+  defp erase({_retired_at, _order, id}) do
+    forget(id)
+    :ets.delete(@kept, {:retired, id})
+    :telemetry.execute(@plan_event ++ [:erased], %{count: 1}, %{version_id: id})
+    1
   end
 
   @doc false

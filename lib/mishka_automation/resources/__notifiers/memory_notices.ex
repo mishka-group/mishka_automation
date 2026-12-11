@@ -12,6 +12,9 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
     * on `MishkaAutomation.Workflow`: one deleted, or one whose `state`, `level`, `live_mode` or
       live version changed (a publish, a pause, a level).
 
+  A workflow deleted, archived or moved to durable runs also has every node retire the plan it
+  keeps (`MishkaAutomation.Memory.Plan.retire/1`), so it is erased a minute later.
+
   An Ash notifier: it runs after the outermost transaction commits, never for a change that was
   rolled back.
   """
@@ -30,6 +33,7 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
   def notify(%Notification{resource: resource} = notification)
       when is_map_key(@watched, resource) do
     if moves?(notification, @watched[resource]), do: Triggers.forget(workflow_id(notification))
+    if retires?(notification), do: Triggers.retire(notification.data.id)
     :ok
   end
 
@@ -37,6 +41,14 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
 
   defp workflow_id(%Notification{resource: MishkaAutomation.Workflow, data: data}), do: data.id
   defp workflow_id(%Notification{data: data}), do: data.workflow_id
+
+  defp retires?(%Notification{resource: MishkaAutomation.Workflow, action: %{type: :destroy}}),
+    do: true
+
+  defp retires?(%Notification{resource: MishkaAutomation.Workflow, data: data}),
+    do: data.state == :archived or data.live_mode != :memory
+
+  defp retires?(_notification), do: false
 
   defp moves?(%Notification{action: %{type: type}}, _watched) when type in [:create, :destroy],
     do: true

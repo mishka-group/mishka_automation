@@ -61,8 +61,59 @@ defmodule MishkaAutomation.Test.Memory do
       actor: nil,
       deadline: System.monotonic_time(:millisecond) + Keyword.get(opts, :ms, 5_000),
       max_delay_ms: 5_000,
+      script_ms: 1_000,
+      script_mb: 16,
       start_key: "trigger",
       start_type: "webhook"
     }
+  end
+
+  @doc """
+  Waits until `MishkaAutomation.Memory.Keeper` heard what was sent to it before: a changed setting
+  is sent before its write returns, so after this the gate rows it drops are gone.
+  """
+  @spec gate_heard() :: :ok
+  def gate_heard do
+    _state = :sys.get_state(MishkaAutomation.Memory.Keeper)
+    :ok
+  end
+
+  @doc """
+  Runs `fun` and answers `{its answer, the sources of the database queries any process made
+  meanwhile}`.
+  """
+  @spec queries_anywhere((-> term())) :: {term(), [String.t() | nil]}
+  def queries_anywhere(fun) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    test = self()
+    handler = "memory-queries-#{inspect(test)}"
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        repo.config()[:telemetry_prefix] ++ [:query],
+        &__MODULE__.queried/4,
+        test
+      )
+
+    result =
+      try do
+        fun.()
+      after
+        :telemetry.detach(handler)
+      end
+
+    {result, drained([])}
+  end
+
+  @doc false
+  def queried(_event, _measurements, meta, test), do: send(test, {:memory_query, meta[:source]})
+
+  defp drained(found) do
+    receive do
+      {:memory_query, source} -> drained([source | found])
+    after
+      0 -> Enum.reverse(found)
+    end
   end
 end

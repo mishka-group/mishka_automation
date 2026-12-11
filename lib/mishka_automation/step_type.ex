@@ -68,7 +68,7 @@ defmodule MishkaAutomation.StepType do
       out: an HTTP step reads when its `method` is GET or HEAD
       (`%{method: [nil, "GET", "HEAD"]}`). `nil` when not given: every step has `:effect`.
     * `:memory`: `true` when a step of it may run in a memory run (`MishkaAutomation.Memory`, ADR
-      0015): it reads only its settings and its run's data, writes no row and never waits for a
+      0017): it reads only its settings and its run's data, writes no row and never waits for a
       person, so it can run in a task with no database. `false` when not given, so an extension's
       step type opts in by itself; a type whose answer depends on its settings says so with
       `c:memory_of/1`.
@@ -358,6 +358,15 @@ defmodule MishkaAutomation.StepType do
       For a type that says `memory: true`: whether one step of it, by its stored settings (string
       keys), may run in a memory run, or `{false, why}` with the sentence the Audit shows. An
       HTTP call through a connection may not (its secret is read from the database).
+      """
+
+    callback :prepared, [settings :: struct() | nil], term(),
+      optional: true,
+      doc: """
+      For a type that says `memory: true`: work a step of it does once, when its version's memory
+      plan is built, instead of in every run (a parsed script). The plain data it answers (no pid,
+      no reference, no function) is handed to `run/2` as `params.prepared` in a memory run; a
+      durable run hands nothing.
       """
 
     callback :deliver, [payload :: map(), context :: map()], :ok | {:error, term()},

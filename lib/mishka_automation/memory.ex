@@ -14,8 +14,9 @@ defmodule MishkaAutomation.Memory do
   ## Starting one
 
   `start/3` runs in the caller's process (a webhook request, an event hook) and never waits for a
-  process: it reads the site's switch and limits from the settings cache, takes a place
-  (`MishkaAutomation.Memory.Admission.take/2`, atomic ETS counters) and starts the run's task
+  process: it reads the site's gate row (`MishkaAutomation.Memory.Gate`: its switch, limits and
+  blocklist, one ETS lookup), takes a place (`MishkaAutomation.Memory.Admission.enter/2`, atomic
+  counters) and starts the run's task
   under `MishkaAutomation.Memory.Runs`, a `PartitionSupervisor` of `Task.Supervisor`s (one a
   scheduler, so no one supervisor's mailbox is the limit), in a partition picked by a number of
   its own, never by the caller's key. The processes are laid out in
@@ -29,6 +30,9 @@ defmodule MishkaAutomation.Memory do
     * `:not_memory_capable`: the version does not build a plan, or the workflow's level is below
       the lowest at which no step asks a person (`Plan.min_level`);
     * `:too_large`: the input is over `memory.max_input_kb`;
+    * `:blocked`: the site turned off one of the plan's step types or its blocklist
+      (`MishkaAutomation.BlockRule`) blocks one, or the plan runs a Lua script and the site turned
+      Lua off;
     * `:rate_limit`, `:site_limit`, `:node_limit`: a limit of
       `MishkaAutomation.Settings.Defaults.memory/1` was full.
 
@@ -80,8 +84,7 @@ defmodule MishkaAutomation.Memory do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Memory.{Admission, Plan, Run, Stats, Watcher}
-  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Memory.{Admission, Gate, Plan, Run, Stats, Watcher}
   alias MishkaCmsCore.Settings
 
   @runs MishkaAutomation.Memory.Runs
@@ -91,7 +94,13 @@ defmodule MishkaAutomation.Memory do
 
   @typedoc "Why a start was refused."
   @type refusal ::
-          :off | :not_memory_capable | :too_large | :rate_limit | :site_limit | :node_limit
+          :off
+          | :not_memory_capable
+          | :too_large
+          | :blocked
+          | :rate_limit
+          | :site_limit
+          | :node_limit
 
   @doc "The master-only setting that lists the sites memory runs are on for."
   @spec sites_key() :: String.t()
@@ -115,28 +124,38 @@ defmodule MishkaAutomation.Memory do
   """
   @spec start(Plan.t(), map(), keyword()) :: {:ok, map()} | {:error, refusal()}
   def start(%Plan{site_id: site_id} = plan, input, opts \\ []) do
-    limits = Defaults.memory(site_id)
+    gate = Gate.row(site_id)
 
-    with :ok <- switched(on?(site_id)),
+    with :ok <- open(gate),
          :ok <- level(plan, opts[:level]),
-         :ok <- fits(input, limits),
-         :ok <- Admission.take(site_id, limits) do
-      begin(plan, input, opts, limits)
+         :ok <- fits(input, gate),
+         :ok <- usable(plan, gate),
+         {:ok, note} <- Admission.enter(site_id, gate) do
+      begin(plan, input, opts, gate, note)
     else
       {:error, reason} -> rejected(plan, reason)
     end
   end
 
-  defp switched(true), do: :ok
-  defp switched(false), do: {:error, :off}
+  defp open(%{state: :on}), do: :ok
+  defp open(_off), do: {:error, :off}
+
+  defp usable(%Plan{lua?: true}, %{lua?: false}), do: {:error, :blocked}
+
+  defp usable(plan, gate) do
+    case Gate.blocked?(gate, plan.types) do
+      true -> {:error, :blocked}
+      false -> :ok
+    end
+  end
 
   defp level(%Plan{min_level: min}, level) when is_integer(level) and level < min,
     do: {:error, :not_memory_capable}
 
   defp level(_plan, _level), do: :ok
 
-  defp fits(input, limits) do
-    case :erlang.external_size(input) > limits.max_input_kb * 1024 do
+  defp fits(input, gate) do
+    case :erlang.external_size(input) > gate.max_input_bytes do
       true -> {:error, :too_large}
       false -> :ok
     end
@@ -156,16 +175,18 @@ defmodule MishkaAutomation.Memory do
     {:error, reason}
   end
 
-  defp begin(plan, input, opts, limits) do
+  defp begin(plan, input, opts, gate, note) do
     key = opts[:key] || Ecto.UUID.generate()
-    deadline = System.monotonic_time(:millisecond) + run_ms(plan, limits)
+    deadline = System.monotonic_time(:millisecond) + run_ms(plan, gate)
 
     ctx = %{
       key: key,
       site_id: plan.site_id,
       actor: opts[:actor],
       deadline: deadline,
-      max_delay_ms: limits.max_delay_ms,
+      max_delay_ms: gate.max_delay_ms,
+      script_ms: gate.script_ms,
+      script_mb: gate.script_mb,
       start_key: opts[:start_key] || "trigger",
       start_type: opts[:start_type]
     }
@@ -179,15 +200,13 @@ defmodule MishkaAutomation.Memory do
       reply_to: opts[:reply_to]
     }
 
-    heap = Defaults.get(plan.site_id).scripts.max_mb
-
     partition = rem(:erlang.unique_integer([:positive]), PartitionSupervisor.partitions(@runs))
     watcher = Watcher.of(partition)
 
     {:ok, pid} =
       Task.Supervisor.start_child(
         {:via, PartitionSupervisor, {@runs, partition}},
-        fn -> run(plan, input, ctx, meta, heap, watcher) end,
+        fn -> run(plan, input, ctx, meta, gate.heap_words, watcher) end,
         restart: :temporary
       )
 
@@ -205,6 +224,7 @@ defmodule MishkaAutomation.Memory do
         input: if(plan.memory.keep_failure_input, do: input)
       })
 
+    Admission.entered(note)
     {:ok, %{key: key, pid: pid}}
   end
 
@@ -215,8 +235,7 @@ defmodule MishkaAutomation.Memory do
     end
   end
 
-  defp run(plan, input, ctx, meta, heap_mb, watcher) do
-    words = div(max(heap_mb, 16) * 1_048_576, :erlang.system_info(:wordsize))
+  defp run(plan, input, ctx, meta, words, watcher) do
     Process.flag(:max_heap_size, %{size: words, kill: true, error_logger: false})
     started = System.monotonic_time(:millisecond)
 
