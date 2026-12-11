@@ -58,9 +58,6 @@ grep -rn "# TODO" lib
 - [ ] **A call to the site's own address starts a new chain:** a run's origin does not cross HTTP, so a "Call a web address" step that calls the site's own webhook or API starts a new chain at depth 0 and the loop guard does not stop it (the per-minute limit slows it). Needs a signed origin header for the webhook trigger, and an Audit warning when a "Call a web address" step's address is the site's own host. `engine/origin.ex`, `step_type/http.ex`, `workflow/definition.ex` `trigger_loops/1` (#147)
 - [ ] **A hop refused for depth is not on the Triggers page:** the tap refuses it before any trigger is read (no query), so no skipped signal is stored; the `loop_stopped` telemetry event and a warning line say it. Needs a cheap way to name the listening triggers in the tap, or a site-level line on the Triggers page. `triggers/taps.ex` `deep_enough/4` (#147)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
-- [ ] **A group's "If a step fails" and retry "Then" read "Select..." while unset,** though the engine reads unset as `fail` and `pipe`; show the default the run will use. `builder/group_rail.ex` `keep_defaults/2` (FRICTION 2026-12-11)
-- [ ] **Duplicate's "See it"** opens the unfiltered workflows list, not the copy. (FRICTION 2026-12-11)
-- [ ] **Adding a loop scrolls the canvas** so the selected group is cut at the right edge. mishka_cms_builder canvas (FRICTION 2026-12-11)
 
 ## Runs list and one run
 
@@ -68,7 +65,6 @@ grep -rn "# TODO" lib
 - [ ] **Cost tab** of a step: model calls, tokens, tool calls, spend. `workflow/sample.ex` `spent`
 - [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget`
 - [ ] **What it read** link: goes to the Projects page until knowledge exists. `live/admin/dashboard/runs/show.ex` `read_link`
-- [ ] **The run page's headers "Time" and "Cost" run together** ("TimeCost"). (FRICTION 2026-12-11)
 
 ## Templates
 

@@ -227,6 +227,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert edge.max_visits == 3
     assert edge.data["kind"] == "script_loop"
     assert edge.data["script"] == "round < 2"
+    assert_push_event(view, "pb:graph-reveal", %{id: "decide"})
   end
 
   test "the loop form's Written in starts on Lua when a site may write more than one language",

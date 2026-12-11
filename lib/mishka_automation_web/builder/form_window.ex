@@ -20,8 +20,9 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   The form's choices and first values come from the open draft (`defaults/3`). When the form saves,
   its `after_save` hook hands the saved edit here (`update/2` with `saved`), and the window makes
   its op through the editor's session (`MishkaCmsBuilder.DocumentSession.apply_op/3`), so the
-  kind's `check/3`, the undo history and the autosave all see it, selects what it changed, says
-  the form's sentence, and closes.
+  kind's `check/3`, the undo history and the autosave all see it, selects what it changed and
+  keeps it in view on the canvas (`MishkaCmsBuilderWeb.Live.KindHost.reveal/1`), says the form's
+  sentence, and closes.
 
   ## Telemetry
 
@@ -84,6 +85,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     case outcome do
       {:ok, _session} ->
         if record.select, do: DocumentSession.select(session.token, record.select, :canvas)
+        reveal(record.select)
         close(socket)
         Parts.say(socket, :info, record.said)
 
@@ -91,6 +93,11 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
         Parts.say(socket, :error, refusal(reason))
     end
   end
+
+  # A change can move what it chose (a new loop widens the gap its pipe runs under), so the canvas
+  # is asked to keep it in view once the change is drawn.
+  defp reveal({_type, id}) when is_binary(id), do: MishkaCmsBuilderWeb.Live.KindHost.reveal(id)
+  defp reveal(_none), do: :ok
 
   defp close(%{assigns: %{close: {module, id}}}), do: send_update(module, id: id, form: nil)
   defp close(_socket), do: MishkaCmsBuilderWeb.Live.KindHost.close_window()
