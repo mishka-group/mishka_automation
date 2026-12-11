@@ -25,8 +25,9 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   It ticks:
 
-    * each second, the start counts of seconds gone, the level telemetry, and the samples waiting
-      to be written, handed to a task under `MishkaAutomation.Memory.Tasks`;
+    * each second, the start counts of seconds gone, the level telemetry, each busy site's live
+      numbers for the dashboard (`MishkaAutomation.Memory.Level.publish/1`), and the samples
+      waiting to be written, handed to a task under `MishkaAutomation.Memory.Tasks`;
     * each minute, the counts (`MishkaAutomation.Memory.Stats.flush/0`) and the connections'
       uses (`MishkaAutomation.Memory.Connections.flush/0`), each in a task, the event ids
       heard ten minutes ago, a retired plan (`MishkaAutomation.Memory.Plan.sweep/1`), and the
@@ -43,12 +44,20 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   use GenServer
 
-  alias MishkaAutomation.Memory.{Admission, Connections, Control, Gate, Plan, Stats, Triggers}
+  alias MishkaAutomation.Memory.{
+    Admission,
+    Connections,
+    Control,
+    Gate,
+    Level,
+    Plan,
+    Stats,
+    Triggers
+  }
 
   @tasks MishkaAutomation.Memory.Tasks
   @tick 1_000
   @minute 60_000
-  @gate_changed [:mishka_cms, :automation_memory, :gate, :changed]
   @gate [:mishka_cms, :automation_memory, :gate, :changed]
   @heard [
     "setting:updated",
@@ -76,7 +85,7 @@ defmodule MishkaAutomation.Memory.Keeper do
     Process.send_after(self(), :tick, @tick)
     Process.send_after(self(), :minute, @minute)
     :telemetry.execute(@gate, %{}, %{scope: :node, id: node(), state: :open, node: node()})
-    {:ok, %{flush?: config(:flush)}}
+    {:ok, %{flush?: config(:flush), shown: MapSet.new()}}
   end
 
   @doc false
@@ -88,9 +97,10 @@ defmodule MishkaAutomation.Memory.Keeper do
   def handle_info(:tick, state) do
     Admission.drop_seconds()
     Admission.level()
+    shown = Level.publish(state.shown)
     if state.flush? and Stats.samples?(), do: in_task(&Stats.flush_samples/0)
     Process.send_after(self(), :tick, @tick)
-    {:noreply, state}
+    {:noreply, %{state | shown: shown}}
   end
 
   def handle_info(:minute, state) do
@@ -144,7 +154,7 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   defp gate_changed(site_id) do
     state = if site_id, do: Control.site_state(site_id), else: :on
-    :telemetry.execute(@gate_changed, %{}, %{site_id: site_id, state: state})
+    :telemetry.execute(@gate, %{}, %{scope: :site, id: site_id, site_id: site_id, state: state})
   end
 
   defp in_task(fun) do

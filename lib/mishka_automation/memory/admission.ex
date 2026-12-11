@@ -156,7 +156,7 @@ defmodule MishkaAutomation.Memory.Admission do
       bump(second, 1) > per_second ->
         back([second], {:error, :rate_limit})
 
-      over?(bump(flow, 1), cap) ->
+      over?(:ets.update_counter(@table, flow, {2, 1}, {flow, 0, site_id}), cap) ->
         back([second, flow], {:error, :workflow_limit})
 
       bump(site, 1) > at_once ->
@@ -286,10 +286,30 @@ defmodule MishkaAutomation.Memory.Admission do
 
   defp count(key) do
     case :ets.lookup(@table, key) do
-      [{_key, count}] -> max(count, 0)
+      [row] -> max(elem(row, 1), 0)
       [] -> 0
     end
   end
+
+  @doc """
+  This node's runs in flight of each workflow that has any, by site:
+  `%{site_id => %{workflow_id => count}}`. A workflow's row keeps its site from its first start.
+  """
+  @spec workflows() :: %{String.t() => %{String.t() => pos_integer()}}
+  def workflows do
+    @table
+    |> :ets.select([
+      {{{:workflow, :"$1"}, :"$2", :"$3"}, [{:>, :"$2", 0}], [{{:"$3", :"$1", :"$2"}}]}
+    ])
+    |> Enum.reduce(%{}, fn {site_id, workflow_id, count}, acc ->
+      Map.update(acc, site_id, %{workflow_id => count}, &Map.put(&1, workflow_id, count))
+    end)
+  end
+
+  @doc "The starts of `site_id` in the second `second` (the last full second by default)."
+  @spec per_second(String.t(), integer()) :: non_neg_integer()
+  def per_second(site_id, second \\ System.system_time(:second) - 1),
+    do: count({:rate, site_id, second})
 
   @doc "Drops the start counts of seconds gone. The Keeper calls it each second."
   @spec drop_seconds() :: non_neg_integer()

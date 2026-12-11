@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Topics do
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:updated`, `…:destroyed` |
   | `templates` | `templates/1` | `automation:template:<site>:changed` |
+  | `memory` | `memory/1` | `automation:memory:<site>:level` (each busy site's live memory-run numbers, each second, `MishkaAutomation.Memory.Level`) and `automation:memory_action:<site>:created` (each press of a memory control) |
   | one log export | `log_export/1` | `automation:log_export:<id>` (its file's progress and its end, for its maker's page) |
 
   A master on All sites follows every active site's topics (`LivePage.follow/3` calls the
@@ -117,6 +118,14 @@ defmodule MishkaAutomation.Topics do
   @doc "The alerts on a site's log: one made, muted, snoozed or deleted, or one telling its people."
   @spec alerts(String.t()) :: [String.t()]
   def alerts(site_id), do: ["automation:alert:#{site_id}:changed"]
+
+  @doc "A site's memory runs: their live numbers each second, and each press of their controls."
+  @spec memory(String.t()) :: [String.t()]
+  def memory(site_id),
+    do: [
+      MishkaAutomation.Memory.Level.topic(site_id),
+      "automation:memory_action:#{site_id}:created"
+    ]
 
   @doc "The connections of a site: updated and destroyed. `nil` is every site's."
   @spec connections(String.t() | nil) :: [String.t()]

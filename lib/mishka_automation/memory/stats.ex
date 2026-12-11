@@ -98,6 +98,24 @@ defmodule MishkaAutomation.Memory.Stats do
   end
 
   @doc """
+  This node's counts since the last flush of every workflow that has any, by site:
+  `%{site_id => %{workflow_id => counts}}`, each `counts` as `counts/1` answers it.
+  """
+  @spec by_site() :: %{String.t() => %{String.t() => %{atom() => non_neg_integer()}}}
+  def by_site do
+    @counts
+    |> :ets.select([
+      {{{:"$1", :"$2"}, :_, :_, :_, :_, :_, :_, :_, :_, :_, :_}, [{:is_binary, :"$1"}], [:"$_"]}
+    ])
+    |> Enum.reduce(%{}, fn {{workflow_id, site_id}, _started, _ok, _failed, _timeout, _budget,
+                            _refused, _ms, _crashed, _cancelled, _spilled} = row,
+                           acc ->
+      counts = Map.new(@positions, fn {name, at} -> {name, elem(row, at - 1)} end)
+      Map.update(acc, site_id, %{workflow_id => counts}, &Map.put(&1, workflow_id, counts))
+    end)
+  end
+
+  @doc """
   Keeps a failure of a run of `plan` in its workflow's ring: `answer` is `MishkaAutomation.Memory.Run`'s
   (`:error` and `:step`), `meta` holds `:key` (the run's key) and `:input`.
   """
