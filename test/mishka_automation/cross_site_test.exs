@@ -16,7 +16,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     * site B, given A's ids (a run, a workflow, a gate, a search that matches), reads none of A's
       rows through any read, under its own tenant and under none;
     * each site reads its own rows, and a master reads them on every site and all at once
-      (a person's export stays that person's);
+      (a person's export stays that person's); a row only the engine reads, no one reads;
     * site B's admin, and a master on site B, cannot write a row that names a row or a person of
       site A, while the same write naming site B's own is made (`references/0`); every write that
       takes another row's id is in that list or is the engine's own, which no person may run.
@@ -64,6 +64,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     MishkaAutomation.LedgerExport,
     MishkaAutomation.LogExport
   ]
+
+  # Rows only the engine reads, on its own path: a person, a master too, reads none.
+  @engine_read [MishkaAutomation.RefusedStreak]
 
   @draft %{
     "meta" => %{"name" => "Every row"},
@@ -160,6 +163,22 @@ defmodule MishkaAutomation.CrossSiteTest do
       context: @engine
     )
 
+    Ash.create!(
+      MishkaAutomation.MemoryStat,
+      %{
+        workflow_id: workflow.id,
+        node: Atom.to_string(node()),
+        minute: DateTime.utc_now() |> DateTime.truncate(:second) |> Map.put(:second, 0),
+        started: 3,
+        ok: 2,
+        failed: 1,
+        total_ms: 40
+      },
+      action: :write,
+      tenant: site.id,
+      context: @engine
+    )
+
     [trigger] = MishkaAutomation.list_triggers!(workflow.id, opts)
 
     {:ok, _signal} =
@@ -189,6 +208,12 @@ defmodule MishkaAutomation.CrossSiteTest do
     |> Generator.connection_call()
     |> Generator.generate()
 
+    :ok =
+      MishkaAutomation.Connection.Skips.refused(connection, %{
+        workflow_id: workflow.id,
+        run: run.id
+      })
+
     opts |> Generator.block_rule() |> Generator.generate()
     {:ok, _off} = MishkaAutomation.turn_step_type_off("http", "Not here", opts)
 
@@ -203,6 +228,13 @@ defmodule MishkaAutomation.CrossSiteTest do
       )
 
     {:ok, _lowered} = MishkaAutomation.lower_workflow_level(workflow, 1, "Asks first", opts)
+
+    {:ok, _capped} =
+      MishkaAutomation.control_workflow_memory(
+        Ash.get!(Workflow, workflow.id, tenant: site.id, authorize?: false),
+        %{memory_at_once: 4, reason: "Fewer at once"},
+        opts
+      )
 
     level_card =
       MishkaAutomation.Wait
@@ -413,23 +445,25 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   test "a site reads its own rows; a master reads them on every site, and all at once", ctx do
     for resource <- tenant_resources(), world <- [ctx.a, ctx.b] do
-      own = keys(world.rows[resource])
+      {mine, masters} = readers(resource, keys(world.rows[resource]))
 
       assert {:ok, found} = Ash.read(resource, world.opts)
-      assert keys(found) == own, "#{inspect(resource)}: the site's admin reads its rows"
+      assert keys(found) == mine, "#{inspect(resource)}: the site's admin reads its rows"
 
       assert {:ok, found} = Ash.read(resource, actor: ctx.master, tenant: world.site.id)
-
-      case resource in @personal do
-        true -> assert found == [], "#{inspect(resource)} is read only by the person who made it"
-        false -> assert keys(found) == own, "#{inspect(resource)}: a master on one site"
-      end
+      assert keys(found) == masters, "#{inspect(resource)}: a master on one site"
 
       for action <- reads(resource), master_read?(action) do
         assert_master_reads(resource, action, world, ctx.master)
       end
     end
   end
+
+  # What the site's admin and a master on the site read of `own`, the site's rows: all of them,
+  # none of a file a person asked for (a master's), none the engine alone reads (anyone's).
+  defp readers(resource, _own) when resource in @engine_read, do: {MapSet.new(), MapSet.new()}
+  defp readers(resource, own) when resource in @personal, do: {own, MapSet.new()}
+  defp readers(_resource, own), do: {own, own}
 
   # A master's get reads each row of the site by its key; a master's list on All sites holds every
   # row the site's own twin shows.
@@ -721,7 +755,9 @@ defmodule MishkaAutomation.CrossSiteTest do
   @engine_only [
     {ProjectMember, :first},
     {Workflow, :hand_over},
+    {Workflow, :skip_runs},
     {Run, :wake},
+    {Run, :keep_memory},
     {Run, :progress},
     {StepRun, :record},
     {StepRun, :open_gate},
@@ -740,6 +776,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     {ConnectionCall, :record},
     {ConnectionChange, :record},
     {LevelChange, :record},
+    {MishkaAutomation.MemoryStat, :write},
+    {MishkaAutomation.MemoryAction, :record},
+    {MishkaAutomation.RefusedStreak, :refused},
     {Trigger, :sync},
     {Trigger, :hear},
     {Trigger, :fire},
