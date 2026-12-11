@@ -198,6 +198,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       from: home,
       to: home,
       while: "value",
+      language: ScriptLanguages.default(),
       is: "eq",
       name: gettext("Redo"),
       rounds: 3

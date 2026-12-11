@@ -229,6 +229,20 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     assert edge.data["script"] == "round < 2"
   end
 
+  test "the loop form's Written in starts on Lua when a site may write more than one language",
+       %{conn: conn, site: site, workflow: workflow} do
+    MishkaCmsCore.Settings.put("automation.scripts.elixir.sites", [site.id])
+
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    line(view, "decide", "collect")
+
+    loop = "[data-testid=builder-form-add_loop] form"
+    view |> form(loop, %{"form" => %{"while" => "lua"}}) |> render_change()
+
+    assert has_element?(view, "select[name='form[language]'] option[selected][value=lua]")
+    assert has_element?(view, "[data-language=lua] textarea[name='form[script]']")
+  end
+
   test "+ Condition offers the values its From group may read, and follows the From chosen", %{
     conn: conn,
     workflow: workflow
