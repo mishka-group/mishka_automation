@@ -108,9 +108,10 @@ function call a step in a task took 0.73 s.
   reach. Nothing in the design names a process on another node, so a cluster-wide cap can be
   added later without changing a caller.
 - A step's `before_run` plugins do not run in memory; the Audit says so.
-- The last node of a cluster unregisters the CMS event taps as it stops (`Triggers.Taps.release/0`),
-  since a tap's module lives only in a node's memory and the installer warns about a plugin whose
-  module is gone at the next start.
+- The CMS event taps are registered as ephemeral installer plugins
+  (`MishkaInstaller.Event.Event.ephemeral?/1`), since a tap's module lives only in a node's
+  memory: a node that starts after a stop or a crash drops the taps it no longer holds with a
+  debug line instead of a warning, and taps again (#161).
 - Not chosen: `Jido.Exec.run` a run (measured, 20 times too slow); a GenStage or Broadway lane (a
   stream's shape, #143; a caller wants its own answer); a pool of run workers (a queue in front
   of work that needs none); a sweep that looks for dead runs (late, and O(n) a second); ETS for
