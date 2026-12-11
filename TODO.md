@@ -76,7 +76,7 @@ grep -rn "# TODO" lib
 
 ## Decisions
 
-- [ ] **Card words** (title, subject, body, chips, "Look at it" text or code, proof): the sample runs carry them in their input under `"card"`. Real once AI steps write them as their output. `decisions/card.ex` `from_input/1`
+- [ ] **Card chips, evidence and risk**: the sample runs carry them in their input under `"card"` (with the title, subject, body and "Look at it" their steps leave empty; an Approval or Question step says those in its Setup, filled from the run). Real once AI steps write them as their output. `decisions/card.ex` `from_input/1`
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1`
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2`
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex`

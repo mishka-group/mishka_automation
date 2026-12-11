@@ -39,6 +39,8 @@ defmodule MishkaAutomation.StepType.Recover do
   def run(_params, %{resume: _other}),
     do: {:error, gettext("The answer is not again, carry_on or stop.")}
 
-  def run(%{settings: settings}, context),
-    do: {:ok, %{wait: %{decision: Human.decision("recover", settings, context)}}}
+  def run(%{settings: settings} = params, context),
+    do:
+      {:ok,
+       %{wait: %{decision: Human.decision("recover", settings, Map.get(params, :input), context)}}}
 end

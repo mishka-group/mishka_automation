@@ -137,6 +137,21 @@ defmodule MishkaAutomationWeb.Builder.QuestionSetupTest do
     assert MishkaAutomation.Builder.AskSetup.question?(%{defaults: defaults})
   end
 
+  test "an approval's and a question's Setup ask the card's own words, each optional" do
+    for type <- ["approval", "question"] do
+      assert {:ok, defaults} = MishkaAutomation.Builder.Typed.setup_defaults(type, %{})
+      keys = Map.new(MishkaAutomation.Builder.Typed.ask_keys(defaults), &{&1[:name], &1})
+
+      for name <- [:title, :subject, :body, :look_text, :look_code] do
+        assert %{required: false} = Map.new(keys[name])
+      end
+
+      assert keys[:subject][:label] == "What it wants to do"
+      assert keys[:body][:type] == :textarea
+      assert keys[:look_code][:label] == "Look at it: code or data"
+    end
+  end
+
   test "an unset On timeout opens on its default, and a chosen one is kept" do
     assert {:ok, %{settings: %{"on_timeout" => "reject"}}} =
              MishkaAutomation.Builder.Typed.setup_defaults("question", %{"prompt" => "Why?"})

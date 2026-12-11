@@ -53,6 +53,10 @@ defmodule MishkaAutomation.StepType.Approval do
   def setup_form, do: MishkaAutomation.Builder.AskSetup
 
   @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields: the prompt and the card's own words."
+  def labels, do: Human.labels()
+
+  @impl MishkaAutomation.StepType
   @doc """
   An approval is approve or reject, so it asks no fields: with no form, or a form with none, it is
   set up. A form with fields belongs to Ask a question.
@@ -76,8 +80,12 @@ defmodule MishkaAutomation.StepType.Approval do
   @impl Jido.Action
   def run(%{settings: settings}, %{resume: resume}), do: answer(resume, settings)
 
-  def run(%{settings: settings}, context),
-    do: {:ok, %{wait: %{decision: Human.decision("approval", settings, context)}}}
+  def run(%{settings: settings} = params, context),
+    do:
+      {:ok,
+       %{
+         wait: %{decision: Human.decision("approval", settings, Map.get(params, :input), context)}
+       }}
 
   defp answer(%{"answer" => answer} = resume, _settings) when answer in ["approved", "rejected"],
     do: {:ok, %{outcome: answer, output: Map.take(resume, ["answer", "note", "by"])}}

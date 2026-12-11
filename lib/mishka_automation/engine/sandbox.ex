@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
       once with its first outcome (an approval is approved), and its output says so. When the try
       asked for it ("Answer people's steps: Ask me", the stand-in `%{"mode" => "ask"}`,
       `MishkaAutomation.Resources.Changes.StartRun`), it runs as in a real run instead, and its
-      card names only the person who started the try (`MishkaAutomation.StepType.Human.decision/3`),
+      card names only the person who started the try (`MishkaAutomation.StepType.Human.decision/4`),
       who alone sees and answers it; the run waits for that answer.
     * Everything else runs as in a real run: a condition, a delay, a fan-out, a read with no effect.
     * A step given a stand-in answers that outcome and output before any of the above, for a read

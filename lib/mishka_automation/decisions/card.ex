@@ -38,12 +38,14 @@ defmodule MishkaAutomation.Decisions.Card do
       and `run_number`: the from line, kept so a person who may answer the card but not read the
       workflow still reads where it comes from;
     * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
-      steps themselves (`MishkaAutomation.StepType.Human.decision/3`), that person's id: the deck
+      steps themselves (`MishkaAutomation.StepType.Human.decision/4`), that person's id: the deck
       shows it to them alone and only they answer it.
 
-  Until AI steps exist no step type says the title, subject, body, chips, look or evidence of a
-  card, so they are read once, here, from the run's input under `"card"` (`from_input/1`), the
-  sample runs carrying them (`MishkaAutomation.Dev.SampleWorkflows`); a step type's own words win.
+  An Approval or Question step says its card's `title`, `subject`, `body` and `look` itself, in
+  its Setup, filled from the run (`MishkaAutomation.StepType.Human.decision/4`). Until AI steps
+  exist no step type says the chips, the evidence or the risk, so those, and the words a step
+  leaves empty, are read once, here, from the run's input under `"card"` (`from_input/1`), the
+  sample runs carrying them (`MishkaAutomation.Dev.SampleWorkflows`); the step's own words win.
 
   The card's kind (`MishkaAutomation.CardClass`) and the effect of each step in `next` come from
   what the steps do (`MishkaAutomation.Trust.Gate.facts/2`): their step types' effect and risk
@@ -76,7 +78,7 @@ defmodule MishkaAutomation.Decisions.Card do
     field :subject, String.t(),
       derives: "sanitize(trim) validate(optional=[string, max_len=2000])"
 
-    field :body, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=4000])"
+    field :body, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=20000])"
 
     field :chips, list(),
       default: [],
@@ -177,9 +179,9 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]
 
-  # TODO: read the title, subject, body, chips, look, evidence and risk from the step type
-  # (an AI step's output) once AI steps exist; until then the sample runs carry them in their
-  # input under "card"
+  # TODO: read the chips, evidence and risk from the step type (an AI step's output) once AI
+  # steps exist; until then the sample runs carry them, with the words their steps leave empty,
+  # in their input under "card"
   defp from_input(%{input: %{"card" => %{} = card}}),
     do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)
 

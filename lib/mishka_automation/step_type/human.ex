@@ -13,17 +13,47 @@ defmodule MishkaAutomation.StepType.Human do
   `permission:<area>`; the Decisions page (#30) shows the card only to them. A step that sets no
   `timeout_hours` leaves `expires_at` empty, and the card takes the workflow's or the site's time
   when its wait opens (`MishkaAutomation.Resources.Changes.PutCard`).
+
+  What the card shows of the run is the step's own words: `prompt`, and the optional `title`,
+  `subject` ("What it wants to do"), `body` and "Look at it" (`look_text`, `look_code`). Each may
+  hold `{{path}}` placeholders, filled from the run when the card opens
+  (`MishkaAutomation.StepType.Helpers.written/2`, as a notify step fills its words); a word left
+  empty, or filled to nothing, is left out and the card reads it as before
+  (`MishkaAutomation.Decisions.Card`).
   """
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Schema
+  alias MishkaAutomation.StepType.Helpers
+
+  @words [title: 160, subject: 2000, body: 20_000]
 
   guardedstruct authorized_fields: true do
     field :prompt, String.t(),
       enforce: true,
       derives: "sanitize(trim) validate(string, not_empty, max_len=2000)"
+
+    field :title, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=160])",
+      doc: "The card's title. Empty takes the step's name."
+
+    field :subject, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=2000])",
+      doc: "What it wants to do, the card's large line. Empty takes the prompt."
+
+    field :body, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=20000])",
+      doc: "The words under it."
+
+    field :look_text, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=20000])",
+      doc: "A text the person opens with \"Look at it\", such as a draft."
+
+    field :look_code, String.t(),
+      derives: "sanitize(trim) validate(optional=[string, max_len=20000])",
+      doc: "Code or data the person opens with \"Look at it\", shown as written, with Copy."
 
     field :answered_by, list(),
       enforce: true,
@@ -47,23 +77,73 @@ defmodule MishkaAutomation.StepType.Human do
   end
 
   @doc """
-  The decision a human step stops on. In a sandbox try that asks its starter
+  The words of a human step's Setup, for the step types that use these settings (`labels/0` of
+  `MishkaAutomation.StepType`).
+  """
+  @spec labels() :: %{atom() => String.t()}
+  def labels,
+    do: %{
+      prompt: gettext("Prompt"),
+      title: gettext("Card title"),
+      subject: gettext("What it wants to do"),
+      body: gettext("More about it"),
+      look_text: gettext("Look at it: a text"),
+      look_code: gettext("Look at it: code or data")
+    }
+
+  @doc """
+  The decision a human step stops on, its words filled from the run's `data` (the step's input:
+  `input`, `steps`, …). In a sandbox try that asks its starter
   (`stand_in: %{"mode" => "ask"}`, `MishkaAutomation.Engine.Sandbox`) it names only the person who
   started the run (`:actor`), as `user:<id>`, and keeps them in `sandbox_for`, so nobody else sees
   or answers it, a master included (`MishkaAutomation.Resources.Validations.MayAnswer`).
   """
-  @spec decision(String.t(), t(), map()) :: map()
-  def decision(kind, settings, context) do
+  @spec decision(String.t(), t(), map(), map()) :: map()
+  def decision(kind, settings, data, context) do
     now = Map.get(context, :now) || DateTime.utc_now()
+    data = data || %{}
 
     %{
       kind: kind,
-      prompt: settings.prompt,
+      prompt: settings.prompt |> Helpers.written(data) |> String.slice(0, 2000),
       answered_by: settings.answered_by,
       form: settings.form,
       expires_at: expires_at(now, settings.timeout_hours)
     }
+    |> Map.merge(words(settings, data))
     |> asking(context)
+  end
+
+  # The card's own words, filled; one filled to nothing is left out.
+  defp words(settings, data) do
+    @words
+    |> Enum.map(fn {name, max} -> {name, filled(Map.get(settings, name), data, max)} end)
+    |> Enum.reject(fn {_name, text} -> is_nil(text) end)
+    |> Map.new()
+    |> with_look(look(settings, data))
+  end
+
+  defp with_look(words, nil), do: words
+  defp with_look(words, look), do: Map.put(words, :look, look)
+
+  defp look(settings, data) do
+    look =
+      %{
+        "text" => filled(Map.get(settings, :look_text), data, 20_000),
+        "code" => filled(Map.get(settings, :look_code), data, 20_000)
+      }
+      |> Map.reject(fn {_key, text} -> is_nil(text) end)
+
+    if look == %{}, do: nil, else: Map.put(look, "label", gettext("Look at it"))
+  end
+
+  defp filled(nil, _data, _max), do: nil
+
+  defp filled(text, data, max) do
+    case text |> Helpers.written(data) |> String.trim() |> String.slice(0, max) do
+      "" -> nil
+      filled -> filled
+    end
   end
 
   defp asking(decision, %{sandbox: true, stand_in: %{"mode" => "ask"}, actor: %{id: id}}),

@@ -50,3 +50,14 @@ a card: the deck (`Preparations.MayAnswer`) shows it to the starter alone, so a 
 full Automation admin, who read every other card, do not read it, and `Validations.MayAnswer`
 refuses anyone else's answer, a master included. A try is a person's own rehearsal: nobody else
 should be asked, or able, to answer it.
+
+## Amendment (2026-12-11, card words from the step)
+
+An Approval or Question step says its card's words itself: besides its `prompt`, its Setup has an
+optional title, "What it wants to do" (`subject`), a body and "Look at it" (`look_text`,
+`look_code`). Each may hold `{{path}}` placeholders, filled from the run when the step opens its
+card (`StepType.Human.decision/4`, with `StepType.Helpers.written/2` as notify, log and http fill
+theirs), so an approver of any workflow reads what they approve. A word filled to nothing is left
+out. Point 2 is unchanged in shape: `PutCard` still builds the card once; the step's words win
+over the run input's `"card"`, which stays only for what no plain step can say (chips, evidence,
+risk) until AI steps write them.

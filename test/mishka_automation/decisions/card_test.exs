@@ -180,6 +180,46 @@ defmodule MishkaAutomation.Decisions.CardTest do
     refute Map.has_key?(wait.decision, "unknown")
   end
 
+  test "an approval's own words are filled from the run and win over the input card", ctx do
+    words = %{
+      "prompt" => "Refund order {{input.order}}?",
+      "title" => "Refund {{input.order}}",
+      "subject" => "Send {{input.amount}} back to {{input.who}}",
+      "body" => "Asked on {{input.missing}}.",
+      "look_code" => "{{input.lines}}"
+    }
+
+    input = %{
+      "order" => 42,
+      "amount" => "12 EUR",
+      "who" => "Sara",
+      "lines" => [%{"sku" => "A1"}],
+      "card" => %{"title" => "From the input", "body" => "Input body.", "chips" => ["kept"]}
+    }
+
+    wait = card!(ctx, [ask("ask", "approval", words)], [], %{}, input)
+
+    assert wait.title == "Refund 42"
+    assert wait.decision["prompt"] == "Refund order 42?"
+    assert wait.decision["subject"] == "Send 12 EUR back to Sara"
+    assert wait.decision["body"] == "Asked on ."
+    assert wait.decision["chips"] == ["kept"]
+
+    assert %{"label" => "Look at it", "code" => ~s([{"sku":"A1"}]), "text" => nil} =
+             wait.decision["look"]
+  end
+
+  test "a step's words filled to nothing are left out, and the card reads them as before", ctx do
+    words = %{"title" => "{{input.none}}", "subject" => " ", "look_text" => "{{input.none}}"}
+
+    wait = card!(ctx, [ask("ask", "approval", words)], [], %{}, %{})
+
+    assert wait.title == "Approve ask"
+    assert wait.decision["subject"] == "Send it?"
+    refute wait.decision["look"]
+    refute wait.decision["body"]
+  end
+
   test "the steps after a card class it by their own effect and risk class, never by a note",
        ctx do
     strict = fn fields -> Map.merge(check("then"), fields) end

@@ -36,6 +36,10 @@ defmodule MishkaAutomation.StepType.Question do
   def setup_form, do: MishkaAutomation.Builder.AskSetup
 
   @impl MishkaAutomation.StepType
+  @doc "The words of its Setup's fields: the prompt and the card's own words."
+  def labels, do: Human.labels()
+
+  @impl MishkaAutomation.StepType
   def seed do
     %{
       "form" => %{
@@ -89,6 +93,10 @@ defmodule MishkaAutomation.StepType.Question do
   def run(_params, %{resume: _resume}),
     do: {:error, gettext("The answer is not a filled-in form.")}
 
-  def run(%{settings: settings}, context),
-    do: {:ok, %{wait: %{decision: Human.decision("question", settings, context)}}}
+  def run(%{settings: settings} = params, context),
+    do:
+      {:ok,
+       %{
+         wait: %{decision: Human.decision("question", settings, Map.get(params, :input), context)}
+       }}
 end
