@@ -153,6 +153,10 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **A trace's tokens and cost**: the trace's chips are the design's (Started, Took against the workflow's usual time, Steps, Calls, Tokens, Cost, Project, Level); Tokens and Cost are samples until the AI steps plugin keeps usage rows. `control/sample.ex` `trace_usage/1`
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell or a decision card; the chats are offered in its form as "Needs a plugin" and skipped until a channel plugin delivers them on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 
+- [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
+- [ ] **Memory runs keep no run time percentiles**, and their "this minute" numbers fall to zero at each flush rather than sliding. `memory/stats.ex` (#160)
+- [ ] **A crashed node leaves its CMS event taps registered**, so the next start warns once for each; needs an installer plugin kept only for the node's life. `triggers/taps.ex` `release/0` (#161)
+- [ ] **An Undo toast closes while it is hovered:** the Memory runs part keeps its Undo 15 seconds until gervaz waits for the pointer. `control/memory.ex` `@undo_ms` (#162)
 
 ## Later version
 

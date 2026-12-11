@@ -252,8 +252,9 @@ however it ends, counting how (`Memory.Watcher`); a run never cleans up after it
 _Avoid_: watcher (alone), reaper, sweeper, janitor
 
 **Spill**:
-A memory start a full limit (or a draining node, or the durable memory state) turns into a durable
-run, when its workflow says `on_full: "spill"`.
+A memory start that runs as a durable run instead: always in the durable memory state or on a
+site taken off the memory sites, and when a limit is full or the node drains while its workflow
+says `on_full: "spill"`. Counted as spilled, never as refused.
 _Avoid_: fallback run, overflow, queueing
 
 **Drain**:

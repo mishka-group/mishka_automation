@@ -54,17 +54,26 @@ function call a step in a task took 0.73 s.
    strictest holds at the next start. Paused refuses new starts (a webhook answers `503` with
    `Retry-After`), durable starts them as durable runs; runs in flight finish. Each node reads the
    saved value through its gate row or its trigger cache, dropped on the change's notice, and tells
-   `[:gate, :changed]`. "Stop what is in flight" is a broadcast each node's Keeper acts on, asking
-   each run to stop with `{:shutdown, :cancelled}`. Each press is a `MemoryAction` row (who, why,
-   before and after, how many stopped) and a line of the activity log. Counters are a node's own.
-9. **A deploy drains.** `prep_stop/1` closes the node's gate (`:draining`, which a spilling
-   workflow starts durable) and waits for the count to reach zero or `memory.drain_ms`.
-10. **The dashboard reads what the nodes send.** Each node's Keeper sends each busy site's level
+   `[:gate, :changed]`. "Stop what is in flight" is a broadcast each node's Keeper acts on: each
+   run's watcher stops it with `{:shutdown, :cancelled}` and counts it as cancelled, even one that
+   ended before the watcher saw it. Each press is a `MemoryAction` row (who, why, before and
+   after, how many stopped) and a line of the activity log; a press of the state already kept
+   writes nothing. Counters are a node's own.
+9. **A site taken off the memory sites runs its memory workflows durable.** Its gate reads
+   `:off`, and a trigger starts the call as a durable run, as in the durable state
+   (`Memory.spills?/2`), rather than refusing every call until a person changes each workflow.
+   Only a switch to memory is refused there: a memory workflow's other settings still save, and
+   its "How it runs" says it runs durable until memory runs are on again. A start that runs
+   durable instead is counted as spilled, never as refused.
+10. **A deploy drains.** `prep_stop/1` closes the node's gate (`:draining`, which a spilling
+    workflow starts durable) and waits for the count to reach zero or `memory.drain_ms`.
+11. **The dashboard reads what the nodes send.** Each node's Keeper sends each busy site's level
     (runs in flight, starts a second, each workflow's counts this minute) on
     `automation:memory:<site>:level` each second, and one level of zeros when a site goes quiet.
     The Control room's Memory runs part adds every node's last level up and updates each row's
-    numbers without drawing the row again.
-11. **A CMS event of a memory workflow starts its run with no read.** Each node keeps a site's
+    numbers without drawing the row again; a row a node stops naming goes back to nothing, and a
+    row shows its site's state when that holds over its own.
+12. **A CMS event of a memory workflow starts its run with no read.** Each node keeps a site's
     listening triggers of each event for 30 seconds, renewed by one caller, forgotten on any change
     of a trigger or a workflow of the site.
 
