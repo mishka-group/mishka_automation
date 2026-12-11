@@ -127,6 +127,20 @@ defmodule MishkaAutomationWeb.RunsPageTest do
         do: assert(row =~ label)
   end
 
+  test "a sampled memory run says memory on its row and its page; a durable one does not", ctx do
+    durable = run(ctx)
+    memory = run(ctx, %{mode: :memory})
+    view = open(ctx.conn)
+
+    assert has_element?(view, "[data-testid=run-row]:has([data-testid=run-memory])", "#2")
+    refute has_element?(view, "[data-testid=run-row]:has([data-testid=run-memory])", "#1")
+
+    {:ok, page, _html} = live(ctx.conn, "#{@path}/#{memory.id}")
+    assert has_element?(page, "[data-testid=run-memory]", "its steps not kept")
+    {:ok, page, _html} = live(ctx.conn, "#{@path}/#{durable.id}")
+    refute has_element?(page, "[data-testid=run-memory]")
+  end
+
   test "the first page holds 14 rows and Load older runs adds 8", ctx do
     for _ <- 1..25, do: run(ctx)
     view = open(ctx.conn)

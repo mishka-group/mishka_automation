@@ -137,6 +137,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
             :state,
             :held_for,
             :sandbox,
+            :mode,
             :asked,
             :steps_done,
             :steps_total,

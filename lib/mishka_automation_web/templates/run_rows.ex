@@ -189,6 +189,9 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         >
           {Words.number(@record)}
         </.link>
+        <Components.chip :if={@record.mode == :memory} class="mt-1" testid="run-memory">
+          {gettext("memory")}
+        </Components.chip>
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Result")}</Components.card_label>
@@ -489,6 +492,9 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         >
           {Words.number(@record)}
         </.link>
+        <Components.chip :if={@record.mode == :memory} class="mt-1" testid="run-memory">
+          {gettext("memory")}
+        </Components.chip>
       </span>
       <span class={["min-w-0", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Workflow")}</Components.card_label>

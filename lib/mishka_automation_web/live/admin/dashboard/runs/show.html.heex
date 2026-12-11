@@ -35,6 +35,9 @@
         entry={Design.run_state(:sandbox)}
         testid="run-sandbox"
       />
+      <Components.chip :if={@run.mode == :memory} testid="run-memory">
+        {gettext("memory: one sampled run, its steps not kept")}
+      </Components.chip>
       <Components.chip :if={@params["follow"] == "newest"} testid="run-follows-newest">
         {gettext("follows the newest run")}
       </Components.chip>
