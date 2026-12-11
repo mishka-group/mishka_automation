@@ -590,16 +590,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             </.link>
           </Components.drawer_section>
           <Components.drawer_section title={gettext("What was sent")}>
-            <pre class={[
-              "m-0 overflow-x-auto rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3 text-[11.5px]",
-              Components.mono_font()
-            ]}>{@call.sent}</pre>
+            <pre
+              class={[
+                "m-0 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3 text-[11.5px]",
+                Components.mono_font()
+              ]}
+              data-testid="tool-call-sent"
+            >{@call.sent}</pre>
           </Components.drawer_section>
           <Components.drawer_section title={gettext("What came back")}>
-            <pre class={[
-              "m-0 overflow-x-auto rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3 text-[11.5px]",
-              Components.mono_font()
-            ]}>{@call.back}</pre>
+            <pre
+              class={[
+                "m-0 whitespace-pre-wrap [overflow-wrap:anywhere] rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3 text-[11.5px]",
+                Components.mono_font()
+              ]}
+              data-testid="tool-call-back"
+            >{@call.back}</pre>
           </Components.drawer_section>
         </div>
       </Windows.drawer>

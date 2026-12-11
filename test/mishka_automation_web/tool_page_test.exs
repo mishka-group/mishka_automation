@@ -309,6 +309,19 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert has_element?(view, "[data-testid=tool-call]", @create)
     assert has_element?(view, "[data-testid=tool-call-run]")
 
+    for part <- ["tool-call-sent", "tool-call-back"] do
+      [class] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=#{part}]")
+        |> LazyHTML.attribute("class")
+
+      classes = String.split(class)
+      assert "whitespace-pre-wrap" in classes
+      refute "overflow-x-auto" in classes
+    end
+
     {:ok, other, _html} = live(ctx.site_conn, Routes.tool_path("automation_test:project:read"))
     render_async(other)
     assert tile(other, "calls") =~ "nobody called it today"
