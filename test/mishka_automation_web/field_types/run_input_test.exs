@@ -21,4 +21,32 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInputTest do
 
     assert RunInput.parse_params(params, %{}) == %{"url" => "https://example.com", "lang" => "en"}
   end
+
+  test "an added row is the browser's own, so a change sent while typing keeps its name and value" do
+    assigns = %{
+      __changed__: nil,
+      id: "run_input",
+      name: "form[input]",
+      value: %{},
+      state: %{},
+      disabled: false,
+      phx_debounce: nil,
+      module: nil
+    }
+
+    rows =
+      assigns
+      |> RunInput.render(%{options: [%{name: "url"}]})
+      |> Phoenix.HTML.Safe.to_iodata()
+      |> IO.iodata_to_binary()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(~s([data-role="extra-row"]))
+
+    assert Enum.count(rows) == 5
+
+    for {row, index} <- Enum.with_index(rows) do
+      assert LazyHTML.attribute(row, "phx-update") == ["ignore"]
+      assert LazyHTML.attribute(row, "id") == ["run_input-extra-#{index}"]
+    end
+  end
 end

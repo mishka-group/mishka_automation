@@ -12,7 +12,9 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
   per name, read with the form state), and a blank value is left out of the run's input. "Add a
   value" (#56) shows one more row where the person types a name and its value, up to
   five more; it is `Phoenix.LiveView.JS` only (each press shows the next hidden row and the next
-  button), so nothing goes to the server until the form is sent. An error on one name, as
+  button), so nothing goes to the server until the form is sent. An added row is
+  `phx-update="ignore"`: the server draws it empty, so a change sent while the person types would
+  wipe the box they are not in. An error on one name, as
   `MishkaAutomation.Resources.Changes.StartRun` adds it, is drawn under that name's row
   (`key_errors?/0`).
   """
@@ -83,7 +85,13 @@ defmodule MishkaAutomationWeb.FieldTypes.RunInput do
           errors={row.errors}
         />
       </div>
-      <div :for={i <- @extra} id={"#{@id}-extra-#{i}"} class="hidden gap-[7px]" data-role="extra-row">
+      <div
+        :for={i <- @extra}
+        id={"#{@id}-extra-#{i}"}
+        class="hidden gap-[7px]"
+        data-role="extra-row"
+        phx-update="ignore"
+      >
         <input
           type="text"
           name={"#{@name}[__extra][#{i}][name]"}
