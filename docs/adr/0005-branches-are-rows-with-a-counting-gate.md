@@ -83,3 +83,5 @@ gate counts the branches, the same join keeps one answer per branch in order, an
 limit holds (a count above it is a problem of the draft, `Workflow.Draft`). It is the tool for
 independent runs; a loop is the tool for runs that build on each other.
 
+Amended by ADR 0017 (2026-12-11): point 4 (every step stays a Durable execution) holds for durable
+runs only; a memory run's steps are calls of their step types inside the run's own task.

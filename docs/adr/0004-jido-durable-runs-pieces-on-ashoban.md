@@ -128,3 +128,6 @@ The PoC (`mix test` in a throwaway project on Jido `14424fe4`, Ash 3.38, AshPost
 
 ADR 0003's spike (`engine-spike-b`, recorded on #11) still holds for crash recovery, terminal
 `:failed`, `:uncertain` after a kill, and repeated side effects when two nodes resume one run.
+
+Amended by ADR 0017 (2026-12-11): a step of a memory workflow is no Durable execution and keeps no
+row; it is one call of its step type inside the run's own task.

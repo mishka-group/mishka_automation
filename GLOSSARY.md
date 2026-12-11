@@ -222,6 +222,45 @@ _Avoid_: inputs/outputs (a workflow's inputs are another thing), variables, bind
 One execution of one workflow version; every step run is a row written before and after the step.
 _Avoid_: execution, job, instance
 
+**Run mode**:
+How a workflow's live version runs, chosen in its Settings and frozen in the version
+(`limits.run_mode`): `durable` (every step a row, waits and retries survive a restart) or `memory`
+(ADR 0017).
+_Avoid_: execution mode, engine, speed
+
+**Memory run**:
+A run of a memory workflow: one temporary task that walks the version's plan and answers at once,
+with no row, job or journal; lost if its node stops. Only some are kept as sampled `Run` rows.
+_Avoid_: fast run, in-process run, ephemeral run, lightweight run
+
+**Memory state**:
+A site's (a setting) or a workflow's (`memory_state`) say over its memory runs: `on`, `paused`
+(new starts refused, a webhook answers 503) or `durable` (new starts run durable); the strictest
+holds, and runs in flight finish.
+_Avoid_: memory mode (that is the run mode), memory switch
+
+**Gate row**:
+What a node keeps of a site for its memory starts, built once and kept 30 seconds
+(`Memory.Gate`): whether memory runs are on and the site's memory state, its caps, its blocked step
+types. The node's own gate is closed while it drains.
+_Avoid_: site cache, limits row
+
+**Run watcher**:
+The process that monitors a partition's memory runs and gives back a run's place when it ends,
+however it ends, counting how (`Memory.Watcher`); a run never cleans up after itself. Not a
+**Watcher**, which is a person.
+_Avoid_: watcher (alone), reaper, sweeper, janitor
+
+**Spill**:
+A memory start a full limit (or a draining node, or the durable memory state) turns into a durable
+run, when its workflow says `on_full: "spill"`.
+_Avoid_: fallback run, overflow, queueing
+
+**Drain**:
+What a node does as it stops for a deploy: it closes its gate to new memory starts and waits up to
+`drain_ms` for those in flight to end.
+_Avoid_: graceful shutdown (it is one part of it), flush
+
 **Subflow**:
 A run that a "Run another workflow" step (`flow.subflow`) started and waits for: the child, whose
 `parent_run_id` names the parent run. Its end answers the parent's wait (kind `:subflow`), and the
