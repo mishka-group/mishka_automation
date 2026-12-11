@@ -4,12 +4,13 @@
 
 defmodule MishkaAutomation.Memory.Stats do
   @moduledoc """
-  What this node keeps of its memory runs (#142, ADR 0017), all in public ETS tables the
-  `MishkaAutomation.Memory.Admission` process owns, written by the runs themselves with no
-  process in between:
+  What this node keeps of its memory runs (#142, ADR 0017), all in public ETS tables
+  `MishkaAutomation.Memory.Keeper` owns, written by the runs and their watchers with no process
+  in between:
 
     * **counts**, a row a workflow: runs started, ended `:ok`, `:failed`, `:timeout`,
-      `:over_budget`, refused, and their milliseconds in all (`count/4`, `refused/2`). Every
+      `:over_budget`, `:crashed`, `:cancelled`, refused, run durable when full (`spilled`), and
+      their milliseconds in all (`count/3`, `refused/2`, `spilled/2`). Every
       minute `flush/0` writes them as one `MishkaAutomation.MemoryStat` row a workflow and
       starts again from zero;
     * **the last failures** of each workflow, a ring of its `keep_failures` (50 by default, at
@@ -40,8 +41,12 @@ defmodule MishkaAutomation.Memory.Stats do
     timeout: 5,
     over_budget: 6,
     refused: 7,
-    total_ms: 8
+    total_ms: 8,
+    crashed: 9,
+    cancelled: 10,
+    spilled: 11
   }
+  @empty {nil, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
   @doc false
   @spec tables() :: :ok
@@ -52,11 +57,18 @@ defmodule MishkaAutomation.Memory.Stats do
     :ok
   end
 
-  @doc "Counts a run of `plan` that ended `outcome` after `ms` milliseconds."
-  @spec count(Plan.t(), MishkaAutomation.Memory.Run.outcome(), non_neg_integer()) :: :ok
-  def count(%Plan{} = plan, outcome, ms) do
-    bump(plan.workflow_id, plan.site_id, [{2, 1}, {@positions[outcome], 1}, {8, ms}])
-  end
+  @doc """
+  Counts a run of `plan` (or of any map with its `:workflow_id` and `:site_id`) that ended
+  `outcome` after `ms` milliseconds: one the walk answered (`:ok`, `:failed`, `:timeout`,
+  `:over_budget`), or one its watcher saw end otherwise (`:crashed`, `:timeout`, `:cancelled`).
+  """
+  @spec count(map(), atom(), integer()) :: :ok
+  def count(%{workflow_id: workflow_id, site_id: site_id}, outcome, ms),
+    do: bump(workflow_id, site_id, [{2, 1}, {@positions[outcome], 1}, {8, max(ms, 0)}])
+
+  @doc "Counts a start of `workflow_id` of `site_id` that ran durable, as its workflow said when full."
+  @spec spilled(String.t(), String.t()) :: :ok
+  def spilled(workflow_id, site_id), do: bump(workflow_id, site_id, [{11, 1}])
 
   @doc "Counts a run of the workflow `workflow_id` of `site_id` that was refused."
   @spec refused(String.t(), String.t()) :: :ok
@@ -67,7 +79,7 @@ defmodule MishkaAutomation.Memory.Stats do
       @counts,
       {workflow_id, site_id},
       ops,
-      {{workflow_id, site_id}, 0, 0, 0, 0, 0, 0, 0}
+      put_elem(@empty, 0, {workflow_id, site_id})
     )
 
     :ok
@@ -77,9 +89,9 @@ defmodule MishkaAutomation.Memory.Stats do
   @spec counts(String.t()) :: %{atom() => non_neg_integer()}
   def counts(workflow_id) do
     row =
-      case :ets.match_object(@counts, {{workflow_id, :_}, :_, :_, :_, :_, :_, :_, :_}) do
+      case :ets.match_object(@counts, row_of(workflow_id)) do
         [row] -> row
-        [] -> {nil, 0, 0, 0, 0, 0, 0, 0}
+        [] -> @empty
       end
 
     Map.new(@positions, fn {name, at} -> {name, elem(row, at - 1)} end)
@@ -89,8 +101,8 @@ defmodule MishkaAutomation.Memory.Stats do
   Keeps a failure of a run of `plan` in its workflow's ring: `answer` is `MishkaAutomation.Memory.Run`'s
   (`:error` and `:step`), `meta` holds `:key` (the run's key) and `:input`.
   """
-  @spec failed(Plan.t(), MishkaAutomation.Memory.Run.outcome(), map(), map()) :: :ok
-  def failed(%Plan{memory: memory} = plan, outcome, answer, meta) do
+  @spec failed(map(), atom(), map(), map()) :: :ok
+  def failed(%{memory: memory} = plan, outcome, answer, meta) do
     keep = memory.keep_failures |> max(1) |> min(200)
 
     n =
@@ -207,8 +219,10 @@ defmodule MishkaAutomation.Memory.Stats do
     |> Enum.each(&flushed(&1, minute, node, minute_now))
   end
 
-  defp flushed({{workflow_id, site_id} = key, _, _, _, _, _, _, _}, minute, node, _now)
-       when is_binary(site_id) do
+  defp flushed(row, minute, node, _now)
+       when tuple_size(row) == tuple_size(@empty) and is_binary(elem(elem(row, 0), 1)) do
+    {workflow_id, site_id} = key = elem(row, 0)
+
     [row] = :ets.take(@counts, key)
 
     attrs =
@@ -229,10 +243,18 @@ defmodule MishkaAutomation.Memory.Stats do
 
   defp flushed(_row, _minute, _node, _now), do: :ok
 
+  defp row_of(workflow_id),
+    do:
+      @empty
+      |> Tuple.to_list()
+      |> Enum.map(fn _any -> :_ end)
+      |> List.to_tuple()
+      |> put_elem(0, {workflow_id, :_})
+
   @doc "Forgets everything this node kept of `workflow_id`: its counts, ring and sample count."
   @spec forget(String.t()) :: :ok
   def forget(workflow_id) do
-    :ets.match_delete(@counts, {{workflow_id, :_}, :_, :_, :_, :_, :_, :_, :_})
+    :ets.match_delete(@counts, row_of(workflow_id))
     :ets.match_delete(@failures, {{workflow_id, :_}, :_, :_})
     :ets.delete(@failures, {workflow_id, :n})
     :ets.delete(@counts, {:sample, workflow_id})

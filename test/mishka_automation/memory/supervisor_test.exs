@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Memory.SupervisorTest do
     assert_receive {@gate, ^ref, _measured, %{scope: :node, state: :open}}
 
     # The supervisor answers once it has started every child again.
-    assert length(Supervisor.which_children(MishkaAutomation.Memory.Supervisor)) == 3
+    assert length(Supervisor.which_children(MishkaAutomation.Memory.Supervisor)) == 4
 
     assert Admission.in_flight(ctx.site_id) == 0
     assert Admission.in_flight(:node) == 0

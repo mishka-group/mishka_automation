@@ -13,7 +13,10 @@ defmodule MishkaAutomation.Memory.Supervisor do
        scheduler, whose children are the runs: temporary, so a run that fails is never restarted
        and is not counted toward this tree's restarts. It sets no `max_children`: the admission's
        counts are the only cap (`MishkaAutomation.Memory.Admission`);
-    4. a temporary task that builds the plan of every live memory version
+    4. `MishkaAutomation.Memory.Watch`, a `PartitionSupervisor` of
+       `MishkaAutomation.Memory.Watcher`s, one for each run supervisor: each gives back the place
+       of the runs it watches when they end;
+    5. a temporary task that builds the plan of every live memory version
        (`MishkaAutomation.Memory.Plan.warm/0`), unless the Keeper's config says `warm: false`.
 
   When the Keeper dies its tables go, so everything after it restarts: the runs in flight end
@@ -24,7 +27,7 @@ defmodule MishkaAutomation.Memory.Supervisor do
 
   use Supervisor
 
-  alias MishkaAutomation.Memory.{Keeper, Plan}
+  alias MishkaAutomation.Memory.{Keeper, Plan, Watcher}
 
   @doc false
   def start_link(opts), do: Supervisor.start_link(__MODULE__, opts, name: __MODULE__)
@@ -38,7 +41,12 @@ defmodule MishkaAutomation.Memory.Supervisor do
         {PartitionSupervisor,
          child_spec: Task.Supervisor,
          name: MishkaAutomation.Memory.Runs,
-         partitions: System.schedulers_online()}
+         partitions: System.schedulers_online()},
+        {PartitionSupervisor,
+         child_spec: Watcher,
+         name: MishkaAutomation.Memory.Watch,
+         partitions: System.schedulers_online(),
+         with_arguments: fn [opts], partition -> [Keyword.put(opts, :partition, partition)] end}
       ] ++ warm(Keeper.config(:warm))
 
     Supervisor.init(children, strategy: :rest_for_one, max_restarts: 3, max_seconds: 5)

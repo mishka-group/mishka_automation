@@ -13,9 +13,8 @@ defmodule MishkaAutomation.Memory.Keeper do
   It takes no call; nothing waits for it. It hears the notices on `"automation:memory"` and
   forgets the trigger entries they name, and it ticks:
 
-    * each second, the admission's sweep (`MishkaAutomation.Memory.Admission.sweep/0`), the level
-      telemetry, and the samples waiting to be written, handed to a task under
-      `MishkaAutomation.Memory.Tasks`;
+    * each second, the start counts of seconds gone, the level telemetry, and the samples waiting
+      to be written, handed to a task under `MishkaAutomation.Memory.Tasks`;
     * each minute, the counts (`MishkaAutomation.Memory.Stats.flush/0`, in a task), the event ids
       heard ten minutes ago, and a retired plan (`MishkaAutomation.Memory.Plan.sweep/1`).
 
@@ -60,7 +59,7 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   @impl true
   def handle_info(:tick, state) do
-    Admission.sweep()
+    Admission.drop_seconds()
     Admission.level()
     if state.flush? and Stats.samples?(), do: in_task(&Stats.flush_samples/0)
     Process.send_after(self(), :tick, @tick)

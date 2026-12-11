@@ -125,7 +125,7 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     assert %{"error" => "busy", "reason" => "site_limit"} = json_response(conn, 429)
     assert get_resp_header(conn, "retry-after") == ["1"]
 
-    for _place <- 1..limits.at_once, do: Admission.release(ctx.site.id)
+    for _place <- 1..limits.at_once, do: Admission.untake(ctx.site.id)
     assert %{"result" => "ok"} = json_response(call(address, ~s({"currency": "EUR"})), 200)
 
     {:ok, _off} = Settings.put(Memory.sites_key(), [])

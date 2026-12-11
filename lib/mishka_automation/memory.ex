@@ -34,13 +34,14 @@ defmodule MishkaAutomation.Memory do
 
   ## The run's task
 
-  It first writes itself down with its deadline (`MishkaAutomation.Memory.Admission.track/3`),
-  then caps its own heap (the site's `scripts.max_mb`, killed past it), runs the plan within
-  `memory.max_run_ms` (or the workflow's shorter `max_run_seconds`), counts its outcome, keeps a
-  failure in the workflow's ring and, now and then, a sample row
-  (`MishkaAutomation.Memory.Stats`) and answers a waiting caller, all before its `:stop` event,
-  and gives its place back in its `after`. A task killed from outside gives it back through the admission sweep, which also
-  kills a run a second past its deadline.
+  Its caller writes it down with its deadline and tells the watcher of its partition
+  (`MishkaAutomation.Memory.Watcher`), which gives its place back when the task ends, however it
+  ends, stops it at its deadline, and counts it when it did not end by itself (a step raised,
+  it passed its memory, it was stopped). The task caps its own heap (the site's
+  `scripts.max_mb`, killed past it), runs the plan within `memory.max_run_ms` (or the workflow's
+  shorter `max_run_seconds`), counts its outcome, keeps a failure in the workflow's ring and, now
+  and then, a sample row (`MishkaAutomation.Memory.Stats`), and answers a waiting caller, all
+  before its `:stop` event. It never gives back its own place.
 
   ## Telemetry
 
@@ -48,6 +49,9 @@ defmodule MishkaAutomation.Memory do
       `:telemetry.span/3`) with `:site_id`, `:workflow_id`, `:version_id`, `:run_key` and
       `:start_key`; `:stop` adds `:outcome` (`:ok`, `:failed`, `:timeout`, `:over_budget`) and
       `:steps`;
+    * `[:mishka_cms, :automation_memory, :run, :released]`, from the run's watcher once its task
+      ended, however it ended (a killed task sends no `:stop`), `%{in_flight: n}` with
+      `:site_id`, `:workflow_id`, `:run_key` and `:reason` (`MishkaAutomation.Memory.Watcher`);
     * `[:mishka_cms, :automation_memory, :run, :rejected]`, `%{count: 1}`, with `:site_id`,
       `:workflow_id` and `:reason`;
     * `[:mishka_cms, :automation_memory, :step, :stop]` with `:site_id`, `:workflow_id`,
@@ -76,7 +80,7 @@ defmodule MishkaAutomation.Memory do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Memory.{Admission, Plan, Run, Stats}
+  alias MishkaAutomation.Memory.{Admission, Plan, Run, Stats, Watcher}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaCmsCore.Settings
 
@@ -84,7 +88,6 @@ defmodule MishkaAutomation.Memory do
   @span [:mishka_cms, :automation_memory, :run]
   @rejected [:mishka_cms, :automation_memory, :run, :rejected]
   @sites "automation.memory.sites"
-  @grace_ms 1_000
 
   @typedoc "Why a start was refused."
   @type refusal ::
@@ -178,12 +181,29 @@ defmodule MishkaAutomation.Memory do
 
     heap = Defaults.get(plan.site_id).scripts.max_mb
 
+    partition = rem(:erlang.unique_integer([:positive]), PartitionSupervisor.partitions(@runs))
+    watcher = Watcher.of(partition)
+
     {:ok, pid} =
       Task.Supervisor.start_child(
-        {:via, PartitionSupervisor, {@runs, :erlang.unique_integer([:positive])}},
-        fn -> run(plan, input, ctx, meta, heap) end,
+        {:via, PartitionSupervisor, {@runs, partition}},
+        fn -> run(plan, input, ctx, meta, heap, watcher) end,
         restart: :temporary
       )
+
+    :ok =
+      Watcher.watch(watcher, %{
+        pid: pid,
+        partition: partition,
+        site_id: plan.site_id,
+        workflow_id: plan.workflow_id,
+        version_id: plan.version_id,
+        key: key,
+        deadline: deadline,
+        started: System.monotonic_time(:millisecond),
+        memory: plan.memory,
+        input: if(plan.memory.keep_failure_input, do: input)
+      })
 
     {:ok, %{key: key, pid: pid}}
   end
@@ -195,8 +215,7 @@ defmodule MishkaAutomation.Memory do
     end
   end
 
-  defp run(plan, input, ctx, meta, heap_mb) do
-    Admission.track(self(), plan.site_id, ctx.deadline + @grace_ms)
+  defp run(plan, input, ctx, meta, heap_mb, watcher) do
     words = div(max(heap_mb, 16) * 1_048_576, :erlang.system_info(:wordsize))
     Process.flag(:max_heap_size, %{size: words, kill: true, error_logger: false})
     started = System.monotonic_time(:millisecond)
@@ -209,15 +228,13 @@ defmodule MishkaAutomation.Memory do
       start_key: ctx.start_key
     }
 
-    try do
-      :telemetry.span(@span, span, fn ->
-        {outcome, answer} = Run.walk(plan, input, ctx)
-        ended(plan, outcome, answer, meta, System.monotonic_time(:millisecond) - started)
-        {outcome, Map.merge(span, %{outcome: outcome, steps: answer[:steps]})}
-      end)
-    after
-      Admission.ended(self())
-    end
+    :telemetry.span(@span, span, fn ->
+      {outcome, answer} = Run.walk(plan, input, ctx)
+      ended(plan, outcome, answer, meta, System.monotonic_time(:millisecond) - started)
+      {outcome, Map.merge(span, %{outcome: outcome, steps: answer[:steps]})}
+    end)
+
+    Watcher.ended(watcher)
   end
 
   defp ended(plan, outcome, answer, meta, ms) do
@@ -235,13 +252,13 @@ defmodule MishkaAutomation.Memory do
 
   @doc """
   Starts a memory run as `start/3` does and waits for its answer: `{outcome, answer}` from
-  `MishkaAutomation.Memory.Run.walk/3`, `{:crashed, %{error: sentence}}` when its task died (a
-  step raised, it went past its memory or its deadline), or `{:error, refusal}`. It waits on the
-  run's own message or its end, never on a timer of its own: the admission sweep ends a run a
-  second past its deadline.
+  `MishkaAutomation.Memory.Run.walk/3`; `{:timeout, ...}` or `{:cancelled, ...}` when its
+  watcher stopped it, `{:crashed, %{error: sentence}}` when its task died otherwise (a step
+  raised, it went past its memory); or `{:error, refusal}`. It waits on the run's own message
+  or its end, never on a timer of its own: the watcher ends a run at its deadline.
   """
   @spec call(Plan.t(), map(), keyword()) ::
-          {Run.outcome() | :crashed, map()} | {:error, refusal()}
+          {Run.outcome() | :crashed | :cancelled, map()} | {:error, refusal()}
   def call(%Plan{} = plan, input, opts \\ []) do
     ref = make_ref()
 
@@ -257,14 +274,24 @@ defmodule MishkaAutomation.Memory do
         Process.demonitor(monitor, [:flush])
         {outcome, answer}
 
-      {:DOWN, ^monitor, :process, _pid, _reason} ->
+      {:DOWN, ^monitor, :process, _pid, reason} ->
         receive do
           {^ref, outcome, answer} -> {outcome, answer}
         after
-          0 -> {:crashed, %{error: gettext("The run stopped before it answered."), step: nil}}
+          0 -> down(Watcher.why(reason, false))
         end
     end
   end
+
+  defp down(:timeout),
+    do:
+      {:timeout,
+       %{error: gettext("The run took longer than it may, so it was stopped."), step: nil}}
+
+  defp down(:cancelled), do: {:cancelled, %{error: gettext("The run was cancelled."), step: nil}}
+
+  defp down(_crashed),
+    do: {:crashed, %{error: gettext("The run stopped before it answered."), step: nil}}
 
   @doc "The last failures this node kept of `workflow_id` (`MishkaAutomation.Memory.Stats.failures/1`)."
   @spec failures(String.t()) :: [map()]

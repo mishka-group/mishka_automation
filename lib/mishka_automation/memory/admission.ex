@@ -4,24 +4,49 @@
 
 defmodule MishkaAutomation.Memory.Admission do
   @moduledoc """
-  The back-pressure of memory runs (#142): how many of a site's and of this node's are in flight,
-  and how many of a site's started this second, counted in one public ETS table with
-  `:ets.update_counter/4`. Taking a place is atomic and never waits: no process stands between a
-  trigger and its run.
+  The back-pressure of memory runs (#142, ADR 0017): how many of a site's and of this node's are
+  in flight, and how many of a site's started this second. Taking a place is atomic and never
+  waits: no process stands between a trigger and its run, and there is no queue. A full limit
+  answers at once with its name.
 
-  `take/2` counts one more for the site and the node and one more start this second, and gives
-  the place back at once when that passed a limit: `{:error, :site_limit}`, `:node_limit` or
-  `:rate_limit`. A run gives its place back when it ends (`release/1`, in its task's `after`).
+  `take/3` counts one more start of the site this second, one more in flight for the site and
+  one more for the node, and gives them back at once when that passed a limit:
+  `{:error, :rate_limit}`, `:site_limit` or `:node_limit`. The site's counts and the seconds are
+  rows of one ETS table (`:ets.update_counter/4`, whose keys appear at run time); the node's
+  count, which every start touches, is an `:atomics` counter kept in a persistent term.
 
-  Its tables are made and owned by `MishkaAutomation.Memory.Keeper` (`tables/0`), so they live
+  A run's place is given back by its watcher (`MishkaAutomation.Memory.Watcher`) when its task
+  ends, however it ends: the caller writes the run down (`track/1`) and the watcher takes the row
+  out on the task's `:DOWN` (`release/1`). A run never gives back its own place.
+
+  Its tables and counter are made by `MishkaAutomation.Memory.Keeper` (`tables/0`), so they live
   as long as the runs they count: when the Keeper restarts, the runs restart with it and the
   counts start again from zero (`MishkaAutomation.Memory.Supervisor`).
   """
 
   @table __MODULE__
   @runs MishkaAutomation.Memory.Admission.Runs
-  @node :node
+  @atomics {__MODULE__, :node}
   @level [:mishka_cms, :automation_memory, :admission, :level]
+
+  @typedoc """
+  A run in flight, as its caller wrote it down: its task, the watcher partition that watches it,
+  its site, workflow and version, its key, its deadline and when it started (monotonic
+  milliseconds), its workflow's `limits.memory` (how its failures are kept), and the input when
+  that keeps a failure's input.
+  """
+  @type run :: %{
+          pid: pid(),
+          partition: non_neg_integer(),
+          site_id: String.t(),
+          workflow_id: String.t(),
+          version_id: String.t(),
+          key: String.t(),
+          deadline: integer(),
+          started: integer(),
+          memory: map(),
+          input: map() | nil
+        }
 
   @doc false
   @spec tables() :: :ok
@@ -34,14 +59,22 @@ defmodule MishkaAutomation.Memory.Admission do
       read_concurrency: true
     ])
 
-    :ets.new(@runs, [:named_table, :public, :set, write_concurrency: true])
+    :ets.new(@runs, [
+      :named_table,
+      :public,
+      :set,
+      write_concurrency: true,
+      decentralized_counters: false
+    ])
+
+    :persistent_term.put(@atomics, :atomics.new(1, signed: true))
     :ok
   end
 
   @doc """
-  Takes one place for a run of `site_id` within `limits` (`MishkaAutomation.Settings.Defaults.memory/1`:
-  `at_once`, `per_second`, `node`): `:ok`, or which limit refused it. `now` is the second it
-  counts the start in.
+  Takes one place for a run of `site_id` within `limits`
+  (`MishkaAutomation.Settings.Defaults.memory/1`: `at_once`, `per_second`, `node`): `:ok`, or
+  which limit refused it. `now` is the second it counts the start in.
   """
   @spec take(String.t(), map(), integer()) ::
           :ok | {:error, :site_limit | :node_limit | :rate_limit}
@@ -49,16 +82,18 @@ defmodule MishkaAutomation.Memory.Admission do
 
   def take(site_id, %{at_once: at_once, per_second: per_second, node: node}, now) do
     second = {:rate, site_id, now}
+    site = {:site, site_id}
 
     cond do
       bump(second, 1) > per_second ->
         back([second], {:error, :rate_limit})
 
-      bump({:site, site_id}, 1) > at_once ->
-        back([second, {:site, site_id}], {:error, :site_limit})
+      bump(site, 1) > at_once ->
+        back([second, site], {:error, :site_limit})
 
-      bump(@node, 1) > node ->
-        back([second, {:site, site_id}, @node], {:error, :node_limit})
+      :atomics.add_get(counter(), 1, 1) > node ->
+        :atomics.sub(counter(), 1, 1)
+        back([second, site], {:error, :node_limit})
 
       true ->
         :ok
@@ -72,72 +107,62 @@ defmodule MishkaAutomation.Memory.Admission do
     refused
   end
 
-  @doc """
-  Gives back the place a run of `site_id` took, for a run that never started its task (its start
-  failed after `take/2`).
-  """
-  @spec release(String.t()) :: :ok
-  def release(site_id) do
+  defp counter, do: :persistent_term.get(@atomics)
+
+  @doc "Gives back a place of `site_id` that `take/3` gave and no run took up."
+  @spec untake(String.t()) :: :ok
+  def untake(site_id) do
     bump({:site, site_id}, -1)
-    bump(@node, -1)
-    :ok
+    :atomics.sub(counter(), 1, 1)
   end
 
-  @doc """
-  Writes down the run task `pid` of `site_id` and the monotonic millisecond it must end by, so
-  the place of a task killed from outside is given back and one past its time is killed.
-  """
-  @spec track(pid(), String.t(), integer()) :: true
-  def track(pid, site_id, deadline), do: :ets.insert(@runs, {pid, site_id, deadline})
+  @doc "Writes down a run in flight (`t:run/0`), before its watcher is told."
+  @spec track(run()) :: true
+  def track(%{pid: pid, partition: partition} = run),
+    do: :ets.insert(@runs, {pid, partition, run})
 
   @doc """
-  Gives back the place of the run task `pid`, once: its own `after` and the sweep both call it,
-  and only the one that takes its row out of the table gives the place back.
+  Takes the run task `pid` out of the runs in flight and gives its place back, once: `{:ok, run}`
+  for the one call that took the row, `:error` for any other.
   """
-  @spec ended(pid()) :: :ok
-  def ended(pid) do
+  @spec release(pid()) :: {:ok, run()} | :error
+  def release(pid) do
     case :ets.take(@runs, pid) do
-      [{^pid, site_id, _deadline}] -> release(site_id)
-      [] -> :ok
+      [{^pid, _partition, run}] ->
+        bump({:site, run.site_id}, -1)
+        :atomics.sub(counter(), 1, 1)
+        {:ok, run}
+
+      [] ->
+        :error
     end
   end
 
+  @doc "The runs in flight a watcher of `partition` watches, as written down (`track/1`)."
+  @spec watched(non_neg_integer()) :: [run()]
+  def watched(partition),
+    do: :ets.select(@runs, [{{:_, partition, :"$1"}, [], [:"$1"]}])
+
+  @doc "The runs in flight on this node, of every site."
+  @spec runs() :: [run()]
+  def runs, do: :ets.select(@runs, [{{:_, :_, :"$1"}, [], [:"$1"]}])
+
   @doc "How many runs of `site_id` (or of this node, with `:node`) are in flight."
   @spec in_flight(String.t() | :node) :: non_neg_integer()
-  def in_flight(:node), do: counter(@node)
-  def in_flight(site_id), do: counter({:site, site_id})
+  def in_flight(:node), do: max(:atomics.get(counter(), 1), 0)
 
-  defp counter(key) do
-    case :ets.lookup(@table, key) do
-      [{^key, count}] -> max(count, 0)
+  def in_flight(site_id) do
+    case :ets.lookup(@table, {:site, site_id}) do
+      [{_key, count}] -> max(count, 0)
       [] -> 0
     end
   end
 
-  @doc """
-  Puts the counts right now: kills a run past its deadline and gives back the place of every run
-  whose task is gone. The Keeper does it every second; a test calls it to wait for nothing.
-  """
-  @spec sweep() :: :ok
-  def sweep do
-    now = System.monotonic_time(:millisecond)
-
-    for {pid, _site_id, deadline} <- :ets.tab2list(@runs) do
-      cond do
-        not Process.alive?(pid) ->
-          ended(pid)
-
-        deadline < now ->
-          Process.exit(pid, :kill)
-
-        true ->
-          :ok
-      end
-    end
-
+  @doc "Drops the start counts of seconds gone. The Keeper calls it each second."
+  @spec drop_seconds() :: non_neg_integer()
+  def drop_seconds do
     old = System.system_time(:second) - 2
     :ets.select_delete(@table, [{{{:rate, :_, :"$1"}, :_}, [{:<, :"$1", old}], [true]}])
-    :ok
   end
 
   @doc """

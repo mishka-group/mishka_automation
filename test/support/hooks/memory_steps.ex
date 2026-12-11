@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Test.MemorySteps do
   the run's `input.pid` that it ran (`{:tried, step_id, visit, key}`) and answers what
   `input.answer` names: `"ok"`, `"again"` (a failure another try may fix), `"final"` (one it
   will not), `"nap"` (a wait of 10 ms, then `ok`), `"ask"` (a wait for a person), `"raise"`, or
-  `"hold"` (it waits for the message `:go`, then `ok`).
+  `"hold"` (it waits for the message `:go`, then `ok`), or `"trap"` (it traps exits, then holds).
   """
 
   @doc false
@@ -59,6 +59,11 @@ defmodule MishkaAutomation.Test.MemorySteps do
     receive do
       :go -> answered("ok", context)
     end
+  end
+
+  defp answered("trap", context) do
+    Process.flag(:trap_exit, true)
+    answered("hold", context)
   end
 
   defmodule Tries do

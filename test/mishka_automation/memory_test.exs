@@ -17,12 +17,13 @@ defmodule MishkaAutomation.MemoryTest do
   import MishkaAutomation.Test.Memory
 
   alias MishkaAutomation.Memory
-  alias MishkaAutomation.Memory.{Admission, Stats}
+  alias MishkaAutomation.Memory.{Admission, Stats, Watcher}
   alias MishkaCmsCore.Settings
 
   @run [:mishka_cms, :automation_memory, :run]
   @rejected @run ++ [:rejected]
   @level [:mishka_cms, :automation_memory, :admission, :level]
+  @released @run ++ [:released]
 
   setup do
     :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.MemorySteps)
@@ -42,10 +43,15 @@ defmodule MishkaAutomation.MemoryTest do
     pid
   end
 
-  defp let_go(pids) do
-    refs = Enum.map(pids, &Process.monitor/1)
+  # Lets the held runs of `site_id` end, and waits until their watchers gave their places back.
+  defp let_go(pids, site_id) do
+    ref = watch_telemetry([@released])
     Enum.each(pids, &send(&1, :go))
-    for ref <- refs, do: assert_receive({:DOWN, ^ref, :process, _pid, _reason})
+
+    for _pid <- pids,
+        do: assert_receive({@released, ^ref, _in_flight, %{site_id: ^site_id, reason: :normal}})
+
+    :telemetry.detach(ref)
   end
 
   test "memory runs are off until a master turns them on for the site" do
@@ -89,7 +95,7 @@ defmodule MishkaAutomation.MemoryTest do
     assert site_id == ctx.one
     assert {:ok, _answer} = Memory.call(other, %{})
 
-    let_go(holding)
+    let_go(holding, ctx.one)
     assert Admission.in_flight(ctx.one) == 0
     assert {:ok, _answer} = Memory.call(one, %{})
   end
@@ -102,55 +108,96 @@ defmodule MishkaAutomation.MemoryTest do
     assert :ok = Admission.take(site, limits, 10)
     assert {:error, :rate_limit} = Admission.take(site, limits, 10)
     assert :ok = Admission.take(site, limits, 11)
-    for _three <- 1..3, do: Admission.release(site)
+    for _three <- 1..3, do: Admission.untake(site)
 
     full = %{limits | node: Admission.in_flight(:node)}
     assert {:error, :node_limit} = Admission.take(Ecto.UUID.generate(), full, 12)
     assert Admission.in_flight(site) == 0
   end
 
-  test "a run whose step raises, or that is killed, gives its place back", ctx do
+  test "a run whose step raises, or that is killed, gives its place back, and is counted", ctx do
+    ref = watch_telemetry([@released])
     plan = tries(ctx.one)
 
     log =
       ExUnit.CaptureLog.capture_log(fn ->
         assert {:crashed, %{error: "The run stopped before it answered."}} =
-                 Memory.call(plan, %{"answer" => "raise"})
+                 Memory.call(plan, %{"answer" => "raise"}, key: "raised")
       end)
 
     assert log =~ "The step broke."
-
-    assert Admission.in_flight(ctx.one) == 0
+    assert_receive {@released, ^ref, _in_flight, %{run_key: "raised", reason: :crashed}}
 
     pid = held(plan)
-    monitor = Process.monitor(pid)
     Process.exit(pid, :kill)
-    assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
-    assert Admission.in_flight(ctx.one) == 1
+    assert_receive {@released, ^ref, %{in_flight: _n}, %{reason: :crashed} = killed}
+    assert killed.site_id == ctx.one
+    assert Admission.in_flight(ctx.one) == 0
 
-    assert :ok = Admission.sweep()
+    assert %{started: 2, crashed: 2} = Stats.counts(plan.workflow_id)
+    assert [%{outcome: :crashed}, %{outcome: :crashed}] = Memory.failures(plan.workflow_id)
+  end
+
+  defp short_runs do
+    kept = Application.get_env(:mishka_automation, :memory)
+    Application.put_env(:mishka_automation, :memory, max_run_ms: 100)
+    on_exit(fn -> Application.put_env(:mishka_automation, :memory, kept || []) end)
+  end
+
+  test "a run past its deadline is stopped by its watcher, and its caller hears it timed out",
+       ctx do
+    short_runs()
+    ref = watch_telemetry([@released])
+    plan = tries(ctx.one)
+    task = Task.async(fn -> Memory.call(plan, %{"answer" => "hold"}, key: "late") end)
+
+    assert_receive {@released, ^ref, _in_flight, %{run_key: "late", reason: :timeout}}
+
+    assert {:timeout, %{error: "The run took longer than it may, so it was stopped."}} =
+             Task.await(task)
+
+    assert Admission.in_flight(ctx.one) == 0
+    assert %{timeout: 1} = Stats.counts(plan.workflow_id)
+  end
+
+  test "a step that traps exits is killed a second after its deadline", ctx do
+    short_runs()
+    ref = watch_telemetry([@released])
+    plan = tries(ctx.one)
+
+    {:ok, %{pid: pid}} =
+      Memory.start(plan, %{"answer" => "trap", "pid" => self()}, key: "trapped")
+
+    assert_receive {:tried, "t", 1, _key}
+    monitor = Process.monitor(pid)
+
+    assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
+    assert_receive {@released, ^ref, _in_flight, %{run_key: "trapped", reason: :timeout}}
     assert Admission.in_flight(ctx.one) == 0
   end
 
-  test "the sweep kills a run past its deadline and gives its place back" do
-    site = Ecto.UUID.generate()
-    :ok = Admission.take(site, %{at_once: 1, per_second: 10, node: 1_000_000})
+  test "a watcher that restarts watches its runs again, and gives their places back", ctx do
+    ref = watch_telemetry([@released])
+    plan = tries(ctx.one)
+    pids = for _two <- 1..2, do: held(plan)
 
-    pid =
-      spawn(fn ->
-        receive do
-          :never -> :ok
-        end
-      end)
+    for partition <-
+          Admission.runs()
+          |> Enum.filter(&(&1.pid in pids))
+          |> Enum.map(& &1.partition)
+          |> Enum.uniq() do
+      watcher = Watcher.of(partition)
+      monitor = Process.monitor(watcher)
+      Process.exit(watcher, :kill)
+      assert_receive {:DOWN, ^monitor, :process, _pid, :killed}
+    end
 
-    monitor = Process.monitor(pid)
-    Admission.track(pid, site, System.monotonic_time(:millisecond) - 1)
+    # A call to the supervisor is answered once it has started its children again.
+    PartitionSupervisor.which_children(MishkaAutomation.Memory.Watch)
 
-    assert :ok = Admission.sweep()
-    assert_receive {:DOWN, ^monitor, :process, ^pid, :killed}
-    assert Admission.in_flight(site) == 1
-    assert :ok = Admission.sweep()
-    assert Admission.in_flight(site) == 0
+    Enum.each(pids, &send(&1, :go))
+    for _two <- 1..2, do: assert_receive({@released, ^ref, _n, %{reason: :normal}})
+    assert Admission.in_flight(ctx.one) == 0
   end
 
   test "each second the admission tells how many runs are in flight, by site", ctx do
@@ -160,7 +207,7 @@ defmodule MishkaAutomation.MemoryTest do
 
     assert_receive {@level, ^ref, %{in_flight: n}, %{sites: %{^one => 1}}}
     assert n >= 1
-    let_go([pid])
+    let_go([pid], ctx.one)
   end
 
   test "an input over the cap, or a level below the plan's, is refused", ctx do

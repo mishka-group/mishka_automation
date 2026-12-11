@@ -55,7 +55,10 @@ defmodule MishkaAutomation.MemoryStat do
         :timeout,
         :over_budget,
         :refused,
-        :total_ms
+        :total_ms,
+        :crashed,
+        :cancelled,
+        :spilled
       ]
     end
   end
@@ -121,6 +124,9 @@ defmodule MishkaAutomation.MemoryStat do
     attribute :timeout, :integer, allow_nil?: false, default: 0, public?: true
     attribute :over_budget, :integer, allow_nil?: false, default: 0, public?: true
     attribute :refused, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :crashed, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :cancelled, :integer, allow_nil?: false, default: 0, public?: true
+    attribute :spilled, :integer, allow_nil?: false, default: 0, public?: true
 
     attribute :total_ms, :integer do
       allow_nil? false
