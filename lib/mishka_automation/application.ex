@@ -155,6 +155,7 @@ defmodule MishkaAutomation.Application do
   @impl true
   def prep_stop(state) do
     _left = MishkaAutomation.Memory.drain()
+    _released = MishkaAutomation.Triggers.Taps.release()
     state
   end
 end

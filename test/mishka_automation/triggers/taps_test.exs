@@ -308,6 +308,18 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       refute tap in plugins(@refunded)
     end
 
+    test "the last node to stop unregisters its taps, so its next start finds none gone" do
+      ref = watch_telemetry(Taps.tap_events())
+      _ctx = listening(@refunded)
+
+      assert_received {[:mishka_cms, :automation_tap, :tapped], ^ref, _,
+                       %{event: @refunded, outcome: :ok}}
+
+      assert Taps.release() >= 1
+      refute Taps.tapped?(@refunded)
+      assert MishkaInstaller.Event.Event.unregister_gone(false) == []
+    end
+
     test "an event nothing fires gets no tap" do
       ref = watch_telemetry(Taps.tap_events())
       site = create_site!()

@@ -45,7 +45,8 @@ defmodule MishkaAutomation.Triggers.Taps do
   A tap module exists only in the memory of a node. Every node that hears a tap registered makes
   its own copy and recompiles the event, so the event never waits on a module it cannot load;
   when the installer drops a tap whose module a restarted node no longer has, a node that still
-  listens registers it again.
+  listens registers it again. The last node of a cluster unregisters every tap as it stops
+  (`release/0`), so a clean restart leaves the installer no gone module to warn about.
 
   ## Hearing an event
 
@@ -160,6 +161,17 @@ defmodule MishkaAutomation.Triggers.Taps do
   # sobelow_skip ["DOS.ModuleConcat"]
   def tap_module(event),
     do: Module.concat(__MODULE__, "Tap" <> Base.encode16(:crypto.hash(:sha256, event)))
+
+  @doc """
+  Unregisters every tap from the installer as the last node of a cluster stops
+  (`MishkaAutomation.Application.prep_stop/1`). A tap's module lives only in a node's memory, so
+  a tap left registered is a plugin the installer finds gone at the next start and warns about;
+  the next start taps again what its sites listen on. While other nodes run they keep the taps,
+  whose modules they hold, so nothing is unregistered. Until a site's listening set changes again,
+  this node no longer taps again a tap the installer dropped. Answers how many it unregistered.
+  """
+  @spec release() :: non_neg_integer()
+  def release, do: GenServer.call(__MODULE__, :release)
 
   @doc "Whether `event` has a tap registered with the installer. `false` for an unknown event."
   @spec tapped?(String.t()) :: boolean()
@@ -297,11 +309,27 @@ defmodule MishkaAutomation.Triggers.Taps do
       self()
     )
 
-    {:ok, %{sites: %{}, covered: %{}, events: %{}}, {:continue, :ask}}
+    {:ok, %{sites: %{}, covered: %{}, events: %{}, released: false}, {:continue, :ask}}
   end
 
   @doc false
   def rediscovered(_event, _measurements, _metadata, server), do: send(server, :rediscovered)
+
+  @impl true
+  def handle_call(:release, _from, state) do
+    released =
+      case Node.list() do
+        [] ->
+          Event.get()
+          |> Enum.filter(&String.starts_with?(Atom.to_string(&1.name), @prefix))
+          |> Enum.count(&match?({:ok, _plugin}, Event.unregister(:name, &1.name, false)))
+
+        _others ->
+          0
+      end
+
+    {:reply, released, %{state | released: released > 0}}
+  end
 
   @impl true
   def handle_continue(:ask, state) do
@@ -341,7 +369,7 @@ defmodule MishkaAutomation.Triggers.Taps do
 
   def handle_info(%{channel: "event", status: status, data: %{name: name, event: event}}, state)
       when is_atom(name) and is_binary(event) do
-    case tap_of?(name, event) do
+    case tap_of?(name, event) and not state.released do
       true -> heal(status, name, event, Map.has_key?(state.events, event))
       false -> :ok
     end
@@ -419,7 +447,7 @@ defmodule MishkaAutomation.Triggers.Taps do
           }
       end
 
-    %{new_state | events: counts}
+    Map.merge(new_state, %{events: counts, released: false})
   end
 
   defp cover(events) do
