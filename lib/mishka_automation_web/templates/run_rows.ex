@@ -52,8 +52,8 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
 
-  @own "96px minmax(0,1.7fr) 190px minmax(0,1.3fr) minmax(0,1fr) 96px 96px 64px"
-  @one "90px 190px minmax(0,1.3fr) minmax(0,1fr) 100px 76px 70px"
+  @own "96px minmax(0,1.7fr) 190px minmax(0,1.3fr) minmax(0,1fr) 96px 96px 100px"
+  @one "90px 190px minmax(0,1.3fr) minmax(0,1fr) 100px 76px 100px"
   @skeleton [{"70%", "80%"}, {"84%", "60%"}, {"58%", "72%"}, {"76%", "66%"}, {"64%", "84%"}]
   @filters [:q, :state, :project, :by, :x]
   @one_page MishkaAutomation.Events.workflow_runs_page()
