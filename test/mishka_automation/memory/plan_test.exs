@@ -292,7 +292,8 @@ defmodule MishkaAutomation.Memory.PlanTest do
     assert {:error, :not_found} = Plan.fetch(Ecto.UUID.generate())
 
     assert :ok = Plan.forget(version_id)
-    assert Plan.warm() >= 1
+    assert {:ok, count} = Plan.warm()
+    assert count >= 1
     assert %Plan{version_id: ^version_id} = Plan.cached(version_id)
   end
 end

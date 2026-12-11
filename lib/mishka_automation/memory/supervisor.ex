@@ -16,8 +16,8 @@ defmodule MishkaAutomation.Memory.Supervisor do
     4. `MishkaAutomation.Memory.Watch`, a `PartitionSupervisor` of
        `MishkaAutomation.Memory.Watcher`s, one for each run supervisor: each gives back the place
        of the runs it watches when they end;
-    5. a temporary task that builds the plan of every live memory version
-       (`MishkaAutomation.Memory.Plan.warm/0`), unless the Keeper's config says `warm: false`.
+    5. `MishkaAutomation.Memory.Warm`, a temporary task that builds the plan of every live memory
+       version once the host's repo runs, unless the Keeper's config says `warm: false`.
 
   When the Keeper dies its tables go, so everything after it restarts: the runs in flight end
   and the counts start again from zero, which is true again. Three such restarts in five seconds
@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Memory.Supervisor do
 
   use Supervisor
 
-  alias MishkaAutomation.Memory.{Keeper, Plan, Watcher}
+  alias MishkaAutomation.Memory.{Keeper, Warm, Watcher}
 
   @doc false
   def start_link(opts), do: Supervisor.start_link(__MODULE__, opts, name: __MODULE__)
@@ -52,8 +52,7 @@ defmodule MishkaAutomation.Memory.Supervisor do
     Supervisor.init(children, strategy: :rest_for_one, max_restarts: 3, max_seconds: 5)
   end
 
-  defp warm(true),
-    do: [Supervisor.child_spec({Task, &Plan.warm/0}, id: :warm, restart: :temporary)]
+  defp warm(true), do: [Warm]
 
   defp warm(false), do: []
 end

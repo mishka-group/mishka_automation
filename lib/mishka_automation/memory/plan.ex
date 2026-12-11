@@ -425,9 +425,10 @@ defmodule MishkaAutomation.Memory.Plan do
   @doc """
   Builds and keeps the plan of every live memory version of every site, in one read: a node does
   it as it starts (`MishkaAutomation.Memory.Triggers`), so the first call after a deploy builds
-  nothing. Answers how many it kept.
+  nothing (`MishkaAutomation.Memory.Warm`, once the repo runs). Answers how many it kept, or the
+  read's error.
   """
-  @spec warm() :: non_neg_integer()
+  @spec warm() :: {:ok, non_neg_integer()} | {:error, term()}
   def warm do
     MishkaAutomation.Version
     |> Ash.Query.for_read(:read_any)
@@ -435,8 +436,11 @@ defmodule MishkaAutomation.Memory.Plan do
       workflow.live_version_id == id and workflow.live_mode == :memory and
         workflow.state == :active
     )
-    |> Ash.read!(authorize?: false)
-    |> Enum.count(&match?({:ok, _plan}, built({:ok, &1})))
+    |> Ash.read(authorize?: false)
+    |> case do
+      {:ok, versions} -> {:ok, Enum.count(versions, &match?({:ok, _plan}, built({:ok, &1})))}
+      {:error, error} -> {:error, error}
+    end
   end
 
   @doc """
