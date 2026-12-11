@@ -1,8 +1,8 @@
 # What is still a placeholder or a known gap
 
-The admin pages follow the approved design (`develop/mishka_automation_design/site`). Where Automation does not store the data yet, a page shows a placeholder value. Every placeholder has a `# TODO:` in the code, and a line here. Tick the line when the page reads real data, and delete the placeholder and its `# TODO:` in the same commit.
+The admin pages follow the approved design (`develop/mishka_automation_design/site`). Where Automation does not store the data yet, a page shows a placeholder value. Every placeholder has a `# TODO:` in the code, and a line here. Delete the line when the page reads real data, with the placeholder and its `# TODO:`, in the same commit.
 
-A known gap (something the builder or a page cannot do yet, written in a doc, the guide or a code comment) has a line here with its GitHub issue, in the Editor section or on its page. Tick the line and delete every mention of the gap, in the same PR that fixes it.
+A known gap (something the builder or a page cannot do yet, written in a doc, the guide or a code comment) has a line here with its GitHub issue, in the Editor section or on its page. Delete the line and every mention of the gap in the same commit that fixes it. Done work is never kept here as a ticked line.
 
 Find the placeholders in code with:
 
@@ -34,9 +34,6 @@ grep -rn "# TODO" lib
 ### Trust and budget tab
 
 - [ ] **Budget rows** and its **Change** button. Needs stored budgets and their form. `workflow/sample.ex` `budget_rows`, `budget_path`
-- [x] **Evidence for the next level** (runs at this level, failed checks in the last 7 days). Needs recorded level changes and checks. `workflow/sample.ex` `evidence`
-- [x] **Ask to go up:** only shows the evidence in a toast. Needs level requests sent to a person who may raise it. `live/admin/dashboard/workflows/show.ex`
-- [x] **Level history** "Approved by … after N clean runs". Needs a raise-the-level action. `workflow/tabs/trust.ex`
 
 ### Checks and evals tab
 
@@ -75,11 +72,8 @@ grep -rn "# TODO" lib
 ## Decisions
 
 - [ ] **Card words** (title, subject, body, chips, "Look at it" text or code, proof): the sample runs carry them in their input under `"card"`. Real once AI steps write them as their output. `decisions/card.ex` `from_input/1`
-- [x] **Card kind** (Outside action, Public change, Risky action): read from what the steps after the card do, their step types' effect and risk class made stricter by the step itself (`trust/gate.ex` `facts/2`); the samples' stand-in conditions say it as the step's own `effect` (`dev/sample_workflows.ex` `noted/2`). `decisions/card.ex`
 - [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1`
-- [x] **Who answers what:** opens People, where each person's roles and "May answer decision cards of this project" say who gets which card. `routes.ex` `people_path/1`
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2`
-- [x] **"Tired of this card?"** names 20 runs in a row. Real once a workflow asks for a higher level by its record. `live/admin/dashboard/decisions/index.ex` `trust_streak/0`
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex`
 
 ## Trust and budgets
@@ -87,17 +81,13 @@ grep -rn "# TODO" lib
 The ladder's workflow counts, the requests to go up with their gate, Raise, Refuse (each with Undo) and the ledger read real data. The rest of the page is drawn from samples, each block marked with the "Sample" chip and its days counted from today:
 
 - [ ] **Bots on each level** (the ladder's second count): sample counts. Real once Automation has bots. `trust/sample.ex` `bots/0`
-- [x] **What each level may do** (the kinds of step by level, their calls this month and their drawers): the engine's level gate rule (`trust/gate.ex` `cells/1`), the installed step types and tools of each kind, and this month's step runs the gate met, in one aggregate (`trust/rules.ex` `kinds/2`). `trust/rules.ex`
 - [ ] **The row after a failed check** (What each level may do): a sample that counts and holds nothing. Real once checks record their verdicts. `trust/rules.ex` `failed/0`
-- [x] **Risk classes** (the chips under the matrix, their drawers, "asked N times"): the classes the plugins bring (`risk_class.ex`, event `automation:risk_classes`; a tool's class through `automation:tool_risks`), each with this month's cards that asked about a step of it, counted from the card's own `risk_class` in one aggregate (`trust/rules.ex` `risks/2`). `trust/rules.ex`
-- [x] **Never allowed** (the blocked rules, their refusals and last hits): the site's blocklist (`resources/block_rule.ex`, a gervaz form for a site admin and a master), checked by the engine before every step (`engine/walk.ex`, refusals kept on the step run), counted and listed on the page (`trust/rules.ex` `blocked/2`, `last_hits/1`). `trust/rules.ex`
 - [ ] **Never allowed's refusals in the samples**: the sample site's four rules (`deploy.*`, `billing.refund`, `users.delete`, `shell.*`, `dev/sample_workflows.ex` `block_rules/0`) name step types and tools no installed extension has, so they show "no refusals yet". A refusal appears once a step type or tool with one of those keys exists and a sample workflow uses it. `dev/samples.ex`
 - [ ] **This month** (the site's spend, cap, forecast and the 30 days): sample numbers. Real once the AI steps plugin keeps usage rows and the site budget lives in its settings. `trust/sample.ex` `month/0`
 - [ ] **Budgets** (the rows per workflow, person, team and model, and their drawers): sample rows. Real once budgets are stored and checked before every model call. `trust/sample.ex` `budgets/0`
 - [ ] **Today** (spend by the hour and who spent it): sample numbers. Real with the usage rows. `trust/sample.ex` `today/0`
 - [ ] **By model** (spend by model and its drawer): sample numbers. Real with the usage rows and the providers' prices. `trust/sample.ex` `models/0`
 - [ ] **New budget**: a toast that opens the site's limits. Real once the budget form exists. `live/admin/dashboard/trust/index.ex` `handle_event("budget", ...)`
-- [x] **Export the ledger**: a CSV file of the ledger as filtered (kind, words, alone, period), made as a runs export is made, with its link in the bell; All sites adds a Site column. The foot says "Older ones are in the export." `resources/ledger_export.ex`, `trust/ledger_file.ex`
 - [ ] **Coding agents** (the link under By model): opens Settings, Models and providers. Real once Automation has a Coding agents page. `trust/parts.ex`
 - [ ] **The raise's confirm** leaves out the design's "It also drops by itself when a check fails three times in a row.": checks run on the AI side and are not recorded, so nothing drops a level for them yet. Say it once failed checks are recorded and drop the level. `live/admin/dashboard/trust/index.ex` `handle_event("raise", ...)`
 
@@ -109,24 +99,17 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **Coding agent machines** ("1 machine is connected, 1 is idle"): a sample count. Real once the coding agents plugin pairs machines. `settings/sample.ex` `machines/0`
 - [ ] **A chat message** (the Triggers part's sixth kind and its drawer): a stand-in card with 0 workflows. Real once the channels plugin registers its chat trigger type (#46). `triggers/words.ex` `kinds/0`
 - [ ] **Chat channels** (the part, its menu count): sample platforms. Real once the channels plugin offers them on an `automation:channels` event. `settings/sample.ex` `channels/0`
-- [x] **Plugins** (the part, the Plugin page, versions, on and off per site): the installed packages that register on an `automation:` event are listed from `MishkaInstaller.Event.Event` with their real version and hooks. Off on a site, the engine skips their hooks there and their step types are off; a plugin the installer stopped shows off with no switch. `settings/installed.ex`, `settings/pipeline.ex` `chain/2`, `step_type.ex` `off_keys/1`
 - [ ] **Plugins still to come** (the rows with the Sample chip: AI, checks, channels and the rest): samples a site can switch, so the switch is ready when the package ships. Drop each one once its package registers on an automation event. `settings/sample.ex` `plugins/0`
-- [x] **A plugin's workflows** (Used by tab): the workflows whose draft or live version holds one of the plugin's step types or trigger types (every workflow for the engine and a plugin whose hooks run on every run), each with how many of its steps are the plugin's, archived ones and template tries left out, searched by name and 20 to a page, in two queries (`Workflow :holding_plugin`); a master on All sites sees every site's, each named with its site. A package no longer installed that the site's workflows still name shows as "Not installed", with the step types it would bring and those workflows. The event words are read from the event names in `MishkaAutomation.Events` and `MishkaAutomation.Plugins`. A plugin still to come stays a Sample with no workflow. `settings/installed.ex` `used_by/3`, `missing/2`, `live/admin/dashboard/settings/plugin.ex`
-- [x] **The step pipeline**: the engine's own acts stay locked; the installed plugins' hooks are read from the installer, and the site's order and switches are what the engine calls (stop, go on or change the step's settings and output), with `[:mishka_cms, :automation_step_hook, :ran]` telemetry. `settings/pipeline.ex`, `engine/hooks.ex` `call/3`
 - [ ] **Hooks still to come** (pipeline rows with the Sample chip): the level gate is the engine's own act now (`automation.level_gate`, `engine/hooks.ex`). Left: the AI plugin's (budget gate, prompt, cost, fallback model) and the knowledge plugin's (notes, memory) come with the AI steps; running the checks, telling a channel, undoing the finished steps and asking a person when a step fails are not AI, but each needs a plugin the design does not spell out yet (check verdicts, a channel's sending, a way back for every step, the card a failure opens). Drop each one once its plugin registers on the step events. `settings/sample.ex` `hooks/0`
-- [x] **Who may use it**: what each project role may do (see, run, answer, edit, publish) is saved per site and read by the policies (`ProjectRole`), the decision deck and the roster; the permission cards show the people who hold each CMS permission, and "Change who has it" opens the CMS Users page (the CMS has no roles to pick). `settings/roles.ex`, `resources/__checks/project_role.ex`
 - [ ] **Owners, access keys and bots** (Who may use it counts): one owner, sample key and bot counts. Real once core says who owns a site and Automation issues keys and keeps bots. `settings/roles.ex`
-- [x] **A connection's use** (Used by column, calls, refusals, the 24-hour bars, the latest calls, the workflows that use it): read from the calls each HTTP step and Test it keep (`MishkaAutomation.ConnectionCall`) and the workflows whose steps name the connection. `connection/calls.ex`, `resources/__calculations/used_by.ex`
 - [ ] **What a connection is for** (the Kind column of the connections list: Model provider, Chat channel, OAuth app, Webhook secret, HTTP key): read from the sample providers and channels by the connection's name. Real once the AI and channels plugins say which connections they sign in with. `settings/connection_cells.ex` `service/1`
 - [ ] **Test it** (Provider page): says what a test would do. Real once the AI plugin can test a provider. The Connection page's Test it is real: it asks the connection's address and keeps the result as a call. `live/admin/dashboard/settings/provider.ex`
-- [x] **Remind me** (a connection that ends soon): a reminder kept on the connection, sent in the bell by the `:remind` trigger, with Undo and "Cancel it"; the page says "Reminder set for <date>". `resources/__changes/connection_remind.ex`
 - [ ] **Add a model** (Provider page): a toast only. Real once the AI plugin adds a model after its conformance test. `live/admin/dashboard/settings/provider.ex`
 - [ ] **A model switched off, and what a model can do** (Provider page, Models tab and its drawer): the switch is saved per site as a stand-in no step reads yet; the "What it can do" chips are fixed words. Real once the AI plugin skips a model that is off and lists each model's abilities. `settings/stand_ins.ex` `set_model/5`, `live/admin/dashboard/settings/provider.ex` `model_can/0`
 - [ ] **Use it for a job** (Provider page, a model's row and drawer): opens the Models and providers part, where the job table changes a job's model. The design's own window (pick a job as cards, then its effort) comes with the AI plugin's jobs. `live/admin/dashboard/settings/provider.ex`
 - [ ] **A provider's limits and a plugin's own settings**: saved per site as stand-ins nothing reads yet. Real once the AI plugin and each plugin read them. `settings/stand_ins.ex` `save_provider_limits/4`, `save_plugin_settings/4`
 - [ ] **Revisit, owner's choice for now:** the Limits part keeps two rows the design does not show ("Starts in one workflow", "Count time waiting for a person"), because the engine obeys both; and "A chat message" stays among the trigger kinds while the `:chat` feature is off, as the design shows it, although Settings hides a part that is off. Decide both when the channels plugin and the design's limits are settled. `settings/site_limits.ex`, `triggers/words.ex` `kinds/0`
 - [ ] **Limit rows with no reader yet** (rounds in an agent step, fix rounds, eval results and removed cases, hub calls a minute): saved and checked, not yet obeyed. Real once the AI plugin, the checks plugin and the MCP hub read them. `settings/site_limits.ex`
-- [x] **Runs at once**: a site's runs over the limit wait as held with the reason "the site runs its most at once" on the Runs and Run pages, and start in turn as runs end or the limit rises. `resources/__actions/fire.ex` `hold/1`, `resources/__actions/release_held.ex`
 
 ## Library
 
@@ -149,7 +132,6 @@ The people, their roles, what they made, the runs they started, the cards they a
 - [ ] **Bots as accounts** (the top number, "Bots act as accounts", "Bots they answer for"): sample bots whose owners are the table's people in turn. Real once Automation has bots with an owner. `people/sample.ex` `bot_count/0`, `bots/1`, `bots_of/2`
 - [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1`
 - [ ] **Bots and notes in Made**: the Made column and the Made by them tab list workflows only; the design's bot and note chips wait for bots and notes. `people/parts.ex` `made_chips/1`
-- [x] **May raise a workflow up to** (the design's role window): a publisher's ceiling in their project, given by the owner or a master, with Undo. Raise and the level card obey it; a request to go up goes only to people who may raise it that far. `people/access_form.ex`, `resources/__changes/raise_ceiling.ex`, `workflow/trust.ex`
 
 ## Overview
 
@@ -159,7 +141,6 @@ The band's workflows, runs now, runs today, failed today and cards waiting, the 
 - [ ] **Fuel for the month** (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts): the same sample month. Real with the spend above. `overview/sample.ex` `month/1`, `overview/parts.ex` `fuel/1`
 - [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1`
 - [ ] **Cost a run** (the lanes' cost column): the Workflows list's priced stand-in, `templates/workflow_parts.ex` `cost/1`, real with the Workflows list's cost column above.
-- [x] **Control room** (page head): opens the Control room, which has its `automation.control_room` entry under the Overview. `live/admin/dashboard/home/index.html.heex`, `sidebar_menu.ex`
 - [ ] **Dropped after failed checks** (the Trust ladder's note): says only the drops of today when a raise ended, the drops Trust records now. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1`
 
 ## Control room
@@ -174,15 +155,5 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1`
 - [ ] **The Models, Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line. `run/log.ex`
 - [ ] **A trace's tokens and cost**: the trace's chips are the design's (Started, Took against the workflow's usual time, Steps, Calls, Tokens, Cost, Project, Level); Tokens and Cost are samples until the AI steps plugin keeps usage rows. `control/sample.ex` `trace_usage/1`
-- [x] **Export the log** (#79): the design's gervaz form (which events: what the filters show with its count, the last hour or 24 hours; JSON lines, CSV or OpenTelemetry with trace and span ids; levels, at least one; leave out prompt text and answers, on), refused with a sentence when it holds no line; its AshOban job writes the file as its maker, the window shows how far it got, then "The file is ready: automation-events.<format> with <n> events." and the download; its link in the bell for 7 days, only for its maker (`MishkaAutomation.LogExport`, `run/log_file.ex`, `control/export.ex`).
-- [x] **New alert** and the alerts under the log: the alert (`resources/alert.ex`, #122) made in its gervaz form, a chip under the log for each with its count now, red over its line, and its drawer with Mute, Snooze, Show these events and Delete with Undo; every alert counted in one aggregate (`control/page.ex` `alerts/2`). `control/alerts.ex`
 - [ ] **Alerts to Slack, Telegram or a decision card**: an alert tells its people only in their bell. More channels once Automation has its channels (a plugin point for where an alert goes); the alert form leaves out the design's "Slack #ops", "Telegram" and "A decision card". `alert/watch.ex` `tell/3`, `resources/alert.ex`
-- [x] **Every map box opens its page**: teams the projects, machines and the checks Settings, providers Settings' Models, servers, skills and knowledge the Library. `control/map.ex`
-- [x] **Phone**: below 1100px the map is the stage list and the log rows are the phone's; a box opens its bottom sheet (Focus on it, Open its page), a trace is a bottom sheet with Close and Open the run, every tap target is 40px or more. `control/parts.ex`
-- [x] **The thumb bar** on every Automation page on a phone: Overview, Workflows, Decisions with the waiting count, More with the other pages the reader may open. `thumb_bar.ex`
-- [x] **The log's search and selects** are gervaz filters of `MishkaAutomation.RunEvent`'s table, drawn by gervaz's `FilterBar` in the look of `MishkaAutomationWeb.Templates.EventLog`; the page keeps its own stream (keyed by `seq`), keyset paging and pause.
 
-## Everywhere
-
-- [x] **Person names** are the account's own name when it has one (core's `User` `name`), else read from the email address. `people.ex` `display`
-- [x] **A person's page:** a name opens the person's page on People. `routes.ex` `person_path/2`
