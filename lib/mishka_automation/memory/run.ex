@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Memory.Run do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
 
   @step_stop [:mishka_cms, :automation_memory, :step, :stop]
@@ -157,6 +158,7 @@ defmodule MishkaAutomation.Memory.Run do
 
     case ms <= min(state.ctx.max_delay_ms, left) do
       true ->
+        Memory.idle()
         Process.sleep(max(ms, 0))
         attempt(step, state, visit, try, %{"timeout" => false})
 

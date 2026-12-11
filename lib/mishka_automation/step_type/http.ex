@@ -396,6 +396,7 @@ defmodule MishkaAutomation.StepType.Http do
 
     case MishkaAutomation.Memory.Connections.signed(context.site_id, name, request.url, run) do
       {:ok, %{url: url, attach: attach, connection: connection}} ->
+        MishkaAutomation.Memory.idle()
         started = System.monotonic_time(:millisecond)
         response = Net.request(Map.merge(request, %{url: url, attach: attach}))
         answer = answered(response, settings.expect_status)
@@ -440,6 +441,14 @@ defmodule MishkaAutomation.StepType.Http do
       {:error, %Ash.Error.Invalid{errors: [%{message: sentence} = refusal | _]}} ->
         refused(sentence, refusal)
     end
+  end
+
+  defp send_request(request, settings, %{memory: true}) do
+    MishkaAutomation.Memory.idle()
+
+    request
+    |> Net.request()
+    |> answered(settings.expect_status)
   end
 
   defp send_request(request, settings, _context) do

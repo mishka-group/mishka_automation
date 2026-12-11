@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Test.MemorySteps do
   `{:context, context}`) and answers what `input.answer` names: `"ok"`, `"again"` (a failure
   another try may fix), `"final"` (one it will not), `"nap"` (a wait of 10 ms, then `ok`), `"ask"`
   (a wait for a person), `"raise"`, `"effects"` (`ok` with an effect to deliver), or `"hold"` (it
-  waits for the message `:go`, then `ok`), or `"trap"` (it traps exits, then holds).
+  waits for the message `:go`, as a call out waits, then `ok`), or `"trap"` (it traps exits, then holds).
   """
 
   @doc false
@@ -61,6 +61,8 @@ defmodule MishkaAutomation.Test.MemorySteps do
   defp answered("raise", _context), do: raise("The step broke.")
 
   defp answered("hold", context) do
+    MishkaAutomation.Memory.idle()
+
     receive do
       :go -> answered("ok", context)
     end

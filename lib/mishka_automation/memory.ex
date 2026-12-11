@@ -232,7 +232,7 @@ defmodule MishkaAutomation.Memory do
     {:ok, pid} =
       Task.Supervisor.start_child(
         {:via, PartitionSupervisor, {@runs, partition}},
-        fn -> run(plan, input, ctx, meta, gate.heap_words, watcher) end,
+        fn -> run(held(plan), input, ctx, meta, gate.heap_words, watcher) end,
         restart: :temporary
       )
 
@@ -261,6 +261,18 @@ defmodule MishkaAutomation.Memory do
       _none -> limits.max_run_ms
     end
   end
+
+  # A plan kept in its persistent term is read there again by the run's task, so starting the
+  # task copies its version id, not the plan.
+  defp held(%Plan{version_id: id} = plan) do
+    case Plan.cached(id) do
+      ^plan -> {:kept, id}
+      _not_kept -> plan
+    end
+  end
+
+  defp run({:kept, id}, input, ctx, meta, words, watcher),
+    do: run(Plan.cached(id), input, ctx, meta, words, watcher)
 
   defp run(plan, input, ctx, meta, words, watcher) do
     Process.flag(:max_heap_size, %{size: words, kill: true, error_logger: false})
@@ -342,6 +354,15 @@ defmodule MishkaAutomation.Memory do
 
   defp down(_crashed),
     do: {:crashed, %{error: gettext("The run stopped before it answered."), step: nil}}
+
+  @doc """
+  Collects the calling run task's garbage before it waits (a call out, a delay), so a run that
+  waits holds its live data only, not what its steps before left on its heap: with 10,000 runs
+  waiting at once, about a third of the memory. A step type that waits in a memory run calls it
+  (`MishkaAutomation.StepType.Http`); a run that does not wait never pays for it.
+  """
+  @spec idle() :: true
+  def idle, do: :erlang.garbage_collect()
 
   @doc """
   Closes this node to new memory runs and waits for those in flight to end, at most `ms` (the
