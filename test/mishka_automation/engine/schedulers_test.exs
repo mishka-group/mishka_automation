@@ -129,6 +129,7 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
       end
 
     AshOban.Test.schedule_and_run_triggers({Wait, :expire}, with_recursion: true)
+    drain()
 
     for {site, run, later, due} <- waiting do
       assert reload(site, due).state == :expired
@@ -161,7 +162,10 @@ defmodule MishkaAutomation.Engine.SchedulersTest do
 
     {_count, _} = Oban.cancel_all_jobs(Oban.Job)
 
-    AshOban.Test.schedule_and_run_triggers({Run, :advance}, with_recursion: true)
+    # the scheduler runs on automation and its jobs on automation_runs; AshOban's test helper
+    # drains only the trigger's own queue, so `drain/1` runs both
+    AshOban.schedule(Run, :advance)
+    drain()
 
     for {site, orphan, done} <- runs do
       assert reload(site, orphan).state == :waiting
