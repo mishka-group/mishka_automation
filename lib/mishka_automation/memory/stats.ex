@@ -10,9 +10,11 @@ defmodule MishkaAutomation.Memory.Stats do
 
     * **counts**, a row a workflow: runs started, ended `:ok`, `:failed`, `:timeout`,
       `:over_budget`, `:crashed`, `:cancelled`, refused, run durable when full (`spilled`), and
-      their milliseconds in all (`count/3`, `refused/2`, `spilled/2`). Every
-      minute `flush/0` writes them as one `MishkaAutomation.MemoryStat` row a workflow and
-      starts again from zero;
+      their milliseconds in all, and how many ended in each run time bucket (`bounds/0`), all in
+      one `:ets.update_counter/4` a run (`count/3`, `refused/2`, `spilled/2`). Every minute
+      `flush/0` writes them as one `MishkaAutomation.MemoryStat` row a workflow and starts again
+      from zero; the minute before is kept, so what a page reads slides over the last 60
+      seconds (`counts/1`), and p50 and p99 come from the buckets (`percentile/2`);
     * **the last failures** of each workflow, a ring of its `keep_failures` (50 by default, at
       most 200): when, the step, how it ended and the sentence, and the input only when the
       workflow keeps it (`keep_failure_input`), since that is personal data held in memory
@@ -46,7 +48,11 @@ defmodule MishkaAutomation.Memory.Stats do
     cancelled: 10,
     spilled: 11
   }
-  @empty {nil, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+  @bounds [5, 10, 25, 50, 100, 250, 500, 1_000, 2_500, 5_000, 10_000]
+  @first_bucket 12
+  @buckets for i <- 0..length(@bounds), do: {{:ms, i}, @first_bucket + i}
+  @empty List.to_tuple([nil | List.duplicate(0, 10 + length(@bounds) + 1)])
+  @window_ms 60_000
 
   @doc false
   @spec tables() :: :ok
@@ -54,8 +60,13 @@ defmodule MishkaAutomation.Memory.Stats do
     :ets.new(@counts, [:named_table, :public, :set, write_concurrency: true])
     :ets.new(@failures, [:named_table, :public, :set, write_concurrency: true])
     :ets.new(@samples, [:named_table, :public, :set, write_concurrency: true])
+    :ets.insert(@counts, {:window, System.monotonic_time(:millisecond)})
     :ok
   end
+
+  @doc "The upper bounds of the run time buckets, in milliseconds; a last bucket holds the longer."
+  @spec bounds() :: [pos_integer()]
+  def bounds, do: @bounds
 
   @doc """
   Counts a run of `plan` (or of any map with its `:workflow_id` and `:site_id`) that ended
@@ -63,8 +74,12 @@ defmodule MishkaAutomation.Memory.Stats do
   `:over_budget`), or one its watcher saw end otherwise (`:crashed`, `:timeout`, `:cancelled`).
   """
   @spec count(map(), atom(), integer()) :: :ok
-  def count(%{workflow_id: workflow_id, site_id: site_id}, outcome, ms),
-    do: bump(workflow_id, site_id, [{2, 1}, {@positions[outcome], 1}, {8, max(ms, 0)}])
+  def count(%{workflow_id: workflow_id, site_id: site_id}, outcome, ms) do
+    ms = max(ms, 0)
+    bump(workflow_id, site_id, [{2, 1}, {@positions[outcome], 1}, {8, ms}, {bucket(ms), 1}])
+  end
+
+  defp bucket(ms), do: @first_bucket + Enum.count(@bounds, &(ms > &1))
 
   @doc "Counts a start of `workflow_id` of `site_id` that ran durable, as its workflow said when full."
   @spec spilled(String.t(), String.t()) :: :ok
@@ -85,34 +100,100 @@ defmodule MishkaAutomation.Memory.Stats do
     :ok
   end
 
-  @doc "This node's counts of `workflow_id` since the last flush, by name."
-  @spec counts(String.t()) :: %{atom() => non_neg_integer()}
+  @doc """
+  This node's counts of `workflow_id` in the last minute, by name, with its run time buckets
+  (`{:ms, i}`, see `percentile/2`). The minute slides: the counts since the last flush, and the
+  minute before weighed by how much of it is still in the last 60 seconds.
+  """
+  @spec counts(String.t()) :: %{(atom() | {:ms, non_neg_integer()}) => non_neg_integer()}
   def counts(workflow_id) do
-    row =
+    current =
       case :ets.match_object(@counts, row_of(workflow_id)) do
         [row] -> row
         [] -> @empty
       end
 
-    Map.new(@positions, fn {name, at} -> {name, elem(row, at - 1)} end)
+    before =
+      case :ets.match(@counts, {{:prev, workflow_id, :_}, :_, :"$1"}) do
+        [[row]] -> row
+        [] -> nil
+      end
+
+    slid(named(current), before && named(before), weight())
   end
 
+  defp named(row),
+    do:
+      Map.new(Map.to_list(@positions) ++ @buckets, fn {name, at} -> {name, elem(row, at - 1)} end)
+
+  defp weight do
+    started =
+      case :ets.lookup(@counts, :window) do
+        [{:window, at}] -> at
+        [] -> System.monotonic_time(:millisecond)
+      end
+
+    max(@window_ms - (System.monotonic_time(:millisecond) - started), 0) / @window_ms
+  end
+
+  defp slid(current, nil, _weight), do: current
+
+  defp slid(current, before, weight),
+    do: Map.merge(current, before, fn _name, now, was -> now + round(was * weight) end)
+
   @doc """
-  This node's counts since the last flush of every workflow that has any, by site:
-  `%{site_id => %{workflow_id => counts}}`, each `counts` as `counts/1` answers it.
+  The run time under which `share` (0.5 for p50, 0.99 for p99) of the runs in `counts` ended:
+  the upper bound of their bucket in milliseconds, `:over` past the last bound, nil with no run.
+  """
+  @spec percentile(map(), float()) :: pos_integer() | :over | nil
+  def percentile(counts, share) do
+    sizes = for {name, _at} <- @buckets, do: Map.get(counts, name, 0)
+
+    case Enum.sum(sizes) do
+      0 -> nil
+      total -> reached(sizes, @bounds, share * total, 0)
+    end
+  end
+
+  defp reached([size | _rest], [bound | _bounds], wanted, seen) when seen + size >= wanted,
+    do: bound
+
+  defp reached([size | rest], [_bound | bounds], wanted, seen),
+    do: reached(rest, bounds, wanted, seen + size)
+
+  defp reached(_sizes, [], _wanted, _seen), do: :over
+
+  @doc """
+  This node's counts in the last minute of every workflow that has any, by site:
+  `%{site_id => %{workflow_id => counts}}`, each `counts` as `counts/1` answers it (sliding).
   """
   @spec by_site() :: %{String.t() => %{String.t() => %{atom() => non_neg_integer()}}}
   def by_site do
-    @counts
-    |> :ets.select([
-      {{{:"$1", :"$2"}, :_, :_, :_, :_, :_, :_, :_, :_, :_, :_}, [{:is_binary, :"$1"}], [:"$_"]}
-    ])
-    |> Enum.reduce(%{}, fn {{workflow_id, site_id}, _started, _ok, _failed, _timeout, _budget,
-                            _refused, _ms, _crashed, _cancelled, _spilled} = row,
-                           acc ->
-      counts = Map.new(@positions, fn {name, at} -> {name, elem(row, at - 1)} end)
+    current =
+      @counts
+      |> :ets.select([{current_row(), [{:is_binary, :"$1"}], [:"$_"]}])
+      |> Map.new(fn row -> {elem(row, 0), named(row)} end)
+
+    before =
+      @counts
+      |> :ets.select([{{{:prev, :"$1", :"$2"}, :_, :"$3"}, [], [{{{{:"$1", :"$2"}}, :"$3"}}]}])
+      |> Map.new(fn {key, row} -> {key, named(row)} end)
+
+    weight = weight()
+    empty = named(@empty)
+
+    current
+    |> Map.keys()
+    |> Enum.concat(Map.keys(before))
+    |> Enum.uniq()
+    |> Enum.reduce(%{}, fn {workflow_id, site_id} = key, acc ->
+      counts = slid(Map.get(current, key, empty), Map.get(before, key), weight)
       Map.update(acc, site_id, %{workflow_id => counts}, &Map.put(&1, workflow_id, counts))
     end)
+  end
+
+  defp current_row do
+    [{:"$1", :"$2"} | List.duplicate(:_, tuple_size(@empty) - 1)] |> List.to_tuple()
   end
 
   @doc """
@@ -252,25 +333,32 @@ defmodule MishkaAutomation.Memory.Stats do
 
   @doc """
   Writes each workflow's counts since the last flush as one `MishkaAutomation.MemoryStat` row of
-  this node and the minute, and starts them again from zero. The owner process calls it every
-  minute, in a task.
+  this node and the minute, and starts them again from zero, keeping them as the minute before,
+  which `counts/1` and `by_site/0` weigh in so the numbers slide; a minute before that is
+  dropped. The owner process calls it every minute, in a task.
   """
   @spec flush() :: :ok
   def flush do
     minute = DateTime.utc_now() |> DateTime.truncate(:second) |> Map.put(:second, 0)
     node = Atom.to_string(node())
     minute_now = div(System.system_time(:second), 60)
+    flush = :erlang.unique_integer([:monotonic])
 
     @counts
     |> :ets.tab2list()
-    |> Enum.each(&flushed(&1, minute, node, minute_now))
+    |> Enum.each(&flushed(&1, minute, node, minute_now, flush))
+
+    :ets.select_delete(@counts, [{{{:prev, :_, :_}, :"$1", :_}, [{:<, :"$1", flush}], [true]}])
+    :ets.insert(@counts, {:window, System.monotonic_time(:millisecond)})
+    :ok
   end
 
-  defp flushed(row, minute, node, _now)
+  defp flushed(row, minute, node, _now, flush)
        when tuple_size(row) == tuple_size(@empty) and is_binary(elem(elem(row, 0), 1)) do
     {workflow_id, site_id} = key = elem(row, 0)
 
     [row] = :ets.take(@counts, key)
+    :ets.insert(@counts, {{:prev, workflow_id, site_id}, flush, row})
 
     attrs =
       Map.new(@positions, fn {name, at} -> {name, elem(row, at - 1)} end)
@@ -283,12 +371,12 @@ defmodule MishkaAutomation.Memory.Stats do
     :ok
   end
 
-  defp flushed({{:failed_sample, _workflow, at} = key, _count}, _minute, _node, now)
+  defp flushed({{:failed_sample, _workflow, at} = key, _count}, _minute, _node, now, _started)
        when at < now do
     :ets.delete(@counts, key)
   end
 
-  defp flushed(_row, _minute, _node, _now), do: :ok
+  defp flushed(_row, _minute, _node, _now, _started), do: :ok
 
   defp row_of(workflow_id),
     do:
@@ -302,6 +390,7 @@ defmodule MishkaAutomation.Memory.Stats do
   @spec forget(String.t()) :: :ok
   def forget(workflow_id) do
     :ets.match_delete(@counts, row_of(workflow_id))
+    :ets.match_delete(@counts, {{:prev, workflow_id, :_}, :_, :_})
     :ets.match_delete(@failures, {{workflow_id, :_}, :_, :_})
     :ets.delete(@failures, {workflow_id, :n})
     :ets.delete(@counts, {:sample, workflow_id})

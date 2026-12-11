@@ -257,6 +257,12 @@ site taken off the memory sites, and when a limit is full or the node drains whi
 says `on_full: "spill"`. Counted as spilled, never as refused.
 _Avoid_: fallback run, overflow, queueing
 
+**Last minute (memory runs)**:
+What the Control room and "How it runs" count: the counts since the node's last flush plus the
+minute before, weighed by how much of it is still in the last 60 seconds, so the numbers slide
+instead of falling to zero each minute. p50 and p99 come from run time buckets counted with them.
+_Avoid_: this minute, per-minute window
+
 **Drain**:
 What a node does as it stops for a deploy: it closes its gate to new memory starts and waits up to
 `drain_ms` for those in flight to end.

@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   a master on All sites when any site has them.
 
     * **Vital signs**: the runs in flight against the site's cap, the starts of the last second,
-      this minute's ended, failed and refused, and the site's memory state. Every node sends its
+      the last minute's ended (with its p50 and p99 run time), failed and refused, and the site's memory state. Every node sends its
       own numbers each second (`MishkaAutomation.Memory.Level`); the part keeps each node's last
       and adds them up, dropping a node not heard for five seconds.
     * **The site's controls** (a site in scope only; a master on All sites picks one first):
@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   import Phoenix.LiveView, only: [attach_hook: 4, connected?: 1, send_update: 2]
 
   alias MishkaAutomation.{Memory, MemoryWorkflow, Topics, Workflow}
-  alias MishkaAutomation.Memory.{Control, Nodes}
+  alias MishkaAutomation.Memory.{Control, Nodes, Stats}
   alias MishkaAutomation.Settings.{Defaults, Store}
   alias MishkaAutomation.Workflow.Page.MemoryCapForm
   alias MishkaAutomationWeb.{Components, Routes}
@@ -639,13 +639,13 @@ defmodule MishkaAutomationWeb.Control.Memory do
         />
         <.tile
           key="ended"
-          label={gettext("Ended this minute")}
+          label={gettext("Ended in the last minute")}
           value={@vitals.ended}
-          note={gettext("%{count} failed", count: @vitals.failed)}
+          note={ended_note(@vitals)}
         />
         <.tile
           key="refused"
-          label={gettext("Refused this minute")}
+          label={gettext("Refused in the last minute")}
           value={@vitals.refused}
           note={gettext("a cap or a pause said no")}
         />
@@ -806,11 +806,25 @@ defmodule MishkaAutomationWeb.Control.Memory do
       ended: sum(counts, [:started]),
       failed: sum(counts, [:failed, :timeout, :over_budget, :crashed, :cancelled]),
       refused: sum(counts, [:refused]),
+      p50: counts |> merged() |> Stats.percentile(0.5),
+      p99: counts |> merged() |> Stats.percentile(0.99),
       share: if(cap > 0, do: min(round(in_flight * 100 / (cap * nodes)), 100)),
       cap_note: cap_note(cap, nodes),
       state: state(memory)
     }
   end
+
+  defp merged(counts), do: Enum.reduce(counts, %{}, &Map.merge(&2, &1, fn _k, a, b -> a + b end))
+
+  defp ended_note(%{p50: nil} = vitals), do: gettext("%{count} failed", count: vitals.failed)
+
+  defp ended_note(vitals),
+    do:
+      gettext("%{count} failed · p50 %{p50} · p99 %{p99}",
+        count: vitals.failed,
+        p50: MemoryNumbers.time(vitals.p50),
+        p99: MemoryNumbers.time(vitals.p99)
+      )
 
   defp sum(counts, keys),
     do: Enum.sum(for one <- counts, key <- keys, do: Map.get(one, key, 0))

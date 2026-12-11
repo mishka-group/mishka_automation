@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
       on again and Stop what is in flight. Each asks why first and offers Undo; the page hands
       them to `MishkaAutomationWeb.Control.Memory`, attached for the workflow's site, which also
       sends the numbers.
-    * **Its numbers**: runs in flight against its cap and this minute's
+    * **Its numbers**: runs in flight against its cap and the last minute's, with p50 and p99
       (`MishkaAutomationWeb.Control.MemoryNumbers`), every node's each second.
     * **Its cap** (`MishkaAutomation.Workflow.Page.MemoryCapForm`), saved with Undo, and **when it
       is full**, the live version's `on_full`, which the builder's limits set.

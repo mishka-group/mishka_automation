@@ -154,7 +154,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell or a decision card; the chats are offered in its form as "Needs a plugin" and skipped until a channel plugin delivers them on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 
 - [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
-- [ ] **Memory runs keep no run time percentiles**, and their "this minute" numbers fall to zero at each flush rather than sliding. `memory/stats.ex` (#160)
 - [ ] **A crashed node leaves its CMS event taps registered**, so the next start warns once for each; needs an installer plugin kept only for the node's life. `triggers/taps.ex` `release/0` (#161)
 
 ## Later version

@@ -381,6 +381,46 @@ defmodule MishkaAutomation.MemoryTest do
              Ash.read!(MishkaAutomation.MemoryStat, tenant: workflow.site_id, authorize?: false)
   end
 
+  describe "the last minute" do
+    test "each run lands in its run time bucket, and p50 and p99 come from the buckets" do
+      run = %{workflow_id: Ecto.UUID.generate(), site_id: Ecto.UUID.generate()}
+
+      for _n <- 1..98, do: Stats.count(run, :ok, 3)
+      for _n <- 1..2, do: Stats.count(run, :failed, 3_000)
+
+      counts = Stats.counts(run.workflow_id)
+      assert %{{:ms, 0} => 98, started: 100, ok: 98, failed: 2} = counts
+      assert Stats.percentile(counts, 0.5) == 5
+      assert Stats.percentile(counts, 0.99) == 5_000
+      assert Stats.percentile(%{}, 0.5) == nil
+
+      for _n <- 1..200, do: Stats.count(run, :timeout, 60_000)
+      assert Stats.percentile(Stats.counts(run.workflow_id), 0.99) == :over
+      Stats.forget(run.workflow_id)
+    end
+
+    test "a flush keeps the minute before, so the numbers slide instead of falling to zero" do
+      %{site: site} = automation_site(%{})
+      run = %{workflow_id: Ecto.UUID.generate(), site_id: site.id}
+
+      for _n <- 1..10, do: Stats.count(run, :ok, 20)
+      Stats.flush()
+
+      assert %{started: started, ok: ok} = Stats.counts(run.workflow_id)
+      assert started in 9..10 and ok == started
+      {site_id, workflow_id} = {run.site_id, run.workflow_id}
+      assert %{^site_id => %{^workflow_id => %{started: ^started}}} = Stats.by_site()
+
+      Stats.count(run, :ok, 20)
+      assert Stats.counts(run.workflow_id).started == started + 1
+
+      Stats.flush()
+      Stats.flush()
+      assert Stats.counts(run.workflow_id).started == 0
+      refute Map.has_key?(Stats.by_site(), site.id)
+    end
+  end
+
   defp memory_workflow!(ctx) do
     site = automation_site(%{})
     {:ok, _on} = Settings.put(Memory.sites_key(), [site.site.id, ctx.one])

@@ -68,11 +68,16 @@ function call a step in a task took 0.73 s.
 10. **A deploy drains.** `prep_stop/1` closes the node's gate (`:draining`, which a spilling
     workflow starts durable) and waits for the count to reach zero or `memory.drain_ms`.
 11. **The dashboard reads what the nodes send.** Each node's Keeper sends each busy site's level
-    (runs in flight, starts a second, each workflow's counts this minute) on
+    (runs in flight, starts a second, each workflow's counts in the last minute) on
     `automation:memory:<site>:level` each second, and one level of zeros when a site goes quiet.
     The Control room's Memory runs part adds every node's last level up and updates each row's
     numbers without drawing the row again; a row a node stops naming goes back to nothing, and a
-    row shows its site's state when that holds over its own.
+    row shows its site's state when that holds over its own. The numbers are the last minute's
+    and slide: a flush keeps the minute before, weighed by how much of it is still in the last 60
+    seconds, and each run lands in a run time bucket in the same counter write, from which p50
+    and p99 are read (`Memory.Stats.percentile/2`). Each node also sends its own numbers on
+    `automation:memory:nodes` (`Memory.Nodes`), read by the master's Servers tab, whose presses
+    close or open that node's gate (not saved) or stop its runs.
 12. **A CMS event of a memory workflow starts its run with no read.** Each node keeps a site's
     listening triggers of each event for 30 seconds, renewed by one caller, forgotten on any change
     of a trigger or a workflow of the site.

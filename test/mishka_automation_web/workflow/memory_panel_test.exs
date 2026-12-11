@@ -87,13 +87,16 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
          site_id: ctx.site.id,
          in_flight: 2,
          per_second: 3,
-         workflows: %{id => %{in_flight: 2, started: 6, ok: 5, failed: 1}}
+         workflows: %{
+           id => %{{:ms, 1} => 5, {:ms, 7} => 1, in_flight: 2, started: 6, ok: 5, failed: 1}
+         }
        }}
     )
 
     render(view)
     render(view)
     assert text(view, "[data-testid=memory-minute-#{id}]") =~ "6 ended"
+    assert text(view, "[data-testid=memory-time-#{id}]") == "p50 ≤ 10 ms · p99 ≤ 1 s"
 
     view |> element("[data-testid=memory-pause-#{id}]") |> render_click()
     assert render(view) =~ "Why (optional)"

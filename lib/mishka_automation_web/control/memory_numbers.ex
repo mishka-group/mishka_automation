@@ -6,8 +6,9 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
   @moduledoc """
   The live numbers of one row of the Memory runs part (#142,
   `MishkaAutomationWeb.Templates.MemoryRows`): the workflow's runs in flight against its cap, and
-  this minute's started, finished well, failed, refused and run durable instead (a start the site
-  or the workflow moved to durable, or a full limit spilled). The row draws it with the numbers of
+  the last minute's (sliding) started, finished well, failed, refused and run durable instead (a
+  start the site or the workflow moved to durable, or a full limit spilled), and its run time p50
+  and p99 from the buckets (`MishkaAutomation.Memory.Stats.percentile/2`). The row draws it with the numbers of
   its read; afterwards `MishkaAutomationWeb.Control.Memory` sends it every node's numbers each
   second (`send_update/2` with `in_flight` and `counts`), so the row's stream item is never drawn
   again for a number.
@@ -16,6 +17,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Memory.Stats
   alias MishkaAutomationWeb.Components
 
   @impl true
@@ -40,6 +42,8 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
       |> assign(:refused, counts[:refused] || 0)
       |> assign(:spilled, counts[:spilled] || 0)
       |> assign(:started, counts[:started] || 0)
+      |> assign(:p50, Stats.percentile(counts, 0.5))
+      |> assign(:p99, Stats.percentile(counts, 0.99))
 
     ~H"""
     <span class="contents">
@@ -65,7 +69,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
         class={["text-[11.5px] font-medium text-[#5c5a54]", Components.card_mode(:cell)]}
         data-testid={"memory-minute-#{@workflow_id}"}
       >
-        <Components.card_label>{gettext("This minute")}</Components.card_label>
+        <Components.card_label>{gettext("Last minute")}</Components.card_label>
         <span :if={@started == 0 and @refused == 0 and @spilled == 0} class="text-[#8a8780]">
           {gettext("Nothing yet")}
         </span>
@@ -86,10 +90,26 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
             {gettext("%{count} ran durable", count: @spilled)}
           </span>
         </span>
+        <span
+          :if={@p50}
+          class={["mt-0.5 block text-[11px] text-[#6f6d68]", Components.mono_font()]}
+          data-testid={"memory-time-#{@workflow_id}"}
+        >
+          {gettext("p50 %{p50} · p99 %{p99}", p50: time(@p50), p99: time(@p99))}
+        </span>
       </span>
     </span>
     """
   end
+
+  @doc ~s(A run time percentile in words: "≤ 25 ms", "≤ 2.5 s", or past the last bound.)
+  @spec time(pos_integer() | :over) :: String.t()
+  def time(:over), do: gettext("over %{s} s", s: div(List.last(Stats.bounds()), 1000))
+  def time(ms) when ms >= 1000, do: gettext("≤ %{s} s", s: seconds(ms))
+  def time(ms), do: gettext("≤ %{ms} ms", ms: ms)
+
+  defp seconds(ms) when rem(ms, 1000) == 0, do: div(ms, 1000)
+  defp seconds(ms), do: ms / 1000
 
   defp share(_in_flight, nil), do: nil
   defp share(in_flight, cap) when cap > 0, do: min(round((in_flight || 0) * 100 / cap), 100)

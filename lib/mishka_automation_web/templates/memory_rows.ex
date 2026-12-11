@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
   The rows of the Control room's Memory runs part (#142), the template of
   `MishkaAutomation.MemoryWorkflow`'s table: a search box, then one row a memory workflow with its
   name (a master on All sites sees its site), its memory state, its runs in flight against its
-  cap and this minute's numbers (`MishkaAutomationWeb.Control.MemoryNumbers`, which every node's
+  cap and the last minute's numbers (`MishkaAutomationWeb.Control.MemoryNumbers`, which every node's
   numbers reach each second), and its controls: Pause and Move to durable while it runs in
   memory, Turn on again while it does not, Stop what is in flight, and its cap, which opens the
   workflow's Settings. Each control asks why first (`MishkaAutomationWeb.Control.Memory`).
@@ -128,7 +128,7 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
             <span>{gettext("Workflow")}</span>
             <span>{gettext("State")}</span>
             <span>{gettext("In flight / cap")}</span>
-            <span>{gettext("This minute")}</span>
+            <span>{gettext("Last minute")}</span>
             <span class="text-right">{gettext("Controls")}</span>
           </div>
 
