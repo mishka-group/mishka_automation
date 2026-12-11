@@ -233,7 +233,7 @@ defmodule MishkaAutomation.Connection.Calls do
     |> Ash.read(page: [limit: limit, count: true], tenant: connection.site_id, authorize?: false)
     |> case do
       {:ok, %{results: workflows, count: count}} ->
-        %{workflows: Enum.map(workflows, &used/1), count: count || 0}
+        %{workflows: Enum.map(workflows, &used/1), count: count}
 
       {:error, _error} ->
         %{workflows: [], count: 0}

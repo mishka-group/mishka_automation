@@ -193,7 +193,10 @@ defmodule MishkaAutomationWeb.Routes do
 
   An address with the connection's id in place of its slug still opens it, at its slug.
   """
-  @spec connection_path(%{slug: String.t(), site_id: String.t() | nil}, keyword()) :: String.t()
+  @spec connection_path(
+          %{:slug => String.t(), :site_id => String.t() | nil, optional(atom()) => term()},
+          keyword()
+        ) :: String.t()
   def connection_path(%{slug: slug, site_id: site_id}, opts \\ []) do
     path =
       "/admin/dashboard/automation/settings/connections/" <>

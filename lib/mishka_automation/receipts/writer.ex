@@ -222,7 +222,6 @@ defmodule MishkaAutomation.Receipts.Writer do
   end
 
   defp outcome(%Ash.BulkResult{error_count: failed} = bulk, site_id, rows, name, result) do
-    failed = failed || 0
     kept = length(rows) - failed
 
     if kept > 0 do

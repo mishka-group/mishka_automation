@@ -571,6 +571,13 @@ defmodule MishkaAutomation.Dev.Generator do
         batch_size: @chunk,
         return_records?: false,
         upsert?: false,
+        upsert_keys: nil,
+        upsert_condition: nil,
+        upsert_fields: nil,
+        return_skipped_upsert?: false,
+        identity: nil,
+        select: [],
+        touch_update_defaults?: true,
         tenant: nil,
         action_select: []
       })

@@ -4,9 +4,28 @@
 
 # gervaz's pagination handler, `use`d to change the page size of Load more, checks a page size its
 # own callers never pass as nil (MishkaGervaz.Table.Web.DataLoader.PaginationHandler.load_page/5).
-# phoenix_live_view's `JS.dispatch/2` has no @spec, so Dialyzer reads the `%JS{}` it returns with
-# its `ops` list open, which breaks `Phoenix.LiveView.JS.t()`'s own opaque `internal` type.
+#
+# phoenix_live_view's `JS.dispatch/2` and `JS.set_attribute/2,3` have no @spec, so Dialyzer reads
+# the `%JS{}` they return with its `ops` list open, which breaks `Phoenix.LiveView.JS.t()`'s own
+# opaque `internal` type.
+#
+# ash_lua's `AshLua.Eval.run/2` has a success typing narrower than its own `run_opts` spec: it
+# keeps only the manifest options (`manifest`, `otp_app`, `labels`…), so every call that also
+# passes `actor`, `tenant`, `lua` or `source`, as its docs ask, reads as one that never returns.
+#
+# Elixir's `MapSet.new/0` returns its struct's literal default while `MapSet.new/1,2`, `put/2` and
+# `Enum.into/2` return an OTP 29 `:sets` set, whose type is opaque (`MapSet` itself says it is
+# not opaque, on purpose). A set that starts empty and then grows holds both, which Dialyzer reads
+# as an opaque mismatch on every `member?/2` and `put/2` of it.
 [
   {"lib/mishka_automation_web/run/table_pages.ex", :guard_fail},
-  {"lib/mishka_automation_web/builder/parts.ex", :contract_with_opaque}
+  {"lib/mishka_automation_web/builder/parts.ex", :contract_with_opaque},
+  {"lib/mishka_automation_web/overview/parts.ex", :contract_with_opaque},
+  {"lib/mishka_automation/script.ex", :no_return},
+  {"lib/mishka_automation/hooks/saved_templates.ex", :call_without_opaque},
+  {"lib/mishka_automation/settings/installed.ex", :call_with_opaque},
+  {"lib/mishka_automation/settings/installed.ex", :call_without_opaque},
+  {"lib/mishka_automation/workflow/draft.ex", :call_with_opaque},
+  {"lib/mishka_automation/workflow/draft.ex", :call_without_opaque},
+  {"lib/mishka_automation_web/library/page.ex", :call_without_opaque}
 ]

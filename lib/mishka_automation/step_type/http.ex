@@ -534,9 +534,9 @@ defmodule MishkaAutomation.StepType.Http do
 
   defp idempotency(%{method: method, headers: headers}, %{key: key})
        when method not in ["GET", "HEAD"] and is_binary(key),
-       do: Map.put_new(headers || %{}, "idempotency-key", key)
+       do: Map.put_new(headers, "idempotency-key", key)
 
-  defp idempotency(%{headers: headers}, _context), do: headers || %{}
+  defp idempotency(%{headers: headers}, _context), do: headers
 
   defp expected?(status, []), do: status in 200..299
   defp expected?(status, expected), do: status in expected

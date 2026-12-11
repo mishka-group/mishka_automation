@@ -687,6 +687,8 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
     Process.put(@steps_key, steps)
   end
 
+  @spec fail!(atom(), String.t()) :: no_return()
+  @spec fail!(atom(), String.t(), term()) :: no_return()
   defp fail!(reason, message, limit \\ nil),
     do: throw({__MODULE__, %{reason: reason, limit: limit, message: message}})
 

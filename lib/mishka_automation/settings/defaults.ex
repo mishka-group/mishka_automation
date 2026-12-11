@@ -320,7 +320,11 @@ defmodule MishkaAutomation.Settings.Defaults do
   `max_run_seconds` and the site's `runs.max_seconds` of `defaults`, so a workflow may only lower
   its site's limit. `0` or empty on one side is no limit there, and the other side holds.
   """
-  @spec run_limit(integer() | nil, t()) :: pos_integer() | nil
+  @spec run_limit(integer() | nil, %{
+          :runs => %{max_seconds: integer() | nil},
+          optional(atom()) => term()
+        }) ::
+          pos_integer() | nil
   def run_limit(own, %{runs: %{max_seconds: site}}) do
     case Enum.filter([own, site], &(is_integer(&1) and &1 > 0)) do
       [] -> nil

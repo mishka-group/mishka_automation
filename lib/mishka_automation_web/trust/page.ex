@@ -332,7 +332,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   (`reason`) for its drawer, when, and the evidence kept with it. An entry `user` made is "You",
   "By you…".
   """
-  @spec entry(map(), map(), DateTime.t()) :: map()
+  @spec entry(map(), map() | nil, DateTime.t()) :: map()
   def entry(entry, user, now \\ DateTime.utc_now()) do
     name = (entry.workflow && entry.workflow.name) || gettext("A workflow")
     me = user && user.id

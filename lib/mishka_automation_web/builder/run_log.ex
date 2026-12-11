@@ -453,12 +453,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   def render(assigns) do
     graph = assigns.session.document
+    rows = rows(graph)
     node = Graph.get(graph, assigns.chosen)
 
     assigns =
       assign(assigns,
         run: assigns.overlay.run,
-        rows: rows(graph),
+        rows: rows,
         node: node,
         writable?: may_edit?(assigns),
         line_height: @line_height

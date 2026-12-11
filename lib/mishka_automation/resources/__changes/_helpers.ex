@@ -31,12 +31,13 @@ defmodule MishkaAutomation.Resources.Changes.Helpers do
       iex> MishkaAutomation.Resources.Changes.Helpers.remind_at(now, %{remind_after: 0})
       nil
   """
-  @spec remind_at(DateTime.t(), %{remind_after: non_neg_integer()}) :: DateTime.t() | nil
+  @spec remind_at(DateTime.t(), %{:remind_after => non_neg_integer(), optional(atom()) => term()}) ::
+          DateTime.t() | nil
   def remind_at(_now, %{remind_after: 0}), do: nil
   def remind_at(now, %{remind_after: minutes}), do: DateTime.add(now, minutes * 60, :second)
 
   @doc "The error a change returns when a level answer is refused, with the sentence the person reads."
-  @spec refuse_answer(String.t()) :: {:error, Ash.Error.Changes.InvalidAttribute.t()}
+  @spec refuse_answer(String.t()) :: {:error, Exception.t()}
   def refuse_answer(message) do
     {:error, Ash.Error.Changes.InvalidAttribute.exception(field: :answer, message: message)}
   end
@@ -53,7 +54,7 @@ defmodule MishkaAutomation.Resources.Changes.Helpers do
       iex> Helpers.own_site?(%{site_id: "site-1"}, "site-2")
       false
   """
-  @spec own_site?(%{site_id: term()} | nil, term()) :: boolean()
+  @spec own_site?(%{:site_id => term(), optional(atom()) => term()} | nil, term()) :: boolean()
   def own_site?(nil, _tenant), do: false
   def own_site?(%{site_id: nil}, _tenant), do: true
   def own_site?(%{site_id: site_id}, tenant), do: site_id == tenant

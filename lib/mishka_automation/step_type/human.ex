@@ -98,7 +98,7 @@ defmodule MishkaAutomation.StepType.Human do
   started the run (`:actor`), as `user:<id>`, and keeps them in `sandbox_for`, so nobody else sees
   or answers it, a master included (`MishkaAutomation.Resources.Validations.MayAnswer`).
   """
-  @spec decision(String.t(), t(), map(), map()) :: map()
+  @spec decision(String.t(), t() | map(), map(), map()) :: map()
   def decision(kind, settings, data, context) do
     now = Map.get(context, :now) || DateTime.utc_now()
     data = data || %{}

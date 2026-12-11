@@ -114,7 +114,10 @@ defmodule MishkaAutomation.Engine.Piece do
           optional(:timeout_ms) => pos_integer(),
           optional(:sandbox) => boolean(),
           optional(:stand_in) => map() | nil,
-          optional(:input) => map()
+          optional(:input) => map(),
+          optional(:origin) => MishkaAutomation.Engine.Origin.t() | nil,
+          optional(:log) => list(),
+          optional(:effects) => list()
         }
 
   @typedoc "What a piece answers."

@@ -552,7 +552,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def next_version(_workflow), do: 1
 
   @doc "The open card the newest run waits on, or nil."
-  @spec card(Workflow.t()) :: Wait.t() | nil
+  @spec card(%{:latest_run => map() | nil, optional(atom()) => term()}) :: Wait.t() | nil
   def card(%{latest_run: %{waits: [card | _rest]}}), do: card
   def card(_workflow), do: nil
 

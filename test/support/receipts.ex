@@ -67,6 +67,7 @@ defmodule MishkaAutomation.Test.Receipts do
       required: Keyword.get(opts, :required, @required),
       visibility: Keyword.get(opts, :visibility, ["admin:dashboard:automation:workflow"]),
       started_at: DateTime.add(finished_at, -4, :millisecond),
+      started_mono: System.monotonic_time(),
       finished_at: finished_at,
       elapsed_us: 4_120,
       node: node()

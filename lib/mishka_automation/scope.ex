@@ -42,8 +42,8 @@ defmodule MishkaAutomation.Scope do
   end
 
   @doc "Runs the twin of the update `action` on `record` as `actor`."
-  @spec update(Ash.Resource.record(), atom(), map(), map() | nil) ::
-          {:ok, Ash.Resource.record()} | {:error, term()}
+  @spec update(Ash.Resource.Record.t(), atom(), map(), map() | nil) ::
+          {:ok, Ash.Resource.Record.t()} | {:error, term()}
   def update(record, action, params \\ %{}, actor) do
     record
     |> data(actor)
@@ -52,7 +52,7 @@ defmodule MishkaAutomation.Scope do
   end
 
   @doc "Runs the twin of the destroy `action` on `record` as `actor`."
-  @spec destroy(Ash.Resource.record(), atom(), map() | nil, map()) :: :ok | {:error, term()}
+  @spec destroy(Ash.Resource.Record.t(), atom(), map() | nil, map()) :: :ok | {:error, term()}
   def destroy(record, action, actor, params \\ %{}) do
     record
     |> data(actor)
@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Scope do
   names the site in its `site_id`.
   """
   @spec create(Ash.Resource.t(), atom(), map(), map() | nil, String.t() | nil) ::
-          {:ok, Ash.Resource.record()} | {:error, term()}
+          {:ok, Ash.Resource.Record.t()} | {:error, term()}
   def create(resource, action, params, actor, site_id) do
     params = if master?(actor), do: Map.put(params, :site_id, site_id), else: params
 
