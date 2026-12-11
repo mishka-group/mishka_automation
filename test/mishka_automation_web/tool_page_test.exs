@@ -19,9 +19,9 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool
   alias MishkaAutomationWeb.Routes
-  alias MishkaCmsCoreWeb.Live.Admin.LivePage
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Test.Installer
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @create "automation_test:project:create"
   @destroy "automation_test:project:destroy"
@@ -51,6 +51,11 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       assert has_element?(view, "[data-testid=tool-facts]", label)
       assert has_element?(view, "[data-testid=tool-facts]", value)
     end
+
+    assert has_element?(
+             view,
+             ~s([data-testid=tool-way-link][href="#{Routes.step_type_path("cms.tool_call")}"])
+           )
 
     for {tab, testid} <- [
           {"calls", "tool-calls"},

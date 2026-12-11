@@ -104,11 +104,68 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
         mono: true
       },
       %{key: "builder", label: gettext("In the builder"), value: Record.in_builder(record)}
-    ]
+    ] ++ connection(record)
   end
 
-  defp plugin(%Record{plugin: nil}), do: gettext("Not installed")
-  defp plugin(%Record{plugin: app}), do: to_string(app)
+  defp plugin(%Record{plugin: nil, key: key}) do
+    case Parts.package(key) do
+      nil -> gettext("Not installed")
+      package -> plugin_link(%{id: package, label: gettext("Not installed")})
+    end
+  end
+
+  defp plugin(%Record{plugin: app}), do: plugin_link(%{id: to_string(app), label: to_string(app)})
+
+  attr(:id, :string, required: true)
+  attr(:label, :string, required: true)
+
+  defp plugin_link(assigns) do
+    ~H"""
+    <.link
+      navigate={Routes.plugin_path(@id)}
+      class="text-[#4f4bcc] underline decoration-[#d9d7d0] underline-offset-2"
+      data-testid="step-type-plugin-link"
+    >
+      {@label}
+    </.link>
+    """
+  end
+
+  defp connection(%Record{fields: fields}) do
+    case Enum.any?(fields, &(&1.name == :connection)) do
+      true ->
+        [
+          %{
+            key: "connection",
+            label: gettext("Needs a connection"),
+            value: connection_link(%{kinds: sent_kinds()})
+          }
+        ]
+
+      false ->
+        []
+    end
+  end
+
+  defp sent_kinds do
+    for info <- MishkaAutomation.Plugins.infos(:connection_kinds),
+        MishkaAutomation.Plugins.values(info.module).sends?,
+        do: info.label
+  end
+
+  attr(:kinds, :list, required: true)
+
+  defp connection_link(assigns) do
+    ~H"""
+    <.link
+      navigate={Routes.settings_path("connections")}
+      class="text-[#4f4bcc] underline decoration-[#d9d7d0] underline-offset-2"
+      data-testid="step-type-connection-link"
+    >
+      {gettext("One that is sent: %{kinds}", kinds: Enum.join(@kinds, ", "))}
+    </.link>
+    """
+  end
 
   defp output_none(%Record{missing?: true}),
     do: gettext("Its plugin is not installed, so nothing says what it hands on.")

@@ -576,6 +576,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   ## Overview
 
+  @tool_step "cms.tool_call"
+
   attr(:tool, :map, required: true)
   attr(:use, :map, required: true)
   attr(:off?, :boolean, required: true)
@@ -589,7 +591,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         path: path,
         group: group,
         peak: max(Enum.max(assigns.use.bars), 1),
-        way_cols: @way_cols
+        way_cols: @way_cols,
+        tool_step: @tool_step
       )
 
     ~H"""
@@ -663,8 +666,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         <.way
           name={gettext("A step in the builder")}
           where={gettext(~s(As a "Tool call" step, with its inputs as fields))}
-          link={gettext("Open the builder")}
-          navigate={Routes.workflows_path()}
+          link={gettext("Open the step type")}
+          navigate={Routes.step_type_path(@tool_step)}
         />
         <.way
           name={gettext("A tool of an AI step or a bot")}

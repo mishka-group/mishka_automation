@@ -88,7 +88,8 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
 
   @doc """
   The hook at `index` of the place `key`, with what the drawer says of it: its place, its order in
-  it, what it can do and where it comes from. Nil when there is none (a plugin turned off since).
+  it, what it can do, the place's note, where it comes from and its plugin's package (`plugin`, nil
+  when no package holds it). Nil when there is none (a plugin turned off since).
   """
   @spec hook([place()], String.t(), non_neg_integer()) :: map() | nil
   def hook(places, key, index) do
@@ -107,7 +108,9 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
         order: gettext("%{n} of %{total}", n: index + 1, total: length(hooks)),
         can: can(key, hook),
         does: does(key, hook),
-        from: from(hook)
+        note: place.text,
+        from: from(hook),
+        plugin: plugin(hook)
       }
     end
   end
@@ -125,6 +128,16 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
     case hook.module && Code.fetch_docs(hook.module) do
       {:docs_v1, _, _, _, %{"en" => doc}, _, _} -> doc |> String.split("\n\n") |> hd()
       _none -> gettext("A plugin on this event of the engine.")
+    end
+  end
+
+  defp plugin(%{own?: true}), do: "mishka_automation"
+  defp plugin(%{module: nil}), do: nil
+
+  defp plugin(%{module: module}) do
+    case Application.get_application(module) do
+      nil -> nil
+      app -> to_string(app)
     end
   end
 

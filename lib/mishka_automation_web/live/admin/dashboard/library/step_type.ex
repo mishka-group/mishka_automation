@@ -434,6 +434,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
             </div>
           </dl>
         </section>
+        <p
+          :if={@hook.note}
+          class="m-0 text-[12.5px] font-medium text-[#3a382f]"
+          data-testid="step-type-hook-note"
+        >
+          {@hook.note}
+        </p>
         <p class="m-0 rounded-xl bg-[#f2f1ec] px-3 py-2.5 text-xs font-medium text-[#5c5a54]">
           {gettext(
             "A hook is a plugin on an event of the engine. Another plugin can add its own hook in this place without a change to the engine."
@@ -441,6 +448,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         </p>
       </div>
       <:actions>
+        <Components.action_button
+          :if={@hook && @hook[:plugin]}
+          icon="plug"
+          navigate={Routes.plugin_path(@hook.plugin)}
+          data-testid="step-type-hook-plugin"
+        >
+          {gettext("Open its plugin")}
+        </Components.action_button>
         <Components.action_button
           phx-click={Windows.ask_close(@id)}
           data-testid="step-type-hook-close"

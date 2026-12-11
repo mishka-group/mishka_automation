@@ -248,6 +248,32 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     |> render_click()
 
     assert has_element?(view, "[data-testid=step-type-hook-can]", "It is the step")
+    assert has_element?(view, "[data-testid=step-type-hook-note]")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=step-type-hook-plugin][href="#{MishkaAutomationWeb.Routes.plugin_path("mishka_automation")}"])
+           )
+  end
+
+  test "Comes from the plugin links to the plugin, and Needs a connection to the connections",
+       ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=fact-plugin] a[href="#{MishkaAutomationWeb.Routes.plugin_path("mishka_automation")}"])
+           )
+
+    assert has_element?(view, "[data-testid=fact-connection]", "API key")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=step-type-connection-link][href="#{MishkaAutomationWeb.Routes.settings_path("connections")}"])
+           )
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay")
+    refute has_element?(view, "[data-testid=fact-connection]")
   end
 
   test "Try its form checks the output name and the settings, and saves nothing", ctx do
@@ -331,6 +357,12 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
     assert has_element?(view, "[data-testid=step-type-state]", "Missing")
     assert has_element?(view, "[data-testid=step-type-missing]", "1 workflow uses it")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=step-type-missing-plugin][href="#{MishkaAutomationWeb.Routes.plugin_path("seo")}"])
+           )
+
     refute has_element?(view, "[data-testid^=step-type-header-]")
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/seo.titles?tab=form")

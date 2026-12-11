@@ -72,6 +72,18 @@ defmodule MishkaAutomationWeb.StepType.Parts do
 
   defp entry(bg, fg, dot, label), do: %{bg: bg, fg: fg, dot: dot, label: label}
 
+  @doc """
+  The package a step type's key names (`"my_plugin"` of `"my_plugin.fetch"`), whose plugin page
+  shows it as not installed; nil for a core key, which has no dot.
+  """
+  @spec package(String.t()) :: String.t() | nil
+  def package(key) do
+    case String.split(key, ".", parts: 2) do
+      [package, _name] when package != "" -> package
+      _core -> nil
+    end
+  end
+
   @doc "The banner of a missing or a turned off step type; nothing for one that is on."
   attr(:record, Record, required: true)
   attr(:may_switch, :boolean, default: false)
@@ -92,6 +104,15 @@ defmodule MishkaAutomationWeb.StepType.Parts do
           @record.used_by || 0
         )}
       </span>
+      <:actions :if={package(@record.key)}>
+        <Components.action_button
+          icon="plug"
+          navigate={Routes.plugin_path(package(@record.key))}
+          data-testid="step-type-missing-plugin"
+        >
+          {gettext("Open its plugin")}
+        </Components.action_button>
+      </:actions>
     </Components.banner>
     """
   end
