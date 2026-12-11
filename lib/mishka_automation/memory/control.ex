@@ -15,8 +15,9 @@ defmodule MishkaAutomation.Memory.Control do
       (`MishkaAutomation.Memory.Triggers`), each dropped on the change's notice.
     * **a command**, which acts once: `cancel/1` stops the runs in flight of a site or a
       workflow, on this node at once and on every other through `"automation:memory"`, heard by
-      each other node's `MishkaAutomation.Memory.Keeper` (`stop/1`; this node's skips it). Each run is asked to stop with
-      `{:shutdown, :cancelled}`, which its watcher counts as `:cancelled` and releases.
+      each other node's `MishkaAutomation.Memory.Keeper` (`stop/1`; this node's skips it). Each run's
+      watcher asks it to stop (`MishkaAutomation.Memory.Watcher.cancel/2`), and counts it as
+      `:cancelled` however its end reaches the watcher.
 
   Nothing here names a process on another node. The presses are kept as
   `MishkaAutomation.MemoryAction` rows.
@@ -29,7 +30,7 @@ defmodule MishkaAutomation.Memory.Control do
       to stop, with `:scope`.
   """
 
-  alias MishkaAutomation.Memory.Admission
+  alias MishkaAutomation.Memory.{Admission, Watcher}
 
   @state "automation.memory.state"
   @states ~w(on paused durable)
@@ -78,12 +79,12 @@ defmodule MishkaAutomation.Memory.Control do
     count
   end
 
-  @doc "Asks this node's runs in flight of `scope` to stop; answers how many."
+  @doc "Asks the watchers of this node's runs in flight of `scope` to stop them; answers how many."
   @spec stop(scope()) :: non_neg_integer()
   def stop(scope) do
-    pids = Admission.pids(scope)
-    Enum.each(pids, &Process.exit(&1, {:shutdown, :cancelled}))
-    :telemetry.execute(@cancelled, %{count: length(pids)}, %{scope: scope})
-    length(pids)
+    tasks = Admission.tasks(scope)
+    Enum.each(tasks, fn {pid, partition} -> Watcher.cancel(Watcher.of(partition), pid) end)
+    :telemetry.execute(@cancelled, %{count: length(tasks)}, %{scope: scope})
+    length(tasks)
   end
 end

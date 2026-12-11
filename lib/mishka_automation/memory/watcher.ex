@@ -48,6 +48,14 @@ defmodule MishkaAutomation.Memory.Watcher do
   def of(partition), do: GenServer.whereis({:via, PartitionSupervisor, {@watch, partition}})
 
   @doc """
+  Asks `watcher` to stop its run `pid` with `{:shutdown, :cancelled}` and count it as
+  `:cancelled`, even when the run ended before the watcher could monitor it (a `:DOWN` with
+  `:noproc`). A run already given back is left alone.
+  """
+  @spec cancel(pid(), pid()) :: {:cancel, pid()}
+  def cancel(watcher, pid), do: send(watcher, {:cancel, pid})
+
+  @doc """
   Watches the run task `pid` of `run` (`t:MishkaAutomation.Memory.Admission.run/0`): writes it
   down and tells `watcher`. Called by the run's caller, once the task started.
   """
@@ -78,12 +86,23 @@ defmodule MishkaAutomation.Memory.Watcher do
       |> Admission.watched()
       |> Map.new(fn run -> {run.pid, watching(run.pid, run.deadline)} end)
 
-    {:ok, %{watched: watched, ending: MapSet.new(), ended: MapSet.new()}}
+    {:ok, %{watched: watched, ending: MapSet.new(), ended: MapSet.new(), cancelled: MapSet.new()}}
   end
 
   @impl true
   def handle_info({:watch, pid, deadline}, state) do
     {:noreply, %{state | watched: Map.put(state.watched, pid, watching(pid, deadline))}}
+  end
+
+  def handle_info({:cancel, pid}, state) do
+    case Map.has_key?(state.watched, pid) or Process.alive?(pid) do
+      true ->
+        Process.exit(pid, {:shutdown, :cancelled})
+        {:noreply, %{state | cancelled: MapSet.put(state.cancelled, pid)}}
+
+      false ->
+        {:noreply, state}
+    end
   end
 
   def handle_info({:ended, pid}, state),
@@ -105,9 +124,11 @@ defmodule MishkaAutomation.Memory.Watcher do
     if timer, do: Process.cancel_timer(timer)
 
     why =
-      if MapSet.member?(state.ended, pid),
-        do: :normal,
-        else: why(reason, MapSet.member?(state.ending, pid))
+      cond do
+        MapSet.member?(state.ended, pid) -> :normal
+        MapSet.member?(state.cancelled, pid) -> :cancelled
+        true -> why(reason, MapSet.member?(state.ending, pid))
+      end
 
     released(Admission.release(pid), why)
 
@@ -116,7 +137,8 @@ defmodule MishkaAutomation.Memory.Watcher do
        state
        | watched: watched,
          ending: MapSet.delete(state.ending, pid),
-         ended: MapSet.delete(state.ended, pid)
+         ended: MapSet.delete(state.ended, pid),
+         cancelled: MapSet.delete(state.cancelled, pid)
      }}
   end
 

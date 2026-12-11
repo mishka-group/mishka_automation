@@ -267,13 +267,17 @@ defmodule MishkaAutomation.Memory.Admission do
   @spec runs() :: [run()]
   def runs, do: :ets.select(@runs, [{{:_, :_, :"$1"}, [], [:"$1"]}])
 
-  @doc "The tasks of this node's runs in flight of a site (`{:site, id}`) or a workflow (`{:workflow, id}`)."
-  @spec pids({:site | :workflow, String.t()}) :: [pid()]
-  def pids({:site, site_id}),
-    do: :ets.select(@runs, [{{:"$1", :_, %{site_id: site_id}}, [], [:"$1"]}])
+  @doc """
+  The tasks of this node's runs in flight of a site (`{:site, id}`) or a workflow
+  (`{:workflow, id}`), each with its partition: `[{pid, partition}]`.
+  """
+  @spec tasks({:site | :workflow, String.t()}) :: [{pid(), non_neg_integer()}]
+  def tasks({:site, site_id}),
+    do: :ets.select(@runs, [{{:"$1", :"$2", %{site_id: site_id}}, [], [{{:"$1", :"$2"}}]}])
 
-  def pids({:workflow, workflow_id}),
-    do: :ets.select(@runs, [{{:"$1", :_, %{workflow_id: workflow_id}}, [], [:"$1"]}])
+  def tasks({:workflow, workflow_id}),
+    do:
+      :ets.select(@runs, [{{:"$1", :"$2", %{workflow_id: workflow_id}}, [], [{{:"$1", :"$2"}}]}])
 
   @doc """
   How many runs of `site_id` are in flight, or of the workflow with `{:workflow, id}`, or of this
