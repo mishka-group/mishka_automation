@@ -17,6 +17,10 @@
 # `Enum.into/2` return an OTP 29 `:sets` set, whose type is opaque (`MapSet` itself says it is
 # not opaque, on purpose). A set that starts empty and then grows holds both, which Dialyzer reads
 # as an opaque mismatch on every `member?/2` and `put/2` of it.
+#
+# The control map's Checks and Evals boxes read the sample numbers of `Control.Sample.guards/0`,
+# fixed above zero until the AI steps plugin records them, so their "all well" branch is dead
+# for now; the boxes are written for the real numbers.
 [
   {"lib/mishka_automation_web/run/table_pages.ex", :guard_fail},
   {"lib/mishka_automation_web/builder/parts.ex", :contract_with_opaque},
@@ -27,5 +31,6 @@
   {"lib/mishka_automation/settings/installed.ex", :call_without_opaque},
   {"lib/mishka_automation/workflow/draft.ex", :call_with_opaque},
   {"lib/mishka_automation/workflow/draft.ex", :call_without_opaque},
-  {"lib/mishka_automation_web/library/page.ex", :call_without_opaque}
+  {"lib/mishka_automation_web/library/page.ex", :call_without_opaque},
+  {"lib/mishka_automation_web/control/map.ex", :pattern_match}
 ]
