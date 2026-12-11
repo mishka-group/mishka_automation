@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   The workflow's own run limit is kept on the workflow (`max_run_seconds`), where its Settings tab
   reads it too: a draft that carries `limits.max_run_seconds` (the builder sets it beside the
   trigger, empty for the site's) sets it there and is kept without it, so the two never differ.
-  A draft without the key leaves the limit as it is. Its run mode (`limits.run_mode`, ADR 0015)
+  A draft without the key leaves the limit as it is. Its run mode (`limits.run_mode`, ADR 0017)
   is moved to the workflow's `run_mode` the same way: `"memory"` or `"durable"`. A workflow's first draft
   (`MishkaAutomation.Resources.Changes.StartDraft`) is put the same way, with `put/2`.
 

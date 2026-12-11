@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.MemoryStat do
   @moduledoc """
-  The minute summary of a memory workflow's runs on one node (#142, ADR 0015): how many started,
+  The minute summary of a memory workflow's runs on one node (#142, ADR 0017): how many started,
   ended well, failed, ran past their time, took too many steps and were refused, and the
   milliseconds they took in all. A memory run writes no row of its own; each node counts its
   runs in memory and writes one row a workflow each minute

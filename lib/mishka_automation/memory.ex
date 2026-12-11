@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Memory do
   @moduledoc """
-  Memory runs (#142, ADR 0015): the second run mode. A workflow whose `limits.run_mode` is
+  Memory runs (#142, ADR 0017): the second run mode. A workflow whose `limits.run_mode` is
   `"memory"` runs each start as one task that walks its published version's plan
   (`MishkaAutomation.Memory.Plan`, `MishkaAutomation.Memory.Run`) and ends. It writes no `Run`,
   `StepRun`, `Wait` or `Branch` row, queues no Oban job and starts no Durable execution, so a

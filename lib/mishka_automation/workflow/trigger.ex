@@ -181,7 +181,7 @@ defmodule MishkaAutomation.Workflow.Trigger do
 
     @doc """
     What a webhook's call is answered (`respond`), as `{words, stored value}`: at once that a run
-    started (`202`), or, for a memory workflow (ADR 0015), the run's own answer (`200` with the
+    started (`202`), or, for a memory workflow (ADR 0017), the run's own answer (`200` with the
     last step's output) once it ended.
     """
     @spec respond_options() :: [{String.t(), String.t()}]

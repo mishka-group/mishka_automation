@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   ## A memory workflow
 
-  A trigger of a workflow whose live version runs in memory (ADR 0015) starts a memory run
+  A trigger of a workflow whose live version runs in memory (ADR 0017) starts a memory run
   (`MishkaAutomation.Memory.Fire`) and stores no signal. Its `respond` says what the caller is
   answered: `started` at once, or `output` once the run ended.
 

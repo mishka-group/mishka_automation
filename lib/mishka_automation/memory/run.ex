@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Memory.Run do
   @moduledoc """
-  One memory run (#142, ADR 0015): walks a `MishkaAutomation.Memory.Plan` in the task it was
+  One memory run (#142, ADR 0017): walks a `MishkaAutomation.Memory.Plan` in the task it was
   started in, calling each step type's `run/2` with the settings the plan built, and ends. It
   writes no row, queues no job and starts no Durable execution.
 

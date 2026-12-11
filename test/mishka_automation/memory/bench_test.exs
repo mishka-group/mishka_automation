@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Memory.BenchTest do
   @moduledoc """
-  The memory-run benchmark (#142, ADR 0015): a condition, a Lua script and a log, the shape of a
+  The memory-run benchmark (#142, ADR 0017): a condition, a Lua script and a log, the shape of a
   small webhook workflow, started `AUTOMATION_MEMORY_RUNS` times (20,000) with at most
   `AUTOMATION_MEMORY_AT_ONCE` (2,000) in flight, on a site set to the node's ceilings. Excluded
   by default; run it alone:

@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Memory.Triggers do
   @moduledoc """
-  What a trigger's call needs of its trigger and its workflow, kept in memory (#142, ADR 0015),
+  What a trigger's call needs of its trigger and its workflow, kept in memory (#142, ADR 0017),
   so a webhook of a memory workflow reads no row: the trigger (its settings, switch, sealed
   secret) and its workflow's `state`, `level`, `live_mode` and `live_version_id`.
 

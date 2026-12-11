@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   The workflow's `run_mode` is written into the version's `limits.run_mode` (a restored version
   keeps its own and the workflow takes it), and `live_mode` follows, so a version keeps the mode
-  it was published with (ADR 0015). A memory version is refused, each finding an error on
+  it was published with (ADR 0017). A memory version is refused, each finding an error on
   `:draft`, when the site does not run memory workflows (`MishkaAutomation.Memory.on?/1`) or a
   step may not run in memory (`MishkaAutomation.Memory.Plan.findings/3`); a published one's plan
   is kept at once (`MishkaAutomation.Memory.Plan.put/1`).

@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Memory.Fire do
   @moduledoc """
-  A trigger of a memory workflow fires (#142, ADR 0015): the checks a durable fire makes
+  A trigger of a memory workflow fires (#142, ADR 0017): the checks a durable fire makes
   (`MishkaAutomation.Resources.Actions.Fire`) that need no row, then a memory run. It stores no
   `MishkaAutomation.Signal`: a fire that started nothing is counted and told
   (`MishkaAutomation.Memory.rejected/2`), and a failed run is kept among the workflow's last

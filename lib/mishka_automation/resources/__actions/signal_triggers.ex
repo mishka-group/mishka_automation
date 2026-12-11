@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   A CMS event a run caused sends that run's `origin` (`MishkaAutomation.Engine.Origin`) and one
   more than its depth, so events and signals count one chain.
 
-  A CMS event heard by a trigger of a memory workflow (ADR 0015) gets no job: it starts a memory
+  A CMS event heard by a trigger of a memory workflow (ADR 0017) gets no job: it starts a memory
   run at once, in the caller's process, from the node's cache of the trigger and its workflow
   (`MishkaAutomation.Memory.Fire`), and writes nothing; the one read of the listening triggers
   stays. A run a full limit refused is dropped and counted, or queued as a durable one when the

@@ -24,7 +24,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     * `tell_owner`: how its owner hears about failures and held runs;
     * `max_parallel_runs`, `step_retries` and `keep_days`: runs at the same time, the tries of a
       step that is safe to repeat, and how long run records are kept;
-    * `run_mode`: durable or memory (ADR 0015, `MishkaAutomation.Memory`). Unlike the others it
+    * `run_mode`: durable or memory (ADR 0017, `MishkaAutomation.Memory`). Unlike the others it
       holds from the next publish, which writes it into the version (`limits.run_mode`), so a
       version keeps the mode it was published with; `live_mode` is the live version's. Memory
       is refused on a site a master has not turned it on for
@@ -337,7 +337,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       public? true
       constraints one_of: [:durable, :memory]
 
-      description "How its next published version runs: `:durable` (a journal of rows and jobs) or `:memory` (one task, no rows, lost if the server stops; ADR 0015)."
+      description "How its next published version runs: `:durable` (a journal of rows and jobs) or `:memory` (one task, no rows, lost if the server stops; ADR 0017)."
     end
 
     attribute :live_mode, :atom do

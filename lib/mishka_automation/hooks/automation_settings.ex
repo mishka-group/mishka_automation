@@ -16,7 +16,7 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   settings page. Registered in `MishkaAutomation.Application`.
 
   It also declares the master-only list of the sites that may run workflows in memory
-  (`MishkaAutomation.Memory.sites_key/0`, ADR 0015) and, for each script language that is not on by default
+  (`MishkaAutomation.Memory.sites_key/0`, ADR 0017) and, for each script language that is not on by default
   (`MishkaAutomation.ScriptLanguage`, such as Elixir), the master-only list of the sites that may
   write it (`MishkaAutomation.ScriptLanguages.sites_key/1`, scope `:master`, site ids). It is not
   drawn on the CMS's settings page (`visible: false`), where it could only be typed as ids: a

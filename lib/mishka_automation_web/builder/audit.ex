@@ -109,7 +109,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         outside_unasked(document) ++
         repeat_unsafe(draft) ++
         ways_out(document, found, filled) ++
-        scripts(draft, ctx) ++ script_loops(document, ctx) ++ memory(draft, ctx) ++
+        scripts(draft, ctx) ++
+        script_loops(document, ctx) ++
+        memory(draft, ctx) ++
         sandbox(ctx, draft)
 
     checklist(own) ++ own
@@ -701,7 +703,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp tries(step), do: get_in(step, ["retry", "max_attempts"]) || 3
 
-  # Run mode (#142, ADR 0015): a workflow that runs in memory, every step that may not, with the
+  # Run mode (#142, ADR 0017): a workflow that runs in memory, every step that may not, with the
   # sentence `MishkaAutomation.Memory.Plan.findings/3` gives, and the site's switch. A publish
   # refuses the same. A draft that does not build has its own findings already.
   defp memory(%{"limits" => %{"run_mode" => "memory"}} = draft, ctx) do

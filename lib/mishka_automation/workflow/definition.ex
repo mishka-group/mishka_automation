@@ -163,7 +163,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         default: "durable",
         derives: "sanitize(trim, downcase) validate(enum=String[durable::memory])",
         doc:
-          "How its runs run: `durable` (rows, jobs, waits) or `memory` (one task, no row; `MishkaAutomation.Memory`, ADR 0015)."
+          "How its runs run: `durable` (rows, jobs, waits) or `memory` (one task, no row; `MishkaAutomation.Memory`, ADR 0017)."
 
       sub_field :memory, struct(),
         doc:

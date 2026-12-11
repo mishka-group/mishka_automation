@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Settings.Defaults do
   (`automation.scripts.max_ms`, `automation.scripts.max_mb`), never above the `script_ms` and
   `script_mb` ceilings (10 s, 64 MB). A script step may ask for less, never for more.
 
-  `memory` holds the limits of memory runs (`MishkaAutomation.Memory`, ADR 0015): how many of a
+  `memory` holds the limits of memory runs (`MishkaAutomation.Memory`, ADR 0017): how many of a
   site's run at once on this node (`at_once`, 500) and start in one second (`per_second`, 2,000),
   which a site sets on the Settings page (`automation.memory.at_once`,
   `automation.memory.per_second`), how long one may take (`max_run_ms`, 10 s), the longest Wait

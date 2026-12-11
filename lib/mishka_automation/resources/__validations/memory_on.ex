@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Resources.Validations.MemoryOn do
   @moduledoc """
-  A workflow is switched to memory runs (`run_mode: :memory`, ADR 0015) only on a site a master
+  A workflow is switched to memory runs (`run_mode: :memory`, ADR 0017) only on a site a master
   turned them on for (`MishkaAutomation.Memory.on?/1`): a memory run keeps no journal and is lost
   when the server stops, so a site admin may not choose it alone. Switching back to durable is
   always allowed. Read from the settings cache, no query.

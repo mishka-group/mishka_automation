@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Memory.Plan do
   @moduledoc """
-  A published version made ready to run in memory (#142, ADR 0015): its steps by id with their
+  A published version made ready to run in memory (#142, ADR 0017): its steps by id with their
   step type and their settings already built, its edges by `{from, on}`, the entry of each start
   and the limits a run of it keeps, so a memory run (`MishkaAutomation.Memory.Run`) builds and
   parses nothing.

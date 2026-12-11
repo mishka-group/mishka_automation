@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Memory.Stats do
   @moduledoc """
-  What this node keeps of its memory runs (#142, ADR 0015), all in public ETS tables the
+  What this node keeps of its memory runs (#142, ADR 0017), all in public ETS tables the
   `MishkaAutomation.Memory.Admission` process owns, written by the runs themselves with no
   process in between:
 
