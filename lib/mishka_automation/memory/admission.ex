@@ -45,16 +45,17 @@ defmodule MishkaAutomation.Memory.Admission do
   that keeps a failure's input.
   """
   @type run :: %{
-          pid: pid(),
-          partition: non_neg_integer(),
-          site_id: String.t(),
-          workflow_id: String.t(),
-          version_id: String.t(),
-          key: String.t(),
-          deadline: integer(),
-          started: integer(),
-          memory: map(),
-          input: map() | nil
+          required(:pid) => pid(),
+          required(:partition) => non_neg_integer(),
+          required(:site_id) => String.t(),
+          required(:workflow_id) => String.t(),
+          required(:version_id) => String.t(),
+          required(:key) => String.t(),
+          required(:deadline) => integer(),
+          required(:started) => integer(),
+          required(:memory) => map(),
+          required(:input) => map() | nil,
+          optional(:seen) => {String.t(), String.t()} | nil
         }
 
   @doc false
