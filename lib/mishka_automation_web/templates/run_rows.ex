@@ -28,8 +28,10 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
   Drawn by One workflow's Runs tab (its parts' `page` is `"automation.workflow.runs"`), it draws only the rows,
   inside the tab's own card, in the columns of that tab: Run, Result, the step it stopped or stands
-  at ("ran to the end"), Started by, When, Time and Cost; the tab draws the heading and the
-  footer.
+  at ("ran to the end"), Started by, When, Time and Cost; the tab draws the heading, and the
+  footer in the table's `table_footer` slot, which is handed the table's counts
+  (`MishkaGervaz.Table.Templates.Shared.table_counts/1`): a run that starts while the tab is open
+  comes in at the top and is counted.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -83,6 +85,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
     assigns =
       assigns
       |> assign(:parts, parts)
+      |> assign_new(:table_footer, fn -> [] end)
       |> assign(:grid, grid(@one, parts))
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:skeleton, @skeleton)
@@ -146,6 +149,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
           </div>
         </div>
       </div>
+      {render_slot(@table_footer, Shared.table_counts(@state))}
       {Shared.render_overlays(assigns)}
     </div>
     """

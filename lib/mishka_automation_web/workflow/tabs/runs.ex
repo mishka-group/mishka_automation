@@ -4,12 +4,14 @@
 
 defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   @moduledoc """
-  The Runs tab of One workflow (#56): its latest 12 runs in the Runs page's table
+  The Runs tab of One workflow (#56): its latest 12 runs, and each run that starts while the tab
+  is open at the top, in the Runs page's table
   (`MishkaAutomationWeb.Run.Table`, with the columns and actions other extensions add on
   `automation.workflow.runs`) kept to this workflow and drawn in the tab's own columns
   (`MishkaAutomationWeb.Templates.RunRows`), one result at a time from a segmented control whose
   every choice carries its count from one grouped read (`run_counts`), and the way to all its runs
-  on the Runs page (its `workflow` filter).
+  on the Runs page (its `workflow` filter). Its foot says how many rows the table shows, as the
+  table counts them, never the 12 it read first.
   """
 
   use Phoenix.LiveComponent
@@ -42,7 +44,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   def update(assigns, socket) do
     new_socket =
       socket
-      |> assign(workflow: assigns.record, context: assigns.context, latest: @latest)
+      |> assign(workflow: assigns.record, context: assigns.context)
       |> assign_new(:result, fn -> "all" end)
       |> assign_new(:parts, fn ->
         Table.parts(MishkaAutomation.Events.workflow_runs_page(), assigns.context)
@@ -126,26 +128,37 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
         current_user={@context.actor}
         url_state={@url_state}
         parts={@parts}
-      />
-      <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3">
-        <span class="text-xs font-medium text-[#6f6d68]" data-testid="workflow-runs-foot">
-          {gettext("Showing the latest %{n}. Older runs are kept for %{days} days.",
-            n: @latest,
-            days: @workflow.keep_days
-          )}
-        </span>
-        <.link
-          :if={(@workflow.run_count || 0) > 0}
-          navigate={MishkaAutomationWeb.Routes.workflow_runs_path(@workflow.id)}
-          class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
-          data-testid="runs-all"
-        >
-          {gettext("All runs of this workflow")}
-        </.link>
-      </div>
+      >
+        <:foot :let={counts}>
+          <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3">
+            <span class="text-xs font-medium text-[#6f6d68]" data-testid="workflow-runs-foot">
+              {foot(counts.shown, @workflow.keep_days)}
+            </span>
+            <.link
+              :if={(@workflow.run_count || 0) > 0}
+              navigate={MishkaAutomationWeb.Routes.workflow_runs_path(@workflow.id)}
+              class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
+              data-testid="runs-all"
+            >
+              {gettext("All runs of this workflow")}
+            </.link>
+          </div>
+        </:foot>
+      </Table.table>
     </section>
     """
   end
+
+  # The rows the table shows, counted by the table: the latest it read, and every run that came in
+  # at the top while the tab was open.
+  defp foot(0, days), do: gettext("Older runs are kept for %{days} days.", days: days)
+
+  defp foot(shown, days),
+    do:
+      gettext("Showing the latest %{n}. Older runs are kept for %{days} days.",
+        n: shown,
+        days: days
+      )
 
   defp options(counts) do
     [

@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.Run.Table do
         <:filters :let={table}>… the page's own filter row, the table's filters drawn with
           MishkaAutomationWeb.PageFilters.filter/1 …</:filters>
         <:head>… the card's heading …</:head>
+        <:foot :let={counts}>… One workflow's foot: counts.shown, the rows the view shows …</:foot>
       </Run.Table.table>
 
   The page builds `url_state` with `MishkaCmsCoreWeb.Live.Admin.UrlNames` and `names/1`, and keeps
@@ -164,6 +165,7 @@ defmodule MishkaAutomationWeb.Run.Table do
   attr(:parts, :map, default: nil)
   slot(:filters)
   slot(:head)
+  slot(:foot, doc: "Under the rows, handed the table's counts; One workflow's Runs tab draws it.")
 
   @spec table(map()) :: Phoenix.LiveView.Rendered.t()
   def table(assigns) do
@@ -179,6 +181,7 @@ defmodule MishkaAutomationWeb.Run.Table do
     >
       <:filter_actions :let={table} parts={@parts}>{render_slot(@filters, table)}</:filter_actions>
       <:before_table>{render_slot(@head)}</:before_table>
+      <:table_footer :let={counts}>{render_slot(@foot, counts)}</:table_footer>
     </.live_component>
     """
   end
