@@ -53,6 +53,12 @@ _Avoid_: plugin (for a hook), callback, listener (unless it is a trigger's)
 A versioned graph stored as data: steps, branches, capped loops, waits, fan-out and human steps.
 _Avoid_: flow, pipeline, automation, scenario
 
+**Workflow input**:
+A named value a run starts with ("What a run starts with" on the builder's Workflow tab: name,
+label, type, required, default), kept in the draft's `inputs` and checked when a run starts
+(`MishkaAutomation.Schema`); a step reads it as `input.<name>`.
+_Avoid_: parameter, argument, payload
+
 **Step**:
 One node of a workflow; its type is a Jido Action with a schema, registered on `automation:steps`.
 _Avoid_: node, task, action (when meaning the node)
