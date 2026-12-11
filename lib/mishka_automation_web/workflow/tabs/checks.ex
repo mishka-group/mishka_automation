@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
           <Components.action_button
             icon="plus"
             href={Routes.builder_path(@workflow.id)}
+            class={Components.wide_only()}
             data-testid="checks-add"
           >
             {gettext("Add a check")}

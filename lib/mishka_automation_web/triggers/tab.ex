@@ -515,7 +515,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           <.link
             :if={trigger.from_draft}
             href={Routes.builder_path(@record.id)}
-            class="mk-b2 inline-flex h-9 items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
+            class="mk-b2 inline-flex max-[640px]:hidden h-9 items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
             data-testid="trigger-edit-builder"
           >
             <Components.glyph name="edit" size={14} />{gettext("Edit in the builder")}

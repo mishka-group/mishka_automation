@@ -665,6 +665,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       </RecordPage.head>
       <LivePage.live_band held={@live_held} testid="page-live-band" />
 
+      <Components.phone_builder_note :if={@may.edit} />
       <Origin.line origin={@origin} />
       <Parts.banner banner={@banner} workflow={@workflow} may={@may} />
       <PageParts.part

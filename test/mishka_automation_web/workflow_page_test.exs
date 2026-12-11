@@ -160,6 +160,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert render(view) =~ "of the last 20 finished well"
   end
 
+  test "on a phone the builder is not offered, and a note says why", ctx do
+    workflow = draft!(ctx)
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "[data-testid=phone-builder-note].hidden", "needs a wide screen")
+    assert has_element?(view, "[data-testid=workflow-open-builder].max-\\[640px\\]\\:hidden")
+    assert has_element?(view, "[data-testid=workflow-to-do-sandbox-action]")
+  end
+
   test "running: the run's number, its step and Follow the run", ctx do
     workflow = live!(ctx)
     run = run!(ctx, workflow, %{state: "running", current_step_id: "fetch"})

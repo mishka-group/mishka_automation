@@ -13,12 +13,12 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Routes
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.StepType.Parts, as: StepTypeParts
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.{Actions, Page, Sample}
-  alias MishkaAutomationWeb.Design
   alias MishkaCmsCoreWeb.Live.Admin.Windows
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -112,6 +112,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       <Components.action_button
         :if={@may.edit}
         href={Routes.builder_path(@workflow.id)}
+        class={Components.wide_only()}
         data-testid="workflow-open-builder"
       >
         {gettext("Open the builder")}
@@ -131,6 +132,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         variant={:primary}
         icon="edit"
         href={Routes.builder_path(@workflow.id)}
+        class={Components.wide_only()}
         data-testid="workflow-edit"
       >
         {gettext("Edit in the builder")}
@@ -402,6 +404,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     <Components.action_button
       :if={@may.edit}
       href={Routes.builder_path(@workflow.id)}
+      class={Components.wide_only()}
       data-testid={"workflow-to-do-#{@item.key}-action"}
     >
       {gettext("Open the builder")}
@@ -689,6 +692,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           :if={@it}
           variant={:primary}
           href={Routes.builder_path(@workflow.id, step: @it.id)}
+          class={Components.wide_only()}
           data-testid="step-drawer-builder"
         >
           {gettext("Open this step in the builder")}
@@ -761,6 +765,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         <Components.action_button
           variant={:primary}
           href={Routes.builder_path(@workflow.id)}
+          class={Components.wide_only()}
           data-testid="version-drawer-builder"
         >
           {gettext("Open in the builder")}

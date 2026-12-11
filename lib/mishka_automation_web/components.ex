@@ -45,6 +45,30 @@ defmodule MishkaAutomationWeb.Components do
     do:
       "text-[13px] leading-[1.45] [--text-xs--line-height:1.45] [--text-sm--line-height:1.45] [--text-base--line-height:1.45] [--text-lg--line-height:1.45] [--text-xl--line-height:1.45] [--text-2xl--line-height:1.45] [&_button]:leading-[normal] [&_[role=tab]]:leading-[normal]"
 
+  @doc """
+  The class of a control that opens the workflow builder: hidden on a phone (below 640px), where
+  the builder is not offered (#78) and `phone_builder_note/1` says why.
+  """
+  @spec wide_only() :: String.t()
+  def wide_only, do: "max-[640px]:hidden"
+
+  @doc "The note a phone shows in place of the builder's buttons (#78); nothing on a wide screen."
+  attr(:testid, :string, default: "phone-builder-note")
+
+  def phone_builder_note(assigns) do
+    ~H"""
+    <p
+      class="m-0 hidden items-start gap-2 rounded-[12px] border border-[#ecebe6] bg-[#faf9f6] px-3.5 py-3 text-[12.5px] font-medium text-[#5c5a54] max-[640px]:flex"
+      data-testid={@testid}
+    >
+      <.glyph name="info" size={15} class="mt-px text-[#6f6d68]" />
+      {gettext(
+        "The builder needs a wide screen. On a phone you can read a workflow, run it, pause it and answer its cards."
+      )}
+    </p>
+    """
+  end
+
   @doc "The design's serif, the font of a page's title."
   @spec serif_font() :: String.t()
   def serif_font, do: @serif

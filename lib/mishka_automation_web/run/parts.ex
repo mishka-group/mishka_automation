@@ -182,6 +182,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
                 group: @at.group
               )
             }
+            class={MishkaAutomationWeb.Components.wide_only()}
             data-testid="run-open-step"
           >
             {gettext("Open the step in the builder")}
