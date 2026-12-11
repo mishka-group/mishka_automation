@@ -38,17 +38,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
 
   def update(%{heard: _message}, socket), do: {:ok, socket}
 
-  def update(assigns, socket) do
-    new_socket =
-      socket
-      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
-      |> read()
-
-    {:ok, new_socket}
-  end
-
-  defp read(%{assigns: %{plugins: nil}} = socket), do: fresh(socket)
-  defp read(socket), do: socket
+  def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :plugins, &fresh/1)}
 
   defp fresh(socket) do
     site_id = socket.assigns.context[:site_id]

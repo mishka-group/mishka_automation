@@ -18,6 +18,32 @@ defmodule MishkaAutomationWeb.Settings.Frame do
 
   alias MishkaAutomationWeb.Components
 
+  @given [:id, :part, :record, :context]
+
+  @doc """
+  A part's socket with what the page hands every part (`MishkaCmsCoreWeb.Live.Admin.LivePage`):
+  its `id`, its `part`, the `record` it shows and the page's `context`.
+  """
+  @spec given(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def given(socket, assigns), do: assign(socket, Map.take(assigns, @given))
+
+  @doc """
+  A part's `update/2` for what the page hands it: `given/2`, then the part's own `fresh` read of
+  what it shows, once: while its assign `key` is still `nil` (`mount/1` puts it so), never again
+  on a later update.
+  """
+  @spec open(Phoenix.LiveView.Socket.t(), map(), atom(), (Phoenix.LiveView.Socket.t() ->
+                                                            Phoenix.LiveView.Socket.t())) ::
+          Phoenix.LiveView.Socket.t()
+  def open(socket, assigns, key, fresh) do
+    given = given(socket, assigns)
+
+    case given.assigns[key] do
+      nil -> fresh.(given)
+      _read -> given
+    end
+  end
+
   @doc """
   A part's card: the title (Space Grotesk, 16px), the line under it and the `tools` on the right,
   then the body. `flush` draws the head padded and the body edge to edge, for a table, its head

@@ -39,19 +39,9 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   @impl true
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
 
-  def update(assigns, socket) do
-    new_socket =
-      socket
-      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
-      |> read()
+  def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :people, &fresh/1)}
 
-    {:ok, new_socket}
-  end
-
-  defp read(%{assigns: %{people: nil}} = socket),
-    do: assign(socket, :people, people(socket.assigns.context[:site_id]))
-
-  defp read(socket), do: socket
+  defp fresh(socket), do: assign(socket, :people, people(socket.assigns.context[:site_id]))
 
   defp heard(socket, {:form_saved, _mode, %StandInForm{setting: setting}}) do
     Toast.send_toast(:ok, saved_text(setting, socket.assigns.context[:site_id]))

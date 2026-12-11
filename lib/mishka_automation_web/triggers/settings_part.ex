@@ -71,7 +71,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
   def update(assigns, socket) do
     new_socket =
       socket
-      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
+      |> Frame.given(assigns)
       |> follow()
       |> first_read()
 

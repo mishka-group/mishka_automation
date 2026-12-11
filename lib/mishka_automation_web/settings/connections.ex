@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Settings.Connections do
   def update(%{heard: message}, socket), do: {:ok, heard(socket, message)}
 
   def update(assigns, socket),
-    do: {:ok, assign(socket, Map.take(assigns, [:id, :part, :record, :context]))}
+    do: {:ok, Frame.given(socket, assigns)}
 
   defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
     Toast.send_toast(:ok, gettext(~s("%{name}" was saved.), name: to_string(name)))

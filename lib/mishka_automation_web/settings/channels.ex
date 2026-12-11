@@ -31,17 +31,9 @@ defmodule MishkaAutomationWeb.Settings.Channels do
   @impl true
   def update(%{heard: _message}, socket), do: {:ok, socket}
 
-  def update(assigns, socket) do
-    new_socket =
-      socket
-      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
-      |> read()
+  def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :connections, &fresh/1)}
 
-    {:ok, new_socket}
-  end
-
-  defp read(%{assigns: %{connections: nil, context: %{site_id: site_id}}} = socket)
-       when is_binary(site_id) do
+  defp fresh(%{assigns: %{context: %{site_id: site_id}}} = socket) when is_binary(site_id) do
     names = for %{connection: name} <- Sample.channels(), name != nil, do: name
 
     found =
@@ -53,8 +45,7 @@ defmodule MishkaAutomationWeb.Settings.Channels do
     assign(socket, :connections, Map.new(found, &{to_string(&1.name), &1}))
   end
 
-  defp read(%{assigns: %{connections: nil}} = socket), do: assign(socket, :connections, %{})
-  defp read(socket), do: socket
+  defp fresh(socket), do: assign(socket, :connections, %{})
 
   @impl true
   def handle_event("missing", _params, socket) do
