@@ -184,7 +184,7 @@ defmodule MishkaAutomation.TriggerTest do
     {:ok, trigger} =
       add(ctx, %{type: "event", settings: %{"event" => "cms_core:media:after_create"}})
 
-    assert trigger.title == "Media: After create"
+    assert trigger.title == "Media: after create (one action)"
     assert is_nil(trigger.next_at)
 
     {:ok, edited} =

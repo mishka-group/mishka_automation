@@ -23,6 +23,16 @@ defmodule MishkaAutomation.Triggers.Taps do
   set. When a node starts, the Trigger's `:listen_all` (`@reboot`) reads every site's set in one
   query (`sync_all/0`); a node that starts later asks the others for theirs.
 
+  ## Any way
+
+  A trigger on an "any way" key (`"cms_core:media:any_create"`,
+  `MishkaAutomation.Triggers.Events`) taps every event that key covers
+  (`MishkaAutomation.Triggers.Events.covers/1`): the table keeps, for each tapped event and site,
+  the trigger keys it reaches, so `after_master_form_upload` reaches the triggers on itself and on
+  `any_create`, each key one `:listening` read. A write fires one `after_<action>` event, so a
+  trigger starts once for it. When Discovery scans again the sites' sets are put again, so a key
+  covers the actions the code has now.
+
   ## The taps
 
   When the first site starts listening on an event, the event gets a tap: a module made at run
@@ -125,9 +135,21 @@ defmodule MishkaAutomation.Triggers.Taps do
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
-  @doc "Whether `site_id` has an active trigger on `event`, on this node. One ETS lookup."
+  @doc "Whether `site_id` has an active trigger that `event` reaches, on this node. One ETS lookup."
   @spec listening?(String.t(), String.t()) :: boolean()
   def listening?(event, site_id), do: :ets.member(@table, {event, site_id})
+
+  @doc """
+  The trigger keys of `site_id` that `event` reaches, on this node (see "Any way"): `[event]` for
+  a trigger on the event itself, an "any way" key that covers it, both, or `[]`. One ETS lookup.
+  """
+  @spec reaches(String.t(), String.t()) :: [String.t()]
+  def reaches(event, site_id) do
+    case :ets.lookup(@table, {event, site_id}) do
+      [{_key, keys}] -> keys
+      [] -> []
+    end
+  end
 
   @doc """
   The module of `event`'s tap. It exists only while the event is tapped. Its name is an atom, so
@@ -200,19 +222,26 @@ defmodule MishkaAutomation.Triggers.Taps do
   defp hear(event, nil, _data, _origin), do: told(event, nil, :no_site, 0)
 
   defp hear(event, site_id, data, origin) do
-    case {listening?(event, site_id), Switch.on?(site_id)} do
-      {false, _on?} -> told(event, site_id, :not_listening, 0)
-      {true, false} -> told(event, site_id, :off, 0)
-      {true, true} -> deep_enough(event, site_id, data, origin)
+    case reaches(event, site_id) do
+      [] -> told(event, site_id, :not_listening, 0)
+      keys -> switched_on(keys, event, site_id, data, origin)
     end
   end
 
-  defp deep_enough(event, site_id, data, nil), do: hand_over(event, site_id, data, nil)
+  defp switched_on(keys, event, site_id, data, origin) do
+    case Switch.on?(site_id) do
+      false -> told(event, site_id, :off, 0)
+      true -> deep_enough(keys, event, site_id, data, origin)
+    end
+  end
 
-  defp deep_enough(event, site_id, data, origin) do
+  defp deep_enough(keys, event, site_id, data, nil),
+    do: hand_over(keys, event, site_id, data, nil)
+
+  defp deep_enough(keys, event, site_id, data, origin) do
     case Origin.too_deep(origin, Origin.limit(site_id)) do
       :ok ->
-        hand_over(event, site_id, data, origin)
+        hand_over(keys, event, site_id, data, origin)
 
       {:too_deep, depth, limit} ->
         Origin.stopped(%{
@@ -228,9 +257,10 @@ defmodule MishkaAutomation.Triggers.Taps do
     end
   end
 
-  defp hand_over(event, site_id, data, origin) do
+  defp hand_over(keys, event, site_id, data, origin) do
     task = fn ->
-      queued = Events.heard(event, data, %{site_id: site_id, origin: origin})
+      meta = %{site_id: site_id, origin: origin}
+      queued = keys |> Enum.map(&Events.heard(&1, data, meta)) |> Enum.sum()
       told(event, site_id, :queued, queued)
     end
 
@@ -265,7 +295,7 @@ defmodule MishkaAutomation.Triggers.Taps do
       self()
     )
 
-    {:ok, %{sites: %{}, events: %{}}, {:continue, :ask}}
+    {:ok, %{sites: %{}, covered: %{}, events: %{}}, {:continue, :ask}}
   end
 
   @doc false
@@ -318,8 +348,12 @@ defmodule MishkaAutomation.Triggers.Taps do
   end
 
   def handle_info(:rediscovered, state) do
-    for event <- Map.keys(state.events), not tapped?(event), do: tap(event)
-    {:noreply, state}
+    new_state =
+      Enum.reduce(state.sites, state, fn {site_id, events}, acc ->
+        put_site(acc, site_id, events)
+      end)
+
+    {:noreply, new_state}
   end
 
   def handle_info(_message, state), do: {:noreply, state}
@@ -344,34 +378,54 @@ defmodule MishkaAutomation.Triggers.Taps do
   defp heal(_status, _name, _event, _listening?), do: :ok
 
   defp put_site(state, site_id, events) do
-    old = Map.get(state.sites, site_id, %{})
+    old = Map.get(state.covered, site_id, %{})
+    covered = cover(events)
 
-    for {event, _how} <- old,
-        not is_map_key(events, event),
+    for {event, keys} <- covered, do: :ets.insert(@table, {{event, site_id}, keys})
+
+    for {event, _keys} <- old,
+        not is_map_key(covered, event),
         do: :ets.delete(@table, {event, site_id})
-
-    for {event, how} <- events, do: :ets.insert(@table, {{event, site_id}, how})
 
     counts =
       state.events
       |> drop_site(Map.keys(old), site_id)
-      |> add_site(Map.keys(events), site_id)
+      |> add_site(Map.keys(covered), site_id)
 
     for event <- Map.keys(state.events), not is_map_key(counts, event), do: untap(event)
 
-    for event <- Map.keys(events),
+    for event <- Map.keys(covered),
         not is_map_key(state.events, event) or not tapped?(event),
         do: tap(event)
 
     :telemetry.execute(@synced, %{events: map_size(events)}, %{site_id: site_id})
 
-    sites =
+    new_state =
       case events == %{} do
-        true -> Map.delete(state.sites, site_id)
-        false -> Map.put(state.sites, site_id, events)
+        true ->
+          %{
+            state
+            | sites: Map.delete(state.sites, site_id),
+              covered: Map.delete(state.covered, site_id)
+          }
+
+        false ->
+          %{
+            state
+            | sites: Map.put(state.sites, site_id, events),
+              covered: Map.put(state.covered, site_id, covered)
+          }
       end
 
-    %{state | sites: sites, events: counts}
+    %{new_state | events: counts}
+  end
+
+  defp cover(events) do
+    for key <- events |> Map.keys() |> Enum.sort(),
+        event <- Events.covers(key),
+        reduce: %{} do
+      covered -> Map.update(covered, event, [key], &(&1 ++ [key]))
+    end
   end
 
   defp drop_site(counts, events, site_id) do

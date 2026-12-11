@@ -987,7 +987,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       assert has_element?(
                view,
-               "[data-testid=trigger-setup] input[role=combobox][value='Media: After create · cms_core:media:after_create']"
+               "[data-testid=trigger-setup] input[role=combobox][value='Media: after create (one action) · cms_core:media:after_create']"
              )
 
       picker =
@@ -1005,7 +1005,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert has_element?(
                view,
                "[data-testid=trigger-setup] [role=option]",
-               "Media: After update"
+               "Media: after update (one action)"
              )
 
       view

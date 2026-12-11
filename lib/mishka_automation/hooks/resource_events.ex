@@ -72,33 +72,59 @@ defmodule MishkaAutomation.Hooks.ResourceEvents do
 
   defp events(resource) do
     actions = Ash.Resource.Info.actions(resource)
-    after_events(resource, actions) ++ before_events(resource, actions)
+    after_events(resource) ++ before_events(resource, actions)
   end
 
-  defp after_events(resource, actions) do
+  defp after_events(resource) do
+    ways = ways(resource)
+    names = Enum.flat_map(@written, &Map.get(ways, &1, []))
+
+    case Map.has_key?(ways, :create) or Map.has_key?(ways, :update) do
+      true -> names ++ [PluginHook.save_event_name(resource)]
+      false -> names
+    end
+  end
+
+  @doc """
+  The `"<app>:<resource>:after_<action>"` events the core's notifier fires on `resource`, by the
+  kind of action: `%{create: [...], update: [...], destroy: [...]}`, a kind with no action left
+  out. `%{}` for a resource without the notifier. An "any way" choice of the trigger picker
+  (`MishkaAutomation.Triggers.Events`) taps every event of one kind: `:destroy` holds a destroy
+  that archives (Page's `:destroy`) and one that deletes alike, as the notifier fires both.
+  """
+  @spec ways(module()) :: %{optional(:create | :update | :destroy) => [String.t(), ...]}
+  def ways(resource) do
     case PluginHook in Ash.Resource.Info.notifiers(resource) do
       true ->
-        written = Enum.filter(actions, &(&1.type in @written))
-        saved? = Enum.any?(written, &(&1.type in [:create, :update]))
-        names = Enum.map(written, &PluginHook.event_name(resource, &1.name))
-
-        case saved? do
-          true -> names ++ [PluginHook.save_event_name(resource)]
-          false -> names
+        for action <- Ash.Resource.Info.actions(resource),
+            action.type in @written,
+            reduce: %{} do
+          ways ->
+            name = PluginHook.event_name(resource, action.name)
+            Map.update(ways, action.type, [name], &(&1 ++ [name]))
         end
 
       false ->
-        []
+        %{}
     end
+  end
+
+  @doc """
+  The name `what` takes on `resource` beside the core's own (`"<app>:<resource>:<what>"`), as
+  `PluginHook.event_name/2` spells the app and the resource: `named(Media, "any_create")` is
+  `"cms_core:media:any_create"`.
+  """
+  @spec named(module(), String.t()) :: String.t()
+  def named(resource, what) do
+    [app, thing | _after] = String.split(PluginHook.event_name(resource, :x), ":")
+    "#{app}:#{thing}:#{what}"
   end
 
   defp before_events(resource, actions) do
     for action <- actions,
         action.type in @written,
-        Enum.any?(Map.get(action, :changes, []), &before_hook?/1) do
-      [app, thing | _after] = String.split(PluginHook.event_name(resource, action.name), ":")
-      "#{app}:#{thing}:before_#{action.name}"
-    end
+        Enum.any?(Map.get(action, :changes, []), &before_hook?/1),
+        do: named(resource, "before_#{action.name}")
   end
 
   defp before_hook?(%Ash.Resource.Change{change: {PluginBeforeHook, _opts}}), do: true

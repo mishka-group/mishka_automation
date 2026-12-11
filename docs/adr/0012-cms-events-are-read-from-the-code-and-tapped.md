@@ -51,3 +51,28 @@ change in the core.
 - "Answer the caller" (#146) is not built: it needs in-memory runs (#142).
 - Tests: `test/mishka_automation/triggers/taps_test.exs` (with the test extension
   `test/support/probe_shop.ex`), `test/mishka_automation/triggers/fire_test.exs`.
+
+## Amendment, 2026-12-11: a resource's "any way" choices
+
+A workflow on "Media: After create" never started when someone uploaded a file: the upload runs
+Media's `:master_form_upload` (a site admin's `:form_upload`), and the core's notifier fires one
+event per action, so `cms_core:media:after_create` fires only for the plain `:create` no screen
+runs. A person cannot know which action their screen uses. The core keeps "one event is one
+action"; Automation covers it:
+
+1. **Each resource with the notifier offers "any way" choices first**:
+   `"<app>:<resource>:any_create"` ("Media: created (any way)"), `any_update` ("changed"),
+   the core's own `after_save` ("created or changed") and `any_destroy` ("removed"), one per kind
+   of action the resource has. Then each `after_<action>`, labelled "Media: after
+   master_form_upload (one action)". An "any way" key is no event: `Triggers.Events.covers/1`
+   gives the `after_<action>` events of its kind, read from the resource's actions
+   (`Hooks.ResourceEvents.ways/1`); its fields are the resource's.
+2. **Taps are on the covered events.** `Taps` keeps, for each tapped event and site, the trigger
+   keys it reaches (`Taps.reaches/2`); a heard event runs one `:listening` read per key. A write
+   runs one action and fires one `after_<action>` event, and `after_save` is never covered, so a
+   trigger starts once per write. When Discovery scans again, the sites' sets are put again, so a
+   key covers the actions the code has now.
+3. The loop guard is unchanged: the origin goes with every key the event reaches.
+
+Tests: `taps_test.exs` ("any way, or one action"), `loop_guard_test.exs` (an "any way" trigger's
+own change through another action is skipped).

@@ -142,6 +142,21 @@ defmodule MishkaAutomation.Triggers.LoopGuardTest do
       assert log =~ "did not start workflow #{flow_id}: it was caused by its own run"
     end
 
+    test "an \"any way\" trigger runs once too: its own change through another action is skipped",
+         ctx do
+      trigger = %{"type" => "event", "settings" => %{"event" => "cms_core:page:any_update"}}
+      flow = workflow(ctx, "Any change", trigger, [touch()])
+
+      [site_id: ctx.site.id, title: "a"]
+      |> create_page!()
+      |> Ash.Changeset.for_update(:update, %{title: "b"}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!()
+
+      assert settle(ctx) == [:queued, :queued]
+      assert [%{state: :succeeded}] = runs(ctx, flow)
+      assert [%{outcome: :started}, %{outcome: :skipped}] = signals(ctx, flow)
+    end
+
     test "a person's own edits still start it, also while its earlier run waits", ctx do
       flow = workflow(ctx, "Last checked", on_page(), [touch()])
       page = person_saves(ctx)

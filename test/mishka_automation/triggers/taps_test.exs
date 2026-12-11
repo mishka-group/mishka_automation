@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Triggers.TapsTest do
   reach the run as plain fields with no sensitive one, the same event twice starts one run, a tap
   exists only while an active trigger names its event, nothing is read or queued for a site with
   no trigger, Automation off or a paused workflow, and Publish warns on an event nothing fires
-  and refuses a read of a field the event does not hand.
+  and refuses a read of a field the event does not hand. A resource's "any way" choice starts
+  once for a write through any action of its kind, while a per-action choice stays exact.
   """
 
   # The taps, the compiled events and the settings cache are every test's.
@@ -29,6 +30,7 @@ defmodule MishkaAutomation.Triggers.TapsTest do
   @paid "probe_shop:order:paid"
   @refunded "probe_shop:order:refunded"
   @media "cms_core:media:after_create"
+  @page MishkaCmsCore.Runtime.Page
 
   setup_all do
     MishkaInstaller.Event.Discovery.refresh()
@@ -120,6 +122,124 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert {:ok, %{kind: :after, resource: ^media}} = Events.fetch(@media)
       assert "name" in Events.field_paths(@media)
       refute "hashed_password" in Events.field_paths("cms_core:user:after_create")
+    end
+  end
+
+  describe "any way, or one action" do
+    defp master_creates_page(site_id) do
+      n = System.unique_integer([:positive])
+
+      @page
+      |> Ash.Changeset.for_create(
+        :master_create,
+        %{
+          name: "Any #{n}",
+          title: "a",
+          path: "/any-#{n}",
+          section: "default",
+          template: "<div><%= @title %></div>",
+          format: :heex,
+          site_id: site_id
+        },
+        authorize?: false
+      )
+      |> Ash.create!()
+    end
+
+    defp master_updates(page, title) do
+      page
+      |> Ash.Changeset.for_update(:master_update, %{title: title}, authorize?: false)
+      |> Ash.update!()
+    end
+
+    defp heard_once(ref, site_id) do
+      assert_receive {_heard, ^ref, %{queued: 1}, %{site_id: ^site_id, outcome: :queued}}
+      refute_received {_heard, ^ref, _queued, %{site_id: ^site_id}}
+    end
+
+    test "a resource offers created, changed and removed any way, before its one-action events" do
+      site = create_site!()
+
+      [{_group, choices}] =
+        Enum.filter(Events.options(site.id), &(elem(&1, 0) == "Cms Core · Media"))
+
+      keys = Enum.map(choices, &elem(&1, 1))
+
+      assert Enum.take(keys, 4) == [
+               "cms_core:media:any_create",
+               "cms_core:media:any_update",
+               "cms_core:media:after_save",
+               "cms_core:media:any_destroy"
+             ]
+
+      assert {"Media: created (any way) · cms_core:media:any_create", "cms_core:media:any_create"} in choices
+
+      assert {"Media: removed (any way) · cms_core:media:any_destroy",
+              "cms_core:media:any_destroy"} in choices
+
+      assert {"Media: after master_form_upload (one action) · cms_core:media:after_master_form_upload",
+              "cms_core:media:after_master_form_upload"} in choices
+
+      created = Events.covers("cms_core:media:any_create")
+      assert "cms_core:media:after_master_form_upload" in created
+      assert "cms_core:media:after_form_upload" in created and @media in created
+      refute "cms_core:media:after_save" in created
+      refute "cms_core:media:after_update" in created
+
+      assert "name" in Events.field_paths("cms_core:media:any_create")
+      assert Events.known?("cms_core:media:any_update")
+      refute Events.known?("cms_core:nothing_here:any_create")
+      assert Events.covers(@paid) == [@paid]
+    end
+
+    test "a create through an action other than :create starts exactly one run" do
+      ctx = listening("cms_core:page:any_create")
+      ref = watch_telemetry([Taps.heard_event()])
+      site_id = ctx.site.id
+
+      master_creates_page(site_id)
+      heard_once(ref, site_id)
+
+      create_page!(site_id: site_id)
+      heard_once(ref, site_id)
+
+      Oban.drain_queue(queue: :automation)
+      assert [%{started_by_kind: :event}, %{started_by_kind: :event}] = runs(ctx)
+    end
+
+    test "an update through any update action starts one run, and a one-action choice stays exact" do
+      ctx = listening("cms_core:page:any_update")
+
+      live_workflow(
+        %{"type" => "event", "settings" => %{"event" => "cms_core:page:after_update"}},
+        site: ctx.site,
+        admin: ctx.admin
+      )
+
+      settled()
+      ref = watch_telemetry([Taps.heard_event()])
+      site_id = ctx.site.id
+
+      assert Taps.reaches("cms_core:page:after_update", site_id) ==
+               ["cms_core:page:after_update", "cms_core:page:any_update"]
+
+      assert Taps.reaches("cms_core:page:after_master_update", site_id) == [
+               "cms_core:page:any_update"
+             ]
+
+      assert Taps.reaches("cms_core:page:after_save", site_id) == []
+
+      page = master_creates_page(site_id)
+      master_updates(page, "b")
+      heard_once(ref, site_id)
+
+      Oban.drain_queue(queue: :automation)
+      assert [run] = runs(ctx)
+
+      assert run.workflow_id == ctx.workflow.id,
+             "the after_update trigger does not hear :master_update"
+
+      assert run.input["title"] == "b"
     end
   end
 

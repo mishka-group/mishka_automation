@@ -16,7 +16,7 @@ defmodule MishkaAutomation.TriggerType.Event do
     icon: "bolt",
     started_by: :event,
     source: "cms",
-    example: "cms_core:media:after_create"
+    example: "cms_core:media:any_create"
 
   use Gettext, backend: MishkaCmsCore.Gettext
 

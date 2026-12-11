@@ -61,7 +61,26 @@ defmodule MishkaAutomation.Triggers.Events do
   extension's only when the site has it (`MishkaCmsCore.Install.Extensions.installed?/2`), grouped
   by extension, then by resource, each choice reading "label · key" so a search finds either. An
   event's `label` is the one its extension described, else words read from its key
-  (`cms_core:media_category:after_create` is "Media category: After create").
+  (`blog:post:published` is "Post: Published").
+
+  ## Any way, or one action
+
+  The core's notifier fires one event per action (`after_create`, `after_master_form_upload`), and
+  a person cannot know which action their screen runs: Media's upload form runs
+  `:master_form_upload` for a master and `:form_upload` for a site admin, never `:create`. So each
+  resource with the notifier also offers an "any way" choice per kind of action it has, before its
+  per-action ones:
+
+    * `"<app>:<resource>:any_create"`, "Media: created (any way)": every create action;
+    * `"<app>:<resource>:any_update"`, "Media: changed (any way)": every update action;
+    * `"<app>:<resource>:after_save"`, "Media: created or changed (any way)", the core's own;
+    * `"<app>:<resource>:any_destroy"`, "Media: removed (any way)": every destroy action;
+    * then each `after_<action>`, "Media: after master_form_upload (one action)".
+
+  An "any way" key is no event: it `covers/1` the `after_<action>` events of its kind, read from
+  the resource's actions, and `MishkaAutomation.Triggers.Taps` taps each of them for it. A write
+  runs one action, which fires one of them, so it starts one run. Its fields are the resource's,
+  as for one action.
 
   ## The payload
 
@@ -77,6 +96,7 @@ defmodule MishkaAutomation.Triggers.Events do
   require Logger
 
   alias Ash.Resource.Info
+  alias MishkaAutomation.Hooks.ResourceEvents
   alias MishkaCmsCore.Install.Extensions
   alias MishkaInstaller.Event.Discovery
 
@@ -84,6 +104,8 @@ defmodule MishkaAutomation.Triggers.Events do
   @engine %{private: %{ash_oban?: true}}
   @own ["automation", "mishka_installer"]
   @depth 3
+  @any_way %{"any_create" => :create, "any_update" => :update, "any_destroy" => :destroy}
+  @rank %{"any_create" => 0, "any_update" => 1, "after_save" => 2, "any_destroy" => 3}
 
   @typedoc "One event a trigger may start on."
   @type entry :: %{
@@ -94,7 +116,8 @@ defmodule MishkaAutomation.Triggers.Events do
           apps: [atom()],
           resource: module() | nil,
           fields: [String.t()],
-          id: [atom()] | nil
+          id: [atom()] | nil,
+          covers: [String.t()]
         }
 
   @doc "The event another extension describes its events on."
@@ -122,13 +145,48 @@ defmodule MishkaAutomation.Triggers.Events do
 
     found
     |> Map.merge(extra)
+    |> Map.merge(any_ways(Map.values(found)))
     |> Map.values()
     |> Enum.sort_by(& &1.key)
+  end
+
+  defp any_ways(found) do
+    for resource <- found |> Enum.map(& &1.resource) |> Enum.reject(&is_nil/1) |> Enum.uniq(),
+        {type, covers} <- ResourceEvents.ways(resource),
+        entry = any_way(resource, type, covers),
+        into: %{},
+        do: {entry.key, entry}
   end
 
   @doc "The event `key`, found or described, with its label translated."
   @spec fetch(String.t()) :: {:ok, entry()} | :error
   def fetch(key) when is_binary(key) do
+    case String.split(key, ":") do
+      [app, thing, what] when is_map_key(@any_way, what) -> fetch_any_way(app, thing, what)
+      _parts -> fetch_event(key)
+    end
+  end
+
+  def fetch(_key), do: :error
+
+  defp fetch_any_way(app, thing, what) do
+    prefix = "#{app}:#{thing}:after_"
+    type = Map.fetch!(@any_way, what)
+
+    with true <- app not in @own,
+         resource when not is_nil(resource) <-
+           Enum.find_value(
+             Discovery.events(),
+             &(String.starts_with?(&1.event, prefix) && resource(&1))
+           ),
+         %{^type => covers} <- ResourceEvents.ways(resource) do
+      {:ok, any_way(resource, type, covers)}
+    else
+      _unknown -> :error
+    end
+  end
+
+  defp fetch_event(key) do
     with true <- offered_key?(key),
          given = Map.get(described(), key),
          found = found(key),
@@ -139,11 +197,21 @@ defmodule MishkaAutomation.Triggers.Events do
     end
   end
 
-  def fetch(_key), do: :error
-
   @doc "Whether some code fires `key`, or an extension described it."
   @spec known?(String.t()) :: boolean()
   def known?(key), do: match?({:ok, _entry}, fetch(key))
+
+  @doc """
+  The events a trigger on `key` taps: every `after_<action>` event of its kind for an "any way"
+  key (`"cms_core:media:any_create"`, see "Any way, or one action"), else `key` itself.
+  """
+  @spec covers(String.t()) :: [String.t()]
+  def covers(key) do
+    case fetch(key) do
+      {:ok, %{covers: covers}} -> covers
+      :error -> [key]
+    end
+  end
 
   @doc """
   The events a trigger running in the background may start on, for `site_id` (`nil`: every
@@ -163,6 +231,7 @@ defmodule MishkaAutomation.Triggers.Events do
 
     offered
     |> Enum.group_by(& &1.group, &{"#{&1.label} · #{&1.key}", &1.key})
+    |> Enum.map(fn {group, choices} -> {group, Enum.sort_by(choices, &rank/1)} end)
     |> Enum.sort_by(fn {group, _choices} -> group end)
     |> keep(kept, Enum.any?(offered, &(&1.key == kept)))
   end
@@ -175,6 +244,8 @@ defmodule MishkaAutomation.Triggers.Events do
       _short -> false
     end
   end
+
+  defp rank({_label, key}), do: Map.get(@rank, key |> String.split(":") |> List.last(), 4)
 
   defp keep(options, nil, _offered?), do: options
   defp keep(options, _kept, true), do: options
@@ -241,25 +312,71 @@ defmodule MishkaAutomation.Triggers.Events do
 
     %{
       key: key,
-      label: label(parts, given),
+      label: label(parts, given, resource),
       group: group(parts),
       kind: kind,
       apps: (found && found.apps) || [],
       resource: resource,
       fields: fields_of(given, resource, kind),
-      id: given && Map.get(given, :id)
+      id: given && Map.get(given, :id),
+      covers: [key]
     }
   end
+
+  defp any_way(resource, type, covers) do
+    key = ResourceEvents.named(resource, "any_#{type}")
+    [_app, thing, _what] = parts = String.split(key, ":")
+
+    apps =
+      case Discovery.fetch(hd(covers)) do
+        {:ok, %{apps: apps}} -> apps
+        :error -> List.wrap(Application.get_application(resource))
+      end
+
+    %{
+      key: key,
+      label: any_way_label(type, humanise(thing)),
+      group: group(parts),
+      kind: :after,
+      apps: apps,
+      resource: resource,
+      fields: fields_of(nil, resource, :after),
+      id: nil,
+      covers: covers
+    }
+  end
+
+  defp any_way_label(:create, thing), do: gettext("%{thing}: created (any way)", thing: thing)
+  defp any_way_label(:update, thing), do: gettext("%{thing}: changed (any way)", thing: thing)
+  defp any_way_label(:destroy, thing), do: gettext("%{thing}: removed (any way)", thing: thing)
 
   defp offered_key?(key), do: hd(String.split(key, ":")) not in @own
 
   defp resource(%{modules: modules}), do: Enum.find(modules, &Info.resource?/1)
   defp resource(nil), do: nil
 
-  defp label(_parts, %{label: label}), do: Gettext.gettext(MishkaCmsCore.Gettext, label)
-  defp label([_app, thing, what | _rest], nil), do: "#{humanise(thing)}: #{humanise(what)}"
-  defp label([app, what], nil), do: "#{Extensions.humanise(app)}: #{humanise(what)}"
-  defp label(_parts, nil), do: ""
+  defp label(_parts, %{label: label}, _resource),
+    do: Gettext.gettext(MishkaCmsCore.Gettext, label)
+
+  defp label([_app, thing, "after_save"], nil, resource) when not is_nil(resource),
+    do: gettext("%{thing}: created or changed (any way)", thing: humanise(thing))
+
+  defp label([_app, thing, "after_" <> action] = parts, nil, resource)
+       when not is_nil(resource) do
+    case Enum.any?(Info.actions(resource), &(Atom.to_string(&1.name) == action)) do
+      true ->
+        gettext("%{thing}: after %{action} (one action)", thing: humanise(thing), action: action)
+
+      false ->
+        label(parts, nil, nil)
+    end
+  end
+
+  defp label([_app, thing, what | _rest], nil, _resource),
+    do: "#{humanise(thing)}: #{humanise(what)}"
+
+  defp label([app, what], nil, _resource), do: "#{Extensions.humanise(app)}: #{humanise(what)}"
+  defp label(_parts, nil, _resource), do: ""
 
   defp group([app, thing, _what | _rest]),
     do: "#{Extensions.humanise(app)} · #{humanise(thing)}"
