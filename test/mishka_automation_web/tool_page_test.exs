@@ -99,6 +99,15 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     {:ok, other, _html} = live(ctx.site_conn, Routes.tool_path("automation_test:project:read"))
     refute has_element?(other, "[data-testid=tool-blocked]")
+
+    {:ok, trust_page, _html} =
+      view
+      |> element("[data-testid=tool-blocked]")
+      |> render_click()
+      |> follow_redirect(ctx.site_conn, trust)
+
+    render_async(trust_page)
+    assert has_element?(trust_page, "section#trust-blocked")
   end
 
   test "a change nothing takes back is a permanent change, and asks first", ctx do
