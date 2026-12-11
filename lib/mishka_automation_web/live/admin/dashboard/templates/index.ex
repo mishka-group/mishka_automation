@@ -584,6 +584,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         nonce={assigns[:csp_nonce]}
         page={__MODULE__}
         user={@current_user}
+        counts={assigns[:sidebar_counts]}
       />
 
       <Components.page_head

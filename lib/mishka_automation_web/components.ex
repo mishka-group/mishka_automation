@@ -160,15 +160,17 @@ defmodule MishkaAutomationWeb.Components do
   in colour, words and icons.
 
   Given the page (its LiveView module, `page={__MODULE__}`) and the reader (`user`), it also draws
-  the phone's bar for the thumb (`MishkaAutomationWeb.ThumbBar`).
+  the phone's bar for the thumb (`MishkaAutomationWeb.ThumbBar`), with the page's
+  `@sidebar_counts` (`counts`), which the core keeps live, so its Decisions count moves with them.
   """
   attr(:nonce, :string, default: nil)
   attr(:page, :atom, default: nil)
   attr(:user, :any, default: nil)
+  attr(:counts, :map, default: nil, doc: "the page's `@sidebar_counts`")
 
   def design_styles(assigns) do
     ~H"""
-    <MishkaAutomationWeb.ThumbBar.thumb_bar :if={@user} page={@page} user={@user} />
+    <MishkaAutomationWeb.ThumbBar.thumb_bar :if={@user} page={@page} user={@user} counts={@counts} />
     <style nonce={@nonce} data-testid="automation-styles">
       @keyframes mk-pulse-g{0%{box-shadow:0 0 0 0 rgba(31,157,107,.5)}70%{box-shadow:0 0 0 7px rgba(31,157,107,0)}100%{box-shadow:0 0 0 0 rgba(31,157,107,0)}}
       @keyframes mk-pulse-i{0%{box-shadow:0 0 0 0 rgba(109,105,230,.55)}70%{box-shadow:0 0 0 7px rgba(109,105,230,0)}100%{box-shadow:0 0 0 0 rgba(109,105,230,0)}}

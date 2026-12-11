@@ -716,6 +716,21 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert sheet =~ ~s(href="#{@path}")
   end
 
+  test "the thumb bar's Decisions count moves while the page is open", ctx do
+    on_exit(fn ->
+      MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 0, :plain, ctx.site.id)
+    end)
+
+    view = open(ctx.admin)
+    refute has_element?(view, "[data-testid=thumb-decisions-count]")
+
+    Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, MishkaCmsCore.Sidebar.Counts.topic())
+    MishkaCmsCore.Sidebar.Counts.put("automation.decisions", 2, :attention, ctx.site.id)
+    assert_receive {:sidebar_count, "automation.decisions", 2, :attention, _site_id}
+
+    assert text(view, "[data-testid=thumb-decisions-count]") == "2"
+  end
+
   test "the search keeps 120 characters, in the field and in the address", ctx do
     view = open(ctx.admin)
     assert has_element?(view, ~s([data-testid=control-search][maxlength="120"]))

@@ -12,7 +12,10 @@ defmodule MishkaAutomationWeb.ThumbBar do
 
   The tab of a page is read from `MishkaAutomationWeb.SidebarMenu`: the entry of the page's
   LiveView, its `mark` or its parents up to Overview, Workflows or Decisions; any other page marks
-  More. The count is the sidebar's (`MishkaCmsCore.Sidebar.Counts`, in memory) and the tabs are the
+  More. The count is the sidebar's: the page's `@sidebar_counts` when it is given (`counts`), which
+  the core's `MishkaCmsCore.Layouts.Nav` keeps live on every admin page, so the number moves the
+  moment a card opens or is answered; else read once from `MishkaCmsCore.Sidebar.Counts` (in
+  memory). The tabs are the
   sidebar's entries the reader sees (`MishkaCmsCore.Sidebar.visible_to?/2`), so the bar costs no
   query once the reader's permissions are loaded. The sheet opens in the browser
   (`Phoenix.LiveView.JS`). Wider than 640px the bar is not drawn.
@@ -37,6 +40,7 @@ defmodule MishkaAutomationWeb.ThumbBar do
   @doc "The bar for `user` on the page `page` (its LiveView module)."
   attr(:page, :atom, default: nil)
   attr(:user, :any, required: true)
+  attr(:counts, :map, default: nil, doc: "the page's `@sidebar_counts`, kept live by the core")
 
   def thumb_bar(assigns) do
     user = AccessPermissions.with_permissions(assigns.user)
@@ -48,7 +52,7 @@ defmodule MishkaAutomationWeb.ThumbBar do
       assign(assigns,
         tab: tab(assigns.page),
         tabs: Enum.filter(tabs(), &MapSet.member?(keys, &1.key)),
-        waiting: waiting(site_id),
+        waiting: waiting(assigns.counts || Counts.for_viewer(site_id)),
         sheet: @sheet
       )
 
@@ -131,8 +135,8 @@ defmodule MishkaAutomationWeb.ThumbBar do
     end
   end
 
-  defp waiting(site_id) do
-    case Counts.for_viewer(site_id) do
+  defp waiting(counts) do
+    case counts do
       %{"automation.decisions" => {count, _tone}} when is_integer(count) -> count
       _none -> 0
     end

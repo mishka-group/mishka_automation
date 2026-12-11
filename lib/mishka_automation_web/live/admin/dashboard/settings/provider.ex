@@ -403,6 +403,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         nonce={assigns[:csp_nonce]}
         page={__MODULE__}
         user={@current_user}
+        counts={assigns[:sidebar_counts]}
       />
       <RecordPage.not_here
         title={gettext("This provider is not here")}
@@ -435,6 +436,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         nonce={assigns[:csp_nonce]}
         page={__MODULE__}
         user={@current_user}
+        counts={assigns[:sidebar_counts]}
       />
 
       <RecordPage.head

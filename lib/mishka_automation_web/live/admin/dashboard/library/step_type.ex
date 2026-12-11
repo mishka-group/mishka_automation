@@ -222,6 +222,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         nonce={assigns[:csp_nonce]}
         page={__MODULE__}
         user={@current_user}
+        counts={assigns[:sidebar_counts]}
       />
       <RecordPage.not_here
         title={gettext("This step type is not here")}
@@ -240,6 +241,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         nonce={assigns[:csp_nonce]}
         page={__MODULE__}
         user={@current_user}
+        counts={assigns[:sidebar_counts]}
       />
       <RecordPage.head
         title={@record.label}

@@ -12,6 +12,7 @@ SPDX-License-Identifier: Apache-2.0
     nonce={assigns[:csp_nonce]}
     page={__MODULE__}
     user={@current_user}
+    counts={assigns[:sidebar_counts]}
   />
 
   <div class={@card_id && "max-[900px]:hidden"}>

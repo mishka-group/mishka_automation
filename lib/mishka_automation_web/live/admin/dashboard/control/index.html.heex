@@ -15,6 +15,7 @@ SPDX-License-Identifier: Apache-2.0
     nonce={@csp_nonce}
     page={__MODULE__}
     user={@current_user}
+    counts={assigns[:sidebar_counts]}
   />
   <Parts.styles nonce={@csp_nonce} trace={@filters[:trace]} />
 
