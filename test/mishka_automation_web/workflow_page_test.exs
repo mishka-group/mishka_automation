@@ -89,6 +89,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     run
   end
 
+  defp all_attr(view, selector, attr) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(attr)
+  end
+
   defp open(conn, workflow, query \\ "") do
     {:ok, view, _html} = live(conn, "#{@root}/#{workflow.id}#{query}")
     view
@@ -208,6 +216,35 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-answer-card]")
   end
 
+  test "waiting: the banner says who asked, the card's person, else its step", ctx do
+    workflow = live!(ctx)
+    run = run!(ctx, workflow, %{state: "waiting", current_step_id: "ask", steps_done: 1})
+
+    card =
+      Ash.Seed.seed!(MishkaAutomation.Wait, %{
+        run_id: run.id,
+        site_id: ctx.site.id,
+        step_id: "ask",
+        kind: :decision,
+        decision: %{"prompt" => "Publish the post", "step_name" => "Ask the editor"}
+      })
+
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(
+             view,
+             "[data-testid=workflow-banner]",
+             "Publish the post. Asked by the step \"Ask the editor\"."
+           )
+
+    Ash.Seed.update!(card, %{
+      decision: %{"prompt" => "Go up a level", "asked_by" => "Lena Fischer"}
+    })
+
+    view = open(ctx.conn, workflow)
+    assert has_element?(view, "[data-testid=workflow-banner]", "Asked by Lena Fischer.")
+  end
+
   test "the lane marks a step's loop round, its retry and a kept step", ctx do
     workflow = live!(ctx)
     run = run!(ctx, workflow, %{state: "failed", current_step_id: "ask"})
@@ -270,6 +307,57 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              view,
              ~s([data-testid=workflow-open-failed-run][href="/admin/dashboard/automation/runs/#{run.id}?step=fetch"])
            )
+  end
+
+  test "failing: the banner names the connection the step was refused by, and opens it", ctx do
+    workflow = live!(ctx)
+    run = run!(ctx, workflow, %{state: "failed", current_step_id: "fetch"})
+
+    connection =
+      MishkaAutomation.create_connection!(
+        %{
+          name: "Warehouse API",
+          kind: "api_key",
+          base_url: "https://warehouse.example.com",
+          secret: "wh-secret"
+        },
+        ctx.opts
+      )
+
+    Ash.create!(
+      MishkaAutomation.ConnectionCall,
+      %{
+        connection_id: connection.id,
+        run_id: run.id,
+        workflow_id: workflow.id,
+        step_id: "fetch",
+        status: 401,
+        outcome: :refused
+      },
+      action: :record,
+      tenant: ctx.site.id,
+      context: %{private: %{ash_oban?: true}}
+    )
+
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(
+             view,
+             "[data-testid=workflow-banner]",
+             ~s(The connection "Warehouse API" was refused with 401)
+           )
+
+    assert [href] = all_attr(view, "[data-testid=workflow-open-connection]", "href")
+    assert href =~ "/settings/connections/#{connection.slug}"
+  end
+
+  test "failing: without a connection call the banner keeps its plain sentence", ctx do
+    workflow = live!(ctx)
+    run!(ctx, workflow, %{state: "failed", current_step_id: "fetch"})
+    view = open(ctx.conn, workflow)
+
+    assert has_element?(view, "[data-testid=workflow-banner]", "The latest run failed.")
+    refute has_element?(view, "[data-testid=workflow-open-connection]")
   end
 
   test "failing: the dark box shows what the failed step wrote", ctx do

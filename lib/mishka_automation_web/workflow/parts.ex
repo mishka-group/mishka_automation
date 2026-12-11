@@ -175,6 +175,14 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           >
             {gettext("Open the failed run")}
           </.link>
+          <.link
+            :if={@banner[:connection]}
+            navigate={MishkaAutomationWeb.Routes.connection_path(@banner.connection, site: true)}
+            class={[@b2, @rose]}
+            data-testid="workflow-open-connection"
+          >
+            {gettext("Open the connection")}
+          </.link>
           <button
             :if={@may.run}
             type="button"

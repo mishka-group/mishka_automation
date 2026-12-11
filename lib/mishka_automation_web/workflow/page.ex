@@ -15,9 +15,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   require Ash.Query
 
+  alias MishkaAutomation.{ConnectionCall, Run, StepRun, Wait, Workflow}
   alias MishkaAutomation.Resources.Calculations.VersionChanges
   alias MishkaAutomation.Resources.Changes.{AskLevel, Draft}
-  alias MishkaAutomation.{Run, StepRun, Wait, Workflow}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Words
@@ -30,10 +30,30 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   """
   @spec read(String.t(), map()) :: {:ok, Workflow.t()} | {:error, term()}
   def read(id, actor) do
-    with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor) do
-      Ash.load(workflow, loads(), actor: actor, tenant: workflow.site_id)
+    with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
+         {:ok, loaded} <- Ash.load(workflow, loads(), actor: actor, tenant: workflow.site_id) do
+      {:ok, failing_call(loaded, actor)}
     end
   end
+
+  # A failing workflow's newest refused or failed connection call of its latest run, with its
+  # connection, for the banner: one more query, only while it fails, and only what the reader may
+  # read of the connection's calls (Settings).
+  defp failing_call(%{shown_state: :failing, latest_run: %{id: run_id}} = workflow, actor) do
+    query =
+      ConnectionCall
+      |> Ash.Query.filter(run_id == ^run_id and outcome in [:refused, :failed])
+      |> Ash.Query.sort(at: :desc)
+      |> Ash.Query.limit(1)
+      |> Ash.Query.load(connection: [:name, :slug, :site_id])
+
+    case Ash.load(workflow, [connection_calls: query], actor: actor, tenant: workflow.site_id) do
+      {:ok, loaded} -> loaded
+      {:error, _error} -> workflow
+    end
+  end
+
+  defp failing_call(workflow, _actor), do: workflow
 
   @doc "What `read/2` loads."
   @spec loads() :: list()
@@ -534,6 +554,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def banner(%{shown_state: :failing, latest_run: run} = workflow, _viewer) do
     failed = failed_step(lane(workflow), run)
     step = failed && failed.name
+    call = failing_connection(workflow)
 
     %{
       kind: :failing,
@@ -542,10 +563,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
           step: step || run.current_step_name || gettext("a step"),
           when: Words.clock(run.finished_at || run.updated_at)
         ),
-      text:
-        gettext("The latest run failed. Open it to see what the step read and what went wrong."),
+      text: failing_text(call),
       error: error_line(step, run.error),
       detail: detail(failed),
+      connection: call && call.connection,
       run: run
     }
   end
@@ -657,14 +678,51 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp detail(_none), do: nil
 
+  defp failing_connection(%{connection_calls: [%{connection: %{name: _name}} = call | _rest]}),
+    do: call
+
+  defp failing_connection(_workflow), do: nil
+
+  # The design's "The connection "Warehouse API" answers 401 since 12:45": the connection the
+  # failed run's step could not use, else the plain sentence.
+  defp failing_text(nil),
+    do: gettext("The latest run failed. Open it to see what the step read and what went wrong.")
+
+  defp failing_text(%{connection: connection} = call) do
+    name = to_string(connection.name)
+    at = Words.clock(call.at)
+
+    said =
+      case call do
+        %{outcome: :refused, status: status} ->
+          gettext(
+            ~s(The connection "%{name}" was refused with %{status} at %{at}. Its key or token may have ended.),
+            name: name,
+            status: status,
+            at: at
+          )
+
+        %{status: status} when is_integer(status) ->
+          gettext(~s(The connection "%{name}" answered %{status} at %{at}.),
+            name: name,
+            status: status,
+            at: at
+          )
+
+        _unreached ->
+          gettext(~s(The connection "%{name}" could not be reached at %{at}.), name: name, at: at)
+      end
+
+    said <> " " <> gettext("Open the connection to check it, then run it again.")
+  end
+
   defp error_line(nil, nil), do: nil
   defp error_line(nil, error), do: error
   defp error_line(step, nil), do: gettext("%{step}: The step reported an error", step: step)
   defp error_line(step, error), do: "#{step}: #{error}"
 
   defp card_text(%{decision: %{"prompt" => prompt} = decision}, step) when is_binary(prompt) do
-    asked =
-      gettext("%{prompt} Asked by the step \"%{step}\".", prompt: sentence(prompt), step: step)
+    asked = sentence(prompt) <> " " <> asked_by(decision, step)
 
     case MishkaAutomationWeb.Decisions.Parts.risk(decision) || decision["why"] do
       context when is_binary(context) and context != "" -> asked <> " " <> context
@@ -673,6 +731,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   defp card_text(_card, _step), do: gettext("A card is open.")
+
+  # Who asked: the person a card names (a level card is asked for by someone), else its step.
+  defp asked_by(%{"asked_by" => who}, _step) when is_binary(who) and who != "",
+    do: gettext("Asked by %{who}.", who: who)
+
+  defp asked_by(decision, step),
+    do: gettext("Asked by the step \"%{step}\".", step: decision["step_name"] || step)
 
   # A card's title as a sentence: its own end mark, or a full stop.
   defp sentence(text) do
