@@ -231,7 +231,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
         data-testid={"memory-limits-#{@workflow.id}"}
       >
         <h3 class="m-0 text-[13px] font-bold text-[#17161a]">{gettext("Its memory limits")}</h3>
-        <p class="m-0 mt-1 text-[11.5px] font-medium text-[#6f6d68]">
+        <p class="m-0 mt-1 mb-4 text-[11.5px] font-medium text-[#6f6d68]">
           {gettext("They hold from its next publish; the live version keeps its own until then.")}
         </p>
         <.live_component
