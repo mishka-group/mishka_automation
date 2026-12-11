@@ -244,6 +244,10 @@ defmodule MishkaAutomation.Memory.PlanTest do
              Run.walk(broken, %{}, ctx(broken))
   end
 
+  test "a script the Lua parser reads but cannot compile is prepared as nothing, never raised" do
+    assert MishkaAutomation.Script.prepare("return 0 # note") == nil
+  end
+
   # Erases what earlier tests retired, so a sweep here meets only this test's plans.
   defp erase_retired, do: if(Plan.sweep(-1) == 1, do: erase_retired())
 

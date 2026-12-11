@@ -302,11 +302,12 @@ defmodule MishkaAutomation.Script do
   @doc """
   The script `code` made ready once for memory runs (#142, ADR 0017): `{:lua, chunk}`, the code
   compiled as the body of a function (`return function(...) <code> end`, on its first line, so its
-  lines keep their numbers), or `nil` when it does not compile (the run then says so).
+  lines keep their numbers) through `chunk/1`, or `nil` when it does not compile (the run then
+  says so).
   """
   @spec prepare(String.t()) :: {:lua, Lua.Chunk.t()} | nil
   def prepare(code) when is_binary(code) do
-    case Lua.parse_chunk("return function(...) " <> code <> "\nend") do
+    case chunk("return function(...) " <> code <> "\nend") do
       {:ok, chunk} -> {:lua, chunk}
       {:error, _not_lua} -> nil
     end
