@@ -24,6 +24,12 @@ defmodule MishkaAutomation.StepType.Http do
   (`Authorization`, `X-Api-Key`, a token, a cookie) is refused in the settings: it belongs in a
   connection. The builder's Setup offers the site's connections by name (`setup_keys/1`).
 
+  A connection that refuses the step fails it with the sentence it gives. A refusal of who may
+  use it (the workflow is not one it is for, `:not_here`, or a run that started by itself may not
+  use it, `:unattended`) is final: the step's retry rule does not try again, since nothing changes
+  until a person does. Any other refusal (a paused connection, its calls a minute used up) is
+  tried again as the rule says.
+
   ## Placeholders
 
   The address, the body and each header's value may hold `{{path}}` placeholders, filled from the
@@ -385,10 +391,21 @@ defmodule MishkaAutomation.StepType.Http do
 
         answer
 
-      {:error, %Ash.Error.Invalid{errors: [%{message: sentence} | _]}} ->
-        {:error, sentence}
+      {:error, %Ash.Error.Invalid{errors: [%{message: sentence} = refusal | _]}} ->
+        refused(sentence, refusal)
     end
   end
+
+  @final [:not_here, :unattended]
+
+  defp refused(sentence, %{vars: vars}) when is_list(vars) do
+    case Keyword.get(vars, :why) in @final do
+      true -> {:error, %{message: sentence, retryable: false}}
+      false -> {:error, sentence}
+    end
+  end
+
+  defp refused(sentence, _refusal), do: {:error, sentence}
 
   defp send_request(request, settings, _context) do
     request

@@ -53,7 +53,7 @@ defmodule MishkaAutomation.Engine.ConnectionUsersTest do
     )
   end
 
-  defp workflow!(ctx, project) do
+  defp workflow!(ctx, project, attempts \\ 1) do
     draft = %{
       "meta" => %{"name" => "Ask the warehouse"},
       "triggers" => [%{"type" => "manual"}],
@@ -64,7 +64,7 @@ defmodule MishkaAutomation.Engine.ConnectionUsersTest do
           "group" => "main",
           "type" => "http",
           "name" => "Read the stock",
-          "retry" => %{"max_attempts" => 1},
+          "retry" => %{"max_attempts" => attempts},
           "settings" => %{"connection" => "Warehouse API", "url" => "/stock"}
         }
       ]
@@ -103,6 +103,20 @@ defmodule MishkaAutomation.Engine.ConnectionUsersTest do
 
     assert start!(ctx, workflow!(ctx, ctx.shop)).state == :succeeded
     assert_received {:request_left, "/stock"}
+  end
+
+  @tag :capture_log
+  test "a refusal of who may use it is final: the step's retry rule does not try again", ctx do
+    ref = watch_telemetry([@refused])
+    connection!(ctx, %{who: :projects, project_ids: [ctx.shop.id], unattended: false})
+
+    assert start!(ctx, workflow!(ctx, ctx.blog, 3)).state == :failed
+    assert_received {@refused, ^ref, _, %{why: :not_here}}
+    refute_received {@refused, ^ref, _, _meta}
+
+    assert start!(ctx, workflow!(ctx, ctx.shop, 3), :schedule).state == :failed
+    assert_received {@refused, ^ref, _, %{why: :unattended}}
+    refute_received {@refused, ^ref, _, _meta}
   end
 
   test "the projects named are the site's own, and at least one", ctx do
