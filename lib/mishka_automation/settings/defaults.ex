@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Settings.Defaults do
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
                    loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
-        runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, signal_depth: 5],
+        runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, steps_at_once: 4,
+               signal_depth: 5],
         scripts: [max_ms: 1000, max_mb: 16]
 
       defmodule MyExtension.AutomationLimits do
@@ -32,6 +33,8 @@ defmodule MishkaAutomation.Settings.Defaults do
   `automation.runs.at_once` (how many runs of the site are queued or running at once, sandbox
   runs and waiting runs aside; a run over
   it waits its turn, `MishkaAutomation.Resources.Actions.Fire.hold/1`),
+  `automation.runs.steps_at_once` (how many steps of the site's runs and branches run at once; a
+  job over it snoozes for a few seconds, `MishkaAutomation.Engine.Limits.steps_room/1`),
   `automation.runs.count_waiting` (whether waiting for a person counts against it) and
   `automation.groups.max_items` (items in one loop, for a group that sets none when the workflow is
   published) and `automation.groups.max_starts` (how many triggers, each with its own line, one
@@ -84,13 +87,20 @@ defmodule MishkaAutomation.Settings.Defaults do
     script_mb: 64
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
-  @runs %{max_seconds: 86_400, count_waiting: false, at_once: 20, signal_depth: 5}
+  @runs %{
+    max_seconds: 86_400,
+    count_waiting: false,
+    at_once: 20,
+    steps_at_once: 4,
+    signal_depth: 5
+  }
   @scripts %{max_ms: 1000, max_mb: 16}
 
   @keys %{
     max_seconds: "automation.runs.max_seconds",
     count_waiting: "automation.runs.count_waiting",
     at_once: "automation.runs.at_once",
+    steps_at_once: "automation.runs.steps_at_once",
     max_items: "automation.groups.max_items",
     max_starts: "automation.groups.max_starts",
     script_ms: "automation.scripts.max_ms",
@@ -129,7 +139,8 @@ defmodule MishkaAutomation.Settings.Defaults do
         |> configured(@runs)
         |> put_set(:max_seconds, set(:max_seconds, site_id))
         |> put_set(:count_waiting, set(:count_waiting, site_id))
-        |> put_set(:at_once, set(:at_once, site_id)),
+        |> put_set(:at_once, set(:at_once, site_id))
+        |> put_set(:steps_at_once, set(:steps_at_once, site_id)),
       scripts:
         :scripts
         |> configured(@scripts)
@@ -163,7 +174,7 @@ defmodule MishkaAutomation.Settings.Defaults do
 
   @doc """
   The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
-  `:at_once`, `:max_items`, `:max_starts`, `:script_ms` and `:script_mb`.
+  `:at_once`, `:steps_at_once`, `:max_items`, `:max_starts`, `:script_ms` and `:script_mb`.
   """
   @spec setting_keys() :: %{atom() => String.t()}
   def setting_keys, do: @keys
@@ -230,6 +241,13 @@ defmodule MishkaAutomation.Settings.Defaults do
   """
   @spec at_once(String.t() | nil) :: pos_integer()
   def at_once(site_id), do: max(get(site_id).runs.at_once, 1)
+
+  @doc """
+  How many steps of `site_id`'s runs and branches run at once: the site's `runs.steps_at_once`, at
+  least 1. A job that finds the site at it snoozes (`MishkaAutomation.Engine.Limits.steps_room/1`).
+  """
+  @spec steps_at_once(String.t() | nil) :: pos_integer()
+  def steps_at_once(site_id), do: max(get(site_id).runs.steps_at_once, 1)
 
   @doc """
   How long a run may take, in seconds, `nil` for no limit: the shorter of the workflow's own

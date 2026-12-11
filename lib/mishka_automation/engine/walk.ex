@@ -900,7 +900,12 @@ defmodule MishkaAutomation.Engine.Walk do
   # The time the piece's last call ran; nothing for a piece stopped before it ran.
   defp ran_ms(piece), do: Map.get(piece, :ran_ms, 0)
 
-  defp settle!(state, step_run, attributes) do
+  @doc """
+  Writes how `step_run` ended (`:settle` of `MishkaAutomation.StepRun`), with the time now as its
+  end, in the engine's options of `state`.
+  """
+  @spec settle!(map(), Ash.Resource.Record.t(), map()) :: Ash.Resource.Record.t()
+  def settle!(state, step_run, attributes) do
     step_run
     |> Ash.Changeset.for_update(
       :settle,

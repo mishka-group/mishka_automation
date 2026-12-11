@@ -31,7 +31,9 @@ defmodule MishkaAutomation.Engine.Chunks do
   and each failed one to those on error. No plugin call reads the database, so an item costs the
   same queries with them. The chunk's branch keeps its items' outcomes in
   `output["items"]`, which `MishkaAutomation.Engine.Data` expands in the merged list. The journal
-  gets one line per step of a chunk, never one per item (`MishkaAutomation.Engine.Lines`).
+  gets one line per step of a chunk, never one per item (`MishkaAutomation.Engine.Lines`). The
+  step's own step run is settled when its map ends: succeeded, or failed when an item failed, so
+  it stops counting against its site's "steps at once" (`MishkaAutomation.Engine.Limits`).
 
   ## Who the items act as
 
@@ -223,6 +225,7 @@ defmodule MishkaAutomation.Engine.Chunks do
       end)
 
     failed = Enum.count(results, &match?(%{status: :error}, &1))
+    Walk.settle!(state, step_run, %{state: settled(failed), ran_ms: 0})
     :ok = Lines.chunk_step(state.run, step, state.branch, length(items), failed)
 
     :telemetry.execute(
@@ -302,6 +305,9 @@ defmodule MishkaAutomation.Engine.Chunks do
   defp error_message(%{message: message}) when is_binary(message), do: message
   defp error_message(%{"message" => message}) when is_binary(message), do: message
   defp error_message(error), do: inspect(error)
+
+  defp settled(0), do: :succeeded
+  defp settled(_failed), do: :failed
 
   # one step run per step of a chunk: its Durable execution, for the page and the cleanup
   defp record!(state, id, durable_id) do

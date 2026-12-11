@@ -50,6 +50,10 @@ defmodule MishkaAutomation.StepRun do
     custom_indexes do
       index [:run_id], all_tenants?: true
       index [:branch_id], all_tenants?: true
+
+      index [:inserted_at],
+        name: "mishka_automation_step_runs_running_index",
+        where: "state = 'running'"
     end
   end
 

@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Fix rounds after a failed check | `automation.checks.fix_rounds` | rounds | the checks plugin, still to come |
   | Longest run | `automation.runs.max_seconds` | hours, 0 is no limit | a run as it starts; caps a workflow's own |
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
+  | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.steps_room/1`) |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep agent receipts for | `automation.receipts.days` | days, 1 to 90 | the nightly purge of `MishkaAutomation.Receipt` |
@@ -260,6 +261,18 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         order: 50
       },
       %Row{
+        name: "steps_at_once",
+        key: keys.steps_at_once,
+        type: :integer,
+        label: steps_at_once_label(site_id),
+        note: gettext_noop("one site's slow steps never take every place of the run queue"),
+        unit: gettext_noop("steps"),
+        min: 1,
+        max: 200,
+        default: shipped.runs.steps_at_once,
+        order: 55
+      },
+      %Row{
         name: "card_hours",
         key: MishkaAutomation.Decisions.Settings.keys().ends_after,
         type: :integer,
@@ -395,6 +408,9 @@ defmodule MishkaAutomation.Settings.SiteLimits do
 
   defp at_once_label(nil), do: gettext_noop("Runs at once on each site")
   defp at_once_label(_site_id), do: gettext_noop("Runs at once on this site")
+
+  defp steps_at_once_label(nil), do: gettext_noop("Steps at once on each site")
+  defp steps_at_once_label(_site_id), do: gettext_noop("Steps at once on this site")
 
   @doc "What each row holds for `site_id`, by name, in its unit: the set value, else its default."
   @spec values([Row.t()], String.t() | nil) :: %{String.t() => term()}

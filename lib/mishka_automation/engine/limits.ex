@@ -22,12 +22,29 @@ defmodule MishkaAutomation.Engine.Limits do
   limit) is held to `attempt_max_seconds` for one attempt: longer work waits and looks again, or
   is split into checkpointed calls.
 
+  ## Steps at once
+
+  A site runs at most its "steps at once" (`MishkaAutomation.Settings.Defaults.steps_at_once/1`,
+  4 by default) at a time over all its runs and branches, so one site never takes every slot of
+  the `automation_runs` queue. A run's or a branch's job asks `steps_room/1` before it walks: one
+  count of the site's step runs still `running`, younger than `attempt_max_seconds` (a row a dead
+  job left behind stops counting then), its own run's or branch's aside. Over it, the job snoozes
+  (`AshOban.Errors.SnoozeJob`) for a few seconds without spending an attempt. Two jobs may pass
+  the check at the same instant, so the limit is soft. A sandbox run is never held back.
+
   ## Telemetry
 
-  `[:mishka_cms, :automation_engine, :unsafe_limits]` when `check/1` refuses, with `:reason`.
+    * `[:mishka_cms, :automation_engine, :unsafe_limits]` when `check/1` refuses, with `:reason`.
+    * `[:mishka_cms, :automation_engine, :snoozed]` when a job found its site at its steps at once,
+      with the measurements `:running` and `:limit` and the metadata `:site_id`, `:run_id` and
+      `:branch_id` (nil for a run's own job).
   """
 
+  require Ash.Query
+
   alias MishkaAutomation.Settings.Defaults
+
+  @snooze_seconds 5
 
   @rescue_after_seconds 1800
 
@@ -115,5 +132,47 @@ defmodule MishkaAutomation.Engine.Limits do
     %{slice: slice, attempt_max: attempt, job_timeout: job} = get()
     elapsed = div(now - started, 1000)
     elapsed >= slice or elapsed + attempt > job
+  end
+
+  @doc """
+  Whether the job of `job` (`%{site_id:, run_id:, branch_id:}`, `branch_id` nil for a run's own
+  job) may walk now: `:ok`, or `{:error, snooze}` with an `AshOban.Errors.SnoozeJob` when its
+  site already runs its "steps at once" elsewhere.
+  """
+  @spec steps_room(%{site_id: String.t(), run_id: String.t(), branch_id: String.t() | nil}) ::
+          :ok | {:error, Exception.t()}
+  def steps_room(%{site_id: site_id} = job) do
+    limit = Defaults.steps_at_once(site_id)
+    running = running_steps(job)
+
+    case running < limit do
+      true -> :ok
+      false -> snoozed(job, running, limit)
+    end
+  end
+
+  defp running_steps(%{site_id: site_id, run_id: run_id, branch_id: branch_id}) do
+    since = DateTime.add(DateTime.utc_now(), -get().attempt_max, :second)
+
+    MishkaAutomation.StepRun
+    |> Ash.Query.filter(state == :running and inserted_at >= ^since)
+    |> elsewhere(run_id, branch_id)
+    |> Ash.count!(tenant: site_id, context: %{private: %{ash_oban?: true}})
+  end
+
+  defp elsewhere(query, run_id, nil),
+    do: Ash.Query.filter(query, run_id != ^run_id or not is_nil(branch_id))
+
+  defp elsewhere(query, _run_id, branch_id),
+    do: Ash.Query.filter(query, is_nil(branch_id) or branch_id != ^branch_id)
+
+  defp snoozed(job, running, limit) do
+    :telemetry.execute(
+      [:mishka_cms, :automation_engine, :snoozed],
+      %{running: running, limit: limit},
+      Map.take(job, [:site_id, :run_id, :branch_id])
+    )
+
+    {:error, AshOban.Errors.SnoozeJob.exception(snooze_for: @snooze_seconds)}
   end
 end

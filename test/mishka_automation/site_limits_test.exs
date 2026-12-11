@@ -65,6 +65,8 @@ defmodule MishkaAutomation.SiteLimitsTest do
     }
   end
 
+  defp row(rows, name), do: Enum.find(rows, &(&1.name == name))
+
   defp published!(ctx, draft \\ draft()) do
     %{project_id: ctx.project.id, draft: draft}
     |> published_workflow!(opts(ctx))
@@ -117,6 +119,25 @@ defmodule MishkaAutomation.SiteLimitsTest do
       assert :ok = SiteLimits.reset(ctx.admin, ctx.site.id, rows)
       assert %{runs: %{max_seconds: 86_400, count_waiting: false}} = Defaults.get(ctx.site.id)
       assert SiteLimits.journal_days(ctx.site.id) == 90
+    end
+
+    test "steps at once is a row of the site's limits, read by the engine for that site only",
+         ctx do
+      rows = SiteLimits.rows(ctx.site.id)
+      assert %{label: "Steps at once on this site", default: 4} = row(rows, "steps_at_once")
+      assert %{label: "Steps at once on each site"} = row(SiteLimits.rows(nil), "steps_at_once")
+
+      assert {:error, %{"steps_at_once" => _range}} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"steps_at_once" => 0})
+
+      assert {:ok, _values} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"steps_at_once" => "2"})
+
+      assert Defaults.steps_at_once(ctx.site.id) == 2
+      assert Defaults.steps_at_once(ctx.other.id) == 4
+
+      assert :ok = SiteLimits.reset(ctx.admin, ctx.site.id, rows)
+      assert Defaults.steps_at_once(ctx.site.id) == 4
     end
 
     test "back to the defaults removes the site's own values, so it reads every site's again",
@@ -268,6 +289,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "longest_run",
                "test_extension.card_hours",
                "at_once",
+               "steps_at_once",
                "card_hours",
                "journal_days",
                "receipt_days",

@@ -10,25 +10,23 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   a job that yielded (`MishkaAutomation.Engine.Limits`) queues its successor the same way. A run
   that ended here, or now waits, emits `:run_ended` (`MishkaAutomation.Engine.Signals`): a waiting
   run holds no place in its site's "Runs at once", so a held run of the site may start.
+
+  A job whose site already runs its "steps at once" walks nothing and snoozes
+  (`MishkaAutomation.Engine.Limits.steps_room/1`); a sandbox run is never held back.
   """
 
   use Ash.Resource.Change
+
+  alias MishkaAutomation.Engine.Limits
 
   @impl true
   def change(changeset, _opts, context) do
     changeset
     |> Ash.Changeset.before_action(fn changeset ->
-      {branches, attributes} =
-        changeset.data
-        |> MishkaAutomation.Engine.Advance.run(context.actor)
-        |> Map.pop(:branches, [])
-
-      {yield, attributes} = Map.pop(attributes, :yield, false)
-
-      changeset
-      |> Ash.Changeset.put_context(:branches, branches)
-      |> Ash.Changeset.put_context(:yield, yield)
-      |> Ash.Changeset.force_change_attributes(attributes)
+      case room(changeset.data) do
+        :ok -> advance(changeset, context)
+        {:error, snooze} -> Ash.Changeset.add_error(changeset, snooze)
+      end
     end)
     |> Ash.Changeset.after_action(fn changeset, run ->
       MishkaAutomation.Resources.Changes.EnqueueBranch.enqueue(
@@ -44,6 +42,23 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
 
       ended(changeset, run)
     end)
+  end
+
+  defp room(%{sandbox: true}), do: :ok
+  defp room(run), do: Limits.steps_room(%{site_id: run.site_id, run_id: run.id, branch_id: nil})
+
+  defp advance(changeset, context) do
+    {branches, attributes} =
+      changeset.data
+      |> MishkaAutomation.Engine.Advance.run(context.actor)
+      |> Map.pop(:branches, [])
+
+    {yield, attributes} = Map.pop(attributes, :yield, false)
+
+    changeset
+    |> Ash.Changeset.put_context(:branches, branches)
+    |> Ash.Changeset.put_context(:yield, yield)
+    |> Ash.Changeset.force_change_attributes(attributes)
   end
 
   defp ended(changeset, %{state: state} = run)
