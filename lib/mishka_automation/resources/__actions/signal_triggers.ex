@@ -22,8 +22,9 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   A CMS event heard by a trigger of a memory workflow (ADR 0017) gets no job: it starts a memory
   run at once, in the caller's process, from the node's cache of the trigger and its workflow
-  (`MishkaAutomation.Memory.Fire`), and writes nothing; the one read of the listening triggers
-  stays. A run a full limit refused is dropped and counted, or queued as a durable one when the
+  (`MishkaAutomation.Memory.Fire`), and writes nothing. A CMS event's listening triggers are kept
+  by the node (`MishkaAutomation.Memory.Triggers.listening/3`), so on a warm node an event starts
+  its memory runs with no read at all. A run a full limit refused is dropped and counted, or queued as a durable one when the
   workflow says `on_full: "spill"`.
 
   When no trigger took it, it emits `MishkaAutomation.Resources.Actions.Fire.unmatched_event/0`
@@ -130,10 +131,7 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   defp listening(nil, _arguments), do: []
 
   defp listening(site_id, %{type: type, name: name, payload: payload} = arguments) do
-    listening =
-      Trigger
-      |> Ash.Query.for_read(:listening, %{type: type, name: name})
-      |> Ash.read!(tenant: site_id, context: @engine)
+    listening = listening_of(site_id, type, name)
 
     listening
     |> Enum.filter(&OnlyWhen.holds?(&1.settings["only_when"], payload))
@@ -143,6 +141,19 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
       name: name,
       event_id: arguments[:event_id]
     })
+  end
+
+  # A CMS event's listening triggers are kept by the node (`MishkaAutomation.Memory.Triggers`), so
+  # a warm node starts an event's runs with no read; a named signal reads them each time.
+  defp listening_of(site_id, "event", name),
+    do: MemoryTriggers.listening(site_id, name, fn -> read_listening(site_id, "event", name) end)
+
+  defp listening_of(site_id, type, name), do: read_listening(site_id, type, name)
+
+  defp read_listening(site_id, type, name) do
+    Trigger
+    |> Ash.Query.for_read(:listening, %{type: type, name: name})
+    |> Ash.read!(tenant: site_id, context: @engine)
   end
 
   defp queue(triggers, arguments) do

@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Memory.Triggers do
   (`MishkaAutomation.Resources.Notifiers.MemoryNotices`), and each forgets that workflow's
   entries at once; the 30 seconds are the net for a notice that never came.
 
+  It keeps, too, the triggers of a site that listen on each CMS event (`listening/3`), so a warm
+  node starts an event's runs with no read.
+
   It also keeps the event ids a memory workflow's triggers heard (`first?/3`), so the same call
   sent again within ten minutes starts nothing while its trigger keeps `dedupe`: per node, and
   not kept over a restart, where a durable workflow's ids are kept as rows for the site's
@@ -29,6 +32,7 @@ defmodule MishkaAutomation.Memory.Triggers do
   require Ash.Query
 
   @table __MODULE__
+  @listening MishkaAutomation.Memory.Triggers.Listening
   @seen MishkaAutomation.Memory.Triggers.Seen
   @topic "automation:memory"
   @pubsub MishkaCmsCore.PubSub
@@ -40,6 +44,7 @@ defmodule MishkaAutomation.Memory.Triggers do
   @spec tables() :: :ok
   def tables do
     :ets.new(@table, [:named_table, :public, :set, read_concurrency: true])
+    :ets.new(@listening, [:named_table, :public, :set, read_concurrency: true])
     :ets.new(@seen, [:named_table, :public, :set, write_concurrency: true])
     :ok
   end
@@ -121,13 +126,49 @@ defmodule MishkaAutomation.Memory.Triggers do
     ]
 
   @doc """
-  Forgets the entries of `workflow_id`'s triggers on this node at once, and tells every other node
-  to (the change's own process calls it, so its next call reads the change).
+  The triggers of `site_id` that listen on the CMS event `key`: kept, or read with `read` (the
+  Trigger's `:listening` read, a function of no argument) and kept for 30 seconds, renewed by one
+  caller as `entry/2` is. So a warm node starts the runs of an event with no read: each
+  trigger's own entry (`entry/2`) says whether its workflow runs in memory. A change of a trigger
+  or a workflow of the site forgets the site's lists on every node (`forget/2`).
   """
-  @spec forget(String.t()) :: :ok
-  def forget(workflow_id) do
-    drop(workflow_id)
-    Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_memory, :forget, workflow_id})
+  @spec listening(String.t(), String.t(), (-> [struct()])) :: [struct()]
+  def listening(site_id, key, read) do
+    now = System.monotonic_time(:millisecond)
+    id = {site_id, key}
+
+    case :ets.lookup(@listening, id) do
+      [{^id, triggers, until}] when until > now ->
+        triggers
+
+      [{^id, triggers, until}] ->
+        taken =
+          :ets.select_replace(@listening, [
+            {{id, :"$1", until}, [], [{{{id}, :"$1", now + @ttl_ms}}]}
+          ])
+
+        if taken == 1, do: listened(id, read, now), else: triggers
+
+      [] ->
+        listened(id, read, now)
+    end
+  end
+
+  defp listened(id, read, now) do
+    triggers = read.()
+    :ets.insert(@listening, {id, triggers, now + @ttl_ms})
+    triggers
+  end
+
+  @doc """
+  Forgets the entries of `workflow_id`'s triggers and the lists of `site_id`'s listening triggers
+  on this node at once, and tells every other node to (the change's own process calls it, so its
+  next call reads the change).
+  """
+  @spec forget(String.t(), String.t() | nil) :: :ok
+  def forget(workflow_id, site_id) do
+    drop(workflow_id, site_id)
+    Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_memory, :forget, workflow_id, site_id})
   end
 
   @doc """
@@ -140,9 +181,12 @@ defmodule MishkaAutomation.Memory.Triggers do
     Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_memory, :retire, workflow_id})
   end
 
-  @doc "Forgets the entries of `workflow_id`'s triggers on this node."
-  @spec drop(String.t()) :: true
-  def drop(workflow_id), do: :ets.match_delete(@table, {:_, :_, workflow_id, :_, :_})
+  @doc "Forgets the entries of `workflow_id`'s triggers and `site_id`'s listening lists on this node."
+  @spec drop(String.t(), String.t() | nil) :: true
+  def drop(workflow_id, site_id) do
+    :ets.match_delete(@table, {:_, :_, workflow_id, :_, :_})
+    :ets.match_delete(@listening, {{site_id, :_}, :_, :_})
+  end
 
   @doc """
   Whether `event_id` is the first this node heard for the trigger `trigger_id` within ten

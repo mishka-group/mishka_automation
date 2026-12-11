@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Memory.EventsTest do
   # The sites list is one global setting; the job queue is every test's.
   use MishkaAutomation.Test.Case, async: false
 
+  import MishkaAutomation.Test.Memory
+
   alias MishkaAutomation.{Memory, Run, Signal}
   alias MishkaAutomation.Memory.Admission
   alias MishkaAutomation.Triggers.Events
@@ -72,6 +74,29 @@ defmodule MishkaAutomation.Memory.EventsTest do
     Oban.drain_queue(queue: :automation)
     assert [%{workflow_id: durable_id}] = rows(ctx, Run)
     assert durable_id == durable.workflow.id
+  end
+
+  test "on a warm node an event starts its memory run with no read, until a trigger changes",
+       ctx do
+    workflow = workflow!(ctx, %{})
+    ref = watch_telemetry([@stop])
+    workflow_id = workflow.id
+    post = %{id: Ash.UUID.generate(), site_id: ctx.site.id, title: "Warm"}
+
+    assert Events.heard(@event, post, %{site_id: ctx.site.id}) == 1
+    assert_receive {@stop, ^ref, _measurements, %{workflow_id: ^workflow_id, outcome: :ok}}
+
+    {1, queries} =
+      queries_anywhere(fn ->
+        Events.heard(@event, %{post | id: Ash.UUID.generate()}, %{site_id: ctx.site.id})
+      end)
+
+    assert_receive {@stop, ^ref, _measurements, %{workflow_id: ^workflow_id, outcome: :ok}}
+    assert queries == []
+
+    [trigger] = Ash.read!(MishkaAutomation.Trigger, tenant: ctx.site.id, authorize?: false)
+    MishkaAutomation.switch_trigger!(trigger, false, opts(ctx))
+    assert Events.heard(@event, %{post | id: Ash.UUID.generate()}, %{site_id: ctx.site.id}) == 0
   end
 
   test "an event a run of the same workflow made does not start it again", ctx do

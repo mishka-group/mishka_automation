@@ -113,8 +113,8 @@ defmodule MishkaAutomation.Memory.Keeper do
     {:noreply, state}
   end
 
-  def handle_info({:automation_memory, :forget, workflow_id}, state) do
-    Triggers.drop(workflow_id)
+  def handle_info({:automation_memory, :forget, workflow_id, site_id}, state) do
+    Triggers.drop(workflow_id, site_id)
     {:noreply, state}
   end
 

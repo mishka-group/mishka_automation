@@ -4,8 +4,8 @@
 
 defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
   @moduledoc """
-  Tells every node to forget what it keeps of a workflow's triggers
-  (`MishkaAutomation.Memory.Triggers.forget/1`) when a change may make it wrong (#142):
+  Tells every node to forget what it keeps of a workflow's triggers and its site's listening
+  triggers (`MishkaAutomation.Memory.Triggers.forget/2`) when a change may make it wrong (#142):
 
     * on `MishkaAutomation.Trigger`: one made or deleted, or one whose `type`, `settings`, switch,
       `dedupe`, secret or `removed_at` changed; a fire, which moves only its times, tells nothing;
@@ -63,7 +63,9 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
   @impl true
   def notify(%Notification{resource: resource} = notification)
       when is_map_key(@watched, resource) do
-    if moves?(notification, @watched[resource]), do: Triggers.forget(workflow_id(notification))
+    if moves?(notification, @watched[resource]),
+      do: Triggers.forget(workflow_id(notification), notification.data.site_id)
+
     if retires?(notification), do: Triggers.retire(notification.data.id)
     if owner_moves?(notification), do: Connections.forget(notification.data.site_id)
     :ok
