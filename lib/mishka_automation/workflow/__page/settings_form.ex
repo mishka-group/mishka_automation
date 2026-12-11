@@ -308,6 +308,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
 
         field :run_mode, :select do
           options &__MODULE__.run_modes/1
+          required true
 
           ui do
             span 2
@@ -498,19 +499,32 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   @doc """
   The choices of "How it runs" (ADR 0017): durable, and in memory while a master has turned memory
   runs on for the site (`memory_on` of the page's `defaults`), or the workflow already runs in
-  memory, so a value is never changed unseen.
+  memory, so a value is never changed unseen; then, on a site whose memory runs a master turned
+  off, its choice says it runs durable until they are on again, and any other change still saves.
   """
   @spec run_modes(map()) :: [{String.t(), String.t()}]
   def run_modes(state) do
     defaults = state.defaults || %{}
     durable = {dgettext("mishka_gervaz", "Durable: a journal of every run"), "durable"}
 
-    memory =
-      {dgettext("mishka_gervaz", "In memory: fast, no journal, lost on a restart"), "memory"}
+    case {defaults[:memory_on] == true, defaults[:run_mode] == "memory"} do
+      {true, _mode} ->
+        [
+          durable,
+          {dgettext("mishka_gervaz", "In memory: fast, no journal, lost on a restart"), "memory"}
+        ]
 
-    case defaults[:memory_on] == true or defaults[:run_mode] == "memory" do
-      true -> [durable, memory]
-      false -> [durable]
+      {false, true} ->
+        [
+          durable,
+          {dgettext(
+             "mishka_gervaz",
+             "In memory, but memory runs are off for this site: it runs durable until a master turns them on"
+           ), "memory"}
+        ]
+
+      {false, false} ->
+        [durable]
     end
   end
 

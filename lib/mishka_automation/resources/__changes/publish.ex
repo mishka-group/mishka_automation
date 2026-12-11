@@ -173,7 +173,9 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   defp off,
     do:
-      gettext("Memory runs are off for this site: a master turns them on in the Global settings.")
+      gettext(
+        "Memory runs are off for this site: a master turns them on in Automation's Settings, Memory runs."
+      )
 
   defp finding(%{step: step, message: message}) when is_binary(step),
     do: gettext("Step %{step}: %{message}", step: step, message: message)

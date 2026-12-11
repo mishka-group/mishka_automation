@@ -55,6 +55,18 @@ defmodule MishkaAutomation.Memory.RunModeTest do
              settings(ctx, workflow, %{run_mode: :memory})
   end
 
+  test "a memory workflow on a site taken off the memory sites still saves its other settings",
+       ctx do
+    {:ok, _on} = Settings.put(Memory.sites_key(), [ctx.site.id])
+    {:ok, workflow} = settings(ctx, workflow!(ctx), %{run_mode: :memory})
+    {:ok, _off} = Settings.put(Memory.sites_key(), [])
+
+    assert {:ok, %{name: "Renamed", run_mode: :memory}} =
+             settings(ctx, workflow, %{name: "Renamed", run_mode: :memory})
+
+    assert {:ok, %{run_mode: :durable}} = settings(ctx, workflow, %{run_mode: :durable})
+  end
+
   test "a version keeps the mode it was published with", ctx do
     {:ok, _on} = Settings.put(Memory.sites_key(), [ctx.site.id])
     {:ok, workflow} = settings(ctx, workflow!(ctx), %{run_mode: :memory})

@@ -1016,6 +1016,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert %{run_mode: :memory, live_mode: :durable} =
                MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
+
+      refute has_element?(view, field <> " option[value='']")
+
+      {:ok, _off} = MishkaCmsCore.Settings.put(MishkaAutomation.Memory.sites_key(), [])
+      view = settings(ctx.conn, workflow)
+      assert has_element?(view, field <> " option[value='memory']", "it runs durable until")
     end
 
     test "the parallel-runs help says every run over the limit waits its turn", ctx do

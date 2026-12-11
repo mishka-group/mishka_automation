@@ -144,7 +144,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
             />
             <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
               {gettext(
-                "One list for every site. A site taken off it starts no new memory run, and the runs in flight finish; empty: no site."
+                "One list for every site. A site taken off it runs its memory workflows durable from their next start, and the runs in flight finish; empty: no site."
               )}
             </p>
           </div>
