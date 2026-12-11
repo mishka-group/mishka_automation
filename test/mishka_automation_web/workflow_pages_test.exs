@@ -125,6 +125,7 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
 
     for path <- paths do
       {:ok, view, _html} = live(ctx.conn, @root <> path)
+      render_async(view)
 
       assert has_element?(view, "#page-live-off.hidden", "Reconnecting"), path
       view |> element("[data-testid=page-live]") |> render_click()
