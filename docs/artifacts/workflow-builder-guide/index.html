@@ -544,7 +544,7 @@ return { received = data.input }</code></pre>
 <h4>The loop pipe Inspector</h4>
 <p>Choose <strong>Loop</strong> ("A run goes back, at most a few rounds") or <strong>Loop while Lua</strong> ("A run goes back while a short Lua expression says true, at most a few rounds"). Then:</p>
 <ul>
-  <li><strong>At most this many runs</strong>, the cap: the runs of the group, the first one counted ("The runs of the group, the first one counted: 4 means 4 runs, so the run goes back 3 times."). The pipe's label reads "Runs at most 4 times", or its name with ", at most 4 runs".</li>
+  <li><strong>At most this many runs</strong>, the cap: the runs of the group, the first one counted ("The runs of the group, the first one counted: 4 means 4 runs, so the run goes back 3 times."). The pipe's label reads "At most 4 runs", or its name with ", at most 4 runs".</li>
   <li><strong>When the rounds are used up</strong>: "Take the next pipe" (<code>pipe</code>) or "Fail the run" (<code>fail</code>).</li>
   <li>For Loop while Lua, the editor, with the text "The rounds above still cap it."</li>
   <li><strong>Name on the pipe</strong>.</li>
@@ -555,7 +555,7 @@ return { received = data.input }</code></pre>
 </figure>
 
 <h4>Reading a loop label</h4>
-<p>The canvas label is "<em>name</em>, at most <em>N</em> runs" ("Runs at most <em>N</em> times" with no name). "Score again, at most 3 runs" means the pipe is named "Score again" and its group runs at most 3 times, the first run counted, so the run goes back at most twice. The cap is a safety limit. The Lua expression usually stops the loop first (section 6). (The pictures in this guide were taken before the label changed, so they still read "max 3".)</p>
+<p>The canvas label is "<em>name</em>, at most <em>N</em> runs" ("At most <em>N</em> runs" with no name, as on its badge). "Score again, at most 3 runs" means the pipe is named "Score again" and its group runs at most 3 times, the first run counted, so the run goes back at most twice. The cap is a safety limit. The Lua expression usually stops the loop first (section 6). (The pictures in this guide were taken before the label changed, so they still read "max 3".)</p>
 
 <h4>Keep every round</h4>
 <p>A loop pipe's Inspector has <strong>Keep every round</strong> (<code>keep_rounds</code>). Off, a step the loop runs again keeps only its last round at <code>steps.&lt;id&gt;</code>. On, it also keeps every round, in order, at <code>steps.&lt;id&gt;.rounds</code>: one entry per round with <code>round</code> (1 the first time), <code>outcome</code> and <code>output</code>, so the group after the loop reads all of them. Every step reads <code>round</code> (in <code>input()</code>, a condition's path, or <code>{{round}}</code> in a setting): how many times it has run in this run, 1 the first time. The Lua loop expression's own <code>round</code> stays the rounds already gone, 0 the first time.</p>

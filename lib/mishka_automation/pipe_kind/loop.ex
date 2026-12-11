@@ -77,7 +77,7 @@ defmodule MishkaAutomation.PipeKind.Loop do
 
   @impl true
   def badge(%{"max_visits" => cap}, _ctx) when is_integer(cap),
-    do: gettext("Runs at most %{cap} times", cap: cap)
+    do: gettext("At most %{cap} runs", cap: cap)
 
   def badge(_pipe, _ctx), do: gettext("Go back")
 

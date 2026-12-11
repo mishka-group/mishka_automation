@@ -917,12 +917,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The words on a pipe: its name, and for a loop its cap, the runs of its group with the first
-  ("Runs at most 3 times", or the name with ", at most 3 runs").
+  ("At most 3 runs", or the name with ", at most 3 runs", the pipe kind's badge words).
   """
   @spec pipe_label(map()) :: String.t() | nil
   def pipe_label(%{"max_visits" => cap} = pipe) when is_integer(cap) do
     case pipe["label"] do
-      name when name in [nil, ""] -> gettext("Runs at most %{cap} times", cap: cap)
+      name when name in [nil, ""] -> gettext("At most %{cap} runs", cap: cap)
       name -> gettext("%{name}, at most %{cap} runs", name: name, cap: cap)
     end
   end

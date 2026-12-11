@@ -78,8 +78,8 @@ defmodule MishkaAutomation.PipeKind do
   | `condition` | `condition` | `ok` | the condition's line, at most 28 letters |
   | `success` | `on`, a good outcome (the first by default) | `ok` | "If approved", "If it works" |
   | `failure` | `on`, a failing outcome (the step type's own first, else `error`) | `no` | "If rejected", "If it fails" |
-  | `loop` | `max_visits` (the runs of its group, the first counted), `at_cap`, `keep_rounds` | `loop` | "Runs at most 3 times" |
-  | `script_loop` | `script`, `max_visits`, `at_cap`, `keep_rounds` | `loop` | "Runs at most 3 times" |
+  | `loop` | `max_visits` (the runs of its group, the first counted), `at_cap`, `keep_rounds` | `loop` | "At most 3 runs" |
+  | `script_loop` | `script`, `max_visits`, `at_cap`, `keep_rounds` | `loop` | "At most 3 runs" |
   | `meet` | nothing | `plain` | "Joins <the group it enters>", else "Joins another line" |
 
   Every kind's pipe is one the engine already runs: `on`, `condition` and `max_visits` are what

@@ -677,7 +677,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     fixed = applied(doc, ops)
     assert ruled(Audit.findings(fixed, ctx(ctx)), "loop_cap") == []
 
-    assert %{label: "Runs at most 3 times", max_visits: 3, data: %{"kind" => "loop"}} =
+    assert %{label: "At most 3 runs", max_visits: 3, data: %{"kind" => "loop"}} =
              Enum.find(fixed.edges, &(&1.id == edge))
   end
 

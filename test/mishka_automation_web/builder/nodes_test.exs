@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Builder.NodesTest do
 
   test "a loop's label text is its name and its cap, and a plain pipe's is its label" do
     assert Nodes.label_text(@loop) == "Redo, at most 3 runs"
-    assert Nodes.label_text(%{@loop | data: %{}, label: nil}) == "Runs at most 3 times"
+    assert Nodes.label_text(%{@loop | data: %{}, label: nil}) == "At most 3 runs"
     assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b", label: "if ok"}) == "if ok"
     assert Nodes.label_text(%Edge{id: "p", from: "a", to: "b"}) == nil
   end
