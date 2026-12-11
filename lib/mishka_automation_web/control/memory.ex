@@ -45,7 +45,6 @@ defmodule MishkaAutomationWeb.Control.Memory do
   alias MishkaCmsCoreWeb.Live.Admin.Ask
 
   @table "control-memory-workflows"
-  @undo_ms 15_000
   @stale_ms 5_000
   @site_do ~w(paused durable on cancelled)
   @row_do ~w(paused durable on cancelled)
@@ -358,7 +357,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   end
 
   defp undo(:cancelled, _back), do: []
-  defp undo(_state, back), do: [undo: back, ms: @undo_ms]
+  defp undo(_state, back), do: [undo: back]
 
   defp blank(reason) do
     case String.trim(to_string(reason || "")) do

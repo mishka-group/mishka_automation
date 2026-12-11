@@ -156,7 +156,6 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
 - [ ] **Memory runs keep no run time percentiles**, and their "this minute" numbers fall to zero at each flush rather than sliding. `memory/stats.ex` (#160)
 - [ ] **A crashed node leaves its CMS event taps registered**, so the next start warns once for each; needs an installer plugin kept only for the node's life. `triggers/taps.ex` `release/0` (#161)
-- [ ] **An Undo toast closes while it is hovered:** the Memory runs part keeps its Undo 15 seconds until gervaz waits for the pointer. `control/memory.ex` `@undo_ms` (#162)
 
 ## Later version
 
