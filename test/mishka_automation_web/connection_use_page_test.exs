@@ -161,6 +161,22 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
     end
   end
 
+  test "its facts say who added it, with a link to the person, and when it was last tested",
+       ctx do
+    {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "overview"))
+
+    assert has_element?(
+             view,
+             ~s([data-testid=connection-added-by][href="#{MishkaAutomationWeb.Routes.person_path(ctx.admin.id)}"])
+           )
+
+    assert render(view) =~ "Everyone on the site"
+    assert Calls.numbers(ctx.connection).last_test_at == nil
+
+    MishkaAutomation.test_connection!(ctx.connection, ctx.opts)
+    assert %DateTime{} = Calls.numbers(ctx.connection).last_test_at
+  end
+
   test "a master on All sites reads any site's connection's use", ctx do
     workflow!(ctx, "Ask the warehouse")
     call!(ctx)

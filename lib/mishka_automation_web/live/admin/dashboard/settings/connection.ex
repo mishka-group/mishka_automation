@@ -165,12 +165,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       site: site_of(socket.assigns.current_user, connection.site_id),
       zone: RunList.zone(connection.site_id),
       history: Connections.history(socket.assigns.current_user, connection),
+      added_by: added_by(socket.assigns.current_user, connection),
       gone?: false
     )
     |> read_use()
     |> follow_calls()
     |> read_calls()
   end
+
+  defp added_by(_user, %Connection{owner_id: nil}), do: nil
+
+  defp added_by(user, %Connection{owner_id: id}),
+    do: [id] |> MishkaAutomation.People.by_id(user) |> Map.get(id)
 
   defp read_use(%{assigns: %{connection: %Connection{} = connection}} = socket),
     do: assign(socket, numbers: Calls.numbers(connection), used: Calls.used_by(connection))
@@ -768,6 +774,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         numbers={@numbers}
         history={@history}
         user={@current_user}
+        added_by={@added_by}
         zone={@zone}
       />
       <.used :if={@tab == "used"} used={@used} connection={@connection} />
@@ -1153,6 +1160,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   attr(:numbers, :map, required: true)
   attr(:history, :list, required: true)
   attr(:user, :map, required: true)
+  attr(:added_by, :map, default: nil, doc: "who added it, `%{id:, name:}`; nil for an older row")
   attr(:zone, :string, required: true)
 
   defp overview(assigns) do
@@ -1186,7 +1194,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             {gettext("May reach"), reach(@connection)},
             {gettext("A step gets it"), gettext("Only while it runs")},
             {gettext("It never appears in"), gettext("A run row, a log, a page")},
-            {gettext("Last used"), ago(@connection.last_used_at)}
+            {gettext("Who may use it"), ConnectionCells.who_text(@connection.who)},
+            {gettext("Added by"), added_by_fact(@added_by)},
+            {gettext("Last used"), ago(@connection.last_used_at)},
+            {gettext("Last test"), ago(@numbers.last_test_at)}
           ]}
         />
         <div :if={@provider || @channel} class="mt-3 flex flex-wrap gap-2">
@@ -1494,6 +1505,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp log_tone(:ok), do: "text-[#4fd39f]"
   defp log_tone(:bad), do: "text-[#f08aa0]"
   defp log_tone(:warn), do: "text-[#f0b453]"
+
+  defp added_by_fact(nil), do: gettext("someone")
+  defp added_by_fact(person), do: added_by_link(%{person: person})
+
+  attr(:person, :map, required: true)
+
+  defp added_by_link(assigns) do
+    ~H"""
+    <.link
+      navigate={Routes.person_path(@person.id)}
+      class="underline decoration-[#d9d7d0] underline-offset-2"
+      data-testid="connection-added-by"
+    >
+      {@person.name}
+    </.link>
+    """
+  end
 
   ## Settings
 

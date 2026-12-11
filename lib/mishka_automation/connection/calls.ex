@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Connection.Calls do
   (`MishkaAutomationWeb.Settings.Connections.fetch/2` holds the site and the permission), so they
   read as the system in the connection's site:
 
-    * `numbers/1`, one aggregate query: the calls and the refused ones today, and the 24 bars of the last 24 hours, each an hour of answered and refused calls;
+    * `numbers/1`, one aggregate query: the calls and the refused ones today, when it was last
+      tested, and the 24 bars of the last 24 hours, each an hour of answered and refused calls;
     * `used_by/2`, one query (and its count): the workflows whose steps name the connection
       (`Workflow` `:holding_connection`), each with its latest call and how it ended;
     * `page/3`, one query: a page of its calls, newest first, with the workflow's name, the run's
@@ -29,9 +30,10 @@ defmodule MishkaAutomation.Connection.Calls do
 
   require Ash.Expr
   require Ash.Query
+  require Ash.Sort
 
-  alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Connection, ConnectionCall, Workflow}
+  alias MishkaAutomation.Helpers.Value
 
   @called [:mishka_cms, :automation_connection, :called]
   @engine %{private: %{ash_oban?: true}}
@@ -41,6 +43,7 @@ defmodule MishkaAutomation.Connection.Calls do
   @type numbers :: %{
           calls_today: non_neg_integer(),
           refused_today: non_neg_integer(),
+          last_test_at: DateTime.t() | nil,
           first_hour: DateTime.t(),
           bars: [{non_neg_integer(), non_neg_integer()}]
         }
@@ -120,26 +123,15 @@ defmodule MishkaAutomation.Connection.Calls do
     today = DateTime.new!(DateTime.to_date(now), ~T[00:00:00])
     first = hour_start(now) |> DateTime.add(-23, :hour)
 
-    bars =
-      for hour <- 0..23, outcome <- [:ok, :bad] do
-        from = DateTime.add(first, hour, :hour)
-        to = DateTime.add(from, 1, :hour)
-        query = Ash.Query.filter(ConnectionCall, at >= ^from and at < ^to)
-
-        query =
-          case outcome do
-            :ok -> Ash.Query.filter(query, outcome != :refused)
-            :bad -> Ash.Query.filter(query, outcome == :refused)
-          end
-
-        {{hour, outcome}, :count, query: query}
-      end
+    bars = for hour <- 0..23, outcome <- [:ok, :bad], do: bar(first, hour, outcome)
 
     aggregates =
       [
         {:calls_today, :count, query: Ash.Query.filter(ConnectionCall, at >= ^today)},
         {:refused_today, :count,
-         query: Ash.Query.filter(ConnectionCall, at >= ^today and outcome == :refused)}
+         query: Ash.Query.filter(ConnectionCall, at >= ^today and outcome == :refused)},
+        {:last_test_at, :max,
+         field: :at, query: Ash.Query.filter(ConnectionCall, source == :test)}
       ] ++ bars
 
     counts =
@@ -152,11 +144,30 @@ defmodule MishkaAutomation.Connection.Calls do
       end
 
     %{
-      calls_today: counts[:calls_today] || 0,
-      refused_today: counts[:refused_today] || 0,
-      bars: for(hour <- 0..23, do: {counts[{hour, :ok}] || 0, counts[{hour, :bad}] || 0}),
+      calls_today: Map.get(counts, :calls_today, 0),
+      refused_today: Map.get(counts, :refused_today, 0),
+      last_test_at: counts[:last_test_at],
+      bars:
+        for(
+          hour <- 0..23,
+          do: {Map.get(counts, {hour, :ok}, 0), Map.get(counts, {hour, :bad}, 0)}
+        ),
       first_hour: first
     }
+  end
+
+  defp bar(first, hour, outcome) do
+    from = DateTime.add(first, hour, :hour)
+    to = DateTime.add(from, 1, :hour)
+    query = Ash.Query.filter(ConnectionCall, at >= ^from and at < ^to)
+
+    query =
+      case outcome do
+        :ok -> Ash.Query.filter(query, outcome != :refused)
+        :bad -> Ash.Query.filter(query, outcome == :refused)
+      end
+
+    {{hour, outcome}, :count, query: query}
   end
 
   defp hour_start(now), do: %{now | minute: 0, second: 0, microsecond: {0, 6}}
@@ -204,8 +215,6 @@ defmodule MishkaAutomation.Connection.Calls do
   end
 
   defp latest(id) do
-    require Ash.Sort
-
     Ash.Sort.expr_sort(
       max(connection_calls, field: :at, query: [filter: connection_id == ^id]),
       :utc_datetime_usec
