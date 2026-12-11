@@ -46,6 +46,21 @@ defmodule MishkaAutomation.Memory.ControlTest do
     |> Enum.map(&{&1.scope, &1.kind, &1.from, &1.to, &1.count, &1.reason})
   end
 
+  defp global_rows do
+    MemoryAction
+    |> Ash.read!(authorize?: false)
+    |> Enum.filter(&(&1.scope == :global))
+    |> Enum.sort_by(& &1.at, DateTime)
+    |> Enum.map(&{&1.scope, &1.kind, &1.from, &1.to, &1.by_id})
+  end
+
+  defp lines(resource, opts) do
+    opts
+    |> Map.put(:resource, to_string(resource))
+    |> MishkaCmsCore.Activity.Query.page()
+    |> Enum.filter(&(&1.action in [:memory_node_cap, :memory_sites]))
+  end
+
   defp held(plan) do
     {:ok, %{pid: pid}} = Memory.start(plan, %{"answer" => "hold", "pid" => self()})
     assert_receive {:tried, "t", 1, _key}
@@ -229,6 +244,32 @@ defmodule MishkaAutomation.Memory.ControlTest do
       assert %{max: 15, default: 15} = row
     end
 
+    test "each save of the cap is a line of the activity log, with who and the cap before and after, read by a master only",
+         ctx do
+      assert {:ok, _held} = cap!(ctx.master, 30)
+      assert {:ok, _back} = cap!(ctx.master, nil)
+
+      assert [
+               {:global, :node_cap, nil, "30", by_id},
+               {:global, :node_cap, "30", nil, by_id}
+             ] = global_rows()
+
+      assert by_id == ctx.master.id
+
+      assert [back, held] = lines(MemoryAction, %{})
+      assert held.action == :memory_node_cap and held.user_id == ctx.master.id
+
+      assert held.message ==
+               "Each server holds at most 30 memory runs at once (was the app's ceiling)."
+
+      assert back.message ==
+               "Each server holds at most the app's ceiling memory runs at once (was 30)."
+
+      assert held.link == MishkaAutomationWeb.Routes.settings_path("memory")
+
+      assert lines(MemoryAction, %{site_id: ctx.site.id}) == []
+    end
+
     test "a cap above the ceiling is refused, and a site admin may not keep one", ctx do
       assert {:error, _over} =
                NodeCapForm
@@ -246,8 +287,61 @@ defmodule MishkaAutomation.Memory.ControlTest do
                |> Ash.create()
 
       assert MishkaCmsCore.Settings.get(NodeCap.key(), nil) == nil
+      assert global_rows() == []
       assert NodeCap.held(0) == NodeCap.ceiling()
       assert NodeCap.held("12") == NodeCap.ceiling()
+    end
+  end
+
+  describe "the sites that may run workflows in memory" do
+    setup do
+      on_exit(fn -> Settings.put(Memory.sites_key(), []) end)
+      %{master: create_user_with_permissions!(["admin:dashboard:*"])}
+    end
+
+    defp sites!(actor, ids) do
+      MishkaAutomation.Settings.SitesForm
+      |> Ash.Changeset.for_create(:save, %{list: "memory", site_ids: ids}, actor: actor)
+      |> Ash.create()
+    end
+
+    test "each save of the list is a line of the activity log, with who and the sites put on and taken off",
+         ctx do
+      other = create_site!(name: "Zeta shop", host: "zeta.localhost", active: true)
+
+      assert {:ok, _saved} = sites!(ctx.master, [ctx.site.id, other.id])
+      assert {:ok, _saved} = sites!(ctx.master, [other.id])
+
+      assert Settings.get(Memory.sites_key(), []) == [other.id]
+
+      assert [
+               {:global, :sites, "1", "2", by_id},
+               {:global, :sites, "2", "1", by_id}
+             ] = global_rows()
+
+      assert by_id == ctx.master.id
+
+      assert [taken, put] = lines(MemoryAction, %{})
+      assert put.action == :memory_sites and put.user_id == ctx.master.id
+
+      assert put.message ==
+               "2 sites may run workflows in memory (was 1). Put on: #{other.name}."
+
+      assert taken.message ==
+               "One site may run workflows in memory (was 2). Taken off: #{ctx.site.name}."
+
+      assert lines(MemoryAction, %{site_id: ctx.site.id}) == []
+    end
+
+    test "a site admin may not save it, and nothing is kept", ctx do
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.control_memory_sites([], actor: admin)
+
+      assert Settings.get(Memory.sites_key(), []) == [ctx.site.id]
+      assert global_rows() == []
     end
   end
 

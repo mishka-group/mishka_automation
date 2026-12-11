@@ -15,8 +15,9 @@ defmodule MishkaAutomation.Settings.SitesForm do
       #142), on the Memory runs part.
 
   The form is opened with `list` and `site_ids` (the sites named now) in its `defaults`. Saving
-  keeps the list for every site as the actor (`MishkaAutomation.Settings.Store.put/4`), so only a
-  master may save it; an empty list names no site.
+  keeps the list for every site as the actor, so only a master may save it, and keeps the change
+  as a line of the activity log (`MishkaAutomation.Settings.SitesForm.Save`); an empty list names
+  no site.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -92,37 +93,35 @@ end
 
 defmodule MishkaAutomation.Settings.SitesForm.Save do
   @moduledoc """
-  Saves `MishkaAutomation.Settings.SitesForm`: the list it names, for every site, as a master.
-  Anyone else, a list it does not know, or a script language that is on by default or not
-  installed, is refused and nothing is saved.
+  Saves `MishkaAutomation.Settings.SitesForm`: the list it names, for every site, as a master,
+  through the action that keeps the change as a line of the activity log: the memory list through
+  `MishkaAutomation.control_memory_sites/2` (a `MishkaAutomation.MemoryAction` row), a script
+  language's through `MishkaAutomation.change_script_sites/3` (a
+  `MishkaAutomation.ScriptSitesChange` row). Anyone else, a list it does not know, or a script
+  language that is on by default or not installed, is refused and nothing is saved.
   """
   use Ash.Resource.ManualCreate
-
-  alias MishkaAutomation.{Memory, Plugins, ScriptLanguages}
-  alias MishkaAutomation.Settings.Store
 
   @impl true
   def create(changeset, _opts, %{actor: %{site_id: nil} = actor}) do
     list = Ash.Changeset.get_attribute(changeset, :list)
     ids = changeset |> Ash.Changeset.get_attribute(:site_ids) |> List.wrap() |> Enum.uniq()
 
-    with {:ok, key} <- setting(list),
-         {:ok, _saved} <- Store.put(actor, nil, key, ids) do
-      {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), list: list, site_ids: ids})}
-    else
-      _refused -> {:error, Ash.Error.Forbidden.exception([])}
+    case saved(list, ids, actor) do
+      {:ok, _line} ->
+        {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), list: list, site_ids: ids})}
+
+      _refused ->
+        {:error, Ash.Error.Forbidden.exception([])}
     end
   end
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  defp setting("memory"), do: {:ok, Memory.sites_key()}
+  defp saved("memory", ids, actor), do: MishkaAutomation.control_memory_sites(ids, actor: actor)
 
-  defp setting("script:" <> key) do
-    with {:ok, language} <- ScriptLanguages.fetch(key),
-         false <- Plugins.values(language).on_by_default,
-         do: {:ok, ScriptLanguages.sites_key(language)}
-  end
+  defp saved("script:" <> key, ids, actor),
+    do: MishkaAutomation.change_script_sites(key, ids, actor: actor)
 
-  defp setting(_list), do: :error
+  defp saved(_list, _ids, _actor), do: :error
 end

@@ -227,5 +227,74 @@ defmodule MishkaAutomation.ScriptLanguagesTest do
     assert Enum.count(names, &(&1 == "admin:dashboard:automation:script")) == 1
   end
 
+  describe "a master's save of a language's sites" do
+    setup do
+      plug_echo()
+      key = ScriptLanguages.sites_key(Echo)
+      {:ok, _none} = Settings.put(key, [])
+      on_exit(fn -> Settings.put(key, []) end)
+
+      %{
+        master: create_user_with_permissions!(["admin:dashboard:*"]),
+        site: create_site!(name: "Echo shop", host: "echo-shop.localhost", active: true)
+      }
+    end
+
+    defp sites!(actor, list, ids) do
+      MishkaAutomation.Settings.SitesForm
+      |> Ash.Changeset.for_create(:save, %{list: list, site_ids: ids}, actor: actor)
+      |> Ash.create()
+    end
+
+    defp script_lines(opts \\ %{}) do
+      opts
+      |> Map.put(:resource, to_string(MishkaAutomation.ScriptSitesChange))
+      |> MishkaCmsCore.Activity.Query.page()
+    end
+
+    defp script_rows do
+      MishkaAutomation.ScriptSitesChange
+      |> Ash.read!(authorize?: false)
+      |> Enum.sort_by(& &1.at, DateTime)
+      |> Enum.map(&{&1.language, &1.from, &1.to, &1.added, &1.removed, &1.by_id})
+    end
+
+    test "is a line of the activity log, with who and the sites put on and taken off", ctx do
+      %{master: master, site: site} = ctx
+
+      assert {:ok, _on} = sites!(master, "script:test.echo", [site.id])
+      assert Settings.get(ScriptLanguages.sites_key(Echo), []) == [site.id]
+      assert {:ok, _off} = sites!(master, "script:test.echo", [])
+
+      assert script_rows() == [
+               {"test.echo", 0, 1, [site.id], [], master.id},
+               {"test.echo", 1, 0, [], [site.id], master.id}
+             ]
+
+      assert [off, on] = script_lines()
+      assert on.user_id == master.id
+      assert on.message == "Echo: one site may write it (was 0). Put on: #{site.name}."
+      assert off.message == "Echo: 0 sites may write it (was 1). Taken off: #{site.name}."
+      assert on.link == MishkaAutomationWeb.Routes.settings_path("scripts")
+
+      assert script_lines(%{site_id: site.id}) == []
+    end
+
+    test "a language on by default, an unknown one, or a site admin is refused, and nothing is kept",
+         ctx do
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Forbidden{}} = sites!(ctx.master, "script:lua", [ctx.site.id])
+      assert {:error, %Ash.Error.Forbidden{}} = sites!(ctx.master, "script:nope", [ctx.site.id])
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.change_script_sites("test.echo", [ctx.site.id], actor: admin)
+
+      assert Settings.get(ScriptLanguages.sites_key(Echo), []) == []
+      assert script_rows() == []
+    end
+  end
+
   defp field(map, key), do: Map.get(map, key) || Map.get(map, to_string(key))
 end

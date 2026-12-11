@@ -443,6 +443,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert MishkaCmsCore.Settings.get(@memory_sites, []) == [ctx.site.id]
       assert MishkaAutomation.Memory.on?(ctx.site.id)
       assert has_element?(view, picker, ctx.site.name)
+      assert memory_lines(:sites) == [{"0", "1"}]
     end
 
     test "a master with a site picked in the top bar still picks the sites, and saves them",
@@ -507,6 +508,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       settled(view)
       assert MishkaCmsCore.Settings.get(key, nil) == nil
 
+      assert memory_lines(:node_cap) == [{nil, "2000"}, {"2000", nil}]
+
       refute has_element?(open(ctx.site_conn, @memory), "[data-testid=settings-memory-node-cap]")
     end
 
@@ -521,6 +524,14 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       MishkaCmsCore.Settings.put(@memory_sites, [ctx.site.id])
       view = open(ctx.site_conn, @memory)
       assert has_element?(view, "[data-testid=settings-memory-sites]", "On for this site")
+    end
+
+    defp memory_lines(kind) do
+      MishkaAutomation.MemoryAction
+      |> Ash.read!(authorize?: false)
+      |> Enum.filter(&(&1.kind == kind))
+      |> Enum.sort_by(& &1.at, DateTime)
+      |> Enum.map(&{&1.from, &1.to})
     end
 
     test "a site admin cannot save the list" do

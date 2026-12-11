@@ -19,9 +19,19 @@ defmodule MishkaAutomation.MemoryAction do
   takes them again, or cancels every run in flight on it
   (`MishkaAutomation.Memory.Control.on_node/2`).
 
+  Two controls are a master's for every site and server at once (scope `:global`, no site):
+  `:control_node_cap` saves each server's cap (`MishkaAutomation.Memory.NodeCap`, nil for the
+  app's ceiling) and `:control_sites` the sites that may run workflows in memory
+  (`MishkaAutomation.Memory.sites_key/0`), each through
+  `MishkaAutomation.Resources.Changes.MemoryGlobalControlled`, which keeps the row with the value
+  before and after. Settings, Memory runs saves both through them
+  (`MishkaAutomation.Settings.NodeCapForm`, `MishkaAutomation.Settings.SitesForm`).
+
   `from` and `to` are the values before and after (`on`, `paused`, `durable`, a cap, empty
-  for the site's, or memory limits as `MishkaAutomation.Resources.Changes.MemoryControlled.limits_text/1`), `count` the runs a cancel stopped on the node it was pressed on (none for a
-  node's cancel pressed on another node, whose own Keeper stops them).
+  for the site's or the app's ceiling, memory limits as `MishkaAutomation.Resources.Changes.MemoryControlled.limits_text/1`,
+  or how many sites the memory sites list named), `count` the runs a cancel stopped on the node it
+  was pressed on (none for a node's cancel pressed on another node, whose own Keeper stops them),
+  and `added` and `removed` the sites a change of the memory sites list put on and took off.
   """
 
   use Ash.Resource,
@@ -82,6 +92,37 @@ defmodule MishkaAutomation.MemoryAction do
       change relate_actor(:by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.MemoryNodeControlled
     end
+
+    create :control_node_cap do
+      description "Saves each server's cap of memory runs at once, nil for the app's ceiling, and keeps the change (a master)."
+      accept []
+
+      argument :cap, :integer do
+        constraints min: 1
+        description "The cap, nil for the app's ceiling."
+      end
+
+      change set_attribute(:scope, :global)
+      change set_attribute(:kind, :node_cap)
+      change relate_actor(:by, allow_nil?: true)
+      change MishkaAutomation.Resources.Changes.MemoryGlobalControlled
+    end
+
+    create :control_sites do
+      description "Saves the sites that may run workflows in memory, for every site, and keeps the change (a master)."
+      accept []
+
+      argument :site_ids, {:array, :uuid} do
+        allow_nil? false
+        default []
+        description "Every site that may, an empty list for none."
+      end
+
+      change set_attribute(:scope, :global)
+      change set_attribute(:kind, :sites)
+      change relate_actor(:by, allow_nil?: true)
+      change MishkaAutomation.Resources.Changes.MemoryGlobalControlled
+    end
   end
 
   policies do
@@ -93,11 +134,11 @@ defmodule MishkaAutomation.MemoryAction do
       authorize_if {AccessPermissions, permissions: @settings}
     end
 
-    policy action(:control_node) do
+    policy action([:control_node, :control_node_cap, :control_sites]) do
       authorize_if {AccessPermissions, permissions: @settings}
     end
 
-    policy action(:control_node) do
+    policy action([:control_node, :control_node_cap, :control_sites]) do
       authorize_if actor_attribute_equals(:site_id, nil)
     end
 
@@ -130,17 +171,29 @@ defmodule MishkaAutomation.MemoryAction do
     attribute :scope, :atom do
       allow_nil? false
       public? true
-      constraints one_of: [:site, :workflow, :node]
+      constraints one_of: [:site, :workflow, :node, :global]
 
-      description "What the control acted on: the site's memory runs, one workflow's, or one node's (a master's)."
+      description "What the control acted on: the site's memory runs, one workflow's, one node's, or every site's and server's at once (the last two a master's)."
     end
 
     attribute :kind, :atom do
       allow_nil? false
       public? true
-      constraints one_of: [:paused, :durable, :on, :cap, :limits, :cancelled, :closed, :opened]
 
-      description "What was pressed: a state, a cap, a workflow's memory limits (#163), Cancel what is in flight, or a node stopped (`closed`) or taking memory runs again (`opened`)."
+      constraints one_of: [
+                    :paused,
+                    :durable,
+                    :on,
+                    :cap,
+                    :limits,
+                    :cancelled,
+                    :closed,
+                    :opened,
+                    :node_cap,
+                    :sites
+                  ]
+
+      description "What was pressed: a state, a cap, a workflow's memory limits (#163), Cancel what is in flight, a node stopped (`closed`) or taking memory runs again (`opened`), each server's cap (`node_cap`) or the sites that may run workflows in memory (`sites`)."
     end
 
     attribute :node, :string do
@@ -166,6 +219,16 @@ defmodule MishkaAutomation.MemoryAction do
       public? true
       constraints min: 0
       description "The runs a cancel stopped on the node it was pressed on."
+    end
+
+    attribute :added, {:array, :uuid} do
+      public? true
+      description "The sites a change of the memory sites list put on it."
+    end
+
+    attribute :removed, {:array, :uuid} do
+      public? true
+      description "The sites a change of the memory sites list took off it."
     end
 
     attribute :reason, :string do

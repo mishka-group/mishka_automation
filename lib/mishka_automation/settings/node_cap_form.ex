@@ -6,8 +6,9 @@ defmodule MishkaAutomation.Settings.NodeCapForm do
   @moduledoc """
   "Memory runs at once on each server" in Settings, Memory runs (#142, ADR 0017): the cap a master
   keeps for every server (`MishkaAutomation.Memory.NodeCap`), empty for the app's ceiling. Only
-  a master may save it (`MishkaAutomation.Settings.Store.put/4` for every site); anyone else is
-  refused and nothing is kept. The answer carries the cap it had `before`, so the page's toast can
+  a master may save it (`MishkaAutomation.control_node_cap/2`, which keeps the change as a
+  `MishkaAutomation.MemoryAction` row, a line of the activity log); anyone else is refused and
+  nothing is kept. The answer carries the cap it had `before`, so the page's toast can
   offer Undo.
   """
 
@@ -73,13 +74,13 @@ end
 
 defmodule MishkaAutomation.Settings.NodeCapForm.Save do
   @moduledoc """
-  Saves `MishkaAutomation.Settings.NodeCapForm` for every server, as a master; a cap above the
-  ceiling is refused. Anyone else is refused and nothing is saved.
+  Saves `MishkaAutomation.Settings.NodeCapForm` for every server, as a master, through
+  `MishkaAutomation.control_node_cap/2`, which keeps the change's line; a cap above the ceiling is
+  refused. Anyone else is refused and nothing is saved.
   """
   use Ash.Resource.ManualCreate
 
   alias MishkaAutomation.Memory.NodeCap
-  alias MishkaAutomation.Settings.Store
 
   @impl true
   def create(changeset, _opts, %{actor: %{site_id: nil} = actor}) do
@@ -87,7 +88,7 @@ defmodule MishkaAutomation.Settings.NodeCapForm.Save do
     before = MishkaCmsCore.Settings.get(NodeCap.key(), nil)
 
     with :ok <- under(cap),
-         {:ok, _saved} <- Store.put(actor, nil, NodeCap.key(), cap) do
+         {:ok, _line} <- MishkaAutomation.control_node_cap(cap, actor: actor) do
       {:ok,
        struct(changeset.resource, %{id: Ash.UUID.generate(), node_at_once: cap, before: before})}
     end

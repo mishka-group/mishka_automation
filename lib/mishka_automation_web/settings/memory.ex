@@ -17,6 +17,8 @@ defmodule MishkaAutomationWeb.Settings.Memory do
 
   A master also keeps each server's cap here (`MishkaAutomation.Settings.NodeCapForm`, for every
   server, `MishkaAutomation.Memory.NodeCap`): Save the cap, with Undo; a site admin never sees it.
+  Each save of the list or the cap, and an Undo, is a line of the activity log under "Automation
+  memory runs" (`MishkaAutomation.MemoryAction`).
   """
 
   use Phoenix.LiveComponent
@@ -24,7 +26,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
 
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.NodeCap
-  alias MishkaAutomation.Settings.{NodeCapForm, SitesForm, Store}
+  alias MishkaAutomation.Settings.{NodeCapForm, SitesForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCore.Settings
@@ -63,7 +65,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   defp heard(socket, {:toast_undo, {:memory_node_cap, before}}) do
     master = SitesForm.master(socket.assigns.context[:actor])
 
-    case master && Store.put(master, nil, NodeCap.key(), before) do
+    case master && MishkaAutomation.control_node_cap(before, actor: master) do
       {:ok, _back} -> Toast.send_toast(:info, cap_done(before))
       _refused -> Toast.send_toast(:error, gettext("The cap could not be put back."))
     end

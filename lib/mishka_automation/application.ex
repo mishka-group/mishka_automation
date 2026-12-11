@@ -81,12 +81,14 @@ defmodule MishkaAutomation.Application do
   # What the admin top bar's search finds in Automation (`topbar:search`).
   @topbar_search [MishkaAutomation.Hooks.TopbarSearch]
 
-  # Runs, tool changes and webhook secrets made again in the core's activity log (`activity:sources`).
+  # Runs, tool changes, memory presses, webhook secrets and script language sites lists in the
+  # core's activity log (`activity:sources`).
   @activity_sources [
     MishkaAutomation.Activity,
     MishkaAutomation.Activity.ToolChanges,
     MishkaAutomation.Activity.MemoryActions,
-    MishkaAutomation.Activity.TriggerChanges
+    MishkaAutomation.Activity.TriggerChanges,
+    MishkaAutomation.Activity.ScriptSitesChanges
   ]
 
   # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`).

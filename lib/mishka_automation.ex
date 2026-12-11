@@ -231,6 +231,10 @@ defmodule MishkaAutomation do
       define :change_tool, action: :record
     end
 
+    resource MishkaAutomation.ScriptSitesChange do
+      define :change_script_sites, action: :record, args: [:language, :site_ids]
+    end
+
     resource MishkaAutomation.MemoryWorkflow
     resource MishkaAutomation.MemoryFailure
     resource MishkaAutomation.MemoryNode
@@ -238,6 +242,8 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.MemoryAction do
       define :control_site_memory, action: :control_site, args: [:kind]
       define :control_node_memory, action: :control_node, args: [:kind, :node]
+      define :control_node_cap, action: :control_node_cap, args: [:cap]
+      define :control_memory_sites, action: :control_sites, args: [:site_ids]
       define :list_memory_actions, action: :read
     end
 

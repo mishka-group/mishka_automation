@@ -12,8 +12,12 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   or the settings area, a site's admin their own site's and a master every site's. It says what
   was pressed and why ("Paused memory runs of Orders. Why: the shop is down", "Stopped 37 memory
   runs on this site", "Server a@host stopped taking memory runs") and links to the workflow, or to
-  the Control room for a site or a server. A cancel and a stopped server are warnings, the rest
-  information. A server's press has no site, so only a master reads it.
+  the Control room for a site or a server. A master's change for every site, each server's cap or
+  the sites that may run workflows in memory, says the value before and after ("Each server holds
+  at most 20 memory runs at once (was the app's ceiling).", "3 sites may run workflows in memory
+  (was 2). Put on: News, Shop. Taken off: Blog.") and links to Settings, Memory runs. A cancel and
+  a stopped server are warnings, the rest information. A server's press and a change for every
+  site have no site, so only a master reads them.
   """
 
   use MishkaCmsCore.ProviderRegistry, event: "activity:sources", priority: 50
@@ -21,10 +25,11 @@ defmodule MishkaAutomation.Activity.MemoryActions do
 
   @behaviour MishkaCmsCore.Activity.Behaviours.UnionSource
 
+  alias MishkaAutomation.Activity.Helpers, as: Lines
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.MemoryAction)
-  @kinds ~w(memory_paused memory_durable memory_on memory_cap memory_limits memory_cancelled memory_closed memory_opened)a
+  @kinds ~w(memory_paused memory_durable memory_on memory_cap memory_limits memory_cancelled memory_closed memory_opened memory_node_cap memory_sites)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_memory"
@@ -42,7 +47,9 @@ defmodule MishkaAutomation.Activity.MemoryActions do
       {"memory_limits", gettext("A workflow's memory limits were changed")},
       {"memory_cancelled", gettext("Memory runs in flight were stopped")},
       {"memory_closed", gettext("A server stopped taking memory runs")},
-      {"memory_opened", gettext("A server takes memory runs again")}
+      {"memory_opened", gettext("A server takes memory runs again")},
+      {"memory_node_cap", gettext("Each server's memory cap was changed")},
+      {"memory_sites", gettext("The sites that may run workflows in memory were changed")}
     ]
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -60,7 +67,9 @@ defmodule MishkaAutomation.Activity.MemoryActions do
             a.by_id::text AS user_id,
             a.at AS inserted_at,
             jsonb_build_object('scope', a.scope, 'workflow', w.name, 'from', a.from, 'to', a.to,
-                               'count', a.count, 'reason', a.reason, 'node', a.node) AS payload
+                               'count', a.count, 'reason', a.reason, 'node', a.node,
+                               'added', #{Lines.site_names_sql("a.added")},
+                               'removed', #{Lines.site_names_sql("a.removed")}) AS payload
        FROM (SELECT * FROM #{table}
               WHERE TRUE#{Query.version_site_clause(read.site_id, false)}) a
        LEFT JOIN #{workflows} w ON w.id = a.workflow_id
@@ -92,13 +101,16 @@ defmodule MishkaAutomation.Activity.MemoryActions do
       source_id: row["source_id"],
       site_id: row["site_id"],
       user_id: row["user_id"],
-      link: link(row["source_id"]),
+      link: link(action, row["source_id"]),
       message: message(action, payload)
     }
   end
 
-  defp link(nil), do: MishkaAutomationWeb.Routes.control_path()
-  defp link(workflow_id), do: MishkaAutomationWeb.Routes.workflow_path(workflow_id)
+  defp link(action, _none) when action in [:memory_node_cap, :memory_sites],
+    do: MishkaAutomationWeb.Routes.settings_path("memory")
+
+  defp link(_action, nil), do: MishkaAutomationWeb.Routes.control_path()
+  defp link(_action, workflow_id), do: MishkaAutomationWeb.Routes.workflow_path(workflow_id)
 
   defp badge(:memory_paused), do: gettext("PAUSED")
   defp badge(:memory_durable), do: gettext("DURABLE")
@@ -108,6 +120,8 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   defp badge(:memory_cancelled), do: gettext("STOPPED")
   defp badge(:memory_closed), do: gettext("SERVER STOPPED")
   defp badge(:memory_opened), do: gettext("SERVER ON")
+  defp badge(:memory_node_cap), do: gettext("SERVER CAP")
+  defp badge(:memory_sites), do: gettext("SITES")
 
   defp message(action, payload) do
     what = what(action, payload["scope"], payload)
@@ -151,6 +165,25 @@ defmodule MishkaAutomation.Activity.MemoryActions do
       workflow: payload["workflow"],
       limits: limits_words(payload["to"])
     )
+  end
+
+  defp what(:memory_node_cap, _global, payload) do
+    gettext("Each server holds at most %{to} memory runs at once (was %{from}).",
+      to: payload["to"] || gettext("the app's ceiling"),
+      from: payload["from"] || gettext("the app's ceiling")
+    )
+  end
+
+  defp what(:memory_sites, _global, payload) do
+    head =
+      ngettext(
+        "One site may run workflows in memory (was %{from}).",
+        "%{count} sites may run workflows in memory (was %{from}).",
+        String.to_integer(payload["to"] || "0"),
+        from: payload["from"] || 0
+      )
+
+    Enum.join([head | Lines.sites_words(payload)], " ")
   end
 
   defp what(:memory_closed, _node, payload),
