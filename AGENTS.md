@@ -330,6 +330,12 @@ switch to another browser on your own. Chrome cannot reach a server started insi
 sandbox (`FRICTION.md`), so the owner starts the server, or it runs outside the sandbox. Report what was checked,
 what broke, and the page's console and server log errors.
 
+**Test accounts on localhost need no ask**: on a local dev server the agent may use the existing
+test accounts or create any master or site-admin test account itself, with a generated password.
+Keep every password in the local credentials file outside the repo, never in chat, a commit or an
+issue. Check both roles. A site admin signs in in a separate browser profile (the built-in browser
+pane), so the master session in Chrome is never signed out.
+
 **Dev data for a hand check**: a new permission in `MishkaAutomation.Provision.permissions/0` is on
 the local site only after `MishkaCmsCore.Install.Bootstrap.ensure_permissions(MishkaAutomation.Provision.permissions())`
 runs against the dev database. To end a card without waiting, set its `until` in UTC
