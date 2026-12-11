@@ -127,10 +127,18 @@ defmodule MishkaAutomation.Alert do
       groups do
         group :rule do
           fields [:site_id, :name, :source, :level, :contains, :more_than, :within]
+
+          ui do
+            columns 2
+          end
         end
 
         group :tell do
           fields [:people, :deliver, :quiet]
+
+          ui do
+            columns 2
+          end
         end
       end
 
@@ -144,6 +152,7 @@ defmodule MishkaAutomation.Alert do
           mode :search
 
           ui do
+            span 2
             label &SiteField.label/0
           end
         end

@@ -40,7 +40,6 @@ defmodule MishkaAutomation.Workflow.Page.AskForm do
           max_length 500
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Why should it get more freedom?") end
             rows 3
 
@@ -58,7 +57,6 @@ defmodule MishkaAutomation.Workflow.Page.AskForm do
           options fn state -> state.defaults[:people] || [] end
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Ask") end
           end
         end

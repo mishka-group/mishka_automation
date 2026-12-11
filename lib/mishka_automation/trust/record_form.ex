@@ -34,6 +34,16 @@ defmodule MishkaAutomation.Trust.RecordForm do
         access :update, false
       end
 
+      groups do
+        group :record do
+          fields [:text, :at, :by_id, :link]
+
+          ui do
+            columns 2
+          end
+        end
+      end
+
       fields do
         field :card_id, :hidden
         field :line, :hidden

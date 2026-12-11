@@ -39,7 +39,6 @@ defmodule MishkaAutomation.Trust.ExpiryForm do
           options fn state -> state.defaults[:days] || [] end
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "The raise ends on") end
 
             note fn ->

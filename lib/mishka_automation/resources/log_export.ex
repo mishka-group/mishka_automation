@@ -130,7 +130,6 @@ defmodule MishkaAutomation.LogExport do
           options &MishkaAutomation.LogExport.range_options/1
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Which events") end
           end
         end
@@ -140,7 +139,6 @@ defmodule MishkaAutomation.LogExport do
           options &MishkaAutomation.LogExport.format_options/0
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Format") end
 
             description fn ->
@@ -156,7 +154,6 @@ defmodule MishkaAutomation.LogExport do
           options &MishkaAutomation.LogExport.level_options/0
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Levels") end
           end
         end
@@ -165,7 +162,6 @@ defmodule MishkaAutomation.LogExport do
           default true
 
           ui do
-            span 2
             label fn -> dgettext("mishka_gervaz", "Leave out prompt text and answers") end
             note fn -> dgettext("mishka_gervaz", "Only names, numbers and ids are written.") end
           end

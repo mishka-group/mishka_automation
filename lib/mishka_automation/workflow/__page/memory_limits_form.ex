@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Workflow.Page.MemoryLimitsForm do
   `before`, so the page's toast can offer Undo.
 
   The panel opens it with `defaults`: `workflow_id` and the draft's four limits
-  (`defaults/1`).
+  (`defaults/1`). The limits sit in one two-column group, as the workflow's other Settings forms
+  do (`MishkaAutomation.Workflow.Page.SettingsForm`): the two numbers side by side, the choice
+  and the toggle across both, and one column on a phone.
   """
 
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
@@ -38,6 +40,16 @@ defmodule MishkaAutomation.Workflow.Page.MemoryLimitsForm do
         end
 
         access :update, false
+      end
+
+      groups do
+        group :limits do
+          fields [:on_full, :keep_failures, :sample_every, :keep_failure_input]
+
+          ui do
+            columns 2
+          end
+        end
       end
 
       fields do
