@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   What it may do on the site is real: the Policy tab's three cards and the head's Turn it off or
   on ask first, then are kept for the site (`MishkaAutomation.Settings.StandIns`, under the
-  settings area), with Undo; a tool that deletes is locked to Never and says so. A master on All
+  settings area), with Undo. A change that loosens the tool asks why, and each change is a line of
+  the activity log (`MishkaAutomationWeb.Library.ToolChanges`); a tool that deletes is locked to Never and says so. A master on All
   sites sets the default of every site.
 
   How much it is used (the numbers, the last 24 hours, its calls and who uses it), Try it and its
@@ -36,7 +37,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Library.{Page, Parts, Sample}
+  alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
@@ -121,12 +122,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   def handle_event("policy", %{"policy" => policy}, socket) when policy in ~w(alone ask never),
     do: {:noreply, ask_policy(socket, String.to_existing_atom(policy))}
 
-  def handle_event("set_policy", %{"policy" => policy}, socket)
+  def handle_event("set_policy", %{"policy" => policy} = params, socket)
       when policy in ~w(alone ask never),
-      do: {:noreply, set_policy(socket, String.to_existing_atom(policy), true)}
+      do: {:noreply, set_policy(socket, String.to_existing_atom(policy), params["reason"], true)}
 
-  def handle_event("switch", _params, %{assigns: %{off?: true}} = socket),
-    do: {:noreply, switch(socket, true, false)}
+  def handle_event("switch", _params, %{assigns: %{off?: true}} = socket) do
+    %{tool: tool, site: site} = socket.assigns
+
+    confirm = [
+      title: gettext(~s(Turn "%{name}" on on %{site}?), name: tool.name, site: site),
+      body:
+        gettext(
+          "Steps, bots and agents can call it again, as its policy says. Say why: it is kept in the activity log."
+        ),
+      tone: :info,
+      confirm_label: gettext("Turn it on"),
+      reason: [label: gettext("Why"), required: true]
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, tool, "do_on")}
+  end
+
+  def handle_event("do_on", params, socket),
+    do: {:noreply, switch(socket, true, params["reason"], false)}
 
   def handle_event("switch", _params, socket) do
     %{tool: tool, use: use, site: site} = socket.assigns
@@ -139,13 +157,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           who: Parts.used_text(use)
         ),
       tone: :danger,
-      confirm_label: gettext("Turn it off")
+      confirm_label: gettext("Turn it off"),
+      reason: [label: gettext("Why"), placeholder: gettext("It sent mail it should not have")]
     ]
 
     {:noreply, Ask.ask(socket, confirm, tool, "do_off")}
   end
 
-  def handle_event("do_off", _params, socket), do: {:noreply, switch(socket, false, true)}
+  def handle_event("do_off", params, socket),
+    do: {:noreply, switch(socket, false, params["reason"], true)}
 
   def handle_event("filter", %{"filter" => filter}, socket) when filter in @filters,
     do: {:noreply, assign(socket, :filter, filter)}
@@ -218,18 +238,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           " "
         ),
       tone: if(policy == :never, do: :danger, else: :info),
-      confirm_label: gettext("Set it")
+      confirm_label: gettext("Set it"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The editors review every post first"),
+        required: ToolChanges.looser?(policy, before)
+      ]
     ]
 
     Ask.ask(socket, confirm, tool, "set_policy", %{"policy" => Atom.to_string(policy)})
   end
 
-  defp set_policy(socket, policy, undo?) do
-    %{current_user: user, site_id: site_id, tool: tool, site: site} = socket.assigns
+  defp set_policy(socket, policy, reason, undo?) do
+    %{current_user: user, site_id: site_id, tool: tool, site: site, policy: from} = socket.assigns
     before = StandIns.own_tool_policy(site_id, tool.name)
 
-    case StandIns.set_tool_policy(user, site_id, tool, policy) do
-      {:ok, _value} ->
+    case ToolChanges.policy(user, site_id, tool, from, policy, reason) do
+      :ok ->
         read = reread(socket)
 
         text =
@@ -242,7 +267,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         opts = if undo?, do: [undo: {:tool_policy, before}], else: []
         Toast.push(read, :ok, text, opts)
 
-      {:error, :locked} ->
+      {:error, reason} when reason in [:locked, :why] ->
         ask_policy(socket, policy)
 
       {:error, _refused} ->
@@ -250,12 +275,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     end
   end
 
-  defp switch(socket, on?, undo?) do
+  defp switch(socket, on?, reason, undo?) do
     %{current_user: user, site_id: site_id, tool: tool, site: site} = socket.assigns
     before = StandIns.own_tool_off(site_id, tool.name)
 
-    case StandIns.set_tool(user, site_id, tool, on?) do
-      {:ok, _value} ->
+    case ToolChanges.switch(user, site_id, tool, on?, reason) do
+      :ok ->
         read = reread(socket)
 
         {tone, text} =
@@ -284,10 +309,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   @impl true
   def handle_info({:toast_undo, {:tool_policy, policy}}, socket),
-    do: {:noreply, set_policy(socket, policy, false)}
+    do: {:noreply, set_policy(socket, policy, ToolChanges.undo_reason(), false)}
 
   def handle_info({:toast_undo, {:tool_on, on?}}, socket),
-    do: {:noreply, switch(socket, on?, false)}
+    do: {:noreply, switch(socket, on?, ToolChanges.undo_reason(), false)}
 
   def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
     do: {:noreply, LivePage.soon(socket, &reread/1)}
@@ -1116,7 +1141,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           />
           <.safe
             title={gettext("A change of the default asks first")}
-            note={gettext("It is kept as a setting of the site, with who changed it")}
+            note={
+              gettext("A looser one asks why. Each is kept in the activity log, with who and why")
+            }
             tone={:ok}
           />
           <.safe

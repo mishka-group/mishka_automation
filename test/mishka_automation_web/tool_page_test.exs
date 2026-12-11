@@ -24,6 +24,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @create "automation_test:project:create"
+  @tool_lines to_string(MishkaAutomation.ToolChange)
   @destroy "automation_test:project:destroy"
 
   setup :serve_localhost!
@@ -86,6 +87,42 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert has_element?(view, ~s([data-testid=tool-policy-alone][aria-pressed=true]))
   end
 
+  test "a policy that loosens the tool needs a why, and the activity log keeps the line", ctx do
+    ref = watch_telemetry([MishkaAutomation.Resources.Changes.ToolChanged.changed_event()])
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
+
+    view |> element("[data-testid=tool-policy-never]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    assert StandIns.tool_policies(ctx.site.id) == %{@create => :never}
+    assert_received {_event, ^ref, _, %{kind: :policy, from: "alone", to: "never"}}
+
+    view |> element("[data-testid=tool-policy-alone]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "  "})
+    assert StandIns.tool_policies(ctx.site.id) == %{@create => :never}
+
+    render_submit(view, "question_confirm", %{"reason" => "The editors review every post"})
+    assert StandIns.tool_policies(ctx.site.id) == %{@create => :alone}
+
+    assert [looser, stricter] = activity(ctx.site.id)
+    assert looser.message =~ "Never to Runs alone."
+    assert looser.message =~ "Why: The editors review every post"
+    assert looser.link == Routes.tool_path(@create)
+    assert {looser.severity, stricter.severity} == {:warn, :info}
+    assert activity(create_site!().id) == []
+
+    assert {:error, %Ash.Error.Invalid{}} =
+             MishkaAutomation.change_tool(
+               %{
+                 tool: @create,
+                 kind: :policy,
+                 to: "alone",
+                 subject: @create |> Tools.of() |> Map.from_struct() |> Map.put(:policy, :never)
+               },
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+  end
+
   test "a policy set in another tab shows here at once, one read for the burst", ctx do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
     ref = watch_telemetry([LivePage.settled_event()])
@@ -109,8 +146,17 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert has_element?(view, "[data-testid=tool-state]", "Turned off")
 
     view |> element("[data-testid=tool-band-on]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    assert MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
+
+    render_submit(view, "question_confirm", %{"reason" => "Fixed the mail template"})
     refute MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
     refute has_element?(view, "[data-testid=tool-band]")
+
+    assert [on, off] = activity(ctx.site.id)
+    assert {on.action, off.action} == {:tool_on, :tool_off}
+    assert on.message =~ "Why: Fixed the mail template"
+    assert on.severity == :warn
 
     other = create_site!()
     assert StandIns.tools_off(other.id) == MapSet.new()
@@ -201,4 +247,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     view |> element("[data-testid=tool-try]") |> render_click()
     assert render(view) =~ "Trying a tool comes with the AI steps and the MCP hub."
   end
+
+  defp activity(site_id),
+    do: MishkaCmsCore.Activity.Query.page(%{site_id: site_id, limit: 20, resource: @tool_lines})
 end

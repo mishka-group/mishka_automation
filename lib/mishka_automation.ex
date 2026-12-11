@@ -219,6 +219,10 @@ defmodule MishkaAutomation do
       define :block_step, action: :create, args: [:pattern, :why]
     end
 
+    resource MishkaAutomation.ToolChange do
+      define :change_tool, action: :record
+    end
+
     resource MishkaAutomation.StepTypeSwitch do
       define :turn_step_type_off, action: :turn_off, args: [:key, :reason]
       define :turn_step_type_on, action: :turn_on, args: [:key]

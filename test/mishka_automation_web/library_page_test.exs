@@ -19,8 +19,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
-  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -346,6 +346,33 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert render(view) =~ "on every site."
       assert StandIns.tool_policies(nil) == %{@create => :ask}
       assert StandIns.tool_policies(ctx.other.id) == %{@create => :ask}
+    end
+
+    test "on All sites a looser default needs a why, and the master's log keeps the line", ctx do
+      {:ok, _set} = StandIns.set_tool_policy(ctx.master, nil, Tools.of(@create), :never)
+      {:ok, view, _html} = live(ctx.master_conn, @path <> "?q=automation_test")
+
+      view
+      |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))
+      |> render_click()
+
+      render_submit(view, "question_confirm", %{"reason" => ""})
+      assert StandIns.tool_policies(nil) == %{@create => :never}
+
+      render_submit(view, "question_confirm", %{"reason" => "Editors check every run"})
+      assert StandIns.tool_policies(nil) == %{@create => :ask}
+
+      lines =
+        MishkaCmsCore.Activity.Query.page(%{
+          site_id: nil,
+          limit: 20,
+          resource: to_string(MishkaAutomation.ToolChange)
+        })
+
+      assert [%{site_id: nil, action: :tool_policy, severity: :warn} = line] = lines
+      assert line.message =~ "Never to Asks first."
+      assert line.message =~ "Why: Editors check every run"
+      assert line.user_id == ctx.master.id
     end
 
     test "a default set on All sites reaches an open page of a site that set another tool",

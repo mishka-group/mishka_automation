@@ -191,6 +191,17 @@ defmodule MishkaAutomation.CrossSiteTest do
 
     opts |> Generator.block_rule() |> Generator.generate()
     {:ok, _off} = MishkaAutomation.turn_step_type_off("http", "Not here", opts)
+
+    {:ok, _line} =
+      MishkaAutomation.change_tool(
+        %{
+          tool: "blog:post:publish",
+          kind: :off,
+          subject: %{name: "blog:post:publish", missing?: false, locked?: false}
+        },
+        opts
+      )
+
     {:ok, _lowered} = MishkaAutomation.lower_workflow_level(workflow, 1, "Asks first", opts)
 
     level_card =

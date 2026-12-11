@@ -80,8 +80,8 @@ defmodule MishkaAutomation.Application do
   # What the admin top bar's search finds in Automation (`topbar:search`).
   @topbar_search [MishkaAutomation.Hooks.TopbarSearch]
 
-  # Runs in the core's activity log (`activity:sources`).
-  @activity_sources [MishkaAutomation.Activity]
+  # Runs and tool changes in the core's activity log (`activity:sources`).
+  @activity_sources [MishkaAutomation.Activity, MishkaAutomation.Activity.ToolChanges]
 
   # The agent receipts the core announces, saved by the node's writer (`agent:receipt:finished`).
   @receipts [MishkaAutomation.Hooks.SaveReceipts]

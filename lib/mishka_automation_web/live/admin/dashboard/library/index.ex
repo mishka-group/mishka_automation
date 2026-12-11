@@ -15,7 +15,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     * **Tools**: every operation the installed extensions declare (`MishkaAutomation.Tools`, no
       query), each with what it may do by default on the site. A press on Runs alone, Asks first
       or Never asks first, then sets it for the site (`MishkaAutomation.Settings.StandIns`, under
-      the settings area), with Undo; a tool that deletes stays with a person and says so.
+      the settings area), with Undo; a looser one asks why, and each is a line of the activity
+      log (`MishkaAutomationWeb.Library.ToolChanges`). A tool that deletes stays with a person
+      and says so.
 
   A site admin reads and sets their own site; a master their picked site, or on All sites every
   site's numbers and the default of every site.
@@ -37,7 +39,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Tools, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Library.{Page, Parts, Sample}
+  alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage}
@@ -173,11 +175,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     {:noreply, ask_policy(socket, Enum.find(socket.assigns.tools, &(&1.name == name)), policy)}
   end
 
-  def handle_event("set_policy", %{"name" => name, "policy" => policy}, socket)
+  def handle_event("set_policy", %{"name" => name, "policy" => policy} = params, socket)
       when policy in ~w(alone ask never) do
     policy = String.to_existing_atom(policy)
     tool = Enum.find(socket.assigns.tools, &(&1.name == name))
-    {:noreply, set_policy(socket, tool, policy, true)}
+    {:noreply, set_policy(socket, tool, policy, params["reason"], true)}
   end
 
   # TODO: open the eval suite once eval suites exist
@@ -254,7 +256,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         ),
       body: Enum.join([lead, Page.policy_text(policy), use_line(use)], " "),
       tone: if(policy == :never, do: :danger, else: :info),
-      confirm_label: gettext("Set it")
+      confirm_label: gettext("Set it"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The editors review every post first"),
+        required: looser?
+      ]
     ]
 
     Ask.ask(socket, confirm, tool, "set_policy", %{
@@ -267,15 +274,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   defp use_line(use),
     do: gettext("%{who} use it now.", who: Parts.used_text(use))
 
-  defp set_policy(socket, nil, _policy, _undo?),
+  defp set_policy(socket, nil, _policy, _reason, _undo?),
     do: Toast.push(socket, :warn, gettext("This tool is not installed any more."))
 
-  defp set_policy(socket, tool, policy, undo?) do
+  defp set_policy(socket, tool, policy, reason, undo?) do
     %{current_user: user, site_id: site_id, site: site} = socket.assigns
     before = StandIns.own_tool_policy(site_id, tool.name)
 
-    case StandIns.set_tool_policy(user, site_id, tool.tool, policy) do
-      {:ok, _value} ->
+    case ToolChanges.policy(user, site_id, tool.tool, tool.policy, policy, reason) do
+      :ok ->
         text =
           gettext(~s("%{name}" is set to "%{policy}" on %{site}.),
             name: tool.name,
@@ -289,7 +296,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         |> read_tools()
         |> Toast.push(:ok, text, opts)
 
-      {:error, :locked} ->
+      {:error, reason} when reason in [:locked, :why] ->
         ask_policy(socket, tool, policy)
 
       {:error, _refused} ->
@@ -336,7 +343,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   def handle_info({:toast_undo, {:tool_policy, name, policy}}, socket) do
     tool = Enum.find(socket.assigns.tools, &(&1.name == name))
-    {:noreply, set_policy(socket, tool, policy, false)}
+    {:noreply, set_policy(socket, tool, policy, ToolChanges.undo_reason(), false)}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
