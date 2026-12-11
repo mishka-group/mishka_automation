@@ -346,15 +346,23 @@ defmodule MishkaAutomation.Settings.Defaults do
   @spec memory(String.t() | nil) :: map()
   def memory(site_id) do
     %{memory: memory, ceilings: ceilings} = get(site_id)
-    node = Map.get(ceilings, :memory_at_once_node, 10_000)
-    share = max(div(node * Map.get(ceilings, :memory_share, 30), 100), 1)
 
     Map.merge(memory, %{
-      at_once: memory.at_once |> min(share) |> max(1),
+      at_once: memory.at_once |> min(memory_share(ceilings)) |> max(1),
       per_second:
         memory.per_second |> min(Map.get(ceilings, :memory_per_second, 20_000)) |> max(1),
-      node: node
+      node: Map.get(ceilings, :memory_at_once_node, 10_000)
     })
+  end
+
+  @doc """
+  The most memory runs one site may hold in flight on a node under `ceilings`: `memory_share`
+  percent of the node's `memory_at_once_node`, at least one.
+  """
+  @spec memory_share(map()) :: pos_integer()
+  def memory_share(ceilings) do
+    node = Map.get(ceilings, :memory_at_once_node, 10_000)
+    max(div(node * Map.get(ceilings, :memory_share, 30), 100), 1)
   end
 
   @doc "`value` held to the ceiling `key`."

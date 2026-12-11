@@ -140,6 +140,35 @@ defmodule MishkaAutomation.SiteLimitsTest do
       assert Defaults.steps_at_once(ctx.site.id) == 4
     end
 
+    test "memory runs at once and a second are rows of the site's limits, held to the node's share",
+         ctx do
+      rows = SiteLimits.rows(ctx.site.id)
+      share = Defaults.memory_share(Defaults.shipped().ceilings)
+
+      assert %{label: "Memory runs at once on this site", default: 500, max: ^share} =
+               row(rows, "memory_at_once")
+
+      assert %{label: "Memory runs at once on each site"} =
+               row(SiteLimits.rows(nil), "memory_at_once")
+
+      assert %{default: 2000} = row(rows, "memory_per_second")
+
+      assert {:error, %{"memory_at_once" => _range}} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"memory_at_once" => share + 1})
+
+      assert {:ok, _values} =
+               SiteLimits.save(ctx.admin, ctx.site.id, rows, %{
+                 "memory_at_once" => "40",
+                 "memory_per_second" => "90"
+               })
+
+      assert %{at_once: 40, per_second: 90} = Defaults.memory(ctx.site.id)
+      assert %{at_once: 500, per_second: 2000} = Defaults.memory(ctx.other.id)
+
+      assert :ok = SiteLimits.reset(ctx.admin, ctx.site.id, rows)
+      assert %{at_once: 500} = Defaults.memory(ctx.site.id)
+    end
+
     test "back to the defaults removes the site's own values, so it reads every site's again",
          ctx do
       forget_settings([Defaults.setting_keys().at_once, "automation.hub.calls_per_minute"])
@@ -291,6 +320,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "at_once",
                "steps_at_once",
                "event_depth",
+               "refused_before_skip",
                "card_hours",
                "journal_days",
                "receipt_days",
@@ -301,7 +331,9 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "count_waiting",
                "scripts_on",
                "script_seconds",
-               "script_memory"
+               "script_memory",
+               "memory_at_once",
+               "memory_per_second"
              ]
 
       rows = SiteLimits.rows(ctx.site.id)

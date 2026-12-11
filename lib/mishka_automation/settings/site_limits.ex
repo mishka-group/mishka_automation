@@ -434,9 +434,40 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: shipped.ceilings.script_mb,
         default: shipped.scripts.max_mb,
         order: 150
+      },
+      %Row{
+        name: "memory_at_once",
+        key: keys.memory_at_once,
+        type: :integer,
+        label: memory_at_once_label(site_id),
+        note:
+          gettext_noop(
+            "on each server, for the workflows that run in memory; a start past it is refused with 429, or runs durable when its workflow says so"
+          ),
+        unit: gettext_noop("runs"),
+        min: 1,
+        max: Defaults.memory_share(shipped.ceilings),
+        default: shipped.memory.at_once,
+        order: 160
+      },
+      %Row{
+        name: "memory_per_second",
+        key: keys.memory_per_second,
+        type: :integer,
+        label: gettext_noop("Memory runs started in a second"),
+        note:
+          gettext_noop("on each server; past it a start is refused with 429, or runs durable"),
+        unit: gettext_noop("starts"),
+        min: 1,
+        max: Map.get(shipped.ceilings, :memory_per_second, 20_000),
+        default: shipped.memory.per_second,
+        order: 170
       }
     ]
   end
+
+  defp memory_at_once_label(nil), do: gettext_noop("Memory runs at once on each site")
+  defp memory_at_once_label(_site_id), do: gettext_noop("Memory runs at once on this site")
 
   defp at_once_label(nil), do: gettext_noop("Runs at once on each site")
   defp at_once_label(_site_id), do: gettext_noop("Runs at once on this site")
