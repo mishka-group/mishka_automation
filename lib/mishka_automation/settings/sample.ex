@@ -970,6 +970,4 @@ defmodule MishkaAutomation.Settings.Sample do
 
   defp hook(key, name, by, priority, on? \\ true),
     do: %{key: key, name: name, by: by, priority: priority, on?: on?, lock?: false}
-
-  ## A connection
 end
