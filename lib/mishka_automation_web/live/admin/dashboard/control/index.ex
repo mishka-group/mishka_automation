@@ -36,6 +36,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   whose moduledoc counts its queries. A site admin reads their site, a master the site picked,
   or every site on All sites.
 
+  A read that does not come back (its task exits, a timeout) leaves no skeleton behind: the vital
+  signs and the map, the log, and "Show 40 more" each say what could not be read, with Try again,
+  and one warning goes to the server log. A later read of the map that fails keeps the map shown.
+
   Live: it follows the site's runs, workflows, cards and log lines (`MishkaAutomation.Topics`).
   A burst of changes is read once (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`): a run, a
   workflow or a card reads the vital signs and the map again, at most once every two seconds
@@ -68,6 +72,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   """
 
   use MishkaCmsCore.ExtensionLiveView
+
+  require Logger
 
   alias MishkaAutomation.{Alert, LogExport, Receipt, RunEvent, Scope}
   alias MishkaAutomation.Alert.Watch
@@ -143,6 +149,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> assign(download: nil, sheet: nil, map_zoom: "fit", map_fit: nil)
       |> assign(export_round: 0, export_defaults: nil, writing: nil)
       |> assign(alerting?: false, alert_round: 0, alert_open: nil)
+      |> assign(read_failed?: false, log_failed?: false, more_failed?: false)
       |> assign(sites: sites(socket.assigns))
       |> stream_configure(:lines, dom_id: & &1.id)
       |> stream(:lines, [])
@@ -281,12 +288,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     new_socket =
       socket
       |> assign(data: data, graph: MapLayout.graph(data, socket.assigns.all_sites))
+      |> assign(read_failed?: false)
       |> put_view()
 
     {:noreply, new_socket}
   end
 
-  def handle_async(:read, {:exit, _reason}, socket), do: {:noreply, socket}
+  def handle_async(:read, {:exit, reason}, socket) do
+    not_read("vital signs and map", reason)
+    new_socket = assign(socket, read_failed?: is_nil(socket.assigns.data), reading?: false)
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:log, {:exit, reason}, socket) do
+    not_read("log", reason)
+    {:noreply, assign(socket, :log_failed?, true)}
+  end
+
+  def handle_async(:more, {:exit, reason}, socket) do
+    not_read("older events", reason)
+    {:noreply, assign(socket, :more_failed?, true)}
+  end
 
   def handle_async(:log, {:ok, {args, {lines, more?, keyset}, counts, bars, read_at}}, socket) do
     new_socket =
@@ -295,6 +317,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
           socket
           |> stream(:lines, Enum.map(lines, &row(&1, socket.assigns)), reset: true)
           |> assign(log: log_state(lines, more?, keyset, counts, bars, read_at))
+          |> assign(log_failed?: false, more_failed?: false)
           |> told_log(length(lines), counts, false)
 
         false ->
@@ -310,6 +333,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         true ->
           socket
           |> stream(:lines, Enum.map(lines, &row(&1, socket.assigns)))
+          |> assign(:more_failed?, false)
           |> update(:log, &%{&1 | shown: &1.shown + length(lines), more?: more?, keyset: keyset})
           |> told_log(length(lines), socket.assigns.log.counts, false)
 
@@ -391,6 +415,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   def handle_async(_name, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  defp not_read(part, reason),
+    do: Logger.warning("The Control room could not read its #{part}: #{inspect(reason)}")
 
   ## Reading the log
 
@@ -914,6 +941,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
        {args, log_page(user, read, keyset)}
      end)}
   end
+
+  def handle_event("retry_read", _params, socket) do
+    new_socket = socket |> assign(read_failed?: false, reading?: true) |> read_top()
+    {:noreply, new_socket}
+  end
+
+  def handle_event("retry_log", _params, socket) do
+    new_socket = socket |> assign(log_failed?: false, args: nil) |> read_log()
+    {:noreply, new_socket}
+  end
+
+  def handle_event("retry_more", params, socket),
+    do: handle_event("more", params, assign(socket, :more_failed?, false))
 
   def handle_event("older", _params, socket) do
     case Log.older(socket.assigns.filters.window) do

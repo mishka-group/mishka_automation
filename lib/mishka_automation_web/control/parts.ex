@@ -1530,6 +1530,39 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def source_icon(_system), do: "cog"
 
   @doc """
+  What could not be read, in the rose bar the design gives a failed read, with Try again
+  (`event`, pushed to the page). What is shown around it stays as it was.
+  """
+  attr(:text, :string, required: true)
+  attr(:event, :string, required: true)
+  attr(:testid, :string, required: true)
+  attr(:class, :any, default: nil)
+
+  def not_read(assigns) do
+    ~H"""
+    <div
+      role="alert"
+      class={[
+        "mk-in flex flex-wrap items-center gap-3 rounded-xl border border-[#f0d5dc] bg-[#fdf4f6] px-3.5 py-2.5",
+        @class
+      ]}
+      data-testid={@testid}
+    >
+      <span class="h-2 w-2 flex-none rounded-full bg-[#c8546d]"></span>
+      <span class="flex-auto text-[12.5px] font-semibold text-[#a23a52]">{@text}</span>
+      <button
+        type="button"
+        phx-click={@event}
+        class="mk-b2 inline-flex h-[30px] cursor-pointer items-center rounded-[10px] border border-[#f0d5dc] bg-white px-[13px] text-xs font-bold text-[#a23a52]"
+        data-testid={@testid <> "-retry"}
+      >
+        {gettext("Try again")}
+      </button>
+    </div>
+    """
+  end
+
+  @doc """
   The log's foot: how many lines it shows of how many (left out while it shows none, where the
   log's empty state speaks), "Show 40 more" while more wait, and "Load older events", which reads
   an older window (`older`, the words of that window, nil at the longest).

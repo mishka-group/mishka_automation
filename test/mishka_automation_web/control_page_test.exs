@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
   # the sandbox.
   use MishkaAutomation.ConnCase, async: false
 
+  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
@@ -1329,6 +1330,118 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       view |> element("[data-testid=control-new-alert]") |> render_click()
       assert has_element?(view, "#control-alert-window [role=combobox][phx-value-filter=site_id]")
+    end
+  end
+
+  describe "a read that does not come back" do
+    # Holds every Ash read of a LiveView task (`start_async/3`) until the test ends that task: it
+    # lets go of the page (a task is linked to it) and dies, so the page reads the exit a timeout
+    # or a crash gives. Each held task sends its pid.
+    defp hold_reads! do
+      test = self()
+      id = "control-hold-#{System.unique_integer([:positive])}"
+
+      :telemetry.attach(
+        id,
+        [:ash, :mishka_automation, :read, :start],
+        fn _event, _measurements, _meta, _config ->
+          if match?({Phoenix.LiveView.Async, _fun, _arity}, Process.get(:"$initial_call")) do
+            send(test, {:held_read, self()})
+
+            receive do
+              :end ->
+                {:links, links} = Process.info(self(), :links)
+                Enum.each(links, &Process.unlink/1)
+                Process.exit(self(), :kill)
+            end
+          end
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(id) end)
+      id
+    end
+
+    defp end_held! do
+      assert_receive {:held_read, task}
+      ref = Process.monitor(task)
+      send(task, :end)
+      assert_receive {:DOWN, ^ref, :process, ^task, :killed}
+    end
+
+    test "the first read and the log say so, and Try again reads them", ctx do
+      ran!(ctx, workflow!(ctx, "Weekly digest"))
+      id = hold_reads!()
+      {:ok, view, _html} = live(log_in(build_conn_for_host(), ctx.admin), @path)
+
+      log =
+        capture_log(fn ->
+          end_held!()
+          end_held!()
+          render(view)
+        end)
+
+      assert log =~ "The Control room could not read its vital signs and map"
+      assert log =~ "The Control room could not read its log"
+
+      assert has_element?(view, "[data-testid=control-read-error]", "could not be read")
+      assert has_element?(view, "[data-testid=control-log-error]", "could not be read")
+      refute has_element?(view, "[data-testid=control-loading]")
+      refute has_element?(view, "[data-testid=control-log-loading]")
+
+      :telemetry.detach(id)
+      view |> element("[data-testid=control-read-error-retry]") |> render_click()
+      view |> element("[data-testid=control-log-error-retry]") |> render_click()
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=control-read-error]")
+      refute has_element?(view, "[data-testid=control-log-error]")
+      assert has_element?(view, "[data-testid=control-vitals]")
+      assert lines(view) != []
+    end
+
+    test "Show 40 more that does not come back keeps the lines, and Try again adds them", ctx do
+      run = ran!(ctx, workflow!(ctx, "Weekly digest"))
+
+      for n <- 1..45 do
+        Ash.Seed.seed!(RunEvent, %{
+          site_id: ctx.site.id,
+          run_id: run.id,
+          kind: "log",
+          message: "Line #{n}"
+        })
+      end
+
+      view = open(ctx.admin)
+      shown = length(lines(view))
+      assert shown == 40
+
+      id = hold_reads!()
+
+      log =
+        capture_log(fn ->
+          view |> element("[data-testid=control-log-more]") |> render_click()
+          end_held!()
+          render(view)
+        end)
+
+      assert log =~ "could not read its older events"
+
+      assert has_element?(
+               view,
+               "[data-testid=control-more-error]",
+               "What you see is still correct."
+             )
+
+      assert length(lines(view)) == shown
+
+      :telemetry.detach(id)
+      view |> element("[data-testid=control-more-error-retry]") |> render_click()
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=control-more-error]")
+      assert length(lines(view)) > shown
     end
   end
 end
