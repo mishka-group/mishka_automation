@@ -142,6 +142,21 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     refute has_element?(view, "[data-role=gervaz-load-more]")
   end
 
+  test "the foot says how long the site keeps run records", ctx do
+    run(ctx)
+    assert text(open(ctx.conn), "runs-foot") =~ "Run records are kept for 90 days."
+
+    rows = MishkaAutomation.Settings.SiteLimits.rows(ctx.site.id)
+
+    {:ok, _} =
+      MishkaAutomation.Settings.SiteLimits.save(ctx.admin, ctx.site.id, rows, %{
+        "journal_days" => 30
+      })
+
+    view = open(log_in(build_conn_for_host(), ctx.admin))
+    assert text(view, "runs-foot") =~ "Run records are kept for 30 days."
+  end
+
   test "an empty list says why, with the search's own words", ctx do
     run(ctx)
     view = open(ctx.conn, @path <> "?q=nothing-like-this")

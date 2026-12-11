@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   end
 
   alias MishkaAutomation.Resources.Calculations.StartedByText
+  alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Table
   alias MishkaAutomationWeb.Run.Words
@@ -665,7 +666,14 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
       false ->
         foot_in_range(Helpers.filter_value(state, :range), shown, total)
-    end <> " " <> gettext("Run records are kept for 90 days.")
+    end <> " " <> kept(state)
+  end
+
+  # The site's "Keep the journal for" (an ETS read, no query); a master on All sites reads the value
+  # set for every site.
+  defp kept(state) do
+    days = state.current_user |> Map.get(:site_id) |> SiteLimits.journal_days()
+    ngettext("Run records are kept for 1 day.", "Run records are kept for %{count} days.", days)
   end
 
   defp foot_in_range("week", shown, total),
