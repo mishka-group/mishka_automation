@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Builder.NotifySetup do
           display_field &WorkflowParts.person_name/1
           search_field :email
           mode :search_multi
-          load_action :read
+          load_action :picker_read
           load &AskSetup.people/2
 
           ui do

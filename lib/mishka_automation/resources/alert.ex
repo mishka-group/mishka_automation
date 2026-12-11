@@ -234,7 +234,7 @@ defmodule MishkaAutomation.Alert do
           display_field &MishkaAutomationWeb.Templates.WorkflowParts.person_name/1
           search_field :email
           mode :search_multi
-          load_action :read
+          load_action :picker_read
           load &MishkaAutomationWeb.Pickers.people/2
 
           ui do

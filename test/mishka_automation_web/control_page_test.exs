@@ -1337,6 +1337,30 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert alert_names(view) == [back.id]
     end
 
+    test "New alert's Tell chip names the person on the page: a site admin, a master on All sites and a master in one site",
+         ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      in_one_site = create_user_with_permissions!(["admin:dashboard:*"])
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(in_one_site, ctx.site.id)
+
+      for user <- [ctx.admin, master, in_one_site] do
+        view = open(user)
+        view |> element("[data-testid=control-new-alert]") |> render_click()
+
+        assert [chip] =
+                 view
+                 |> render()
+                 |> LazyHTML.from_fragment()
+                 |> LazyHTML.query(
+                   "#control-alert-window [data-role=gervaz-multi-selected] > span"
+                 )
+                 |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+
+        assert chip == MishkaAutomationWeb.Templates.WorkflowParts.person_name(user)
+        refute chip == user.id
+      end
+    end
+
     test "a site admin sees only their site's alerts; a master on All sites sees every site's",
          ctx do
       ours = alert!(ctx)
