@@ -100,7 +100,10 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   end
 
   defp shown(graph, id),
-    do: graph |> Document.pipe_of(id) |> Map.take(~w(kind on max_visits at_cap script label))
+    do:
+      graph
+      |> Document.pipe_of(id)
+      |> Map.take(~w(kind on max_visits at_cap keep_rounds script label))
 
   # The kind's form: its values and choices, and the id it is drawn under, which follows what the
   # pipe is (not its name) and `round`, so a change from elsewhere draws it again.
@@ -128,6 +131,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       on: stored["on"],
       max_visits: stored["max_visits"],
       at_cap: stored["at_cap"] || "pipe",
+      keep_rounds: stored["keep_rounds"] == true,
       script: stored["script"],
       script_writer?: ScriptWriter.writer?(assigns[:current_user]),
       name: stored["label"],
@@ -142,7 +146,14 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     }
 
     form_id =
-      [pipe.id, stored["kind"], stored["on"], stored["max_visits"], stored["at_cap"]]
+      [
+        pipe.id,
+        stored["kind"],
+        stored["on"],
+        stored["max_visits"],
+        stored["at_cap"],
+        stored["keep_rounds"]
+      ]
       |> Enum.map_join("-", &to_string/1)
 
     assign(socket, :setup, %{

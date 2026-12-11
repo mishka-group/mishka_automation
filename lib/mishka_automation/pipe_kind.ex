@@ -78,8 +78,8 @@ defmodule MishkaAutomation.PipeKind do
   | `condition` | `condition` | `ok` | the condition's line, at most 28 letters |
   | `success` | `on`, a good outcome (the first by default) | `ok` | "If approved", "If it works" |
   | `failure` | `on`, a failing outcome (the step type's own first, else `error`) | `no` | "If rejected", "If it fails" |
-  | `loop` | `max_visits` (the runs of its group, the first counted), `at_cap` | `loop` | "Runs at most 3 times" |
-  | `script_loop` | `script`, `max_visits`, `at_cap` | `loop` | "Runs at most 3 times" |
+  | `loop` | `max_visits` (the runs of its group, the first counted), `at_cap`, `keep_rounds` | `loop` | "Runs at most 3 times" |
+  | `script_loop` | `script`, `max_visits`, `at_cap`, `keep_rounds` | `loop` | "Runs at most 3 times" |
   | `meet` | nothing | `plain` | "Joins <the group it enters>", else "Joins another line" |
 
   Every kind's pipe is one the engine already runs: `on`, `condition` and `max_visits` are what
@@ -113,7 +113,8 @@ defmodule MishkaAutomation.PipeKind do
           optional(:condition) => map() | nil,
           optional(:script) => String.t() | nil,
           optional(:max_visits) => pos_integer() | nil,
-          optional(:at_cap) => String.t() | nil
+          optional(:at_cap) => String.t() | nil,
+          optional(:keep_rounds) => boolean() | nil
         }
 
   guardedstruct main_validator: {__MODULE__, :check} do

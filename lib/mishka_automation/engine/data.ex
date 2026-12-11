@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Engine.Data do
   (`%{"$branches" => gate_id, "total" => …}`), so the run's row stays small however many items a
   group had (ADR 0005); `resolve/2` puts the merged list in its place, one read per join, so the
   next step maps from it like from any output: one entry per branch or item, in fan-out order,
-  each with `key`, `status` (`ok`, `failed`, `skipped`), `output` and `error`.
+  each with `key`, `status` (`ok`, `failed`, `skipped`), `output` and `error`. A step a loop kept
+  the rounds of (`rounds`) has each round's join reference resolved the same way.
 
   Beside `input` and `steps`, a step reads `trigger` (`trigger/2`): `trigger.start`, the key of
   the start its run began at, and `trigger.type`, that start's trigger type, so a Choose a path can
@@ -36,14 +37,20 @@ defmodule MishkaAutomation.Engine.Data do
   @doc "The steps' outcomes as a step reads them: every join's reference resolved to its list."
   @spec resolve(map(), keyword()) :: map()
   def resolve(steps, opts) do
-    Map.new(steps, fn
-      {id, %{"output" => %{@branches => gate_id}} = step} ->
-        {id, Map.put(step, "output", merged(gate_id, opts))}
-
-      other ->
-        other
-    end)
+    Map.new(steps, fn {id, step} -> {id, resolved(step, opts)} end)
   end
+
+  # A join's answer, and each round a loop kept of it, read as their lists: the last round is the
+  # step's own answer, so each gate is read once.
+  defp resolved(%{"rounds" => [_ | _] = rounds} = step, opts) do
+    read = Enum.map(rounds, &resolved(&1, opts))
+    %{step | "rounds" => read, "output" => List.last(read)["output"]}
+  end
+
+  defp resolved(%{"output" => %{@branches => gate_id}} = step, opts),
+    do: Map.put(step, "output", merged(gate_id, opts))
+
+  defp resolved(step, _opts), do: step
 
   @doc "A gate's branches as the join's list."
   @spec merged(String.t(), keyword()) :: [map()]

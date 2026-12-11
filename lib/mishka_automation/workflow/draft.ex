@@ -248,6 +248,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         doc:
           "For a loop, how many times its group runs, the first run counted (4 means 4 runs, so a run takes the pipe back 3 times); every loop needs it. From 2 to `MishkaAutomation.Settings.Defaults.loop_ceiling/0` (5 unless the config says), checked with the draft's other rules."
 
+      field :keep_rounds, boolean(),
+        derives: "validate(optional=[boolean])",
+        doc:
+          "For a loop: keep every round of the steps it runs again, so a later step reads `steps.<id>.rounds` (one entry per round with `round`, `outcome` and `output`) beside the last round's `outcome` and `output`."
+
       field :route, map(),
         doc:
           "Where the builder draws it, when an admin set that by hand: the side it leaves (`from`) and enters (`to`) by, and how far its bend was moved (`bend`, px). Drawing only; a run never reads it."
@@ -1261,7 +1266,11 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Map.update("metadata", nil, &untried_metadata/1)
     |> Map.put(
       "steps",
-      for(step <- data["steps"] || [], not made?(step), do: untried(step, filled))
+      for(
+        step <- data["steps"] || [],
+        not made?(step),
+        do: step |> untried(filled) |> Map.delete("keep_rounds")
+      )
     )
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end
@@ -1342,9 +1351,10 @@ defmodule MishkaAutomation.Workflow.Draft do
       |> Enum.unzip()
 
     steps =
-      Enum.flat_map(parts, & &1.steps) ++
-        List.flatten(pipe_steps) ++
-        Enum.flat_map(catches, & &1.steps) ++ Enum.flat_map(own, & &1.steps)
+      (Enum.flat_map(parts, & &1.steps) ++
+         List.flatten(pipe_steps) ++
+         Enum.flat_map(catches, & &1.steps) ++ Enum.flat_map(own, & &1.steps))
+      |> kept_rounds(draft)
 
     entries =
       Map.new(starts(draft), &{&1.place, entry(by_key[&1.group], piped, by_key)})
@@ -1365,6 +1375,59 @@ defmodule MishkaAutomation.Workflow.Draft do
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
     |> Shapes.to_data()
+  end
+
+  # A loop that keeps its rounds marks every step it runs again (`keep_rounds`), so the engine
+  # keeps each round of them: the steps of the groups on a way from the group it goes back to up
+  # to the group it leaves, and of the groups inside them.
+  defp kept_rounds(steps, draft) do
+    case Enum.filter(draft.pipes, &(&1.keep_rounds == true and is_integer(&1.max_visits))) do
+      [] ->
+        steps
+
+      loops ->
+        looped = Enum.reduce(loops, MapSet.new(), &MapSet.union(&2, loop_body(&1, draft)))
+        Enum.map(steps, &mark_rounds(&1, looped))
+    end
+  end
+
+  defp mark_rounds(step, looped) do
+    case MapSet.member?(looped, Map.get(step, :group)) do
+      true -> Map.put(step, :keep_rounds, true)
+      false -> step
+    end
+  end
+
+  defp loop_body(loop, draft) do
+    forward = Enum.reject(draft.pipes, &is_integer(&1.max_visits))
+    after_to = reached(loop.to, forward, & &1.from, & &1.to)
+    before_from = reached(loop.from, forward, & &1.to, & &1.from)
+
+    draft.groups
+    |> Enum.map(& &1.key)
+    |> Enum.filter(&(MapSet.member?(after_to, &1) and MapSet.member?(before_from, &1)))
+    |> MapSet.new()
+    |> MapSet.union(MapSet.new([loop.to, loop.from]))
+    |> with_inner(draft.groups)
+  end
+
+  # The groups `key` leads to along `pipes` (from `from` to `to` of each), itself among them.
+  defp reached(key, pipes, from, to) do
+    Stream.iterate(MapSet.new([key]), fn seen ->
+      for pipe <- pipes, MapSet.member?(seen, from.(pipe)), into: seen, do: to.(pipe)
+    end)
+    |> Stream.chunk_every(2, 1)
+    |> Enum.find_value(fn [seen, next] -> if MapSet.equal?(seen, next), do: seen end)
+  end
+
+  defp with_inner(keys, groups) do
+    inner = for %{key: key, parent: parent} <- groups, MapSet.member?(keys, parent), do: key
+    grown = MapSet.union(keys, MapSet.new(inner))
+
+    case MapSet.equal?(grown, keys) do
+      true -> keys
+      false -> with_inner(grown, groups)
+    end
   end
 
   # An empty group a run skips (`skipped?/2`) is entered where its pipe out leads: that pipe's

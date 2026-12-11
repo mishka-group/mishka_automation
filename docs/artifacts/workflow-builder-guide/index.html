@@ -531,7 +531,11 @@ return { received = data.input }</code></pre>
 </figure>
 
 <h4>Reading a loop label</h4>
-<p>The canvas label is "<em>name</em>, max <em>N</em>". "Score again, max 3" means the pipe is named "Score again" and it can send the run back at most 3 times. The cap is a safety limit. The Lua expression usually stops the loop first (section 6).</p>
+<p>The canvas label is "<em>name</em>, at most <em>N</em> runs" ("Runs at most <em>N</em> times" with no name). "Score again, at most 3 runs" means the pipe is named "Score again" and its group runs at most 3 times, the first run counted, so the run goes back at most twice. The cap is a safety limit. The Lua expression usually stops the loop first (section 6). (The pictures in this guide were taken before the label changed, so they still read "max 3".)</p>
+
+<h4>Keep every round</h4>
+<p>A loop pipe's Inspector has <strong>Keep every round</strong> (<code>keep_rounds</code>). Off, a step the loop runs again keeps only its last round at <code>steps.&lt;id&gt;</code>. On, it also keeps every round, in order, at <code>steps.&lt;id&gt;.rounds</code>: one entry per round with <code>round</code> (1 the first time), <code>outcome</code> and <code>output</code>, so the group after the loop reads all of them. Every step reads <code>round</code> (in <code>input()</code>, a condition's path, or <code>{{round}}</code> in a setting): how many times it has run in this run, 1 the first time. The Lua loop expression's own <code>round</code> stays the rounds already gone, 0 the first time.</p>
+<p><strong>Which tool.</strong> For runs that do not depend on each other (ask one price service four times, call a flaky check four times and keep every answer), use a <strong>For each</strong> group with <strong>How many times</strong>: each run is on its own, may run side by side, and the join hands every answer on. For runs that build on each other (try again with what the last round found), use a <strong>loop</strong>, and turn on Keep every round when the group after it needs every round, not only the last.</p>
 
 <!-- 5 -->
 <h2 id="lua">5. Lua in the builder</h2>
@@ -548,11 +552,12 @@ return { received = data.input }</code></pre>
 <p>The two expressions run in a fresh sandbox: at most 1,000 instructions, 1 KB strings, 20 nested calls, at most 500 characters, no <code>--</code> comment. Writing any of the three needs the permission <code>admin:dashboard:automation:script</code>. A site can also turn Lua off, and then every script step fails with a sentence that says so. The code editors complete the names that place may use.</p>
 
 <h3 id="lua-input">What input() returns</h3>
-<p><code>input()</code> returns a copy of the run's data as one table with three keys: <code>input</code>, <code>steps</code> and <code>trigger</code>. Changing the copy changes nothing in the run.</p>
+<p><code>input()</code> returns a copy of the run's data as one table with the keys <code>input</code>, <code>steps</code>, <code>trigger</code> and <code>round</code> (and <code>item</code> and <code>index</code> inside a For each group). Changing the copy changes nothing in the run.</p>
 <dl class="facts">
   <dt><code>input</code></dt><dd>The run's start values, the ones typed in the sandbox dialog, sent by a webhook, or given by a signal. Its field names come from the workflow's input shape (<code>inputs</code>). When the workflow has none, there is one field, named <code>input</code>. So <code>data.input.input</code> is the text of that field.</dd>
   <dt><code>steps</code></dt><dd>What each step handed on, by the step's id: <code>steps.lua.output.result.score</code>, or <code>steps.fetch.output.status</code>. The output of a step is what its section above lists. Its outcome is its other result.</dd>
   <dt><code>trigger</code></dt><dd>What the trigger brought: its start (<code>trigger.start</code>, the key of the start the run began at) and its type (<code>trigger.type</code>).</dd>
+  <dt><code>round</code></dt><dd>How many times this step has run in this run, 1 the first time: a step a loop runs again knows its round. Inside a For each group, <code>item</code> and <code>index</code> are there too.</dd>
 </dl>
 <p>The input shape is set in the <strong>Inspector</strong> with nothing selected, under "What a run starts with": <strong>+ Add an input</strong> adds a field with a Name (small letters, digits and <code>_</code>), a Label, a Type (Short text, Long text, Whole number, Number, Yes or no, Date, Date and time, One of some choices, Some of some choices, A group of fields, A list), Required and a Default. It is saved as you type, each change one undo step; the arrows beside each name move a field up or down, and Remove takes it away. With no field left the workflow has no input shape again. Choices, a group's fields and a list's fields are set in the <strong>Code</strong> view; the form keeps them while a field keeps its type. The sandbox dialog and Run now show the new names at once, and the Audit says when the shape does not hold together ("What a run starts with: Field 1: …").</p>
 
@@ -624,7 +629,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 
 <h3>Step 3: the pipe and the loop</h3>
-<p>A grey "Always" pipe goes from Start to Check twice. The loop "Score again, max 3" goes back from Check twice to Start. It is a <strong>Loop while Lua</strong> with this expression:</p>
+<p>A grey "Always" pipe goes from Start to Check twice. The loop "Score again, at most 3 runs" (pictured as "max 3") goes back from Check twice to Start. It is a <strong>Loop while Lua</strong> with this expression:</p>
 <pre><code>round &lt; 2 and not steps.lua.output.result.long</code></pre>
 <p>It goes round again while fewer than 2 rounds have gone and the text was not long. <code>round</code> is 0 after the first pass. So a short text gives three passes: after pass 1 (round 0) and pass 2 (round 1) it goes back, and after pass 3 (round 2) it stops. The cap is 3 runs and "When the rounds are used up" is "Take the next pipe", so the cap would stop it after pass 3 too.</p>
 <figure>

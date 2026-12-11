@@ -133,6 +133,36 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     assert length(session(workflow).past) == before + 2
   end
 
+  test "a loop's Keep every round is kept on the pipe the draft stores, and a cap of 1 run is refused",
+       %{conn: conn, workflow: workflow} do
+    {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
+    loop = edge(workflow, "call", "pause")
+    choose(view, loop.id)
+
+    assert has_element?(view, "[data-testid=pipe-setup] [name='form[keep_rounds]']")
+    assert setup_form(view) =~ "Keep every round"
+
+    pick(view, %{
+      "kind" => "loop",
+      "max_visits" => "2",
+      "at_cap" => "pipe",
+      "keep_rounds" => "true",
+      "name" => "Redo"
+    })
+
+    stored =
+      session(workflow).document
+      |> MishkaAutomationWeb.Builder.Document.to_draft()
+      |> Map.fetch!("pipes")
+      |> Enum.find(&(&1["from"] == "call"))
+
+    assert %{"kind" => "loop", "keep_rounds" => true, "max_visits" => 2} = stored
+
+    pick(view, %{"kind" => "loop", "max_visits" => "1", "at_cap" => "pipe", "name" => "Redo"})
+    assert setup_form(view) =~ "from 2 to"
+    assert edge(workflow, "call", "pause").max_visits == 2
+  end
+
   test "a value loop's compared value is edited in its Pipe tab and kept through a cap change",
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))

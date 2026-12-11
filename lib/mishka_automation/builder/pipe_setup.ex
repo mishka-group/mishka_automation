@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   on `automation:pipe_kinds`), then that kind's own fields, then the name on the pipe:
 
     * Success path, Failure path: the outcome of the step before it that it follows;
-    * Loop: its rounds and what a run does when they are used up;
+    * Loop: its rounds (the runs of its group, the first counted), whether it keeps every round
+      (`keep_rounds`, "Keep every round") and what a run does when they are used up;
     * Loop while Lua (`MishkaAutomation.PipeKind.ScriptLoop`): the loop's, and the Lua
       expression it goes round while (`script`, a code box), read-only for a person without the
       script permission (`script_writer?` in `defaults`), who is not offered the kind either;
@@ -78,6 +79,21 @@ defmodule MishkaAutomation.Builder.PipeSetup do
               dgettext(
                 "mishka_gervaz",
                 "The runs of the group, the first one counted: 4 means 4 runs, so the run goes back 3 times."
+              )
+            end
+          end
+        end
+
+        field :keep_rounds, :toggle do
+          visible &PipeSetup.looped?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Keep every round") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A later step reads every round of the steps it runs again at steps.<id>.rounds (round, outcome and output), not only the last. A step in the loop reads round: 1 the first time."
               )
             end
           end
@@ -157,7 +173,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     defaults [:read]
 
     create :keep do
-      accept [:kind, :on, :max_visits, :at_cap, :script, :settings, :name]
+      accept [:kind, :on, :max_visits, :at_cap, :keep_rounds, :script, :settings, :name]
       manual Typed.Kept
     end
   end
@@ -168,6 +184,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     attribute :on, :string, public?: true
     attribute :max_visits, :integer, public?: true
     attribute :at_cap, :string, public?: true
+    attribute :keep_rounds, :boolean, public?: true
 
     attribute :script, :string,
       public?: true,
@@ -266,7 +283,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   defp kind_params(values, key, pipe, state) do
     kept =
       case key == pipe["kind"] do
-        true -> Map.take(values, ["on", "max_visits", "at_cap", "script"])
+        true -> Map.take(values, ["on", "max_visits", "at_cap", "keep_rounds", "script"])
         false -> %{}
       end
 

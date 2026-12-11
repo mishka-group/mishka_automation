@@ -58,6 +58,8 @@ defmodule MishkaAutomation.Engine.Walk do
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
       edge, or the cursor fails with the step's error. A step that said another try would fail
       the same way (`MishkaAutomation.Engine.Piece`'s `{:final, message}`) is not tried again.
+    * A step reads `round` beside `input` and `steps`: how many times it has run in this run,
+      1 the first time, so a step a loop runs again knows which round it is in.
     * An edge with `max_visits` is taken at most that many times; one more goes to its
       `exhausted_to`, ends the cursor when it says `ends_at_cap` (as a step with no edge onwards
       does), or else fails it.
@@ -233,7 +235,7 @@ defmodule MishkaAutomation.Engine.Walk do
       step: step,
       visit: visit,
       attempt: attempt,
-      data: owner.given(state),
+      data: state |> owner.given() |> Map.put("round", visit),
       resume: resume,
       sandbox: state.run.sandbox,
       stand_in: stand_in(state.run, step),
@@ -802,14 +804,32 @@ defmodule MishkaAutomation.Engine.Walk do
   @spec edge(state(), String.t(), String.t()) :: map() | nil
   def edge(state, from, on), do: Enum.find(state.edges, &(&1.from == from and &1.on == on))
 
-  @doc "Keeps a step's outcome and output in the cursor's data and counts it as done."
+  @doc """
+  Keeps a step's outcome and output in the cursor's data and counts it as done. A step a loop
+  that keeps its rounds runs again (`keep_rounds`, `MishkaAutomation.Workflow.Draft`) also keeps
+  every round under `rounds`, in order, each with its `round` (1 the first time), `outcome` and
+  `output`; `outcome` and `output` stay the last round's.
+  """
   @spec put_step(state(), String.t(), String.t(), term()) :: state()
   def put_step(state, id, outcome, output) do
+    answer = %{"outcome" => outcome, "output" => output}
+
     state
-    |> put_in_data(["steps", id], %{"outcome" => outcome, "output" => output})
+    |> put_in_data(["steps", id], with_rounds(answer, state, id))
     |> Map.update!(:data, &Map.delete(&1, "resume"))
     |> Map.update!(:steps_done, &(&1 + 1))
     |> Map.put(:last, output)
+  end
+
+  defp with_rounds(answer, %{steps: steps, data: data}, id) do
+    case steps[id] do
+      %{"keep_rounds" => true} ->
+        round = Map.put(answer, "round", get_in(data, ["visits", id]) || 1)
+        Map.put(answer, "rounds", (get_in(data, ["steps", id, "rounds"]) || []) ++ [round])
+
+      _one ->
+        answer
+    end
   end
 
   @doc "Puts `value` at `[group, key]` of the cursor's data."

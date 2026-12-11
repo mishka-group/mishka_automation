@@ -13,7 +13,8 @@ defmodule MishkaAutomation.StepType.Script do
       log("status " .. data.steps.fetch.output.status)
       return { ok = data.steps.fetch.output.status == 200 }
 
-  The script reads the run's data with `input()` (a copy: it changes nothing of the run) and the
+  The script reads the run's data with `input()` (a copy: it changes nothing of the run; with
+  `input`, `steps`, `trigger` and `round`, how many times the step has run, 1 the first time) and the
   step's settings with `settings()`, and may call the Automation actions labelled for scripts,
   which only read (`MishkaAutomation`'s `lua` surface), so its effect is `:none` and a sandbox run
   runs it for real: the Builder's try is its test run. An error, a script that runs past its time

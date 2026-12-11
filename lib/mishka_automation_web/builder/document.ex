@@ -521,6 +521,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "condition" => pipe["condition"],
         "script" => pipe["script"],
         "at_cap" => pipe["at_cap"],
+        "keep_rounds" => pipe["keep_rounds"],
         "route" => pipe["route"]
       }
     }
@@ -704,7 +705,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The pipe the edge `id` of `document` is, as the pipe kinds read it: `from`, `to`, `on`,
-  `condition`, `script`, `max_visits`, `at_cap`, its name as `label`, and its `kind`.
+  `condition`, `script`, `max_visits`, `at_cap`, `keep_rounds`, its name as `label`, and its `kind`.
   """
   @spec pipe_of(map(), String.t()) :: map() | nil
   def pipe_of(document, id) do
@@ -728,6 +729,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "condition" => data["condition"],
       "script" => data["script"],
       "at_cap" => data["at_cap"],
+      "keep_rounds" => data["keep_rounds"],
       "kind" => data["kind"] || "always"
     }
   end
@@ -779,7 +781,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
           "condition" => fields[:condition],
           "script" => fields[:script],
           "max_visits" => fields[:max_visits],
-          "at_cap" => fields[:at_cap]
+          "at_cap" => fields[:at_cap],
+          "keep_rounds" => fields[:keep_rounds]
         })
 
       {:ops, edge_ops(id, next, kind, ctx), made_words(pipe["kind"], kind)}
@@ -857,6 +860,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
             {"condition", next["condition"]},
             {"script", next["script"]},
             {"at_cap", next["at_cap"]},
+            {"keep_rounds", next["keep_rounds"]},
             {"name", next["label"]}
           ],
           do: %{"kind" => "set_data", "id" => id, "path" => [path], "value" => value}
@@ -1114,6 +1118,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "tone" => edge |> Helpers.field(:tone) |> to_string(),
       "max_visits" => Helpers.field(edge, :max_visits),
       "at_cap" => data["at_cap"],
+      "keep_rounds" => data["keep_rounds"],
       "condition" => data["condition"],
       "script" => data["script"],
       "route" => route(data["route"])

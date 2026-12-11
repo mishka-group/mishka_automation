@@ -122,6 +122,11 @@ defmodule MishkaAutomation.Workflow.Step do
         "sanitize(trim, downcase) validate(optional=[string, max_len=24, regex=^[a-z][a-z0-9_]*$])",
       doc: "The key of the Builder's group it sits in."
 
+    field :keep_rounds, boolean(),
+      derives: "validate(optional=[boolean])",
+      doc:
+        "Set by a loop that keeps its rounds (`MishkaAutomation.Workflow.Draft`): the engine keeps every round of it under `steps.<id>.rounds`."
+
     field :pipe, integer(),
       derives: "validate(optional=[integer, min_len=1, max_len=2000])",
       doc: "The place, from 1, of the pipe whose condition this step checks."

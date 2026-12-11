@@ -124,6 +124,28 @@ A person with a workflow's builder open while someone else holds the edit; they 
 and their own changes are refused with that sentence until the edit is free.
 _Avoid_: viewer, read-only user, observer
 
+**Counted for-each**:
+A For each group that runs a fixed number of times with no list (`rules.times`, "How many times"):
+each run is on its own and reads `item` (1 up to the count) and `index`, and the join hands every
+answer on at `steps.<group>__join.output`. The tool for independent runs.
+_Avoid_: repeat group, loop (a loop's rounds build on each other)
+
+**Loop cap**:
+The most times a loop's group runs, the first run counted ("At most this many runs"): a cap of 4
+runs the group 4 times, so a run goes back 3 times. The engine's edge keeps one fewer.
+_Avoid_: max visits (the engine's word), retries
+
+**Kept rounds**:
+Every round of a step a loop runs again, kept when the loop pipe has "Keep every round"
+(`keep_rounds`): `steps.<id>.rounds`, one entry per round with `round`, `outcome` and `output`.
+The tool for runs that build on each other and are all read afterwards.
+_Avoid_: history, attempts (a step's tries are another thing)
+
+**Round**:
+What a step reads as `round`: how many times it has run in this run, 1 the first time. A Lua
+loop's expression reads its own `round`, the rounds already gone (0 the first time).
+_Avoid_: visit, iteration
+
 ## Running
 
 **Run**:
