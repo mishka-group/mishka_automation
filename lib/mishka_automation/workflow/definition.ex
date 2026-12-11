@@ -1034,6 +1034,26 @@ defmodule MishkaAutomation.Workflow.Definition do
     Enum.uniq_by(reads(step) ++ placed, &elem(&1, 0))
   end
 
+  @doc """
+  The names under `input` that `steps` (as data, string keys) read (`uses/1`), the first part of
+  each path, each once, in the order the steps read them: what a run started by hand should be
+  given when the workflow has no input shape.
+
+      iex> MishkaAutomation.Workflow.Definition.input_names([%{"type" => "log", "settings" => %{"message" => "{{input.order.id}} {{trigger.source}}"}}])
+      ["order"]
+  """
+  @spec input_names([map()] | nil) :: [String.t()]
+  def input_names(steps) when is_list(steps) do
+    for %{} = step <- steps,
+        {"input." <> path, _at} <- uses(step),
+        [name | _rest] = String.split(path, "."),
+        name != "",
+        uniq: true,
+        do: name
+  end
+
+  def input_names(_steps), do: []
+
   defp placeholders(text, found) when is_binary(text),
     do: found ++ MishkaAutomation.StepType.Helpers.placeholders(text)
 

@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{Scope, Workflow}
+  alias MishkaAutomation.Workflow.Definition
   alias MishkaCmsCoreWeb.Live.Admin.Ask
   alias MishkaGervaz.Toast
 
@@ -208,8 +209,9 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   @doc """
   What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) opens with for
-  `workflow`: its id, the names of its input (its input shape's fields, or `input`) with each
-  box's placeholder (`MishkaAutomation.Schema.input_rows/1`), and the
+  `workflow`: its id, the names of its input (its input shape's fields, else the names its steps
+  read under `input`, else `input`) with each box's placeholder
+  (`MishkaAutomation.Schema.input_rows/2`), and the
   sandbox, on for a draft and when `sandbox?` asks for it ("Try it in the sandbox"). Given the
   `input` of an earlier run, its values fill the boxes (a value that is not text as JSON), and a
   name the input shape lacks gets a row of its own, so the person can change any of them first.
@@ -218,7 +220,8 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   @spec run_defaults(Workflow.t(), boolean(), map(), map()) :: map()
   def run_defaults(workflow, sandbox? \\ false, input \\ %{}, stand_ins \\ %{}) do
     %{definition: definition} = workflow.live_version || %{definition: workflow.draft}
-    rows = input_rows((definition || %{})["inputs"], input)
+    definition = definition || %{}
+    rows = input_rows(definition["inputs"], input, Definition.input_names(definition["steps"]))
     named = MapSet.new(rows, & &1.name)
     more = for {name, _value} <- input, name not in named, do: %{name: name, placeholder: "value"}
 
@@ -235,13 +238,14 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   defp stand_ins(defaults, stand_ins) when map_size(stand_ins) == 0, do: defaults
   defp stand_ins(defaults, stand_ins), do: Map.put(defaults, :stand_ins, stand_ins)
 
-  defp input_rows(%{"fields" => [_ | _]} = shape, _input),
+  defp input_rows(%{"fields" => [_ | _]} = shape, _input, _read),
     do: MishkaAutomation.Schema.input_rows(shape)
 
-  defp input_rows(shape, input) when map_size(input) == 0,
-    do: MishkaAutomation.Schema.input_rows(shape)
+  defp input_rows(shape, input, read) when map_size(input) == 0,
+    do: MishkaAutomation.Schema.input_rows(shape, read)
 
-  defp input_rows(_shape, _input), do: []
+  defp input_rows(_shape, _input, read),
+    do: for(name <- read, do: %{name: name, placeholder: "value"})
 
   defp boxed(value) when is_binary(value), do: value
   defp boxed(value), do: JSON.encode!(value)

@@ -121,8 +121,9 @@ defmodule MishkaAutomationWeb.Builder.Preview do
 
   @doc """
   What the Preview's form opens with for the workflow the builder has open: its id, the names
-  of its draft's input (its input shape's fields, or `input`) with each box's placeholder
-  (`MishkaAutomation.Schema.input_rows/1`), its starts as the form's
+  of its draft's input (its input shape's fields, else the names its steps read under `input`,
+  else `input`) with each box's placeholder (`MishkaAutomation.Schema.input_rows/2`), its starts
+  as the form's
   choices (`{name, key}`, the main one first), which it asks only when there are more than one,
   and whether its draft has a step that asks a person (`asks_people?`), when it asks how such
   steps are answered.
@@ -131,7 +132,8 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   """
   @spec defaults(map()) :: map()
   def defaults(%{resource_id: id, document: document} = session) do
-    rows = MishkaAutomation.Schema.input_rows(get_in(document.meta, ["draft", "inputs"]))
+    read = MishkaAutomation.Workflow.Definition.input_names(Document.to_draft(document)["steps"])
+    rows = MishkaAutomation.Schema.input_rows(get_in(document.meta, ["draft", "inputs"]), read)
     asks_people? = Enum.any?(document.nodes, &(Library.kind(&1.type) == :human))
 
     starts =

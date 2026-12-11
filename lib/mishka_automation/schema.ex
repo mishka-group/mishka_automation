@@ -98,6 +98,19 @@ defmodule MishkaAutomation.Schema do
 
   def input_rows(_shape), do: [%{name: "input", placeholder: "value"}]
 
+  @doc """
+  `input_rows/1`, but a workflow with no input shape asks for `read`, the names its steps read
+  under `input` (`MishkaAutomation.Workflow.Definition.input_names/1`), before falling back to one
+  row named `input`.
+  """
+  @spec input_rows(map() | nil, [String.t()]) :: [%{name: String.t(), placeholder: String.t()}]
+  def input_rows(%{"fields" => [_ | _]} = shape, _read), do: input_rows(shape)
+
+  def input_rows(_shape, [_ | _] = read),
+    do: for(name <- read, do: %{name: name, placeholder: "value"})
+
+  def input_rows(shape, []), do: input_rows(shape)
+
   defp placeholder(%{"default" => default}) when is_binary(default) and default != "",
     do: default
 

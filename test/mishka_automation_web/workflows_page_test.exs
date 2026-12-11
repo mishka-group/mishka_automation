@@ -1071,6 +1071,48 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert has_element?(view, "#{row}[name='form[input][note]'][placeholder='value']")
     end
 
+    test "with no input shape, the rows are the names its steps read under input", ctx do
+      step = fn id, settings ->
+        %{
+          "id" => id,
+          "group" => "main",
+          "type" => "condition",
+          "name" => id,
+          "settings" => settings
+        }
+      end
+
+      draft = %{
+        "meta" => %{"name" => "Tidy up"},
+        "triggers" => [%{"type" => "manual"}],
+        "groups" => [%{"key" => "main", "name" => "Main"}],
+        "steps" => [
+          step.("named", %{"rules" => [%{"path" => "input.library", "op" => "not_empty"}]}),
+          step.("old", %{
+            "rules" => [
+              %{"path" => "input.library.version", "op" => "not_empty"},
+              %{"path" => "input.days", "op" => "not_empty"},
+              %{"path" => "trigger.type", "op" => "not_empty"}
+            ]
+          })
+        ]
+      }
+
+      %{project_id: ctx.project.id, draft: draft}
+      |> published_workflow!(opts(ctx))
+
+      view = ctx.conn |> open() |> press_run()
+
+      names =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-role=automation-run-input] [data-key]")
+        |> LazyHTML.attribute("data-key")
+
+      assert names == ["library", "days"]
+    end
+
     test "a value the workflow's input refuses is said under its own row", ctx do
       draft =
         @draft

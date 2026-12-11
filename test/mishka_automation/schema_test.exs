@@ -381,6 +381,18 @@ defmodule MishkaAutomation.SchemaTest do
       assert Schema.input_rows(nil) == [%{name: "input", placeholder: "value"}]
     end
 
+    test "with no shape, the names the steps read come before the one generic row" do
+      shape = %{"fields" => [%{"name" => "topic", "type" => "string"}]}
+
+      assert Schema.input_rows(nil, ["library", "days"]) == [
+               %{name: "library", placeholder: "value"},
+               %{name: "days", placeholder: "value"}
+             ]
+
+      assert Schema.input_rows(shape, ["library"]) == [%{name: "topic", placeholder: "value"}]
+      assert Schema.input_rows(nil, []) == [%{name: "input", placeholder: "value"}]
+    end
+
     test "a field with a default shows the default, text as it is and the rest as JSON" do
       shape = %{
         "fields" => [
