@@ -202,15 +202,31 @@ defmodule MishkaAutomation.Memory.ControlTest do
       assert MishkaAutomation.Settings.Defaults.memory(ctx.site.id).node == 1
       assert Nodes.level(MapSet.new()).cap == 1
 
+      # The site's share of a server cap of 1 is 1 too, so the site's count refuses first.
+      assert MishkaAutomation.Settings.Defaults.memory(ctx.site.id).at_once == 1
       pid = held(ctx.plan)
 
-      assert {:error, :node_limit} =
+      assert {:error, :site_limit} =
                Memory.start(ctx.plan, %{"answer" => "hold", "pid" => self()})
 
       send(pid, :go)
 
       assert {:ok, %{node_at_once: nil, before: 1}} = cap!(ctx.master, nil)
       assert NodeCap.get() == NodeCap.ceiling()
+    end
+
+    test "a lower server cap lowers each site's share, and the Limits row's max follows", ctx do
+      assert {:ok, _held} = cap!(ctx.master, 50)
+
+      assert MishkaAutomation.Settings.Defaults.memory(ctx.site.id).at_once == 15
+
+      row =
+        Enum.find(
+          MishkaAutomation.Settings.SiteLimits.rows(ctx.site.id),
+          &(&1.name == "memory_at_once")
+        )
+
+      assert %{max: 15, default: 15} = row
     end
 
     test "a cap above the ceiling is refused, and a site admin may not keep one", ctx do

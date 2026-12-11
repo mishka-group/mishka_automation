@@ -89,16 +89,17 @@ function call a step in a task took 0.73 s.
     are drawn: the Control room sends each row's to the rows its table's last read drew, and a
     workflow page hands its own to its open tab, which draws them in "How it runs"; that panel
     also follows its site's memory settings live.
+12. **A CMS event of a memory workflow starts its run with no read.** Each node keeps a site's
+    listening triggers of each event for 30 seconds, renewed by one caller, forgotten on any change
+    of a trigger or a workflow of the site.
 13. **Each server's cap is a master's setting, read from a persistent term.** A master keeps it
     in Settings, Memory runs (`automation.memory.node_at_once`, every server), never above the
     app's `ceilings.memory_at_once_node`, which holds while none is kept (`Memory.NodeCap`). A
     start and the Keeper's numbers each second read it from a persistent term, put again only
     when the setting changes (each node's Keeper hears `setting:updated`); before the core's
-    settings are loaded it answers the ceiling. A site's share (`memory_share` percent) stays a
-    share of the ceiling: the server's cap holds over it anyway.
-12. **A CMS event of a memory workflow starts its run with no read.** Each node keeps a site's
-    listening triggers of each event for 30 seconds, renewed by one caller, forgotten on any change
-    of a trigger or a workflow of the site.
+    settings are loaded it answers the ceiling. A site's share (`memory_share` percent, the most a
+    site may hold and the Limits row's max) is a share of the cap in force, so a lower server cap
+    lowers every site's at once.
 
 ## The owner's answers (2026-12-11)
 

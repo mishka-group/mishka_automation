@@ -64,9 +64,9 @@ defmodule MishkaAutomation.Settings.Defaults do
   `automation.memory.per_second`), how long one may take (`max_run_ms`, 10 s), the longest Wait
   step and retry pause one may sleep (`max_delay_ms`, 5 s), the runs of a loop (`max_loops`, 10)
   and the largest input (`max_input_kb`, 256). A site's in flight never pass `memory_share`
-  percent (30) of the node's `memory_at_once_node` (10,000) nor its starts a second
-  `memory_per_second` (20,000), so one site never holds the whole node (`memory/1`). A master
-  may hold every node lower, in Settings, Memory runs (`MishkaAutomation.Memory.NodeCap`).
+  percent (30) of the server cap in force, `memory_at_once_node` (10,000) unless a master holds
+  every server lower in Settings, Memory runs (`MishkaAutomation.Memory.NodeCap`), nor its starts
+  a second `memory_per_second` (20,000), so one site never holds the whole node (`memory/1`).
 
   `runs.signal_depth` is how long a chain of workflows that start each other with "Send a
   signal" may grow (`MishkaAutomation.StepType.Signal`): a signal deeper than it is refused, so
@@ -341,7 +341,7 @@ defmodule MishkaAutomation.Settings.Defaults do
 
   @doc """
   The memory-run limits of `site_id` (`MishkaAutomation.Memory`): its `at_once`, never above
-  `memory_share` percent of the node's `memory_at_once_node`, its `per_second`, never above
+  `memory_share` percent of the server cap in force (`memory_share/1`), its `per_second`, never above
   `memory_per_second`, the node's cap (`node`, a master's in Settings, Memory runs, never above
   `memory_at_once_node`: `MishkaAutomation.Memory.NodeCap`) and the rest of `memory` as they are.
   """
@@ -359,11 +359,14 @@ defmodule MishkaAutomation.Settings.Defaults do
 
   @doc """
   The most memory runs one site may hold in flight on a node under `ceilings`: `memory_share`
-  percent of the node's `memory_at_once_node`, at least one.
+  percent of the server cap in force (`MishkaAutomation.Memory.NodeCap.get/0`, a master's, a
+  persistent term read), never above `memory_at_once_node`, at least one.
   """
   @spec memory_share(map()) :: pos_integer()
   def memory_share(ceilings) do
-    node = Map.get(ceilings, :memory_at_once_node, 10_000)
+    node =
+      min(Map.get(ceilings, :memory_at_once_node, 10_000), MishkaAutomation.Memory.NodeCap.get())
+
     max(div(node * Map.get(ceilings, :memory_share, 30), 100), 1)
   end
 

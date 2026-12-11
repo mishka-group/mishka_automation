@@ -447,7 +447,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         unit: gettext_noop("runs"),
         min: 1,
         max: Defaults.memory_share(shipped.ceilings),
-        default: shipped.memory.at_once,
+        default: min(shipped.memory.at_once, Defaults.memory_share(shipped.ceilings)),
         order: 160
       },
       %Row{
