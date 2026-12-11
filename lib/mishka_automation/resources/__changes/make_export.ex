@@ -111,7 +111,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
             "A file with %{count} runs. The link works for 7 days.",
             export.count
           ),
-        icon: "download",
+        icon: "hero-arrow-down-tray",
         link: MishkaAutomationWeb.Routes.export_path(export.id),
         metadata: %{"download" => true},
         source: "mishka_automation"

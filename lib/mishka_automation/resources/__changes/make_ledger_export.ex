@@ -77,7 +77,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
             "A file with %{count} entries. The link works for 7 days.",
             export.count
           ),
-        icon: "download",
+        icon: "hero-arrow-down-tray",
         link: MishkaAutomationWeb.Routes.ledger_export_path(export.id),
         metadata: %{"download" => true},
         source: "mishka_automation"

@@ -154,7 +154,7 @@ defmodule MishkaAutomation.Alert.Deliver do
         type: "automation:control:alert",
         title: message.title,
         body: message.body,
-        icon: "bell",
+        icon: "hero-bell",
         link: message.link,
         source: "mishka_automation"
       },

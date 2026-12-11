@@ -983,6 +983,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert disposition =~ "automation-events.csv"
 
       assert [%{link: ^src} = notice] = notices(ctx)
+      assert notice.icon == "hero-arrow-down-tray"
       assert MishkaCmsCore.Notify.download?(notice)
 
       stranger =

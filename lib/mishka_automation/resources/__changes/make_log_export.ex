@@ -160,7 +160,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLogExport do
             "A file with %{count} events. The link works for 7 days.",
             export.count
           ),
-        icon: "download",
+        icon: "hero-arrow-down-tray",
         link: MishkaAutomationWeb.Routes.log_export_path(export.id),
         metadata: %{"download" => true},
         source: "mishka_automation"

@@ -89,6 +89,7 @@ defmodule MishkaAutomation.AlertTest do
 
     assert [notice] = told(ctx)
     assert notice.title == "Alert: Step errors"
+    assert notice.icon == "hero-bell"
     assert notice.body =~ "3 events in the last 5 min, more than its line of 2."
     assert notice.link =~ "source=step"
     assert notice.link =~ "q=401"
