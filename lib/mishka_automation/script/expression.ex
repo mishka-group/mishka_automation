@@ -37,7 +37,7 @@ defmodule MishkaAutomation.Script.Expression do
   @spec check(String.t() | nil) :: :ok | {:error, unfit()}
   def check(expression) when is_binary(expression) and expression != "" do
     case byte_size(expression) <= @longest and not String.contains?(expression, "--") and
-           expression |> returned() |> Lua.parse_chunk() do
+           expression |> returned() |> MishkaAutomation.Script.chunk() do
       false -> {:error, :too_long}
       {:ok, _chunk} -> :ok
       {:error, _exception} -> {:error, :unreadable}
@@ -133,7 +133,7 @@ defmodule MishkaAutomation.Script.Expression do
       "return function(" <>
         Enum.map_join(names, ", ", &to_string/1) <> ")\nreturn (\n" <> expression <> "\n)\nend"
 
-    with {:ok, chunk} <- Lua.parse_chunk(code) do
+    with {:ok, chunk} <- MishkaAutomation.Script.chunk(code) do
       lua =
         Lua.new(
           max_instructions: @instructions,

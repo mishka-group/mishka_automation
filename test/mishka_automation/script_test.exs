@@ -145,6 +145,11 @@ defmodule MishkaAutomation.ScriptTest do
 
     assert {:error, %{reason: :script} = raised} = Script.run("error('x')", site_id: site_id)
     assert Script.retry?(raised)
+
+    assert {:error, %{reason: :compile, message: hash}} =
+             Script.run("return 1 # a note", site_id: site_id)
+
+    assert hash =~ "The script does not compile"
   end
 
   test "the VM is readied once, before any script's clock starts" do

@@ -33,4 +33,10 @@ defmodule MishkaAutomation.Script.ExpressionTest do
   test "one that does not parse is an error, as check/1 says" do
     assert Expression.unknown_names("round <", @loop) == :error
   end
+
+  test "a # between two values is code that cannot run, never a crash" do
+    assert Expression.check("ok >= 1 and failed == 0 # note") == {:error, :unreadable}
+    assert {:error, :unreadable} = Expression.run("round # 2", round: 1)
+    assert Expression.check("#steps > 0") == :ok
+  end
 end

@@ -335,7 +335,7 @@ defmodule MishkaAutomation.Script do
   defp reason(_answer), do: nil
 
   defp compiled({:error, %{reason: :script} = failure} = failed, code) do
-    case Lua.parse_chunk(code) do
+    case chunk(code) do
       {:ok, _chunk} ->
         failed
 
@@ -478,6 +478,48 @@ defmodule MishkaAutomation.Script do
       Map.merge(meta, %{reason: failure.reason, limit: failure.limit})
     )
   end
+
+  @doc """
+  `code` parsed and compiled, as `Lua.parse_chunk/1` does, or the `Lua.CompilerException` that
+  says why not. The `lua` library's parser reads a `#` between two values (`0 # note`, a `#`
+  typed as a comment) as a binary operation with no operator, which its compiler raises on; that
+  is answered here as code that does not compile, so a check of what a person types never
+  raises. Every check and compile of a script or an expression goes through it.
+  """
+  @spec chunk(String.t()) :: {:ok, Lua.Chunk.t()} | {:error, Lua.CompilerException.t()}
+  def chunk(code) when is_binary(code) do
+    with {:ok, ast} <- Lua.Parser.parse_structured(code),
+         :ok <- operators(ast),
+         {:ok, prototype} <- Lua.Compiler.compile(ast) do
+      {:ok, %Lua.Chunk{prototype: prototype}}
+    else
+      {:error, %Lua.CompilerException{} = error} ->
+        {:error, error}
+
+      {:error, [_ | _] = errors} ->
+        {:error, Lua.CompilerException.exception({:parse_errors, errors, code})}
+
+      {:error, message} ->
+        {:error, Lua.CompilerException.exception(message)}
+    end
+  end
+
+  defp operators(ast) do
+    case Walker.reduce(ast, 0, &no_operator/2) do
+      0 ->
+        :ok
+
+      _some ->
+        {:error,
+         Lua.CompilerException.exception(
+           gettext("An operator is missing or not one Lua has, such as # between two values.")
+         )}
+    end
+  end
+
+  defp no_operator(%Expr.BinOp{op: nil}, count), do: count + 1
+  defp no_operator(%Expr.UnOp{op: nil}, count), do: count + 1
+  defp no_operator(_node, count), do: count
 
   @doc """
   The calls in `code` a script may not make, in the order they are written, read from the code
