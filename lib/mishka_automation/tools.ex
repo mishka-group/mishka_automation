@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Tools do
       application of its resource, as its title ("Mishka Blog");
     * `risk`: `:read` for a read action, `:person` ("Always a person") for one that deletes,
       `:outside` for one that makes something public (its name says publish or schedule), else
-      `:change`; a `:person` tool is `locked?`: it stays with a person at every level;
+      `:change` when an operation takes it back (`undo`) and `:permanent` when none does, so the
+      risk class never says "Change it can undo" beside "Can be undone: No"; a `:person` tool is
+      `locked?`: it stays with a person at every level;
     * `risk_class`: the key of its `MishkaAutomation.RiskClass`, or nil: the class that claims it
       (a tool that deletes is `delete`), then what the plugins of `"automation:tool_risks"`
       answer, handed `%{risks: %{tool_name => key | nil}}` with every tool in it. A plugin names
@@ -30,7 +32,7 @@ defmodule MishkaAutomation.Tools do
               do: {:reply, %{data | risks: Map.put(risks, "shop:order:refund", "payments")}}
           end
     * `default`, what it may do alone unless a site says otherwise: `:alone` for a read or a
-      change, `:ask` for an outside action, `:never` for a locked one;
+      change, `:ask` for an outside action or a permanent change, `:never` for a locked one;
     * `takes`, the inputs of its action (what it accepts and its public arguments), and
       `gives`, what comes back;
     * `undo`, the operation of the same resource that takes it back, when there is one;
@@ -115,7 +117,8 @@ defmodule MishkaAutomation.Tools do
 
   defp tool(%Operation{} = operation, names) do
     action = action(operation.resource, operation.action)
-    risk = risk(action, operation.action)
+    undo = undo(operation, names)
+    risk = action |> risk(operation.action) |> undoable(undo)
 
     %__MODULE__{
       name: operation.name,
@@ -129,7 +132,7 @@ defmodule MishkaAutomation.Tools do
       default: default(risk),
       takes: takes(operation.resource, action),
       gives: gives(operation.resource, action),
-      undo: undo(operation, names),
+      undo: undo,
       needs: operation.visibility,
       checks: Enum.map(operation.required, &to_string/1)
     }
@@ -176,9 +179,13 @@ defmodule MishkaAutomation.Tools do
 
   defp risk(_action, _name), do: :change
 
+  defp undoable(:change, nil), do: :permanent
+  defp undoable(risk, _undo), do: risk
+
   defp default(:read), do: :alone
   defp default(:change), do: :alone
   defp default(:outside), do: :ask
+  defp default(:permanent), do: :ask
   defp default(:person), do: :never
 
   defp app(nil), do: nil
@@ -268,6 +275,7 @@ defmodule MishkaAutomation.Tools do
   def risk_label(:read), do: gettext("Read")
   def risk_label(:change), do: gettext("Change")
   def risk_label(:outside), do: gettext("Outside")
+  def risk_label(:permanent), do: gettext("Permanent")
   def risk_label(:person), do: gettext("Always a person")
   def risk_label(_risk), do: gettext("Unknown")
 
@@ -275,6 +283,7 @@ defmodule MishkaAutomation.Tools do
   @spec risk_name(atom()) :: String.t()
   def risk_name(:change), do: gettext("Change it can undo")
   def risk_name(:outside), do: gettext("Outside action")
+  def risk_name(:permanent), do: gettext("Permanent change")
   def risk_name(risk), do: risk_label(risk)
 
   @doc "What a tool may do by default, in words."

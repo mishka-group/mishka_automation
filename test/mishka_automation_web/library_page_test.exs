@@ -309,7 +309,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert ours(view) == [@destroy]
 
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=ask&q=automation_test")
-      assert ours(view) == ["automation_test:project:publish"]
+      updates = for n <- 1..9, do: "automation_test:project:update_#{n}"
+      assert Enum.sort(ours(view)) == Enum.sort(["automation_test:project:publish" | updates])
 
       source = Tools.of(@create).source
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?" <> URI.encode_query(source: source))

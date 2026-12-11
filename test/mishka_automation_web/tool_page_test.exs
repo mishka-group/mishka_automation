@@ -71,6 +71,16 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     end
   end
 
+  test "a change nothing takes back is a permanent change, and asks first", ctx do
+    tool = Tools.of("automation_test:project:update_2")
+    assert {tool.risk, tool.undo, tool.default} == {:permanent, nil, :ask}
+    assert Tools.of(@create).risk == :change
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(tool.name))
+    assert has_element?(view, "[data-testid=tool-risk]", "Permanent change")
+    refute has_element?(view, "[data-testid=tool-facts]", "Change it can undo")
+  end
+
   test "a policy card asks, keeps the choice for the site, and Undo puts it back", ctx do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "policy"))
     assert has_element?(view, ~s([data-testid=tool-policy-alone][aria-pressed=true]))

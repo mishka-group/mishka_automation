@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
     "permanent" => {:permanent_calls, :permanent_asked, :permanent_refused}
   }
 
-  @tool_kinds %{read: "read", change: "undo", outside: "permanent"}
+  @tool_kinds %{read: "read", change: "undo", outside: "permanent", permanent: "permanent"}
 
   @doc """
   Each kind of step as the matrix draws it: `key`, `name`, `eg`, `icon`, `tone`, `cells` (levels

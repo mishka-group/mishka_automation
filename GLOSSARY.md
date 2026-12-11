@@ -436,3 +436,9 @@ What a workflow must show to ask for the next level (runs at its level, the last
 finished well, no failed run in 7 days) and when it drops one, as its site sets them in the
 Autonomy levels plugin's settings (`MishkaAutomation.Workflow.Trust.rule/1`).
 _Avoid_: thresholds, promotion rule
+
+**Permanent change** (a tool's risk class):
+A tool that changes something no declared operation takes back (`MishkaAutomation.Tools`, risk
+`:permanent`): its page says "Can be undone: No", it asks first by default and Trust counts it
+with the permanent steps. A change one operation undoes stays "Change it can undo".
+_Avoid_: irreversible tool, one-way change
