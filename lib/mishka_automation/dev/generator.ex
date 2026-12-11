@@ -174,6 +174,7 @@ defmodule MishkaAutomation.Dev.Generator do
         card_wait: nil,
         card_then: nil,
         new_project: nil,
+        tell_owner: :admin,
         site_id: nil
       )
     )

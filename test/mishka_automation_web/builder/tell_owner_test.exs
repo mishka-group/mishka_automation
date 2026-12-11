@@ -64,10 +64,15 @@ defmodule MishkaAutomationWeb.Builder.TellOwnerTest do
     view
   end
 
+  # The save reaches the rail by `send_update`, and the rail's toast is one more message the page
+  # sends itself while handling it; the first render waits for the update, the second for the
+  # toast.
   defp choose(view, value) do
     view
     |> form("#workflow-tell-owner-form", %{"form" => %{"tell_owner" => value}})
     |> render_submit()
+
+    render(view)
   end
 
   test "the Workflow tab shows the workflow's choice and a master saves another at once", ctx do
