@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Runs do
     socket
     |> assign(shown: 0, more?: false, loading?: true)
     |> stream(:steps, [])
-    |> start_async(:steps, fn -> page(key, site_id, 0) end)
+    |> MishkaGervaz.Messages.start_async(:steps, fn -> page(key, site_id, 0) end)
   end
 
   @impl true
@@ -98,7 +98,9 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Runs do
   @impl true
   def handle_event("more", _params, socket) do
     %{record: %{key: key, site_id: site_id}, shown: shown} = socket.assigns
-    {:noreply, start_async(socket, :more, fn -> page(key, site_id, shown) end)}
+
+    {:noreply,
+     MishkaGervaz.Messages.start_async(socket, :more, fn -> page(key, site_id, shown) end)}
   end
 
   @impl true

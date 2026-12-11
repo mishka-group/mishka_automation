@@ -190,7 +190,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
     socket
     |> update(:pending, &MapSet.put(&1, part))
-    |> start_async({:read, part}, fn -> Page.fetch(part, user, pulse) end)
+    |> MishkaGervaz.Messages.start_async({:read, part}, fn -> Page.fetch(part, user, pulse) end)
   end
 
   # A change heard live reads every part again, the page kept as it is until each arrives.

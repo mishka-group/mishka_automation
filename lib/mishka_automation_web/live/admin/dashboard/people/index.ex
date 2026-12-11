@@ -118,7 +118,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
     socket
     |> assign(loading?: true, failed?: false, key: args)
-    |> start_async(:first, fn ->
+    |> MishkaGervaz.Messages.start_async(:first, fn ->
       top = Page.top(user)
       {top, Page.projects(user), Page.table(user, args, top, 0)}
     end)
@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
     socket
     |> assign(loading?: true, failed?: false, key: args)
-    |> start_async(:rows, fn -> Page.table(user, args, top, 0) end)
+    |> MishkaGervaz.Messages.start_async(:rows, fn -> Page.table(user, args, top, 0) end)
   end
 
   @impl true
@@ -213,7 +213,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     %{current_user: user, shown: shown} = socket.assigns
     args = args(socket.assigns)
 
-    {:noreply, start_async(socket, :more, fn -> Page.table(user, args, top, shown) end)}
+    {:noreply,
+     MishkaGervaz.Messages.start_async(socket, :more, fn -> Page.table(user, args, top, shown) end)}
   end
 
   def handle_event("give", _params, socket) do

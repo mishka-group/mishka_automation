@@ -44,8 +44,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   alias MishkaAutomation.People.{AccessForm, Roster}
   alias MishkaAutomation.{Removal, Scope, Topics}
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
   alias MishkaGervaz.Toast
@@ -141,9 +141,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
     socket
     |> assign(cards_loading?: true, made_loading?: true)
-    |> start_async(:cards, fn -> Page.waiting(person, site_id, 0, user) end)
-    |> start_async(:made, fn -> Page.made(user, person, 0) end)
-    |> start_async(:numbers, fn ->
+    |> MishkaGervaz.Messages.start_async(:cards, fn -> Page.waiting(person, site_id, 0, user) end)
+    |> MishkaGervaz.Messages.start_async(:made, fn -> Page.made(user, person, 0) end)
+    |> MishkaGervaz.Messages.start_async(:numbers, fn ->
       {Page.answer_time(person, site_id), Page.activity_counts(person, site_id)}
     end)
   end
@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
     socket
     |> assign(acts_loading?: true, act_key: act)
-    |> start_async(:acts, fn -> Page.activity(person, site_id, act, 0) end)
+    |> MishkaGervaz.Messages.start_async(:acts, fn -> Page.activity(person, site_id, act, 0) end)
   end
 
   @impl true
@@ -266,21 +266,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     %{current_user: user, cards_shown: shown} = socket.assigns
 
     {:noreply,
-     start_async(socket, :cards_more, fn ->
+     MishkaGervaz.Messages.start_async(socket, :cards_more, fn ->
        Page.waiting(found.person, found.site_id, shown, user)
      end)}
   end
 
   def handle_event("made_more", _params, %{assigns: %{found: %{} = found}} = socket) do
     %{current_user: user, made_shown: shown} = socket.assigns
-    {:noreply, start_async(socket, :made_more, fn -> Page.made(user, found.person, shown) end)}
+
+    {:noreply,
+     MishkaGervaz.Messages.start_async(socket, :made_more, fn ->
+       Page.made(user, found.person, shown)
+     end)}
   end
 
   def handle_event("acts_more", _params, %{assigns: %{found: %{} = found}} = socket) do
     %{act: act, acts_shown: shown} = socket.assigns
 
     {:noreply,
-     start_async(socket, :acts_more, fn ->
+     MishkaGervaz.Messages.start_async(socket, :acts_more, fn ->
        Page.activity(found.person, found.site_id, act, shown)
      end)}
   end

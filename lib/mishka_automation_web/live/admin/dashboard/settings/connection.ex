@@ -196,7 +196,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp read_calls(%{assigns: %{connection: connection, log_filter: filter}} = socket) do
     socket
     |> assign(calls_for: {connection.id, filter}, calls_loading?: true)
-    |> start_async(:calls, fn -> Calls.page(connection, filter, 0) end)
+    |> MishkaGervaz.Messages.start_async(:calls, fn -> Calls.page(connection, filter, 0) end)
   end
 
   defp site_of(%{site_id: nil}, site_id) do
@@ -316,7 +316,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     new_socket =
       socket
       |> assign(testing?: true, tested: nil, replaced: nil)
-      |> start_async(:test, fn -> Scope.update(connection, :test, %{}, actor) end)
+      |> MishkaGervaz.Messages.start_async(:test, fn ->
+        Scope.update(connection, :test, %{}, actor)
+      end)
 
     {:noreply, new_socket}
   end
@@ -413,7 +415,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   def handle_event("calls_more", _params, socket) do
     %{connection: connection, log_filter: filter, calls_shown: shown} = socket.assigns
 
-    {:noreply, start_async(socket, :calls_more, fn -> Calls.page(connection, filter, shown) end)}
+    {:noreply,
+     MishkaGervaz.Messages.start_async(socket, :calls_more, fn ->
+       Calls.page(connection, filter, shown)
+     end)}
   end
 
   def handle_event("call", %{"id" => id}, socket) do

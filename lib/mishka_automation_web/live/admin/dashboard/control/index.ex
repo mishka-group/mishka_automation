@@ -267,7 +267,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
     socket
     |> assign(top_at: now_ms(), top_due: nil)
-    |> start_async(:read, fn -> Page.read(user) end)
+    |> MishkaGervaz.Messages.start_async(:read, fn -> Page.read(user) end)
   end
 
   @impl true
@@ -415,7 +415,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     user = socket.assigns.current_user
     read = read_args(args)
 
-    start_async(socket, :log, fn ->
+    MishkaGervaz.Messages.start_async(socket, :log, fn ->
       read_at = DateTime.utc_now()
 
       {args, log_page(user, read, {nil, nil}), log_counts(user, read), log_bars(user, read),
@@ -570,7 +570,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp start_trace(socket, run_id) do
     user = socket.assigns.current_user
-    start_async(socket, :trace, fn -> {run_id, Page.trace(user, run_id)} end)
+
+    MishkaGervaz.Messages.start_async(socket, :trace, fn -> {run_id, Page.trace(user, run_id)} end)
   end
 
   ## Reading the trace of a receipt
@@ -587,7 +588,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp start_rtrace(socket, receipt_id) do
     %{current_user: user, zone: zone, sites: sites} = socket.assigns
 
-    start_async(socket, :rtrace, fn ->
+    MishkaGervaz.Messages.start_async(socket, :rtrace, fn ->
       case Receipts.trace(user, receipt_id) do
         {:ok, receipt} ->
           site = row_site(receipt.site_id, sites)
@@ -751,7 +752,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     user = socket.assigns.current_user
     read = read_args(args)
 
-    start_async(socket, :newer, fn ->
+    MishkaGervaz.Messages.start_async(socket, :newer, fn ->
       read_at = DateTime.utc_now()
 
       lines =
@@ -908,7 +909,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     args = socket.assigns.args
     read = read_args(args)
 
-    {:noreply, start_async(socket, :more, fn -> {args, log_page(user, read, keyset)} end)}
+    {:noreply,
+     MishkaGervaz.Messages.start_async(socket, :more, fn ->
+       {args, log_page(user, read, keyset)}
+     end)}
   end
 
   def handle_event("older", _params, socket) do

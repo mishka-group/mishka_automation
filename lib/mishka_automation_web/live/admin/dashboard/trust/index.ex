@@ -204,7 +204,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
     socket
     |> assign(ledger_key: ledger_key(socket.assigns), ledger_loading?: true)
-    |> start_async(:ledger, fn -> Page.ledger(user, args, 0) end)
+    |> MishkaGervaz.Messages.start_async(:ledger, fn -> Page.ledger(user, args, 0) end)
   end
 
   @impl true
@@ -277,7 +277,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     %{current_user: user, shown: shown} = socket.assigns
     args = ledger_args(socket.assigns)
 
-    {:noreply, start_async(socket, :ledger_more, fn -> Page.ledger(user, args, shown) end)}
+    {:noreply,
+     MishkaGervaz.Messages.start_async(socket, :ledger_more, fn ->
+       Page.ledger(user, args, shown)
+     end)}
   end
 
   def handle_event("open", %{"what" => what, "key" => key}, socket) do
