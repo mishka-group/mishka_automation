@@ -385,7 +385,7 @@ defmodule MishkaAutomation.CrossSiteTest do
   defp count(resource, action, args, opts),
     do: resource |> Ash.Query.for_read(action, args, opts) |> Ash.count(opts)
 
-  test "every resource of a site has rows on both sites; the one table of no site refuses everyone",
+  test "every resource of a site has rows on both sites; a table of no site keeps to its own readers",
        ctx do
     for resource <- tenant_resources(), world <- [ctx.a, ctx.b] do
       assert world.rows[resource] != [],
@@ -398,13 +398,28 @@ defmodule MishkaAutomation.CrossSiteTest do
           resource not in tenant_resources(),
           do: resource
 
-    assert others == [MishkaAutomation.DurableRecord],
+    assert Enum.sort(others) ==
+             Enum.sort([MishkaAutomation.DurableRecord, MishkaAutomation.ScriptSitesChange]),
            "a table with no site: say here who may read it, as DurableRecord does"
 
     for actor <- [ctx.a.admin, ctx.master] do
       assert {:error, %Ash.Error.Forbidden{}} =
                Ash.read(MishkaAutomation.DurableRecord, actor: actor)
     end
+
+    change =
+      Ash.Seed.seed!(MishkaAutomation.ScriptSitesChange, %{
+        language: "elixir",
+        from: 0,
+        to: 1,
+        added: [ctx.a.site.id],
+        removed: []
+      })
+
+    assert {:ok, []} = Ash.read(MishkaAutomation.ScriptSitesChange, actor: ctx.a.admin)
+
+    assert {:ok, changes} = Ash.read(MishkaAutomation.ScriptSitesChange, actor: ctx.master)
+    assert change.id in Enum.map(changes, & &1.id)
   end
 
   test "a site with no rows reads, searches and counts nothing of the others", ctx do
@@ -869,13 +884,29 @@ defmodule MishkaAutomation.CrossSiteTest do
     end
   end
 
+  # The writes of no one site: a master names any site in them on purpose (the memory sites
+  # list), so a site admin is refused them and a master is the only one who may.
+  @master_global [
+    {MishkaAutomation.MemoryAction, :control_sites}
+  ]
+
+  test "a site admin is refused the master's writes of no one site", ctx do
+    for {resource, name} <- @master_global do
+      assert {:ok, false} = Ash.can({resource, name}, ctx.b.admin, tenant: ctx.b.site.id),
+             "#{inspect(resource)} #{name}: a site admin may run a master's write"
+
+      assert {:ok, true} = Ash.can({resource, name}, ctx.master, tenant: ctx.b.site.id),
+             "#{inspect(resource)} #{name}: a master is refused it"
+    end
+  end
+
   test "every write that names another row is tried here" do
     referenced =
       for {resource, actions, _what, _fun, _given} <- Enum.map(references(), &with_defaults/1),
           action <- actions,
           do: {resource, action}
 
-    tried = MapSet.new(referenced ++ @engine_only)
+    tried = MapSet.new(referenced ++ @engine_only ++ @master_global)
 
     untried =
       for resource <- tenant_resources(),
