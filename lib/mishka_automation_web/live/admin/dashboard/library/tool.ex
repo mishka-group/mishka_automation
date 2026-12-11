@@ -18,7 +18,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   on ask first, then are kept for the site (`MishkaAutomation.Settings.StandIns`, under the
   settings area), with Undo. A change that loosens the tool asks why, and each change is a line of
   the activity log (`MishkaAutomationWeb.Library.ToolChanges`); a tool that deletes is locked to Never and says so. A master on All
-  sites sets the default of every site.
+  sites sets the default of every site. A tool a rule of the site's blocklist refuses
+  (`MishkaAutomation.BlockRule.blocks_step?/2`, read once with the page) says "Blocked by a rule"
+  at its head and on its Used by rows instead of its policy, each a link to Trust's Never allowed.
 
   How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps
   (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton until then and
@@ -42,8 +44,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  alias MishkaAutomation.{BlockRule, Tools, Topics}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.{Tools, Topics}
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
@@ -94,8 +96,36 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     tool = Tools.of(name)
     policy = Page.policy(tool, StandIns.tool_policies(site_id))
     off? = MapSet.member?(StandIns.tools_off(site_id), tool.name)
+    blocked = blocked_by(tool, site_id, socket.assigns.current_user)
 
-    assign(socket, page_title: tool.name, tool: tool, policy: policy, off?: off?)
+    assign(socket,
+      page_title: tool.name,
+      tool: tool,
+      policy: policy,
+      off?: off?,
+      blocked: blocked
+    )
+  end
+
+  # The pattern of the site's first block rule that refuses every call of `tool`, or nil: on All
+  # sites, for a tool no extension declares, or when the person may not read the blocklist.
+  defp blocked_by(%Tools{missing?: true}, _site_id, _user), do: nil
+  defp blocked_by(_tool, nil, _user), do: nil
+
+  defp blocked_by(tool, site_id, user) do
+    step = %{"type" => "cms.tool_call", "settings" => %{"tool" => tool.name}}
+
+    BlockRule
+    |> Ash.Query.for_read(:list, %{}, actor: user, tenant: site_id)
+    |> Ash.Query.select([:pattern])
+    |> Ash.read()
+    |> case do
+      {:ok, rules} ->
+        Enum.find_value(rules, &(BlockRule.blocks_step?(&1.pattern, step) && &1.pattern))
+
+      {:error, _refused} ->
+        nil
+    end
   end
 
   defp reread(socket), do: read(socket, socket.assigns.tool.name)
@@ -402,7 +432,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         ]}
       >
         <:pill>
-          <Frame.pill tone={elem(@state, 0)} label={elem(@state, 1)} big testid="tool-state" />
+          <.link
+            :if={@blocked}
+            navigate={blocked_path()}
+            title={gettext("Never allowed: %{rule}", rule: @blocked)}
+            class="no-underline"
+            data-testid="tool-blocked"
+          >
+            <Frame.pill tone={:bad} label={gettext("Blocked by a rule")} big />
+          </.link>
+          <Frame.pill
+            :if={!@blocked}
+            tone={elem(@state, 0)}
+            label={elem(@state, 1)}
+            big
+            testid="tool-state"
+          />
           <Components.chip :if={!@tool.missing?} testid="tool-risk">
             {Tools.risk_name(@tool.risk)}
           </Components.chip>
@@ -508,7 +553,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         testid="tool-list-read"
       >
         <.calls :if={@tab == "calls"} calls={@calls} filter={@filter} use={@use} />
-        <.used :if={@tab == "used"} used={@used} off?={@off?} policy={@policy} />
+        <.used
+          :if={@tab == "used"}
+          used={@used}
+          off?={@off?}
+          policy={@policy}
+          blocked={@blocked}
+        />
       </Components.read_state>
       <.policy :if={@tab == "policy"} tool={@tool} policy={@policy} site={@site} />
 
@@ -577,6 +628,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp took(%{ms: nil, result: :asked}), do: gettext("waiting for a person")
   defp took(%{ms: nil}), do: gettext("running")
   defp took(%{ms: ms}), do: "#{ms} ms"
+
+  defp blocked_path, do: Routes.trust_path() <> "#trust-blocked"
 
   defp state(%{tool: %{missing?: true}}), do: {:mute, gettext("Not installed")}
   defp state(%{off?: true}), do: {:mute, gettext("Turned off")}
@@ -1018,6 +1071,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:used, :map, required: true)
   attr(:off?, :boolean, required: true)
   attr(:policy, :atom, required: true)
+  attr(:blocked, :string, default: nil, doc: "the block rule that refuses every call, if any")
 
   defp used(assigns) do
     assigns = assign(assigns, cols: @used_cols, users: assigns.used.workflows)
@@ -1083,7 +1137,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             </span>
             <span class={Components.card_mode(:cell)}>
               <Components.card_label>{gettext("There it")}</Components.card_label>
+              <.link
+                :if={@blocked}
+                navigate={blocked_path()}
+                class="no-underline"
+                data-testid="tool-used-blocked"
+              >
+                <Frame.pill tone={:bad} label={gettext("Blocked by a rule")} />
+              </.link>
               <Frame.pill
+                :if={!@blocked}
                 tone={(@off? && :mute) || policy_tone(@policy)}
                 label={(@off? && gettext("Off")) || Tools.default_label(@policy)}
               />

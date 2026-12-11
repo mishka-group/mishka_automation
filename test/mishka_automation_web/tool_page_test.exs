@@ -71,6 +71,36 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     end
   end
 
+  test "a tool a block rule refuses says so at its head and on its Used by rows", ctx do
+    workflow = workflow!(ctx, @create)
+    run!(ctx, workflow)
+
+    {:ok, _rule} =
+      Ash.create(
+        MishkaAutomation.BlockRule,
+        %{pattern: "automation_test:*:create", why: "Not here"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "used"))
+    render_async(view)
+    trust = Routes.trust_path() <> "#trust-blocked"
+
+    assert has_element?(
+             view,
+             ~s([data-testid=tool-blocked][href="#{trust}"]),
+             "Blocked by a rule"
+           )
+
+    refute has_element?(view, "[data-testid=tool-state]", "Runs alone")
+    assert has_element?(view, "[data-testid=tool-used-row]", "Blocked by a rule")
+    refute has_element?(view, "[data-testid=tool-used-row]", "Runs alone")
+
+    {:ok, other, _html} = live(ctx.site_conn, Routes.tool_path("automation_test:project:read"))
+    refute has_element?(other, "[data-testid=tool-blocked]")
+  end
+
   test "a change nothing takes back is a permanent change, and asks first", ctx do
     tool = Tools.of("automation_test:project:update_2")
     assert {tool.risk, tool.undo, tool.default} == {:permanent, nil, :ask}
