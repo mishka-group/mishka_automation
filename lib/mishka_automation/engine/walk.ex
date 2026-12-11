@@ -57,7 +57,9 @@ defmodule MishkaAutomation.Engine.Walk do
       (`with_actor/1`, read once per job; `MishkaAutomation.Engine.Step`).
     * A failed step is tried again up to its `retry.max_attempts`; then it follows its `error`
       edge, or the cursor fails with the step's error. A step that said another try would fail
-      the same way (`MishkaAutomation.Engine.Piece`'s `{:final, message}`) is not tried again.
+      the same way (`MishkaAutomation.Engine.Piece`'s `{:final, message}`) is not tried again,
+      nor is a step a repeat of which may do its effect twice (`MishkaAutomation.StepType.repeat/1`
+      is `:unsafe`, such as an HTTP call whose receiver ignores its key).
     * A step reads `round` beside `input` and `steps`: how many times it has run in this run,
       1 the first time, so a step a loop runs again knows which round it is in.
     * An edge with `max_visits` is taken at most that many times; one more goes to its
@@ -100,7 +102,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.Engine.{Hooks, Limits, Lines, Piece}
-  alias MishkaAutomation.Shapes
+  alias MishkaAutomation.{Shapes, StepType}
   alias MishkaAutomation.Trust.Gate
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -579,7 +581,8 @@ defmodule MishkaAutomation.Engine.Walk do
     retry = piece.step["retry"]
 
     again(
-      kind != :final and piece.attempt < retry["max_attempts"],
+      kind != :final and piece.attempt < retry["max_attempts"] and
+        StepType.repeat(piece.step) != :unsafe,
       retry,
       message,
       piece,

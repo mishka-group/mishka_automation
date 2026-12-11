@@ -11,6 +11,12 @@ defmodule MishkaAutomation.StepType.Http do
   reads (`reads_when`), so the level gate treats it as a read; any other method is an outside
   action (`MishkaAutomation.Trust.Gate`).
 
+  `receiver` says what the receiver does with that key: `"unknown"` (the default), `"honours"` (it
+  answers a second call with the first one's result) or `"ignores"`. A step whose receiver ignores
+  it is `repeat: :unsafe` (`repeat_of/1`), so the engine tries it once: a failure follows its
+  `error` path instead of a second try. The guide "When a step runs twice" says how to check a
+  receiver.
+
   A step that signs in names a `connection` of its site (`MishkaAutomation.Connection`): its `url`
   may then be only a path under the connection's address (`/orders`), and the connection's kind
   signs the request while it runs (`MishkaAutomation.sign_connection/4`, its `attach/3`), never into
@@ -86,6 +92,10 @@ defmodule MishkaAutomation.StepType.Http do
       field :expect_status, list(),
         default: [],
         derives: "validate(list, max_len=20, each=[integer, min_len=100, max_len=599])"
+
+      field :receiver, String.t(),
+        default: "unknown",
+        derives: "sanitize(trim, downcase) validate(enum=String[unknown::honours::ignores])"
     end
 
     @doc false
@@ -136,12 +146,13 @@ defmodule MishkaAutomation.StepType.Http do
   @impl MishkaAutomation.StepType
   @doc """
   What a repeat of a step with these stored settings does: a GET or HEAD only reads, so it is
-  harmless; any other method sends the step's key and needs its receiver to honour it.
+  harmless; any other method sends the step's key, and is unsafe when its receiver ignores it.
   """
   def repeat_of(settings) do
-    case reads?(settings) do
-      true -> :harmless
-      false -> :keyed
+    case {reads?(settings), settings["receiver"]} do
+      {true, _receiver} -> :harmless
+      {false, "ignores"} -> :unsafe
+      {false, _receiver} -> :keyed
     end
   end
 
@@ -160,7 +171,8 @@ defmodule MishkaAutomation.StepType.Http do
       headers: gettext("Headers"),
       body: gettext("Body"),
       timeout_ms: gettext("Wait at most (ms)"),
-      expect_status: gettext("Expected status codes")
+      expect_status: gettext("Expected status codes"),
+      receiver: gettext("Receiver of its key")
     }
 
   @doc false
@@ -275,8 +287,23 @@ defmodule MishkaAutomation.StepType.Http do
       Settings
       |> MishkaCmsCoreWeb.Forms.GuardedKeys.keys()
       |> Enum.reject(&(&1[:name] == :connection))
+      |> Enum.map(&worded/1)
 
     [connection | rest]
+  end
+
+  defp worded(key) do
+    case key[:name] do
+      :receiver ->
+        Keyword.put(key, :options, [
+          {gettext("Not known"), "unknown"},
+          {gettext("Honours the key: a repeat does nothing new"), "honours"},
+          {gettext("Ignores the key: try it once"), "ignores"}
+        ])
+
+      _other ->
+        key
+    end
   end
 
   defp sendable(nil, _actor), do: []
