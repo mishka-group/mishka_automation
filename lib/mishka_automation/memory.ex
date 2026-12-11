@@ -32,7 +32,8 @@ defmodule MishkaAutomation.Memory do
 
   ## The run's task
 
-  It caps its own heap (the site's `scripts.max_mb`, killed past it), runs the plan within
+  It first writes itself down with its deadline (`MishkaAutomation.Memory.Admission.track/3`),
+  then caps its own heap (the site's `scripts.max_mb`, killed past it), runs the plan within
   `memory.max_run_ms` (or the workflow's shorter `max_run_seconds`), counts its outcome, keeps a
   failure in the workflow's ring and, now and then, a sample row
   (`MishkaAutomation.Memory.Stats`), answers a waiting caller and gives its place back in its
@@ -196,7 +197,6 @@ defmodule MishkaAutomation.Memory do
 
     case started do
       {:ok, pid} ->
-        Admission.track(pid, plan.site_id, deadline + @grace_ms)
         {:ok, %{key: key, pid: pid}}
 
       {:error, _full} ->
@@ -213,6 +213,7 @@ defmodule MishkaAutomation.Memory do
   end
 
   defp run(plan, input, ctx, meta, heap_mb) do
+    Admission.track(self(), plan.site_id, ctx.deadline + @grace_ms)
     words = div(max(heap_mb, 16) * 1_048_576, :erlang.system_info(:wordsize))
     Process.flag(:max_heap_size, %{size: words, kill: true, error_logger: false})
     started = System.monotonic_time(:millisecond)

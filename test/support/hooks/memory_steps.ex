@@ -25,7 +25,8 @@ defmodule MishkaAutomation.Test.MemorySteps do
   `test.memory_unsafe` say `memory: true`, `test.memory_durable` does not. Each tells the pid in
   the run's `input.pid` that it ran (`{:tried, step_id, visit, key}`) and answers what
   `input.answer` names: `"ok"`, `"again"` (a failure another try may fix), `"final"` (one it
-  will not), `"nap"` (a wait of 10 ms, then `ok`), `"ask"` (a wait for a person) or `"raise"`.
+  will not), `"nap"` (a wait of 10 ms, then `ok`), `"ask"` (a wait for a person), `"raise"`, or
+  `"hold"` (it waits for the message `:go`, then `ok`).
   """
 
   @doc false
@@ -53,6 +54,12 @@ defmodule MishkaAutomation.Test.MemorySteps do
 
   defp answered("ask", _context), do: {:ok, %{wait: %{decision: %{"question" => "Yes?"}}}}
   defp answered("raise", _context), do: raise("The step broke.")
+
+  defp answered("hold", context) do
+    receive do
+      :go -> answered("ok", context)
+    end
+  end
 
   defmodule Tries do
     @moduledoc false

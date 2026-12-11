@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Memory.Stats do
     * **samples**: one run in `sample_every` (1,000 by default) and the first
       20 failures of a workflow each minute, kept as a real `MishkaAutomation.Run` with
       `mode: :memory` (`sample/4`). They wait in a buffer the owner process writes every second
-      in one bulk insert a site (`flush_samples/0`), never inside a run.
+      (`flush_samples/0`), never inside a run.
 
   All of it is lost when the node stops: the counts of up to a minute, the ring and the samples
   not yet written.
@@ -169,24 +169,22 @@ defmodule MishkaAutomation.Memory.Stats do
     }
   end
 
-  @doc "Writes the buffered samples, one bulk insert a site. The owner process calls it every second."
+  @doc """
+  Writes the buffered samples, each as its own run (a run takes the next number of its site,
+  `MishkaAutomation.Resources.Changes.PutNumber`, so they are not written in bulk). The owner
+  process calls it every second.
+  """
   @spec flush_samples() :: :ok
   def flush_samples do
-    @samples
-    |> :ets.tab2list()
-    |> Enum.map(fn {ref, site_id, row} ->
+    for {ref, site_id, row} <- :ets.tab2list(@samples) do
       :ets.delete(@samples, ref)
-      {site_id, row}
-    end)
-    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
-    |> Enum.each(fn {site_id, rows} ->
-      Ash.bulk_create(rows, MishkaAutomation.Run, :keep_memory,
-        tenant: site_id,
-        context: @engine,
-        return_errors?: true,
-        stop_on_error?: false
-      )
-    end)
+
+      MishkaAutomation.Run
+      |> Ash.Changeset.for_create(:keep_memory, row, tenant: site_id, context: @engine)
+      |> Ash.create()
+    end
+
+    :ok
   end
 
   @doc "Whether samples wait to be written."

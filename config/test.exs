@@ -154,3 +154,7 @@ config :mishka_automation, req_options: [plug: {Req.Test, MishkaAutomation.StepT
 # The Control room reads its map at most once every two seconds while changes come; a test reads
 # each change at once, and the throttle's own test sets it back.
 config :mishka_automation, :control_refresh_every, 0
+
+# Memory runs' samples and minute counts are written by the tests themselves
+# (`MishkaAutomation.Memory.Stats`): a process of the admission's own may not reach the sandbox.
+config :mishka_automation, MishkaAutomation.Memory.Admission, flush: false

@@ -27,7 +27,10 @@ defmodule MishkaAutomation.Memory.Admission do
 
   It also owns the tables of `MishkaAutomation.Memory.Stats`: every second it hands the samples
   waiting to be written to `MishkaAutomation.Memory.Stats.flush_samples/0`, and every minute
-  the counts to `MishkaAutomation.Memory.Stats.flush/0`, each in a task of its own.
+  the counts to `MishkaAutomation.Memory.Stats.flush/0`, each in a task of its own. With
+  `flush: false` in its config (`config :mishka_automation, MishkaAutomation.Memory.Admission`)
+  it writes neither and a caller flushes them itself: the test suite, whose database a process of
+  its own may not reach.
   """
 
   use GenServer
@@ -56,18 +59,23 @@ defmodule MishkaAutomation.Memory.Admission do
 
     :ets.new(@runs, [:named_table, :public, :set, write_concurrency: true])
     :ok = Stats.tables()
+    flush? = Keyword.get(Application.get_env(:mishka_automation, __MODULE__, []), :flush, true)
     Process.send_after(self(), :tick, @tick)
-    Process.send_after(self(), :flush, @flush)
-    {:ok, %{}}
+    if flush?, do: Process.send_after(self(), :flush, @flush)
+    {:ok, %{flush?: flush?}}
   end
 
   @doc """
   Takes one place for a run of `site_id` within `limits` (`MishkaAutomation.Settings.Defaults.memory/1`:
-  `at_once`, `per_second`, `node`): `:ok`, or which limit refused it.
+  `at_once`, `per_second`, `node`): `:ok`, or which limit refused it. `now` is the second it
+  counts the start in.
   """
-  @spec take(String.t(), map()) :: :ok | {:error, :site_limit | :node_limit | :rate_limit}
-  def take(site_id, %{at_once: at_once, per_second: per_second, node: node}) do
-    second = {:rate, site_id, System.system_time(:second)}
+  @spec take(String.t(), map(), integer()) ::
+          :ok | {:error, :site_limit | :node_limit | :rate_limit}
+  def take(site_id, limits, now \\ System.system_time(:second))
+
+  def take(site_id, %{at_once: at_once, per_second: per_second, node: node}, now) do
+    second = {:rate, site_id, now}
 
     cond do
       bump(second, 1) > per_second ->
@@ -163,7 +171,7 @@ defmodule MishkaAutomation.Memory.Admission do
   def handle_info(:tick, state) do
     sweep()
     level()
-    samples(Stats.samples?())
+    samples(state.flush? and Stats.samples?())
     Process.send_after(self(), :tick, @tick)
     {:noreply, state}
   end
