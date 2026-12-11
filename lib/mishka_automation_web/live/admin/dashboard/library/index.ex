@@ -36,10 +36,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Tools, Topics}
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage}
   alias MishkaGervaz.Toast
 
@@ -366,6 +366,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       />
 
       <Components.page_head
+        live_held={@live_held}
         title={gettext("Steps, tools and skills")}
         crumbs={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},

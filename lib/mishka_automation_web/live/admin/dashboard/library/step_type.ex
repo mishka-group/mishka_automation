@@ -261,6 +261,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         </:pill>
         <:sub>{@record.summary}</:sub>
         <:actions>
+          <MishkaAutomationWeb.Live.switch held={@live_held} />
           <Components.action_button
             :for={part <- @header_parts}
             icon={part.icon}
@@ -274,6 +275,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
           </Components.action_button>
         </:actions>
       </RecordPage.head>
+      <LivePage.live_band held={@live_held} testid="page-live-band" />
 
       <Parts.banner record={@record} may_switch={@may_switch} />
       <p

@@ -35,6 +35,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomationWeb.Run.Table, as: RunTable
+
   actions do
     read :list do
       description "Reads one site's runs for the Runs page (#29), filtered by its arguments."
@@ -167,7 +169,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
         end
 
         filter :state, :select do
-          options &MishkaAutomationWeb.Run.Table.state_options/0
+          options &RunTable.state_options/0
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :state, value) end
 
           ui do
@@ -198,7 +200,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
         end
 
         filter :by, :select do
-          options &MishkaAutomationWeb.Run.Table.starter_options/0
+          options &RunTable.starter_options/0
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :by, value) end
 
           ui do
@@ -226,8 +228,10 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
 
       hooks do
         on_load fn query, state ->
-          Ash.Query.load(query, MishkaAutomationWeb.Run.Table.loads(state.current_user))
+          Ash.Query.load(query, RunTable.loads(state.current_user))
         end
+
+        on_realtime &MishkaAutomationWeb.Live.on_realtime/2
       end
 
       realtime do

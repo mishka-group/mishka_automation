@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Settings.Plugins, as: PluginsPart
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, Panel, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(adds settings events used)
@@ -88,6 +88,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       )
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
+      |> LivePage.follow(&MishkaAutomationWeb.Live.none/1)
 
     {:ok, new_socket}
   end
@@ -360,6 +361,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         </:pill>
         <:sub>{head_sub(@plugin)}</:sub>
         <:actions>
+          <MishkaAutomationWeb.Live.switch held={@live_held} />
           <Components.action_button
             icon="back"
             navigate={Routes.settings_path("plugins")}
@@ -405,6 +407,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           </Components.action_button>
         </:actions>
       </RecordPage.head>
+      <LivePage.live_band held={@live_held} testid="page-live-band" />
 
       <section
         :if={@plugin[:missing?]}

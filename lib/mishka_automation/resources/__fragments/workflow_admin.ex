@@ -356,6 +356,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             _lanes -> query
           end
         end
+
+        on_realtime &MishkaAutomationWeb.Live.on_realtime/2
       end
 
       realtime do

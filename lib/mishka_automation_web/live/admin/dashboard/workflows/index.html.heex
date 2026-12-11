@@ -12,6 +12,7 @@ SPDX-License-Identifier: Apache-2.0
   />
 
   <Components.page_head
+    live_held={@live_held}
     title={gettext("Workflows")}
     crumbs={[
       %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
@@ -89,6 +90,12 @@ SPDX-License-Identifier: Apache-2.0
       </Components.action_button>
     </:actions>
   </Components.banner>
+
+  <MishkaAutomationWeb.Live.newer_line
+    table={table_id()}
+    count={@newer[table_id()]}
+    noun={:workflows}
+  />
 
   <.live_component
     :if={@url_state}

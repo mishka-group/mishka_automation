@@ -70,7 +70,7 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
       )
 
     run = start_run!(%{workflow_id: workflow.id, sandbox: true}, opts)
-    %{workflow: workflow, run: run}
+    %{workflow: workflow, run: run, admin: admin}
   end
 
   defp trail(view),
@@ -100,6 +100,38 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
       assert has_element?(view, "[data-testid=#{testid}]"), path
       assert has_element?(view, "h1", title), path
       assert trail(view) =~ trail, path
+    end
+  end
+
+  test "every Automation page has the Live button in its head, and pausing shows the band", ctx do
+    paths = [
+      "",
+      "/control",
+      "/workflows",
+      "/workflows/#{ctx.workflow.id}",
+      "/runs",
+      "/runs/#{ctx.run.id}",
+      "/decisions",
+      "/templates",
+      "/trust",
+      "/library",
+      "/library/steps/http",
+      "/settings",
+      "/settings/providers/anthropic",
+      "/people",
+      "/people/#{ctx.admin.id}",
+      "/projects"
+    ]
+
+    for path <- paths do
+      {:ok, view, _html} = live(ctx.conn, @root <> path)
+
+      assert has_element?(view, "#page-live-off.hidden", "Reconnecting"), path
+      view |> element("[data-testid=page-live]") |> render_click()
+      assert has_element?(view, "[data-testid=page-live]", "Paused"), path
+      assert has_element?(view, "[data-testid=page-live-band]", "Live is paused."), path
+      view |> element("[data-testid=page-live-band-resume]") |> render_click()
+      refute has_element?(view, "[data-testid=page-live-band]"), path
     end
   end
 

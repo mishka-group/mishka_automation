@@ -784,6 +784,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       />
 
       <Components.page_head
+        live_held={@live_held}
         title={(@person.me? && gettext("You")) || @person.name}
         crumbs={crumbs(@person)}
         testid="person-head"

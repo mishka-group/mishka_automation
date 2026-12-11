@@ -793,6 +793,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       />
 
       <Components.page_head
+        live_held={@live_held}
         title={gettext("Trust and budgets")}
         crumbs={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},

@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   alias MishkaAutomation.Settings.{Sample, StandInForm, StandIns}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview models keys limits)
@@ -63,6 +63,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       )
       |> Windows.attach(outside: [@limits], start_over: :round)
       |> Toast.attach()
+      |> LivePage.follow(&MishkaAutomationWeb.Live.none/1)
 
     {:ok, new_socket}
   end
@@ -453,6 +454,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         </:pill>
         <:sub>{sub(@provider, @off?)}</:sub>
         <:actions>
+          <MishkaAutomationWeb.Live.switch held={@live_held} />
           <Components.action_button
             icon="back"
             navigate={Routes.settings_path("models")}
@@ -508,6 +510,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           </Components.action_button>
         </:actions>
       </RecordPage.head>
+      <LivePage.live_band held={@live_held} testid="page-live-band" />
 
       <.band provider={@provider} off?={@off?} />
 

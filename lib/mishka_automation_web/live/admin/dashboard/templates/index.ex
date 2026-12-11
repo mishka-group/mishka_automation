@@ -587,6 +587,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       />
 
       <Components.page_head
+        live_held={@live_held}
         title={gettext("Templates")}
         crumbs={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},

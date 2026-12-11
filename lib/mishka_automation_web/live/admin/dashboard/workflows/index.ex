@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   alias MishkaAutomationWeb.UIAdapter
   alias MishkaAutomationWeb.Workflow.Actions
   alias MishkaCmsCore.Runtime.States.SiteState
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, UrlNames, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, UrlNames, Windows}
   alias MishkaGervaz.Form.Web.Live
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -98,8 +98,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       |> assign(:new_defaults, new_defaults(socket.assigns.current_user))
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> MishkaGervaz.Table.Realtime.attach()
-      |> LivePage.follow(&Topics.templates/1)
+      |> MishkaAutomationWeb.Live.tables(&Topics.templates/1, &templates_seen/1)
+      |> MishkaAutomationWeb.Live.newer([@table])
       |> load_choices()
 
     {:ok, new_socket}
@@ -286,10 +286,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
         %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: resource}},
         socket
       )
-      when resource in [SavedTemplate, TemplateFeature] do
-    seen = System.unique_integer([:monotonic])
-    {:noreply, update(socket, :new_defaults, &Map.put(&1, :templates_seen, seen))}
-  end
+      when resource in [SavedTemplate, TemplateFeature],
+      do: {:noreply, templates_seen(socket)}
 
   def handle_info({:put_flash, kind, message}, socket) do
     tone = if kind == :error, do: :error, else: :info
@@ -297,6 +295,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # A saved template or a template switched on or off elsewhere: the New workflow form reads the
+  # gallery again when it next opens.
+  defp templates_seen(socket) do
+    seen = System.unique_integer([:monotonic])
+    update(socket, :new_defaults, &Map.put(&1, :templates_seen, seen))
+  end
 
   ## The address, written
 

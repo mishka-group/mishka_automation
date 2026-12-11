@@ -269,6 +269,23 @@ The outcome and output a sandbox try's step gives in place of running: the step'
 my outcome", or the run's `stand_ins`; the step's own answer wins over "Ask me".
 _Avoid_: mock, fake output
 
+## Pages
+
+**Paused page**:
+A page whose Live button was pressed: it keeps every change it hears, counts them in a band, and
+applies them at once on Resume. It is for this page and this visit only; runs go on.
+_Avoid_: frozen page, offline, stopped
+
+**Reconnecting**:
+What the Live button says while the page's socket is lost; the page keeps what it shows and reads
+everything again once the socket is back.
+_Avoid_: offline, disconnected (in UI text)
+
+**Newer rows**:
+Rows that arrived while a table shows page 2 or later; they wait behind the line "3 newer runs" and
+Go to the top, so nothing moves under the reader.
+_Avoid_: new items, unread rows
+
 ## Trust
 
 **Autonomy level**:

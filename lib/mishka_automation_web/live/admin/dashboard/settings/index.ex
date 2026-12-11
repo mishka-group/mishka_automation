@@ -91,7 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       |> Ask.attach()
       |> Windows.attach(outside: ["site-limits", "site-jobs"])
       |> Toast.attach()
-      |> MishkaGervaz.Table.Realtime.attach()
+      |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1)
 
     {:ok, new_socket}
   end
@@ -299,6 +299,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       />
 
       <Components.page_head
+        live_held={@live_held}
         title={gettext("Settings")}
         crumbs={[
           %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},

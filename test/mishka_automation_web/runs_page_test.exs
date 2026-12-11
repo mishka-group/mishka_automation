@@ -344,16 +344,45 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     run(ctx)
     view = open(ctx.conn)
 
-    view |> element("[data-testid=runs-live]") |> render_click()
+    view |> element("[data-testid=page-live]") |> render_click()
     start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
     render(view)
 
-    assert has_element?(view, "[data-testid=runs-live-band]", "1 change waits")
+    assert has_element?(view, "[data-testid=page-live-band]", "1 change waits")
     assert length(numbers(view)) == 1
 
-    view |> element("[data-testid=runs-live-band-resume]") |> render_click()
+    view |> element("[data-testid=page-live-band-resume]") |> render_click()
     render_async(view)
     assert length(numbers(view)) == 2
+  end
+
+  test "past the first page a new run waits behind the newer line, and Go to the top shows it",
+       ctx do
+    for _ <- 1..16, do: run(ctx)
+    view = open(ctx.conn)
+    view |> element("[data-role=gervaz-load-more]") |> render_click()
+    render_async(view)
+    assert length(numbers(view)) == 16
+
+    :telemetry_test.attach_event_handlers(self(), [MishkaAutomationWeb.Live.newer_event()])
+    started = start_run!(%{workflow_id: ctx.digest.id}, opts(ctx))
+    assert_receive {[:mishka_cms, :automation_live, :newer_row], _ref, %{count: 1}, _meta}
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=runs-table-newer]", "1 newer run")
+    refute "##{started.number}" in numbers(view)
+
+    view |> element("[data-testid=runs-table-newer-top]") |> render_click()
+    render_async(view)
+    refute has_element?(view, "[data-testid=runs-table-newer]")
+    assert hd(numbers(view)) == "##{started.number}"
+  end
+
+  test "the head's Live button turns to Reconnecting while the socket is lost", ctx do
+    view = open(ctx.conn)
+
+    assert has_element?(view, "#page-live[phx-disconnected][phx-connected]")
+    assert has_element?(view, "#page-live-off.hidden", "Reconnecting")
   end
 
   test "a master on All sites sees every site's runs with their site; a site's admin its own",

@@ -16,6 +16,7 @@ SPDX-License-Identifier: Apache-2.0
 
   <div class={@card_id && "max-[900px]:hidden"}>
     <Components.page_head
+      live_held={@live_held}
       title={gettext("Decisions")}
       crumbs={[
         %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},

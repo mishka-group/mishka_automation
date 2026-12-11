@@ -123,6 +123,39 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(view, "[data-testid=workflow-row] [data-testid=workflow-tick]")
   end
 
+  test "Pause live holds a workflow made elsewhere out of the table until Resume", ctx do
+    workflow(ctx, "Older")
+    view = open(ctx.conn)
+
+    view |> element("[data-testid=page-live]") |> render_click()
+    workflow(ctx, "Made elsewhere", false)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=page-live-band]", "1 change waits")
+    assert names(view) == ["Older"]
+
+    view |> element("[data-testid=page-live-band-resume]") |> render_click()
+    render_async(view)
+    assert "Made elsewhere" in names(view)
+  end
+
+  test "past the first page a new workflow waits behind the newer line", ctx do
+    for n <- 1..21, do: workflow(ctx, "Workflow #{n}", false)
+    view = open(ctx.conn, @path <> "?page=2")
+    assert length(names(view)) == 1
+
+    workflow(ctx, "Brand new", false)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=workflows-table-newer]", "1 newer workflow")
+    refute "Brand new" in names(view)
+
+    view |> element("[data-testid=workflows-table-newer-top]") |> render_click()
+    render_async(view)
+    refute has_element?(view, "[data-testid=workflows-table-newer]")
+    assert "Brand new" in names(view)
+  end
+
   test "the urgent ones come first: a failing workflow before a newer healthy one", ctx do
     failing = workflow(ctx, "Older, failing")
     workflow(ctx, "Newer, healthy")

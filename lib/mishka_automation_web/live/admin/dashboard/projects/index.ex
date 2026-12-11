@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> MishkaGervaz.Table.Realtime.attach()
+      |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1)
 
     {:ok, new_socket}
   end

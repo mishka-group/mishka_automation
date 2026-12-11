@@ -90,7 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       )
       |> Windows.attach(start_over: :form_round, inline: ["workflow-settings"])
       |> Toast.attach()
-      |> MishkaGervaz.Table.Realtime.attach()
+      |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &__MODULE__.refresh/1)
 
     {:ok, new_socket}
   end
@@ -629,6 +629,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         </:pill>
         <:sub :if={description(@workflow)}>{description(@workflow)}</:sub>
         <:actions>
+          <MishkaAutomationWeb.Live.switch held={@live_held} />
           <Parts.actions workflow={@workflow} may={@may} />
           <Components.action_button
             :for={part <- @header_parts}
@@ -662,6 +663,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
           </RecordPage.more>
         </:actions>
       </RecordPage.head>
+      <LivePage.live_band held={@live_held} testid="page-live-band" />
 
       <Origin.line origin={@origin} />
       <Parts.banner banner={@banner} workflow={@workflow} may={@may} />

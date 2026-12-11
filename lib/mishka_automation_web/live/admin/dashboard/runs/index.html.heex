@@ -13,6 +13,7 @@ SPDX-License-Identifier: Apache-2.0
 
   <Components.page_head
     title={gettext("Runs")}
+    live_held={@live_held}
     crumbs={[
       %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
       %{label: gettext("Workflows"), navigate: "/admin/dashboard/automation/workflows"},
@@ -25,7 +26,6 @@ SPDX-License-Identifier: Apache-2.0
       )}
     </:sub>
     <:actions>
-      <LivePage.live_toggle held={@live_held} testid="runs-live" />
       <Components.action_button
         :for={part <- @parts.header_action}
         variant={part_variant(part)}
@@ -38,8 +38,6 @@ SPDX-License-Identifier: Apache-2.0
       </Components.action_button>
     </:actions>
   </Components.page_head>
-
-  <LivePage.live_band held={@live_held} testid="runs-live-band" />
 
   <div
     :if={@only}
@@ -71,6 +69,8 @@ SPDX-License-Identifier: Apache-2.0
       <.tile_button :for={tile <- tiles(tiles, @params["state"])} tile={tile} />
     </div>
   </Panel.panel>
+
+  <MishkaAutomationWeb.Live.newer_line table={table_id()} count={@newer[table_id()]} />
 
   <Table.table
     :if={@url_state}

@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Components do
 
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Design.Icons
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @space "font-['Space_Grotesk',sans-serif]"
   @serif "font-['Newsreader',serif]"
@@ -217,10 +218,21 @@ defmodule MishkaAutomationWeb.Components do
 
   A crumb is `%{label: "Workflows", navigate: "/admin/dashboard/automation/workflows"}`; the last
   one may have no `:navigate`.
+
+  `live_held` is the page's `@live_held` (`MishkaCmsCoreWeb.Live.Admin.LivePage.follow/3`): the head
+  then starts its buttons with the Live button (`MishkaAutomationWeb.Live.switch/1`) and shows the
+  "Live is paused" band under itself while the page is held. A head given no `live_held` has
+  neither.
   """
   attr(:title, :string, required: true)
   attr(:crumbs, :list, default: [])
   attr(:testid, :string, default: "page-head")
+
+  attr(:live_held, :any,
+    default: :off,
+    doc: "the page's `@live_held`; `:off` draws no Live button"
+  )
+
   slot(:pill)
   slot(:sub)
   slot(:actions)
@@ -260,12 +272,14 @@ defmodule MishkaAutomationWeb.Components do
         </p>
       </div>
       <div
-        :if={@actions != []}
+        :if={@actions != [] or @live_held != :off}
         class="flex max-w-full flex-none flex-wrap items-center justify-end gap-2.5"
       >
+        <MishkaAutomationWeb.Live.switch :if={@live_held != :off} held={@live_held} />
         {render_slot(@actions)}
       </div>
     </div>
+    <LivePage.live_band :if={@live_held not in [:off, nil]} held={@live_held} testid="page-live-band" />
     """
   end
 

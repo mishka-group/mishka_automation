@@ -35,9 +35,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -344,6 +344,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           {@tool.summary}
           <span :if={@tool.source}>· {gettext("from %{source}", source: @tool.source)}</span>
         </:sub>
+        <:actions>
+          <MishkaAutomationWeb.Live.switch held={@live_held} />
+        </:actions>
         <:actions :if={!@tool.missing?}>
           <Components.action_button icon="beaker" phx-click="try" class="h-10" data-testid="tool-try">
             {gettext("Try it")}
@@ -366,6 +369,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           </Components.action_button>
         </:actions>
       </RecordPage.head>
+      <LivePage.live_band held={@live_held} testid="page-live-band" />
 
       <.band :if={@off? or @tool.missing?} tool={@tool} site={@site} />
 

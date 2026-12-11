@@ -40,7 +40,7 @@
     </:pill>
     <:sub><span data-testid="run-sub">{sub(@run, @zone)}</span></:sub>
     <:actions>
-      <LivePage.live_toggle held={@live_held} />
+      <MishkaAutomationWeb.Live.switch held={@live_held} />
       <Components.action_button
         :if={@may.stop and @run.state in [:held, :queued, :running, :waiting]}
         variant={:danger_outline}
@@ -101,7 +101,7 @@
       </Components.action_button>
     </:actions>
 
-    <LivePage.live_band held={@live_held} />
+    <LivePage.live_band held={@live_held} testid="page-live-band" />
 
     <div class="mt-4 flex min-w-0 flex-col gap-4">
       <Components.card testid="run-lane-card">
