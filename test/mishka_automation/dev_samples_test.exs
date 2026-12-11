@@ -287,11 +287,11 @@ defmodule MishkaAutomation.Dev.SamplesTest do
            |> Ash.count!(tenant: ctx.site.id, authorize?: false) == 1
 
     numbers = MishkaAutomation.Connection.Calls.numbers(used["GitHub · mishka-group"])
-    assert numbers.bars |> Enum.map(&(elem(&1, 0) + elem(&1, 1))) |> Enum.sum() == 29
+    assert Enum.sum_by(numbers.bars, &(elem(&1, 0) + elem(&1, 1))) == 29
 
     next_hour = DateTime.add(numbers.first_hour, 24, :hour)
     late = MishkaAutomation.Connection.Calls.numbers(used["GitHub · mishka-group"], next_hour)
-    assert late.bars |> Enum.map(&(elem(&1, 0) + elem(&1, 1))) |> Enum.sum() == 29
+    assert Enum.sum_by(late.bars, &(elem(&1, 0) + elem(&1, 1))) == 29
 
     assert %{calls: [_ | _]} =
              MishkaAutomation.Connection.Calls.page(used["GitHub · mishka-group"], "bad")
@@ -363,7 +363,7 @@ defmodule MishkaAutomation.Dev.SamplesTest do
       |> Ash.Query.filter(workflow_id == ^workflow.id)
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
-    assert length(versions) == 5
+    assert [_, _, _, _, _] = versions
     live = Enum.max_by(versions, & &1.number)
     refute live.definition["meta"]["description"] =~ "(v"
     assert length(live.definition["steps"]) == 8

@@ -670,7 +670,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       assert String.starts_with?(header, "site,when,")
       assert Enum.any?(rows, &String.starts_with?(&1, "shop,"))
-      assert length(rows) == 2
+      assert [_, _] = rows
 
       picker = create_user_with_permissions!(["admin:dashboard:*"])
       :ok = MishkaCmsCore.Accounts.AdminSite.keep(picker, ctx.site.id)

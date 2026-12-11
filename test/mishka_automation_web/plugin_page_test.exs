@@ -154,12 +154,12 @@ defmodule MishkaAutomationWeb.PluginPageTest do
       {{:ok, %{workflows: workflows, count: 3}}, tables} =
         queries(fn -> Installed.used_by(plugin, ctx.site.id) end)
 
-      assert length(workflows) == 3
+      assert [_, _, _] = workflows
       assert Enum.all?(workflows, &(&1.plugin_step_count == 1))
-      assert length(tables) == 2
+      assert [_, _] = tables
 
       {{:ok, %{count: 3}}, tables} = queries(fn -> Installed.used_by(plugin, nil) end)
-      assert length(tables) == 2
+      assert [_, _] = tables
     end
 
     test "the engine is used by every workflow of the site, each with its steps", ctx do

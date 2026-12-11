@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Engine.ApprovalsJoinTest do
   test "five cards, three approvals: the group goes on and the two open cards close", ctx do
     run = run!(ctx, %{"join" => "approvals", "count" => 3})
     cards = cards(ctx, run)
-    assert length(cards) == 5
+    assert [_, _, _, _, _] = cards
 
     cards
     |> Enum.zip(["approved", "rejected", "approved", "approved"])

@@ -827,7 +827,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert work.states.failing == 1
       assert work.states.draft == 333
       assert Enum.sum(Map.values(work.levels)) == 1_006
-      assert Enum.sum(Enum.map(work.triggers, fn {_kind, counts} -> counts.total end)) == 1_006
+      assert Enum.sum_by(work.triggers, fn {_kind, counts} -> counts.total end) == 1_006
       assert work.owners == 1
     end
 

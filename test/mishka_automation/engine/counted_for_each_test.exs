@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Engine.CountedForEachTest do
       assert run.state == :succeeded
       steps = Data.resolve(run.data["steps"], opts(ctx))
       answers = steps["ask4__join"]["output"]
-      assert length(answers) == 4
+      assert [_, _, _, _] = answers
 
       assert Enum.map(answers, & &1["output"]["message"]) == [
                "call 1 at 0",

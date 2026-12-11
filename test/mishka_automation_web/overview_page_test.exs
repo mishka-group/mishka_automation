@@ -225,7 +225,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       {:ok, week} = Page.pulse(ctx.admin, "7d")
       assert length(week) == 28
-      assert Enum.sum(Enum.map(week, & &1.failed)) == 1
+      assert Enum.sum_by(week, & &1.failed) == 1
     end
 
     test "the three numbers under the bars count the runs the bars draw, in either span", ctx do
@@ -235,8 +235,8 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       for span <- ["24h", "7d"] do
         {:ok, %{bars: bars, runs: runs}} = Page.fetch(:pulse, ctx.admin, span)
-        assert runs.failed == Enum.sum(Enum.map(bars, & &1.failed)), span
-        assert runs.asked == Enum.sum(Enum.map(bars, & &1.asked)), span
+        assert runs.failed == Enum.sum_by(bars, & &1.failed), span
+        assert runs.asked == Enum.sum_by(bars, & &1.asked), span
         assert runs.failed == 2
       end
 

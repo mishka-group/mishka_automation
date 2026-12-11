@@ -69,7 +69,7 @@ defmodule MishkaAutomation.TriggerTest do
 
   # One start runs both groups; with a second start, each group is one start's line.
   defp starts_draft(triggers, first \\ "g", second \\ "later") do
-    pipes = if length(triggers) == 1, do: [%{"from" => first, "to" => second}], else: []
+    pipes = if match?([_], triggers), do: [%{"from" => first, "to" => second}], else: []
 
     %{
       "meta" => %{"name" => "Nightly check"},

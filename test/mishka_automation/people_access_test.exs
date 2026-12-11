@@ -280,6 +280,6 @@ defmodule MishkaAutomation.PeopleAccessTest do
 
     {_many, many} = queries(fn -> {Roster.everyone(ctx.site.id), Roster.members(ctx.site.id)} end)
     assert length(many) == length(few)
-    assert length(many) <= 3
+    assert Enum.count_until(many, 4) <= 3
   end
 end

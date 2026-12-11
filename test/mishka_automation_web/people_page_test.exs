@@ -314,7 +314,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
         |> texts("[data-testid=people-row] [data-role=role]")
         |> Enum.filter(&(&1 =~ "A master of every site"))
 
-      assert length(masters) == 2
+      assert [_, _] = masters
       assert length(Enum.uniq(masters)) == 2
       assert Enum.all?(masters, &(&1 =~ "last seen"))
     end

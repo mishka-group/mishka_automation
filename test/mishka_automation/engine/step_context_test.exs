@@ -128,7 +128,7 @@ defmodule MishkaAutomation.Engine.StepContextTest do
         |> MishkaAutomation.Engine.Data.merged(opts(ctx))
         |> Enum.map(& &1["output"])
 
-      assert length(outputs) == 3
+      assert [_, _, _] = outputs
 
       assert Enum.all?(
                outputs,

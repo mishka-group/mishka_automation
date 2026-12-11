@@ -241,7 +241,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
       fired = at_once(ctx.row, ~w(x y z))
 
       assert Enum.map(fired, & &1.outcome) == [:started, :started, :started]
-      assert fired |> Enum.map(& &1.run_id) |> Enum.uniq() |> length() == 3
+      assert fired |> MapSet.new(& &1.run_id) |> MapSet.size() == 3
       assert states(ctx) == %{queued: 3}
     end
 

@@ -92,7 +92,7 @@ defmodule MishkaAutomation.ConnectionCallsTest do
       numbers = Calls.numbers(ctx.connection)
       assert {numbers.calls_today, numbers.refused_today} == {1, 0}
       assert length(numbers.bars) == 24
-      assert Enum.sum(Enum.map(numbers.bars, &elem(&1, 0))) == 1
+      assert Enum.sum_by(numbers.bars, &elem(&1, 0)) == 1
     end
 
     @tag :capture_log
@@ -206,7 +206,7 @@ defmodule MishkaAutomation.ConnectionCallsTest do
         )
         |> Ash.read!()
 
-      assert length(own) == 1
+      assert [_] = own
 
       assert [] ==
                ConnectionCall

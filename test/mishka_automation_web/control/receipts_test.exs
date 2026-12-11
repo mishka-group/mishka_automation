@@ -54,7 +54,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptsTest do
       assert {%{operations: operations}, 2} =
                read_count(fn -> Receipts.counts(ctx.reader, args) end)
 
-      assert length(operations) == 3
+      assert [_, _, _] = operations
 
       assert {{:ok, _receipt}, 1} =
                read_count(fn -> Receipts.trace(ctx.reader, first.receipt_id) end)

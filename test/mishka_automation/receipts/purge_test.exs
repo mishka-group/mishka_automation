@@ -109,10 +109,10 @@ defmodule MishkaAutomation.Receipts.PurgeTest do
     slices = slices(ref, site_id, [])
     assert Enum.all?(slices, fn {_reason, count} -> count <= PurgeReceipts.slice() end)
 
-    assert slices |> Enum.filter(&(elem(&1, 0) == :age)) |> Enum.map(&elem(&1, 1)) |> Enum.sum() ==
+    assert slices |> Enum.filter(&(elem(&1, 0) == :age)) |> Enum.sum_by(&elem(&1, 1)) ==
              30_000
 
-    assert slices |> Enum.filter(&(elem(&1, 0) == :cap)) |> Enum.map(&elem(&1, 1)) |> Enum.sum() ==
+    assert slices |> Enum.filter(&(elem(&1, 0) == :cap)) |> Enum.sum_by(&elem(&1, 1)) ==
              20_000
 
     assert length(slices) == 50

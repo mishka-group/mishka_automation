@@ -380,7 +380,7 @@ defmodule MishkaAutomation.Decisions.CardTest do
          ctx do
       {run, [one | _rest] = cards} = teams!(ctx)
 
-      assert length(cards) == 3
+      assert [_, _, _] = cards
       assert Enum.all?(cards, &(&1.card_class == "approval"))
       assert one.decision["on_reject"] == "group"
       assert one.decision["reject_rule"] == "approvals"
