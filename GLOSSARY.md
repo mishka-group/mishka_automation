@@ -191,7 +191,7 @@ _Avoid_: execution, job, instance
 **Subflow**:
 A run that a "Run another workflow" step (`flow.subflow`) started and waits for: the child, whose
 `parent_run_id` names the parent run. Its end answers the parent's wait (kind `:subflow`), and the
-parent's step goes on with how it ended (ADR 0017).
+parent's step goes on with how it ended (ADR 0018).
 _Avoid_: sub-run, nested workflow, child workflow (the workflow is not a child; its run is)
 
 **Held run**:

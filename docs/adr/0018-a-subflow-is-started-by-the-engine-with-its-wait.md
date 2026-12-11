@@ -1,4 +1,4 @@
-# 17. A subflow is started by the engine, with its wait, and woken by the child's end
+# 18. A subflow is started by the engine, with its wait, and woken by the child's end
 
 Issue #12 (2026-12-11).
 
