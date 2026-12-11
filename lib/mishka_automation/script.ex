@@ -89,6 +89,7 @@ defmodule MishkaAutomation.Script do
   @failed [:mishka_cms, :automation_script, :failed]
   @tried [:mishka_cms, :automation_script, :tried]
   @manifest {__MODULE__, :manifest}
+  @warm {__MODULE__, :warm}
   @tasks MishkaAutomation.Script.Tasks
   @private __MODULE__
   @instructions_per_ms 20_000
@@ -215,11 +216,35 @@ defmodule MishkaAutomation.Script do
        }}
 
   defp answer(true, code, opts, limits) do
+    :ok = warm()
     apis = api_modules(opts[:site_id])
     task = Task.Supervisor.async_nolink(@tasks, fn -> evaluate(code, opts, limits, apis) end)
 
     answered = Task.yield(task, limits.ms) || Task.shutdown(task, :brutal_kill)
     answered |> ended(limits) |> compiled(code)
+  end
+
+  @doc """
+  Readies the VM once per node, outside any script's time: builds the manifest and runs two tiny
+  chunks (one that answers, one that raises), so the code of the VM, its compiler and its error
+  path is loaded before a script's clock starts. Without it the first script after a boot paid
+  that loading inside its own time limit, and on a busy node it was stopped for time it never
+  used. Two first scripts at once both warm it; it is the same work twice, never a wrong answer.
+  """
+  @spec warm() :: :ok
+  def warm do
+    case :persistent_term.get(@warm, false) do
+      true ->
+        :ok
+
+      false ->
+        lua = Lua.new(max_instructions: 10_000, max_call_depth: @call_depth)
+
+        for chunk <- ["return 1", "error('warm')"],
+            do: AshLua.Eval.run(chunk, manifest: manifest(), lua: lua, source: "warm.lua")
+
+        :persistent_term.put(@warm, true)
+    end
   end
 
   defp evaluate(code, opts, limits, apis) do

@@ -89,11 +89,15 @@ defmodule MishkaAutomation.ElixirScriptTest do
                        %{language: "elixir", place: :expression, reason: :steps, limit: :steps}}
     end
 
-    test "the time limit", %{site_id: site_id, ref: ref} do
+    # The work below is cut by the memory limit after some hundreds of ms of CPU; with the default
+    # 250 ms the two limits raced, and an idle node could reach memory first. A 1 ms limit is
+    # reached long before the work could end or grow, whatever the node's load.
+    test "the time limit", %{ref: ref} do
       slow = Enum.map_join(1..8, " + ", &"Integer.pow(7, 1_000_00#{&1})") <> " > 1"
+      assert ElixirScript.Interpreter.defaults().time_ms == 250
 
-      assert {:error, %{message: "It ran past its limit of 250 ms and was stopped."}} =
-               condition(slow, site_id)
+      assert {:error, %{message: "It ran past its limit of 1 ms and was stopped."}} =
+               ScriptLanguages.expression("elixir", slow, [], %{time_ms: 1})
 
       assert_received {@failed, ^ref, _measures,
                        %{language: "elixir", reason: :time, limit: :time}}

@@ -147,6 +147,13 @@ defmodule MishkaAutomation.ScriptTest do
     assert Script.retry?(raised)
   end
 
+  test "the VM is readied once, before any script's clock starts" do
+    :persistent_term.erase({Script, :warm})
+    assert Script.warm() == :ok
+    assert :persistent_term.get({Script, :warm}) == true
+    assert Script.warm() == :ok
+  end
+
   test "a script past its time limit is stopped by the clock", ctx do
     ref = watch_telemetry([@failed, @stop])
     site_id = ctx.site.id
