@@ -78,7 +78,8 @@ defmodule MishkaAutomation.ConnectionCall do
         :status,
         :outcome,
         :ms,
-        :message
+        :message,
+        :at
       ]
     end
 
@@ -196,7 +197,11 @@ defmodule MishkaAutomation.ConnectionCall do
       description "What a person reads of a call that failed or was refused; never a secret."
     end
 
-    create_timestamp :at, public?: true
+    create_timestamp :at do
+      public? true
+      writable? true
+      description "When the call was made: now, or the time a memory run's call was written down."
+    end
   end
 
   relationships do

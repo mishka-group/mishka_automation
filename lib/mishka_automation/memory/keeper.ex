@@ -25,7 +25,8 @@ defmodule MishkaAutomation.Memory.Keeper do
 
     * each second, the start counts of seconds gone, the level telemetry, and the samples waiting
       to be written, handed to a task under `MishkaAutomation.Memory.Tasks`;
-    * each minute, the counts (`MishkaAutomation.Memory.Stats.flush/0`, in a task), the event ids
+    * each minute, the counts (`MishkaAutomation.Memory.Stats.flush/0`) and the connections'
+      uses (`MishkaAutomation.Memory.Connections.flush/0`), each in a task, the event ids
       heard ten minutes ago, a retired plan (`MishkaAutomation.Memory.Plan.sweep/1`), and the
       places whose caller died before its run was written down
       (`MishkaAutomation.Memory.Admission.reconcile/0`).
@@ -91,6 +92,7 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   def handle_info(:minute, state) do
     if state.flush?, do: in_task(&Stats.flush/0)
+    if state.flush?, do: in_task(&Connections.flush/0)
     Triggers.sweep()
     Plan.sweep(@minute)
     Admission.reconcile()

@@ -64,9 +64,31 @@ defmodule MishkaAutomation.Connection.Calls do
   """
   @spec record(Connection.t(), {:ok, map()} | {:error, term()}, term(), map()) :: :ok
   def record(%Connection{} = connection, response, answer, call) do
+    attributes = row(connection, response, answer, call)
+
+    ConnectionCall
+    |> Ash.Changeset.for_create(:record, attributes,
+      tenant: connection.site_id,
+      context: @engine
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, _call} -> told(connection.site_id, attributes)
+      {:error, _error} -> :ok
+    end
+
+    :ok
+  end
+
+  @doc """
+  The row `record/4` keeps of a call, as a map of its attributes, for a call kept later
+  (`record_all/2`): a memory run's (`MishkaAutomation.Memory.Connections`), which holds no response.
+  """
+  @spec row(Connection.t(), {:ok, map()} | {:error, term()}, term(), map()) :: map()
+  def row(%Connection{} = connection, response, answer, call) do
     {outcome, status, message} = outcome(response, answer)
 
-    attributes = %{
+    %{
       connection_id: connection.id,
       run_id: call[:run_id],
       workflow_id: call[:workflow_id],
@@ -79,26 +101,36 @@ defmodule MishkaAutomation.Connection.Calls do
       ms: call[:ms],
       message: message
     }
+  end
 
-    ConnectionCall
-    |> Ash.Changeset.for_create(:record, attributes,
-      tenant: connection.site_id,
-      context: @engine
+  @doc """
+  Keeps the calls `rows` (`row/4`) of `site_id` in one write; one that cannot be kept is left
+  out. Tells `[:mishka_cms, :automation_connection, :called]` for each kept.
+  """
+  @spec record_all(String.t(), [map()]) :: :ok
+  def record_all(_site_id, []), do: :ok
+
+  def record_all(site_id, rows) do
+    rows
+    |> Ash.bulk_create(ConnectionCall, :record,
+      tenant: site_id,
+      context: @engine,
+      authorize?: false,
+      return_records?: true,
+      return_errors?: false,
+      stop_on_error?: false
     )
-    |> Ash.create()
-    |> case do
-      {:ok, _call} ->
-        :telemetry.execute(@called, %{ms: call[:ms] || 0}, %{
-          site_id: connection.site_id,
-          connection_id: connection.id,
-          outcome: outcome
-        })
+    |> Map.get(:records)
+    |> List.wrap()
+    |> Enum.each(&told(site_id, Map.take(&1, [:connection_id, :outcome, :ms])))
+  end
 
-      {:error, _error} ->
-        :ok
-    end
-
-    :ok
+  defp told(site_id, call) do
+    :telemetry.execute(@called, %{ms: call[:ms] || 0}, %{
+      site_id: site_id,
+      connection_id: call.connection_id,
+      outcome: call.outcome
+    })
   end
 
   defp outcome({:ok, %{status: status}}, _answer) when status in [401, 403],

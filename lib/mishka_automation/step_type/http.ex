@@ -31,9 +31,9 @@ defmodule MishkaAutomation.StepType.Http do
   tried again as the rule says.
 
   In a memory run (`MishkaAutomation.Memory`) the connection comes from the node's memory
-  (`MishkaAutomation.Memory.Connections`): no row is read or written, so its last use and its
-  calls are not kept. The call waits at most what is left of the run's time (its context's
-  `:deadline`), when that is less than `timeout_ms`.
+  (`MishkaAutomation.Memory.Connections`), with the same refusals: no row is read, and its last
+  use and a sample of its calls are written by the minute, off the run. The call waits at most
+  what is left of the run's time (its context's `:deadline`), when that is less than `timeout_ms`.
 
   ## Placeholders
 
@@ -388,15 +388,31 @@ defmodule MishkaAutomation.StepType.Http do
 
   defp send_request(request, %{connection: name} = settings, %{memory: true} = context)
        when is_binary(name) and name != "" do
-    case MishkaAutomation.Memory.Connections.signed(context.site_id, name, request.url) do
-      {:ok, %{url: url, attach: attach}} ->
-        request
-        |> Map.merge(%{url: url, attach: attach})
-        |> Net.request()
-        |> answered(settings.expect_status)
+    run = %{
+      run_id: context[:run_id],
+      workflow_id: context.origin.workflow_id,
+      started_by_kind: context[:started_by_kind]
+    }
 
-      {:error, sentence} ->
-        {:error, sentence}
+    case MishkaAutomation.Memory.Connections.signed(context.site_id, name, request.url, run) do
+      {:ok, %{url: url, attach: attach, connection: connection}} ->
+        started = System.monotonic_time(:millisecond)
+        response = Net.request(Map.merge(request, %{url: url, attach: attach}))
+        answer = answered(response, settings.expect_status)
+
+        MishkaAutomation.Memory.Connections.used(connection, response, answer, %{
+          workflow_id: run.workflow_id,
+          step_id: context[:step_id],
+          method: request.method,
+          url: url,
+          ms: System.monotonic_time(:millisecond) - started,
+          sample_every: context[:sample_every]
+        })
+
+        answer
+
+      {:error, why, sentence} ->
+        refused(sentence, %{vars: [why: why]})
     end
   end
 

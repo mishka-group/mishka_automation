@@ -211,6 +211,7 @@ defmodule MishkaAutomation.Memory do
 
     partition = rem(:erlang.unique_integer([:positive]), PartitionSupervisor.partitions(@runs))
     watcher = Watcher.of(partition)
+      started_by_kind: opts[:started_by_kind],
 
     {:ok, pid} =
       Task.Supervisor.start_child(

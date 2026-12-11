@@ -13,6 +13,8 @@ defmodule MishkaAutomation.Memory.StepContextTest do
   # The sites list is global, the opened connections and the run counts are the node's.
   use MishkaAutomation.Test.Case, async: false
 
+  require Ash.Query
+
   import MishkaAutomation.Test.Memory
 
   alias MishkaAutomation.Memory
@@ -25,15 +27,13 @@ defmodule MishkaAutomation.Memory.StepContextTest do
 
   setup do
     :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.MemorySteps)
-    site = create_site!()
+    %{site: site} = made = automation_site(%{})
     {:ok, _on} = Settings.put(Memory.sites_key(), [site.id])
     gate_heard()
-
-    admin =
-      create_user_with_permissions!(["admin:dashboard:automation:settings"], site_id: site.id)
-
-    %{site_id: site.id, admin: admin}
+    Map.put(made, :site_id, site.id)
   end
+
+  defp workflow!(ctx), do: create_workflow!(%{project_id: ctx.project.id}, opts(ctx))
 
   defp tries(site_id),
     do: plan!([%{"id" => "t", "type" => "test.memory_tries"}], [], site_id: site_id)
@@ -145,6 +145,155 @@ defmodule MishkaAutomation.Memory.StepContextTest do
 
       assert [failure | _] = Memory.failures(ctx.plan.workflow_id)
       refute inspect(failure) =~ @secret
+    end
+  end
+
+  describe "who may use a connection, in memory" do
+    setup ctx do
+      {:ok, connection} =
+        MishkaAutomation.create_connection(
+          %{name: "Ledger", kind: "api_key", base_url: @public, secret: @secret},
+          actor: ctx.admin,
+          tenant: ctx.site_id
+        )
+
+      workflow = workflow!(ctx)
+
+      plan =
+        plan!(
+          [
+            %{
+              "id" => "call",
+              "type" => "http",
+              "settings" => %{"connection" => "Ledger", "url" => "/rows", "method" => "GET"},
+              "retry" => %{"max_attempts" => 1}
+            }
+          ],
+          [],
+          site_id: ctx.site_id,
+          workflow_id: workflow.id
+        )
+
+      Req.Test.stub(Net, &Req.Test.json(&1, %{"rows" => 1}))
+      %{connection: connection, plan: plan, workflow: workflow}
+    end
+
+    defp access(ctx, changes) do
+      {:ok, _changed} =
+        MishkaAutomation.update_connection(ctx.connection, changes,
+          actor: ctx.admin,
+          tenant: ctx.site_id
+        )
+    end
+
+    test "a run that started by itself is refused when only people's runs may use it", ctx do
+      assert {:ok, _answer} = Memory.call(ctx.plan, %{}, started_by_kind: :webhook)
+      access(ctx, %{unattended: false})
+      refute Connections.open?(ctx.site_id, "Ledger")
+
+      assert {:failed, %{error: error}} = Memory.call(ctx.plan, %{}, started_by_kind: :webhook)
+      assert error =~ "started by itself"
+      assert {:ok, _answer} = Memory.call(ctx.plan, %{}, started_by_kind: :person)
+    end
+
+    test "a workflow outside the connection's projects may not use it, read once and kept",
+         ctx do
+      access(ctx, %{who: :projects, project_ids: [ctx.project.id]})
+      assert {:ok, _answer} = Memory.call(ctx.plan, %{})
+
+      {again, none} = queries_anywhere(fn -> Memory.call(ctx.plan, %{}) end)
+      assert {:ok, _answer} = again
+      assert none == []
+
+      other = create_project!(actor: ctx.admin, tenant: ctx.site_id)
+
+      {:ok, _moved} =
+        MishkaAutomation.move_workflow(ctx.workflow, other.id, opts(ctx))
+
+      refute Connections.open?(ctx.site_id, "Ledger")
+      ref = watch_telemetry([[:mishka_cms, :automation_connection, :refused]])
+      assert {:failed, %{error: error}} = Memory.call(ctx.plan, %{}, key: "elsewhere")
+      assert error =~ "may not be used here"
+
+      assert_receive {_event, ^ref, _measurements,
+                      %{why: :not_here, run_id: "elsewhere", connection: "Ledger"}}
+    end
+
+    test "its calls a minute hold for the node's memory calls", ctx do
+      access(ctx, %{calls_per_minute: 1})
+
+      assert {:ok, _answer} = Memory.call(ctx.plan, %{})
+      assert {:failed, %{error: error}} = Memory.call(ctx.plan, %{})
+      assert error =~ "made its 1 calls of this minute"
+    end
+  end
+
+  describe "a memory call is written down by the minute" do
+    setup ctx do
+      {:ok, connection} =
+        MishkaAutomation.create_connection(
+          %{name: "Mailer", kind: "api_key", base_url: @public, secret: @secret},
+          actor: ctx.admin,
+          tenant: ctx.site_id
+        )
+
+      plan =
+        plan!(
+          [
+            %{
+              "id" => "send",
+              "type" => "http",
+              "settings" => %{"connection" => "Mailer", "url" => "/mail", "method" => "GET"},
+              "retry" => %{"max_attempts" => 1}
+            }
+          ],
+          [],
+          site_id: ctx.site_id,
+          workflow_id: workflow!(ctx).id
+        )
+
+      %{connection: connection, plan: plan}
+    end
+
+    defp read(ctx) do
+      connection =
+        Ash.get!(MishkaAutomation.Connection, ctx.connection.id,
+          tenant: ctx.site_id,
+          authorize?: false
+        )
+
+      calls =
+        MishkaAutomation.ConnectionCall
+        |> Ash.Query.filter(connection_id == ^ctx.connection.id)
+        |> Ash.read!(tenant: ctx.site_id, authorize?: false)
+
+      {connection, calls}
+    end
+
+    test "its last use and a refusal, and a sample of its calls, with no run", ctx do
+      Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 401, "no"))
+
+      {result, queried} = queries_anywhere(fn -> Memory.call(ctx.plan, %{}) end)
+      assert {:failed, _answer} = result
+      assert queried != []
+      assert {%{last_used_at: nil, refused_at: nil}, []} = read(ctx)
+
+      :ok = Connections.flush()
+      {refused, [call]} = read(ctx)
+      assert %DateTime{} = refused.last_used_at
+      assert refused.refused_at == refused.last_used_at
+      assert %{outcome: :refused, status: 401, run_id: nil, step_id: "send"} = call
+      assert call.workflow_id == ctx.plan.workflow_id
+
+      Req.Test.stub(Net, &Req.Test.json(&1, %{"sent" => true}))
+      assert {:ok, _answer} = Memory.call(ctx.plan, %{})
+      assert {:ok, _answer} = Memory.call(ctx.plan, %{})
+
+      :ok = Connections.flush()
+      {answered, calls} = read(ctx)
+      assert answered.refused_at == nil
+      assert DateTime.compare(answered.last_used_at, refused.last_used_at) == :gt
+      assert Enum.count(calls, &(&1.outcome == :answered)) == 1
     end
   end
 

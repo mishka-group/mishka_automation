@@ -61,7 +61,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
     with {:ok, connection} <- found(run.site_id, name),
          {:ok, kind} <- usable(connection),
-         :ok <- allowed(connection, run),
+         :ok <- allowed(connection, run.started_by_kind, fn -> workflow_of(run) end),
          :ok <- in_limit(connection),
          {:ok, address} <- address(connection, arguments[:url]),
          {:ok, secret} <- opened(connection) do
@@ -172,9 +172,17 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
     end
   end
 
-  defp allowed(%Connection{unattended: false} = connection, %Run{started_by_kind: kind} = run)
-       when kind != :person do
-    case for_workflow(connection, run) do
+  @doc """
+  Whether a run started by `kind` (`:person`, `:webhook`, `:event`, …) of the workflow `workflow`
+  answers may use `connection` ("Who may use it", see the moduledoc): `:ok`, or `{:error, why,
+  sentence}` with `why` `:unattended` or `:not_here`. `workflow` is a function answering the
+  workflow's `project_id` and `owner_id`, called only when the connection names who may use it.
+  A memory run (`MishkaAutomation.Memory.Connections`) asks it as a durable run does.
+  """
+  @spec allowed(Connection.t(), atom() | nil, (-> map())) :: :ok | {:error, atom(), String.t()}
+  def allowed(%Connection{unattended: false} = connection, kind, workflow)
+      when kind != :person do
+    case for_workflow(connection, workflow) do
       :ok ->
         {:error, :unattended,
          gettext(~s(The connection "%{name}" may not be used by a run that started by itself.),
@@ -186,19 +194,24 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
     end
   end
 
-  defp allowed(connection, run), do: for_workflow(connection, run)
+  def allowed(connection, _kind, workflow), do: for_workflow(connection, workflow)
 
-  defp for_workflow(%Connection{who: :site}, _run), do: :ok
+  @doc "The `project_id` and `owner_id` of the workflow `workflow_id` of `site_id`: one read."
+  @spec workflow_of(String.t(), String.t()) :: map() | nil
+  def workflow_of(site_id, workflow_id) do
+    Workflow
+    |> Ash.Query.for_read(:read_any, %{}, authorize?: false, tenant: site_id)
+    |> Ash.Query.filter(id == ^workflow_id)
+    |> Ash.Query.select([:id, :project_id, :owner_id])
+    |> Ash.read_one!(authorize?: false, tenant: site_id)
+  end
 
-  defp for_workflow(%Connection{} = connection, %Run{workflow_id: id, site_id: site_id}) do
-    workflow =
-      Workflow
-      |> Ash.Query.for_read(:read_any, %{}, authorize?: false, tenant: site_id)
-      |> Ash.Query.filter(id == ^id)
-      |> Ash.Query.select([:id, :project_id, :owner_id])
-      |> Ash.read_one!(authorize?: false, tenant: site_id)
+  defp workflow_of(%Run{workflow_id: id, site_id: site_id}), do: workflow_of(site_id, id)
 
-    case may_use?(connection, workflow) do
+  defp for_workflow(%Connection{who: :site}, _workflow), do: :ok
+
+  defp for_workflow(%Connection{} = connection, workflow) do
+    case may_use?(connection, workflow.()) do
       true -> :ok
       false -> {:error, :not_here, gettext("This connection may not be used here.")}
     end
@@ -213,6 +226,19 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
   defp may_use?(_connection, _workflow), do: false
 
+  @doc """
+  The refusal of `connection` over its "Calls a minute, at most": `{:error, :busy, sentence}`.
+  """
+  @spec busy(Connection.t()) :: {:error, :busy, String.t()}
+  def busy(connection) do
+    {:error, :busy,
+     gettext(
+       ~s(The connection "%{name}" made its %{count} calls of this minute. The step tries again after it.),
+       name: to_string(connection.name),
+       count: connection.calls_per_minute
+     )}
+  end
+
   defp in_limit(%Connection{calls_per_minute: nil}), do: :ok
 
   defp in_limit(%Connection{id: id, site_id: site_id, calls_per_minute: most} = connection) do
@@ -222,16 +248,8 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
     |> Ash.Query.filter(connection_id == ^id and source == :step and at > ^since)
     |> Ash.count!(authorize?: false, tenant: site_id)
     |> case do
-      count when count < most ->
-        :ok
-
-      _over ->
-        {:error, :busy,
-         gettext(
-           ~s(The connection "%{name}" made its %{count} calls of this minute. The step tries again after it.),
-           name: to_string(connection.name),
-           count: most
-         )}
+      count when count < most -> :ok
+      _over -> busy(connection)
     end
   end
 

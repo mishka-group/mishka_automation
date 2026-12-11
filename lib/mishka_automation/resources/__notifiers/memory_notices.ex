@@ -13,8 +13,9 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
       live version or `memory_at_once` changed (a publish, a pause, a level, a cap).
 
   A connection (`MishkaAutomation.Connection`) deleted, or whose name, kind, options, address,
-  secret, end or pause changed, has every node forget the site's connections opened for memory
-  runs (`MishkaAutomation.Memory.Connections.forget/1`); a use, which moves only its times, tells
+  secret, end, pause or "Who may use it" changed, and a workflow moved to another project or
+  owner, have every node forget the site's connections opened for memory runs
+  (`MishkaAutomation.Memory.Connections.forget/1`); a use, which moves only its times, tells
   nothing.
 
   A workflow deleted, archived or moved to durable runs also has every node retire the plan it
@@ -27,9 +28,24 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
   use Ash.Notifier
 
   alias Ash.Notifier.Notification
-  alias MishkaAutomation.Memory.Triggers
+  alias MishkaAutomation.Memory.{Connections, Triggers}
 
-  @connection [:name, :kind, :options, :base_url, :sealed_secret, :ends_at, :paused_at]
+  @connection [
+    :name,
+    :kind,
+    :options,
+    :base_url,
+    :sealed_secret,
+    :ends_at,
+    :paused_at,
+    :who,
+    :project_ids,
+    :owner_id,
+    :unattended,
+    :calls_per_minute
+  ]
+
+  @owner [:project_id, :owner_id]
 
   @watched %{
     MishkaAutomation.Trigger => [:type, :settings, :on, :dedupe, :secret, :removed_at],
@@ -41,12 +57,13 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
       when is_map_key(@watched, resource) do
     if moves?(notification, @watched[resource]), do: Triggers.forget(workflow_id(notification))
     if retires?(notification), do: Triggers.retire(notification.data.id)
+    if owner_moves?(notification), do: Connections.forget(notification.data.site_id)
     :ok
   end
 
   def notify(%Notification{resource: MishkaAutomation.Connection} = notification) do
     if moves?(notification, @connection),
-      do: MishkaAutomation.Memory.Connections.forget(notification.data.site_id)
+      do: Connections.forget(notification.data.site_id)
 
     :ok
   end
@@ -55,6 +72,14 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
 
   defp workflow_id(%Notification{resource: MishkaAutomation.Workflow, data: data}), do: data.id
   defp workflow_id(%Notification{data: data}), do: data.workflow_id
+
+  defp owner_moves?(
+         %Notification{resource: MishkaAutomation.Workflow, action: %{type: :update}} =
+           notification
+       ),
+       do: moves?(notification, @owner)
+
+  defp owner_moves?(_notification), do: false
 
   defp retires?(%Notification{resource: MishkaAutomation.Workflow, action: %{type: :destroy}}),
     do: true

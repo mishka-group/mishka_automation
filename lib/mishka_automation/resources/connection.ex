@@ -445,11 +445,16 @@ defmodule MishkaAutomation.Connection do
 
       argument :refused, :boolean, allow_nil?: false, default: false
 
-      change set_attribute(:last_used_at, &DateTime.utc_now/0)
+      argument :at, :utc_datetime_usec do
+        description "When it was used: now when not given; a memory run's uses are written later."
+      end
 
       change fn changeset, _context ->
+        at = Ash.Changeset.get_argument(changeset, :at) || DateTime.utc_now()
+        changeset = Ash.Changeset.change_attribute(changeset, :last_used_at, at)
+
         case Ash.Changeset.get_argument(changeset, :refused) do
-          true -> Ash.Changeset.change_attribute(changeset, :refused_at, DateTime.utc_now())
+          true -> Ash.Changeset.change_attribute(changeset, :refused_at, at)
           false -> Ash.Changeset.change_attribute(changeset, :refused_at, nil)
         end
       end

@@ -14,23 +14,46 @@ defmodule MishkaAutomation.Memory.Connections do
   telemetry, and never in a run's answer or its failure. A refusal (missing, paused, ended, of
   another host) is not kept.
 
-  A connection changed or deleted (`MishkaAutomation.Resources.Notifiers.MemoryNotices`) is
-  forgotten on every node at once: the site's opened connections are dropped (`forget/1`, which
-  tells the others on `"automation:memory"`, heard by `MishkaAutomation.Memory.Keeper`), so the
-  next call opens it again from its row. One whose `ends_at` has passed is refused at its use.
+  "Who may use it" holds as for a durable run (`MishkaAutomation.Resources.Actions.Sign.allowed/3`):
+  the workflow's project and owner are read once and kept beside its connections, and a run that
+  started by itself uses a connection only when "Runs that start by themselves" is on. "Calls a
+  minute, at most" counts this node's memory calls of the minute in a counter; a durable run
+  counts the rows of its calls, so the limit holds for each apart.
 
-  A memory call through a connection writes nothing about it: it does not set its last use, mark
-  it refused on a `401` or keep the call among its calls (`MishkaAutomation.ConnectionCall`), as a
-  durable run's does.
+  A connection changed or deleted (`MishkaAutomation.Resources.Notifiers.MemoryNotices`), or a
+  workflow moved to another project or owner, is forgotten on every node at once: the site's
+  opened connections are dropped (`forget/1`, which tells the others on `"automation:memory"`,
+  heard by `MishkaAutomation.Memory.Keeper`), so the next call opens it again from its row. One
+  whose `ends_at` has passed is refused at its use.
 
-  The table is the Keeper's (`tables/0`).
+  A call is written down as a durable one is, but never in the run (`used/4`): its last use and
+  whether the other side refused it (`401`, `403`) wait in a table, and the Keeper's minute tick
+  writes one `:used` update a connection (`flush/0`, which reads the row it updates), with the
+  time of its last call. Its calls
+  (`MishkaAutomation.ConnectionCall`) are sampled as runs are: one in the run's `sample_every`,
+  and each refused or failed call up to 20 a connection a minute, written in one bulk create a
+  site by the same tick, with no run (a memory run has no row to point to).
+
+  The tables are the Keeper's (`tables/0`).
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_connection, :refused]` as a durable run's refusal, with `run_id`
+      the memory run's key.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
+  alias MishkaAutomation.Connection
+  alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Resources.Actions.Sign
 
   @table __MODULE__
+  @uses MishkaAutomation.Memory.Connections.Uses
+  @refused [:mishka_cms, :automation_connection, :refused]
+  @failed_calls 20
   @topic "automation:memory"
   @pubsub MishkaCmsCore.PubSub
 
@@ -38,21 +61,138 @@ defmodule MishkaAutomation.Memory.Connections do
   @spec tables() :: :ok
   def tables do
     :ets.new(@table, [:named_table, :public, :set, read_concurrency: true])
+    :ets.new(@uses, [:named_table, :public, :set, write_concurrency: true])
     :ok
   end
 
   @doc """
   The request of a memory run to `url` through the connection `name` of `site_id`, signed:
-  `{:ok, %{url:, attach:, connection:}}`, or `{:error, sentence}`.
+  `{:ok, %{url:, attach:, connection:}}`, or `{:error, why, sentence}` as
+  `MishkaAutomation.sign_connection/4` refuses. `run` holds the run's `:workflow_id`,
+  `:started_by_kind` and `:run_id` (its key).
   """
-  @spec signed(String.t(), String.t(), String.t() | nil) :: {:ok, map()} | {:error, String.t()}
-  def signed(site_id, name, url) do
+  @spec signed(String.t(), String.t(), String.t() | nil, map()) ::
+          {:ok, map()} | {:error, atom(), String.t()}
+  def signed(site_id, name, url, run) do
     with {:ok, %{connection: connection} = opened} <- opened(site_id, name),
          :ok <- not_ended(connection),
+         :ok <- Sign.allowed(connection, run[:started_by_kind], workflow(site_id, run)),
+         :ok <- in_limit(connection),
          {:ok, address} <- Sign.address_of(connection, url) do
       {:ok, %{url: address, attach: opened.attach, connection: connection}}
     else
-      {:error, _why, sentence} -> {:error, sentence}
+      {:error, why, _sentence} = refused ->
+        meta = %{site_id: site_id, run_id: run[:run_id], connection: name, why: why}
+        :telemetry.execute(@refused, %{}, meta)
+        refused
+    end
+  end
+
+  defp workflow(site_id, %{workflow_id: id}) do
+    fn ->
+      case :ets.lookup(@table, {site_id, {:workflow, id}}) do
+        [{_key, workflow}] ->
+          workflow
+
+        [] ->
+          workflow = Sign.workflow_of(site_id, id)
+          :ets.insert(@table, {{site_id, {:workflow, id}}, workflow})
+          workflow
+      end
+    end
+  end
+
+  defp in_limit(%{calls_per_minute: nil}), do: :ok
+
+  defp in_limit(%{id: id, calls_per_minute: most} = connection) do
+    key = {:calls, id, minute()}
+
+    case :ets.update_counter(@uses, key, 1, {key, 0}) <= most do
+      true -> :ok
+      false -> Sign.busy(connection)
+    end
+  end
+
+  defp minute, do: div(System.system_time(:second), 60)
+
+  @doc """
+  Writes down a call a memory run made through `connection`, for the Keeper's minute tick
+  (`flush/0`): `response` and `answer` as `MishkaAutomation.Connection.Calls.record/4` takes them,
+  `call` its `:workflow_id`, `:step_id`, `:method`, `:url`, `:ms` and `:sample_every`. Two table
+  writes, no row.
+  """
+  @spec used(map(), {:ok, map()} | {:error, term()}, term(), map()) :: :ok
+  def used(connection, response, answer, call) do
+    refused? = match?({:ok, %{status: status}} when status in [401, 403], response)
+    at = DateTime.utc_now()
+    :ets.insert(@uses, {{:used, connection.site_id, connection.id}, at, refused?})
+    row = Calls.row(connection, response, answer, Map.put(call, :run_id, nil))
+    if kept?(connection.id, row.outcome, call[:sample_every]), do: keep(connection, row, at)
+    :ok
+  end
+
+  defp kept?(id, :answered, every) do
+    key = {:n, id}
+    rem(:ets.update_counter(@uses, key, 1, {key, -1}), max(every || 1_000, 1)) == 0
+  end
+
+  defp kept?(id, _refused_or_failed, _every) do
+    key = {:failed, id, minute()}
+    :ets.update_counter(@uses, key, 1, {key, 0}) <= @failed_calls
+  end
+
+  defp keep(connection, row, at),
+    do: :ets.insert(@uses, {{:call, connection.site_id, make_ref()}, Map.put(row, :at, at)})
+
+  @doc """
+  Writes what `used/4` wrote down since the last time: one `:used` update a connection, with the
+  time of its last call and whether it was refused, and the sampled calls in one bulk create a
+  site. Then forgets the counters of past minutes. The Keeper runs it each minute, in a task.
+  """
+  @spec flush() :: :ok
+  def flush do
+    @uses
+    |> :ets.select([{{{:used, :_, :_}, :_, :_}, [], [{:element, 1, :"$_"}]}])
+    |> Enum.each(&last_use/1)
+
+    @uses
+    |> :ets.select([{{{:call, :"$1", :_}, :_}, [], [:"$_"]}])
+    |> Enum.flat_map(fn {key, row} -> taken(key, row) end)
+    |> Enum.group_by(fn {site_id, _row} -> site_id end, fn {_site_id, row} -> row end)
+    |> Enum.each(fn {site_id, rows} -> Calls.record_all(site_id, rows) end)
+
+    now = minute()
+
+    :ets.select_delete(@uses, [
+      {{{:calls, :_, :"$1"}, :_}, [{:<, :"$1", now}], [true]},
+      {{{:failed, :_, :"$1"}, :_}, [{:<, :"$1", now}], [true]}
+    ])
+
+    :ok
+  end
+
+  defp last_use({:used, site_id, id} = key) do
+    case :ets.take(@uses, key) do
+      [{_key, at, refused?}] ->
+        Connection
+        |> Ash.Query.filter(id == ^id)
+        |> Ash.bulk_update(:used, %{refused: refused?, at: at},
+          tenant: site_id,
+          authorize?: false,
+          strategy: [:stream],
+          notify?: true,
+          return_errors?: false
+        )
+
+      [] ->
+        :ok
+    end
+  end
+
+  defp taken({:call, site_id, _ref} = key, row) do
+    case :ets.take(@uses, key) do
+      [_taken] -> [{site_id, row}]
+      [] -> []
     end
   end
 
