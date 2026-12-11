@@ -41,6 +41,10 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
   where no `check` asked for the stricter test above: as it will be saved, before the transaction,
   and kept whatever it says, as a replaced secret's test is. A paused connection is not tested.
 
+  With `trial: true` (the engine's `:try_again`, ADR 0020) it is the test "Test it" makes, by
+  nobody, of a connection that workflows skip their runs for; a test that could not be sent
+  changes nothing and refuses nothing.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_connection, :tested]` after a test, with the measurement `:ms`
@@ -75,6 +79,9 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
       {:test, _check, _after_save?} ->
         Changeset.before_transaction(changeset, &check(&1, context.actor))
 
+      {:trial, _check, _after_save?} ->
+        Changeset.before_transaction(changeset, &trial/1)
+
       {_on_write, _check, true} ->
         Changeset.before_transaction(changeset, &after_save(&1, context.actor))
 
@@ -90,6 +97,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
     cond do
       opts[:on_save] -> :on_save
       opts[:on_replace] -> :on_replace
+      opts[:trial] -> :trial
       true -> :test
     end
   end
@@ -168,6 +176,17 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
     case tried(connection) do
       {:ok, test} -> kept(changeset, actor, test)
       {:error, sentence} -> refuse(changeset, sentence)
+    end
+  end
+
+  # The engine's trial of a connection that skips runs: kept like a test by nobody, and a test
+  # that sent nothing changes nothing.
+  defp trial(%Changeset{data: connection} = changeset) do
+    connection = Ash.load!(connection, :health, authorize?: false, lazy?: true)
+
+    case tried(connection) do
+      {:ok, test} -> kept(changeset, nil, test)
+      {:error, _sentence} -> changeset
     end
   end
 

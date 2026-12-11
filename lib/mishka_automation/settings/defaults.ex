@@ -18,7 +18,7 @@ defmodule MishkaAutomation.Settings.Defaults do
                    memory_per_second: 20_000],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
         runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, steps_at_once: 4,
-               signal_depth: 5, event_depth: 3],
+               signal_depth: 5, event_depth: 3, refused_before_skip: 3],
         scripts: [max_ms: 1000, max_mb: 16],
         memory: [at_once: 500, per_second: 2_000, max_run_ms: 10_000, max_delay_ms: 5_000,
                  max_loops: 10, max_input_kb: 256]
@@ -78,6 +78,12 @@ defmodule MishkaAutomation.Settings.Defaults do
   above the `event_depth` ceiling (10). A run's own change never starts its own workflow again,
   whatever the depth, unless its trigger asks for it.
 
+  `runs.refused_before_skip` is how many times in a row one connection may be refused to a
+  workflow's runs (401 or 403, or "Who may use it") before that workflow's triggers stop starting
+  runs and keep each start as a `skipped` run (`MishkaAutomation.Connection.Skips`, ADR 0020):
+  3 unless a site sets `automation.runs.refused_before_skip` on the Settings page. A workflow's
+  own "Refused calls before its runs are skipped" wins over it (`refused_before_skip/1`).
+
   A workflow's own `limits` and a group's `rules` sit above the defaults
   (`MishkaAutomation.Workflow.GroupRules`). A ceiling is the app's word: a value above it is refused
   when a version is published, and the engine clamps to it at run time, so lowering a ceiling never
@@ -117,7 +123,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     at_once: 20,
     steps_at_once: 4,
     signal_depth: 5,
-    event_depth: 3
+    event_depth: 3,
+    refused_before_skip: 3
   }
   @scripts %{max_ms: 1000, max_mb: 16}
   @memory %{
@@ -135,6 +142,7 @@ defmodule MishkaAutomation.Settings.Defaults do
     at_once: "automation.runs.at_once",
     steps_at_once: "automation.runs.steps_at_once",
     event_depth: "automation.runs.event_depth",
+    refused_before_skip: "automation.runs.refused_before_skip",
     max_items: "automation.groups.max_items",
     max_starts: "automation.groups.max_starts",
     script_ms: "automation.scripts.max_ms",
@@ -178,7 +186,8 @@ defmodule MishkaAutomation.Settings.Defaults do
         |> put_set(:count_waiting, set(:count_waiting, site_id))
         |> put_set(:at_once, set(:at_once, site_id))
         |> put_set(:steps_at_once, set(:steps_at_once, site_id))
-        |> put_set(:event_depth, set(:event_depth, site_id)),
+        |> put_set(:event_depth, set(:event_depth, site_id))
+        |> put_set(:refused_before_skip, set(:refused_before_skip, site_id)),
       scripts:
         :scripts
         |> configured(@scripts)
@@ -286,6 +295,17 @@ defmodule MishkaAutomation.Settings.Defaults do
   """
   @spec at_once(String.t() | nil) :: pos_integer()
   def at_once(site_id), do: max(get(site_id).runs.at_once, 1)
+
+  @doc """
+  How many times in a row one connection may be refused to the runs of `workflow` before its
+  triggers' starts are skipped: its own `refused_before_skip`, else its site's
+  `runs.refused_before_skip`, at least 1.
+  """
+  @spec refused_before_skip(map()) :: pos_integer()
+  def refused_before_skip(%{refused_before_skip: own}) when is_integer(own) and own > 0, do: own
+
+  def refused_before_skip(%{site_id: site_id}),
+    do: max(get(site_id).runs.refused_before_skip, 1)
 
   @doc """
   How many steps of `site_id`'s runs and branches run at once: the site's `runs.steps_at_once`, at

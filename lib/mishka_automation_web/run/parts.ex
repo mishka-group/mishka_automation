@@ -260,6 +260,19 @@ defmodule MishkaAutomationWeb.Run.Parts do
           </Components.action_button>
         </:actions>
       </.panel_box>
+
+      <.panel_box :if={@kind == :skipped} tone={:mute} icon="pause">
+        <:title>{gettext("Skipped: a connection it uses is refused")}</:title>
+        <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-skipped-text">
+          {@run.error}
+          {gettext("Nothing ran. Test the connection or save a new secret, then run it again.")}
+        </p>
+        <:actions :if={@may.run}>
+          <Components.action_button icon="play" phx-click="run_again" data-testid="run-again-panel">
+            {gettext("Run again")}
+          </Components.action_button>
+        </:actions>
+      </.panel_box>
     </div>
     """
   end

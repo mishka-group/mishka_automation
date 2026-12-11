@@ -18,6 +18,9 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
   `MishkaAutomation.StepType.Signal`, `MishkaAutomation.Engine.Origin`). A run a "Run another
   workflow" step started (`started_by: :workflow`) keeps the run that waits for it
   (`parent_run_id`, `MishkaAutomation.StepType.Subflow`).
+
+  A start of a workflow that skips its runs while a connection is refused (`skipped:` with the
+  sentence, ADR 0020) makes the run `skipped`, already ended, with the sentence as its `error`.
   """
 
   use Ash.Resource.Change
@@ -40,12 +43,23 @@ defmodule MishkaAutomation.Resources.Changes.PutTriggerStart do
           signal_depth: given[:signal_depth] || 0,
           parent_run_id: given[:parent_run_id]
         })
+        |> skipped(given[:skipped])
         |> Changeset.set_context(%{held_spell: spell})
 
       _by_hand ->
         changeset
     end
   end
+
+  defp skipped(changeset, nil), do: changeset
+
+  defp skipped(changeset, note),
+    do:
+      Changeset.force_change_attributes(changeset, %{
+        state: :skipped,
+        error: note,
+        finished_at: DateTime.utc_now()
+      })
 
   defp state(nil), do: :queued
   defp state(_held_for), do: :held

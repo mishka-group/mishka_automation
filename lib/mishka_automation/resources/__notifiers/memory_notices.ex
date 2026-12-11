@@ -10,11 +10,12 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
     * on `MishkaAutomation.Trigger`: one made or deleted, or one whose `type`, `settings`, switch,
       `dedupe`, secret or `removed_at` changed; a fire, which moves only its times, tells nothing;
     * on `MishkaAutomation.Workflow`: one deleted, or one whose `state`, `level`, `live_mode`,
-      live version, `memory_at_once` or `memory_state` changed (a publish, a pause, a level, a
-      cap, a memory control).
+      live version, `memory_at_once`, `memory_state` or `skipping_connection_id` changed (a
+      publish, a pause, a level, a cap, a memory control, a connection refused too often,
+      ADR 0020).
 
   A connection (`MishkaAutomation.Connection`) deleted, or whose name, kind, options, address,
-  secret, end, pause or "Who may use it" changed, and a workflow moved to another project or
+  secret, end, pause, "Who may use it", `refused_at` or `skipping_since` changed, and a workflow moved to another project or
   owner, have every node forget the site's connections opened for memory runs
   (`MishkaAutomation.Memory.Connections.forget/1`); a use, which moves only its times, tells
   nothing.
@@ -43,7 +44,9 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
     :project_ids,
     :owner_id,
     :unattended,
-    :calls_per_minute
+    :calls_per_minute,
+    :refused_at,
+    :skipping_since
   ]
 
   @owner [:project_id, :owner_id]
@@ -56,7 +59,8 @@ defmodule MishkaAutomation.Resources.Notifiers.MemoryNotices do
       :live_mode,
       :live_version_id,
       :memory_at_once,
-      :memory_state
+      :memory_state,
+      :skipping_connection_id
     ]
   }
 

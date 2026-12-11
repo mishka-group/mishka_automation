@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
       workflow's `max_parallel_runs`), `run` (queued or running, or waiting with no
       open wait of its own, as a group's join while its branches move), `wait` (an open decision
       card: it waits for a person), `timer` (an open timer: a delay or a retry's pause, it waits
-      for its own time), `fail`, `stopped` (cancelled), and for one that ended well `sandbox` (a
+      for its own time), `fail`, `stopped` (cancelled), `skipped` (a trigger's start kept while
+      its workflow skips its runs, ADR 0020), and for one that ended well `sandbox` (a
       sandbox run), `asked` (it asked a person) or `ok`. Which wait is open comes from two
       `exists` aggregates, `waits_for_person` and `waits_for_time`, read in the same query as the
       run and without the waits' own read policies: they tell a reader of the run only which kind
@@ -81,13 +82,27 @@ defmodule MishkaAutomation.Resources.Fragments.RunNumber do
                   state == :waiting -> :run
                   state == :failed -> :fail
                   state == :cancelled -> :stopped
+                  state == :skipped -> :skipped
                   sandbox -> :sandbox
                   asked -> :asked
                   true -> :ok
                 end
               ) do
       public? true
-      constraints one_of: [:held, :run, :wait, :timer, :fail, :ok, :asked, :stopped, :sandbox]
+
+      constraints one_of: [
+                    :held,
+                    :run,
+                    :wait,
+                    :timer,
+                    :fail,
+                    :ok,
+                    :asked,
+                    :stopped,
+                    :skipped,
+                    :sandbox
+                  ]
+
       description "The state the pages show (#29): its own, and for one that ended well, how."
     end
 

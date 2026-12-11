@@ -24,6 +24,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
     * `tell_owner`: how its owner hears about failures and held runs;
     * `max_parallel_runs`, `step_retries` and `keep_days`: runs at the same time, the tries of a
       step that is safe to repeat, and how long run records are kept;
+    * `refused_before_skip`: how many times in a row a connection may be refused to its runs
+      before its triggers' starts are skipped, empty for the site's
+      (`MishkaAutomation.Resources.Fragments.WorkflowSkips`, ADR 0020);
     * `run_mode`: durable or memory (ADR 0017, `MishkaAutomation.Memory`). Unlike the others it
       holds from the next publish, which writes it into the version (`limits.run_mode`), so a
       version keeps the mode it was published with; `live_mode` is the live version's. Memory
@@ -83,7 +86,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :step_retries,
         :keep_days,
         :run_mode,
-        :memory_at_once
+        :memory_at_once,
+        :refused_before_skip
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -98,6 +102,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:max_parallel_runs, [1, 5, 20, 100])
       validate one_of(:step_retries, [0, 2, 5])
       validate one_of(:keep_days, [30, 90, 365])
+      validate one_of(:refused_before_skip, [1, 3, 5, 10])
       validate MishkaAutomation.Resources.Validations.MemoryOn
       change Changes.PutSettings
       change Changes.PutOwner
@@ -120,7 +125,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :step_retries,
         :keep_days,
         :run_mode,
-        :memory_at_once
+        :memory_at_once,
+        :refused_before_skip
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -135,6 +141,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:max_parallel_runs, [1, 5, 20, 100])
       validate one_of(:step_retries, [0, 2, 5])
       validate one_of(:keep_days, [30, 90, 365])
+      validate one_of(:refused_before_skip, [1, 3, 5, 10])
       validate MishkaAutomation.Resources.Validations.MemoryOn
       change Changes.PutSettings
       change Changes.PutOwner

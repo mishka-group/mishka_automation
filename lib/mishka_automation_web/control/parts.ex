@@ -2032,6 +2032,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp trace_pill(:stopped),
     do: %{label: gettext("Stopped"), bg: "#f2f1ec", fg: "#5c5a54", dot: "#a8a5a0", pulse: nil}
 
+  defp trace_pill(:skipped),
+    do: %{label: gettext("Skipped"), bg: "#f2f1ec", fg: "#5c5a54", dot: "#a8a5a0", pulse: nil}
+
   defp trace_pill(_ok),
     do: %{
       label: gettext("Finished well"),

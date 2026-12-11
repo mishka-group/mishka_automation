@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
   @moduledoc """
   The Settings tab's inline form of One workflow (#56) as mishka_gervaz declares it: the
   workflow's name, its sentence, its project and owner, and how it runs, its run mode among them
-  (`run_modes/1`). It holds nothing of its
+  (`run_modes/1`) and the refused calls before its runs are skipped (ADR 0020, empty for the
+  site's). It holds nothing of its
   own: `:save` (`MishkaAutomation.Workflow.Page.SettingsForm.Save`) saves the workflow through
   `:update_settings`, as the person, and says whether anything changed.
 
@@ -38,6 +39,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     :step_retries,
     :max_run_seconds,
     :keep_days,
+    :refused_before_skip,
     :run_mode
   ]
 
@@ -70,6 +72,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
             :step_retries,
             :max_run_seconds,
             :keep_days,
+            :refused_before_skip,
             :run_mode
           ]
 
@@ -278,6 +281,31 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
           end
         end
 
+        field :refused_before_skip, :select do
+          options fn state ->
+            [
+              {dgettext("mishka_gervaz", "The site default, %{count} in a row",
+                 count: site(state)[:refused_before_skip] || 3
+               ), ""},
+              {dgettext("mishka_gervaz", "1, at the first refusal"), "1"},
+              {dgettext("mishka_gervaz", "3 in a row"), "3"},
+              {dgettext("mishka_gervaz", "5 in a row"), "5"},
+              {dgettext("mishka_gervaz", "10 in a row"), "10"}
+            ]
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Refused calls before its runs are skipped") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "When a connection it uses is refused this many times in a row, its triggers' starts are kept as skipped runs until the connection is tested, gets a new secret or is taken again. Runs started by hand still run."
+              )
+            end
+          end
+        end
+
         field :run_mode, :select do
           options &__MODULE__.run_modes/1
 
@@ -328,6 +356,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     attribute :step_retries, :integer, public?: true
     attribute :max_run_seconds, :integer, public?: true
     attribute :keep_days, :integer, public?: true
+    attribute :refused_before_skip, :integer, public?: true
     attribute :run_mode, :atom, public?: true, constraints: [one_of: [:durable, :memory]]
 
     attribute :changed?, :boolean do

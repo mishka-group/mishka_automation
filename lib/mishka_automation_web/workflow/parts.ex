@@ -438,6 +438,39 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     """
   end
 
+  def banner(%{banner: %{kind: :skipping}} = assigns) do
+    assigns = styled(assigns)
+
+    ~H"""
+    <section
+      class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#f0e1b8] bg-[#fffdf6] px-[18px] py-3.5"
+      data-testid="workflow-banner"
+      data-kind="skipping"
+    >
+      <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[10px] bg-[#fdf3dc] text-[#8a5a00]">
+        <Components.glyph name="pause" size={17} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={[@title_class, Components.space_font()]}>{@banner.title}</div>
+        <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">{@banner.text}</div>
+      </div>
+      <.link
+        :if={@banner[:connection]}
+        navigate={
+          MishkaAutomationWeb.Routes.connection_path(@banner.connection,
+            site: true,
+            from: "workflow:" <> @workflow.id
+          )
+        }
+        class={[@b2, "border-[#f0e1b8] bg-[#fdf3dc] text-[#8a5a00]"]}
+        data-testid="workflow-open-connection"
+      >
+        {gettext("Open the connection")}
+      </.link>
+    </section>
+    """
+  end
+
   def banner(%{banner: %{kind: :draft}} = assigns) do
     assigns = styled(assigns)
 

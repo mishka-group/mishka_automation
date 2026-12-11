@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Resources.Actions.StopChildren do
   alias MishkaAutomation.Run
 
   @going [:held, :queued, :running, :waiting]
-  @ended [:succeeded, :failed, :cancelled]
+  @ended [:succeeded, :failed, :cancelled, :skipped]
   @stopped [:mishka_cms, :automation_subflow, :stopped]
 
   @doc "The event sent for each child run stopped with its parent."

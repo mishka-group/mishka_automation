@@ -605,6 +605,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
 
   defp chip(%{state: :failed}), do: gettext("Failed")
   defp chip(%{state: :cancelled}), do: gettext("Stopped")
+  defp chip(%{state: :skipped}), do: gettext("Skipped: a connection is refused")
   defp chip(%{state: :waiting, waits_for: :person}), do: gettext("Waits for a person")
   defp chip(%{state: :waiting}), do: gettext("Waits for its time")
   defp chip(%{state: state}) when state in [:held, :queued], do: gettext("Waits its turn")
@@ -613,13 +614,16 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp run_dot(:succeeded), do: :done
   defp run_dot(:failed), do: :failed
   defp run_dot(:waiting), do: :waiting
-  defp run_dot(:cancelled), do: :not_reached
+  defp run_dot(state) when state in [:cancelled, :skipped], do: :not_reached
   defp run_dot(_running), do: :running
 
   defp chip_class(:succeeded), do: "bg-(--pb-code-success-chip) text-(--pb-code-success)"
   defp chip_class(:failed), do: "bg-(--pb-code-danger-chip) text-(--pb-code-danger-text)"
   defp chip_class(:waiting), do: "bg-(--pb-code-warning-chip) text-(--pb-code-warning-text)"
-  defp chip_class(:cancelled), do: "bg-(--pb-code-hover-2) text-(--pb-code-text)"
+
+  defp chip_class(state) when state in [:cancelled, :skipped],
+    do: "bg-(--pb-code-hover-2) text-(--pb-code-text)"
+
   defp chip_class(_running), do: "bg-(--pb-code-focus-chip) text-(--pb-code-violet)"
 
   defp held(%{effects: effects, people: people}) do

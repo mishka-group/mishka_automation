@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Run.Words do
     |> String.reverse()
   end
 
-  @doc "The state word of a shown state (`:held`, `:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:stopped`, `:sandbox`)."
+  @doc "The state word of a shown state (`:held`, `:run`, `:wait`, `:fail`, `:ok`, `:asked`, `:stopped`, `:skipped`, `:sandbox`)."
   @spec state(atom()) :: String.t()
   def state(shown_state), do: Design.run_state(shown_state).label
 
@@ -46,6 +46,9 @@ defmodule MishkaAutomationWeb.Run.Words do
   @spec progress(map()) :: String.t()
   def progress(%{shown_state: state}) when state in [:ok, :asked, :sandbox],
     do: gettext("ran to the end")
+
+  def progress(%{shown_state: :skipped}),
+    do: gettext("skipped: a connection it uses is refused")
 
   def progress(%{shown_state: :held, held_for: :site}),
     do: gettext("waits its turn: the site runs its most at once")

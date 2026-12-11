@@ -314,11 +314,17 @@ defmodule MishkaAutomationWeb.Control.Page do
   defp state_query(state) when state in @run_states, do: shown(Workflow, state)
   defp state_query(state), do: Ash.Query.filter(Workflow, state == ^state)
 
-  # `shown_state == :failing` written out, an active workflow whose newest run failed, so the
+  # `shown_state == :failing` written out, an active workflow whose newest run failed or that
+  # skips its runs while a connection is refused (ADR 0020), so the
   # database never asks of it whether a run waits for a person (`asks_now`, a subquery): half the
   # time of the read at a thousand workflows.
   defp shown(query, :failing),
-    do: Ash.Query.filter(query, state == :active and latest_run_state == :failed)
+    do:
+      Ash.Query.filter(
+        query,
+        state == :active and
+          (latest_run_state == :failed or not is_nil(skipping_connection_id))
+      )
 
   defp shown(query, state), do: Ash.Query.filter(query, shown_state == ^state)
 

@@ -30,6 +30,10 @@ defmodule MishkaAutomation.StepType.Http do
   until a person does. Any other refusal (a paused connection, its calls a minute used up) is
   tried again as the rule says.
 
+  A 401 or 403 from the other side, and a refusal of who may use it, count toward the workflow
+  skipping its runs while the connection is refused; an answer of any other status after one
+  makes the connection work again (`MishkaAutomation.Connection.Skips`, ADR 0020).
+
   A call to the site's own address (`MishkaAutomation.Engine.Origin.own_address?/2`) carries the
   run's origin in a signed `x-mishka-origin` header, so a workflow it starts through the site's
   webhook counts as the next one in its chain, and the loop guard sees it
@@ -70,7 +74,7 @@ defmodule MishkaAutomation.StepType.Http do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Http.Settings
 
-  alias MishkaAutomation.Connection.Calls
+  alias MishkaAutomation.Connection.{Calls, Skips}
   alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomation.StepType.{Helpers, Net}
 
@@ -444,6 +448,7 @@ defmodule MishkaAutomation.StepType.Http do
         response = Net.request(Map.merge(request, %{url: url, attach: attach}))
         ms = System.monotonic_time(:millisecond) - started
         used(connection, status(response))
+        Skips.called(connection, signed[:workflow_id], status(response))
         answer = answered(response, settings.expect_status)
 
         Calls.record(connection, response, answer, %{

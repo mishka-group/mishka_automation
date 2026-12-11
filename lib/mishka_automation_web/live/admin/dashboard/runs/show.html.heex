@@ -55,7 +55,7 @@
         {gettext("Stop the run")}
       </Components.action_button>
       <Components.action_button
-        :if={@may.run and @run.state in [:succeeded, :failed, :cancelled]}
+        :if={@may.run and @run.state in [:succeeded, :failed, :cancelled, :skipped]}
         icon="play"
         phx-click="run_again"
         data-testid="run-again"

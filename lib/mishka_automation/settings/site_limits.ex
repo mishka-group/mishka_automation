@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Runs at once on this site ("on each site" on All sites) | `automation.runs.at_once` | runs | a run as it starts: over it, the run waits its turn (`held`) |
   | Steps at once on this site ("on each site" on All sites) | `automation.runs.steps_at_once` | steps | a run's or a branch's job as it starts: over it, the job snoozes a few seconds (`MishkaAutomation.Engine.Limits.steps_room/1`) |
   | Workflows that start each other | `automation.runs.event_depth` | workflows in a row, 0 to 10 | a CMS event a run caused (`MishkaAutomation.Engine.Origin`): deeper, it starts nothing |
+  | Refused calls before runs are skipped | `automation.runs.refused_before_skip` | refusals in a row, 1 to 100 | a connection refused to a workflow's runs (`MishkaAutomation.Connection.Skips`): that many in a row, its triggers' starts are skipped; a workflow's own wins |
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep agent receipts for | `automation.receipts.days` | days, 1 to 90 | the nightly purge of `MishkaAutomation.Receipt` |
@@ -287,6 +288,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: shipped.ceilings.event_depth,
         default: shipped.runs.event_depth,
         order: 56
+      },
+      %Row{
+        name: "refused_before_skip",
+        key: keys.refused_before_skip,
+        type: :integer,
+        label: gettext_noop("Refused calls before runs are skipped"),
+        note:
+          gettext_noop(
+            "a connection refused this many times in a row to a workflow's runs skips that workflow's starts until it works again; a workflow may set its own"
+          ),
+        unit: gettext_noop("refusals in a row"),
+        min: 1,
+        max: 100,
+        default: shipped.runs.refused_before_skip,
+        order: 57
       },
       %Row{
         name: "card_hours",

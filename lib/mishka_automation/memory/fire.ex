@@ -20,7 +20,9 @@ defmodule MishkaAutomation.Memory.Fire do
        the site's own webhook from one of its runs), else `{:skipped, sentence}`;
     2. the same event id was not heard by this node's trigger within ten minutes, while the
        trigger keeps `dedupe` (`MishkaAutomation.Memory.Triggers.first?/2`), else
-       `{:repeated, sentence}`. The id is forgotten again when the start is refused, or when the
+       `{:repeated, sentence}`; and the workflow does not skip its runs while a connection is
+       refused (ADR 0020), else `{:skipped, sentence}`, kept as a `skipped` run among the first
+       failures of the minute (`MishkaAutomation.Memory.Stats.skipped/3`). The id is forgotten again when the start is refused, or when the
        run does not end `:ok` (`MishkaAutomation.Memory.Triggers.unsee/1`, from the run or its
        watcher), so a caller told to come back, or whose run failed, may send it again;
     3. the live version's plan builds (`MishkaAutomation.Memory.Plan.fetch/1`), else
@@ -40,9 +42,10 @@ defmodule MishkaAutomation.Memory.Fire do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Memory
-  alias MishkaAutomation.Memory.{Plan, Triggers}
+  alias MishkaAutomation.Memory.{Plan, Stats, Triggers}
   alias MishkaAutomation.Settings.Switch
 
   @limits [:rate_limit, :workflow_limit, :site_limit, :node_limit, :draining]
@@ -66,7 +69,8 @@ defmodule MishkaAutomation.Memory.Fire do
     with :ok <- live(trigger, workflow),
          :ok <- Origin.not_own(trigger, workflow.id, Origin.from(opts[:origin])),
          :ok <- Origin.not_too_deep(trigger, workflow.id, Origin.from(opts[:origin])),
-         {:ok, seen} <- fresh(trigger, event_id) do
+         {:ok, seen} <- fresh(trigger, event_id),
+         :ok <- not_skipping(workflow, trigger, payload, opts, seen) do
       workflow
       |> plan()
       |> go(payload, trigger, workflow, event_id, Keyword.put(opts, :seen, seen))
@@ -99,6 +103,22 @@ defmodule MishkaAutomation.Memory.Fire do
   end
 
   defp fresh(_trigger, _event_id), do: {:ok, nil}
+
+  defp not_skipping(%{skipping_connection_id: id} = workflow, trigger, payload, opts, seen)
+       when is_binary(id) do
+    note = Skips.note(workflow)
+    Triggers.unsee(seen)
+
+    Stats.skipped(workflow, note, %{
+      input: payload,
+      start_key: trigger.start_key,
+      started_by_kind: opts[:started_by_kind] || :webhook
+    })
+
+    {:skipped, note}
+  end
+
+  defp not_skipping(_workflow, _trigger, _payload, _opts, _seen), do: :ok
 
   defp plan(workflow) do
     case Plan.fetch(workflow.live_version_id) do

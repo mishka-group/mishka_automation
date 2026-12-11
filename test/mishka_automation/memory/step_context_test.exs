@@ -295,6 +295,53 @@ defmodule MishkaAutomation.Memory.StepContextTest do
       assert DateTime.compare(answered.last_used_at, refused.last_used_at) == :gt
       assert Enum.count(calls, &(&1.outcome == :answered)) == 1
     end
+
+    test "refused 3 times in a row, its triggers' starts are skipped and one is kept as a run",
+         ctx do
+      Req.Test.stub(Net, &Plug.Conn.send_resp(&1, 401, "no"))
+      for _try <- 1..3, do: assert({:failed, _answer} = Memory.call(ctx.plan, %{}))
+
+      workflow =
+        Ash.get!(MishkaAutomation.Workflow, ctx.plan.workflow_id,
+          tenant: ctx.site_id,
+          authorize?: false
+        )
+
+      assert {workflow.skipping_connection_id, workflow.skipping_count} ==
+               {ctx.connection.id, 3}
+
+      trigger = %{
+        id: Ash.UUID.generate(),
+        site_id: ctx.site_id,
+        on: true,
+        removed_at: nil,
+        dedupe: false,
+        start_key: nil,
+        type: "webhook",
+        settings: %{}
+      }
+
+      entry = %{trigger: trigger, workflow: Map.put(workflow, :state, :active)}
+
+      assert {:skipped, note} = Memory.Fire.fire(entry, "e-1", %{"a" => 1})
+      assert note =~ ~s(The connection "Mailer" was refused 3 times in a row)
+
+      :ok = Memory.Stats.flush_samples()
+
+      assert [%{state: :skipped, error: ^note, mode: :memory}] =
+               MishkaAutomation.Run
+               |> Ash.Query.filter(workflow_id == ^workflow.id)
+               |> Ash.read!(tenant: ctx.site_id, authorize?: false)
+
+      # The first answer after it makes the connection work again, then nothing more is read.
+      Req.Test.stub(Net, &Req.Test.json(&1, %{"sent" => true}))
+      assert {:ok, _answer} = Memory.call(ctx.plan, %{})
+
+      assert Ash.reload!(workflow, authorize?: false).skipping_connection_id == nil
+      {result, queried} = queries_anywhere(fn -> Memory.call(ctx.plan, %{}) end)
+      assert {:ok, _answer} = result
+      refute "mishka_automation_refused_streaks" in queried
+    end
   end
 
   defp drained_telemetry(ref, told) do

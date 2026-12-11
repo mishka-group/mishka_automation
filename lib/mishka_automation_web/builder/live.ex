@@ -63,7 +63,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaCmsBuilder.{DocumentSession, Graph}
 
-  @ended [:succeeded, :failed, :cancelled]
+  @ended [:succeeded, :failed, :cancelled, :skipped]
   @step_run_fields [:id, :step_id, :type, :state, :recorded, :run_ms, :inserted_at, :finished_at]
 
   @doc "The run topics of the editor's site: every site's for a master."
@@ -267,6 +267,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
     do: gettext(~s(It failed at "%{step}"), step: step)
 
   def line(%{state: :cancelled}), do: gettext("It was stopped")
+  def line(%{state: :skipped, error: error}) when is_binary(error), do: error
 
   def line(%{state: :waiting, waits_for: :person, step_name: step} = run),
     do: gettext(~s(%{run} · waits for an answer at "%{step}"), run: run_name(run), step: step)

@@ -160,7 +160,7 @@ defmodule MishkaAutomation.Template.Page.Try do
       |> Ash.read!(opts)
       |> Enum.group_by(& &1.step_id)
 
-    ended? = run.state in [:succeeded, :failed, :cancelled]
+    ended? = run.state in [:succeeded, :failed, :cancelled, :skipped]
     settings = Map.new((run.definition || %{})["steps"] || [], &{&1["id"], &1["settings"] || %{}})
 
     Enum.map(entry.steps, fn step ->

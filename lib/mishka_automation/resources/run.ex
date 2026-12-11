@@ -569,7 +569,19 @@ defmodule MishkaAutomation.Run do
       allow_nil? false
       public? true
       default :queued
-      constraints one_of: [:held, :queued, :running, :waiting, :succeeded, :failed, :cancelled]
+
+      constraints one_of: [
+                    :held,
+                    :queued,
+                    :running,
+                    :waiting,
+                    :succeeded,
+                    :failed,
+                    :cancelled,
+                    :skipped
+                  ]
+
+      description "Where it stands; `skipped` is a trigger's start kept while its workflow skips its runs because a connection is refused (ADR 0020)."
     end
 
     attribute :sandbox, :boolean, allow_nil?: false, default: false, public?: true

@@ -32,9 +32,23 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   def read(id, actor) do
     with {:ok, workflow} <- Ash.get(Workflow, id, action: :read_any, actor: actor),
          {:ok, loaded} <- Ash.load(workflow, loads(), actor: actor, tenant: workflow.site_id) do
-      {:ok, failing_call(loaded, actor)}
+      {:ok, loaded |> failing_call(actor) |> skipping_connection(actor)}
     end
   end
+
+  # The connection a workflow skips its runs for (ADR 0020), for the banner's link: one more
+  # query, only while it skips, and only when the reader may read the connection.
+  defp skipping_connection(%{skipping_connection_id: id} = workflow, actor) when is_binary(id) do
+    case Ash.load(workflow, [skipping_connection: [:name, :slug, :site_id]],
+           actor: actor,
+           tenant: workflow.site_id
+         ) do
+      {:ok, loaded} -> loaded
+      {:error, _error} -> workflow
+    end
+  end
+
+  defp skipping_connection(workflow, _actor), do: workflow
 
   # A failing workflow's newest refused or failed connection call of its latest run, with its
   # connection, for the banner: one more query, only while it fails, and only what the reader may
@@ -551,6 +565,23 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc "What the banner of the workflow's state says (#56), as a map the page draws."
   @spec banner(Workflow.t(), map()) :: map()
+  def banner(%{state: :active, skipping_connection_id: id} = workflow, _viewer)
+      when is_binary(id) do
+    %{
+      kind: :skipping,
+      title:
+        gettext(~s(Skipping runs: the connection "%{name}" is refused.),
+          name: workflow.skipping_name
+        ),
+      text:
+        gettext(
+          "Test it or save a new secret. Until then each start of its triggers is kept as a skipped run, since %{when}.",
+          when: Words.clock(workflow.skipping_since)
+        ),
+      connection: loaded(workflow.skipping_connection)
+    }
+  end
+
   def banner(%{shown_state: :failing, latest_run: run} = workflow, _viewer) do
     failed = failed_step(lane(workflow), run)
     step = failed && failed.name
@@ -657,6 +688,9 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   end
 
   def banner(_workflow, _viewer), do: %{kind: :none}
+
+  defp loaded(%MishkaAutomation.Connection{} = connection), do: connection
+  defp loaded(_not_loaded), do: nil
 
   @detail_lines 12
 

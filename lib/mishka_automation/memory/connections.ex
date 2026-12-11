@@ -34,6 +34,11 @@ defmodule MishkaAutomation.Memory.Connections do
   and each refused or failed call up to 20 a connection a minute, written in one bulk create a
   site by the same tick, with no run (a memory run has no row to point to).
 
+  A refusal (by the other side, or by "Who may use it") counts toward the workflow skipping its
+  runs, and an answer after one makes the connection work again, as for a durable run
+  (`MishkaAutomation.Connection.Skips`, ADR 0020): rows are read and written only on a refusal
+  and on the first answer after one.
+
   The tables are the Keeper's (`tables/0`).
 
   ## Telemetry
@@ -47,7 +52,7 @@ defmodule MishkaAutomation.Memory.Connections do
   require Ash.Query
 
   alias MishkaAutomation.Connection
-  alias MishkaAutomation.Connection.Calls
+  alias MishkaAutomation.Connection.{Calls, Skips}
   alias MishkaAutomation.Resources.Actions.Sign
 
   @table __MODULE__
@@ -76,7 +81,10 @@ defmodule MishkaAutomation.Memory.Connections do
   def signed(site_id, name, url, run) do
     with {:ok, %{connection: connection} = opened} <- opened(site_id, name),
          :ok <- not_ended(connection),
-         :ok <- Sign.allowed(connection, run[:started_by_kind], workflow(site_id, run)),
+         :ok <-
+           connection
+           |> Sign.allowed(run[:started_by_kind], workflow(site_id, run))
+           |> counted(connection, run),
          :ok <- in_limit(connection),
          {:ok, address} <- Sign.address_of(connection, url) do
       {:ok, %{url: address, attach: opened.attach, connection: connection}}
@@ -87,6 +95,15 @@ defmodule MishkaAutomation.Memory.Connections do
         refused
     end
   end
+
+  # A refusal of "Who may use it" counts toward the workflow skipping its runs (ADR 0020).
+  defp counted({:error, why, _sentence} = refused, connection, run)
+       when why in [:not_here, :unattended] do
+    Skips.refused(connection, run[:workflow_id])
+    refused
+  end
+
+  defp counted(allowed, _connection, _run), do: allowed
 
   defp workflow(site_id, %{workflow_id: id}) do
     fn ->
@@ -128,6 +145,33 @@ defmodule MishkaAutomation.Memory.Connections do
     :ets.insert(@uses, {{:used, connection.site_id, connection.id}, at, refused?})
     row = Calls.row(connection, response, answer, Map.put(call, :run_id, nil))
     if kept?(connection.id, row.outcome, call[:sample_every]), do: keep(connection, row, at)
+    skips(connection, call[:workflow_id], response, refused?)
+    :ok
+  end
+
+  # A refusal counts toward the workflow skipping its runs, and an answer after one makes the
+  # connection work again (ADR 0020). This node's opened connection follows at once, so only the
+  # first call after a change reads or writes a row; the others read the flag it keeps.
+  defp skips(connection, workflow_id, _response, true) do
+    Skips.refused(connection, workflow_id)
+    mark(connection, %{refused_at: DateTime.utc_now()})
+  end
+
+  defp skips(%{refused_at: nil, skipping_since: nil}, _workflow_id, _response, false), do: :ok
+
+  defp skips(connection, _workflow_id, {:ok, %{status: _status}}, false) do
+    Skips.cleared(connection)
+    mark(connection, %{refused_at: nil, skipping_since: nil})
+  end
+
+  defp skips(_connection, _workflow_id, _no_answer, false), do: :ok
+
+  defp mark(%{id: id, site_id: site_id}, changes) do
+    for {key, %{connection: %{id: ^id} = connection} = opened} <-
+          :ets.match_object(@table, {{site_id, :_}, %{connection: %{id: id}}}) do
+      :ets.insert(@table, {key, %{opened | connection: Map.merge(connection, changes)}})
+    end
+
     :ok
   end
 

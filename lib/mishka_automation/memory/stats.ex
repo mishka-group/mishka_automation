@@ -164,6 +164,35 @@ defmodule MishkaAutomation.Memory.Stats do
     :ok
   end
 
+  @doc """
+  Keeps a start of `workflow` (the trigger cache's, `MishkaAutomation.Memory.Triggers`) skipped
+  while a connection is refused (ADR 0020) as a `skipped` run whose error is `note`, when it is
+  one of the first #{@failed_samples} failures of its minute: buffered, written by
+  `flush_samples/0`. `meta` holds `:input`, `:start_key` and `:started_by_kind`.
+  """
+  @spec skipped(map(), String.t(), map()) :: :ok
+  def skipped(workflow, note, meta) do
+    if failed_sample?(%{workflow_id: workflow.id}) do
+      row = %{
+        workflow_id: workflow.id,
+        version_id: workflow.live_version_id,
+        input: meta[:input] || %{},
+        data: %{},
+        state: :skipped,
+        start_key: meta[:start_key] || "trigger",
+        started_by_kind: meta[:started_by_kind] || :webhook,
+        error: note,
+        steps_done: 0,
+        finished_at: DateTime.utc_now(),
+        level_at_start: workflow.level || 1
+      }
+
+      :ets.insert(@samples, {make_ref(), workflow.site_id, row})
+    end
+
+    :ok
+  end
+
   defp sampled?(plan, outcome) do
     every = max(plan.memory.sample_every, 1)
 

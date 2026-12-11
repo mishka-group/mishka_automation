@@ -90,6 +90,19 @@ on with that run's chain).
 A chain stops at the site's `runs.event_depth` (events) and `runs.signal_depth` (signals).
 _Avoid_: hop count, recursion level, signal depth (when meaning both)
 
+**Skipped run**:
+A start a trigger made while its workflow skips its runs because a connection is refused (ADR 0020):
+kept as a run in the state `skipped`, already ended, whose error names the connection; it calls
+nothing and can be run again from its page.
+_Avoid_: cancelled run, dropped start
+
+**Refused streak**:
+How many times in a row one connection was refused to one workflow's runs (401 or 403, or "Who may
+use it", `MishkaAutomation.RefusedStreak`). At the workflow's "Refused calls before its runs are
+skipped" (else the site's, 3) the workflow skips its runs; a test, a new secret, a call the other
+side takes or the trial every 15 minutes clears it.
+_Avoid_: failure count, error streak
+
 **Deep stops**:
 How often today a CMS event tap refused a hop of a chain for its depth, kept on each event trigger
 that listens on that event (`deep_stops`, `MishkaAutomation.Triggers.DeepStops`): "Stopped 3 times

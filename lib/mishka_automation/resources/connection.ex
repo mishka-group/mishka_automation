@@ -62,6 +62,15 @@ defmodule MishkaAutomation.Connection do
   (`MishkaAutomation.Resources.Changes.TestConnection`) and `warn_days` keeps its reminder that many
   days before it ends (`MishkaAutomation.Resources.Changes.ConnectionWarn`).
 
+  ## While it is refused, workflows skip their runs
+
+  A workflow whose runs were refused this connection too many times in a row skips its runs
+  (ADR 0020, `MishkaAutomation.Connection.Skips`); `skipping_since` says since when it skips
+  some. `:skipping` and `:working` are the engine's. A passed test, a new secret and a change of
+  "Who may use it" make it work again (`MishkaAutomation.Resources.Changes.ConnectionSkips`), and
+  while it skips runs the `:try_again` trigger tests it every 15 minutes (`tried_at`), as "Test
+  it" does; when the other side takes it, the runs start again.
+
   ## Real time
 
   Every write is announced in gervaz's realtime shape: `automation:connection:created|updated|
@@ -90,6 +99,11 @@ defmodule MishkaAutomation.Connection do
   @writers ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
   @readers ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"] ++ @writers
   @access [:who, :project_ids, :unattended, :calls_per_minute, :test_after_save, :warn_days]
+  @try_every Application.compile_env(
+               :mishka_automation,
+               [MishkaAutomation.Connection.Skips, :try_every_minutes],
+               15
+             )
 
   postgres do
     table "mishka_automation_connections"
@@ -108,6 +122,24 @@ defmodule MishkaAutomation.Connection do
 
   oban do
     triggers do
+      trigger :try_again do
+        action :try_again
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                not is_nil(skipping_since) and is_nil(paused_at) and
+                  (is_nil(tried_at) or tried_at <= ago(^@try_every, :minute))
+              )
+
+        queue(:automation)
+        scheduler_cron("* * * * *")
+        lock_for_update?(false)
+        max_attempts(1)
+        worker_module_name(MishkaAutomation.Engine.Workers.TryConnection)
+        scheduler_module_name(MishkaAutomation.Engine.Schedulers.TryConnection)
+      end
+
       trigger :remind do
         action :remind
         read_action :engine_read
@@ -271,6 +303,7 @@ defmodule MishkaAutomation.Connection do
       change Changes.ConnectionSetup
       change Changes.ConnectionWarn
       change {Changes.TestConnection, on_replace: true}
+      change {Changes.ConnectionSkips, on: :write}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
     end
@@ -312,6 +345,7 @@ defmodule MishkaAutomation.Connection do
       change Changes.ConnectionSetup
       change Changes.ConnectionWarn
       change {Changes.TestConnection, on_replace: true}
+      change {Changes.ConnectionSkips, on: :write}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
     end
@@ -364,6 +398,7 @@ defmodule MishkaAutomation.Connection do
       accept []
       validate {TenantContext, require_master: false}
       change Changes.TestConnection
+      change {Changes.ConnectionSkips, on: :test}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
     end
@@ -376,6 +411,7 @@ defmodule MishkaAutomation.Connection do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       change Changes.TestConnection
+      change {Changes.ConnectionSkips, on: :test}
       emit MishkaAutomation.Engine.Signals, :connection_changed, dynamic?: true
       change Changes.ConnectionHistory
     end
@@ -439,6 +475,28 @@ defmodule MishkaAutomation.Connection do
       change Changes.ConnectionRemind
     end
 
+    update :try_again do
+      description "The engine tests a connection that skips runs, as \"Test it\" does: taken, the runs start again."
+      require_atomic? false
+      accept []
+      change {Changes.TestConnection, trial: true}
+      change set_attribute(:tried_at, &DateTime.utc_now/0)
+      change {Changes.ConnectionSkips, on: :test}
+    end
+
+    update :skipping do
+      description "The engine: a workflow began to skip its runs while this connection is refused."
+      accept []
+      change set_attribute(:skipping_since, &DateTime.utc_now/0)
+    end
+
+    update :working do
+      description "The engine: it works again, so no workflow skips its runs for it."
+      accept []
+      change set_attribute(:skipping_since, nil)
+      change set_attribute(:tried_at, nil)
+    end
+
     update :used do
       description "The engine writes the last use, and whether the other side refused it."
       require_atomic? false
@@ -462,11 +520,11 @@ defmodule MishkaAutomation.Connection do
   end
 
   policies do
-    bypass [action([:engine_read, :remind]), AshOban.Checks.AshObanInteraction] do
+    bypass [action([:engine_read, :remind, :try_again]), AshOban.Checks.AshObanInteraction] do
       authorize_if always()
     end
 
-    policy action([:engine_read, :remind]) do
+    policy action([:engine_read, :remind, :try_again, :skipping, :working]) do
       forbid_if always()
     end
 
@@ -561,6 +619,18 @@ defmodule MishkaAutomation.Connection do
     attribute :refused_at, :utc_datetime_usec do
       public? true
       description "When the other side last refused it (401 or 403); nil once it is taken again."
+    end
+
+    attribute :skipping_since, :utc_datetime_usec do
+      public? true
+
+      description "Since when a workflow skips its runs because the other side refuses it; nil: none does."
+    end
+
+    attribute :tried_at, :utc_datetime_usec do
+      public? true
+
+      description "When the engine last tried it while workflows skip their runs (every 15 minutes)."
     end
 
     attribute :remind_at, :utc_datetime_usec do

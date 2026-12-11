@@ -106,7 +106,8 @@ defmodule MishkaAutomation.Workflow do
       MishkaAutomation.Resources.Fragments.WorkflowTriggers,
       # Track F
       MishkaAutomation.Resources.Fragments.WorkflowTemplate,
-      MishkaAutomation.Resources.Fragments.WorkflowTrust
+      MishkaAutomation.Resources.Fragments.WorkflowTrust,
+      MishkaAutomation.Resources.Fragments.WorkflowSkips
     ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -132,6 +133,7 @@ defmodule MishkaAutomation.Workflow do
       reference :paused_by, on_delete: :nilify
       reference :archived_by, on_delete: :nilify
       reference :live_version, on_delete: :nilify
+      reference :skipping_connection, on_delete: :nilify
     end
 
     custom_indexes do
@@ -893,6 +895,7 @@ defmodule MishkaAutomation.Workflow do
                   state == :paused -> :paused
                   state == :archived -> :archived
                   latest_run_state == :failed -> :failing
+                  not is_nil(skipping_connection_id) -> :failing
                   asks_now -> :waiting
                   latest_run_state in [:held, :queued, :running, :waiting] -> :running
                   true -> :healthy
@@ -901,7 +904,7 @@ defmodule MishkaAutomation.Workflow do
       public? true
       constraints one_of: [:healthy, :running, :waiting, :failing, :paused, :draft, :archived]
 
-      description "The state the pages show (#75): its own state; for one that runs, its newest run's, except that a card any of its runs waits on shows it waiting."
+      description "The state the pages show (#75): its own state; for one that runs, its newest run's, except that a card any of its runs waits on shows it waiting, and one that skips its runs while a connection is refused (ADR 0020) is failing."
     end
 
     calculate :urgency,

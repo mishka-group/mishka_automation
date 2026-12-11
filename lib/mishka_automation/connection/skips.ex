@@ -1,0 +1,199 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Connection.Skips do
+  @moduledoc """
+  A workflow skips its runs while a connection it uses is refused (ADR 0020).
+
+  ## Counting
+
+  A run's call through a connection that the other side refuses (401 or 403), or that "Who may
+  use it" refuses (`MishkaAutomation.Resources.Actions.Sign`, `:not_here` or `:unattended`),
+  adds one to the workflow's streak of that connection (`refused/2`,
+  `MishkaAutomation.RefusedStreak`). When the streak reaches the workflow's number
+  (`MishkaAutomation.Settings.Defaults.refused_before_skip/1`: its own, else the site's, 3), the
+  workflow keeps the flag (`:skip_runs`, `MishkaAutomation.Resources.Fragments.WorkflowSkips`)
+  and the connection its `skipping_since`. From then on each start a trigger makes is kept as a
+  `skipped` run that names the connection (`MishkaAutomation.Resources.Actions.Fire`).
+
+  A call the other side takes clears the streaks only when the connection was refused before
+  (`answered/1`, its `refused_at` or `skipping_since` is set on the row the call already read),
+  so a call that goes well costs nothing more.
+
+  ## Working again
+
+  `cleared/1` deletes the connection's streaks, clears the flag of every workflow it skips and
+  the connection's `skipping_since`. It runs on a passed "Test it", on a new secret saved, on a
+  change of "Who may use it" (`MishkaAutomation.Resources.Changes.ConnectionSkips`), on a call
+  the other side takes, and on the trial call the engine makes every 15 minutes while the
+  connection skips runs (the connection's `:try_again`, an AshOban trigger; set it with
+  `config :mishka_automation, MishkaAutomation.Connection.Skips, try_every_minutes: 15`).
+
+  A memory run (ADR 0017) counts and clears the same way (`MishkaAutomation.Memory.Connections`),
+  and a memory workflow's trigger skips its start from the flag in the trigger cache
+  (`MishkaAutomation.Memory.Fire`).
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_connection, :skipping]` (`skipping_event/0`) when a workflow
+      begins to skip its runs, with the measurement `:count` and the metadata `:site_id`,
+      `:workflow_id` and `:connection_id`.
+    * `[:mishka_cms, :automation_connection, :working]` (`working_event/0`) when a connection's
+      streaks and flags were cleared, with the measurement `:workflows` (how many stopped
+      skipping) and the metadata `:site_id` and `:connection_id`.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.{Connection, RefusedStreak, Workflow}
+  alias MishkaAutomation.Settings.Defaults
+
+  @engine %{private: %{ash_oban?: true}}
+  @skipping [:mishka_cms, :automation_connection, :skipping]
+  @working [:mishka_cms, :automation_connection, :working]
+
+  @doc "The telemetry event of a workflow that begins to skip its runs, see the moduledoc."
+  @spec skipping_event() :: [atom()]
+  def skipping_event, do: @skipping
+
+  @doc "The telemetry event of a connection that works again, see the moduledoc."
+  @spec working_event() :: [atom()]
+  def working_event, do: @working
+
+  @try_every Application.compile_env(:mishka_automation, [__MODULE__, :try_every_minutes], 15)
+
+  @doc "How many minutes the engine waits between two trial calls of a connection that skips runs."
+  @spec try_every_minutes() :: pos_integer()
+  def try_every_minutes, do: @try_every
+
+  @doc """
+  After a run's call through `connection` answered `status`: one more refusal of the workflow
+  `workflow_id` for a 401 or 403 (`refused/2`), `answered/1` for any other answer, and nothing
+  when no answer came back.
+  """
+  @spec called(Connection.t(), String.t() | nil, integer() | nil) :: :ok
+  def called(connection, workflow_id, status) when status in [401, 403],
+    do: refused(connection, workflow_id)
+
+  def called(connection, _workflow_id, status) when is_integer(status), do: answered(connection)
+  def called(_connection, _workflow_id, _no_answer), do: :ok
+
+  @doc """
+  One more refusal of `connection` to the runs of the workflow `workflow_id`: its streak grows
+  by one, and when it reaches the workflow's number the workflow begins to skip its runs. Three
+  writes at most, and only on a refusal.
+  """
+  @spec refused(Connection.t(), String.t() | nil) :: :ok
+  def refused(_connection, nil), do: :ok
+
+  def refused(%Connection{} = connection, workflow_id) do
+    streak =
+      RefusedStreak
+      |> Ash.Changeset.for_create(
+        :refused,
+        %{workflow_id: workflow_id, connection_id: connection.id},
+        tenant: connection.site_id,
+        context: @engine,
+        authorize?: false
+      )
+      |> Ash.create!(upsert?: true, upsert_identity: :one)
+
+    workflow =
+      Workflow
+      |> Ash.Query.for_read(:read_any, %{}, authorize?: false, tenant: connection.site_id)
+      |> Ash.Query.filter(id == ^workflow_id)
+      |> Ash.Query.select([:id, :site_id, :refused_before_skip, :skipping_connection_id])
+      |> Ash.read_one!(authorize?: false, tenant: connection.site_id)
+
+    skip(workflow, connection, streak.count)
+  end
+
+  defp skip(%Workflow{skipping_connection_id: nil} = workflow, connection, count) do
+    case count >= Defaults.refused_before_skip(workflow) do
+      true -> skipping!(workflow, connection, count)
+      false -> :ok
+    end
+  end
+
+  defp skip(_skipping_or_gone, _connection, _count), do: :ok
+
+  defp skipping!(workflow, connection, count) do
+    workflow
+    |> Ash.Changeset.for_update(
+      :skip_runs,
+      %{connection_id: connection.id, name: to_string(connection.name), count: count},
+      authorize?: false,
+      context: @engine
+    )
+    |> Ash.update!()
+
+    if is_nil(connection.skipping_since) do
+      connection
+      |> Ash.Changeset.for_update(:skipping, %{}, authorize?: false, context: @engine)
+      |> Ash.update!()
+    end
+
+    :telemetry.execute(@skipping, %{count: count}, %{
+      site_id: workflow.site_id,
+      workflow_id: workflow.id,
+      connection_id: connection.id
+    })
+  end
+
+  @doc """
+  A run's call through `connection` was taken: when the connection was refused before (its
+  `refused_at` or `skipping_since`, on the row the call read), it works again (`cleared/1`).
+  Nothing to read or write otherwise.
+  """
+  @spec answered(Connection.t()) :: :ok
+  def answered(%Connection{refused_at: nil, skipping_since: nil}), do: :ok
+  def answered(%Connection{} = connection), do: cleared(connection)
+
+  @doc """
+  `connection` works again: its streaks are deleted, every workflow it skips starts runs again,
+  and its own `skipping_since` is cleared. Three writes, each only of the rows it changes.
+  """
+  @spec cleared(Connection.t()) :: :ok
+  def cleared(%Connection{id: id, site_id: site_id}) do
+    opts = [tenant: site_id, authorize?: false, context: @engine, return_errors?: true]
+
+    RefusedStreak
+    |> Ash.Query.filter(connection_id == ^id)
+    |> Ash.bulk_destroy!(:destroy, %{}, opts ++ [strategy: [:atomic, :stream]])
+
+    %{records: workflows} =
+      Workflow
+      |> Ash.Query.filter(skipping_connection_id == ^id)
+      |> Ash.bulk_update!(
+        :stop_skipping,
+        %{},
+        opts ++ [strategy: [:stream], return_records?: true, notify?: true]
+      )
+
+    Connection
+    |> Ash.Query.filter(id == ^id and not is_nil(skipping_since))
+    |> Ash.bulk_update!(:working, %{}, opts ++ [strategy: [:atomic, :stream], notify?: true])
+
+    :telemetry.execute(@working, %{workflows: length(workflows || [])}, %{
+      site_id: site_id,
+      connection_id: id
+    })
+  end
+
+  @doc """
+  Why a start of a workflow was skipped: "The connection X was refused N times in a row." The
+  workflow's `skipping_name` and `skipping_count`.
+  """
+  @spec note(map()) :: String.t()
+  def note(%{skipping_name: name, skipping_count: count}),
+    do:
+      ngettext(
+        ~s(The connection "%{name}" was refused once, so this start was skipped.),
+        ~s(The connection "%{name}" was refused %{count} times in a row, so this start was skipped.),
+        count || 1,
+        name: name
+      )
+end

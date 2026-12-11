@@ -37,7 +37,9 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
   A run of a workflow the connection is not for fails with "This connection may not be used
   here."; the run's workflow is read (its project and owner) only when the connection names who
-  may use it, and the last minute's calls are counted only when it has a limit.
+  may use it, and the last minute's calls are counted only when it has a limit. Such a refusal
+  (`:not_here`, `:unattended`) counts toward the workflow skipping its runs while the connection
+  is refused (`MishkaAutomation.Connection.Skips`, ADR 0020).
   """
 
   use Ash.Resource.Actions.Implementation
@@ -47,8 +49,10 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
   alias Ash.Error.Action.InvalidArgument
   alias MishkaAutomation.{Connection, ConnectionCall, Plugins, Run, Workflow}
+  alias MishkaAutomation.Connection.Skips
 
   @salt "mishka automation connection"
+  @final [:not_here, :unattended]
 
   @doc "`secret` sealed for a connection's row (`MishkaCmsCore.Settings.seal/2`, under its own purpose)."
   @spec seal(String.t()) :: String.t()
@@ -61,7 +65,10 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
     with {:ok, connection} <- found(run.site_id, name),
          {:ok, kind} <- usable(connection),
-         :ok <- allowed(connection, run.started_by_kind, fn -> workflow_of(run) end),
+         :ok <-
+           connection
+           |> allowed(run.started_by_kind, fn -> workflow_of(run) end)
+           |> counted(connection, run),
          :ok <- in_limit(connection),
          {:ok, address} <- address(connection, arguments[:url]),
          {:ok, secret} <- opened(connection) do
@@ -81,6 +88,14 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
         {:error, InvalidArgument.exception(field: :name, message: sentence, vars: [why: why])}
     end
   end
+
+  # A refusal of "Who may use it" counts toward the workflow skipping its runs (ADR 0020).
+  defp counted({:error, why, _sentence} = refused, connection, run) when why in @final do
+    Skips.refused(connection, run.workflow_id)
+    refused
+  end
+
+  defp counted(allowed, _connection, _run), do: allowed
 
   @doc """
   The request a test of `connection` sends (`MishkaAutomation.Resources.Changes.TestConnection`):

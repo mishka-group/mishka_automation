@@ -29,7 +29,12 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     7. the workflow was not started more than the site's `per_minute` times by its triggers in
        the last minute, else `skipped`;
     8. someone to run as: the workflow's owner, else the person who added the trigger, else
-       `failed`.
+       `failed`;
+    9. the workflow does not skip its runs while a connection is refused (its
+       `skipping_connection_id`, ADR 0020, `MishkaAutomation.Connection.Skips`), else the start
+       is kept as a run in the state `skipped`, already ended, whose error and the signal's note
+       name the connection, and the signal is `skipped`. Such a run holds no slot and can be run
+       again from its page.
 
   Every fire that passes is its own run, isolated from the others. The workflow runs at most
   `max_parallel_runs` at once, and its site at most its "Runs at once on this site"
@@ -79,6 +84,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   require Ash.Query
 
+  alias MishkaAutomation.Connection.Skips
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.{Plugins, Run, Signal}
   alias MishkaAutomation.Settings.{Defaults, Switch}
@@ -118,7 +124,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
              :ok <- not_repeated(trigger, given[:event_id], given[:once]),
              :ok <- not_too_often(workflow),
              {:ok, actor} <- runs_as(workflow, trigger) do
-          start(workflow, trigger, module, actor, Map.put(given, :hold, hold(workflow)))
+          start(workflow, trigger, module, actor, turn(given, workflow))
         end
 
       {outcome, note, run} = said(result)
@@ -317,6 +323,13 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
     end
   end
 
+  # A workflow that skips its runs while a connection is refused keeps its start as a `skipped`
+  # run (ADR 0020), read from the workflow already read: no slot is counted for it.
+  defp turn(given, %{skipping_connection_id: nil} = workflow),
+    do: Map.put(given, :hold, hold(workflow))
+
+  defp turn(given, workflow), do: Map.put(given, :skipped, Skips.note(workflow))
+
   defp runs_as(%{owner_id: id}, _trigger) when is_binary(id), do: person(id)
   defp runs_as(_workflow, %{created_by_id: id}) when is_binary(id), do: person(id)
 
@@ -343,12 +356,14 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
           label: trigger.title,
           start_key: trigger.start_key,
           hold: given[:hold],
+          skipped: given[:skipped],
           signal_depth: given[:depth]
         }
       }
     )
     |> case do
       {:ok, %{state: :held} = run} -> held(run, trigger)
+      {:ok, %{state: :skipped} = run} -> {:skipped, run.error, run}
       {:ok, run} -> {:started, nil, run}
       {:error, error} -> {:failed, sentence(error)}
     end
@@ -385,7 +400,9 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   defp sentence(error) when is_exception(error), do: Exception.message(error)
   defp sentence(_error), do: gettext("The run could not start.")
 
-  defp said({outcome, _note, _run} = said) when outcome in [:started, :queued], do: said
+  defp said({outcome, _note, _run} = said) when outcome in [:started, :queued, :skipped],
+    do: said
+
   defp said({outcome, note}), do: {outcome, note, nil}
 
   defp store(trigger, workflow, source, outcome, note, run, given) do

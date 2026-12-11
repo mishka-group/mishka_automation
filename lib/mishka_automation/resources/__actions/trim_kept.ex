@@ -29,7 +29,7 @@ defmodule MishkaAutomation.Resources.Actions.TrimKept do
   alias MishkaAutomation.{RunEvent, StepRun}
 
   @trimmed [:mishka_cms, :automation_journal, :kept_trimmed]
-  @ended [:succeeded, :failed, :cancelled]
+  @ended [:succeeded, :failed, :cancelled, :skipped]
 
   @doc "The telemetry event of a trim, see the moduledoc."
   @spec trimmed_event() :: [atom()]

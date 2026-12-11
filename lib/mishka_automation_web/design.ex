@@ -122,9 +122,10 @@ defmodule MishkaAutomationWeb.Design do
   def workflow_state_meaning(:archived),
     do: gettext("Starts nothing and is hidden from the list.")
 
-  @doc "The nine states of one run."
+  @doc "The ten states of one run."
   @spec run_states() :: [atom()]
-  def run_states, do: [:held, :run, :wait, :timer, :fail, :ok, :asked, :stopped, :sandbox]
+  def run_states,
+    do: [:held, :run, :wait, :timer, :fail, :ok, :asked, :stopped, :skipped, :sandbox]
 
   @spec run_state(atom()) :: entry()
   def run_state(:held), do: entry(:mute, gettext("Waits its turn"))
@@ -135,6 +136,7 @@ defmodule MishkaAutomationWeb.Design do
   def run_state(:ok), do: entry(:ok, gettext("Finished well"))
   def run_state(:asked), do: entry(:ok, gettext("Finished, asked a person"), dot: "bg-[#e0a23a]")
   def run_state(:stopped), do: entry(:mute, gettext("Stopped"))
+  def run_state(:skipped), do: entry(:mute, gettext("Skipped"))
   def run_state(:sandbox), do: entry(:blue, gettext("Sandbox"))
 
   @doc "The seven kinds of step, each with its tile colour and icon."

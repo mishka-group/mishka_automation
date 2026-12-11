@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueAdvance do
   its record alone, not by who queued it, so the trigger's scheduler (no actor) adds nothing while
   the person's start (their actor) is queued or running. Two jobs of one run would both run its
   first step. A held run (`MishkaAutomation.Run`'s "Held runs") is queued only once it is
-  released.
+  released; a `skipped` one (ADR 0020) never.
   """
 
   use Ash.Resource.Change
@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.EnqueueAdvance do
   @impl true
   def change(changeset, _opts, context) do
     Ash.Changeset.after_action(changeset, fn _changeset, run ->
-      if run.state != :held, do: enqueue(run, context.actor)
+      if run.state not in [:held, :skipped], do: enqueue(run, context.actor)
       {:ok, run}
     end)
   end

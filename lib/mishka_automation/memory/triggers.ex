@@ -6,8 +6,9 @@ defmodule MishkaAutomation.Memory.Triggers do
   @moduledoc """
   What a trigger's call needs of its trigger and its workflow, kept in memory (#142, ADR 0017),
   so a webhook of a memory workflow reads no row: the trigger (its settings, switch, sealed
-  secret) and its workflow's `state`, `level`, `live_mode`, `live_version_id` and
-  `memory_at_once` and `memory_state`.
+  secret) and its workflow's `state`, `level`, `live_mode`, `live_version_id`,
+  `memory_at_once`, `memory_state` and whether it skips its runs while a connection is refused
+  (`skipping_connection_id`, `skipping_name`, `skipping_count`, ADR 0020).
 
   `entry/2` answers the kept entry of a trigger, or reads it once (one query, the trigger with its
   workflow) and keeps it for 30 seconds; then the one caller that wins the entry's time
@@ -92,7 +93,17 @@ defmodule MishkaAutomation.Memory.Triggers do
     |> Ash.Query.for_read(:engine_read)
     |> Ash.Query.filter(id == ^id)
     |> Ash.Query.load(
-      workflow: [:state, :level, :live_mode, :live_version_id, :memory_at_once, :memory_state]
+      workflow: [
+        :state,
+        :level,
+        :live_mode,
+        :live_version_id,
+        :memory_at_once,
+        :memory_state,
+        :skipping_connection_id,
+        :skipping_name,
+        :skipping_count
+      ]
     )
     |> Ash.read_one(tenant: site_id, context: @engine, authorize?: false)
     |> kept(site_id, now)
@@ -122,7 +133,10 @@ defmodule MishkaAutomation.Memory.Triggers do
       :live_mode,
       :live_version_id,
       :memory_at_once,
-      :memory_state
+      :memory_state,
+      :skipping_connection_id,
+      :skipping_name,
+      :skipping_count
     ]
 
   @doc """
