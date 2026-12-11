@@ -131,7 +131,7 @@ SPDX-License-Identifier: Apache-2.0
 <main>
 <h1>The workflow builder, step by step</h1>
 <p class="lead">This guide walks through every part of the Mishka Automation workflow builder, in the order you meet it. Each screenshot comes from the running app. Each label, option and default also comes from the app or from the source in <code>lib/</code>. Where the screen and the code disagree, or something is missing, it is listed in <a href="#gaps">Known gaps</a>.</p>
-<p class="meta">Taken on 2026-12-10 from the dev site at <code>localhost:4030</code>, level 1 workflows, signed in as a master. The demo is the dev workflow "Lua demo: score and retry". Every other screenshot uses a scratch workflow named "Builder guide scratch".</p>
+<p class="meta">Taken on 2026-12-10 and 2026-12-11 from the dev site at <code>localhost:4030</code>, level 1 workflows, signed in as a master, in a 1440 pixel wide window. The demo is the dev workflow "Lua demo: score and retry". The pictures retaken on 2026-12-11 (the Library, the step Setups with their chips, the value picker, Tidy up, the latest run, the Lua autocomplete, the group level, the loop dialogs and the loop pipe, the any-way events and the sandbox notes) use a scratch workflow named "E2E l1 builder guide" on a site that may also write Elixir, so their code boxes show <strong>Written in</strong>. The older ones use a scratch workflow named "Builder guide scratch".</p>
 
 <!-- 1 -->
 <h2 id="layout">1. Where it lives and the layout</h2>
@@ -170,7 +170,7 @@ SPDX-License-Identifier: Apache-2.0
     <tr><td>Top bar, left</td><td>Back arrow, the breadcrumb "Workflows" then the name, the project chip, the save state ("Saved" and the time), the <strong>Drafts and versions</strong> badge ("Draft, never published" before the first publish), the <strong>level badge</strong> ("L1 &middot; asks every time"), and the problems badge ("3 to fix" or "1 warning").</td></tr>
     <tr><td>Top bar, right</td><td><strong>&bull;&bull;&bull; More</strong>, the view switch <strong>Canvas / Outline / Code</strong>, <strong>Try in the sandbox</strong>, the <strong>History</strong> icon, and <strong>Publish v1</strong> with a menu of more ways.</td></tr>
     <tr><td>Left rail</td><td>Two tabs, <strong>Library</strong> and <strong>Inspector</strong>. A dot on the Inspector tab means something is selected. The arrow folds the rail.</td></tr>
-    <tr><td>Canvas toolbar</td><td>Undo and redo, <strong>+ Group</strong>, <strong>+ Condition</strong>, <strong>+ Loop</strong>, <strong>Tidy up</strong> (the canvas flows top to bottom: it lays groups out in rows, and pipes leave a group's foot and enter the next one's head), and <strong>Hide the latest run</strong>.</td></tr>
+    <tr><td>Canvas toolbar</td><td>Undo and redo, <strong>+ Group</strong>, <strong>+ Condition</strong>, <strong>+ Loop</strong>, <strong>Tidy up</strong> (the canvas flows top to bottom: it lays groups out in rows, and pipes leave a group's foot and enter the next one's head), and <strong>Hide the latest run</strong> (it reads <strong>Show the latest run</strong> while hidden).</td></tr>
     <tr><td>Right rail</td><td>Three tabs: <strong>Layers</strong> (every group, step and pipe as a tree, with Find), <strong>Assistant</strong>, and <strong>Audit</strong> (with a count badge).</td></tr>
     <tr><td>Bottom run bar</td><td>"no run yet &middot; try it in the sandbox to see one here", or the latest run with its result and <strong>Open the run</strong>.</td></tr>
     <tr><td>Minimap</td><td>Bottom right of the canvas, with zoom out, the zoom level, zoom in and <strong>fit</strong>.</td></tr>
@@ -181,6 +181,26 @@ SPDX-License-Identifier: Apache-2.0
 <figure>
   <img src="images/editor-schedule-set.webp" loading="lazy" alt="The editor after the Schedule trigger was chosen: the Start group's first card now reads Schedule, and the Inspector shows its settings.">
   <figcaption>After choosing Schedule for the first start.</figcaption>
+</figure>
+
+<h4 id="tidy-up">Tidy up and the latest run</h4>
+<p><strong>Tidy up</strong> lays every group out again, top to bottom in the order the pipes run, with a loop drawn on the side, and fits the canvas to the view. Undo puts the old places back.</p>
+<figure>
+  <img src="images/canvas-before-tidy-up.webp" loading="lazy" alt="A workflow whose groups were dragged around by hand: four groups at odd places with pipes crossing, at 70 percent zoom.">
+  <figcaption>Before Tidy up: groups placed by hand.</figcaption>
+</figure>
+<figure>
+  <img src="images/canvas-after-tidy-up.webp" loading="lazy" alt="The same workflow after Tidy up: Start, Fetch and score, Checks and Tell and hand on in one column from top to bottom, and the orange loop Score again on the right side.">
+  <figcaption>After Tidy up: one column, the loop on the side.</figcaption>
+</figure>
+<p>After a run, each step on the canvas carries a dot in the colour of how it ended in the latest run, green for a step that finished well. <strong>Hide the latest run</strong> takes the dots away so the canvas shows the draft alone; the button then reads <strong>Show the latest run</strong>. The bottom bar still names the run.</p>
+<figure>
+  <img src="images/canvas-latest-run-shown.webp" loading="lazy" alt="The canvas with the latest run shown: each step card has a green dot, and the bottom bar reads run 01a265b8, It finished well in 2 s, with Open the run.">
+  <figcaption>The latest run shown on the canvas.</figcaption>
+</figure>
+<figure>
+  <img src="images/canvas-latest-run-hidden.webp" loading="lazy" alt="The same canvas with the latest run hidden: the step cards have no run dots and the toolbar button reads Show the latest run.">
+  <figcaption>The latest run hidden. The button now reads Show the latest run.</figcaption>
 </figure>
 
 <h4>The level badge</h4>
@@ -224,17 +244,29 @@ SPDX-License-Identifier: Apache-2.0
 <!-- 2 -->
 <h2 id="library">2. The Library</h2>
 <p>The Library is the left rail's first tab. It has a search box and four lists: Triggers, Logic, Actions, People and checks. Every tile has a tooltip.</p>
-<p><strong>How to add a step.</strong> Pick the tile, then press the group where it goes (the canvas says "Press a group to put it there, or Escape to put it back."). You can also drag the tile into a group's "Drop a step here" area. A <strong>trigger is not dragged</strong>: press it to change the chosen start's trigger. The Lua tile is shown muted and is pressed, not dragged, and it refuses people who lack the script permission.</p>
+<p><strong>How to add a step.</strong> Pick the tile, then press the group where it goes (a line at the foot of the Library says "Press a group to put it there, or Escape to put it back."). You can also drag the tile into a group's "Drop a step here" area. A <strong>trigger is not dragged</strong>: press it to change the chosen start's trigger. The Lua tile is shown muted and is pressed, not dragged, and it refuses people who lack the script permission.</p>
 <figure>
-  <img src="images/library-pick-hint.webp" loading="lazy" alt="The Library with a tile picked, and the canvas showing a hint that says to press a group to put it there, or Escape to put it back.">
+  <img src="images/library-pick-hint.webp" loading="lazy" alt="The Library with the Wait tile picked and outlined, and a hint at the foot of the Library that says to press a group to put it there, or Escape to put it back.">
   <figcaption>A tile is picked. Press a group, or press Escape.</figcaption>
 </figure>
 <figure>
-  <img src="images/library-full.webp" loading="lazy" alt="The Library scrolled to the end: People and checks with Check a web address, Ask for approval and Ask a question.">
-  <figcaption>The end of the Library.</figcaption>
+  <img src="images/library-full.webp" loading="lazy" alt="The top of the Library: Triggers (Schedule, Webhook, CMS event, Chat message, Signal, By hand, Add another start) and Logic (Wait, Choose a path, Fan out, For each, Join, Send a signal, Write to the log, Run another workflow, Change the data).">
+  <figcaption>The top of the Library: Triggers and Logic.</figcaption>
+</figure>
+<figure>
+  <img src="images/library-actions.webp" loading="lazy" alt="The Library scrolled down: the end of Logic, Actions (Call a web address, Run a Lua script, Notify people, Send an email, Use a CMS tool) and People and checks (Check a web address, Ask for approval, Ask a question).">
+  <figcaption>Actions, and People and checks.</figcaption>
 </figure>
 <p>Every step, once added, opens an Inspector with the same header (its name and type, and the buttons <strong>Rename</strong>, <strong>Move to another group</strong> and <strong>Remove the step</strong>) and four tabs: <strong>Setup</strong>, <strong>Guard</strong>, <strong>Sandbox</strong> and <strong>Logs</strong>. Setup is described per step below. The other three are the same for every step, in <a href="#step-tabs">their own section</a>.</p>
 <p>At the top of Setup two chips open a list in place. <strong>Uses from earlier steps</strong> lists the paths the step reads: each <code>{{path}}</code> in its settings, the rules of a Choose a path step and the list of a for-each step, each with the step it reads from. These are the same paths the Publish check judges, so a step that reads a step its start never passes is named there too. <strong>Gives to later steps</strong> lists what the step hands on, one path per value of its type's output, like <code>steps.fetch.output.status</code>, with the kind of each value. A step with a text setting has <strong>+ Value from a step</strong>. It opens a window with <strong>Value</strong>, a search over what the trigger and the steps before this one give (the step, the path and its kind), and <strong>Into</strong>, the setting to write it in. <strong>Add the value</strong> writes <code>{{path}}</code> at the end of that setting. A step inside a for-each group is not offered to steps outside it, and a step of a group whose steps run at the same time is not offered to the other steps of that group.</p>
+<figure>
+  <img src="images/step-value-chips.webp" loading="lazy" alt="A Call a web address step with both chips open: Uses from earlier steps lists input.order_id from the trigger, and Gives to later steps lists steps.fetch.output.status as a number and headers and body as any, with a + Value from a step button below.">
+  <figcaption>The two chips open on a Call a web address step.</figcaption>
+</figure>
+<figure>
+  <img src="images/value-picker.webp" loading="lazy" alt="The Value from a step window: a Value search with steps typed, a list of rows such as Fetch the order, steps.fetch.output.status, number, and an Into select below.">
+  <figcaption>The Value from a step window, searching what earlier steps give.</figcaption>
+</figure>
 <p>Remove asks first: "Remove the step? It leaves the draft. Steps after it that read its result will show a missing value until you fix them. The live version is not touched." A toast then offers Undo.</p>
 <figure>
   <img src="images/step-remove-confirm.webp" loading="lazy" alt="The confirm box for removing a step, with the text about steps after it showing a missing value and two buttons, Keep it and Remove it.">
@@ -272,8 +304,8 @@ SPDX-License-Identifier: Apache-2.0
   <figcaption>Webhook. The address is <code>/webhooks/automation/&lt;id&gt;/&lt;token&gt;</code>. The secret is sealed and shown once.</figcaption>
 </figure>
 <figure>
-  <img src="images/trig-event.webp" loading="lazy" alt="The Inspector for a CMS event trigger with the fields Event and Only when.">
-  <figcaption>CMS event.</figcaption>
+  <img src="images/trig-event-any-way.webp" loading="lazy" alt="The Inspector for a CMS event trigger: Which event, with any way typed in its search and a list of Page comment: created (any way), changed (any way) and created or changed (any way), each with its app:resource:action key; Only when and A change its own run makes below.">
+  <figcaption>CMS event, searching the "any way" events.</figcaption>
 </figure>
 <figure>
   <img src="images/trig-chat.webp" loading="lazy" alt="The Inspector for a Chat message trigger with the fields Channel and Starts with, and a card subtitle that reads By hand.">
@@ -344,6 +376,7 @@ SPDX-License-Identifier: Apache-2.0
   <h4>Run another workflow</h4>
   <p>"Starts another workflow of the site, waits for it to end, and hands on what it did." Example: an order workflow runs the shared "Check the stock" workflow and goes on with its answer.</p>
   <p>Settings: <strong>Workflow it runs</strong> (a search picker of the site's live workflows) and <strong>Input it starts with</strong>, names and values with <code>{{path}}</code> placeholders. The run it starts acts as the person this run acts as, says on its page which run started it, and this run's page lists the runs it started. No job runs while it waits. Outcomes: <code>succeeded</code>, or <code>failed</code> when the other run failed or was stopped. Output: that run's <code>run_id</code>, <code>state</code>, <code>error</code> and <code>steps</code> (read <code>steps.&lt;this step&gt;.output.steps.&lt;its step&gt;.output</code>). A workflow that is paused, or that the person may not run, fails the step. It counts in the chain of <strong>Workflows that start each other</strong>, so a workflow that runs itself stops at the site's limit. When this run's time limit comes first the step fails. The other run never outlives this one: when this run ends, is stopped (its Stop button) or runs out of time, the runs it started that still go are stopped too, all the way down. A sandbox run writes the step down and starts nothing.</p>
+  <figure><img src="images/step-subflow.webp" loading="lazy" alt="The Inspector for a Run another workflow step: the Uses and Gives chips, the five paths it gives (run_id, workflow_id, state, error, steps), and What it does with Workflow it runs set to a workflow and Input it starts with."><figcaption>Run another workflow.</figcaption></figure>
 </div>
 
 <div class="step-card" id="step-write-log">
@@ -357,6 +390,7 @@ SPDX-License-Identifier: Apache-2.0
   <h4>Change the data</h4>
   <p>"Picks, renames, joins, counts, sorts or filters values of the run, with no code." Example: count the posts a tool read and list their titles in one text.</p>
   <p>Settings: <strong>Values it makes</strong>, each a name and either a text with <code>{{path}}</code> placeholders (a placeholder alone keeps its value as it is, a list or a number) or one rule: <code>path</code> (pick or rename a value), <code>length</code> (how many items), <code>join</code> (a list as one text, with <code>with</code> between items and <code>field</code> to take one field of each), <code>sort</code> (with <code>by</code> a field) and <code>filter</code> (with <code>where</code> the fields an item must hold). Outcome: <code>ok</code>. Output: each value under its name, so a later step reads <code>steps.sum.output.count</code>. A path the run does not have leaves its name out; the step never fails on it. It changes nothing outside the run, so a sandbox run makes its values too.</p>
+  <figure><img src="images/step-transform.webp" loading="lazy" alt="The Inspector for a Change the data step: the Uses and Gives chips and Values it makes, holding a count rule."><figcaption>Change the data.</figcaption></figure>
 </div>
 
 <h3 id="actions">Actions</h3>
@@ -366,7 +400,7 @@ SPDX-License-Identifier: Apache-2.0
   <p>"Sends one HTTP request and passes the answer to the next step." Example: POST a message to a chat webhook.</p>
   <p>Settings: <strong>Connection</strong> (No connection, or a connection of the site; it signs the request, and the address may then be only a path), <strong>Method</strong> (GET, POST, PUT, PATCH, DELETE, HEAD), <strong>Address</strong> (required), <strong>Headers</strong>, <strong>Body</strong>, <strong>Wait at most (ms)</strong> (placeholder 10000) and <strong>Expected status codes</strong> (2xx when empty). A header that reads like a secret (Authorization, a token, a cookie) is refused: use a connection. Output: <code>status</code>, <code>headers</code> and <code>body</code> (decoded when it is JSON). A status outside the expected ones fails the step. Only http and https, never an address inside the network, and redirects are not followed. A GET or HEAD only reads. Any other method is an outside action, so a level 1 workflow asks first.</p>
   <p>Placeholders: the <strong>Address</strong>, the <strong>Body</strong> and each header's value may hold <code>{{path}}</code> placeholders, filled from the run when the step runs (and in a sandbox run's preview), for example <code>https://shop.example.com/orders/{{input.order_id}}</code>. The address must start with http:// or https:// as typed, never from a placeholder, and have a host (which may hold one); once filled, it passes the same check as any address, so a value that points it inside the network is refused, and with a connection the path stays under the connection's address. A body that is JSON is filled as JSON: a value inside quotes is escaped, so a quote in it cannot break the JSON, and a placeholder outside quotes is written as a JSON value (a text quoted, a number, a list or an object as it is). Any other body is filled as text. A header's value must still be one line once filled; header names are never filled.</p>
-  <figure><img src="images/step-http.webp" loading="lazy" alt="The Inspector for a Call a web address step: Connection, Method, Address, Headers, Body, Wait at most and Expected status codes."><figcaption>Call a web address.</figcaption></figure>
+  <figure><img src="images/step-http.webp" loading="lazy" alt="The Inspector for a Call a web address step named Fetch the order: the Uses and Gives chips with Uses open on input.order_id, + Value from a step, and Connection, Method and Address."><figcaption>Call a web address.</figcaption></figure>
 </div>
 
 <div class="step-card" id="step-lua">
@@ -376,7 +410,7 @@ SPDX-License-Identifier: Apache-2.0
 <pre><code>local data = input()
 return { received = data.input }</code></pre>
   <p>Outcome: <code>ok</code>. Output: <code>result</code> (what the script returned) and <code>log</code> (the lines it logged, at most 100). So a later step reads <code>steps.lua.output.result.score</code>.</p>
-  <figure><img src="images/step-lua-setup.webp" loading="lazy" alt="The Inspector for a Run a Lua script step: a code editor, Time limit and Memory limit fields, and the Test run section."><figcaption>Run a Lua script.</figcaption></figure>
+  <figure><img src="images/step-lua-setup.webp" loading="lazy" alt="The Inspector for a Run a Lua script step named Score it: the Uses and Gives chips, + Value from a step, and the Code editor with two lines of Lua."><figcaption>Run a Lua script.</figcaption></figure>
 </div>
 
 <div class="step-card" id="step-notify">
@@ -390,12 +424,14 @@ return { received = data.input }</code></pre>
   <h4>Send an email</h4>
   <p>"Sends one email through the site's mail provider." Example: welcome a person who signed up.</p>
   <p>Settings: <strong>Send to</strong>, <strong>Subject</strong> and <strong>Text</strong>, all required and all with <code>{{path}}</code> placeholders (<code>{{input.email}}</code>). The text is sent as plain text and as HTML, each blank line a new paragraph, every value escaped. Outcome: <code>sent</code>. Output: <code>to</code>, <code>subject</code> and a made line, "An email was sent to …", which the finished run lists under What it produced. The email is sent once, even when the step or its delivery runs again, and a site with no ready mail provider tries it again later. It reaches outside the site, so below level 4 it asks first, and a sandbox run writes the email down and sends nothing.</p>
+  <figure><img src="images/step-send-email.webp" loading="lazy" alt="The Inspector for a Send an email step named Email the buyer: the Uses and Gives chips, + Value from a step, and Send to, Subject and Text."><figcaption>Send an email.</figcaption></figure>
 </div>
 
 <div class="step-card" id="step-tool-call">
   <h4>Use a CMS tool</h4>
   <p>"Calls a tool of the Library, as its policy on the site allows." Example: publish a post once an approval says yes.</p>
   <p>Settings: <strong>Tool</strong> (its name in the Library, such as <code>blog:blog_post:publish</code>), <strong>What it hands the tool</strong> (names and values, with <code>{{path}}</code> placeholders; an update or a removal names its record by <code>id</code>) and <strong>Who answers when it asks first</strong> (the person the run acts as when empty). It obeys the Library each time it runs: a tool turned off, or set to Never, fails the step; Ask first opens a card and calls the tool once it is approved (refused, the step ends <code>rejected</code>); Without asking calls it at once. It runs as the run's person on the run's site, so the CMS's own permissions hold, and its own change does not start the same workflow again. Outcomes: <code>ok</code> or <code>rejected</code>. Output: the record the tool answered, a read's records under <code>records</code>, and a made line. A read is bounded: <strong>At most this many records</strong> (50 unless set, up to 500) are handed on, with how many there are in all under <code>count</code> and how many were left out under <code>more</code>; <strong>Only records made since</strong> (a time, or <code>{{input.since}}</code> from a schedule) reads only the newer ones. It is tried once: a repeat could call the tool twice. The workflow's Overview names the tool under What it uses, linked to its Tool page.</p>
+  <figure><img src="images/step-tool-call.webp" loading="lazy" alt="The Inspector for a Use a CMS tool step named Read the posts: the Uses and Gives chips, Tool set to blog:blog_post:read, and What it hands the tool."><figcaption>Use a CMS tool.</figcaption></figure>
 </div>
 
 <h3 id="people">People and checks</h3>
@@ -404,7 +440,7 @@ return { received = data.input }</code></pre>
   <h4>Check a web address</h4>
   <p>"Asks a web address once, and goes on as healthy or unhealthy." Example: ping the shop's home page every hour.</p>
   <p>Settings: <strong>Address</strong>, <strong>Address from an earlier step</strong> (a path such as <code>item</code> or <code>input.site</code>; it wins over Address), <strong>Expected status codes</strong> (200 to 399 when empty), <strong>Slowest answer allowed (ms)</strong> (2000 when empty), <strong>The page contains</strong> and <strong>Wait at most (ms)</strong> (placeholder 10000). Outcome: <code>healthy</code> or <code>unhealthy</code>. A server that cannot be reached is unhealthy, not a failure of the step. Output: <code>status</code>, <code>reason</code> and <code>latency_ms</code>.</p>
-  <figure><img src="images/step-health-check.webp" loading="lazy" alt="The Inspector for a Check a web address step: Address, Address from an earlier step, Expected status codes, Slowest answer allowed, The page contains and Wait at most."><figcaption>Check a web address.</figcaption></figure>
+  <figure><img src="images/step-health-check.webp" loading="lazy" alt="The Inspector for a Check a web address step: the Uses and Gives chips, then Address and Address from an earlier step."><figcaption>Check a web address.</figcaption></figure>
 </div>
 
 <div class="step-card" id="step-approval">
@@ -423,7 +459,7 @@ return { received = data.input }</code></pre>
 
 <h3 id="step-tabs">Every step: Guard, Sandbox and Logs</h3>
 <p><strong>Guard.</strong> A banner says what the step does at the workflow's level ("At level 1 this step: asks first"). Then <strong>When a person looks at this step</strong>: <em>By the level</em> (the default: the workflow's level decides, nothing extra), <em>Before</em> (a person approves before it runs, at every level), <em>After</em> (it runs, then a person looks at its result on a card before the run goes on; refused, the run stops there and the step is not run again) or <em>If it fails</em> (a person is asked only when it failed after its tries: approved, it is tried once more; refused, the failure goes on as its Guard and group say). A step can be stricter than the level, never looser. A step that asks a person itself, such as Approval or Ask a question, has no such row: its own card is the look. A sandbox try is never held. Then <strong>Timeout</strong> (default 300, "Seconds one attempt may run."), <strong>Tries</strong> (the first one and its retries, with backoff; left empty, the workflow's "When a step fails" decides) and <strong>If it still fails</strong>: Its group decides, Take the If-it-fails pipe, Carry on, Stop the run, or Ask a person.</p>
-<figure><img src="images/step-guard.webp" loading="lazy" alt="The Guard tab of a step: a banner about the level, Timeout, Tries and If it still fails."><figcaption>Guard.</figcaption></figure>
+<figure><img src="images/step-guard.webp" loading="lazy" alt="The Guard tab of a step: a banner that reads At level 1 this step: asks first, When a person looks at this step set to By the level, Timeout 300 and Tries."><figcaption>Guard.</figcaption></figure>
 <p><strong>Sandbox.</strong> "In a sandbox run" has two choices: <strong>Run it as usual</strong> (<code>record</code>) or <strong>Answer with my outcome</strong> (<code>answer</code>), so a step that would call outside can be given a made-up outcome while you try the workflow.</p>
 <figure><img src="images/step-sandbox-tab.webp" loading="lazy" alt="The Sandbox tab of a step with the choices Run it as usual and Answer with my outcome."><figcaption>Sandbox.</figcaption></figure>
 <p><strong>Logs.</strong> What the step did in its latest runs: tiles for how many finished well, the usual time and the cost of a run. Before any run it says "This step has not run yet."</p>
@@ -443,7 +479,7 @@ return { received = data.input }</code></pre>
     <tr><td><strong>How its steps run</strong></td><td><strong>In order</strong> (<code>in_order</code>): one after the other. <strong>Together</strong> (<code>together</code>, badge "at the same time"): every step starts at once. <strong>For each item</strong> (<code>for_each</code>, badge "for each item"): the steps run once for each item of a list, and a field "The list it goes through" appears (for example <code>steps.fetch.output.items</code>). Next to it, <strong>How many times</strong> runs the group a fixed number of times with no list (<code>rules.times</code>, 1 up to the group's items limit; the Audit refuses more): each run is on its own and reads <code>item</code> (1 up to the count) and <code>index</code> (0 up), and the next group reads every answer, in order, at <code>steps.&lt;group&gt;__join.output</code>. Typing one of the two clears the other.</td></tr>
     <tr><td><strong>Inside group</strong></td><td>"None: on the canvas", or another group. A group inside another runs as one step of it. It has no pipes. Its result goes back to its parent.</td></tr>
     <tr><td><strong>If a step fails</strong></td><td>Stop, or Carry on.</td></tr>
-    <tr><td><strong>Done when</strong> (Together and For each only)</td><td><strong>Every branch</strong> (<code>all</code>): once every branch has finished, a refused one too. <strong>A number of them</strong> (<code>count</code>): once that many succeeded, 1 being any one, and a refused one never counts. <strong>Enough approvals</strong> (<code>approvals</code>): once that many were approved, and too many refused fails the group. <strong>A Lua expression</strong> (<code>script</code>): see below.</td></tr>
+    <tr><td><strong>Done when</strong> (Together and For each only)</td><td><strong>Every branch</strong> (<code>all</code>): once every branch has finished, a refused one too. <strong>A number of them</strong> (<code>count</code>): once that many succeeded, 1 being any one, and a refused one never counts. <strong>Enough approvals</strong> (<code>approvals</code>): once that many were approved, and too many refused fails the group. <strong>An expression</strong> (<code>script</code>): see below.</td></tr>
     <tr><td><strong>Retry the group</strong> and <strong>Then</strong></td><td>How many times to run the group again after it failed, and what happens after that: Take the If-it-fails pipe, Carry on, Stop the run, or Ask a person.</td></tr>
     <tr><td><strong>At most at once</strong></td><td>How many branches run at the same time.</td></tr>
     <tr><td><strong>Time limit</strong></td><td>"Seconds, waits included; 0 is no limit."</td></tr>
@@ -470,6 +506,10 @@ return { received = data.input }</code></pre>
   <img src="images/group-for-each.webp" loading="lazy" alt="The Inspector of a For each item group, with the field The list it goes through and a placeholder steps.fetch.output.items.">
   <figcaption>For each item.</figcaption>
 </figure>
+<figure>
+  <img src="images/group-level.webp" loading="lazy" alt="The lower part of a group's Inspector: At most at once, Time limit, Level for this group set to Same as the workflow (1) with the sentence that its steps wait for a person as that level says, and Note.">
+  <figcaption>Level for this group.</figcaption>
+</figure>
 
 <h3>Done when: an expression</h3>
 <p>Choose <strong>An expression</strong> and an editor appears: "Done when this expression is true". It is written in Lua. When a master has turned another script language on for the site, such as Elixir, and you hold its permission, a <strong>Written in</strong> select shows above the editor, and the editor highlights and completes in the language it names as soon as it changes; a site with Lua alone never shows it. The expression reads six numbers:</p>
@@ -486,8 +526,8 @@ return { received = data.input }</code></pre>
 </table>
 <p>Example from the screen: <code>ok - refused &gt;= 2 and failed == 0</code>. Only <code>true</code> counts as true. Anything else is false. When every branch has ended and it still says false, the group fails. In Lua the expression is one Lua expression, at most 500 characters, with no <code>--</code> comment, and it calls nothing. Writing it needs the script permission, and another language its own. The button "What the expression reads" lists these names.</p>
 <figure>
-  <img src="images/group-done-when-lua.webp" loading="lazy" alt="The Done when select set to A Lua expression, with the Lua editor, the sentence that lists total, needed, ok, refused, failed and open, and a What the expression reads button.">
-  <figcaption>Done when, with a Lua expression.</figcaption>
+  <img src="images/group-done-when-lua.webp" loading="lazy" alt="The Done when select set to An expression, a Written in select set to Lua, the editor holding ok - refused >= 2 and failed == 0, and the sentence that lists total, needed, ok, refused, failed and open.">
+  <figcaption>Done when, with an expression written in Lua.</figcaption>
 </figure>
 
 <!-- 4 -->
@@ -518,9 +558,9 @@ return { received = data.input }</code></pre>
 <p>Press a pipe's label for a menu: Add a step here, Edit the condition, Reset the route, Make it always, Make it a condition, Make it the success path, Make it the failure path, Remove.</p>
 
 <h3 id="condition">+ Condition</h3>
-<p>The toolbar button opens "Add a condition and a pipe". It has <strong>From group</strong> and <strong>To group</strong>, then <strong>When this value</strong> (a list of what earlier steps hand on, such as "By hand &middot; what it started with", or "Run a Lua script &middot; result"), <strong>Is</strong> (is equal to, is not equal to, is more than, is at least, is less than, is at most, contains, is one of (a, b, c), is empty, is not empty), <strong>Compared with</strong> and <strong>Name on the pipe</strong>. It ends: "It goes into the draft. Nothing is live until you publish."</p>
+<p>The toolbar button opens "Add a condition and a pipe". It has <strong>From group</strong> and <strong>To group</strong>, then <strong>When this value</strong> (a list of what earlier steps hand on, such as "By hand &middot; what it started with", or "Run a Lua script &middot; result"), <strong>Path in it</strong> (optional: a key inside the value, dots between the keys, such as <code>result.level</code>; empty takes the whole value), <strong>Is</strong> (is equal to, is not equal to, is more than, is at least, is less than, is at most, contains, is one of (a, b, c), is empty, is not empty), <strong>Compared with</strong> and <strong>Name on the pipe</strong>. It ends: "It goes into the draft. Nothing is live until you publish."</p>
 <figure>
-  <img src="images/dialog-condition.webp" loading="lazy" alt="The dialog Add a condition and a pipe, with From group, To group, When this value, Is, Compared with and Name on the pipe, and the buttons Add the pipe and Cancel.">
+  <img src="images/dialog-condition.webp" loading="lazy" alt="The dialog Add a condition and a pipe, with From group, To group, When this value, Path in it, Is, Compared with and Name on the pipe, and the buttons Add the pipe and Cancel.">
   <figcaption>The + Condition dialog.</figcaption>
 </figure>
 
@@ -535,35 +575,40 @@ return { received = data.input }</code></pre>
   <img src="images/dialog-loop-value.webp" loading="lazy" alt="The Add a loop dialog with Go round again when set to A value compares, and the value, operator and Compared with fields.">
   <figcaption>The loop dialog, "A value compares".</figcaption>
 </figure>
-<p>After the loop is made, its <strong>Pipe</strong> tab in the Inspector shows the same <strong>When</strong> line as a condition pipe: it holds the value the loop compares to go round again. Clear it and the loop always goes back, up to its cap. A Lua loop has no such line; its expression is edited where it was made.</p>
+<p>After the loop is made, its <strong>Pipe</strong> tab in the Inspector shows the same <strong>When</strong> line as a condition pipe: it holds the value the loop compares to go round again. Clear it and the loop always goes back, up to its cap. A loop while an expression has no such line: its Inspector shows <strong>Written in</strong> and the editor instead.</p>
 <figure>
-  <img src="images/dialog-loop-lua.webp" loading="lazy" alt="The Add a loop dialog with A Lua expression is true chosen: a Lua editor and the sentence that says it reads round, input, steps and trigger and calls nothing.">
-  <figcaption>The loop dialog, "A Lua expression is true".</figcaption>
+  <img src="images/dialog-loop-lua.webp" loading="lazy" alt="The Add a loop dialog from Checks to Fetch and score with An expression is true chosen: Written in set to Lua, the editor holding failed > 0, and the sentence that says it reads round, input, steps and trigger and calls nothing.">
+  <figcaption>The loop dialog, "An expression is true", written in Lua.</figcaption>
 </figure>
 <figure>
   <img src="images/dialog-loop-filled.webp" loading="lazy" alt="The Add a loop dialog filled in: From group, To group, a name, and the number of rounds.">
   <figcaption>The loop dialog, filled in.</figcaption>
 </figure>
 <figure>
-  <img src="images/canvas-loop-added.webp" loading="lazy" alt="The canvas after a loop was added: a dashed orange line from the lower group back to the first, with a label that reads like Try again, max 3.">
+  <img src="images/canvas-loop-added.webp" loading="lazy" alt="The canvas after a loop was added: a dashed orange line from the lower group back to the first, with a label that reads like Try again, max 3 (taken before the label became at most 3 runs).">
   <figcaption>A loop on the canvas: dashed and orange, going back.</figcaption>
 </figure>
 
 <h4>The loop pipe Inspector</h4>
-<p>Choose <strong>Loop</strong> ("A run goes back, at most a few rounds") or <strong>Loop while Lua</strong> ("A run goes back while a short Lua expression says true, at most a few rounds"). Then:</p>
+<p>Choose <strong>Loop</strong> ("A run goes back, at most a few rounds") or <strong>Loop while an expression</strong> ("A run goes back while a short expression says true, at most a few rounds"). Then:</p>
 <ul>
   <li><strong>At most this many runs</strong>, the cap: the runs of the group, the first one counted ("The runs of the group, the first one counted: 4 means 4 runs, so the run goes back 3 times."). The pipe's label reads "At most 4 runs", or its name with ", at most 4 runs".</li>
   <li><strong>When the rounds are used up</strong>: "Take the next pipe" (<code>pipe</code>) or "Fail the run" (<code>fail</code>).</li>
-  <li>For Loop while Lua, the editor, with the text "The rounds above still cap it."</li>
+  <li><strong>Keep every round</strong> (below).</li>
+  <li>For Loop while an expression, <strong>Written in</strong> (when the site offers more than one language) and the editor "Go round again while this expression is true".</li>
   <li><strong>Name on the pipe</strong>.</li>
 </ul>
 <figure>
-  <img src="images/pipe-loop-inspector-menu.webp" loading="lazy" alt="The Inspector of a loop pipe named Try again, max 3 with the choices Loop and Loop while Lua, rounds, When the rounds are used up and a name; the pipe's context menu is open over the canvas.">
-  <figcaption>A loop pipe, with its context menu.</figcaption>
+  <img src="images/pipe-loop-inspector-menu.webp" loading="lazy" alt="The Inspector of the loop pipe Score again, at most 3 runs with Loop while an expression chosen, At most this many runs 3, Keep every round and When the rounds are used up; the pipe's menu is open over the canvas with Add a step here, Edit the condition, Reset the route, the four Make it choices and Remove.">
+  <figcaption>A loop pipe, with its menu.</figcaption>
+</figure>
+<figure>
+  <img src="images/pipe-loop-written-in.webp" loading="lazy" alt="The lower part of the loop pipe Inspector: Keep every round, When the rounds are used up set to Take the next pipe, Written in set to Lua, and the editor holding round < 2.">
+  <figcaption>A loop while an expression: Written in and its editor.</figcaption>
 </figure>
 
 <h4>Reading a loop label</h4>
-<p>The canvas label is "<em>name</em>, at most <em>N</em> runs" ("At most <em>N</em> runs" with no name, as on its badge). "Score again, at most 3 runs" means the pipe is named "Score again" and its group runs at most 3 times, the first run counted, so the run goes back at most twice. The cap is a safety limit. The Lua expression usually stops the loop first (section 6). (The pictures in this guide were taken before the label changed, so they still read "max 3".)</p>
+<p>The canvas label is "<em>name</em>, at most <em>N</em> runs" ("At most <em>N</em> runs" with no name, as on its badge). "Score again, at most 3 runs" means the pipe is named "Score again" and its group runs at most 3 times, the first run counted, so the run goes back at most twice. The cap is a safety limit. The expression usually stops the loop first (section 6). (The demo pictures and the "loop added" picture were taken before the label changed, so they still read "max 3".)</p>
 
 <h4>Keep every round</h4>
 <p>A loop pipe's Inspector has <strong>Keep every round</strong> (<code>keep_rounds</code>). Off, a step the loop runs again keeps only its last round at <code>steps.&lt;id&gt;</code>. On, it also keeps every round, in order, at <code>steps.&lt;id&gt;.rounds</code>: one entry per round with <code>round</code> (1 the first time), <code>outcome</code> and <code>output</code>, so the group after the loop reads all of them. Every step reads <code>round</code> (in <code>input()</code>, a condition's path, or <code>{{round}}</code> in a setting): how many times it has run in this run, 1 the first time. The Lua loop expression's own <code>round</code> stays the rounds already gone, 0 the first time.</p>
@@ -578,10 +623,14 @@ return { received = data.input }</code></pre>
   <tbody>
     <tr><td>The <strong>Run a Lua script</strong> step</td><td>A script. It returns a table that becomes the step's <code>result</code>.</td><td><code>input()</code>, <code>settings()</code>, <code>log(text)</code>, and the <code>automation.*</code> calls.</td></tr>
     <tr><td>A group's <strong>Done when</strong></td><td>One expression that says whether the group is done.</td><td><code>total</code>, <code>needed</code>, <code>ok</code>, <code>refused</code>, <code>failed</code>, <code>open</code>. Calls nothing.</td></tr>
-    <tr><td>A <strong>Loop while Lua</strong> pipe</td><td>One expression that says whether to go round again.</td><td><code>round</code>, <code>input</code>, <code>steps</code>, <code>trigger</code>. Calls nothing. <code>round</code> is how many rounds have gone, 0 the first time.</td></tr>
+    <tr><td>A <strong>Loop while an expression</strong> pipe</td><td>One expression that says whether to go round again.</td><td><code>round</code>, <code>input</code>, <code>steps</code>, <code>trigger</code>. Calls nothing. <code>round</code> is how many rounds have gone, 0 the first time.</td></tr>
   </tbody>
 </table>
-<p>The two expressions run in a fresh sandbox: at most 1,000 instructions, 1 KB strings, 20 nested calls, at most 500 characters, no <code>--</code> comment. Writing any of the three needs the permission <code>admin:dashboard:automation:script</code>. A site can also turn Lua off, and then every script step fails with a sentence that says so. The code editors complete the names that place may use.</p>
+<p>The two expressions run in a fresh sandbox: at most 1,000 instructions, 1 KB strings, 20 nested calls, at most 500 characters, no <code>--</code> comment. Writing any of the three needs the permission <code>admin:dashboard:automation:script</code>. A site can also turn Lua off, and then every script step fails with a sentence that says so. The code editors complete the names that place may use: type <code>automation.</code> in a script step and a list offers <code>automation.runs.list</code> and <code>automation.workflows.list</code>, each with a line on what it does.</p>
+<figure>
+  <img src="images/lua-autocomplete.webp" loading="lazy" alt="The Lua step editor with automation. typed and a list under it offering automation.runs.list and automation.workflows.list, the first with the note Lists the site's run records.">
+  <figcaption>The editor completes what a script may call.</figcaption>
+</figure>
 
 <h3 id="lua-input">What input() returns</h3>
 <p><code>input()</code> returns a copy of the run's data as one table with the keys <code>input</code>, <code>steps</code>, <code>trigger</code> and <code>round</code> (and <code>item</code> and <code>index</code> inside a For each group). Changing the copy changes nothing in the run.</p>
@@ -646,7 +695,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 
 <h3>Step 2: "Check twice" (Together)</h3>
-<p>The second group runs <strong>Together</strong> (badge "at the same time"). It holds two Write to the log steps. The first writes "First check done" at level info. The second writes "Second check done". <strong>Done when</strong> is <strong>A Lua expression</strong> with <code>ok &gt;= 2</code>: the group is done when two branches finished well.</p>
+<p>The second group runs <strong>Together</strong> (badge "at the same time"). It holds two Write to the log steps. The first writes "First check done" at level info. The second writes "Second check done". <strong>Done when</strong> is <strong>An expression</strong> (pictured as "A Lua expression"), written in Lua, with <code>ok &gt;= 2</code>: the group is done when two branches finished well.</p>
 <figure>
   <img src="images/demo-check-twice-group.webp" loading="lazy" alt="The Inspector of the Check twice group: How its steps run is Together, and Done when is A Lua expression.">
   <figcaption>"Check twice", top.</figcaption>
@@ -661,7 +710,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 
 <h3>Step 3: the pipe and the loop</h3>
-<p>A grey "Always" pipe goes from Start to Check twice. The loop "Score again, at most 3 runs" (pictured as "max 3") goes back from Check twice to Start. It is a <strong>Loop while Lua</strong> with this expression:</p>
+<p>A grey "Always" pipe goes from Start to Check twice. The loop "Score again, at most 3 runs" (pictured as "max 3") goes back from Check twice to Start. It is a <strong>Loop while an expression</strong> (pictured as "Loop while Lua") with this expression:</p>
 <pre><code>round &lt; 2 and not steps.lua.output.result.long</code></pre>
 <p>It goes round again while fewer than 2 rounds have gone and the text was not long. <code>round</code> is 0 after the first pass. So a short text gives three passes: after pass 1 (round 0) and pass 2 (round 1) it goes back, and after pass 3 (round 2) it stops. The cap is 3 runs and "When the rounds are used up" is "Take the next pipe", so the cap would stop it after pass 3 too.</p>
 <figure>
@@ -675,6 +724,11 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <h3>Run 1: input "hi"</h3>
 <p><strong>Try in the sandbox</strong> opens a dialog. It says "It runs the draft as it is now. Every outside action is only written down: nothing is published, sent or paid." Under <strong>Sample input</strong> there is a row with the name <code>input</code> and a value box. Type <code>hi</code> in it. <strong>Why (shown on the run)</strong> is optional. <strong>Start the try</strong> runs it.</p>
+<p>Above the sample input the dialog lists what a try will not do for real. A yellow <strong>Before you try</strong> line warns when the try cannot show something: a step that is only written down while a later step reads its output (empty in the sandbox, so give it a sandbox answer), or a Run another workflow step (the workflow it runs does not start in the sandbox, so try that one on its own). A plain line names each other step that is only written down ("nothing is sent").</p>
+<figure>
+  <img src="images/sandbox-dialog-before-you-try.webp" loading="lazy" alt="The Try the draft in the sandbox dialog: two yellow Before you try lines (Fetch the order is only written down and a later step reads its output; the workflow it runs does not start in the sandbox), three lines that Email the buyer, Read the posts and Run the stock check are only written down, then Sample input, Why and Start the try.">
+  <figcaption>The try dialog with its Before you try notes.</figcaption>
+</figure>
 <p>When the draft has a step that asks a person (Ask for approval, Ask a question), the dialog also asks <strong>Answer people's steps</strong>. <strong>By the first outcome</strong> (the default) lets the sandbox answer each such step at once with its first outcome, so an approval is approved and the run page reads "Approved (sandbox)". <strong>Ask me: a card only I see</strong> opens the step's card for you alone, on the Decisions page: nobody else sees or answers it, a master included, and the try waits for your answer as a real run does. A step set to <strong>Answer with my outcome</strong> on its Sandbox tab keeps its own answer either way.</p>
 <figure>
   <img src="images/sandbox-dialog-empty.webp" loading="lazy" alt="The Try the draft in the sandbox dialog: a Sample input row with the name input and an empty value, Add a value, Why, and Cancel and Start the try buttons.">
@@ -695,7 +749,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 </figure>
 <p>On the run page for "hi" the timeline has the three passes. The Lua step's "What it received" has <code>"input": {"input": "hi"}</code> and its "What it handed on" is:</p>
 <pre><code>{ "log": ["scored 2"], "result": { "long": false, "score": 2 } }</code></pre>
-<p>Round 1: score 2, long false. <code>not long</code> is true and <code>round &lt; 2</code> is true, so the run goes back. Rounds 2 and 3 do the same, and the "What each step did" table shows a "round 2" and a "round 3" badge on each repeat. After pass 3 the journal reads "Check twice: A Lua expression: 2 of 2 branches ended well", then "Run finished well".</p>
+<p>Round 1: score 2, long false. <code>not long</code> is true and <code>round &lt; 2</code> is true, so the run goes back. Rounds 2 and 3 do the same, and the "What each step did" table shows a "round 2" and a "round 3" badge on each repeat. After pass 3 the journal reads "Check twice: An expression: 2 of 2 branches ended well", then "Run finished well".</p>
 <figure>
   <img src="images/run-hi-top.webp" loading="lazy" alt="The run page for the hi run: a Sandbox badge, a timeline with Score the input, the steps Check twice made, two Write to the log steps and the loop's check, all Done.">
   <figcaption>Run page, top.</figcaption>
@@ -723,7 +777,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
   <img src="images/run-long-lua-io.webp" loading="lazy" alt="The Input and output tab for the long run: What it received has input.input equal to a long enough sentence; What it handed on has score 22 and long true.">
   <figcaption>The Lua step's input and output for the long text.</figcaption>
 </figure>
-<p>On a run page, in the log and in the Control room trace, the steps a group or a pipe makes are named in the builder's words, after the group or the pipe they belong to: a Together group starts with "Check twice: start the branches at the same time" and ends with "Check twice: all branches finished", or "Check twice: Done when (A Lua expression)" when it has its own Done when. A For each group reads "Pages: one run for each item" and "Pages: all items finished". A pipe's check carries the pipe's label and where it leads: "Score again (loop back to Start)", or "Pipe 2 (the pipe to Publish)" for a pipe with no label. A run made before 2026-12-11 keeps the names it was made with.</p>
+<p>On a run page, in the log and in the Control room trace, the steps a group or a pipe makes are named in the builder's words, after the group or the pipe they belong to: a Together group starts with "Check twice: start the branches at the same time" and ends with "Check twice: all branches finished", or "Check twice: Done when (An expression)" when it has its own Done when. A For each group reads "Pages: one run for each item" and "Pages: all items finished". A pipe's check carries the pipe's label and where it leads: "Score again (loop back to Start)", or "Pipe 2 (the pipe to Publish)" for a pipe with no label. A run made before 2026-12-11 keeps the names it was made with.</p>
 
 <!-- 7 -->
 <h2 id="top-bar">7. Sandbox, Audit, History, Drafts and versions, Publish</h2>
@@ -784,7 +838,7 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <!-- 9 -->
 <h2 id="gaps">9. Known gaps</h2>
-<p>These are the places where what the screen shows, what the code does and what this guide was asked to cover do not line up. Each was checked against the code on 2026-12-10, and each open one has a line in <code>TODO.md</code> and a GitHub issue. When one is fixed, the same change removes its callout here.</p>
+<p>These are the places where what the screen shows, what the code does and what this guide was asked to cover do not line up. Each was checked against the code on 2026-12-11, and each open one has a line in <code>TODO.md</code> and a GitHub issue. When one is fixed, the same change removes its callout here.</p>
 
 <div class="gap"><b>1. Chat message says "By hand".</b> The Library tile's tooltip and the trigger card's subtitle both read "By hand". Cause: no chat trigger type is registered in <code>MishkaAutomation.Plugins</code> (<code>:trigger_types</code> has event, manual, schedule, signal and webhook only), so <code>Design.trigger_text</code> falls back to "By hand". The settings (Channel, Starts with) exist, but no workflow can start from a chat message yet. The Audit now warns "No installed trigger type runs this start: it will not fire." (it still publishes). Issue <a href="https://github.com/mishka-group/mishka_automation/issues/46">#46</a>.</div>
 
@@ -798,9 +852,9 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <div class="note"><b>A "joins here" chip takes you to its start.</b> Where two lines meet, pressing the chip "Main joins here" on the first step of the group they enter (or its row, when the chip holds several) chooses that start's group and scrolls the canvas to it. Tab to the chip and press Enter to do the same with the keyboard.</div>
 
-<div class="note"><b>Done when has six names, not eight.</b> A group's Lua expression reads <code>total</code>, <code>needed</code>, <code>ok</code>, <code>refused</code>, <code>failed</code> and <code>open</code>. There is no <code>approved</code> or <code>skipped</code>. The approved ones are <code>ok - refused</code>. The screen text lists the same six.</div>
+<div class="note"><b>Done when has six names, not eight.</b> A group's Done when expression reads <code>total</code>, <code>needed</code>, <code>ok</code>, <code>refused</code>, <code>failed</code> and <code>open</code>. There is no <code>approved</code> or <code>skipped</code>. The approved ones are <code>ok - refused</code>. The screen text lists the same six.</div>
 
-<div class="note"><b>Loop "A value compares" is editable after it is made.</b> The loop pipe's Pipe tab has a When line for it (see the loop section). The Lua loop's expression is edited where it was made.</div>
+<div class="note"><b>Both kinds of loop are editable after they are made.</b> A loop that compares a value has a When line on its Pipe tab; a loop while an expression has Written in and its editor there (see the loop section).</div>
 
 </main>
 </div>
