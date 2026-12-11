@@ -146,6 +146,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         derives: "validate(optional=[integer, min_len=0, max_len=500])",
         doc: "Where it sits among its parent's steps: after that many of them; last when empty."
 
+      field :level, integer(),
+        derives: "validate(optional=[integer, min_len=1, max_len=4])",
+        doc:
+          "Its own autonomy level, 1 to 4: its steps run at this level or the workflow's, whichever is lower. Empty: the workflow's."
+
       sub_field :rules, struct(), authorized_fields: true do
         field :items, String.t(),
           derives:
@@ -1361,6 +1366,7 @@ defmodule MishkaAutomation.Workflow.Draft do
          List.flatten(pipe_steps) ++
          Enum.flat_map(catches, & &1.steps) ++ Enum.flat_map(own, & &1.steps))
       |> kept_rounds(draft)
+      |> group_levels(draft)
 
     entries =
       Map.new(starts(draft), &{&1.place, entry(by_key[&1.group], piped, by_key)})
@@ -1396,6 +1402,49 @@ defmodule MishkaAutomation.Workflow.Draft do
         Enum.map(steps, &mark_rounds(&1, looped))
     end
   end
+
+  # A step of a group with its own level, or inside one, carries the lowest level on its way up,
+  # which the engine's level gate takes when it is lower than the run's (`MishkaAutomation.Engine.Walk`).
+  defp group_levels(steps, draft) do
+    by_key = Map.new(draft.groups, &{&1.key, &1})
+
+    case Enum.any?(draft.groups, &is_integer(&1.level)) do
+      false -> steps
+      true -> Enum.map(steps, &group_level(&1, by_key))
+    end
+  end
+
+  defp group_level(%{"group" => group} = step, by_key) do
+    case level_up(group, by_key, nil, []) do
+      nil -> step
+      level -> Map.put(step, "level", level)
+    end
+  end
+
+  defp group_level(%{group: group} = step, by_key) do
+    case level_up(group, by_key, nil, []) do
+      nil -> step
+      level -> Map.put(step, :level, level)
+    end
+  end
+
+  defp group_level(step, _by_key), do: step
+
+  defp level_up(nil, _by_key, level, _seen), do: level
+
+  defp level_up(key, by_key, level, seen) do
+    case {key in seen, by_key[key]} do
+      {false, %{level: own, parent: parent}} ->
+        level_up(parent, by_key, lowest(level, own), [key | seen])
+
+      _gone_or_looped ->
+        level
+    end
+  end
+
+  defp lowest(nil, own), do: own
+  defp lowest(level, nil), do: level
+  defp lowest(level, own), do: min(level, own)
 
   defp mark_rounds(step, looped) do
     case MapSet.member?(looped, Map.get(step, :group)) do

@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   How a group runs and its rules for the whole group (#33's Group tab, `GROUP-SETTINGS.md`):
   its mode, the list a for-each group goes through or how many times it runs (`times`), the group it sits inside, what a failed step does, when a together or for-each group is done, retrying the
   group and what then, how many run at once, how long a list may be and how long the group may
-  take, and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
+  take, its own level ("Level for this group": the workflow's or lower, never above it, which
+  its steps' level gate takes, `MishkaAutomation.Workflow.Draft`), and a free note the canvas shows on the group (at most 200 characters, kept in the draft's
   group `note`). Saved as you type (`MishkaAutomation.Builder.Typed`).
 
   A field shows only in the modes that use it, as `Typed` keeps only those rules: "How many must
@@ -74,7 +75,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         group :about do
-          fields [:note]
+          fields [:level, :note]
         end
       end
 
@@ -235,6 +236,21 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           end
         end
 
+        field :level, :select do
+          options &GroupSetup.levels/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Level for this group") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Its steps wait for a person as this level says. It can be stricter than the workflow's level, never looser."
+              )
+            end
+          end
+        end
+
         field :note, :textarea do
           ui do
             label fn -> dgettext("mishka_gervaz", "Note") end
@@ -308,6 +324,20 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     end
   end
 
+  @doc """
+  "Level for this group"'s choices: the workflow's own (empty, "Same as the workflow (2)") and every
+  level from 1 up to the workflow's (`workflow_level` in the form's `defaults`), never above it.
+  """
+  @spec levels(map()) :: [{String.t(), String.t()}]
+  def levels(state) do
+    top = state.defaults[:workflow_level] || 4
+
+    same =
+      {dgettext("mishka_gervaz", "Same as the workflow (%{level})", level: top), ""}
+
+    [same | Enum.map(1..top//1, &{dgettext("mishka_gervaz", "Level %{n}", n: &1), to_string(&1)})]
+  end
+
   @doc "Whether the join rule `key` takes the group's count (\"How many must succeed\")."
   @spec counted?(String.t() | nil) :: boolean()
   def counted?(key) do
@@ -336,6 +366,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         :max_parallel,
         :max_items,
         :time_limit_seconds,
+        :level,
         :note
       ]
 
@@ -363,6 +394,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     attribute :max_parallel, :integer, public?: true
     attribute :max_items, :integer, public?: true
     attribute :time_limit_seconds, :integer, public?: true
+    attribute :level, :integer, public?: true, constraints: [min: 1, max: 4]
     attribute :note, :string, public?: true, constraints: [max_length: 200]
   end
 end

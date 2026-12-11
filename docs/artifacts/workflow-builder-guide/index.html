@@ -440,6 +440,7 @@ return { received = data.input }</code></pre>
     <tr><td><strong>Retry the group</strong> and <strong>Then</strong></td><td>How many times to run the group again after it failed, and what happens after that: Take the If-it-fails pipe, Carry on, Stop the run, or Ask a person.</td></tr>
     <tr><td><strong>At most at once</strong></td><td>How many branches run at the same time.</td></tr>
     <tr><td><strong>Time limit</strong></td><td>"Seconds, waits included; 0 is no limit."</td></tr>
+    <tr><td><strong>Level for this group</strong></td><td>"Same as the workflow (2)", or a level from 1 up to the workflow's. Its steps, and the steps of the groups inside it, wait for a person as that level says. A group can be stricter than its workflow, never looser: a level above the workflow's is refused, and if the workflow is lowered later its steps follow the lower one. The workflow's Trust tab lists the groups with their own level.</td></tr>
     <tr><td><strong>Note</strong></td><td>Text shown on the group in the canvas, at most 200 characters.</td></tr>
     <tr><td><strong>When this group finishes, send the result to</strong></td><td>The pipes that leave the group, with <strong>+ Add a condition and a pipe</strong> and <strong>+ Add a loop</strong>. With none it says "Nothing yet: the run ends after this group."</td></tr>
   </tbody>

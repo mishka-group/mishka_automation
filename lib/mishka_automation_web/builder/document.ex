@@ -471,7 +471,12 @@ defmodule MishkaAutomationWeb.Builder.Document do
       y: y,
       data:
         Map.reject(
-          %{"mode" => mode, "rules" => group["rules"] || %{}, "note" => group["note"]},
+          %{
+            "mode" => mode,
+            "rules" => group["rules"] || %{},
+            "note" => group["note"],
+            "level" => group["level"]
+          },
           fn {_key, value} -> is_nil(value) end
         )
     }
@@ -1087,7 +1092,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "note" => data["note"],
       "parent" => parent,
       "place" => parent && shifted(Helpers.field(container, :place), -(leads[parent] || 0)),
-      "rules" => data["rules"] || %{}
+      "rules" => data["rules"] || %{},
+      "level" => data["level"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
   end

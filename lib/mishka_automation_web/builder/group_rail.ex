@@ -130,7 +130,9 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         max_parallel: rules["max_parallel"],
         max_items: rules["max_items"],
         time_limit_seconds: rules["time_limit_seconds"],
-        note: data["note"]
+        note: data["note"],
+        level: data["level"],
+        workflow_level: (session.meta || %{})[:level]
       }
 
     assign(socket, :kept, defaults)

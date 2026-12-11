@@ -722,6 +722,23 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert has_element?(view, field)
     end
 
+    test "Level for this group offers the workflow's level and below, keeps a lower one and refuses a higher",
+         %{conn: conn, workflow: workflow} do
+      {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
+      select = "#group-setup-each-form select[name='form[level]']"
+
+      assert has_element?(view, select <> " option", "Same as the workflow (#{workflow.level})")
+      assert has_element?(view, select <> " option[value='1']")
+      refute has_element?(view, select <> " option[value='#{workflow.level + 1}']")
+
+      view |> form("#group-setup-each-form", %{"form" => %{"level" => "1"}}) |> render_change()
+      assert %{"level" => 1} = live_group(workflow, "each")
+
+      view |> form("#group-setup-each-form") |> render_change(%{"form" => %{"level" => "4"}})
+      assert render(view) =~ "level is the workflow&#39;s (#{workflow.level}) or lower."
+      assert %{"level" => 1} = live_group(workflow, "each")
+    end
+
     test "a for-each group asks How many times next to its list, and a count is kept as times",
          %{conn: conn, workflow: workflow} do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))

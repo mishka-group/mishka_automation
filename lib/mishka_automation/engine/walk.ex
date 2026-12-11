@@ -44,7 +44,8 @@ defmodule MishkaAutomation.Engine.Walk do
       in time) stops the cursor instead (`stopped/2`, #30: "Reject and stop the run"; "an ended
       card is never approved").
     * Before a step acts, the level gate (`MishkaAutomation.Trust.Gate`) reads its kind and risk
-      class against the run's `level_at_start`: it runs alone, runs because a person's approval on
+      class against the run's `level_at_start`, or its group's level when that is lower (a step's
+      `level`): it runs alone, runs because a person's approval on
       the way covers it, or waits on its own Decisions card (a `MishkaAutomation.Wait` of purpose
       `:level_gate`). Approved, the step runs and is not asked again for its next attempts; refused or
       timed out, it never runs and the owner stops the cursor (`stopped/2`). Its step run keeps
@@ -347,7 +348,18 @@ defmodule MishkaAutomation.Engine.Walk do
   defp unblocked(state, %{"id" => id} = step, facts, nil, visit) do
     case get_in(state.data, ["cleared", id]) do
       ^visit when is_integer(visit) -> :asked
-      _not_yet -> Gate.decide(state.run.level_at_start || 2, facts, covered?(state, step))
+      _not_yet -> Gate.decide(level(state, step), facts, covered?(state, step))
+    end
+  end
+
+  # The level a step runs at: the run's, or its group's when that is lower (`level` on the step,
+  # `MishkaAutomation.Workflow.Draft`): a group is stricter than its workflow, never looser.
+  defp level(state, step) do
+    run = state.run.level_at_start || 2
+
+    case step["level"] do
+      own when is_integer(own) -> min(run, own)
+      _none -> run
     end
   end
 
@@ -372,7 +384,7 @@ defmodule MishkaAutomation.Engine.Walk do
       site_id: state.run.site_id,
       run_id: state.run.id,
       step_id: step["id"],
-      level: state.run.level_at_start,
+      level: level(state, step),
       kind: Gate.kind(facts),
       risk_class: facts.risk_class,
       way: gate_way(way)

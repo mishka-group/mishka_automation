@@ -144,6 +144,11 @@ defmodule MishkaAutomation.Workflow.Step do
       derives:
         "sanitize(trim, downcase) validate(optional=[string, max_len=80, regex=^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)?$])",
       doc: "A risk class its step type does not name (`MishkaAutomation.RiskClass`)."
+
+    field :level, integer(),
+      derives: "validate(optional=[integer, min_len=1, max_len=4])",
+      doc:
+        "The lowest level of the groups it sits in (`MishkaAutomation.Workflow.Draft`); the level gate takes it when it is lower than the run's."
   end
 
   @doc false

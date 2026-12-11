@@ -299,6 +299,11 @@ _Avoid_: new items, unread rows
 A level from 1 to 4 on a workflow or bot that decides which steps wait for a person.
 _Avoid_: trust level, mode
 
+**Group level**:
+A group's own autonomy level ("Level for this group"), the workflow's or lower; its steps and the
+steps of the groups inside it take the lower of it and the run's level.
+_Avoid_: group trust, sub-level
+
 **Drop after failures**:
 A workflow's level going down one by itself after its site's count of runs in a row ended failed
 at it (3 unless the Autonomy levels plugin says another); a cancelled run counts for neither side,

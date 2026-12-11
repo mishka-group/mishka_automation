@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   @moduledoc """
   The "Trust and budget" tab of One workflow (#56), its level part (the owner's Question 1): the
   level with its rule, "Lower it" and "Ask to go up", the four levels with the current one marked,
-  the evidence for the next level, "What it may do alone" at each level, its budget and its level
+  the evidence for the next level with the groups that have a level of their own
+  (`group_levels/1`), "What it may do alone" at each level, its budget and its level
   history (`MishkaAutomation.LevelChange`).
 
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
@@ -68,7 +69,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
       assign(assigns,
         evidence: Page.evidence(assigns.workflow),
         budget: Sample.budget(assigns.workflow, assigns.lane),
-        budget_rows: Sample.budget_rows(assigns.workflow, assigns.lane)
+        budget_rows: Sample.budget_rows(assigns.workflow, assigns.lane),
+        group_levels: group_levels(assigns.workflow)
       )
 
     ~H"""
@@ -146,6 +148,20 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
           >
             {@evidence.text}
           </p>
+          <div :if={@group_levels != []} class="mt-3.5" data-testid="trust-group-levels">
+            <div class="text-[11px] font-bold text-[#6f6d68]">
+              {gettext("Groups with their own level")}
+            </div>
+            <ul class="m-0 mt-1.5 flex list-none flex-wrap gap-1.5 p-0">
+              <li
+                :for={{name, level} <- @group_levels}
+                class="rounded-lg border border-[#ecebe6] bg-[#f7f6f3] px-2.5 py-1 text-xs font-semibold text-[#3a382f]"
+                data-testid="trust-group-level"
+              >
+                {gettext("%{group} · level %{n}", group: name, n: level)}
+              </li>
+            </ul>
+          </div>
         </section>
 
         <section class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
@@ -283,6 +299,24 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     </div>
     """
   end
+
+  @doc """
+  The groups of `workflow`'s draft that have a level of their own ("Level for this group" in the
+  builder), `{name, level}` in the draft's order, each at the level its steps run at: its own, or
+  the workflow's when that is lower now. Read from the draft the page holds, with no query.
+  """
+  @spec group_levels(map()) :: [{String.t(), pos_integer()}]
+  def group_levels(%{draft: %{} = draft, level: level}) do
+    draft = MishkaAutomation.Helpers.Value.string_keys(draft)
+
+    for group <- draft["groups"] || [],
+        group = MishkaAutomation.Helpers.Value.string_keys(group),
+        own = group["level"],
+        is_integer(own),
+        do: {group["name"] || group["key"], min(own, level || own)}
+  end
+
+  def group_levels(_workflow), do: []
 
   defp evidence_class(:bad), do: "border-[#f0d5dc] bg-[#fdf4f6] text-[#a23a52]"
   defp evidence_class(:ok), do: "border-[#cfe9dc] bg-[#f3f8f4] text-[#177a53]"

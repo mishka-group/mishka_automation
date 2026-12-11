@@ -347,7 +347,7 @@ defmodule MishkaAutomation.Builder.Typed do
       language ++
       dropped ++
       list_or_count(mode, id, values, defaults) ++
-      nest(id, values, defaults) ++ group_note(id, values)
+      nest(id, values, defaults) ++ group_note(id, values) ++ group_level(id, values, defaults)
   end
 
   def ops(MishkaAutomation.Builder.RunLimit, id, values, _defaults) do
@@ -655,6 +655,31 @@ defmodule MishkaAutomation.Builder.Typed do
   end
 
   defp group_note(_id, _values), do: []
+
+  # A group's own level: empty is the workflow's; one above the workflow's (`workflow_level` in the
+  # form's defaults) is refused, since a group can be stricter than its workflow, never looser.
+  defp group_level(id, %{"level" => typed}, defaults) do
+    case {number(typed), defaults[:workflow_level]} do
+      {nil, _top} ->
+        [%{"kind" => "set_data", "id" => id, "path" => ["level"], "value" => nil}]
+
+      {level, top} when is_integer(top) and level > top ->
+        KindHost.flash(
+          :error,
+          gettext("A group's level is the workflow's (%{level}) or lower.", level: top)
+        )
+
+        []
+
+      {level, _top} when level in 1..4 ->
+        [%{"kind" => "set_data", "id" => id, "path" => ["level"], "value" => level}]
+
+      _out_of_range ->
+        []
+    end
+  end
+
+  defp group_level(_id, _values, _defaults), do: []
 
   # A step's "If it still fails": its fallback's key, or none (its group decides), as the form
   # holds it, the way the Sandbox's mode is written.
