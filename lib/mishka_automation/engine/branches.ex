@@ -859,10 +859,23 @@ defmodule MishkaAutomation.Engine.Branches do
   # a branch that opened a gate of its own queues its children only once it waits
   defp parked({:ok, branch}, state) do
     EnqueueBranch.enqueue(Map.get(state, :branches, []), state.opts[:actor])
+
+    branch.site_id
+    |> MishkaAutomation.Engine.Subflow.wake_ended(branch.run_id, branch.id)
+    |> woke(state)
+
     {:ok, branch}
   end
 
   defp parked(other, _state), do: other
+
+  # A child run that ended while this branch's job walked woke it as it parked
+  # (`MishkaAutomation.Engine.Subflow.wake_ended/3`); its job still runs, so the next is queued as
+  # its successor.
+  defp woke(:woke, state),
+    do: EnqueueBranch.enqueue([state.branch], state.opts[:actor], successor: true)
+
+  defp woke(:parked, _state), do: :ok
 
   defp answer({:ok, _branch}, answer), do: answer
   defp answer(:stale, _answer), do: :skipped

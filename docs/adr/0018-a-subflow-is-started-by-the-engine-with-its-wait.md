@@ -37,7 +37,22 @@ twice.
    site's "Workflows that start each other" (`Origin.limit/1`), so a workflow that runs itself, or
    two that run each other, stop.
 
-## Not done
+## Amendment, 2026-12-11
 
-The parent's time limit ends its wait (the step fails); the child goes on. Stopping the parent does
-not stop the child.
+Two things the first version left open are closed:
+
+1. **A child never outlives its parent.** `Run` listens on `:run_ended` a second time
+   (`:stop_children`, `AshOban.Signals` delivery). When the run has ended (succeeded, failed,
+   cancelled, its time limit included) every child still held, queued, running or waiting is
+   stopped with the engine's `:cancel`, with a sentence; each stop emits `:run_ended` in turn, so
+   the chain stops all the way down. A run that only parked stops nothing.
+2. **A child that ends before its parent has parked wakes it by design**, not by Oban's retry.
+   `:open_of_child` takes a wait only while its waiter (the run, or the branch) is parked, so the
+   child's end finds nothing and fails nothing. The waiter, right after its park is written,
+   answers its own open `:subflow` waits whose child has ended (`Engine.Subflow.wake_ended/3`,
+   one read, only on a park) and queues its next job as its successor, since its own job still
+   runs. Whichever comes first answers: `:child_ended` updates only an open wait
+   (`filter(state == :open)`), so the second finds it answered (a stale record) and wakes
+   nothing. No end is lost between the two: the delivery reads after the child's end is
+   committed and the waiter's check reads after its park is committed, so whichever reads second
+   sees both. Item 3's retry sentence above no longer holds.

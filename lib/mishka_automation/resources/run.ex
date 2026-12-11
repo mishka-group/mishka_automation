@@ -30,6 +30,9 @@ defmodule MishkaAutomation.Run do
   them. Held
   runs of a workflow that is no longer live are cancelled. A run a person starts outside the
   sandbox waits its turn the same way (`MishkaAutomation.Resources.Changes.StartRun`).
+  On the same `:run_ended`, a run that has ended stops the runs its "Run another workflow" steps
+  started that still go (`:stop_children`, `MishkaAutomation.Resources.Actions.StopChildren`), so
+  a child never outlives its parent.
 
   ## Starts
 
@@ -311,6 +314,12 @@ defmodule MishkaAutomation.Run do
       run MishkaAutomation.Resources.Actions.ReleaseHeld
     end
 
+    action :stop_children do
+      description "A run ended (`:run_ended`): the runs its \"Run another workflow\" steps started that still go are stopped (`MishkaAutomation.Resources.Actions.StopChildren`)."
+      argument :signal, MishkaAutomation.Engine.Signals.RunEnded, allow_nil?: false
+      run MishkaAutomation.Resources.Actions.StopChildren
+    end
+
     action :release_all_held do
       description "The safety net, every five minutes: the oldest held runs of the site start while their workflow and the site have free slots."
       run MishkaAutomation.Resources.Actions.ReleaseHeld
@@ -438,7 +447,10 @@ defmodule MishkaAutomation.Run do
       authorize_if always()
     end
 
-    bypass [action(:release_held), signal_in(MishkaAutomation.Engine.Signals, :run_ended)] do
+    bypass [
+      action([:release_held, :stop_children]),
+      signal_in(MishkaAutomation.Engine.Signals, :run_ended)
+    ] do
       authorize_if always()
     end
 
@@ -457,6 +469,7 @@ defmodule MishkaAutomation.Run do
              :fail,
              :release,
              :release_held,
+             :stop_children,
              :release_all_held
            ]) do
       forbid_if always()
@@ -666,6 +679,7 @@ defmodule MishkaAutomation.Run do
     from MishkaAutomation.Engine.Signals do
       on :wait_ended, :wake, get_by: [id: :run_id], inputs: [:step_id, :visit, :payload]
       on :run_ended, :release_held, delivery: {AshOban.Signals, queue: :automation}
+      on :run_ended, :stop_children, delivery: {AshOban.Signals, queue: :automation}
     end
   end
 

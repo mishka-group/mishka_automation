@@ -137,12 +137,14 @@ defmodule MishkaAutomation.Wait do
     end
 
     read :open_of_child do
-      description "The open wait of a \"Run another workflow\" step whose run has ended: the one `:run_ended` answers. A run that only parked (it waits, too) is no end."
+      description "The open wait of a \"Run another workflow\" step whose run has ended, while the run (or branch) that waits on it is parked: the one `:run_ended` answers. A child that only parked (it waits, too) is no end; a waiter not parked yet answers it itself as it parks (`MishkaAutomation.Engine.Subflow.wake_ended/3`)."
       argument :run_id, :uuid, allow_nil?: false
 
       filter expr(
                child_run_id == ^arg(:run_id) and state == :open and
-                 child_run.state in [:succeeded, :failed, :cancelled]
+                 child_run.state in [:succeeded, :failed, :cancelled] and
+                 ((is_nil(branch_id) and run.state == :waiting) or
+                    (not is_nil(branch_id) and branch.state == :waiting))
              )
 
       pagination keyset?: true, required?: false
@@ -232,6 +234,7 @@ defmodule MishkaAutomation.Wait do
       require_atomic? false
       validate attribute_equals(:state, :open)
       validate attribute_equals(:kind, :subflow)
+      change filter(expr(state == :open))
       change set_attribute(:state, :answered)
       change set_attribute(:answered_at, &DateTime.utc_now/0)
       change MishkaAutomation.Resources.Changes.ChildEnded

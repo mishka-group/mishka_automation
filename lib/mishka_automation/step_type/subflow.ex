@@ -31,8 +31,14 @@ defmodule MishkaAutomation.StepType.Subflow do
       `steps.<this step>.output.steps.<child step>.output`.
     * `failed`: the child failed or was stopped; `error` says why.
 
-  The wait ends by this run's own time limit too: when it comes first the step fails, and the
-  child goes on alone. Stopping this run does not stop the child; it is stopped on its own page.
+  The wait ends by this run's own time limit too: when it comes first the step fails. A child
+  never outlives its parent: when this run ends (it is stopped, it fails, its time limit ran out,
+  or it went on without the child), every child still going is stopped with the engine's
+  `:cancel`, and so on down the chain (`MishkaAutomation.Resources.Actions.StopChildren`).
+
+  A child that ends before this run's job has parked it finds no parked waiter to wake; the run
+  then answers the wait itself as it parks (`MishkaAutomation.Engine.Subflow.wake_ended/3`), and
+  the wait is answered once whichever comes first.
 
   ## A chain of workflows
 
@@ -180,7 +186,7 @@ defmodule MishkaAutomation.StepType.Subflow do
     do:
       refused(
         gettext(
-          "The workflow it runs did not end before this run's time limit; it goes on alone."
+          "The workflow it runs did not end before the time limit; it is stopped when this run ends."
         )
       )
 

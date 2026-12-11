@@ -40,7 +40,7 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
             successor: true
           )
 
-      ended(changeset, run)
+      with {:ok, run} <- ended(changeset, run), do: parked(run, context.actor)
     end)
   end
 
@@ -72,4 +72,22 @@ defmodule MishkaAutomation.Resources.Changes.Advance do
   end
 
   defp ended(_changeset, run), do: {:ok, run}
+
+  # A child run of a "Run another workflow" step may have ended while this job still walked; its
+  # end found no parked run to wake, so the run wakes itself now that it is parked
+  # (`MishkaAutomation.Engine.Subflow.wake_ended/3`).
+  # The wake queued no job while this one still runs, so the next one is queued as its successor.
+  defp parked(%{state: :waiting} = run, actor) do
+    case MishkaAutomation.Engine.Subflow.wake_ended(run.site_id, run.id, nil) do
+      :woke ->
+        MishkaAutomation.Resources.Changes.EnqueueAdvance.enqueue(run, actor, successor: true)
+
+      :parked ->
+        :ok
+    end
+
+    {:ok, run}
+  end
+
+  defp parked(run, _actor), do: {:ok, run}
 end

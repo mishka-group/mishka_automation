@@ -12,6 +12,7 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
   # The job queue and the telemetry handlers are every test's.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Resources.Actions.StopChildren
   alias MishkaAutomation.{Run, StepRun, Wait}
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Test.Work
@@ -217,5 +218,128 @@ defmodule MishkaAutomation.StepTypes.SubflowTest do
 
     assert [%{state: :answered}] =
              Wait |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(ctx.opts)
+  end
+
+  describe "a child never outlives its parent" do
+    test "stopping the parent stops its children, all the way down the chain", ctx do
+      ref = :telemetry_test.attach_event_handlers(self(), [StopChildren.stopped_event()])
+
+      last = workflow!(ctx, "Last", [wait_step()])
+      middle = workflow!(ctx, "Middle", [subflow_step(last.id)])
+      first = workflow!(ctx, "First", [subflow_step(middle.id)])
+
+      run = start_run!(%{workflow_id: first.id}, ctx.opts)
+      drain()
+
+      assert [%{state: :waiting} = mid] = runs(ctx, middle)
+      assert [%{state: :waiting} = deep] = runs(ctx, last)
+
+      {:ok, _stopped} = MishkaAutomation.cancel_run(run!(ctx, run), ctx.opts)
+      drain()
+
+      assert run!(ctx, mid).state == :cancelled
+      assert run!(ctx, deep).state == :cancelled
+      assert run!(ctx, deep).error =~ "The run that started it ended"
+
+      mid_id = mid.id
+      deep_id = deep.id
+      assert_received {_event, ^ref, %{}, %{child_run_id: ^mid_id}}
+      assert_received {_event, ^ref, %{}, %{child_run_id: ^deep_id}}
+    end
+
+    test "a parent whose wait ran out of time fails, and its child is stopped", ctx do
+      child = workflow!(ctx, "Child", [wait_step()])
+      parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
+
+      run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+      drain()
+      assert [%{state: :waiting} = started] = runs(ctx, child)
+
+      [wait] = Wait |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(ctx.opts)
+
+      wait
+      |> Ash.Changeset.for_update(:expire, %{}, tenant: ctx.site.id, authorize?: false)
+      |> Ash.update!()
+
+      drain()
+
+      assert run!(ctx, run).state == :failed
+      assert step(ctx, run, "sub").error =~ "did not end before the time limit"
+      assert run!(ctx, started).state == :cancelled
+    end
+
+    test "a parent that only parks stops nothing", ctx do
+      child = workflow!(ctx, "Child", [wait_step()])
+      parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
+
+      run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+      drain()
+
+      assert run!(ctx, run).state == :waiting
+      assert [%{state: :waiting}] = runs(ctx, child)
+    end
+  end
+
+  test "a step inside a group's branch waits for its child too, and the branch goes on", ctx do
+    child = workflow!(ctx, "Child", [work_step()])
+
+    draft = %{
+      "meta" => %{"name" => "Together"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "both", "name" => "Both", "mode" => "together"}],
+      "steps" =>
+        for id <- ["one", "two"] do
+          child.id
+          |> subflow_step(%{"which" => id})
+          |> Map.merge(%{"id" => id, "group" => "both"})
+        end
+    }
+
+    parent =
+      published_workflow!([name: "Together", project_id: ctx.project.id, draft: draft], ctx.opts)
+
+    run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+    drain()
+
+    assert run!(ctx, run).state == :succeeded
+    assert ctx |> runs(child) |> Enum.map(& &1.input["which"]) |> Enum.sort() == ["one", "two"]
+    assert ctx |> runs(child) |> Enum.all?(&(&1.parent_run_id == run.id))
+  end
+
+  test "a child that ends before its parent has parked still wakes it, once", ctx do
+    ref = :telemetry_test.attach_event_handlers(self(), [[:mishka_cms, :automation_wait, :ended]])
+
+    child = workflow!(ctx, "Child", [work_step()])
+    parent = workflow!(ctx, "Parent", [subflow_step(child.id)])
+    run = start_run!(%{workflow_id: parent.id}, ctx.opts)
+
+    # The parent's job walks to the step and starts the child, but has not written its park yet.
+    _walked_not_parked = MishkaAutomation.Engine.Advance.run(run, ctx.admin)
+    assert run!(ctx, run).state == :queued
+    [started] = runs(ctx, child)
+
+    # The child runs to its end, and its end is delivered while the parent is not parked.
+    started
+    |> Ash.Changeset.for_update(:advance, %{},
+      actor: ctx.admin,
+      tenant: ctx.site.id,
+      authorize?: false
+    )
+    |> Ash.update!()
+
+    Oban.drain_queue(queue: :automation, with_recursion: true)
+    assert run!(ctx, started).state == :succeeded
+    assert [%{state: :open}] = Wait |> Ash.Query.filter(run_id == ^run.id) |> Ash.read!(ctx.opts)
+    refute_received {_event, ^ref, _measurements, %{run_id: _id}}
+
+    # The parent's job parks it, finds the child ended, and wakes it itself.
+    drain()
+
+    assert run!(ctx, run).state == :succeeded
+    assert %{outcome: "succeeded"} = step(ctx, run, "sub")
+
+    run_id = run.id
+    assert_received {_event, ^ref, _measurements, %{run_id: ^run_id, kind: :subflow}}
+    refute_received {_event, ^ref, _measurements, %{run_id: ^run_id}}
   end
 end
