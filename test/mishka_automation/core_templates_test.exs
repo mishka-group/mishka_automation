@@ -308,7 +308,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       refute Map.has_key?(card, "timeout_hours")
     end
 
-    test "watching a site refuses a cron line, a time zone or status codes it cannot use", ctx do
+    test "watching a site refuses a cron line, a time zone or status codes it cannot use" do
       for {answers, field} <- [
             {%{"how_often" => "cron"}, "cron"},
             {%{"how_often" => "cron", "cron" => "every day"}, "cron"},
