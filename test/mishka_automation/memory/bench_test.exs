@@ -134,7 +134,7 @@ defmodule MishkaAutomation.Memory.BenchTest do
     in_flight = Admission.in_flight(:node)
     peak = :erlang.memory(:total)
     {:memory, own} = Process.info(self(), :memory)
-    runs = held |> Enum.map(&elem(Process.info(&1, :memory), 1)) |> Enum.sum()
+    runs = Enum.sum_by(held, &elem(Process.info(&1, :memory), 1))
     :persistent_term.put({__MODULE__, :probe}, %{plan: "probe"})
     {erase_us, true} = :timer.tc(fn -> :persistent_term.erase({__MODULE__, :probe}) end)
 

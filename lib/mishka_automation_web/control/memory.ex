@@ -260,7 +260,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
       [
         id: "memory-numbers-#{workflow_id}",
         workflow_id: workflow_id,
-        in_flight: Enum.sum(Enum.map(shared, &Map.get(&1, :in_flight, 0))),
+        in_flight: Enum.sum_by(shared, &Map.get(&1, :in_flight, 0)),
         counts:
           Enum.reduce(
             shared,
@@ -841,13 +841,13 @@ defmodule MishkaAutomationWeb.Control.Memory do
   def vitals(memory) do
     levels = for {_site, nodes} <- memory.levels, {_node, {_at, level}} <- nodes, do: level
     counts = for level <- levels, {_id, counts} <- level.workflows, do: counts
-    in_flight = levels |> Enum.map(& &1.in_flight) |> Enum.sum()
+    in_flight = Enum.sum_by(levels, & &1.in_flight)
     cap = memory.caps |> Map.values() |> Enum.sum()
-    nodes = levels |> Enum.map(& &1.node) |> Enum.uniq() |> length() |> max(1)
+    nodes = levels |> MapSet.new(& &1.node) |> MapSet.size() |> max(1)
 
     %{
       in_flight: in_flight,
-      per_second: levels |> Enum.map(& &1.per_second) |> Enum.sum(),
+      per_second: Enum.sum_by(levels, & &1.per_second),
       ended: sum(counts, [:started]),
       failed: sum(counts, [:failed, :timeout, :over_budget, :crashed, :cancelled]),
       refused: sum(counts, [:refused]),
