@@ -515,7 +515,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     view |> element("[data-testid=workflow-menu-duplicate]") |> render_click()
     assert render(view) =~ "A copy was made as a draft at level 1."
-    assert {:ok, [_one, _copy]} = MishkaAutomation.list_workflows(ctx.opts)
+    assert {:ok, workflows} = MishkaAutomation.list_workflows(ctx.opts)
+    [copy] = Enum.reject(workflows, &(&1.id == workflow.id))
+
+    assert has_element?(
+             view,
+             ~s(a[href="/admin/dashboard/automation/workflows/#{copy.id}"]),
+             "See it"
+           )
 
     view |> element("[data-testid=workflow-menu-archive]") |> render_click()
     assert render(view) =~ "Archive &quot;Weekly digest&quot;?"
