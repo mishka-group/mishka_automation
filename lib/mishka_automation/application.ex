@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Application do
   supervisor every Lua script runs under (`MishkaAutomation.Script`), the writer of agent receipts
   (`MishkaAutomation.Receipts.Writer`), the taps on the CMS events a trigger listens on
   (`MishkaAutomation.Triggers.Taps`), and the bridges that turn listed telemetry events and PubSub messages into signals
-  (`MishkaAutomation.Triggers.Bridges`).
+  (`MishkaAutomation.Triggers.Bridges`). It also attaches the telemetry handler that reports how
+  long each job of an Automation queue waited (`MishkaAutomation.Engine.QueueTime`).
   """
 
   use Application
@@ -129,6 +130,7 @@ defmodule MishkaAutomation.Application do
         MishkaAutomation.Triggers.Taps.children() ++
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 
+    :ok = MishkaAutomation.Engine.QueueTime.attach()
     Supervisor.start_link(children, strategy: :one_for_one, name: MishkaAutomation.Supervisor)
   end
 end
