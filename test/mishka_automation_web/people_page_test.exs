@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
   alias MishkaAutomation.People.AccessForm
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
   alias MishkaAutomationWeb.People.Page
   alias MishkaCmsCore.Accounts.AdminSite
 
@@ -40,8 +41,10 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     Ecto.Adapters.SQL.query!(repo, "ALTER TABLE #{from} RENAME TO #{to}")
   end
 
+  # A person's page reads the person first and their panels after, so it waits for both.
   defp open(conn, path \\ @path) do
     {:ok, view, _html} = live(conn, path)
+    render_async(view)
     render_async(view)
     view
   end
@@ -118,6 +121,19 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   defp name(user), do: People.display(user.email)
 
+  defp runs_shown(view) do
+    {number, ""} =
+      view
+      |> element("[data-testid=person-stat-runs] [data-role=value]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> String.trim()
+      |> Integer.parse()
+
+    number
+  end
+
   describe "the table" do
     test "lists the site's people with their roles and cards, the reader as You", ctx do
       runner = person!(ctx, :runner, true)
@@ -132,6 +148,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert Enum.any?(rows, &(&1 =~ name(quiet) and &1 =~ "cannot answer"))
 
       assert has_element?(view, "[data-testid=people-wait]", "Send the newsletter")
+      assert has_element?(view, "[data-testid=people-wait] [phx-hook=Countdown]")
       assert has_element?(view, "[data-testid=people-stat-waiting] [data-role=value]", "1")
       assert has_element?(view, "[data-testid=people-role-viewer]", "1 person")
     end
@@ -452,6 +469,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=person-head]", name(runner))
       assert has_element?(view, "[data-testid=person-role]", "Runner")
       assert has_element?(view, "[data-testid=person-card]", "Send the newsletter")
+      assert has_element?(view, "[data-testid=person-card] [phx-hook=Countdown]")
       assert has_element?(view, "[data-testid=person-extras]", "Answers the cards of 1 project")
 
       view |> element("[data-testid=person-tabs-made]") |> render_click()
@@ -461,6 +479,62 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view |> element("[data-testid=person-tabs-activity]") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=person-no-acts]")
+    end
+
+    test "shows the head's skeleton until the person is read, and each part's own error with Try again",
+         ctx do
+      ref = watch_telemetry([Show.read_failed_event()])
+      runner = person!(ctx, :runner, true)
+      path = @path <> "/" <> runner.id
+
+      {:ok, view, html} = live(as(ctx.admin), path)
+      assert html =~ ~s(data-testid="person-head-loading")
+      render_async(view)
+      render_async(view)
+      assert has_element?(view, "[data-testid=person-head]", name(runner))
+
+      rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
+      log = capture_log(fn -> send(self(), {:view, open(as(ctx.admin), path)}) end)
+      assert_received {:view, view}
+      assert log =~ "The Person page could not read its person"
+      assert_received {_event, ^ref, %{count: 1}, %{part: :person}}
+      assert has_element?(view, "[data-testid=person-head-error]", "could not be read")
+      refute has_element?(view, "[data-testid=person-head]")
+
+      rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
+      view |> element("[data-testid=person-head-retry]") |> render_click()
+      render_async(view)
+      render_async(view)
+      assert has_element?(view, "[data-testid=person-head]", name(runner))
+
+      rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
+
+      capture_log(fn ->
+        view |> element("[data-testid=person-act-change]") |> render_click()
+        render_async(view)
+      end)
+
+      assert_received {_event, ^ref, %{count: 1}, %{part: :acts}}
+      assert has_element?(view, "[data-testid=person-acts-error]", "could not be read")
+      refute has_element?(view, "[data-testid=person-no-acts]")
+      assert has_element?(view, "[data-testid=person-head]", name(runner))
+
+      rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
+      view |> element("[data-testid=person-acts-retry]") |> render_click()
+      render_async(view)
+      refute has_element?(view, "[data-testid=person-acts-error]")
+      assert has_element?(view, "[data-testid=person-no-acts]")
+    end
+
+    test "follows their runs: a run they start moves their runs live", ctx do
+      view = open(as(ctx.admin), @path <> "/" <> ctx.admin.id)
+      before = runs_shown(view)
+
+      ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+      start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
+      assert_receive {_event, ^ref, _measurements, _metadata}
+
+      assert runs_shown(view) == before + 1
     end
 
     test "the reader's own page says You, and lists what they made and did", ctx do

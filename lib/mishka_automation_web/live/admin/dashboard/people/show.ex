@@ -26,8 +26,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   Spend, the own agent and the bots come from `MishkaAutomationWeb.People.Sample`.
 
-  Live: it follows the site's workflows, cards, roles and removals (`MishkaAutomation.Topics`) and
-  reads the person again once for a burst of changes.
+  The person is read after the page connects (`start_async/3`), with the head's skeleton while it
+  reads; their panels (Has to answer, Made by them, Activity and the numbers) after them, each on
+  its own. When the person or a panel cannot be read, it says so with **Try again**
+  (`panel_retry`), which reads only that part again; the reason goes to the log, never to the
+  page, and a panel never shows its empty text for a read that failed.
+
+  Live: it follows the site's workflows, runs, cards, roles and removals (`MishkaAutomation.Topics`)
+  and reads the person again once for a burst of changes, so "active now", the runs they started
+  and when they were last seen move as their runs do. Each card's time left counts down in the
+  browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`).
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_person, :read_failed]` (`read_failed_event/0`) when a part
+      could not be read, with the measurement `:count` (`1`) and the metadata `:part` (`:person`,
+      `:cards`, `:made`, `:acts`, `:numbers` or their `_more` pages) and `:site_id`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -41,6 +55,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   require Ash.Query
+  require Logger
 
   alias MishkaAutomation.People.{AccessForm, Roster}
   alias MishkaAutomation.{Removal, Scope, Topics}
@@ -55,13 +70,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   @drawer "person-drawer"
   @tabs ~w(overview made activity)
   @undo_ms 10_000
+  @failed_event [:mishka_cms, :automation_person, :read_failed]
+  @panels %{
+    cards: :cards,
+    cards_more: :cards,
+    made: :made,
+    made_more: :made,
+    acts: :acts,
+    acts_more: :acts,
+    numbers: :numbers
+  }
 
   @impl true
   def mount(_params, _session, socket) do
     new_socket =
       socket
       |> assign(page_title: gettext("Person"), context: %{actor: socket.assigns.current_user})
-      |> assign(id: nil, found: nil, tab: "overview", act: "all", form: nil, form_round: 0)
+      |> assign(id: nil, found: nil, head: :loading, failed: %{})
+      |> assign(tab: "overview", act: "all", form: nil, form_round: 0)
       |> assign(cards_shown: 0, cards_more?: false, cards_loading?: true)
       |> assign(made_shown: 0, made_more?: false, made_loading?: true, made_total: 0)
       |> assign(acts_shown: 0, acts_more?: false, acts_loading?: true, acts: %{})
@@ -78,9 +104,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:ok, new_socket}
   end
 
+  @doc "The telemetry event of a part that could not be read, see the moduledoc."
+  @spec read_failed_event() :: [atom()]
+  def read_failed_event, do: @failed_event
+
   defp topics(site_id),
     do:
       Topics.workflows(site_id) ++
+        Topics.runs(site_id) ++
         Topics.cards(site_id) ++ Topics.members(site_id) ++ Topics.removals(site_id)
 
   @impl true
@@ -89,7 +120,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       socket
       |> assign(tab: Helpers.pick(params["tab"], @tabs, "overview"))
       |> assign(act: Helpers.pick(params["act"], Page.kinds(), "all"))
-      |> read_person(id)
+      |> open_person(id)
       |> read_acts()
 
     {:noreply, new_socket}
@@ -112,54 +143,125 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   ## Reading
 
-  # The person and their first pages are read when the page opens on them; a change of tab or of
-  # the kind of entry reads only what it shows.
-  defp read_person(%{assigns: %{id: id, found: %{}}} = socket, id), do: socket
+  # The person is read once the page connects on them, and their first pages after; a change of
+  # tab or of the kind of entry reads only what it shows.
+  defp open_person(%{assigns: %{id: id}} = socket, id), do: socket
 
-  defp read_person(socket, id) do
-    user = socket.assigns.current_user
-
-    case Ecto.UUID.cast(id) do
-      {:ok, id} ->
-        found = Page.person(user, id)
-
+  defp open_person(socket, id) do
+    case {Ecto.UUID.cast(id), connected?(socket)} do
+      {{:ok, id}, true} ->
         socket
-        |> assign(id: id, found: found, act_key: nil)
-        |> assign(page_title: (found && found.person.name) || gettext("Not here"))
-        |> read_pages()
+        |> assign(id: id, found: nil, head: :loading)
+        |> start_person()
 
-      :error ->
-        assign(socket, id: id, found: nil, page_title: gettext("Not here"))
+      {{:ok, _id}, false} ->
+        assign(socket, found: nil, head: :loading)
+
+      {:error, _connected?} ->
+        assign(socket, id: id, found: nil, head: :ok, page_title: gettext("Not here"))
     end
+  end
+
+  defp start_person(%{assigns: %{current_user: user, id: id}} = socket) do
+    socket
+    |> assign(head: :loading)
+    |> MishkaGervaz.Messages.start_async(:person, fn -> Page.person(user, id) end)
+  end
+
+  defp put_person(socket, found) do
+    socket
+    |> assign(found: found, head: :ok, act_key: nil, failed: %{})
+    |> assign(page_title: (found && found.person.name) || gettext("Not here"))
+    |> read_pages()
   end
 
   defp read_pages(%{assigns: %{found: nil}} = socket), do: socket
 
   defp read_pages(socket) do
-    %{current_user: user, found: found} = socket.assigns
-    %{person: person, site_id: site_id} = found
-
     socket
-    |> assign(cards_loading?: true, made_loading?: true)
-    |> MishkaGervaz.Messages.start_async(:cards, fn -> Page.waiting(person, site_id, 0, user) end)
-    |> MishkaGervaz.Messages.start_async(:made, fn -> Page.made(user, person, 0) end)
-    |> MishkaGervaz.Messages.start_async(:numbers, fn ->
-      {Page.answer_time(person, site_id), Page.activity_counts(person, site_id)}
-    end)
+    |> start_part(:cards)
+    |> start_part(:made)
+    |> start_part(:numbers)
   end
 
   defp read_acts(%{assigns: %{found: nil}} = socket), do: socket
   defp read_acts(%{assigns: %{act: act, act_key: act}} = socket), do: socket
 
   defp read_acts(socket) do
-    %{found: %{person: person, site_id: site_id}, act: act} = socket.assigns
+    socket
+    |> assign(act_key: socket.assigns.act)
+    |> start_part(:acts)
+  end
+
+  # Starts the read `part` of the person, the first page or the next one (`_more`).
+  defp start_part(%{assigns: %{found: %{person: person, site_id: site_id}}} = socket, part) do
+    %{current_user: user} = assigns = socket.assigns
+    panel = Map.fetch!(@panels, part)
 
     socket
-    |> assign(acts_loading?: true, act_key: act)
-    |> MishkaGervaz.Messages.start_async(:acts, fn -> Page.activity(person, site_id, act, 0) end)
+    |> assign(failed: Map.delete(assigns.failed, panel))
+    |> loading(part)
+    |> MishkaGervaz.Messages.start_async(part, part_read(part, person, site_id, user, assigns))
+  end
+
+  defp start_part(socket, _part), do: socket
+
+  defp loading(socket, :cards), do: assign(socket, cards_loading?: true)
+  defp loading(socket, :made), do: assign(socket, made_loading?: true)
+  defp loading(socket, :acts), do: assign(socket, acts_loading?: true)
+  defp loading(socket, _part), do: socket
+
+  defp part_read(:cards, person, site_id, user, _assigns),
+    do: fn -> Page.waiting(person, site_id, 0, user) end
+
+  defp part_read(:cards_more, person, site_id, user, %{cards_shown: shown}),
+    do: fn -> Page.waiting(person, site_id, shown, user) end
+
+  defp part_read(:made, person, _site_id, user, _assigns),
+    do: fn -> Page.made(user, person, 0) end
+
+  defp part_read(:made_more, person, _site_id, user, %{made_shown: shown}),
+    do: fn -> Page.made(user, person, shown) end
+
+  defp part_read(:acts, person, site_id, _user, %{act: act}),
+    do: fn -> Page.activity(person, site_id, act, 0) end
+
+  defp part_read(:acts_more, person, site_id, _user, %{act: act, acts_shown: shown}),
+    do: fn -> Page.activity(person, site_id, act, shown) end
+
+  defp part_read(:numbers, person, site_id, _user, _assigns),
+    do: fn -> {Page.answer_time(person, site_id), Page.activity_counts(person, site_id)} end
+
+  defp failed(socket, part, reason) do
+    Logger.warning("The Person page could not read its #{part}: #{inspect(reason, limit: 8)}")
+
+    :telemetry.execute(@failed_event, %{count: 1}, %{
+      part: part,
+      site_id: socket.assigns.current_user.site_id
+    })
+
+    socket
   end
 
   @impl true
+  def handle_async(:person, {:ok, found}, socket) do
+    new_socket =
+      socket
+      |> put_person(found)
+      |> read_acts()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:person, {:exit, reason}, socket) do
+    new_socket =
+      socket
+      |> failed(:person, reason)
+      |> assign(head: :failed)
+
+    {:noreply, new_socket}
+  end
+
   def handle_async(:cards, {:ok, page}, socket) do
     new_socket =
       socket
@@ -236,18 +338,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   def handle_async(:numbers, {:ok, {answer_time, counts}}, socket),
     do: {:noreply, assign(socket, answer_time: answer_time, counts: counts)}
 
-  def handle_async(_name, {:exit, _reason}, socket),
-    do:
-      {:noreply,
-       assign(socket, cards_loading?: false, made_loading?: false, acts_loading?: false)}
+  def handle_async(part, {:exit, reason}, socket) do
+    panel = Map.fetch!(@panels, part)
 
-  defp refresh(socket) do
+    new_socket =
+      socket
+      |> failed(part, reason)
+      |> assign(failed: Map.put(socket.assigns.failed, panel, Atom.to_string(part)))
+      |> stopped(panel)
+
+    {:noreply, new_socket}
+  end
+
+  defp stopped(socket, :cards), do: assign(socket, cards_loading?: false)
+  defp stopped(socket, :made), do: assign(socket, made_loading?: false)
+  defp stopped(socket, :acts), do: assign(socket, acts_loading?: false)
+  defp stopped(socket, :numbers), do: socket
+
+  # A change heard live reads the person and their first pages again, as the page shows them.
+  defp refresh(%{assigns: %{id: id, head: :ok, found: %{}}} = socket) do
     socket
-    |> assign(:found, nil)
-    |> read_person(socket.assigns.id)
-    |> assign(:act_key, nil)
+    |> put_person(Page.person(socket.assigns.current_user, id))
     |> read_acts()
   end
+
+  defp refresh(socket), do: socket
 
   ## What the person presses
 
@@ -262,31 +377,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
          to: page_path(socket, %{"act" => Helpers.pick(act, Page.kinds(), "all")})
        )}
 
-  def handle_event("cards_more", _params, %{assigns: %{found: %{} = found}} = socket) do
-    %{current_user: user, cards_shown: shown} = socket.assigns
+  def handle_event("cards_more", _params, socket), do: {:noreply, start_part(socket, :cards_more)}
+  def handle_event("made_more", _params, socket), do: {:noreply, start_part(socket, :made_more)}
+  def handle_event("acts_more", _params, socket), do: {:noreply, start_part(socket, :acts_more)}
 
-    {:noreply,
-     MishkaGervaz.Messages.start_async(socket, :cards_more, fn ->
-       Page.waiting(found.person, found.site_id, shown, user)
-     end)}
-  end
+  def handle_event("panel_retry", %{"key" => "person"}, %{assigns: %{head: :failed}} = socket),
+    do: {:noreply, start_person(socket)}
 
-  def handle_event("made_more", _params, %{assigns: %{found: %{} = found}} = socket) do
-    %{current_user: user, made_shown: shown} = socket.assigns
+  def handle_event("panel_retry", %{"key" => key}, socket) do
+    new_socket =
+      case Enum.find(Map.keys(@panels), &(Atom.to_string(&1) == key)) do
+        nil -> socket
+        part -> start_part(socket, part)
+      end
 
-    {:noreply,
-     MishkaGervaz.Messages.start_async(socket, :made_more, fn ->
-       Page.made(user, found.person, shown)
-     end)}
-  end
-
-  def handle_event("acts_more", _params, %{assigns: %{found: %{} = found}} = socket) do
-    %{act: act, acts_shown: shown} = socket.assigns
-
-    {:noreply,
-     MishkaGervaz.Messages.start_async(socket, :acts_more, fn ->
-       Page.activity(found.person, found.site_id, act, shown)
-     end)}
+    {:noreply, new_socket}
   end
 
   def handle_event("open_entry", %{"id" => id}, socket) do
@@ -558,6 +663,61 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   ## The page
 
   @impl true
+  def render(%{head: head} = assigns) when head in [:loading, :failed] do
+    ~H"""
+    <div
+      class={["flex flex-col gap-4", Components.design_text()]}
+      data-testid="automation-person-page"
+    >
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
+      <Components.page_head
+        title={gettext("Person")}
+        crumbs={[
+          %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
+          %{label: gettext("People"), navigate: Routes.people_path()}
+        ]}
+      />
+      <section
+        :if={@head == :loading}
+        class="flex flex-col gap-3"
+        aria-busy="true"
+        aria-label={gettext("Loading")}
+        data-testid="person-head-loading"
+      >
+        <div class="mk-skel h-[86px] rounded-2xl"></div>
+        <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2">
+          <div :for={_ <- 1..4} class="mk-skel h-[78px] rounded-2xl"></div>
+        </div>
+      </section>
+      <section
+        :if={@head == :failed}
+        class="rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+        data-testid="person-head-error"
+      >
+        <Components.list_state
+          status={:error}
+          title={gettext("This person could not be read")}
+          text={gettext("Nothing was changed. Try again in a moment.")}
+        >
+          <:action>
+            <Components.action_button
+              phx-click="panel_retry"
+              phx-value-key="person"
+              data-testid="person-head-retry"
+            >
+              {gettext("Try again")}
+            </Components.action_button>
+          </:action>
+        </Components.list_state>
+      </section>
+    </div>
+    """
+  end
+
   def render(%{found: nil} = assigns) do
     ~H"""
     <div
@@ -730,6 +890,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             shown={@cards_shown}
             more?={@cards_more?}
             loading?={@cards_loading?}
+            failed={@failed[:cards]}
             person={@person}
             answer_time={@answer_time}
           />
@@ -748,6 +909,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           total={@person.made}
           more?={@made_more?}
           loading?={@made_loading?}
+          failed={@failed[:made]}
           person={@person}
         />
       </div>
@@ -758,6 +920,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           shown={@acts_shown}
           more?={@acts_more?}
           loading?={@acts_loading?}
+          failed={@failed[:acts]}
           kind={@act}
           counts={@counts}
           person={@person}

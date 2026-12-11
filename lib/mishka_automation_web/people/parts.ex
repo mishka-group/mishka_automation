@@ -531,7 +531,16 @@ defmodule MishkaAutomationWeb.People.Parts do
             Components.mono_font(),
             (wait.hot? && "text-[#8a5a00]") || "text-[#5c5a54]"
           ]}>
-            {wait.left || "—"}
+            <DecisionParts.time_left
+              :if={wait.until}
+              id={"people-wait-left-" <> wait.id}
+              until={wait.until}
+              warn={DecisionParts.warn()}
+              class="data-[warning]:text-[#8a5a00]"
+            />
+            <%= if !wait.until do %>
+              —
+            <% end %>
           </span>
         </.link>
         <.link
@@ -866,6 +875,12 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:shown, :integer, required: true)
   attr(:more?, :boolean, required: true)
   attr(:loading?, :boolean, required: true)
+
+  attr(:failed, :string,
+    default: nil,
+    doc: "the read that failed (its `panel_retry` key), nil while it reads or once it is read"
+  )
+
   attr(:person, :map, required: true)
   attr(:answer_time, :any, default: nil)
 
@@ -896,21 +911,26 @@ defmodule MishkaAutomationWeb.People.Parts do
             <span class="block text-[11.5px] font-medium text-[#6f6d68]">{card.from}</span>
           </span>
           <span
-            :if={card.left}
+            :if={card.until}
             class={[
               "whitespace-nowrap text-[11px] font-semibold text-[#8a5a00]",
               Components.mono_font()
             ]}
           >
-            {gettext("%{time} left", time: card.left)}
+            <DecisionParts.time_left
+              id={"person-card-left-" <> card.id}
+              until={card.until}
+              text={gettext("%{time} left", time: "%{left}")}
+            />
           </span>
         </.link>
       </div>
       <div :if={@loading? and @shown == 0} class="flex flex-col gap-[7px]">
         <div :for={_ <- 1..2} class="mk-skel h-[52px] rounded-xl"></div>
       </div>
+      <.read_failed :if={@failed} panel="cards" key={@failed} />
       <div
-        :if={!@loading? and @shown == 0}
+        :if={!@loading? and !@failed and @shown == 0}
         class="py-1 text-xs font-medium text-[#6f6d68]"
         data-testid="person-no-cards"
       >
@@ -918,7 +938,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           gettext("No role sends cards to %{name}. Turn it on in a role.", name: @first)}
       </div>
       <button
-        :if={@more?}
+        :if={@more? and !@failed}
         type="button"
         phx-click="cards_more"
         class={b2("mt-2.5 h-8 text-xs")}
@@ -1084,6 +1104,12 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:total, :integer, required: true)
   attr(:more?, :boolean, required: true)
   attr(:loading?, :boolean, required: true)
+
+  attr(:failed, :string,
+    default: nil,
+    doc: "the read that failed (its `panel_retry` key), nil while it reads or once it is read"
+  )
+
   attr(:person, :map, required: true)
 
   def made(assigns) do
@@ -1179,8 +1205,9 @@ defmodule MishkaAutomationWeb.People.Parts do
         <div :if={@loading? and @shown == 0}>
           <Components.list_state status={:loading} rows={3} />
         </div>
+        <.read_failed :if={@failed} panel="made" key={@failed} />
         <div
-          :if={!@loading? and @shown == 0}
+          :if={!@loading? and !@failed and @shown == 0}
           class="flex flex-col items-center gap-1.5 px-5 py-[38px] text-center"
           data-testid="person-made-empty"
         >
@@ -1196,7 +1223,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           {made_foot(@shown, @total)}
         </span>
         <button
-          :if={@more?}
+          :if={@more? and !@failed}
           type="button"
           phx-click="made_more"
           class={b2("h-8 text-xs")}
@@ -1221,6 +1248,12 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:shown, :integer, required: true)
   attr(:more?, :boolean, required: true)
   attr(:loading?, :boolean, required: true)
+
+  attr(:failed, :string,
+    default: nil,
+    doc: "the read that failed (its `panel_retry` key), nil while it reads or once it is read"
+  )
+
   attr(:kind, :string, required: true)
   attr(:counts, :map, required: true)
   attr(:person, :map, required: true)
@@ -1289,8 +1322,9 @@ defmodule MishkaAutomationWeb.People.Parts do
       <div :if={@loading? and @shown == 0} class="flex flex-col gap-2">
         <div :for={_ <- 1..3} class="mk-skel h-[42px] rounded-xl"></div>
       </div>
+      <.read_failed :if={@failed} panel="acts" key={@failed} />
       <div
-        :if={!@loading? and @shown == 0}
+        :if={!@loading? and !@failed and @shown == 0}
         class="flex flex-col items-center gap-1.5 px-5 py-[26px] text-center"
         data-testid="person-no-acts"
       >
@@ -1298,7 +1332,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         <div class={muted()}>{gettext("This person has no such entry yet.")}</div>
       </div>
       <button
-        :if={@more?}
+        :if={@more? and !@failed}
         type="button"
         phx-click="acts_more"
         class={b2("mt-2.5 h-8 text-xs")}
@@ -1307,6 +1341,34 @@ defmodule MishkaAutomationWeb.People.Parts do
         {gettext("Show more")}
       </button>
     </section>
+    """
+  end
+
+  # A panel of the person's page whose read failed: says so, with Try again (`panel_retry` and the
+  # read's `key`), in place of its empty text.
+  attr(:panel, :string, required: true)
+  attr(:key, :string, required: true)
+
+  defp read_failed(assigns) do
+    ~H"""
+    <Components.list_state
+      status={:error}
+      title={gettext("This part could not be read")}
+      text={gettext("Nothing was changed. Try again in a moment.")}
+      testid={"person-" <> @panel <> "-error"}
+    >
+      <:action>
+        <button
+          type="button"
+          phx-click="panel_retry"
+          phx-value-key={@key}
+          class={b2("h-9 text-xs")}
+          data-testid={"person-" <> @panel <> "-retry"}
+        >
+          {gettext("Try again")}
+        </button>
+      </:action>
+    </Components.list_state>
     """
   end
 

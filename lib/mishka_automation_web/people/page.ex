@@ -187,6 +187,7 @@ defmodule MishkaAutomationWeb.People.Page do
       from: card_from(card, askers),
       who: who,
       left: card.until && DecisionParts.left(card.until, now),
+      until: card.until,
       hot?: DecisionParts.hot?(card, now),
       site: site_name(card.site_id)
     }
@@ -557,6 +558,7 @@ defmodule MishkaAutomationWeb.People.Page do
       title: card.title || gettext("A decision"),
       from: card_from(source, askers),
       left: card.until && DecisionParts.left(card.until, now),
+      until: card.until,
       hot?: DecisionParts.hot?(card, now)
     }
   end

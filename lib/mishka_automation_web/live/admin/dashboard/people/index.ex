@@ -25,9 +25,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   What nothing records yet (spend, bots) comes from `MishkaAutomationWeb.People.Sample`.
 
-  Live: it follows the site's workflows, cards, projects, roles and removals
+  Live: it follows the site's workflows, runs, cards, projects, roles and removals
   (`MishkaAutomation.Topics`); a burst of changes reads the page once
-  (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`).
+  (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), so "active now", the runs started and when a
+  person was last seen move as their runs do. A waiting card's time left counts down in the
+  browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`).
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -72,6 +74,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   defp topics(site_id),
     do:
       Topics.workflows(site_id) ++
+        Topics.runs(site_id) ++
         Topics.cards(site_id) ++
         Topics.projects(site_id) ++ Topics.members(site_id) ++ Topics.removals(site_id)
 
