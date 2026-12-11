@@ -1172,6 +1172,38 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert alert_names(view) == []
     end
 
+    test "New alert offers the bell, a decision card and the chats that need a plugin; the drawer names its ways",
+         ctx do
+      view = open(ctx.admin)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+      html = render(view)
+      assert html =~ "In their bell"
+      assert html =~ "A decision card"
+      assert html =~ "Slack (Needs a plugin)"
+
+      view
+      |> form("#control-alert-form-1-form")
+      |> render_submit(%{
+        "form" => %{
+          "name" => "Shop 401",
+          "source" => "step",
+          "level" => "error",
+          "more_than" => "1",
+          "within" => "10",
+          "deliver" => ["bell", "card", "slack"]
+        }
+      })
+
+      assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert alert.deliver == ["bell", "card", "slack"]
+
+      render_async(view)
+      view |> element(chip(view, alert)) |> render_click()
+
+      assert render(view) =~
+               "In their bell, A decision card, Slack (Needs a plugin)"
+    end
+
     test "New alert refuses a line or window that is not a whole number of 1 or more", ctx do
       view = open(ctx.admin)
       view |> element("[data-testid=control-new-alert]") |> render_click()

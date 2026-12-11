@@ -318,6 +318,12 @@ _Avoid_: new items, unread rows
 A tool's default policy set, or the tool turned off or on, on a site or on All sites
 (`MishkaAutomation.ToolChange`): one line of the activity log with who and why. A change that
 gives the tool more freedom (a looser policy, or turning it on) needs a why.
+
+**Alert target**:
+Where an alert of the Control room goes when it tells (`MishkaAutomation.Alert.Deliver`, its
+`deliver` list): `bell` (its people's bell), `card` (a decision card on Decisions that an answer
+closes) or a target a plugin adds on `"automation:alert:deliver"`. A target no installed plugin
+delivers is shown as "Needs a plugin" and skipped with one log line.
 _Avoid_: policy audit, tool log
 
 **Autonomy level**:

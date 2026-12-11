@@ -55,6 +55,8 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp then_text(%{purpose: :level, decision: decision}, :approved, _answer),
     do: gettext("Raised to level %{n}", n: (decision || %{})["to"])
 
+  defp then_text(%{purpose: :alert}, _kind, _answer), do: gettext("The alert's card is closed")
+
   defp then_text(%{purpose: :level}, :rejected, _answer),
     do: gettext("Refused. The level stays and the reason is in the ledger")
 

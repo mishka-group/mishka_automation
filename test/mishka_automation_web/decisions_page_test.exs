@@ -1047,6 +1047,44 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     end
   end
 
+  test "an alert's card shows its words and the log it came from, and Approve closes it", ctx do
+    alert =
+      MishkaAutomation.create_alert!(
+        %{
+          name: "Shop 401",
+          level: "error",
+          more_than: 2,
+          within: 5,
+          people: [ctx.admin.id],
+          deliver: ["card"]
+        },
+        ctx.opts
+      )
+
+    link = MishkaAutomationWeb.Routes.control_path(%{"q" => "401"})
+
+    {:ok, card} =
+      MishkaAutomation.Alert.Deliver.open_card(alert, %{
+        title: "Alert: Shop 401",
+        body: "3 events in the last 5 min, more than its line of 2.",
+        link: link
+      })
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=chosen-title]", "Alert: Shop 401")
+    assert view |> element("[data-testid=deck-card]", "Shop 401") |> render() =~ "Alert"
+    assert has_element?(view, ~s([data-testid=chosen-alert-log][href="#{link}"]))
+    refute has_element?(view, "[data-testid=chosen-run]")
+
+    approve(view)
+    render_async(view)
+
+    assert Ash.get!(MishkaAutomation.Wait, card.id, ctx.opts).state == :answered
+    assert render(view) =~ "Open the log"
+  end
+
   defp approve(view), do: view |> element("[data-testid=chosen-approve]") |> render_click()
 
   defp reject(view, values),

@@ -13,7 +13,9 @@ defmodule MishkaAutomationWeb.Control.Alerts do
       and whether it is muted or snoozed, with Mute and Snooze.
     * `window/1`: "New alert", the alert's gervaz form (`:new_alert`) in a window.
 
-  An alert only tells people, in their bell (`MishkaAutomation.Alert.Watch`); it never stops a run.
+  An alert only tells people, in their bell, with a decision card, or through a target a plugin
+  adds (`MishkaAutomation.Alert.Deliver`); it never stops a run. The drawer names its ways, and a
+  target no installed plugin delivers says it needs a plugin.
   """
 
   use Phoenix.Component
@@ -21,16 +23,35 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
   alias MishkaAutomation.{Alert, Scope}
   alias MishkaAutomation.Alert.Watch
-  alias MishkaAutomationWeb.Helpers
   alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomationWeb.Helpers
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
-  @kept [:name, :source, :level, :contains, :more_than, :within, :people, :quiet]
+  @kept [:name, :source, :level, :contains, :more_than, :within, :people, :deliver, :quiet]
   @quiet [:muted, :snoozed_until]
 
   @window "control-alert-window"
   @drawer "control-alert-drawer"
+
+  @doc """
+  The ways an alert tells, in words: "In their bell, A decision card", a target no installed
+  plugin delivers marked "Needs a plugin".
+  """
+  @spec ways(map()) :: String.t()
+  def ways(alert) do
+    targets = Map.get(alert, :deliver) || ["bell"]
+    missing = MishkaAutomation.Alert.Deliver.needs_plugin(targets)
+
+    Enum.map_join(targets, ", ", fn key ->
+      label = MishkaAutomation.Alert.Deliver.label(key)
+
+      case key in missing do
+        true -> gettext("%{target} (Needs a plugin)", target: label)
+        false -> label
+      end
+    end)
+  end
 
   @doc "The id of the New alert window."
   @spec window_id() :: String.t()
@@ -358,8 +379,8 @@ defmodule MishkaAutomationWeb.Control.Alerts do
              line: @alert.more_than,
              minutes: @alert.within
            )},
-          {gettext("Tells"),
-           ngettext("1 person, in the bell", "%{count} people, in their bell", length(@alert.people))},
+          {gettext("Tells"), ngettext("1 person", "%{count} people", length(@alert.people))},
+          {gettext("How"), ways(@alert)},
           {gettext("Quiet hours"),
            (@alert.quiet && gettext("22:00 to 07:00, sent in one message after")) || gettext("Off")}
         ]} />

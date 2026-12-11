@@ -524,7 +524,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       {:ok, done} ->
         after_answer(
           socket,
-          %{card_id: done.id, run_id: done.run_id, workflow_id: done.workflow_id},
+          %{
+            card_id: done.id,
+            run_id: done.run_id,
+            workflow_id: done.workflow_id,
+            purpose: done.purpose,
+            decision: done.decision
+          },
           answer_kind(answer),
           words.()
         )
@@ -558,12 +564,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     )
   end
 
-  # Where the answer's toast leads: the run, or the workflow's level for a level card.
+  # Where the answer's toast leads: the run, the workflow's level for a level card, or the log an
+  # alert's card came from.
+  defp follow(%{purpose: :alert, decision: %{"link" => link}}) when is_binary(link),
+    do: [navigate: link, link_label: gettext("Open the log")]
+
   defp follow(%{run_id: nil, workflow_id: id}) when is_binary(id),
     do: [navigate: Routes.workflow_path(id, "trust"), link_label: gettext("Open its level")]
 
-  defp follow(%{run_id: run_id}),
+  defp follow(%{run_id: run_id}) when is_binary(run_id),
     do: [navigate: Routes.run_path(run_id), link_label: gettext("Follow the run")]
+
+  defp follow(_card), do: []
 
   defp answer_kind(%{"answer" => kind}) when is_binary(kind), do: kind
   defp answer_kind(_form), do: "answered"
@@ -1265,6 +1277,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           data-testid="chosen-run"
         >
           {gettext("Open the run")}
+        </Components.action_button>
+        <Components.action_button
+          :if={@card.purpose == :alert and is_binary((@card.decision || %{})["link"])}
+          class="h-8!"
+          navigate={@card.decision["link"]}
+          data-testid="chosen-alert-log"
+        >
+          {gettext("Open the log")}
         </Components.action_button>
         <Components.action_button
           :if={@card.purpose == :level}

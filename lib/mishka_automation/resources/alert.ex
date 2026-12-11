@@ -9,8 +9,9 @@ defmodule MishkaAutomation.Alert do
 
   The rule: lines of one `source` (nil: any) at `level` and up (`"warn"` or `"error"`), whose
   message holds `contains` (nil: any message), more than `more_than` of them within `within`
-  minutes. `people` are told (`MishkaCmsCore.Notify`, the bell), people of the alert's site or
-  masters; the one who makes it is `user_id`.
+  minutes. `people` are told, people of the alert's site or masters, in each way `deliver` names
+  (`MishkaAutomation.Alert.Deliver`): their bell (the default), a decision card on Decisions, or a
+  target a plugin adds on `"automation:alert:deliver"`; the one who makes it is `user_id`.
 
   Every minute the `:check` trigger reads every alert that is neither `muted` nor snoozed
   (`snoozed_until` still ahead) and counts its matching lines (`MishkaAutomation.Alert.Watch`, one
@@ -61,7 +62,7 @@ defmodule MishkaAutomation.Alert do
     "admin:dashboard:automation:workflow",
     "admin:api:automation:workflow"
   ]
-  @fields [:name, :source, :level, :contains, :more_than, :within, :people, :quiet]
+  @fields [:name, :source, :level, :contains, :more_than, :within, :people, :deliver, :quiet]
   @sources ~w(run step model tool check decision channel agent system)
 
   postgres do
@@ -122,7 +123,7 @@ defmodule MishkaAutomation.Alert do
         end
 
         group :tell do
-          fields [:people, :quiet]
+          fields [:people, :deliver, :quiet]
         end
       end
 
@@ -211,7 +212,6 @@ defmodule MishkaAutomation.Alert do
           end
         end
 
-        # TODO: offer the design's "Slack #ops", "Telegram" and "A decision card" once Automation has channels
         field :people, :relation do
           required true
           resource MishkaCmsCore.Accounts.User
@@ -223,9 +223,27 @@ defmodule MishkaAutomation.Alert do
 
           ui do
             span 2
-            label fn -> dgettext("mishka_gervaz", "Tell, in their bell") end
+            label fn -> dgettext("mishka_gervaz", "Tell") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people of this site by email") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+          end
+        end
+
+        field :deliver, :multi_select do
+          required true
+          default ["bell"]
+          options &MishkaAutomation.Alert.deliver_options/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "How") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A decision card waits in Decisions for the people above until one answers it."
+              )
+            end
           end
         end
 
@@ -435,6 +453,18 @@ defmodule MishkaAutomation.Alert do
       description "The people told in their bell."
     end
 
+    attribute :deliver, {:array, :string} do
+      public? true
+      allow_nil? false
+      default ["bell"]
+
+      constraints max_length: 10,
+                  min_length: 1,
+                  items: [max_length: 60, match: ~r/\A[a-z][a-z0-9_.:-]*\z/]
+
+      description "Where it goes: `bell`, `card` (a decision card), or a target a plugin adds (`MishkaAutomation.Alert.Deliver`)."
+    end
+
     attribute :quiet, :boolean do
       public? true
       allow_nil? false
@@ -496,6 +526,22 @@ defmodule MishkaAutomation.Alert do
   def source_options do
     [{dgettext("mishka_gervaz", "Any source"), ""}] ++
       Enum.map(@sources, &{MishkaAutomation.Alert.Watch.source_label(&1), &1})
+  end
+
+  @doc """
+  Where an alert may go, for its form: the bell, a decision card, the targets plugins add, and
+  the ones no plugin adds yet, named "Needs a plugin" (`MishkaAutomation.Alert.Deliver.targets/0`).
+  """
+  @spec deliver_options() :: [{String.t(), String.t()}]
+  def deliver_options do
+    for target <- MishkaAutomation.Alert.Deliver.targets() do
+      label =
+        if target.needs_plugin?,
+          do: dgettext("mishka_gervaz", "%{target} (Needs a plugin)", target: target.label),
+          else: target.label
+
+      {label, target.key}
+    end
   end
 
   @doc "The two levels an alert may watch, for its form."

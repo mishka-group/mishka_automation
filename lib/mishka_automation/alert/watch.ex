@@ -14,8 +14,9 @@ defmodule MishkaAutomation.Alert.Watch do
     * `:morning` - quiet hours are over and windows were kept: tell them in one message;
     * `:none` - nothing to do.
 
-  `tell/3` sends the bell's message to each of its people (`MishkaCmsCore.Notify`) with a link to
-  the Control room's log kept to the alert's rule (`log_params/1`).
+  `tell/3` sends its message, with a link to the Control room's log kept to the alert's rule
+  (`log_params/1`), to each of its targets (`MishkaAutomation.Alert.Deliver`): its people's bell,
+  a decision card for them, or a target a plugin adds.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -105,25 +106,16 @@ defmodule MishkaAutomation.Alert.Watch do
   defp within?(at, alert, now), do: DateTime.diff(now, at, :second) < alert.within * 60
 
   @doc """
-  Tells the alert's people in their bell: `count` matching lines now, or, for `:morning`, the
-  windows it kept in quiet hours.
+  Tells the alert's targets: `count` matching lines now, or, for `:morning`, the windows it kept
+  in quiet hours.
   """
   @spec tell(map(), :tell | :morning, non_neg_integer()) :: :ok
   def tell(alert, kind, count) do
-    MishkaCmsCore.Notify.deliver(
-      %{
-        type: "automation:control:alert",
-        title: gettext("Alert: %{name}", name: alert.name),
-        body: body(alert, kind, count),
-        icon: "bell",
-        link: MishkaAutomationWeb.Routes.control_path(log_params(alert)),
-        source: "mishka_automation"
-      },
-      users: alert.people,
-      site_id: alert.site_id
-    )
-
-    :ok
+    MishkaAutomation.Alert.Deliver.deliver(alert, %{
+      title: gettext("Alert: %{name}", name: alert.name),
+      body: body(alert, kind, count),
+      link: MishkaAutomationWeb.Routes.control_path(log_params(alert))
+    })
   end
 
   defp body(alert, :tell, count) do

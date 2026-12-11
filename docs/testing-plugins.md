@@ -320,6 +320,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:limits"` | `%{site_id:, groups:, loops:, ceilings:, engine:, runs:, scripts:}` | the same map, values changed | `workflow/group_rules_test.exs` |
 | `"automation:settings:limits"` | `%{site_id:, rows: []}` | rows of the Limits part of Settings | `site_limits_test.exs` |
 | `"automation:plugin:settings"` | `%{settings: %{}}` | `%{package => fields}`, the plugin's own settings, shown on its page and read with `PluginSettings.read/2` | `plugin_page_test.exs` |
+| `"automation:alert:deliver"` | `%{alert:, target:, message:, delivered: false, targets: []}` | to list: `targets` with its `%{key:, label:}` (when `alert` is nil); to deliver: `delivered: true` for its own `target` | `alert_deliver_test.exs` |
 | `"automation:trigger_events"` | `%{events: []}` | `%{key:, label:, fields:, id:}`, a label and field list for an event the code fires | `plugin_points_test.exs` |
 | `"automation:workflow:to_do"` | `%{workflow:, items:}` | items, one per thing still to do | `workflow_to_do_test.exs` |
 | `"automation:export:columns"` | `%{groups: []}` | column groups of a runs export | `run_export_test.exs` |
@@ -370,6 +371,39 @@ plug_in(MishkaAutomation.Events.trigger_events(), MyExtension.Test.TriggerEvents
 assert {:ok, %{label: "Shop: an order is paid"}} =
          MishkaAutomation.Triggers.Events.fetch("shop:order:after_paid")
 ```
+
+### Where an alert goes
+
+An alert of the Control room goes to its people's bell or to a decision card by itself. A plugin
+adds another target, a chat or a pager, on `"automation:alert:deliver"`: one hook lists the
+target for the alert's form (run with no alert) and sends the alert for its own target, answering
+`delivered: true`. A target in an alert that no installed plugin delivers is named "Needs a
+plugin" in the form and the Control room, and is skipped with one log line.
+
+```elixir
+defmodule MyExtension.AlertTarget do
+  use MishkaInstaller.Event.Hook, event: "automation:alert:deliver"
+
+  @impl true
+  def call(%{alert: nil, targets: targets} = state),
+    do: {:reply, %{state | targets: [%{key: "my_chat", label: "My chat"} | targets]}}
+
+  def call(%{target: "my_chat", message: %{title: title, body: body, link: link}} = state) do
+    MyExtension.Chat.post(title, body, link)
+    {:reply, %{state | delivered: true}}
+  end
+
+  def call(state), do: {:reply, state}
+end
+
+plug_in(MishkaAutomation.Alert.Deliver.event(), MyExtension.AlertTarget)
+ref = watch_telemetry([MishkaAutomation.Alert.Deliver.delivered_event()])
+# an alert with deliver: ["my_chat"], over its line, then its check:
+AshOban.Test.schedule_and_run_triggers({MishkaAutomation.Alert, :check}, with_recursion: true)
+assert_received {_event, ^ref, _, %{target: "my_chat", outcome: :delivered}}
+```
+
+`alert_deliver_test.exs` is the whole test.
 
 An event the extension fires (`MishkaInstaller.Event.Hook.call("shop:order:paid", ...)`) starts
 workflows with no listener: Automation taps it while an active trigger names it

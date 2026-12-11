@@ -53,6 +53,8 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
   @ended [:succeeded, :failed, :cancelled, :skipped]
 
   @impl true
+  def change(%{data: %{purpose: :alert}} = changeset, _opts, _context), do: changeset
+
   def change(changeset, _opts, _context) do
     Ash.Changeset.before_action(changeset, fn changeset ->
       case changeset.data |> waiter() |> waits() do

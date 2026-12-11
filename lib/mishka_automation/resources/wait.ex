@@ -5,8 +5,9 @@
 defmodule MishkaAutomation.Wait do
   @moduledoc """
   What a `MishkaAutomation.Run`, or one of its branches (`branch_id`), waits for, between two
-  pieces (ADR 0004), or a request to raise a workflow's level (`purpose: :level`, no run,
-  `MishkaAutomation.Resources.Fragments.WaitLevel`): a timer (`until`), a
+  pieces (ADR 0004), a request to raise a workflow's level (`purpose: :level`, no run,
+  `MishkaAutomation.Resources.Fragments.WaitLevel`), or an alert's card (`purpose: :alert`, no
+  run, `MishkaAutomation.Alert.Deliver`; answering it or its end closes it, nothing more): a timer (`until`), a
   person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
@@ -183,6 +184,15 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:card_class, "level")
     end
 
+    create :open_alert do
+      description "Opens an alert's decision card (`MishkaAutomation.Alert.Deliver`), with no run: answering it closes it."
+      accept [:decision, :title, :asked, :until, :remind_at]
+      change set_attribute(:kind, :decision)
+      change set_attribute(:purpose, :alert)
+      change set_attribute(:step_id, "alert")
+      change set_attribute(:card_class, "alert")
+    end
+
     update :answer do
       description "A person answers a decision; its run goes on."
       require_atomic? false
@@ -313,6 +323,7 @@ defmodule MishkaAutomation.Wait do
              :child_ended,
              :open,
              :open_level,
+             :open_alert,
              :expire,
              :close,
              :remind,
@@ -365,9 +376,9 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :step
-      constraints one_of: [:step, :retry, :level, :level_gate]
+      constraints one_of: [:step, :retry, :level, :level_gate, :alert]
 
-      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs."
+      description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run."
     end
 
     attribute :key, :string do
