@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
   @moduledoc """
   The live numbers of one row of the Memory runs part (#142,
   `MishkaAutomationWeb.Templates.MemoryRows`): the workflow's runs in flight against its cap, and
-  this minute's started, finished well, failed and refused. The row draws it with the numbers of
+  this minute's started, finished well, failed, refused and run durable instead (a start the site
+  or the workflow moved to durable, or a full limit spilled). The row draws it with the numbers of
   its read; afterwards `MishkaAutomationWeb.Control.Memory` sends it every node's numbers each
   second (`send_update/2` with `in_flight` and `counts`), so the row's stream item is never drawn
   again for a number.
@@ -37,6 +38,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
       |> assign(:ok, counts[:ok] || 0)
       |> assign(:failed, failed(counts))
       |> assign(:refused, counts[:refused] || 0)
+      |> assign(:spilled, counts[:spilled] || 0)
       |> assign(:started, counts[:started] || 0)
 
     ~H"""
@@ -64,17 +66,24 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
         data-testid={"memory-minute-#{@workflow_id}"}
       >
         <Components.card_label>{gettext("This minute")}</Components.card_label>
-        <span :if={@started == 0 and @refused == 0} class="text-[#8a8780]">
+        <span :if={@started == 0 and @refused == 0 and @spilled == 0} class="text-[#8a8780]">
           {gettext("Nothing yet")}
         </span>
-        <span :if={@started > 0 or @refused > 0} class="flex flex-wrap gap-x-2">
-          <span>{ngettext("1 ended", "%{count} ended", @started)}</span>
-          <span class="text-[#15803d]">{gettext("%{count} well", count: @ok)}</span>
+        <span :if={@started > 0 or @refused > 0 or @spilled > 0} class="flex flex-wrap gap-x-2">
+          <span :if={@started > 0 or @refused > 0}>
+            {ngettext("1 ended", "%{count} ended", @started)}
+          </span>
+          <span :if={@started > 0 or @refused > 0} class="text-[#15803d]">
+            {gettext("%{count} well", count: @ok)}
+          </span>
           <span :if={@failed > 0} class="text-[#be123c]">
             {gettext("%{count} failed", count: @failed)}
           </span>
           <span :if={@refused > 0} class="text-[#b45309]">
             {gettext("%{count} refused", count: @refused)}
+          </span>
+          <span :if={@spilled > 0} data-testid={"memory-spilled-#{@workflow_id}"}>
+            {gettext("%{count} ran durable", count: @spilled)}
           </span>
         </span>
       </span>

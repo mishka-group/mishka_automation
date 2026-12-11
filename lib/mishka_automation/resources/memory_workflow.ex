@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.MemoryWorkflow do
   @moduledoc """
   The rows of the Control room's Memory runs part (#142): one a workflow whose live version runs
-  in memory, with its memory state, its cap and this node's numbers at the read. It keeps nothing:
+  in memory, with its memory state, its site's (`site_state`, from the settings cache, which
+  overrides the workflow's when it is stricter), its cap and this node's numbers at the read. It keeps nothing:
   its read (`Ash.DataLayer.Simple`) reads the workflows in one query and hands them to the data
   layer, which searches, sorts and pages them, in the LiveView's own process (gervaz's
   `read_in_process`). It is its own resource because a resource has one gervaz table, and
@@ -27,7 +28,7 @@ defmodule MishkaAutomation.MemoryWorkflow do
 
   require Ash.Query
 
-  alias MishkaAutomation.Memory.{Admission, Stats}
+  alias MishkaAutomation.Memory.{Admission, Control, Stats}
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @fields [:id, :site_id, :name, :memory_state, :memory_at_once]
@@ -130,6 +131,7 @@ defmodule MishkaAutomation.MemoryWorkflow do
     attribute :site_name, :string, public?: true
     attribute :name, :string, public?: true
     attribute :memory_state, :atom, public?: true
+    attribute :site_state, :atom, public?: true, default: :on
     attribute :memory_at_once, :integer, public?: true
     attribute :in_flight, :integer, public?: true, default: 0
     attribute :counts, :map, public?: true, default: %{}
@@ -148,8 +150,12 @@ defmodule MishkaAutomation.MemoryWorkflow do
     all_sites? = is_nil(actor.site_id)
     names = if all_sites?, do: site_names(), else: %{}
 
-    actor
-    |> workflows()
+    workflows = workflows(actor)
+
+    site_states =
+      workflows |> Enum.map(& &1.site_id) |> Enum.uniq() |> Map.new(&{&1, Control.site_state(&1)})
+
+    workflows
     |> Enum.map(fn workflow ->
       site_counts = Map.get(counts, workflow.site_id, %{})
 
@@ -159,6 +165,7 @@ defmodule MishkaAutomation.MemoryWorkflow do
         site_name: names[workflow.site_id],
         name: workflow.name,
         memory_state: workflow.memory_state,
+        site_state: site_states[workflow.site_id],
         memory_at_once: workflow.memory_at_once,
         in_flight: in_flight |> Map.get(workflow.site_id, %{}) |> Map.get(workflow.id, 0),
         counts: Map.get(site_counts, workflow.id, %{})

@@ -54,6 +54,24 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
   def state(_on),
     do: Design.tone(:ok) |> Map.merge(%{label: gettext("In memory"), pulse: nil})
 
+  @doc """
+  A row's pill: its own state, or its site's when the site paused its memory runs or moved them to
+  durable and the workflow's own is not stricter (`MishkaAutomation.Memory.Control.state/2`).
+  """
+  @spec row_state(atom() | nil, atom() | nil) :: map()
+  def row_state(site, own) do
+    case {site, MishkaAutomation.Memory.Control.state(site || :on, own)} do
+      {:paused, :paused} when own != :paused ->
+        Design.tone(:mute) |> Map.merge(%{label: gettext("Paused by the site"), pulse: nil})
+
+      {:durable, :durable} when own != :durable ->
+        Design.tone(:blue) |> Map.merge(%{label: gettext("Durable by the site"), pulse: nil})
+
+      {_site, held} ->
+        state(held)
+    end
+  end
+
   @impl true
   def render(assigns) do
     state = assigns.state
@@ -181,8 +199,9 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
       |> assign(:new?, TableTemplate.just_arrived?(record))
       |> assign(:path, Routes.workflow_path(record.id))
       |> assign(:settings, Routes.workflow_path(record.id, "settings"))
-      |> assign(:pill, state(record.memory_state))
+      |> assign(:pill, row_state(record.site_state, record.memory_state))
       |> assign(:on?, record.memory_state in [nil, :on])
+      |> assign(:site_held?, record.site_state not in [nil, :on])
 
     ~H"""
     <div
@@ -236,7 +255,7 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
         Components.card_mode(:cell)
       ]}>
         <Components.action_button
-          :if={@on?}
+          :if={@on? and not @site_held?}
           icon="pause"
           class="h-8! px-2.5! text-[11.5px]!"
           phx-click="memory_press"
@@ -247,7 +266,7 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
           {gettext("Pause")}
         </Components.action_button>
         <Components.action_button
-          :if={@on?}
+          :if={@on? and not @site_held?}
           icon="swap"
           class="h-8! px-2.5! text-[11.5px]!"
           phx-click="memory_press"
@@ -258,7 +277,7 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
           {gettext("Durable")}
         </Components.action_button>
         <Components.action_button
-          :if={!@on?}
+          :if={!@on? and not @site_held?}
           icon="play"
           class="h-8! px-2.5! text-[11.5px]!"
           phx-click="memory_press"

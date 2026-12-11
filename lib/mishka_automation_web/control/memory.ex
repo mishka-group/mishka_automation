@@ -44,6 +44,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   alias MishkaCmsCoreWeb.Live.Admin.Ask
 
   @table "control-memory-workflows"
+  @undo_ms 15_000
   @stale_ms 5_000
   @site_do ~w(paused durable on cancelled)
   @row_do ~w(paused durable on cancelled)
@@ -95,6 +96,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp info({:automation_memory_level, %{site_id: site_id} = level}, socket) do
     %{memory: memory} = socket.assigns
     now = System.monotonic_time(:millisecond)
+    before = get_in(memory.levels, [site_id, level.node])
 
     levels =
       Map.update(
@@ -105,7 +107,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
       )
 
     fresh = fresh(Map.get(levels, site_id), now)
-    Enum.each(rows(level, fresh), &send_update(MemoryNumbers, &1))
+    Enum.each(rows(level, before, fresh), &send_update(MemoryNumbers, &1))
 
     {:halt, assign(socket, :memory, %{memory | levels: Map.put(levels, site_id, fresh)})}
   end
@@ -113,6 +115,10 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp info(%Phoenix.Socket.Broadcast{topic: "automation:memory_action:" <> _rest}, socket) do
     %{memory: memory} = socket.assigns
     states = Map.new(memory.sites, &{&1, Control.site_state(&1)})
+
+    if states != memory.states,
+      do: send_update(MishkaGervaz.Table.Web.Live, id: @table, gervaz_refresh: true)
+
     {:halt, assign(socket, :memory, %{memory | states: states})}
   end
 
@@ -130,8 +136,16 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp fresh(nodes, now),
     do: Map.filter(nodes, fn {_node, {at, _level}} -> now - at <= @stale_ms end)
 
-  defp rows(level, nodes) do
-    for workflow_id <- Map.keys(level.workflows) do
+  # Each workflow this node's level names now or named the second before, so a row whose
+  # numbers this node dropped (a quiet site, a minute's flush) is drawn with what is left.
+  defp rows(level, before, nodes) do
+    named =
+      case before do
+        {_at, %{workflows: workflows}} -> Map.keys(workflows)
+        nil -> []
+      end
+
+    for workflow_id <- Enum.uniq(Map.keys(level.workflows) ++ named) do
       shared = for {_node, {_at, one}} <- nodes, do: Map.get(one.workflows, workflow_id, %{})
 
       [
@@ -188,8 +202,14 @@ defmodule MishkaAutomationWeb.Control.Memory do
   def event(_event, _params, socket), do: socket
 
   defp site_press(socket, site_id, press, reason) do
+    case Control.site_state(site_id) do
+      ^press -> MishkaGervaz.Toast.push(socket, :info, already(press))
+      before -> site_pressed(socket, site_id, press, reason, before)
+    end
+  end
+
+  defp site_pressed(socket, site_id, press, reason, before) do
     user = socket.assigns.current_user
-    before = Map.get(socket.assigns.memory.states, site_id, :on)
 
     case MishkaAutomation.control_site_memory(press, %{reason: blank(reason)},
            actor: user,
@@ -213,6 +233,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
     user = socket.assigns.current_user
 
     with {:ok, workflow} <- workflow(socket, id),
+         :ok <- changes(workflow, press),
          {:ok, _saved} <- control(user, workflow, press, blank(reason)) do
       send_update(MishkaGervaz.Table.Web.Live, id: @table, touch: [id])
 
@@ -223,9 +244,24 @@ defmodule MishkaAutomationWeb.Control.Memory do
         undo(press, {:memory_row, id, workflow.memory_state})
       )
     else
-      _refused -> refused(socket)
+      :already ->
+        send_update(MishkaGervaz.Table.Web.Live, id: @table, touch: [id])
+        MishkaGervaz.Toast.push(socket, :info, already(press))
+
+      _refused ->
+        refused(socket)
     end
   end
+
+  # A press of the state already kept (a window left open in another tab after the state
+  # changed) writes nothing.
+  defp changes(%{memory_state: state}, state), do: :already
+  defp changes(%{memory_state: nil}, :on), do: :already
+  defp changes(_workflow, _press), do: :ok
+
+  defp already(:paused), do: gettext("Its memory runs were already paused. Nothing changed.")
+  defp already(:durable), do: gettext("Its new starts already run durable. Nothing changed.")
+  defp already(:on), do: gettext("Its memory runs were already on. Nothing changed.")
 
   defp control(user, workflow, :cancelled, reason),
     do: call(user, workflow, %{cancel: true, reason: reason})
@@ -269,6 +305,9 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp put_state(socket, site_id, state) do
     memory = socket.assigns.memory
 
+    if Map.get(memory.states, site_id) != state,
+      do: send_update(MishkaGervaz.Table.Web.Live, id: @table, gervaz_refresh: true)
+
     Phoenix.Component.assign(socket, :memory, %{
       memory
       | states: Map.put(memory.states, site_id, state)
@@ -276,7 +315,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   end
 
   defp undo(:cancelled, _back), do: []
-  defp undo(_state, back), do: [undo: back]
+  defp undo(_state, back), do: [undo: back, ms: @undo_ms]
 
   defp blank(reason) do
     case String.trim(to_string(reason || "")) do
@@ -400,12 +439,17 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp site_done(:durable, _action), do: gettext("This site's new starts run durable.")
   defp site_done(:on, _action), do: gettext("Memory runs are on again on this site.")
 
-  defp site_done(:cancelled, action),
+  defp site_done(:cancelled, action), do: stopped(Node.list(), action.count || 0)
+
+  defp stopped([], count),
+    do: ngettext("Stopped 1 memory run.", "Stopped %{count} memory runs.", count)
+
+  defp stopped(_nodes, count),
     do:
       ngettext(
         "Stopped 1 memory run on this node; the other nodes stop theirs now.",
         "Stopped %{count} memory runs on this node; the other nodes stop theirs now.",
-        action.count || 0
+        count
       )
 
   defp row_done(:paused, workflow),

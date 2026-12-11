@@ -119,6 +119,62 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     "15 ended 14 well 1 failed 4 refused"
   end
 
+  test "a row's numbers go back to nothing once its node stops naming the workflow", ctx do
+    view = open(ctx.admin)
+    id = ctx.workflow.id
+
+    level(ctx.site.id, node(), 1, %{id => %{in_flight: 1, started: 4, ok: 4, spilled: 2}})
+    render(view)
+    render(view)
+    assert text(view, "[data-testid=memory-minute-#{id}]") =~ "2 ran durable"
+
+    level(ctx.site.id, node(), 0, %{})
+    render(view)
+    render(view)
+    assert text(view, "[data-testid=memory-minute-#{id}]") =~ "Nothing yet"
+    assert text(view, "[data-testid=memory-in-flight-#{id}]") =~ "0 /"
+  end
+
+  test "a row says when its site's state holds over its own, and offers no press it overrides",
+       ctx do
+    view = open(ctx.admin)
+    id = ctx.workflow.id
+
+    view |> element("[data-testid=control-memory-pause]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "A bad deploy"})
+    render(view)
+    render_async(view)
+
+    assert text(view, "[data-testid=memory-state-#{id}]") == "Paused by the site"
+    refute has_element?(view, "[data-testid=memory-pause-#{id}]")
+    refute has_element?(view, "[data-testid=memory-durable-#{id}]")
+    assert has_element?(view, "[data-testid=memory-cancel-#{id}]")
+  end
+
+  test "a press of the state already kept, from a window left open, writes nothing", ctx do
+    view = open(ctx.admin)
+    other = open(ctx.admin)
+
+    view |> element("[data-testid=control-memory-pause]") |> render_click()
+    other |> element("[data-testid=control-memory-pause]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "First"})
+    render_submit(other, "question_confirm", %{"reason" => "Second"})
+
+    assert render(other) =~ "Its memory runs were already paused. Nothing changed."
+    assert actions(ctx.site.id) == [{:site, :paused, "First"}]
+  end
+
+  test "Stop on a node with no other nodes names no other nodes", ctx do
+    view = open(ctx.admin)
+
+    view |> element("[data-testid=control-memory-cancel]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "A bad deploy"})
+
+    html = render(view)
+    assert html =~ "Stopped 0 memory runs."
+    refute html =~ "the other nodes"
+  end
+
   test "a row's control asks why, acts on the workflow, keeps the press and offers Undo", ctx do
     view = open(ctx.admin)
     id = ctx.workflow.id
