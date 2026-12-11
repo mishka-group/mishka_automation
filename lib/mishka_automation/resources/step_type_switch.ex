@@ -51,6 +51,10 @@ defmodule MishkaAutomation.StepTypeSwitch do
       reference :site, on_delete: :delete
       reference :off_by, on_delete: :nilify
     end
+
+    custom_indexes do
+      index [:off_by_id], where: "off_by_id IS NOT NULL", all_tenants?: true
+    end
   end
 
   actions do

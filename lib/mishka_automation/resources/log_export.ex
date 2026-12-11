@@ -66,6 +66,8 @@ defmodule MishkaAutomation.LogExport do
     end
 
     custom_indexes do
+      index [:site_id], where: "site_id IS NOT NULL", all_tenants?: true
+      index [:user_id], all_tenants?: true
       index [:expires_at], all_tenants?: true
     end
   end

@@ -48,6 +48,8 @@ defmodule MishkaAutomation.Branch do
     end
 
     custom_indexes do
+      index [:gate_id], all_tenants?: true
+      index [:parent_id], where: "parent_id IS NOT NULL", all_tenants?: true
       index [:gate_id, :state]
       index [:run_id], all_tenants?: true
 

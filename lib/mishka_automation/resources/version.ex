@@ -43,7 +43,8 @@ defmodule MishkaAutomation.Version do
     end
 
     custom_indexes do
-      index [:published_by_id]
+      index [:workflow_id], all_tenants?: true
+      index [:published_by_id], all_tenants?: true
     end
   end
 

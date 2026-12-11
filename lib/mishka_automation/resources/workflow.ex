@@ -137,9 +137,18 @@ defmodule MishkaAutomation.Workflow do
     end
 
     custom_indexes do
+      index [:archived_by_id], where: "archived_by_id IS NOT NULL", all_tenants?: true
+      index [:created_by_id], where: "created_by_id IS NOT NULL", all_tenants?: true
+      index [:live_version_id], where: "live_version_id IS NOT NULL", all_tenants?: true
+      index [:paused_by_id], where: "paused_by_id IS NOT NULL", all_tenants?: true
+
+      index [:skipping_connection_id],
+        where: "skipping_connection_id IS NOT NULL",
+        all_tenants?: true
+
       index [:site_id, :state]
-      index [:project_id]
-      index [:owner_id]
+      index [:project_id], all_tenants?: true
+      index [:owner_id], all_tenants?: true
     end
   end
 

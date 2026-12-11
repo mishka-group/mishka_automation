@@ -43,9 +43,10 @@ defmodule MishkaAutomation.LevelChange do
     end
 
     custom_indexes do
+      index [:workflow_id], all_tenants?: true
       index [:workflow_id, :inserted_at]
       index [:site_id, :inserted_at]
-      index [:by_id]
+      index [:by_id], all_tenants?: true
     end
   end
 

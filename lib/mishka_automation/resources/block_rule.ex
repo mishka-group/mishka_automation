@@ -52,6 +52,10 @@ defmodule MishkaAutomation.BlockRule do
       reference :site, on_delete: :delete
       reference :by, on_delete: :nilify
     end
+
+    custom_indexes do
+      index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+    end
   end
 
   mishka_gervaz do

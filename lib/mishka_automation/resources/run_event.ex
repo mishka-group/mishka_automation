@@ -79,6 +79,8 @@ defmodule MishkaAutomation.RunEvent do
     end
 
     custom_indexes do
+      index [:run_id], all_tenants?: true
+      index [:step_run_id], where: "step_run_id IS NOT NULL", all_tenants?: true
       index [:run_id, :seq]
       index [:step_run_id, :seq]
       index [:site_id, :at]

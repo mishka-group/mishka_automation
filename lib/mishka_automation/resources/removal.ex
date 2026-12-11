@@ -55,6 +55,8 @@ defmodule MishkaAutomation.Removal do
     end
 
     custom_indexes do
+      index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+      index [:user_id], all_tenants?: true
       index [:site_id, :user_id]
     end
   end

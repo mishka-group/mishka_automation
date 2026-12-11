@@ -45,7 +45,7 @@ defmodule MishkaAutomation.ConnectionChange do
 
     custom_indexes do
       index [:connection_id, :inserted_at]
-      index [:by_id]
+      index [:by_id], all_tenants?: true
     end
   end
 

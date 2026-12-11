@@ -66,8 +66,12 @@ defmodule MishkaAutomation.Wait do
     end
 
     custom_indexes do
+      index [:branch_id], where: "branch_id IS NOT NULL", all_tenants?: true
+      index [:given_by_id], where: "given_by_id IS NOT NULL", all_tenants?: true
+      index [:given_to_id], where: "given_to_id IS NOT NULL", all_tenants?: true
+      index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
       index [:site_id, :state]
-      index [:answered_by_id]
+      index [:answered_by_id], all_tenants?: true
       index [:run_id], all_tenants?: true
 
       # the open wait a run that ended wakes (`:open_of_child`)

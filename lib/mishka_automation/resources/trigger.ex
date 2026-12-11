@@ -95,7 +95,8 @@ defmodule MishkaAutomation.Trigger do
     identity_wheres_to_sql one_per_start: "from_draft = true"
 
     custom_indexes do
-      index [:workflow_id]
+      index [:created_by_id], where: "created_by_id IS NOT NULL", all_tenants?: true
+      index [:workflow_id], all_tenants?: true
       index [:site_id, :type]
 
       index [:next_at],

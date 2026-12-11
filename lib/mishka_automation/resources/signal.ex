@@ -59,6 +59,8 @@ defmodule MishkaAutomation.Signal do
     end
 
     custom_indexes do
+      index [:trigger_id], where: "trigger_id IS NOT NULL", all_tenants?: true
+      index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
       index [:site_id, :inserted_at]
       index [:trigger_id, :event_id]
       index [:run_id], all_tenants?: true

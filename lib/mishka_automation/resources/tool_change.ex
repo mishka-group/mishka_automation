@@ -50,6 +50,8 @@ defmodule MishkaAutomation.ToolChange do
     end
 
     custom_indexes do
+      index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+      index [:site_id], where: "site_id IS NOT NULL", all_tenants?: true
       index [:at], all_tenants?: true
     end
   end

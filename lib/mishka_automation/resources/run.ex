@@ -124,11 +124,15 @@ defmodule MishkaAutomation.Run do
     end
 
     custom_indexes do
+      index [:restarted_from_id], where: "restarted_from_id IS NOT NULL", all_tenants?: true
+      index [:started_by_id], where: "started_by_id IS NOT NULL", all_tenants?: true
+      index [:stopped_by_id], where: "stopped_by_id IS NOT NULL", all_tenants?: true
+      index [:version_id], where: "version_id IS NOT NULL", all_tenants?: true
       index [:site_id, :state]
       index [:started_by_id, :inserted_at]
 
       # the runs a run's "Run another workflow" steps started, read on its page
-      index [:parent_run_id], where: "parent_run_id IS NOT NULL"
+      index [:parent_run_id], where: "parent_run_id IS NOT NULL", all_tenants?: true
 
       # the runs of a range (the tiles' counts, `MishkaAutomation.Run.List.run_counts/3`), and
       # those that started or ended in the Control room's last two minutes

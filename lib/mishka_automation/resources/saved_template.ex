@@ -92,6 +92,9 @@ defmodule MishkaAutomation.SavedTemplate do
     end
 
     custom_indexes do
+      index [:from_workflow_id], where: "from_workflow_id IS NOT NULL", all_tenants?: true
+      index [:project_id], where: "project_id IS NOT NULL", all_tenants?: true
+      index [:saved_by_id], where: "saved_by_id IS NOT NULL", all_tenants?: true
       index [:site_id]
     end
   end

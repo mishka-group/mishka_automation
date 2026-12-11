@@ -73,6 +73,11 @@ defmodule MishkaAutomation.Alert do
       reference :site, on_delete: :delete
       reference :user, on_delete: :nilify
     end
+
+    custom_indexes do
+      index [:site_id], all_tenants?: true
+      index [:user_id], where: "user_id IS NOT NULL", all_tenants?: true
+    end
   end
 
   oban do

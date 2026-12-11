@@ -67,6 +67,8 @@ defmodule MishkaAutomation.WorkflowDraft do
     end
 
     custom_indexes do
+      index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
+      index [:workflow_id], all_tenants?: true
       index [:workflow_id, :updated_at]
     end
   end

@@ -116,6 +116,8 @@ defmodule MishkaAutomation.Connection do
     end
 
     custom_indexes do
+      index [:owner_id], where: "owner_id IS NOT NULL", all_tenants?: true
+      index [:remind_to_id], where: "remind_to_id IS NOT NULL", all_tenants?: true
       index [:remind_at], where: "remind_at IS NOT NULL", all_tenants?: true
     end
   end

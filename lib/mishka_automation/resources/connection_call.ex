@@ -54,6 +54,9 @@ defmodule MishkaAutomation.ConnectionCall do
     end
 
     custom_indexes do
+      index [:by_id], where: "by_id IS NOT NULL", all_tenants?: true
+      index [:connection_id], all_tenants?: true
+      index [:workflow_id], where: "workflow_id IS NOT NULL", all_tenants?: true
       index [:connection_id, :at]
       index [:workflow_id, :at]
       index [:run_id], all_tenants?: true

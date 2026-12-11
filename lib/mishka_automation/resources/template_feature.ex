@@ -55,6 +55,10 @@ defmodule MishkaAutomation.TemplateFeature do
       reference :site, on_delete: :delete
       reference :featured_by, on_delete: :nilify
     end
+
+    custom_indexes do
+      index [:featured_by_id], where: "featured_by_id IS NOT NULL", all_tenants?: true
+    end
   end
 
   actions do

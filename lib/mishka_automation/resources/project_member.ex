@@ -57,6 +57,11 @@ defmodule MishkaAutomation.ProjectMember do
       reference :user, on_delete: :delete
       reference :site, on_delete: :delete
     end
+
+    custom_indexes do
+      index [:project_id], all_tenants?: true
+      index [:user_id], all_tenants?: true
+    end
   end
 
   actions do
