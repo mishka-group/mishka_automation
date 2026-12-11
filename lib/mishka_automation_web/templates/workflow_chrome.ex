@@ -99,22 +99,27 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           %{value: :archived, label: gettext("Archived"), count: @archived_count}
         ]}
       />
-      <button
-        :for={state <- Lanes.states()}
-        type="button"
-        phx-click="chip"
-        phx-value-state={state}
-        aria-pressed={to_string(@picked == to_string(state))}
-        data-testid={"workflows-chip-#{state}"}
-        class={[
-          "inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[20px] border px-[11px] py-1 text-[10.5px] font-bold transition-[background] duration-150",
-          chip_class(state, @picked == to_string(state))
-        ]}
+      <div
+        class="contents max-[640px]:-mx-1 max-[640px]:flex max-[640px]:w-full max-[640px]:gap-2 max-[640px]:overflow-x-auto max-[640px]:px-1 max-[640px]:pb-1 max-[640px]:[scrollbar-width:none]"
+        data-testid="workflows-chips"
       >
-        <span class={["h-[7px] w-[7px] rounded-[2px]", Design.workflow_state(state).dot]}></span>
-        {chip_label(state)}
-        <span class={Components.mono_font()}>{number(count(@state, state))}</span>
-      </button>
+        <button
+          :for={state <- Lanes.states()}
+          type="button"
+          phx-click="chip"
+          phx-value-state={state}
+          aria-pressed={to_string(@picked == to_string(state))}
+          data-testid={"workflows-chip-#{state}"}
+          class={[
+            "inline-flex flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[20px] border px-[11px] py-1 text-[10.5px] font-bold transition-[background] duration-150",
+            chip_class(state, @picked == to_string(state))
+          ]}
+        >
+          <span class={["h-[7px] w-[7px] rounded-[2px]", Design.workflow_state(state).dot]}></span>
+          {chip_label(state)}
+          <span class={Components.mono_font()}>{number(count(@state, state))}</span>
+        </button>
+      </div>
       <button
         :if={@any_filter?}
         type="button"

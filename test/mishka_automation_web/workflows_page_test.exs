@@ -1304,6 +1304,37 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert_patch(view, @path <> "?state=paused&view=lanes")
   end
 
+  test "on a phone the Board is one list of cards with their state, under chips that scroll",
+       ctx do
+    for n <- 1..5, do: workflow(ctx, "Draft #{n}", false)
+    workflow(ctx, "Live")
+    view = open(ctx.conn, @path <> "?view=board")
+    html = render(view)
+    doc = LazyHTML.from_fragment(html)
+
+    [cards] = doc |> LazyHTML.query("[id$=-cards]") |> LazyHTML.attribute("class")
+    assert cards =~ "max-[640px]:grid-cols-1"
+
+    assert has_element?(view, "[data-testid=board-card-state]", "Healthy")
+    assert has_element?(view, "[data-testid=board-card-state]", "Draft")
+
+    assert has_element?(
+             view,
+             "[data-testid=board-more-phone-paused]",
+             "1 more: Paused and drafts"
+           )
+
+    [chips] =
+      doc |> LazyHTML.query("[data-testid=workflows-chips]") |> LazyHTML.attribute("class")
+
+    assert chips =~ "max-[640px]:overflow-x-auto"
+
+    assert has_element?(
+             view,
+             "[data-testid=workflows-chips] [data-testid=workflows-chip-failing]"
+           )
+  end
+
   test "an archived workflow is kept apart with its reason, and Restore brings it back paused",
        ctx do
     archived = workflow(ctx, "Old import")
@@ -1339,7 +1370,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view
     |> render()
     |> LazyHTML.from_fragment()
-    |> LazyHTML.query("[data-testid=board-card] span:first-child")
+    |> LazyHTML.query("[data-testid=board-card-name]")
     |> Enum.map(&String.trim(LazyHTML.text(&1)))
   end
 end
