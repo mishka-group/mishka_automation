@@ -148,6 +148,12 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
     |> reply(429, %{error: "busy", reason: to_string(reason)})
   end
 
+  defp memory_reply(conn, {:refused, reason}) when reason in [:paused, :draining] do
+    conn
+    |> put_resp_header("retry-after", "5")
+    |> reply(503, %{error: "unavailable", reason: to_string(reason)})
+  end
+
   defp memory_reply(conn, {:refused, :too_large}),
     do: reply(conn, 413, %{error: "too_large"})
 

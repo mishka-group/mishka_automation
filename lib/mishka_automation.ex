@@ -95,6 +95,8 @@ defmodule MishkaAutomation do
       define :raise_workflow_level, action: :raise_level
       define :destroy_workflow, action: :destroy
       define :update_workflow_settings, action: :update_settings
+      define :control_workflow_memory, action: :control_memory
+      define :master_control_workflow_memory, action: :master_control_memory
       define :duplicate_workflow, action: :duplicate, args: [:workflow_id]
       define :go_live, action: :go_live
 
@@ -223,6 +225,11 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.ToolChange do
       define :change_tool, action: :record
+    end
+
+    resource MishkaAutomation.MemoryAction do
+      define :control_site_memory, action: :control_site, args: [:kind]
+      define :list_memory_actions, action: :read
     end
 
     resource MishkaAutomation.StepTypeSwitch do

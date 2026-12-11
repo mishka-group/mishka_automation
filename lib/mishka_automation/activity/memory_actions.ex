@@ -1,0 +1,150 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Activity.MemoryActions do
+  @moduledoc """
+  A press of a memory-run control (`MishkaAutomation.MemoryAction`, #142) in the core's activity
+  log, one more branch of the log's query (`MishkaCmsCore.Activity.Behaviours.UnionSource`),
+  registered on `activity:sources`.
+
+  Each entry is filed under `MishkaAutomation.MemoryAction`, read by whoever holds the workflows
+  or the settings area, a site's admin their own site's and a master every site's. It says what
+  was pressed and why ("Paused memory runs of Orders. Why: the shop is down", "Stopped 37 memory
+  runs on this site") and links to the workflow, or to the Control room for a site. A cancel is
+  a warning, the rest information.
+  """
+
+  use MishkaCmsCore.ProviderRegistry, event: "activity:sources", priority: 50
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @behaviour MishkaCmsCore.Activity.Behaviours.UnionSource
+
+  alias MishkaCmsCore.Activity.{Helpers, Query}
+
+  @resource to_string(MishkaAutomation.MemoryAction)
+  @kinds ~w(memory_paused memory_durable memory_on memory_cap memory_cancelled)a
+
+  @impl MishkaCmsCore.Activity.Behaviours.UnionSource
+  def id, do: "automation_memory"
+
+  @impl MishkaCmsCore.Activity.Behaviours.UnionSource
+  def resources, do: [{gettext("Automation memory runs"), @resource}]
+
+  @impl MishkaCmsCore.Activity.Behaviours.UnionSource
+  def sentences,
+    do: [
+      {"memory_paused", gettext("Memory runs were paused")},
+      {"memory_durable", gettext("Memory runs were moved to durable")},
+      {"memory_on", gettext("Memory runs were turned on again")},
+      {"memory_cap", gettext("A workflow's memory cap was changed")},
+      {"memory_cancelled", gettext("Memory runs in flight were stopped")}
+    ]
+
+  @impl MishkaCmsCore.Activity.Behaviours.UnionSource
+  def union_branch(%{severity: severity} = read) when severity in [nil, "info", "warn"] do
+    resource = "'#{@resource}'"
+    table = AshPostgres.DataLayer.Info.table(MishkaAutomation.MemoryAction)
+    workflows = AshPostgres.DataLayer.Info.table(MishkaAutomation.Workflow)
+
+    sql = """
+    (SELECT '#{id()}' AS source, #{resource} AS resource,
+            ('memory_' || a.kind) AS action,
+            a.workflow_id::text AS source_id,
+            a.id::text AS event_id,
+            a.site_id::text AS site_id,
+            a.by_id::text AS user_id,
+            a.at AS inserted_at,
+            jsonb_build_object('scope', a.scope, 'workflow', w.name, 'from', a.from, 'to', a.to,
+                               'count', a.count, 'reason', a.reason) AS payload
+       FROM (SELECT * FROM #{table}
+              WHERE TRUE#{Query.version_site_clause(read.site_id, false)}) a
+       LEFT JOIN #{workflows} w ON w.id = a.workflow_id
+      WHERE TRUE#{Query.resource_clause(resource)}#{Query.shown_clause(resource, read.shown)}#{Query.search_clause(["w.name", "a.reason"], "('memory_' || a.kind)", Map.get(read, :search_actions, []))}
+      ORDER BY a.at DESC
+      LIMIT $1)\
+    """
+
+    {sql, []}
+  end
+
+  def union_branch(_read), do: nil
+
+  @impl MishkaCmsCore.Activity.Behaviours.UnionSource
+  def entry_from_row(row) do
+    payload = row["payload"] || %{}
+    action = Enum.find(@kinds, :memory_on, &(Atom.to_string(&1) == row["action"]))
+    warn? = action == :memory_cancelled
+
+    %{
+      id: "automation-memory-" <> to_string(row["event_id"]),
+      resource_label: gettext("Automation memory runs"),
+      action: action,
+      severity: (warn? && :warn) || :info,
+      tone: nil,
+      badge_label: badge(action),
+      badge_tone: (warn? && :amber) || :indigo,
+      inserted_at: Helpers.to_datetime(row["inserted_at"]),
+      source_id: row["source_id"],
+      site_id: row["site_id"],
+      user_id: row["user_id"],
+      link: link(row["source_id"]),
+      message: message(action, payload)
+    }
+  end
+
+  defp link(nil), do: MishkaAutomationWeb.Routes.control_path()
+  defp link(workflow_id), do: MishkaAutomationWeb.Routes.workflow_path(workflow_id)
+
+  defp badge(:memory_paused), do: gettext("PAUSED")
+  defp badge(:memory_durable), do: gettext("DURABLE")
+  defp badge(:memory_on), do: gettext("ON")
+  defp badge(:memory_cap), do: gettext("CAP")
+  defp badge(:memory_cancelled), do: gettext("STOPPED")
+
+  defp message(action, payload) do
+    what = what(action, payload["scope"], payload)
+
+    case payload["reason"] do
+      reason when is_binary(reason) and reason != "" ->
+        what <> " " <> gettext("Why: %{reason}", reason: reason)
+
+      _none ->
+        what
+    end
+  end
+
+  defp what(:memory_paused, "site", _payload), do: gettext("Paused memory runs on this site.")
+
+  defp what(:memory_paused, _workflow, payload),
+    do: gettext("Paused memory runs of %{workflow}.", workflow: payload["workflow"])
+
+  defp what(:memory_durable, "site", _payload),
+    do: gettext("Moved this site's memory runs to durable runs.")
+
+  defp what(:memory_durable, _workflow, payload),
+    do: gettext("Moved %{workflow} to durable runs.", workflow: payload["workflow"])
+
+  defp what(:memory_on, "site", _payload), do: gettext("Memory runs on this site are on again.")
+
+  defp what(:memory_on, _workflow, payload),
+    do: gettext("Memory runs of %{workflow} are on again.", workflow: payload["workflow"])
+
+  defp what(:memory_cap, _workflow, payload) do
+    gettext("%{workflow} runs at most %{to} at once in memory (was %{from}).",
+      workflow: payload["workflow"],
+      to: payload["to"] || gettext("the site's"),
+      from: payload["from"] || gettext("the site's")
+    )
+  end
+
+  defp what(:memory_cancelled, "site", payload),
+    do: gettext("Stopped %{count} memory runs on this site.", count: payload["count"] || 0)
+
+  defp what(:memory_cancelled, _workflow, payload),
+    do:
+      gettext("Stopped %{count} memory runs of %{workflow}.",
+        count: payload["count"] || 0,
+        workflow: payload["workflow"]
+      )
+end

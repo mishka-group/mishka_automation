@@ -8,8 +8,9 @@ defmodule MishkaAutomation.Memory.Gate do
   (#142, ADR 0017), so a start reads one ETS row instead of the settings, the limits event and
   the blocklist:
 
-    * `state`: `:on` when a master turned memory runs on for the site
-      (`MishkaAutomation.Memory.sites_key/0`), else `:off`;
+    * `state`: `:off` until a master turned memory runs on for the site
+      (`MishkaAutomation.Memory.sites_key/0`), then the site's own memory state, `:on`, `:paused`
+      or `:durable` (`MishkaAutomation.Memory.Control.site_state/1`);
     * `at_once`, `per_second` and `node`: the caps of `MishkaAutomation.Settings.Defaults.memory/1`;
     * `max_run_ms`, `max_delay_ms` and `max_input_bytes`;
     * `heap_words`: the most a run's task may hold, from the site's `scripts.max_mb`, and
@@ -37,7 +38,7 @@ defmodule MishkaAutomation.Memory.Gate do
 
   @typedoc "A site's gate row."
   @type t :: %{
-          state: :on | :off,
+          state: :on | :off | :paused | :durable,
           at_once: pos_integer(),
           per_second: pos_integer(),
           node: pos_integer(),
@@ -109,7 +110,7 @@ defmodule MishkaAutomation.Memory.Gate do
     mb = max(scripts.max_mb, 16)
 
     %{
-      state: if(MishkaAutomation.Memory.on?(site_id), do: :on, else: :off),
+      state: state(site_id),
       at_once: limits.at_once,
       per_second: limits.per_second,
       node: limits.node,
@@ -123,6 +124,13 @@ defmodule MishkaAutomation.Memory.Gate do
       off: MapSet.new(MishkaAutomation.StepType.off_keys(site_id)),
       lua?: MishkaAutomation.Script.enabled?(site_id)
     }
+  end
+
+  defp state(site_id) do
+    case MishkaAutomation.Memory.on?(site_id) do
+      true -> MishkaAutomation.Memory.Control.site_state(site_id)
+      false -> :off
+    end
   end
 
   defp blocks(site_id) do

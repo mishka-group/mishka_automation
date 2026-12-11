@@ -1,0 +1,89 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Memory.Control do
+  @moduledoc """
+  The controls of memory runs (#142, ADR 0017), as two kinds:
+
+    * **a saved state**, one a scope: a site's (`state_key/0`, a setting) and a workflow's
+      (`MishkaAutomation.Workflow`'s `memory_state`), each `on`, `paused` or `durable`. The
+      strictest wins (`state/2`): a paused scope refuses new starts (`:paused`, a webhook's
+      `503`), a durable one runs them as durable runs (`:durable`, which the trigger spills).
+      Runs in flight finish. Each node reads the saved value: the site's through its gate row
+      (`MishkaAutomation.Memory.Gate`), the workflow's through the trigger cache
+      (`MishkaAutomation.Memory.Triggers`), each dropped on the change's notice.
+    * **a command**, which acts once: `cancel/1` stops the runs in flight of a site or a
+      workflow, on this node at once and on every other through `"automation:memory"`, heard by
+      each other node's `MishkaAutomation.Memory.Keeper` (`stop/1`; this node's skips it). Each run is asked to stop with
+      `{:shutdown, :cancelled}`, which its watcher counts as `:cancelled` and releases.
+
+  Nothing here names a process on another node. The presses are kept as
+  `MishkaAutomation.MemoryAction` rows.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_memory, :gate, :changed]` when a node applied a change of a
+      site's state (`:site_id`, `:state`), from the Keeper.
+    * `[:mishka_cms, :automation_memory, :run, :cancelled]`, `%{count: n}`, the runs a node asked
+      to stop, with `:scope`.
+  """
+
+  alias MishkaAutomation.Memory.Admission
+
+  @state "automation.memory.state"
+  @states ~w(on paused durable)
+  @topic "automation:memory"
+  @pubsub MishkaCmsCore.PubSub
+  @cancelled [:mishka_cms, :automation_memory, :run, :cancelled]
+
+  @typedoc "A memory state."
+  @type state :: :on | :paused | :durable
+
+  @typedoc "What a cancel stops: a site's runs, or one workflow's."
+  @type scope :: {:site, String.t()} | {:workflow, String.t()}
+
+  @doc "The setting a site's memory state is kept under."
+  @spec state_key() :: String.t()
+  def state_key, do: @state
+
+  @doc "A site's memory state, read from the settings cache: `:on` when it holds none."
+  @spec site_state(String.t()) :: state()
+  def site_state(site_id) do
+    case MishkaCmsCore.Settings.get(@state, nil, site_id) do
+      value when value in @states -> String.to_existing_atom(value)
+      _none -> :on
+    end
+  end
+
+  @doc """
+  The state that holds of a site's `site` state and a workflow's `workflow` state: the strictest
+  (`:paused` over `:durable` over `:on`).
+  """
+  @spec state(state(), state() | nil) :: state()
+  def state(:paused, _workflow), do: :paused
+  def state(_site, :paused), do: :paused
+  def state(:durable, _workflow), do: :durable
+  def state(_site, :durable), do: :durable
+  def state(_site, _workflow), do: :on
+
+  @doc """
+  Stops the runs in flight of `scope` on every node: on this one at once, on the others when
+  they hear it. Answers how many this node stopped.
+  """
+  @spec cancel(scope()) :: non_neg_integer()
+  def cancel(scope) do
+    count = stop(scope)
+    Phoenix.PubSub.broadcast(@pubsub, @topic, {:automation_memory, :cancel, scope, node()})
+    count
+  end
+
+  @doc "Asks this node's runs in flight of `scope` to stop; answers how many."
+  @spec stop(scope()) :: non_neg_integer()
+  def stop(scope) do
+    pids = Admission.pids(scope)
+    Enum.each(pids, &Process.exit(&1, {:shutdown, :cancelled}))
+    :telemetry.execute(@cancelled, %{count: length(pids)}, %{scope: scope})
+    length(pids)
+  end
+end

@@ -19,7 +19,9 @@ defmodule MishkaAutomation.Memory.Keeper do
     * a changed setting (`"setting:updated"`, `"setting:destroyed"`) under `automation.`, a
       changed blocklist (`"automation:block_rule:changed"`) and a step type turned off or on
       (`"automation:step_type_switch:changed"`), and drops the gate row of its site, or of every
-      site for a setting of every site (`MishkaAutomation.Memory.Gate.drop/1`).
+      site for a setting of every site (`MishkaAutomation.Memory.Gate.drop/1`); a change of a
+      site's memory state also tells `[:mishka_cms, :automation_memory, :gate, :changed]`;
+    * a cancel another node pressed (`MishkaAutomation.Memory.Control.stop/1`).
 
   It ticks:
 
@@ -41,11 +43,12 @@ defmodule MishkaAutomation.Memory.Keeper do
 
   use GenServer
 
-  alias MishkaAutomation.Memory.{Admission, Connections, Gate, Plan, Stats, Triggers}
+  alias MishkaAutomation.Memory.{Admission, Connections, Control, Gate, Plan, Stats, Triggers}
 
   @tasks MishkaAutomation.Memory.Tasks
   @tick 1_000
   @minute 60_000
+  @gate_changed [:mishka_cms, :automation_memory, :gate, :changed]
   @gate [:mishka_cms, :automation_memory, :gate, :changed]
   @heard [
     "setting:updated",
@@ -110,6 +113,11 @@ defmodule MishkaAutomation.Memory.Keeper do
     {:noreply, state}
   end
 
+  def handle_info({:automation_memory, :cancel, scope, from}, state) do
+    if from != node(), do: Control.stop(scope)
+    {:noreply, state}
+  end
+
   def handle_info({:automation_memory, :retire, workflow_id}, state) do
     Plan.retire(workflow_id)
     {:noreply, state}
@@ -120,6 +128,7 @@ defmodule MishkaAutomation.Memory.Keeper do
         state
       ) do
     if String.starts_with?(key, "automation."), do: Gate.drop(data.site_id || :all)
+    if key == Control.state_key(), do: gate_changed(data.site_id)
     {:noreply, state}
   end
 
@@ -132,6 +141,11 @@ defmodule MishkaAutomation.Memory.Keeper do
   end
 
   def handle_info(_message, state), do: {:noreply, state}
+
+  defp gate_changed(site_id) do
+    state = if site_id, do: Control.site_state(site_id), else: :on
+    :telemetry.execute(@gate_changed, %{}, %{site_id: site_id, state: state})
+  end
 
   defp in_task(fun) do
     {:ok, _pid} = Task.Supervisor.start_child(@tasks, fun, restart: :temporary)

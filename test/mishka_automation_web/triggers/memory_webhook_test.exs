@@ -148,4 +148,26 @@ defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
     assert %{"result" => "skipped", "note" => "The workflow is not live, so it starts nothing."} =
              json_response(call(address, ~s({"currency": "EUR"})), 200)
   end
+
+  test "memory runs paused answer 503 with Retry-After, and moved to durable start a durable run",
+       ctx do
+    address = webhook!(ctx, "output")
+    opts = [actor: ctx.admin, tenant: ctx.site.id]
+
+    {:ok, workflow} =
+      MishkaAutomation.control_workflow_memory(ctx.workflow, %{memory_state: :paused}, opts)
+
+    conn = call(address, ~s({"currency": "EUR"}), "evt-paused")
+    assert %{"error" => "unavailable", "reason" => "paused"} = json_response(conn, 503)
+    assert get_resp_header(conn, "retry-after") == ["5"]
+
+    {:ok, _durable} =
+      MishkaAutomation.control_workflow_memory(workflow, %{memory_state: :durable}, opts)
+
+    assert %{"result" => "started"} =
+             json_response(call(address, ~s({"currency": "EUR"}), "evt-paused"), 202)
+
+    Oban.drain_queue(queue: :automation)
+    assert [%{mode: :durable}] = rows(ctx, MishkaAutomation.Run)
+  end
 end

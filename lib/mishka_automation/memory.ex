@@ -36,6 +36,8 @@ defmodule MishkaAutomation.Memory do
     * `:rate_limit`, `:workflow_limit`, `:site_limit`, `:node_limit`: a limit was full: the
       workflow's own `memory_at_once` (`:at_once` here), or one of
       `MishkaAutomation.Settings.Defaults.memory/1`;
+    * `:paused`: the site or the workflow paused its memory runs, and `:durable`: one of them
+      moved them to durable runs, which the trigger then starts (`MishkaAutomation.Memory.Control`);
     * `:draining`: the node is stopping (`drain/1`).
 
   ## The run's task
@@ -99,7 +101,7 @@ defmodule MishkaAutomation.Memory do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Memory.{Admission, Gate, Plan, Run, Stats, Triggers, Watcher}
+  alias MishkaAutomation.Memory.{Admission, Control, Gate, Plan, Run, Stats, Triggers, Watcher}
   alias MishkaCmsCore.Settings
 
   @runs MishkaAutomation.Memory.Runs
@@ -118,6 +120,8 @@ defmodule MishkaAutomation.Memory do
           | :workflow_limit
           | :site_limit
           | :node_limit
+          | :paused
+          | :durable
           | :draining
 
   @doc "The master-only setting that lists the sites memory runs are on for."
@@ -138,7 +142,8 @@ defmodule MishkaAutomation.Memory do
     * `:key`, the run's key, its steps' keys begin with (an event id, so a caller that tries again
       sends the same one); a new one when not given;
     * `:level`, the workflow's level now; `:actor`, the person it acts as (nil for a trigger);
-    * `:at_once`, the workflow's own cap of runs in flight (`memory_at_once`), nil for none;
+    * `:at_once`, the workflow's own cap of runs in flight (`memory_at_once`), nil for none, and
+      `:memory_state`, its own memory state (`MishkaAutomation.Memory.Control`), nil for `:on`;
     * `:depth`, the depth of the event that started it in a chain of workflows
       (`MishkaAutomation.Engine.Origin`), 0 when not given;
     * `:seen`, `{trigger_id, event_id}` a trigger's dedupe kept for this start, forgotten when the
@@ -149,7 +154,7 @@ defmodule MishkaAutomation.Memory do
   def start(%Plan{site_id: site_id} = plan, input, opts \\ []) do
     gate = Gate.row(site_id)
 
-    with :ok <- open(gate),
+    with :ok <- open(gate.state, opts[:memory_state]),
          :ok <- level(plan, opts[:level]),
          :ok <- fits(input, gate),
          :ok <- usable(plan, gate),
@@ -160,8 +165,14 @@ defmodule MishkaAutomation.Memory do
     end
   end
 
-  defp open(%{state: :on}), do: :ok
-  defp open(_off), do: {:error, :off}
+  defp open(:off, _workflow), do: {:error, :off}
+
+  defp open(site, workflow) do
+    case Control.state(site, workflow) do
+      :on -> :ok
+      held -> {:error, held}
+    end
+  end
 
   defp usable(%Plan{lua?: true}, %{lua?: false}), do: {:error, :blocked}
 

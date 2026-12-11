@@ -1,0 +1,190 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Memory.ControlTest do
+  @moduledoc """
+  The memory-run controls (#142, ADR 0017): a site's and a workflow's saved state (on, paused,
+  durable; the strictest holds), a workflow's cap, and Cancel what is in flight, each press kept
+  as a `MishkaAutomation.MemoryAction` row and a line of the activity log; a site admin acts on
+  their own site, a master names the site.
+  """
+  # The sites list is global, the runs in flight are the node's.
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.Memory
+
+  alias MishkaAutomation.Activity.MemoryActions
+  alias MishkaAutomation.{Memory, MemoryAction}
+  alias MishkaAutomation.Memory.{Admission, Control}
+  alias MishkaCmsCore.Settings
+
+  @gate [:mishka_cms, :automation_memory, :gate, :changed]
+  @released [:mishka_cms, :automation_memory, :run, :released]
+
+  setup do
+    :ok = plug_in(:step_types, MishkaAutomation.Test.Hooks.MemorySteps)
+    %{site: site} = made = automation_site(%{})
+    {:ok, _on} = Settings.put(Memory.sites_key(), [site.id])
+    gate_heard()
+    workflow = create_workflow!(%{project_id: made.project.id}, opts(made))
+
+    plan =
+      plan!([%{"id" => "t", "type" => "test.memory_tries"}], [],
+        site_id: site.id,
+        workflow_id: workflow.id
+      )
+
+    Map.merge(made, %{workflow: workflow, plan: plan})
+  end
+
+  defp rows(ctx) do
+    MemoryAction
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    |> Enum.sort_by(& &1.at, DateTime)
+    |> Enum.map(&{&1.scope, &1.kind, &1.from, &1.to, &1.count, &1.reason})
+  end
+
+  defp held(plan) do
+    {:ok, %{pid: pid}} = Memory.start(plan, %{"answer" => "hold", "pid" => self()})
+    assert_receive {:tried, "t", 1, _key}
+    pid
+  end
+
+  test "the strictest state holds: paused over durable over on" do
+    assert Control.state(:on, nil) == :on
+    assert Control.state(:on, :durable) == :durable
+    assert Control.state(:durable, :paused) == :paused
+    assert Control.state(:paused, :on) == :paused
+  end
+
+  test "a site's state reaches the next start, and each press is kept with why", ctx do
+    ref = watch_telemetry([@gate])
+    site_id = ctx.site.id
+
+    assert {:ok, _paused} =
+             MishkaAutomation.control_site_memory(:paused, %{reason: "The shop is down"},
+               actor: ctx.admin,
+               tenant: site_id
+             )
+
+    assert_receive {@gate, ^ref, _measurements, %{site_id: ^site_id, state: :paused}}
+    assert {:error, :paused} = Memory.start(ctx.plan, %{})
+
+    {:ok, _durable} =
+      MishkaAutomation.control_site_memory(:durable, %{}, actor: ctx.admin, tenant: site_id)
+
+    assert_receive {@gate, ^ref, _measurements, %{site_id: ^site_id, state: :durable}}
+    assert {:error, :durable} = Memory.start(ctx.plan, %{})
+
+    {:ok, _on} = MishkaAutomation.control_site_memory(:on, %{}, actor: ctx.admin, tenant: site_id)
+    assert_receive {@gate, ^ref, _measurements, %{site_id: ^site_id, state: :on}}
+    assert {:ok, _answer} = Memory.call(ctx.plan, %{})
+
+    assert rows(ctx) == [
+             {:site, :paused, "on", "paused", nil, "The shop is down"},
+             {:site, :durable, "paused", "durable", nil, nil},
+             {:site, :on, "durable", "on", nil, nil}
+           ]
+  end
+
+  test "a site admin controls only their own site, a master names the site", ctx do
+    other = create_site!()
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             MishkaAutomation.control_site_memory(:paused, %{},
+               actor: ctx.admin,
+               tenant: other.id
+             )
+
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+
+    assert {:ok, %{site_id: site_id}} =
+             MishkaAutomation.control_site_memory(:paused, %{},
+               actor: master,
+               tenant: ctx.site.id
+             )
+
+    assert site_id == ctx.site.id
+    assert Control.site_state(ctx.site.id) == :paused
+    assert Control.site_state(other.id) == :on
+  end
+
+  test "a workflow's state and cap are kept with why and reach its next start", ctx do
+    assert {:ok, paused} =
+             MishkaAutomation.control_workflow_memory(
+               ctx.workflow,
+               %{memory_state: :paused, memory_at_once: 3, reason: "Too many orders"},
+               opts(ctx)
+             )
+
+    assert {paused.memory_state, paused.memory_at_once} == {:paused, 3}
+    assert {:error, :paused} = Memory.start(ctx.plan, %{}, memory_state: paused.memory_state)
+
+    assert rows(ctx) == [
+             {:workflow, :paused, "on", "paused", nil, "Too many orders"},
+             {:workflow, :cap, nil, "3", nil, "Too many orders"}
+           ]
+  end
+
+  test "Cancel what is in flight stops the workflow's runs and counts them", ctx do
+    ref = watch_telemetry([@released])
+    holding = [held(ctx.plan), held(ctx.plan)]
+    other = held(plan!([%{"id" => "t", "type" => "test.memory_tries"}], [], site_id: ctx.site.id))
+
+    assert {:ok, _workflow} =
+             MishkaAutomation.control_workflow_memory(
+               ctx.workflow,
+               %{cancel: true, reason: "Stuck"},
+               opts(ctx)
+             )
+
+    for pid <- holding,
+        do: assert_receive({@released, ^ref, _in_flight, %{pid: ^pid, reason: :cancelled}})
+
+    assert Admission.in_flight({:workflow, ctx.workflow.id}) == 0
+    assert Memory.Stats.counts(ctx.workflow.id).cancelled == 2
+    assert [{:workflow, :cancelled, nil, nil, 2, "Stuck"}] = rows(ctx)
+
+    send(other, :go)
+    assert_receive {@released, ^ref, _in_flight, %{pid: ^other, reason: :normal}}
+  end
+
+  test "a site's cancel stops all its runs", ctx do
+    ref = watch_telemetry([@released])
+    pid = held(ctx.plan)
+
+    assert {:ok, %{count: 1}} =
+             MishkaAutomation.control_site_memory(:cancelled, %{},
+               actor: ctx.admin,
+               tenant: ctx.site.id
+             )
+
+    assert_receive {@released, ^ref, _in_flight, %{pid: ^pid, reason: :cancelled}}
+    assert Admission.in_flight(ctx.site.id) == 0
+  end
+
+  test "the activity log says what was pressed and why" do
+    entry =
+      MemoryActions.entry_from_row(%{
+        "action" => "memory_cancelled",
+        "event_id" => "1",
+        "source_id" => nil,
+        "payload" => %{"scope" => "site", "count" => 37, "reason" => "A bad deploy"}
+      })
+
+    assert entry.severity == :warn
+    assert entry.message == "Stopped 37 memory runs on this site. Why: A bad deploy"
+
+    paused =
+      MemoryActions.entry_from_row(%{
+        "action" => "memory_paused",
+        "event_id" => "2",
+        "source_id" => Ecto.UUID.generate(),
+        "payload" => %{"scope" => "workflow", "workflow" => "Orders"}
+      })
+
+    assert paused.message == "Paused memory runs of Orders."
+    assert paused.link =~ "/automation/workflows/"
+  end
+end

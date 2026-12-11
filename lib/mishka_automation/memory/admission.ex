@@ -267,6 +267,14 @@ defmodule MishkaAutomation.Memory.Admission do
   @spec runs() :: [run()]
   def runs, do: :ets.select(@runs, [{{:_, :_, :"$1"}, [], [:"$1"]}])
 
+  @doc "The tasks of this node's runs in flight of a site (`{:site, id}`) or a workflow (`{:workflow, id}`)."
+  @spec pids({:site | :workflow, String.t()}) :: [pid()]
+  def pids({:site, site_id}),
+    do: :ets.select(@runs, [{{:"$1", :_, %{site_id: site_id}}, [], [:"$1"]}])
+
+  def pids({:workflow, workflow_id}),
+    do: :ets.select(@runs, [{{:"$1", :_, %{workflow_id: workflow_id}}, [], [:"$1"]}])
+
   @doc """
   How many runs of `site_id` are in flight, or of the workflow with `{:workflow, id}`, or of this
   node with `:node`.

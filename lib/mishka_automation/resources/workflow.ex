@@ -101,6 +101,7 @@ defmodule MishkaAutomation.Workflow do
       MishkaAutomation.Resources.Fragments.WorkflowStepTypes,
       # Track C
       MishkaAutomation.Resources.Fragments.WorkflowPage,
+      MishkaAutomation.Resources.Fragments.WorkflowMemory,
       # Track E
       MishkaAutomation.Resources.Fragments.WorkflowTriggers,
       # Track F

@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Memory.Triggers do
   What a trigger's call needs of its trigger and its workflow, kept in memory (#142, ADR 0017),
   so a webhook of a memory workflow reads no row: the trigger (its settings, switch, sealed
   secret) and its workflow's `state`, `level`, `live_mode`, `live_version_id` and
-  `memory_at_once`.
+  `memory_at_once` and `memory_state`.
 
   `entry/2` answers the kept entry of a trigger, or reads it once (one query, the trigger with its
   workflow) and keeps it for 30 seconds; then the one caller that wins the entry's time
@@ -86,7 +86,9 @@ defmodule MishkaAutomation.Memory.Triggers do
     MishkaAutomation.Trigger
     |> Ash.Query.for_read(:engine_read)
     |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.load(workflow: [:state, :level, :live_mode, :live_version_id, :memory_at_once])
+    |> Ash.Query.load(
+      workflow: [:state, :level, :live_mode, :live_version_id, :memory_at_once, :memory_state]
+    )
     |> Ash.read_one(tenant: site_id, context: @engine, authorize?: false)
     |> kept(site_id, now)
   end
@@ -106,7 +108,17 @@ defmodule MishkaAutomation.Memory.Triggers do
 
   defp gone(found, _id), do: found
 
-  defp fields, do: [:id, :site_id, :state, :level, :live_mode, :live_version_id, :memory_at_once]
+  defp fields,
+    do: [
+      :id,
+      :site_id,
+      :state,
+      :level,
+      :live_mode,
+      :live_version_id,
+      :memory_at_once,
+      :memory_state
+    ]
 
   @doc """
   Forgets the entries of `workflow_id`'s triggers on this node at once, and tells every other node
