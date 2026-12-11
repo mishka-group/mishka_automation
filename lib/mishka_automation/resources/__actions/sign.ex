@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
   # A refusal of "Who may use it" counts toward the workflow skipping its runs (ADR 0020).
   defp counted({:error, why, _sentence} = refused, connection, run) when why in @final do
-    Skips.refused(connection, run.workflow_id)
+    Skips.refused(connection, %{workflow_id: run.workflow_id, run: run.id, sandbox: run.sandbox})
     refused
   end
 

@@ -99,7 +99,7 @@ defmodule MishkaAutomation.Memory.Connections do
   # A refusal of "Who may use it" counts toward the workflow skipping its runs (ADR 0020).
   defp counted({:error, why, _sentence} = refused, connection, run)
        when why in [:not_here, :unattended] do
-    Skips.refused(connection, run[:workflow_id])
+    Skips.refused(connection, %{workflow_id: run[:workflow_id], run: key(run[:run_id])})
     refused
   end
 
@@ -145,26 +145,36 @@ defmodule MishkaAutomation.Memory.Connections do
     :ets.insert(@uses, {{:used, connection.site_id, connection.id}, at, refused?})
     row = Calls.row(connection, response, answer, Map.put(call, :run_id, nil))
     if kept?(connection.id, row.outcome, call[:sample_every]), do: keep(connection, row, at)
-    skips(connection, call[:workflow_id], response, refused?)
+
+    skips(
+      connection,
+      %{workflow_id: call[:workflow_id], run: key(call[:run_key])},
+      response,
+      refused?
+    )
+
     :ok
   end
 
   # A refusal counts toward the workflow skipping its runs, and an answer after one makes the
   # connection work again (ADR 0020). This node's opened connection follows at once, so only the
   # first call after a change reads or writes a row; the others read the flag it keeps.
-  defp skips(connection, workflow_id, _response, true) do
-    Skips.refused(connection, workflow_id)
+  defp skips(connection, run, _response, true) do
+    Skips.refused(connection, run)
     mark(connection, %{refused_at: DateTime.utc_now()})
   end
 
-  defp skips(%{refused_at: nil, skipping_since: nil}, _workflow_id, _response, false), do: :ok
+  defp skips(%{refused_at: nil, skipping_since: nil}, _run, _response, false), do: :ok
 
-  defp skips(connection, _workflow_id, {:ok, %{status: _status}}, false) do
+  defp skips(connection, _run, {:ok, %{status: _status}}, false) do
     Skips.cleared(connection)
     mark(connection, %{refused_at: nil, skipping_since: nil})
   end
 
-  defp skips(_connection, _workflow_id, _no_answer, false), do: :ok
+  defp skips(_connection, _run, _no_answer, false), do: :ok
+
+  defp key(nil), do: nil
+  defp key(key), do: key |> to_string() |> String.slice(0, 100)
 
   defp mark(%{id: id, site_id: site_id}, changes) do
     for {key, %{connection: %{id: ^id} = connection} = opened} <-

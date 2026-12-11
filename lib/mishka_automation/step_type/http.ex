@@ -426,6 +426,7 @@ defmodule MishkaAutomation.StepType.Http do
 
         MishkaAutomation.Memory.Connections.used(connection, response, answer, %{
           workflow_id: run.workflow_id,
+          run_key: run.run_id,
           step_id: context[:step_id],
           method: request.method,
           url: url,
@@ -448,7 +449,17 @@ defmodule MishkaAutomation.StepType.Http do
         response = Net.request(Map.merge(request, %{url: url, attach: attach}))
         ms = System.monotonic_time(:millisecond) - started
         used(connection, status(response))
-        Skips.called(connection, signed[:workflow_id], status(response))
+
+        Skips.called(
+          connection,
+          %{
+            workflow_id: signed[:workflow_id],
+            run: context[:run_id],
+            sandbox: context[:sandbox] == true
+          },
+          status(response)
+        )
+
         answer = answered(response, settings.expect_status)
 
         Calls.record(connection, response, answer, %{

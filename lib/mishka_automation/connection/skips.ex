@@ -69,32 +69,42 @@ defmodule MishkaAutomation.Connection.Skips do
   @spec try_every_minutes() :: pos_integer()
   def try_every_minutes, do: @try_every
 
-  @doc """
-  After a run's call through `connection` answered `status`: one more refusal of the workflow
-  `workflow_id` for a 401 or 403 (`refused/2`), `answered/1` for any other answer, and nothing
-  when no answer came back.
+  @typedoc """
+  The run a call was made for: its workflow, the run (its id, or a memory run's key; its tries
+  count once) and whether it is a sandbox run (a builder Preview, which never counts).
   """
-  @spec called(Connection.t(), String.t() | nil, integer() | nil) :: :ok
-  def called(connection, workflow_id, status) when status in [401, 403],
-    do: refused(connection, workflow_id)
-
-  def called(connection, _workflow_id, status) when is_integer(status), do: answered(connection)
-  def called(_connection, _workflow_id, _no_answer), do: :ok
+  @type run :: %{
+          required(:workflow_id) => String.t() | nil,
+          optional(:run) => String.t() | nil,
+          optional(:sandbox) => boolean()
+        }
 
   @doc """
-  One more refusal of `connection` to the runs of the workflow `workflow_id`: its streak grows
-  by one, and when it reaches the workflow's number the workflow begins to skip its runs. Three
-  writes at most, and only on a refusal.
+  After a call through `connection` for `run` answered `status`: one more refusal for a 401 or
+  403 (`refused/2`), `answered/1` for any other answer, and nothing when no answer came back.
   """
-  @spec refused(Connection.t(), String.t() | nil) :: :ok
-  def refused(_connection, nil), do: :ok
+  @spec called(Connection.t(), run(), integer() | nil) :: :ok
+  def called(connection, run, status) when status in [401, 403], do: refused(connection, run)
+  def called(connection, _run, status) when is_integer(status), do: answered(connection)
+  def called(_connection, _run, _no_answer), do: :ok
 
-  def refused(%Connection{} = connection, workflow_id) do
+  @doc """
+  One more refusal of `connection` to the runs of `run`'s workflow: its streak grows by one, and
+  when it reaches the workflow's number the workflow begins to skip its runs. A run counts once,
+  however many times its step tries (the streak keeps the last run it counted), and a sandbox
+  run never counts: a person trying a draft does not stop the live workflow's runs. Three writes
+  at most, and only on a refusal.
+  """
+  @spec refused(Connection.t(), run()) :: :ok
+  def refused(_connection, %{sandbox: true}), do: :ok
+  def refused(_connection, %{workflow_id: nil}), do: :ok
+
+  def refused(%Connection{} = connection, %{workflow_id: workflow_id} = run) do
     streak =
       RefusedStreak
       |> Ash.Changeset.for_create(
         :refused,
-        %{workflow_id: workflow_id, connection_id: connection.id},
+        %{workflow_id: workflow_id, connection_id: connection.id, run: run[:run]},
         tenant: connection.site_id,
         context: @engine,
         authorize?: false

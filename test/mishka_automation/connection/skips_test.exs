@@ -144,6 +144,25 @@ defmodule MishkaAutomation.Connection.SkipsTest do
     end
   end
 
+  describe "what counts" do
+    test "a run counts once however many times it tries, and a sandbox run never", ctx do
+      connection = Ash.reload!(ctx.connection, authorize?: false)
+      run = %{workflow_id: ctx.workflow.id, run: Ash.UUID.generate()}
+
+      Skips.refused(connection, run)
+      Skips.refused(connection, run)
+      assert [%{count: 1}] = streaks(ctx)
+
+      Skips.refused(connection, Map.put(run, :sandbox, true))
+      Skips.refused(connection, %{run | run: Ash.UUID.generate()} |> Map.put(:sandbox, true))
+      assert [%{count: 1}] = streaks(ctx)
+
+      Skips.refused(connection, %{run | run: Ash.UUID.generate()})
+      assert [%{count: 2}] = streaks(ctx)
+      assert workflow(ctx).skipping_connection_id == nil
+    end
+  end
+
   describe "working again" do
     @tag :capture_log
     test "a passed test makes its triggers start runs again", ctx do

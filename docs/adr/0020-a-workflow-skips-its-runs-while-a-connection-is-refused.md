@@ -16,7 +16,7 @@ skipped start leaves behind.
 1. **Refusals in a row, per workflow and connection.** A run's call that the other side refuses
    (401 or 403), or that "Who may use it" refuses (`:not_here`, `:unattended`), adds one to the
    workflow's streak of that connection (`MishkaAutomation.RefusedStreak`, one upsert that counts
-   in the database). It is not one static number: the workflow's own "Refused calls before its
+   in the database), once per run, and never for a sandbox run. It is not one static number: the workflow's own "Refused calls before its
    runs are skipped" (Settings tab, `refused_before_skip`), else the site's row "Refused calls
    before runs are skipped" (`automation.runs.refused_before_skip`, 3). The builder's Workflow tab
    keeps the run limits a version carries; this one is the workflow's own, so it is set only on
@@ -55,4 +55,6 @@ skipped start leaves behind.
   (`MishkaAutomation.Memory.Triggers`, forgotten when it changes). A skipped memory start is kept
   as a run among the first failures of its minute (`MishkaAutomation.Memory.Stats.skipped/3`),
   not every one: a memory webhook may be called thousands of times a second.
-- A sandbox run's refusals count too: a builder Preview with a dead key refuses the same key.
+- A sandbox run's refusals never count: a person trying a draft does not stop the live
+  workflow's runs. A run counts once however many times its step tries: the streak keeps the
+  last run it counted (`last_run`, a run's id or a memory run's key).
