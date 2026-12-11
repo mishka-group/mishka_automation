@@ -538,7 +538,6 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   address the card keeps as `decision["job_path"]`, else nil and the button is not drawn. No card
   keeps one while Automation has no coding jobs.
   """
-  # credo:disable-for-next-line Credo.Check.Design.TagTODO
   # TODO: link the coding job a card came from (its task page, by the job's id) once coding jobs exist
   @spec coding_job_path(map()) :: String.t() | nil
   def coding_job_path(%{decision: %{"job_path" => "/" <> _rest = path}}), do: path

@@ -452,7 +452,6 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp answered_text(%{waiting: waiting}) when waiting > 0, do: gettext("only cards naming them")
   defp answered_text(_row), do: gettext("cannot answer")
 
-  # credo:disable-for-next-line Credo.Check.Design.TagTODO
   # TODO: add the person's bots and notes beside their workflows once Automation has bots and notes
   defp made_chips(%{made: 0}), do: [gettext("nothing yet")]
   defp made_chips(%{made: made}), do: [ngettext("1 workflow", "%{count} workflows", made)]

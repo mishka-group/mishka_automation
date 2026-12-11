@@ -227,7 +227,6 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   not loaded, or "n/a" before one finished, as `well/1`.
   """
   @spec cost(map()) :: String.t()
-  # credo:disable-for-next-line Credo.Check.Design.TagTODO
   # TODO: connect the real cost of a run once runs record what their models and tools cost
   def cost(%{well_share: share, live_version: %{definition: %{"steps" => steps}}})
       when is_float(share) and is_list(steps),

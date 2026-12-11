@@ -230,6 +230,7 @@ defmodule MishkaAutomationWeb.Library.Sample do
     ]
   end
 
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   defp skill(id, title, cat, files, tokens, loads, pct, where, steps, bots, tone) do
     %{
       id: id,
@@ -257,7 +258,8 @@ defmodule MishkaAutomationWeb.Library.Sample do
   no call, and every call to it is refused; a site with no workflow (`workflows?` false) uses no
   tool at all. A turned-off tool has no calls today; the page says so.
   """
-  # TODO: count the AI steps and bots that may call each tool, and its calls, from the MCP hub's call log once AI steps, bots and the hub exist
+  # TODO: count the AI steps and bots that may call each tool, and its calls, from the MCP hub's
+  # call log once AI steps, bots and the hub exist
   @spec tool_use(String.t(), atom(), boolean()) :: map()
   def tool_use(name, policy \\ :alone, workflows? \\ true)
 

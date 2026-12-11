@@ -67,12 +67,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   alias MishkaAutomation.BlockRule
   alias MishkaAutomation.Decisions.CardForm
-  alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.{Scope, Topics}
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Trust.{Page, Parts, Rules, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
   alias MishkaGervaz.Toast
@@ -291,7 +291,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   def handle_event("raise", _params, %{assigns: %{chosen: %{full?: true} = request}} = socket) do
-    # TODO: say "It also drops by itself when a check fails three times in a row." once the AI checks are recorded and drop the level
+    # TODO: say "It also drops by itself when a check fails three times in a row." once the AI
+    # checks are recorded and drop the level
     confirm = [
       title: gettext(~s(Raise "%{name}" to level %{n}?), name: request.name, n: request.to),
       body:

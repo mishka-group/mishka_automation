@@ -48,7 +48,8 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   "Webhook secret" or "HTTP key" by how it signs in. Its page names how it signs in instead
   (`kind_label/1`).
   """
-  # TODO: ask the provider and channel plugins which connections they sign in with once they exist; Sample stands in for them now
+  # TODO: ask the provider and channel plugins which connections they sign in with once they exist;
+  # Sample stands in for them now
   @spec service(map()) :: %{label: String.t(), tone: atom(), icon: String.t()}
   def service(%{name: name} = connection) do
     name = to_string(name)

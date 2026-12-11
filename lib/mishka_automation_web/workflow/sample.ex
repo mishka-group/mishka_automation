@@ -204,7 +204,8 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   defp group(key, label, none, mono?, items),
     do: %{key: key, label: label, none: none, mono?: mono?, items: items}
 
-  # TODO: name the tool each tool step calls (its connection's action) once steps record it, and link each to its Tool page once that page exists
+  # TODO: name the tool each tool step calls (its connection's action) once steps record it, and
+  # link each to its Tool page once that page exists
   defp tools(lane) do
     for %{kind: :tool} = step <- lane,
         do: %{label: "#{tool_family(step.type)}.#{slug(step.name)}", href: tool_href(step.type)}
@@ -220,7 +221,8 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
   defp tool_href(_type), do: Routes.step_type_path("http")
 
-  # TODO: read the skills an AI step loads from its settings once AI steps exist, and link each to its Skill page (Settings until then)
+  # TODO: read the skills an AI step loads from its settings once AI steps exist, and link each to
+  # its Skill page (Settings until then)
   defp skills(true),
     do: [
       %{label: gettext("House style"), href: Routes.settings_path()},
@@ -236,7 +238,8 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     for name <- ai ++ agent, do: %{label: name, href: Routes.settings_path()}
   end
 
-  # TODO: read the knowledge scopes the workflow reads once knowledge exists, and link each to its Knowledge page (Projects until then)
+  # TODO: read the knowledge scopes the workflow reads once knowledge exists, and link each to its
+  # Knowledge page (Projects until then)
   defp knowledge(%{project: %{name: name}}) when is_binary(name),
     do: [
       %{label: gettext("%{project} project notes", project: name), href: Routes.projects_path()},

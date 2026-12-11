@@ -236,6 +236,7 @@ defmodule MishkaAutomation.Settings.Sample do
     ]
   end
 
+  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
   defp job(id, name, sub, icon, tone, model, effort, fallback, calls),
     do: %{
       id: id,
@@ -417,7 +418,8 @@ defmodule MishkaAutomation.Settings.Sample do
   a gervaz `:key_map`, kept in `MishkaAutomation.Settings.StandIns`), the `hooks` it adds and the
   `page` where it shows. The engine is Automation itself; the rest are the plugins still to come.
   """
-  # TODO: drop each plugin here once its package registers on an automation event; MishkaAutomation.Settings.Installed lists it from mishka_installer then
+  # TODO: drop each plugin here once its package registers on an automation event;
+  # MishkaAutomation.Settings.Installed lists it from mishka_installer then
   @spec plugins() :: [map()]
   def plugins do
     [
@@ -493,7 +495,7 @@ defmodule MishkaAutomation.Settings.Sample do
             unit: gettext("tokens"),
             default: 8000,
             min: 256,
-            max: 64000
+            max: 64_000
           ],
           [
             name: "keep",
@@ -929,7 +931,8 @@ defmodule MishkaAutomation.Settings.Sample do
   group's "ask" fallback is a choice of the workflow, `MishkaAutomation.Fallback.Ask`), so they
   stay samples.
   """
-  # TODO: drop each hook here once its plugin registers on the step events; MishkaAutomation.Settings.Pipeline lists it from mishka_installer then
+  # TODO: drop each hook here once its plugin registers on the step events;
+  # MishkaAutomation.Settings.Pipeline lists it from mishka_installer then
   @spec hooks() :: %{atom() => [map()]}
   def hooks do
     %{
@@ -972,7 +975,8 @@ defmodule MishkaAutomation.Settings.Sample do
   `calls` today, `refused` today, the `bars` of its calls in the last 24 hours (`{ok, refused}`
   each hour), its latest `log` lines and the `users` that use it.
   """
-  # TODO: count a connection's calls and its users from the engine's journal (MishkaAutomation.RunEvent) once a step records the connection it used
+  # TODO: count a connection's calls and its users from the engine's journal
+  # (MishkaAutomation.RunEvent) once a step records the connection it used
   @spec connection_use(String.t()) :: map()
   def connection_use(name) do
     seed = :erlang.phash2(name, 97)
