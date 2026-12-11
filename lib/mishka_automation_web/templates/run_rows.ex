@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
             <span>{gettext("Started by")}</span>
             <span>{gettext("When")}</span>
             <span class="text-right">{gettext("Time")}</span>
-            <span class="text-right">{gettext("Cost")}</span>
+            <Components.cost_head class="justify-end" />
             <span :for={part <- @parts.column} data-testid="runs-column-head">
               {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
             </span>
@@ -232,7 +232,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         ]}
         data-testid="run-cost"
       >
-        <Components.card_label>{gettext("Cost")}</Components.card_label>
+        <Components.card_label><Components.cost_head /></Components.card_label>
         {Sample.cost_of(@record)}
       </span>
       <span
@@ -342,7 +342,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
               <span>{gettext("Started by")}</span>
               <span>{gettext("Started")}</span>
               <span class="text-right">{gettext("Time")}</span>
-              <span class="text-right">{gettext("Cost")}</span>
+              <Components.cost_head class="justify-end" />
               <span :for={part <- @parts.column} data-testid="runs-column-head">
                 {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
               </span>
@@ -554,7 +554,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
         ]}
         data-testid="run-cost"
       >
-        <Components.card_label>{gettext("Cost")}</Components.card_label>
+        <Components.card_label><Components.cost_head /></Components.card_label>
         {Sample.cost_of(@record)}
       </span>
       <span

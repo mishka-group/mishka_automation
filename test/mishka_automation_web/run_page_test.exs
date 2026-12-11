@@ -287,6 +287,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     refute has_element?(view, "[data-testid=run-open-builder]")
     assert has_element?(view, "[data-testid=run-fact-level]", "Level ")
     assert has_element?(view, "[data-testid=run-budget-spent]", "spent")
+    assert has_element?(view, "[data-testid=run-budget] [data-testid=cost-sample]")
 
     assert has_element?(
              view,
@@ -340,6 +341,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
         do: assert(has_element?(view, "[data-testid=run-cost-#{key}]"))
 
     assert has_element?(view, "[data-testid=run-cost-tries]", "1 try")
+    assert has_element?(view, "[data-testid=cost-sample]", "Sample")
   end
 
   test "a step is pinned by its node and by its row, the tab stays, and Follow unpins", ctx do

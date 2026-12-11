@@ -203,6 +203,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <:title>{finished_title(@run)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-finished-text">
           {finished_text(@run, @lane)}
+          <Components.sample_chip title={Components.cost_sample_title()} testid="cost-sample" />
         </p>
         <.made_list made={@made} />
       </.panel_box>
@@ -749,6 +750,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
     assigns = assign(assigns, :tiles, Sample.step_costs(assigns.record.step))
 
     ~H"""
+    <Components.sample_chip
+      title={Components.cost_sample_title()}
+      testid="cost-sample"
+      class="mb-2.5"
+    />
     <div class="grid grid-cols-2 gap-2.5 md:grid-cols-4" data-testid="run-cost">
       <div
         :for={tile <- @tiles}
@@ -805,7 +811,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             <span>{gettext("Step")}</span>
             <span>{gettext("Kind")}</span>
             <span class="text-right">{gettext("Time")}</span>
-            <span class="text-right">{gettext("Cost")}</span>
+            <Components.cost_head class="justify-end" />
             <span>{gettext("Result")}</span>
           </Components.list_head>
           <p
@@ -1004,7 +1010,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </dl>
       {render_slot(@inner_block)}
       <div :if={@budget} class="mt-3" data-testid="run-budget">
-        <div class="text-[11px] font-bold text-[#6f6d68]">{gettext("Budget for this run")}</div>
+        <Components.cost_head
+          label={gettext("Budget for this run")}
+          class="text-[11px] font-bold text-[#6f6d68]"
+        />
         <div class="mt-1.5 h-2 overflow-hidden rounded bg-[#f0efea]">
           <div class="h-2 rounded bg-[#5b57d6]" style={"width: #{@budget.pct}%"} />
         </div>

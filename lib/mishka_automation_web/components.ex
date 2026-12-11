@@ -573,6 +573,28 @@ defmodule MishkaAutomationWeb.Components do
   end
 
   @doc """
+  The word "Cost" with the "Sample" chip, for the head of a Cost column, the label of a cost on a
+  phone card and the run's cost blocks: what a run or a step spent is read from sample prices
+  (`MishkaAutomationWeb.Workflow.Sample`) until steps record their spend.
+  """
+  attr(:label, :string, default: nil)
+  attr(:class, :any, default: nil)
+
+  def cost_head(assigns) do
+    ~H"""
+    <span class={["inline-flex items-center gap-1", @class]}>
+      {@label || gettext("Cost")}
+      <.sample_chip title={cost_sample_title()} testid="cost-sample" class="normal-case" />
+    </span>
+    """
+  end
+
+  @doc "What the Sample chip of a cost says on hover."
+  @spec cost_sample_title() :: String.t()
+  def cost_sample_title,
+    do: gettext("A sample: a step's spend is not recorded yet, so these prices are made up.")
+
+  @doc """
   The site a row belongs to, for a master reading every site: a small muted server mark and the
   site's name in plain muted text, with no pill, as the core's Site cell
   (`MishkaCmsCore.CoreComponents.site_cell/1`) draws it, sized for a row's second line.

@@ -117,6 +117,8 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     assert has_element?(view, "[data-testid=run-started-by]", "by hand")
     assert has_element?(view, "a[href='/admin/dashboard/automation/runs/#{first.id}']", "#1")
     assert has_element?(view, "[data-testid=run-cost]")
+    assert has_element?(view, "[data-testid=run-cost] [data-testid=cost-sample]", "Sample")
+    assert has_element?(view, "[data-testid=cost-sample][data-role=sample]")
 
     row = view |> element("[data-testid=run-row]", "#1") |> render()
     assert row =~ MishkaAutomationWeb.Components.card_mode(:row)
