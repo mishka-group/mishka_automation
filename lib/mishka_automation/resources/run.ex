@@ -225,6 +225,12 @@ defmodule MishkaAutomation.Run do
         description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
       end
 
+      argument :ask_people, :boolean do
+        default false
+
+        description "A sandbox run asks the person who started it on a card only they see, for each step that asks a person and has no answer of its own, and waits for it; otherwise the sandbox answers such a step itself."
+      end
+
       validate {TenantContext, require_master: false}
 
       validate {TenantIsolation,
@@ -252,6 +258,12 @@ defmodule MishkaAutomation.Run do
         constraints max_length: 40
 
         description "The key of the start it begins at (`MishkaAutomation.Workflow.Trigger`); the main one when empty."
+      end
+
+      argument :ask_people, :boolean do
+        default false
+
+        description "A sandbox run asks the person who started it on a card only they see, for each step that asks a person and has no answer of its own, and waits for it; otherwise the sandbox answers such a step itself."
       end
 
       validate present(:site_id)
@@ -554,7 +566,7 @@ defmodule MishkaAutomation.Run do
       default %{}
       public? true
 
-      description "A sandbox run's stand-in answers: a step id to `%{\"outcome\" => ..., \"output\" => ...}`, answered in that step's place (`MishkaAutomation.Engine.Sandbox`)."
+      description ~S|A sandbox run's stand-in answers: a step id to `%{"outcome" => ..., "output" => ...}`, or `%{"mode" => "ask"}` for a person's step its starter answers on a card ("Ask me"), answered in that step's place (`MishkaAutomation.Engine.Sandbox`).|
     end
 
     attribute :data, :map do

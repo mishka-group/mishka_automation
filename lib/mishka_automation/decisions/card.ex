@@ -36,7 +36,10 @@ defmodule MishkaAutomation.Decisions.Card do
       against `loops.default`), so "Ask for changes" is offered only while it may;
     * `step_name`, `step_number`, `steps_total`, `workflow_id`, `workflow_name`, `project_name`
       and `run_number`: the from line, kept so a person who may answer the card but not read the
-      workflow still reads where it comes from.
+      workflow still reads where it comes from;
+    * `sandbox_for`: on a card a sandbox try opened because its starter asked to answer people's
+      steps themselves (`MishkaAutomation.StepType.Human.decision/3`), that person's id: the deck
+      shows it to them alone and only they answer it.
 
   Until AI steps exist no step type says the title, subject, body, chips, look or evidence of a
   card, so they are read once, here, from the run's input under `"card"` (`from_input/1`), the
@@ -132,6 +135,11 @@ defmodule MishkaAutomation.Decisions.Card do
 
     field :expire_to, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :expire_rule, String.t(), derives: "validate(optional=[string, max_len=80])"
+
+    field :sandbox_for, String.t(),
+      derives: "validate(optional=[string, max_len=40])",
+      doc:
+        "On a card a sandbox try opened for the person who started it: their id; only they see and answer it."
   end
 
   @doc """
@@ -169,6 +177,7 @@ defmodule MishkaAutomation.Decisions.Card do
 
   @input_keys ["title", "subject", "body", "chips", "look", "proof", "risk"]
 
+  # credo:disable-for-next-line
   # TODO: read the title, subject, body, chips, look, evidence and risk from the step type (an AI step's output) once AI steps exist; until then the sample runs carry them in their input under "card"
   defp from_input(%{input: %{"card" => %{} = card}}),
     do: card |> Map.take(@input_keys) |> Map.reject(fn {_key, value} -> is_nil(value) end)

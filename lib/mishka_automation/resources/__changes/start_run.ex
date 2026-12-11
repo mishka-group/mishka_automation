@@ -21,7 +21,10 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   only by a sandbox run. Each names a step of the definition and one of its step type's outcomes
   or `"error"` (its failure path), and its output is a map (empty when not given); anything else
   is refused on `stand_ins` with a sentence that names the step. They are kept with text keys, as the sandbox reads them
-  (`MishkaAutomation.Engine.Sandbox`).
+  (`MishkaAutomation.Engine.Sandbox`). With the `ask_people` argument (the builder's "Answer
+  people's steps: Ask me") a sandbox run also keeps `%{"mode" => "ask"}` for each step that asks
+  a person and has neither a stand-in given nor its own "Answer with my outcome": the sandbox then
+  opens its card for the person who started the run, and the run waits for the answer.
 
   A run begins at one start (`start_key`): the `start_key` argument (Preview, a run by hand), else
   the one its trigger fired (`MishkaAutomation.Resources.Changes.PutTriggerStart`), else the main
@@ -69,7 +72,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
          {:ok, input} <-
            input(definition.inputs, Changeset.get_attribute(changeset, :input) || %{}),
          {:ok, stand_ins} <-
-           stand_ins(Changeset.get_attribute(changeset, :stand_ins) || %{}, sandbox, definition) do
+           (Changeset.get_attribute(changeset, :stand_ins) || %{})
+           |> stand_ins(sandbox, definition)
+           |> asked(sandbox and asks?(changeset), definition) do
       Changeset.force_change_attributes(changeset, %{
         version_id: version_id,
         definition: snapshot(version_id, definition),
@@ -214,6 +219,27 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
       end
     end)
   end
+
+  defp asks?(changeset), do: Changeset.get_argument(changeset, :ask_people) == true
+
+  # Each step that asks a person, with no stand-in given and no answer of its own, asks the person
+  # who started the try.
+  defp asked({:ok, stand_ins}, true, definition) do
+    asked =
+      for step <- definition.steps,
+          Definition.step_type_info(step).kind == :human,
+          not Map.has_key?(stand_ins, step.id),
+          not answers?(step.sandbox),
+          into: stand_ins,
+          do: {step.id, %{"mode" => "ask"}}
+
+    {:ok, asked}
+  end
+
+  defp asked(checked, _ask?, _definition), do: checked
+
+  defp answers?(%{mode: "answer"}), do: true
+  defp answers?(_sandbox), do: false
 
   defp stand_in(id, answer, definition) when is_map(answer) do
     outcome = answer |> given(:outcome) |> then(&(&1 && to_string(&1)))

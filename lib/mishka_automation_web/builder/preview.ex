@@ -10,8 +10,9 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   The builder saves the draft, refuses while it has errors, then opens the kind's `preview form`
   (`MishkaAutomationWeb.Builder.Preview.Window`: the sample input and why, with the sandbox
   stated), runs `builder:preview:document`, and calls `preview(:start, params, …)`, which starts
-  `MishkaAutomation.Run`'s `:start` with `sandbox: true`, `draft: true` and the start the form
-  chose (`start_key`) as the actor: the run begins at that start and walks its line; it
+  `MishkaAutomation.Run`'s `:start` with `sandbox: true`, `draft: true`, the start the form
+  chose (`start_key`) and, when the form says "Ask me" for people's steps, `ask_people: true`, as
+  the actor: the run begins at that start and walks its line; it
   keeps the draft it ran, and every outside action is only written down. It answers the run's
   topics (`MishkaAutomation.Topics.run/1`), which the builder follows; each message goes to
   `MishkaAutomationWeb.Builder.Live.overlay/3`, which draws the step dots, the pipes walked, the
@@ -35,7 +36,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
 
   alias MishkaAutomation.Builder.Publishing
   alias MishkaAutomation.{Run, Topics}
-  alias MishkaAutomationWeb.Builder.{Document, TriggerPart}
+  alias MishkaAutomationWeb.Builder.{Document, Library, TriggerPart}
   alias MishkaCmsBuilder.Graph
 
   @doc "Starts or stops the try of the draft the builder has open (`ctx.id`)."
@@ -66,7 +67,8 @@ defmodule MishkaAutomationWeb.Builder.Preview do
       reason: param(params, :reason),
       start_key: param(params, :start_key),
       sandbox: true,
-      draft: true
+      draft: true,
+      ask_people: param(params, :people) in [:ask, "ask"]
     }
 
     case MishkaAutomation.Scope.create(Run, :start, attrs, actor, workflow.site_id) do
@@ -120,14 +122,17 @@ defmodule MishkaAutomationWeb.Builder.Preview do
   @doc """
   What the Preview's form opens with for the workflow the builder has open: its id, the names
   of its draft's input (its input shape's fields, or `input`) with each box's placeholder
-  (`MishkaAutomation.Schema.input_rows/1`), and its starts as the form's
-  choices (`{name, key}`, the main one first), which it asks only when there are more than one.
+  (`MishkaAutomation.Schema.input_rows/1`), its starts as the form's
+  choices (`{name, key}`, the main one first), which it asks only when there are more than one,
+  and whether its draft has a step that asks a person (`asks_people?`), when it asks how such
+  steps are answered.
   The start chosen first is the one of the trigger or start group selected on the canvas
   (`session.selection`), else the main one.
   """
   @spec defaults(map()) :: map()
   def defaults(%{resource_id: id, document: document} = session) do
     rows = MishkaAutomation.Schema.input_rows(get_in(document.meta, ["draft", "inputs"]))
+    asks_people? = Enum.any?(document.nodes, &(Library.kind(&1.type) == :human))
 
     starts =
       for {key, name} <- Document.start_names(document), do: {name, key}
@@ -137,6 +142,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
     %{
       workflow_id: id,
       input_rows: rows,
+      asks_people?: asks_people?,
       starts: starts,
       start_key: chosen_start(Map.get(session, :selection), document, keys) || List.first(keys)
     }
@@ -164,8 +170,8 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
   @moduledoc """
   The window the workflow builder's Preview opens first (`preview form {:window, …}`): "Try the
   draft in the sandbox", the Gervaz form of `MishkaAutomation.Builder.TryDraft` (sample input,
-  why), the sandbox stated in its head, and over it what to set up before the try
-  (`MishkaAutomation.Engine.Sandbox.Ready`), warnings first. When the form saves, its input and reason go to the
+  how people's steps are answered when the draft has any, why), the sandbox stated in its head, and over it what to set up before the try
+  (`MishkaAutomation.Engine.Sandbox.Ready`), warnings first. When the form saves, its input, reason, start and people choice go to the
   builder (`MishkaCmsBuilderWeb.Live.KindHost.preview/1`), which starts the preview.
   """
   use Phoenix.LiveComponent
@@ -180,7 +186,8 @@ defmodule MishkaAutomationWeb.Builder.Preview.Window do
     KindHost.preview(%{
       "input" => record.input,
       "reason" => record.reason,
-      "start_key" => record.start_key
+      "start_key" => record.start_key,
+      "people" => record.people
     })
 
     {:ok, socket}

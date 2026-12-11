@@ -46,7 +46,12 @@ defmodule MishkaAutomation.StepType.Human do
       doc: "The form a question asks: an admin-made shape. An approval has none."
   end
 
-  @doc "The decision a human step stops on."
+  @doc """
+  The decision a human step stops on. In a sandbox try that asks its starter
+  (`stand_in: %{"mode" => "ask"}`, `MishkaAutomation.Engine.Sandbox`) it names only the person who
+  started the run (`:actor`), as `user:<id>`, and keeps them in `sandbox_for`, so nobody else sees
+  or answers it, a master included (`MishkaAutomation.Resources.Validations.MayAnswer`).
+  """
   @spec decision(String.t(), t(), map()) :: map()
   def decision(kind, settings, context) do
     now = Map.get(context, :now) || DateTime.utc_now()
@@ -58,7 +63,13 @@ defmodule MishkaAutomation.StepType.Human do
       form: settings.form,
       expires_at: expires_at(now, settings.timeout_hours)
     }
+    |> asking(context)
   end
+
+  defp asking(decision, %{sandbox: true, stand_in: %{"mode" => "ask"}, actor: %{id: id}}),
+    do: Map.merge(decision, %{answered_by: ["user:" <> id], sandbox_for: id})
+
+  defp asking(decision, _context), do: decision
 
   defp expires_at(_now, nil), do: nil
   defp expires_at(now, hours), do: DateTime.add(now, hours * 3600, :second)

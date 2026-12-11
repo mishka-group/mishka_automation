@@ -257,6 +257,28 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
       assert view |> try_window() |> start_chosen?("trigger")
     end
 
+    test "asks how people's steps are answered only when the draft has one", ctx do
+      people = "[data-testid=builder-preview-window] select[name='form[people]']"
+      workflow = workflow!(ctx, two_starts([]))
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+      refute view |> try_window() |> has_element?(people)
+
+      ask = %{
+        "id" => "ask",
+        "group" => "main",
+        "type" => "approval",
+        "name" => "Ask",
+        "settings" => %{"prompt" => "Go?", "answered_by" => ["role:publisher"]}
+      }
+
+      draft = Map.update!(two_starts([]), "steps", &[ask | &1])
+      workflow = workflow!(ctx, draft)
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
+
+      assert view |> try_window() |> has_element?(people <> " option[selected][value=first]")
+      assert has_element?(view, people <> " option[value=ask]", "Ask me")
+    end
+
     test "a name of the input with a default shows it as the placeholder", ctx do
       draft =
         Map.put(two_starts([]), "inputs", %{

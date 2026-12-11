@@ -162,6 +162,18 @@ A decision card whose wait ran out (`expire`); its step then does what it is set
 (`on_expire`), and a group counts its branch as refused.
 _Avoid_: timed out, expired approval, auto-rejected
 
+**Sandbox try**:
+A run of a draft with `sandbox: true`, started from the builder's "Try in the sandbox" or a run
+page: every outside action is only written down. A step that asks a person is answered by the
+sandbox with its first outcome, or, when the try was started with "Answer people's steps: Ask me",
+by a card only the person who started it sees and answers (`sandbox_for`).
+_Avoid_: test run, dry run, preview run
+
+**Stand-in answer**:
+The outcome and output a sandbox try's step gives in place of running: the step's own "Answer with
+my outcome", or the run's `stand_ins`; the step's own answer wins over "Ask me".
+_Avoid_: mock, fake output
+
 ## Trust
 
 **Autonomy level**:

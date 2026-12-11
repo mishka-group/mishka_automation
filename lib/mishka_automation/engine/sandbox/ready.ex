@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     * a step with an effect that is only written down: nothing is sent. A **warning** when a later
       step or pipe reads its output (`steps.<id>.`) and its type gives no
       `c:MishkaAutomation.StepType.sample/2`, since that step reads nothing real;
-    * a step that asks a person: the sandbox answers its first outcome at once;
+    * a step that asks a person: the sandbox answers its first outcome at once, unless the try
+      asks its starter ("Answer people's steps: Ask me");
     * a step that waits on a timer: it waits for real;
     * a step given an answer: which one, and a **warning** when it answers `"error"` and no pipe
       follows its error path, so the run fails there;
@@ -122,7 +123,7 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     do:
       info(
         gettext(
-          "%{step} asks a person; the sandbox answers \"%{outcome}\" at once. Give it a sandbox answer to try another path.",
+          "%{step} asks a person; the sandbox answers \"%{outcome}\" at once, unless you pick Ask me under Answer people's steps. Give it a sandbox answer to try another path.",
           step: quoted(step),
           outcome: first
         )

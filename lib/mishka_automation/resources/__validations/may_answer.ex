@@ -16,7 +16,9 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   role is the actor's own membership row in the card's project, on the card's site, read whatever
   else they may read: a member who holds only the Decisions page answers the cards their role is
   asked, as the deck (`MishkaAutomation.Resources.Preparations.MayAnswer`) and the people who may
-  answer a card (`MishkaAutomation.Decisions.People.may_answer/2`) already count them.
+  answer a card (`MishkaAutomation.Decisions.People.may_answer/2`) already count them. A card a
+  sandbox try opened for its starter (`sandbox_for`, `MishkaAutomation.Decisions.Card`) only that
+  person answers, a master included.
   """
 
   use Ash.Resource.Validation
@@ -53,6 +55,10 @@ defmodule MishkaAutomation.Resources.Validations.MayAnswer do
   """
   @spec may?(Ash.Changeset.t(), map() | nil, :read | [map()]) :: boolean()
   def may?(changeset, person, members \\ :read)
+
+  def may?(%{data: %{decision: %{"sandbox_for" => id}}}, person, _members) when is_binary(id),
+    do: match?(%{id: ^id}, person)
+
   def may?(_changeset, %{site_id: nil}, _members), do: true
 
   def may?(%{data: %{purpose: :level}} = changeset, person, :read),

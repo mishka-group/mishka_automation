@@ -15,7 +15,11 @@ defmodule MishkaAutomation.Engine.Sandbox do
       type's `c:MishkaAutomation.StepType.sample/2` when it has one (with `"sample" => true`), so
       the steps after it read fields like a real run's. Its step run is marked `recorded`.
     * A step that asks a person (`kind: :human`) does not open a card: the sandbox answers it at
-      once with its first outcome (an approval is approved), and its output says so.
+      once with its first outcome (an approval is approved), and its output says so. When the try
+      asked for it ("Answer people's steps: Ask me", the stand-in `%{"mode" => "ask"}`,
+      `MishkaAutomation.Resources.Changes.StartRun`), it runs as in a real run instead, and its
+      card names only the person who started the try (`MishkaAutomation.StepType.Human.decision/3`),
+      who alone sees and answers it; the run waits for that answer.
     * Everything else runs as in a real run: a condition, a delay, a fan-out, a read with no effect.
     * A step given a stand-in answers that outcome and output before any of the above, for a read
       too, for each item of a fan-out and for a person's step: the sandbox tries the path a real
@@ -41,6 +45,8 @@ defmodule MishkaAutomation.Engine.Sandbox do
   `:run_id`, `:step_id`, `:type` and `:outcome`.
   `[:mishka_cms, :automation_sandbox, :real]` for each step with an effect that ran for real
   because its author asked, with `:run_id`, `:step_id` and `:type`.
+  `[:mishka_cms, :automation_sandbox, :asked]` for each step that asks a person whose card a try
+  opened for the person who started it, with `:run_id`, `:step_id` and `:type`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -83,6 +89,17 @@ defmodule MishkaAutomation.Engine.Sandbox do
         :run
 
       false ->
+        instead(module, settings, Map.delete(context, :stand_in))
+    end
+  end
+
+  def instead(module, settings, %{sandbox: true, stand_in: %{"mode" => "ask"}} = context) do
+    case Plugins.values(module) do
+      %{kind: :human, key: type} ->
+        told(:asked, context, %{type: type})
+        :run
+
+      _not_a_person ->
         instead(module, settings, Map.delete(context, :stand_in))
     end
   end

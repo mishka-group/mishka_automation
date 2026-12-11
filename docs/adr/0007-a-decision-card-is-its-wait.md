@@ -1,6 +1,7 @@
 # 7. A decision card is its wait
 
-Track D of the workflow pages plan (2026-12-02), for the Decisions page (#30).
+Track D of the workflow pages plan (2026-12-02), for the Decisions page (#30). Amended on
+2026-12-11 (#134): point 5, a sandbox try's card is its starter's alone (see "Amendment").
 
 ## Why
 
@@ -38,3 +39,14 @@ need to be kept in step with it in every one of those moves.
 - "Ask for changes" is not an answer the step takes: the run goes on at the chosen step through
   the engine's `resume_at` (Track X).
 - Expired cards are the waits the `:expire` trigger ended; nothing else keeps them.
+
+## Amendment (2026-12-11, #134)
+
+The owner decided that the builder's "Try in the sandbox" asks how people's steps are answered: by
+the first outcome (the default, the sandbox answers at once) or "Ask me". With "Ask me" the step
+opens a real card, so it is still its wait and the run waits on it as a real run does. The card
+keeps the starter's id in `sandbox_for` and names only them (`user:<id>`). Point 5 changes for such
+a card: the deck (`Preparations.MayAnswer`) shows it to the starter alone, so a master or a site's
+full Automation admin, who read every other card, do not read it, and `Validations.MayAnswer`
+refuses anyone else's answer, a master included. A try is a person's own rehearsal: nobody else
+should be asked, or able, to answer it.

@@ -20,6 +20,9 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
       `MishkaCmsCore.Accounts.Helper.full_admin?/2` asks for), so a site's full admin needs no
       separate Automation grant.
 
+  A card a sandbox try opened for the person who started it (`sandbox_for`) is read by that person
+  alone: a reader of every card does not see it.
+
   With the read's `only_mine` argument they read only the cards that name them, by the same rule
   as everyone else; for a master that is `user:<id>` and `permission:<name>` (a master holds no
   role in a site's project). A site user reads only their own site's cards, whatever tenant the
@@ -44,7 +47,7 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
   def prepare(query, _opts, %{actor: %{site_id: nil} = actor}) do
     case Ash.Query.get_argument(query, :only_mine) do
       true -> Ash.Query.filter(query, purpose != :level and ^mine(actor, nil))
-      _everything -> query
+      _everything -> not_tried_by_others(query, actor)
     end
   end
 
@@ -52,12 +55,21 @@ defmodule MishkaAutomation.Resources.Preparations.MayAnswer do
     own_site = Ash.Query.filter(query, site_id == ^site_id)
 
     case reads_all?(actor) and Ash.Query.get_argument(query, :only_mine) != true do
-      true -> own_site
+      true -> not_tried_by_others(own_site, actor)
       false -> Ash.Query.filter(own_site, purpose != :level and ^mine(actor, site_id))
     end
   end
 
   def prepare(query, _opts, _context), do: Ash.Query.filter(query, false)
+
+  # A card a sandbox try opened for its starter (`sandbox_for`) is theirs alone: someone who reads
+  # every card does not read it. Anyone else reads only cards that name them, which it never does.
+  defp not_tried_by_others(query, %{id: id}) do
+    Ash.Query.filter(
+      query,
+      fragment("coalesce(? ->> 'sandbox_for', ?) = ?", decision, ^id, ^id)
+    )
+  end
 
   @doc """
   Whether `actor` reads more cards than those that name them: a master, or a site user holding all

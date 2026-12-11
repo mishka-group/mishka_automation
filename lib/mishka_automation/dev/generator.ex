@@ -301,6 +301,7 @@ defmodule MishkaAutomation.Dev.Generator do
         reason: nil,
         draft: false,
         start_key: nil,
+        ask_people: false,
         site_id: nil
       )
     )

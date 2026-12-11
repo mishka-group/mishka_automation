@@ -10,6 +10,12 @@ defmodule MishkaAutomation.Builder.TryDraft do
   or `input` when it has none), and why. The run is always in the sandbox: every outside
   action is only written down.
 
+  When the draft has a step that asks a person (`defaults`, `asks_people?`), it also asks how
+  those steps are answered (`people`): `:first`, by the sandbox with each step's first outcome
+  (the default), or `:ask`, by a card only the person who starts the try sees and answers, which
+  the try waits for as a real run does. A step's own "Answer with my outcome" wins over either
+  (`MishkaAutomation.Resources.Changes.StartRun`).
+
   Saving it starts nothing. Its manual create reads the workflow as the actor and checks the input
   against the draft's input shape (`MishkaAutomation.Schema.cast/2`), each refused name an error
   under its row, as the "Run now" form shows them; its `after_save` hands the input and the reason
@@ -71,6 +77,23 @@ defmodule MishkaAutomation.Builder.TryDraft do
           end
         end
 
+        field :people, :select do
+          default "first"
+          options fn _state -> MishkaAutomation.Builder.TryDraft.people_options() end
+          visible fn state -> state.defaults[:asks_people?] == true end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Answer people's steps") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A step set to Answer with my outcome keeps its own answer either way."
+              )
+            end
+          end
+        end
+
         field :reason, :text do
           max_length 120
 
@@ -91,11 +114,20 @@ defmodule MishkaAutomation.Builder.TryDraft do
     end
   end
 
+  @doc "How the people's steps of a try are answered: by their first outcome, or by asking me."
+  @spec people_options() :: [{String.t(), String.t()}]
+  def people_options do
+    [
+      {dgettext("mishka_gervaz", "By the first outcome"), "first"},
+      {dgettext("mishka_gervaz", "Ask me: a card only I see"), "ask"}
+    ]
+  end
+
   actions do
     defaults [:read]
 
     create :ask do
-      accept [:workflow_id, :start_key, :input, :reason]
+      accept [:workflow_id, :start_key, :input, :reason, :people]
       manual MishkaAutomation.Builder.TryDraft.Check
 
       validate string_length(:reason, max: 120),
@@ -109,6 +141,12 @@ defmodule MishkaAutomation.Builder.TryDraft do
     attribute :start_key, :string, public?: true, constraints: [max_length: 40]
     attribute :input, :map, public?: true, default: %{}
     attribute :reason, :string, public?: true
+
+    attribute :people, :atom do
+      public? true
+      default :first
+      constraints one_of: [:first, :ask]
+    end
   end
 end
 
@@ -140,7 +178,8 @@ defmodule MishkaAutomation.Builder.TryDraft.Check do
          workflow_id: id,
          start_key: Changeset.get_attribute(changeset, :start_key),
          input: input,
-         reason: Changeset.get_attribute(changeset, :reason)
+         reason: Changeset.get_attribute(changeset, :reason),
+         people: Changeset.get_attribute(changeset, :people) || :first
        )}
     end
   end
