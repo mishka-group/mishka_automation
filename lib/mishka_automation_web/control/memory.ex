@@ -36,6 +36,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   alias MishkaAutomation.{Memory, MemoryWorkflow, Topics, Workflow}
   alias MishkaAutomation.Memory.Control
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Workflow.Page.MemoryCapForm
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Control.MemoryNumbers
   alias MishkaAutomationWeb.Settings.Frame
@@ -55,12 +56,18 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   @doc """
   Puts the part on the Control room: which sites it shows, their states, and, once connected, it
-  follows their numbers and presses.
+  follows their numbers and presses. `sites:` names them instead (a workflow page gives its
+  workflow's site, so its "How it runs" panel gets the same numbers, presses and Undo). A page
+  attached once is left as it is.
   """
-  @spec attach(Phoenix.LiveView.Socket.t()) :: Phoenix.LiveView.Socket.t()
-  def attach(socket) do
+  @spec attach(Phoenix.LiveView.Socket.t(), keyword()) :: Phoenix.LiveView.Socket.t()
+  def attach(socket, opts \\ [])
+
+  def attach(%{assigns: %{memory: _attached}} = socket, _opts), do: socket
+
+  def attach(socket, opts) do
     user = socket.assigns.current_user
-    sites = sites(user)
+    sites = Keyword.get_lazy(opts, :sites, fn -> sites(user) end)
 
     if connected?(socket) do
       sites
@@ -126,6 +133,20 @@ defmodule MishkaAutomationWeb.Control.Memory do
     do:
       {:halt,
        site_press(socket, site_id, state, MishkaAutomationWeb.Library.ToolChanges.undo_reason())}
+
+  defp info({:form_saved, :create, %MemoryCapForm{} = saved}, socket),
+    do:
+      {:halt,
+       MishkaGervaz.Toast.push(
+         socket,
+         :ok,
+         cap_done(saved.memory_at_once),
+         undo: {:memory_cap, saved.workflow_id, saved.before},
+         ms: @undo_ms
+       )}
+
+  defp info({:toast_undo, {:memory_cap, id, before}}, socket),
+    do: {:halt, cap_back(socket, id, before)}
 
   defp info({:toast_undo, {:memory_row, id, state}}, socket),
     do:
@@ -252,6 +273,28 @@ defmodule MishkaAutomationWeb.Control.Memory do
         refused(socket)
     end
   end
+
+  defp cap_back(socket, id, before) do
+    user = socket.assigns.current_user
+
+    with {:ok, workflow} <- workflow(socket, id),
+         {:ok, _saved} <-
+           MishkaAutomation.Scope.update(
+             workflow,
+             :control_memory,
+             %{memory_at_once: before},
+             user
+           ) do
+      MishkaGervaz.Toast.push(socket, :info, cap_done(before))
+    else
+      _refused -> refused(socket)
+    end
+  end
+
+  defp cap_done(nil), do: gettext("It runs at most the site's limit at once in memory.")
+
+  defp cap_done(cap),
+    do: gettext("It runs at most %{count} at once in memory, on each server.", count: cap)
 
   # A press of the state already kept (a window left open in another tab after the state
   # changed) writes nothing.

@@ -1,0 +1,160 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
+  @moduledoc """
+  "How it runs" on a memory workflow's Settings tab (#142): its state and presses with Undo, its
+  live numbers, its cap saved with Undo, when it is full, and this server's last failures, for a
+  site admin and a master; a durable workflow has no panel, and a site whose memory runs are off
+  says it runs durable.
+  """
+  # The sites list is global; the panel follows the node's PubSub.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.{Memory, MemoryAction, Workflow}
+  alias MishkaAutomation.Memory.{Level, Plan, Stats}
+  alias MishkaCmsCore.Settings
+
+  setup :serve_localhost!
+  setup :automation_site
+
+  setup %{site: site} = ctx do
+    {:ok, _on} = Settings.put(Memory.sites_key(), [site.id])
+    on_exit(fn -> Settings.put(Memory.sites_key(), []) end)
+
+    draft = %{
+      "meta" => %{"name" => "Route a payment"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "said", "name" => "Said"}],
+      "steps" => [
+        %{
+          "id" => "said",
+          "group" => "said",
+          "name" => "Said",
+          "type" => "flow.log",
+          "settings" => %{"message" => "paid"}
+        }
+      ],
+      "pipes" => [],
+      "limits" => %{
+        "run_mode" => "memory",
+        "memory" => %{"on_full" => "spill", "keep_failure_input" => true}
+      }
+    }
+
+    workflow = published_workflow!(%{project_id: ctx.project.id, draft: draft}, opts(ctx))
+    %{workflow: workflow}
+  end
+
+  defp open(user, workflow) do
+    path = MishkaAutomationWeb.Routes.workflow_path(workflow.id, "settings")
+    {:ok, view, _html} = live(log_in(build_conn_for_host(), user), path)
+    render_async(view)
+    view
+  end
+
+  defp text(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> String.split()
+    |> Enum.join(" ")
+  end
+
+  defp reread(ctx),
+    do: Ash.get!(Workflow, ctx.workflow.id, authorize?: false, tenant: ctx.site.id)
+
+  test "a site admin reads its state, numbers and when it is full, and pauses it with Undo",
+       ctx do
+    view = open(ctx.admin, ctx.workflow)
+    id = ctx.workflow.id
+
+    assert has_element?(view, "[data-testid=memory-panel]", "How it runs: in memory")
+    assert text(view, "[data-testid=memory-state-#{id}]") == "In memory"
+    assert text(view, "[data-testid=memory-on-full]") =~ "a start past a limit runs durable"
+
+    Phoenix.PubSub.broadcast(
+      MishkaCmsCore.PubSub,
+      Level.topic(ctx.site.id),
+      {:automation_memory_level,
+       %{
+         node: node(),
+         site_id: ctx.site.id,
+         in_flight: 2,
+         per_second: 3,
+         workflows: %{id => %{in_flight: 2, started: 6, ok: 5, failed: 1}}
+       }}
+    )
+
+    render(view)
+    render(view)
+    assert text(view, "[data-testid=memory-minute-#{id}]") =~ "6 ended"
+
+    view |> element("[data-testid=memory-pause-#{id}]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "Too many orders"})
+    assert reread(ctx).memory_state == :paused
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    render(view)
+    assert reread(ctx).memory_state == :on
+  end
+
+  test "its cap is saved with a kept press, and Undo puts the old one back", ctx do
+    view = open(ctx.admin, ctx.workflow)
+
+    view
+    |> form("[data-testid=memory-cap] form", %{"form" => %{"memory_at_once" => "40"}})
+    |> render_submit()
+
+    assert reread(ctx).memory_at_once == 40
+    assert render(view) =~ "It runs at most 40 at once in memory, on each server."
+
+    assert [%{kind: :cap, from: nil, to: "40"}] =
+             Ash.read!(MemoryAction, tenant: ctx.site.id, authorize?: false)
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+    render(view)
+    assert reread(ctx).memory_at_once == nil
+  end
+
+  test "this server's last failures, with the input for one who may control it", ctx do
+    plan = Plan.cached(ctx.workflow.live_version_id)
+
+    Stats.failed(plan, :failed, %{step: "said", error: %{message: "The bank said no."}}, %{
+      key: "evt-9",
+      input: %{"amount" => 12}
+    })
+
+    view = open(ctx.admin, ctx.workflow)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=memory-failures]", "The bank said no.")
+    assert has_element?(view, "[data-testid=memory-failures]", "evt-9")
+    assert has_element?(view, "[data-testid=memory-failures]", "Show the input")
+  end
+
+  test "a master reads and controls it on All sites", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    view = open(master, ctx.workflow)
+    id = ctx.workflow.id
+
+    view |> element("[data-testid=memory-durable-#{id}]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+    assert reread(ctx).memory_state == :durable
+  end
+
+  test "a site taken off the memory sites says it runs durable, and a durable workflow has no panel",
+       ctx do
+    {:ok, _off} = Settings.put(Memory.sites_key(), [])
+    view = open(ctx.admin, ctx.workflow)
+    assert has_element?(view, "[data-testid=memory-panel-off]", "it runs durable until")
+
+    durable = create_workflow!(%{project_id: ctx.project.id, name: "Durable"}, opts(ctx))
+    refute has_element?(open(ctx.admin, durable), "[data-testid=memory-panel]")
+  end
+end

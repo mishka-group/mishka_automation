@@ -57,9 +57,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   alias MishkaAutomation.{Run, Scope, Topics}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
-  alias MishkaAutomationWeb.Workflow.{Actions, Page, Parts}
+  alias MishkaAutomationWeb.Workflow.{Actions, MemoryPanel, Page, Parts}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.JS
@@ -122,6 +123,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
     socket
     |> follow(workflow)
+    |> memory(workflow)
     |> origin(workflow, context)
     |> assign(
       page_title: workflow.name,
@@ -135,6 +137,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       header_parts: PageParts.all(@page, :header_action, context),
       banners: PageParts.all(@page, :banner, context)
     )
+  end
+
+  # A memory workflow's "How it runs" panel gets its numbers, presses and Undo from the Control
+  # room's Memory runs part, attached once for its site.
+  defp memory(socket, workflow) do
+    case MemoryPanel.shown?(workflow) do
+      true -> ControlMemory.attach(socket, sites: [workflow.site_id])
+      false -> socket
+    end
   end
 
   # "Made from <template>": the template is looked up once, when the workflow's key is not the one
@@ -210,6 +221,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   ## What the person presses
 
   @impl true
+  def handle_event("memory_" <> _rest = event, params, socket),
+    do: {:noreply, ControlMemory.event(event, params, socket)}
+
   def handle_event("run_now", _params, socket), do: {:noreply, open_run(socket, false)}
 
   def handle_event("restore", _params, socket) do

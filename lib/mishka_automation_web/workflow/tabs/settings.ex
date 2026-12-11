@@ -6,8 +6,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   @moduledoc """
   The Settings tab of One workflow (#56): its settings saved in place, all together
   (`MishkaAutomation.Workflow.Page.SettingsForm`, a gervaz form), with "Changes not saved" while the
-  form holds changes and Discard; and the Danger zone, Archive and Delete, which the page asks
-  about first. A person who may not change it reads the same values without the form's buttons.
+  form holds changes and Discard; "How it runs" for a memory workflow
+  (`MishkaAutomationWeb.Workflow.MemoryPanel`); and the Danger zone, Archive and Delete, which the
+  page asks about first. A person who may not change it reads the same values without the form's buttons.
 
   The page tells it when the form holds changes (`send_update/2` with `dirty:`).
   """
@@ -18,6 +19,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.Workflow.MemoryPanel
   alias MishkaCmsCoreWeb.Live.Admin.Panel
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -142,50 +144,59 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
         </Panel.panel>
       </section>
 
-      <section
-        :if={@may?}
-        class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
-        data-testid="danger-zone"
-      >
-        <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Danger zone")}
-        </h2>
-        <div class="mt-3 flex flex-col gap-2.5">
-          <div class="flex items-center gap-3 rounded-xl border border-[#ecebe6] px-3.5 py-3">
-            <span class="flex-auto">
-              <span class="block text-[12.5px] font-bold text-[#17161a]">
-                {gettext("Archive this workflow")}
+      <div class="flex min-w-0 flex-col gap-4">
+        <MemoryPanel.panel
+          :if={MemoryPanel.shown?(@workflow)}
+          workflow={@workflow}
+          actor={@context.actor}
+          may?={@may?}
+          round={@round}
+        />
+        <section
+          :if={@may?}
+          class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+          data-testid="danger-zone"
+        >
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Danger zone")}
+          </h2>
+          <div class="mt-3 flex flex-col gap-2.5">
+            <div class="flex items-center gap-3 rounded-xl border border-[#ecebe6] px-3.5 py-3">
+              <span class="flex-auto">
+                <span class="block text-[12.5px] font-bold text-[#17161a]">
+                  {gettext("Archive this workflow")}
+                </span>
+                <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+                  {gettext("It starts nothing and keeps its runs. You can restore it.")}
+                </span>
               </span>
-              <span class="block text-[11.5px] font-medium text-[#6f6d68]">
-                {gettext("It starts nothing and keeps its runs. You can restore it.")}
+              <Components.action_button phx-click="archive" data-testid="danger-archive">
+                {gettext("Archive")}
+              </Components.action_button>
+            </div>
+            <div class="flex items-center gap-3 rounded-xl border border-[#f0dcd8] px-3.5 py-3">
+              <span class="flex-auto">
+                <span class="block text-[12.5px] font-bold text-[#17161a]">
+                  {gettext("Delete it for good")}
+                </span>
+                <span
+                  class="block text-[11.5px] font-medium text-[#6f6d68]"
+                  data-testid="danger-delete-text"
+                >
+                  {delete_text(@workflow)}
+                </span>
               </span>
-            </span>
-            <Components.action_button phx-click="archive" data-testid="danger-archive">
-              {gettext("Archive")}
-            </Components.action_button>
-          </div>
-          <div class="flex items-center gap-3 rounded-xl border border-[#f0dcd8] px-3.5 py-3">
-            <span class="flex-auto">
-              <span class="block text-[12.5px] font-bold text-[#17161a]">
-                {gettext("Delete it for good")}
-              </span>
-              <span
-                class="block text-[11.5px] font-medium text-[#6f6d68]"
-                data-testid="danger-delete-text"
+              <Components.action_button
+                phx-click="delete"
+                class={(@workflow.run_count || 0) > 0 && "opacity-60"}
+                data-testid="danger-delete"
               >
-                {delete_text(@workflow)}
-              </span>
-            </span>
-            <Components.action_button
-              phx-click="delete"
-              class={(@workflow.run_count || 0) > 0 && "opacity-60"}
-              data-testid="danger-delete"
-            >
-              {gettext("Delete")}
-            </Components.action_button>
+                {gettext("Delete")}
+              </Components.action_button>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
     """
   end

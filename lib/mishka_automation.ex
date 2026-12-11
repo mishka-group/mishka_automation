@@ -230,6 +230,7 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.MemoryWorkflow
+    resource MishkaAutomation.MemoryFailure
 
     resource MishkaAutomation.MemoryAction do
       define :control_site_memory, action: :control_site, args: [:kind]
@@ -245,6 +246,7 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.Workflow.Page.SettingsForm
     resource MishkaAutomation.Workflow.Page.LowerForm
+    resource MishkaAutomation.Workflow.Page.MemoryCapForm
     resource MishkaAutomation.Workflow.Page.AskForm
     resource MishkaAutomation.Trust.RecordForm
     resource MishkaAutomation.Trust.ExpiryForm
