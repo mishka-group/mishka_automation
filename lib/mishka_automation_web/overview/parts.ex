@@ -1091,7 +1091,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         >
           {ngettext("1 dropped", "%{count} dropped", @trust.dropped)}
         </.link>
-        {gettext("by itself today when its raise ended.")}
+        {gettext("by itself today, when its raise ended or its runs failed in a row.")}
       </div>
     </section>
     """

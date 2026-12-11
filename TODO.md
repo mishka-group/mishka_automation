@@ -146,7 +146,7 @@ The band's workflows, runs now, runs today, failed today and cards waiting, the 
 - [ ] **Fuel for the month** (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts): the same sample month. Real with the spend above. `overview/sample.ex` `month/1`, `overview/parts.ex` `fuel/1`
 - [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1`
 - [ ] **Cost a run** (the lanes' cost column): the Workflows list's priced stand-in, `templates/workflow_parts.ex` `cost/1`, real with the Workflows list's cost column above.
-- [ ] **Dropped after failed checks** (the Trust ladder's note): says only the drops of today when a raise ended, the drops Trust records now. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1`
+- [ ] **Dropped after failed checks** (the Trust ladder's note): says the drops of today made by nobody, the ones Trust records now: a raise that ended and runs failed in a row. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1`
 
 ## Control room
 

@@ -38,6 +38,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
     * `:drop_level`: the engine drops it one level once its raise ended (`level_until`), every
       ten minutes (the `:level_ended` trigger), by itself. Only AshOban runs it and its read
       (the bypass sits first among the resource's own policies, so no other policy hides a row).
+    * `:drop_after_failures`: a run of it ended (`:run_ended`, after commit, `AshOban.Signals`);
+      when its last runs at this level ended failed in a row as often as its site says
+      (`MishkaAutomation.Workflow.Trust.rule/1`, `drop_after`), it drops one level by itself with
+      `:drop_for_failures` (`MishkaAutomation.Resources.Actions.DropAfterFailures`). Only the
+      signal runs it.
 
   Each one that changes the level emits `:level_changed` (`MishkaAutomation.Engine.Signals`), so
   the ledger keeps it with who, why and the evidence.
@@ -210,10 +215,35 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
         values: [from: previous(:level), kind: :dropped],
         where: [changing(:level)]
     end
+
+    action :drop_after_failures do
+      description "A run of it ended (`:run_ended`): it drops one level when its last runs at this level failed in a row as often as its site says."
+      transaction? true
+      argument :signal, MishkaAutomation.Engine.Signals.RunEnded, allow_nil?: false
+      run MishkaAutomation.Resources.Actions.DropAfterFailures
+    end
+
+    update :drop_for_failures do
+      description "Its last runs failed in a row: it drops one level by itself."
+      require_atomic? false
+      argument :failed, :integer, allow_nil?: false, constraints: [min: 1]
+      change {Changes.DropLevel, why: :failures}
+
+      emit MishkaAutomation.Engine.Signals, :level_changed,
+        fields: [workflow_id: :id, reason: :level_reason],
+        values: [from: previous(:level), kind: :dropped],
+        where: [changing(:level)]
+    end
+  end
+
+  signals_in do
+    from MishkaAutomation.Engine.Signals do
+      on :run_ended, :drop_after_failures, delivery: {AshOban.Signals, queue: :automation}
+    end
   end
 
   policies do
-    policy action([:engine_read, :drop_level]) do
+    policy action([:engine_read, :drop_level, :drop_for_failures]) do
       forbid_if always()
     end
 

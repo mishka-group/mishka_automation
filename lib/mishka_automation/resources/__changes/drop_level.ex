@@ -7,6 +7,10 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
   Drops a workflow one level by itself once its raise ended (`level_until`): the draft's level
   follows, the raise is cleared, and the level's why says the day it ended, which the ledger keeps.
   A workflow whose raise was lowered or that is already at level 1 stays as it is.
+
+  With `why: :failures` (`MishkaAutomation.Workflow :drop_for_failures`) it drops one level because
+  its last runs ended failed in a row (the argument `failed`, how many): a raise running ends
+  with it, and the why says how many failed.
   """
 
   use Ash.Resource.Change
@@ -16,24 +20,33 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
   alias MishkaAutomation.Resources.Changes.Draft
 
   @impl true
+  def change(%{data: %{level: level}} = changeset, [why: :failures], _context) when level > 1 do
+    failed = Changeset.get_argument(changeset, :failed)
+    drop(changeset, gettext("By itself: %{n} runs in a row failed.", n: failed))
+  end
+
   def change(
         %{data: %{level_until: %DateTime{} = until, level: level}} = changeset,
         _opts,
         _context
       )
-      when level > 1 do
+      when level > 1,
+      do:
+        drop(
+          changeset,
+          gettext("By itself: the raise ended on %{day}.",
+            day: Calendar.strftime(until, "%-d %b")
+          )
+        )
+
+  def change(changeset, _opts, _context),
+    do: Changeset.force_change_attribute(changeset, :level_until, nil)
+
+  defp drop(%{data: %{level: level}} = changeset, why) do
     draft = put_in(changeset.data.draft, [Access.key("limits", %{}), "level"], level - 1)
 
     changeset
     |> Draft.put(draft)
-    |> Changeset.force_change_attributes(%{
-      level: level - 1,
-      level_until: nil,
-      level_reason:
-        gettext("By itself: the raise ended on %{day}.", day: Calendar.strftime(until, "%-d %b"))
-    })
+    |> Changeset.force_change_attributes(%{level: level - 1, level_until: nil, level_reason: why})
   end
-
-  def change(changeset, _opts, _context),
-    do: Changeset.force_change_attribute(changeset, :level_until, nil)
 end

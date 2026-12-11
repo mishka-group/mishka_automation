@@ -23,7 +23,8 @@ defmodule MishkaAutomation.Engine.Signals do
       waiting run holds no place in its site's "Runs at once"). The oldest held
       runs of its site start while their workflow and the site have free slots
       (`MishkaAutomation.Run :release_held`), after commit (`AshOban.Signals`), under the site's
-      start lock.
+      start lock. Its workflow drops one level when its last runs failed in a row as often as its
+      site says (`MishkaAutomation.Workflow :drop_after_failures`), after commit too.
     * `:inner_gate_closed`: a gate a branch opened (a group inside a group) closed.
       `MishkaAutomation.Branch :wake` listens on `:waiting_one`, inline: a parent the gate above
       already skipped matches no row, and the inner gate still closes truthfully.

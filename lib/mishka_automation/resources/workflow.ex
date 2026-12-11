@@ -643,6 +643,13 @@ defmodule MishkaAutomation.Workflow do
       authorize_if always()
     end
 
+    bypass [
+      action(:drop_after_failures),
+      signal_in(MishkaAutomation.Engine.Signals, :run_ended)
+    ] do
+      authorize_if always()
+    end
+
     policy always() do
       authorize_if {AccessPermissions, permissions: @areas}
     end
