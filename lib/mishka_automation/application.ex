@@ -77,6 +77,9 @@ defmodule MishkaAutomation.Application do
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
   @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
+  # What the admin top bar's search finds in Automation (`topbar:search`).
+  @topbar_search [MishkaAutomation.Hooks.TopbarSearch]
+
   # Runs in the core's activity log (`activity:sources`).
   @activity_sources [MishkaAutomation.Activity]
 
@@ -108,6 +111,7 @@ defmodule MishkaAutomation.Application do
         @runs_page ++
         @templates_page ++
         @projects_page ++
+        @topbar_search ++
         @activity_sources ++
         @receipts ++
         builder(builder?())
