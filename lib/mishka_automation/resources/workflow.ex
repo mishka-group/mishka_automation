@@ -690,7 +690,7 @@ defmodule MishkaAutomation.Workflow do
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
-    policy action([:hand_over, :count_workflows]) do
+    policy action([:hand_over, :count_workflows, :skip_runs, :stop_skipping]) do
       forbid_if always()
     end
 

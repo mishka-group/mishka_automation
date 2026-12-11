@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowSkips do
   (`:stop_skipping`) for every workflow of the connection when the connection works again: a
   passed "Test it", a new secret, a change of "Who may use it", a call the other side takes, or
   the trial call it makes every 15 minutes (`MishkaAutomation.Connection.Skips.cleared/1`).
-  A run started by hand is never skipped.
+  A run started by hand is never skipped. Both writes are the engine's: a person, a master too,
+  is refused them (the workflow's policies), as `skip_runs` takes a connection's id.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
