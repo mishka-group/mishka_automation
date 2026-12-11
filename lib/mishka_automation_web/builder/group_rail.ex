@@ -117,6 +117,14 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
         join: rules["join"],
         count: rules["count"],
         join_expression: get_in(rules, ["join_options", "expression"]),
+        language:
+          MishkaAutomation.ScriptLanguages.key(get_in(rules, ["join_options", "language"])),
+        languages:
+          MishkaAutomation.ScriptLanguages.offered(
+            (session.meta || %{})[:site_id] || session.site_id,
+            user,
+            get_in(rules, ["join_options", "language"])
+          ),
         retry_times: retry["times"],
         retry_then: retry["then"],
         max_parallel: rules["max_parallel"],

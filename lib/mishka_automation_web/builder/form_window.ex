@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Workflow.Definition
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
   alias MishkaAutomationWeb.Builder.Parts
@@ -242,6 +243,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
     Enum.find_value(groups, home, fn {_label, id} -> id != home && id end)
   end
 
+  # The script languages "Add a loop" offers its expression in (`ScriptLanguages.offered/3`).
+  defp languages(%{form: form} = assigns) when form in [:add_pipe, :add_loop] do
+    session = assigns.session
+    site_id = (session.meta || %{})[:site_id] || session.site_id
+    ScriptLanguages.offered(site_id, assigns[:current_user])
+  end
+
+  defp languages(_assigns), do: []
+
   @impl true
   def render(assigns) do
     graph = assigns.session.document
@@ -258,6 +268,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
           |> defaults(graph, assigns.subject)
           |> Map.merge(ends(assigns.params))
           |> Map.put(:script_writer?, ScriptWriter.writer?(assigns[:current_user]))
+          |> Map.put(:languages, languages(assigns))
           |> Map.put(:notify, {assigns.module, assigns.id}),
         alone?: assigns.form == :move_step and not match?([_, _ | _], graph.containers),
         pipe?: assigns.form in [:add_pipe, :add_loop]

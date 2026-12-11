@@ -915,6 +915,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp kind_text_of(:templates), do: gettext("adds templates")
   defp kind_text_of(:pipe_kinds), do: gettext("adds kinds of pipes")
   defp kind_text_of(:risk_classes), do: gettext("adds risk classes")
+
+  defp kind_text_of(:script_languages),
+    do: gettext("adds languages a workflow's code is written in")
+
   defp kind_text_of(_kind), do: gettext("adds parts of a kind")
 
   defp other_event_text(@run_before_start), do: gettext("runs before a run starts")

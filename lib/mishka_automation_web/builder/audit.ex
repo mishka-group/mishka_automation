@@ -42,6 +42,8 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   | `script`: a Lua loop's expression is empty or not one expression, on its pipe | error | Groups and pipes | — |
   | `script`: a Lua script, a group's Lua Done when or a Lua loop calls what the `lua` sandbox refuses (`os.execute`, `io.open`, `require`…) or an action it may not call, one row per call (`MishkaAutomation.Script.refused_calls/2`) | warning | Steps, or Groups and pipes | — |
   | `script`: a group's Lua Done when or a Lua loop reads a name its place does not hand it (`MishkaAutomation.Script.Help.entries/2`) nor Lua has, one row per name (`MishkaAutomation.Script.Expression.unknown_names/2`) | warning | Groups and pipes | — |
+  | `script`: a Done when or a loop in a script language other than Lua, where it runs (`MishkaAutomation.ScriptLanguage` `isolation`) | note | Groups and pipes | — |
+  | `script`: a Done when or a loop in a script language a master has not turned on for the site (`MishkaAutomation.ScriptLanguages.on?/2`), which the save refuses too | error | Groups and pipes | — |
   | `sandbox`: never tried in the sandbox | warning | Before you publish | "Try it now" (the Preview window) |
   | another extension's to-do item (`MishkaAutomation.Workflow.ToDo`) | error | its own | a `builder:audit:fixes` plugin's |
 
@@ -69,7 +71,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   alias MishkaAutomation.{PipeKind, Plugins}
   alias MishkaAutomation.PipeKind.Always
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
-  alias MishkaAutomation.Script.Expression
+  alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Draft
   alias MishkaAutomationWeb.Builder.{Document, Helpers, TriggerPart}
@@ -102,7 +104,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         to_do ++
         outside_unasked(document) ++
         ways_out(document, found, filled) ++
-        scripts(draft, ctx) ++ script_loops(document) ++ sandbox(ctx)
+        scripts(draft, ctx) ++ script_loops(document, ctx) ++ sandbox(ctx)
 
     checklist(own) ++ own
   end
@@ -669,7 +671,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       if steps == [], do: [], else: MishkaAutomation.Script.Help.callable(:script, site_id)
 
     Enum.flat_map(steps, &(script_step(&1, on?, site) ++ step_calls(&1, callable))) ++
-      Enum.flat_map(groups, &script_group/1)
+      Enum.flat_map(groups, &script_group(&1, ctx))
   end
 
   defp step_calls(%{"settings" => %{"code" => code}} = step, callable)
@@ -765,12 +767,15 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp above?(asked, most), do: is_integer(asked) and asked > most
 
-  defp script_group(group) do
-    expression = get_in(group, ["rules", "join_options", "expression"])
+  defp script_group(group, ctx) do
+    options = get_in(group, ["rules", "join_options"]) || %{}
+    expression = options["expression"]
+    language = options["language"]
 
-    case MishkaAutomation.JoinRule.Script.check(expression) do
+    case MishkaAutomation.JoinRule.Script.check(expression, language) do
       :ok ->
-        group_calls(group, expression)
+        group_calls(group, expression, language) ++
+          where_it_runs(language, ctx, %{container: group["key"], field: "join_expression"})
 
       {:error, sentence} ->
         [
@@ -779,7 +784,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             level: :error,
             group: groups_group(),
             container: group["key"],
-            message: gettext("Its Lua Done when cannot be read"),
+            message: done_when_unread(language),
             detail: sentence,
             suggestion: gettext("Write one expression over the counts, like ok >= 2."),
             fixes: []
@@ -788,12 +793,78 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  defp group_calls(group, expression) do
-    {:ok, refused} = MishkaAutomation.JoinRule.Script.refused_calls(expression)
+  defp done_when_unread(language) do
+    case lua?(language) do
+      true ->
+        gettext("Its Lua Done when cannot be read")
+
+      false ->
+        gettext("Its %{language} Done when cannot be read",
+          language: ScriptLanguages.label(language)
+        )
+    end
+  end
+
+  defp lua?(language), do: ScriptLanguages.key(language) == ScriptLanguages.default()
+
+  # Where an expression in a language other than Lua runs (#128): a note on its place, and an
+  # error when its language is not on for this site, which refuses the save as well.
+  defp where_it_runs(language, ctx, place) do
+    case {lua?(language), ScriptLanguages.fetch(language)} do
+      {false, {:ok, module}} -> language_findings(module, ctx, place)
+      _lua_or_unknown -> []
+    end
+  end
+
+  defp language_findings(module, ctx, place) do
+    label = module.info().label
+    site_id = Document.site_of(ctx)
+
+    runs = %{
+      rule: "script",
+      level: :note,
+      group: groups_group(),
+      message: gettext("Runs as %{language}", language: label),
+      detail: isolation_words(MishkaAutomation.Plugins.values(module).isolation),
+      suggestion: gettext("Nothing to do: this says where the code runs."),
+      fixes: []
+    }
+
+    off = %{
+      rule: "script",
+      level: :error,
+      group: groups_group(),
+      message: gettext("%{language} is not on for this site", language: label),
+      detail:
+        gettext("A master turns %{language} on for a site; until then it cannot be saved here.",
+          language: label
+        ),
+      suggestion:
+        gettext("Write it in Lua, or ask a master to turn %{language} on.", language: label),
+      fixes: []
+    }
+
+    [runs | if(ScriptLanguages.on?(module, site_id), do: [], else: [off])]
+    |> Enum.map(&Map.merge(&1, place))
+  end
+
+  defp isolation_words(:in_vm),
+    do:
+      gettext(
+        "In the CMS's own VM, through an interpreter that runs only what its language allows, with a step limit."
+      )
+
+  defp isolation_words(:worker_node),
+    do: gettext("On a worker node of its own, with nothing of the CMS to reach.")
+
+  defp isolation_words(:os_process), do: gettext("In a process of the system, outside the VM.")
+
+  defp group_calls(group, expression, language) do
+    {:ok, refused} = MishkaAutomation.JoinRule.Script.refused_calls(expression, language)
 
     findings =
       Enum.map(refused, &refused_call/1) ++
-        Enum.map(unknown_names(expression, :expression), &done_when_unknown/1)
+        Enum.map(unknown_names(expression, :expression, language), &done_when_unknown/1)
 
     for finding <- findings do
       Map.merge(finding, %{
@@ -809,12 +880,16 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     end
   end
 
-  # The names a Lua expression of `place` (`:expression`, a Done when; `:loop`, a Lua loop) reads
-  # that its place does not hand it, nor Lua itself (`Expression.unknown_names/2`).
-  defp unknown_names(expression, place) do
+  # The names an expression of `place` (`:expression`, a Done when; `:loop`, a loop while an
+  # expression) reads that its place does not hand it, nor its language
+  # (`ScriptLanguages.unknown_names/3`).
+  defp unknown_names(expression, place, language) do
     known = Enum.map(MishkaAutomation.Script.Help.entries(place, nil), & &1.name)
-    {:ok, unknown} = Expression.unknown_names(expression, known)
-    unknown
+
+    case ScriptLanguages.unknown_names(language, expression, known) do
+      {:ok, unknown} -> unknown
+      :error -> []
+    end
   end
 
   defp done_when_unknown(%{name: name}),
@@ -829,23 +904,25 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: []
     }
 
-  # A Lua loop (`MishkaAutomation.PipeKind.ScriptLoop`) whose expression is empty or not one
-  # expression, and each call in it the sandbox refuses: on its pipe, the row press in its field.
-  defp script_loops(document) do
+  # A loop while an expression (`MishkaAutomation.PipeKind.ScriptLoop`) whose expression is empty
+  # or not one expression, and each call in it its language refuses: on its pipe, the row press in
+  # its field.
+  defp script_loops(document, ctx) do
     for edge <- document.edges,
-        %{"script" => script} <- [Document.pipe_of(edge)],
+        %{"script" => script} = pipe <- [Document.pipe_of(edge)],
         is_binary(script),
-        finding <- script_loop(Helpers.field(edge, :id), script),
+        finding <- script_loop(Helpers.field(edge, :id), script, pipe["language"], ctx),
         do: finding
   end
 
-  defp script_loop(edge, script) do
-    case Expression.check(script) do
+  defp script_loop(edge, script, language, ctx) do
+    case ScriptLanguages.check(language, script) do
       :ok ->
-        {:ok, refused} = Expression.refused_calls(script)
+        {:ok, refused} = ScriptLanguages.refused_calls(language, script)
 
         Enum.map(refused, &loop_call(&1, edge)) ++
-          Enum.map(unknown_names(script, :loop), &loop_unknown(&1, edge))
+          Enum.map(unknown_names(script, :loop, language), &loop_unknown(&1, edge)) ++
+          where_it_runs(language, ctx, %{edge: edge, field: "script"})
 
       {:error, unfit} ->
         [
@@ -855,12 +932,22 @@ defmodule MishkaAutomationWeb.Builder.Audit do
             group: groups_group(),
             edge: edge,
             field: "script",
-            message: gettext("Its Lua loop cannot be read"),
-            detail: loop_unfit(unfit),
+            message: loop_unread(language),
+            detail: loop_unfit(unfit, language),
             suggestion: loop_suggestion(),
             fixes: []
           }
         ]
+    end
+  end
+
+  defp loop_unread(language) do
+    case lua?(language) do
+      true ->
+        gettext("Its Lua loop cannot be read")
+
+      false ->
+        gettext("Its %{language} loop cannot be read", language: ScriptLanguages.label(language))
     end
   end
 
@@ -899,16 +986,31 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       fixes: []
     }
 
-  defp loop_unfit(:empty), do: gettext("The Lua loop has no expression yet.")
+  defp loop_unfit(:empty, _language), do: gettext("The loop has no expression yet.")
 
-  defp loop_unfit(:too_long),
+  defp loop_unfit(:too_long, language) do
+    case lua?(language) do
+      true ->
+        gettext(
+          "A Lua loop's expression is at most %{count} characters, with no Lua comment (--).",
+          count: ScriptLanguages.longest(language)
+        )
+
+      false ->
+        gettext("A loop's expression is at most %{count} characters.",
+          count: ScriptLanguages.longest(language)
+        )
+    end
+  end
+
+  defp loop_unfit(:unreadable, language),
     do:
-      gettext("A Lua loop's expression is at most %{count} characters, with no Lua comment (--).",
-        count: Expression.longest()
+      gettext("The loop's expression is not one %{language} expression.",
+        language: ScriptLanguages.label(language)
       )
 
-  defp loop_unfit(:unreadable),
-    do: gettext("The Lua loop's expression is not one Lua expression.")
+  defp loop_unfit(:unknown_language, language),
+    do: gettext("No script language %{language} is installed.", language: language)
 
   defp loop_suggestion,
     do: gettext("Write one expression over round and the run's data, like round < 3.")

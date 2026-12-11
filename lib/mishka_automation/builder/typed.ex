@@ -105,6 +105,21 @@ defmodule MishkaAutomation.Builder.Typed do
   def lua_read_only?(%{defaults: %{script_writer?: false}}), do: true
   def lua_read_only?(_state), do: false
 
+  @doc """
+  The script languages a form offers for an expression (`languages` in `defaults`,
+  `MishkaAutomation.ScriptLanguages.offered/3`), `{label, key}`: Lua alone when it was given none.
+  """
+  @spec languages(map()) :: [{String.t(), String.t()}]
+  def languages(%{defaults: %{languages: [_ | _] = languages}}), do: languages
+  def languages(_state), do: [{"Lua", MishkaAutomation.ScriptLanguages.default()}]
+
+  @doc """
+  Whether a form shows its language choice: only when more than one language is offered, so a
+  site with Lua alone sees no choice.
+  """
+  @spec languages?(map()) :: boolean()
+  def languages?(state), do: match?([_, _ | _], languages(state))
+
   @doc "The History's words for a change these forms make, one undo step each."
   @spec label() :: String.t()
   def label, do: gettext("Changed the setup")
@@ -316,6 +331,8 @@ defmodule MishkaAutomation.Builder.Typed do
           []
       end
 
+    language = join_language(id, values, unused)
+
     retry =
       [
         {["retry", "times"], number(values["retry_times"])},
@@ -327,6 +344,7 @@ defmodule MishkaAutomation.Builder.Typed do
       Enum.flat_map(rules ++ numbers ++ expression ++ retry, fn {path, value} ->
         put(id, ["rules" | path], value)
       end) ++
+      language ++
       dropped ++
       list_or_count(mode, id, values, defaults) ++
       nest(id, values, defaults) ++ group_note(id, values)
@@ -644,6 +662,30 @@ defmodule MishkaAutomation.Builder.Typed do
     do: [%{"kind" => "set_data", "id" => id, "path" => ["fallback"], "value" => blank(typed)}]
 
   defp fallback(_id, _values), do: []
+
+  # A Done when expression's language, when the form shows its choice: Lua is kept as none, so
+  # going back to Lua clears it.
+  defp join_language(id, %{"language" => language} = values, unused) do
+    case {"join" in unused, blank(values["join"])} do
+      {false, "script"} ->
+        key = MishkaAutomation.ScriptLanguages.key(language)
+        kept = if key == MishkaAutomation.ScriptLanguages.default(), do: nil, else: key
+
+        [
+          %{
+            "kind" => "set_data",
+            "id" => id,
+            "path" => ["rules", "join_options", "language"],
+            "value" => kept
+          }
+        ]
+
+      _other ->
+        []
+    end
+  end
+
+  defp join_language(_id, _values, _unused), do: []
 
   defp put(_id, _path, nil), do: []
 

@@ -12,11 +12,12 @@ defmodule MishkaAutomation.Builder.AddPipe do
   "When this value" offers only what a rule may read where the pipe leaves (`values/1`), and
   "Path in it" reads a key inside that value (`result.level` of a step's output).
 
-  A loop goes round again when a value compares (`while` `"value"`, a `loop` pipe) or while a Lua
+  A loop goes round again when a value compares (`while` `"value"`, a `loop` pipe) or while an
   expression is true (`while` `"lua"`, a `script_loop` pipe with that `script`, which asks for no
-  value). The Lua choice is offered only to a person with the script permission
-  (`script_writer?` in `defaults`, `offers_lua?/1`); the editor's session refuses Lua from anyone
-  else in any case.
+  value). The expression choice is offered only to a person with the script permission
+  (`script_writer?` in `defaults`, `offers_lua?/1`); the editor's session refuses code from anyone
+  else in any case. Its language (`language`) is a choice only when more than one is offered
+  (`languages` in `defaults`, `MishkaAutomation.Builder.Typed.languages?/1`); else it is Lua.
   """
   use Ash.Resource,
     domain: MishkaAutomation,
@@ -57,6 +58,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
             :path,
             :is,
             :compared_with,
+            :language,
             :script,
             :name,
             :rounds
@@ -93,7 +95,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
           options fn ->
             [
               {dgettext("mishka_gervaz", "A value compares"), "value"},
-              {dgettext("mishka_gervaz", "A Lua expression is true"), "lua"}
+              {dgettext("mishka_gervaz", "An expression is true"), "lua"}
             ]
           end
 
@@ -161,13 +163,23 @@ defmodule MishkaAutomation.Builder.AddPipe do
           end
         end
 
+        field :language, :select do
+          virtual true
+          options &Typed.languages/1
+          visible fn state -> AddPipe.lua?(state) and Typed.languages?(state) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Written in") end
+          end
+        end
+
         field :script, :textarea do
           virtual true
           visible &AddPipe.lua?/1
 
           ui do
             label fn ->
-              dgettext("mishka_gervaz", "Go round again while this Lua expression is true")
+              dgettext("mishka_gervaz", "Go round again while this expression is true")
             end
 
             rows 3
@@ -240,6 +252,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
       argument :rounds, :integer
       argument :while, :string, default: "value"
       argument :script, :string
+      argument :language, :string
       manual {Make, form: :add_pipe}
 
       validate match(:path, ~r/^[A-Za-z0-9_]+(\.[A-Za-z0-9_]+)*$/),
@@ -266,19 +279,18 @@ defmodule MishkaAutomation.Builder.AddPipe do
         message: dgettext_noop("mishka_gervaz", "At least 2, at most 5.")
 
       validate one_of(:while, ["value", "lua"]),
-        message: dgettext_noop("mishka_gervaz", "Choose a value or a Lua expression.")
+        message: dgettext_noop("mishka_gervaz", "Choose a value or an expression.")
 
       validate present(:script),
         where: [argument_equals(:while, "lua")],
-        message:
-          dgettext_noop("mishka_gervaz", "Write the Lua expression the loop goes round while.")
+        message: dgettext_noop("mishka_gervaz", "Write the expression the loop goes round while.")
 
       validate Compared, where: [argument_does_not_equal(:while, "lua")]
     end
   end
 
   @doc """
-  Whether the form offers a loop that goes round while a Lua expression is true: only "Add a
+  Whether the form offers a loop that goes round while an expression is true: only "Add a
   loop" (`loop: true`), and only to a person who may write Lua (`Typed.lua_read_only?/1`).
   """
   @spec offers_lua?(map()) :: boolean()
@@ -298,7 +310,7 @@ defmodule MishkaAutomation.Builder.AddPipe do
 
   def values(_state), do: []
 
-  @doc "Whether the loop being added goes round while a Lua expression is true."
+  @doc "Whether the loop being added goes round while an expression is true."
   @spec lua?(map()) :: boolean()
   def lua?(state), do: offers_lua?(state) and FormState.value(state, :while, "value") == "lua"
 end

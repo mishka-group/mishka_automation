@@ -47,7 +47,7 @@ defmodule MishkaAutomation.StepType.Script do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Script.Settings
 
-  alias MishkaAutomation.Script
+  alias MishkaAutomation.{Script, ScriptLanguages}
 
   defmodule Settings do
     @moduledoc """
@@ -126,8 +126,7 @@ defmodule MishkaAutomation.StepType.Script do
   @impl Jido.Action
   def run(%{settings: settings, input: input}, %{run_id: run_id, site_id: site_id} = context)
       when is_binary(run_id) and is_binary(site_id) do
-    settings.code
-    |> Script.run(
+    opts = [
       site_id: site_id,
       actor: context.actor,
       input: input,
@@ -136,8 +135,12 @@ defmodule MishkaAutomation.StepType.Script do
       memory_mb: settings.memory_mb,
       run_id: run_id,
       step_id: context[:step_id]
-    )
-    |> answered()
+    ]
+
+    case ScriptLanguages.fetch(ScriptLanguages.default()) do
+      {:ok, lua} -> settings.code |> lua.run(opts) |> answered()
+      :error -> {:error, %{message: gettext("Lua is not installed."), retryable: false}}
+    end
   end
 
   def run(_params, _context), do: {:error, gettext("A script runs only in a run.")}

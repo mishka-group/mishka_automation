@@ -5,12 +5,12 @@
 defmodule MishkaAutomation.Plugins do
   @moduledoc """
   Every kind of plugin another extension may add (step types, group rules, step families, pipe
-  kinds, connection kinds, trigger types, templates, card classes, risk classes), each a contract found the same
-  way: the core's modules first, then every module a plugin hands back on the kind's
-  mishka_installer event. A module that does not use the kind's contract is dropped, and when two
-  have one key the first one wins. Nothing is cached, so turning a plugin off removes its modules
-  at once. While mishka_installer recompiles a plugin its event answers the data it was handed,
-  so the core's modules never vanish for that moment.
+  kinds, connection kinds, trigger types, templates, card classes, risk classes, script
+  languages), each a contract found the same way: the core's modules first, then every module a
+  plugin hands back on the kind's mishka_installer event. A module that does not use the kind's
+  contract is dropped, and when two have one key the first one wins. Nothing is cached, so turning
+  a plugin off removes its modules at once. While mishka_installer recompiles a plugin its event
+  answers the data it was handed, so the core's modules never vanish for that moment.
 
   | Kind | Event | Behaviour | Core keys |
   |---|---|---|---|
@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Plugins do
   | `:templates` | `"automation:templates"` | `MishkaAutomation.Template` | `MishkaAutomation.Template.Core.templates/0` |
   | `:pipe_kinds` | `"automation:pipe_kinds"` | `MishkaAutomation.PipeKind` | `always`, `condition`, `success`, `failure`, `loop`, `script_loop`, `meet` |
   | `:risk_classes` | `"automation:risk_classes"` | `MishkaAutomation.RiskClass` | `sign_in`, `payments`, `migrations`, `production`, `delete` |
+  | `:script_languages` | `"automation:script_languages"` | `MishkaAutomation.ScriptLanguage` | `lua` |
 
   A plugin is handed the list, the core modules first, and answers the one to use: it adds its
   own, replaces a core one with a module of the same key, or drops one:
@@ -65,7 +66,7 @@ defmodule MishkaAutomation.Plugins do
 
   alias MishkaAutomation.{CardClass, ConnectionKind, Events, FailureRule, Fallback, GroupMode}
   alias MishkaAutomation.{JoinRule, PipeKind, RiskClass, StepFamily, StepType, Template}
-  alias MishkaAutomation.TriggerType
+  alias MishkaAutomation.{ScriptLanguage, TriggerType}
 
   @kinds %{
     step_types: %{
@@ -181,6 +182,11 @@ defmodule MishkaAutomation.Plugins do
         RiskClass.Production,
         RiskClass.Delete
       ]
+    },
+    script_languages: %{
+      event: Events.script_languages(),
+      behaviour: ScriptLanguage,
+      core: [ScriptLanguage.Lua]
     }
   }
 
@@ -198,6 +204,7 @@ defmodule MishkaAutomation.Plugins do
           | :templates
           | :pipe_kinds
           | :risk_classes
+          | :script_languages
 
   @typedoc "What `infos/1` says about one module."
   @type info :: %{

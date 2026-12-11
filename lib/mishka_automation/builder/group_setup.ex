@@ -13,10 +13,12 @@ defmodule MishkaAutomation.Builder.GroupSetup do
   A field shows only in the modes that use it, as `Typed` keeps only those rules: "How many must
   succeed" needs a together or for-each group whose Done when takes a count (a join rule with
   `counted: true`, such as "A number of them" or "Enough approvals"), so a join left in the form by
-  an in-order group never shows it. "Done when this Lua expression is true" shows only for the
+  an in-order group never shows it. "Done when this expression is true" shows only for the
   `script` join rule (`MishkaAutomation.JoinRule.Script`) and is kept as the rule's
-  `join_options.expression`. For a person without the script permission the expression is
-  read-only and Done when offers no Lua expression (`join_choices/1`).
+  `join_options.expression`, with "Written in" (`join_options.language`) only when more than one
+  script language is offered (`MishkaAutomation.Builder.Typed.languages?/1`); else it is Lua. For a
+  person without the script permission the expression is read-only and Done when offers no
+  expression (`join_choices/1`).
 
   Every choice comes from the group-rule plugins (`MishkaAutomation.Plugins.infos/1`): the core's
   and whatever another extension adds, never a fixed list. An empty rule takes the workflow's or
@@ -54,7 +56,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         end
 
         group :done do
-          fields [:join, :count, :join_expression]
+          fields [:join, :count, :language, :join_expression]
         end
 
         group :rules do
@@ -154,6 +156,20 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           end
         end
 
+        field :language, :select do
+          readonly &Typed.lua_read_only?/1
+          options &Typed.languages/1
+
+          visible fn state ->
+            FormState.value(state, :mode, "in_order") != "in_order" and
+              FormState.value(state, :join, "all") == "script" and Typed.languages?(state)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Written in") end
+          end
+        end
+
         field :join_expression, :textarea do
           readonly &Typed.lua_read_only?/1
 
@@ -163,7 +179,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
           end
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Done when this Lua expression is true") end
+            label fn -> dgettext("mishka_gervaz", "Done when this expression is true") end
             rows 3
             extra %{code: "lua", completions: :expression}
 
@@ -314,6 +330,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
         :join,
         :count,
         :join_expression,
+        :language,
         :retry_times,
         :retry_then,
         :max_parallel,
@@ -340,6 +357,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
       public?: true,
       constraints: [trim?: false, allow_empty?: true]
 
+    attribute :language, :string, public?: true
     attribute :retry_times, :integer, public?: true
     attribute :retry_then, :string, public?: true
     attribute :max_parallel, :integer, public?: true

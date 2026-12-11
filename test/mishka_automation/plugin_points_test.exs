@@ -123,6 +123,8 @@ defmodule MishkaAutomation.PluginPointsTest do
     tool_risks: {"test/mishka_automation/trust/risk_class_test.exs", "Events.tool_risks())"},
     script_api:
       {"test/mishka_automation/script_test.exs", "plug_in(MishkaAutomation.Events.script_api(), "},
+    script_languages:
+      {"test/mishka_automation/script_languages_test.exs", "plug_in(:script_languages, "},
     limits:
       {"test/mishka_automation/workflow/group_rules_test.exs", "plug_in(Defaults.event(), "},
     settings_limits:

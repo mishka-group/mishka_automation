@@ -14,10 +14,20 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   (`MishkaAutomation.Settings.Switch`) and the site's limits (`MishkaAutomation.Settings.SiteLimits`). A prefix
   definition is never seeded, listed or drawn, so they are not drawn a second time on the CMS's
   settings page. Registered in `MishkaAutomation.Application`.
+
+  It also declares, for each script language that is not on by default
+  (`MishkaAutomation.ScriptLanguage`, such as Elixir), the master-only list of the sites that may
+  write it (`MishkaAutomation.ScriptLanguages.sites_key/1`, scope `:master`): drawn on the CMS's
+  settings page, Global, under Automation, and never shown to a site. The languages are read when
+  the definitions are gathered, so a language an extension adds is listed once the settings page
+  gathers them again.
   """
 
   use MishkaInstaller.Event.Hook, event: "settings:register", initial: %{priority: 45}
 
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Plugins, ScriptLanguages}
   alias MishkaCmsCore.Settings
 
   @areas ["admin:dashboard:automation:settings", "admin:api:automation:settings"]
@@ -28,7 +38,10 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
 
   def call(data), do: {:reply, data}
 
-  @doc "Automation's setting definitions: the gate of every `automation.` key."
+  @doc """
+  Automation's setting definitions: the gate of every `automation.` key, and the sites list of
+  each script language a master turns on.
+  """
   @spec definitions() :: [map()]
   def definitions do
     [
@@ -38,6 +51,32 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         permission: @areas
       )
+      | language_sites()
     ]
   end
+
+  defp language_sites do
+    for language <- ScriptLanguages.all(),
+        not Plugins.values(language).on_by_default,
+        label = language.info().label do
+      Settings.define(ScriptLanguages.sites_key(language), :list,
+        default: [],
+        scope: :master,
+        category: "automation",
+        source: :plugin,
+        group: gettext_noop("Script languages"),
+        validate: &site_ids?/1,
+        label: {gettext_noop("Sites that may write %{language}"), language: label},
+        description:
+          gettext_noop(
+            "Site ids separated by commas. Only these sites may write workflow code in this language, each person also needing its permission; empty: no site."
+          )
+      )
+    end
+  end
+
+  defp site_ids?(ids) when is_list(ids),
+    do: Enum.all?(ids, &match?({:ok, _uuid}, Ecto.UUID.cast(&1)))
+
+  defp site_ids?(_value), do: false
 end

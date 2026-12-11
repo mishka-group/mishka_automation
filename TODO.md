@@ -56,6 +56,8 @@ grep -rn "# TODO" lib
 - [ ] **A CMS event trigger cannot answer the code that fired it:** every event trigger runs in the background, and a `before_*` event is not offered at all. "Answer the caller" (a `delivery` option, a sync tap with a timeout and a fallback, an "Answer" step) runs only an in-memory workflow, and no in-memory run mode exists yet. Real once in-memory runs ship (#142). `triggers/events.ex` `options/2`, `triggers/taps.ex` (#146)
 - [ ] **A "joins here" chip cannot jump to its start:** the builder's mark chip is words only. Needs a target on a mark in the builder; Automation then passes it. `builder/document.ex` `marks/2` (mishka_cms_builder#72)
 - [ ] **Guide screenshots:** the Lua autocomplete popup, the result of Tidy up and Hide the latest run are not photographed. `docs/artifacts/workflow-builder-guide/index.html` (#138)
+- [ ] **Guide screenshots after script languages:** `group-done-when-lua.webp` and `dialog-loop-lua.webp` still show the old words "A Lua expression" and "this Lua expression is true", and no picture shows the Written in select of a site with Elixir on. `docs/artifacts/workflow-builder-guide/index.html` (#127)
+- [ ] **Code box per script language:** the code box of a condition, a loop and a Done when highlights and completes Lua whatever its Written in says (`extra %{code: "lua"}` is fixed when the form compiles), and its help lists Lua's names. `builder/add_pipe.ex`, `builder/pipe_setup.ex`, `builder/group_setup.ex` (#127)
 
 ## Runs list and one run
 

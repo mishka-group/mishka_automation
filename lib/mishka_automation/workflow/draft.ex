@@ -32,8 +32,9 @@ defmodule MishkaAutomation.Workflow.Draft do
   or on that step's first outcome when `on` is empty, and enters the other group at its first
   step. A pipe with a condition goes through a `condition` step first: the pipes of one group and
   one `on` are tried in order, each condition's `false` leading to the next, and a pipe without a
-  condition is the one taken when none holds. A pipe with a Lua expression (`script`, a Lua
-  loop's) is a pipe with a condition whose step holds that expression in place of a rule.
+  condition is the one taken when none holds. A pipe with an expression (`script` in its
+  `language`, a loop's that goes round while it is true) is a pipe with a condition whose step
+  holds that expression in place of a rule.
   A pipe's `max_visits` counts the runs of its group, the first one too; its edge, which enters
   the group, keeps one fewer (the times a run goes back, as the engine counts them), so a loop is
   capped where the Definition looks for it.
@@ -266,7 +267,12 @@ defmodule MishkaAutomation.Workflow.Draft do
       field :script, String.t(),
         derives: "validate(optional=[string, max_len=2000])",
         doc:
-          "A Lua expression that must say true for a run to take it, in place of a `condition` (a Lua loop's, `MishkaAutomation.PipeKind.ScriptLoop`); it compiles to the pipe's `condition` step with that `script` (`MishkaAutomation.StepType.Condition`)."
+          "An expression that must say true for a run to take it, in place of a `condition` (a loop's that goes round while it is true, `MishkaAutomation.PipeKind.ScriptLoop`); it compiles to the pipe's `condition` step with that `script` (`MishkaAutomation.StepType.Condition`)."
+
+      field :language, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+        doc:
+          "The key of the script language `script` is written in (`MishkaAutomation.ScriptLanguages`); none is Lua."
 
       sub_field :condition, struct(), authorized_fields: true do
         field :value, String.t(),
@@ -1785,7 +1791,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp at_cap(%{at_cap: "pipe"}, next), do: [exhausted_to: next]
   defp at_cap(_pipe, _next), do: []
 
-  # A pipe a run takes only when something holds: its condition, or its Lua expression.
+  # A pipe a run takes only when something holds: its condition, or its expression.
   defp conditional?(%{script: script}) when is_binary(script), do: true
   defp conditional?(pipe), do: pipe.condition != nil
 
@@ -1795,7 +1801,8 @@ defmodule MishkaAutomation.Workflow.Draft do
       type: "condition",
       name: check_name(pipe, n, names),
       pipe: n,
-      settings: %{"script" => script}
+      settings:
+        Map.reject(%{"script" => script, "language" => pipe.language}, &is_nil(elem(&1, 1)))
     }
   end
 

@@ -33,6 +33,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   alias MishkaAutomation.Builder.{PipeRule, PipeSetup, Typed}
   alias MishkaAutomation.{PipeKind, Plugins, Shapes}
   alias MishkaAutomation.Resources.Validations.ScriptWriter
+  alias MishkaAutomation.ScriptLanguages
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomationWeb.Builder.{Document, Parts, WorkflowKind}
   alias MishkaCmsBuilder.Graph
@@ -103,7 +104,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
     do:
       graph
       |> Document.pipe_of(id)
-      |> Map.take(~w(kind on max_visits at_cap keep_rounds script label))
+      |> Map.take(~w(kind on max_visits at_cap keep_rounds script language label))
 
   # The kind's form: its values and choices, and the id it is drawn under, which follows what the
   # pipe is (not its name) and `round`, so a change from elsewhere draws it again.
@@ -133,6 +134,9 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       at_cap: stored["at_cap"] || "pipe",
       keep_rounds: stored["keep_rounds"] == true,
       script: stored["script"],
+      language: ScriptLanguages.key(stored["language"]),
+      languages:
+        ScriptLanguages.offered(extra.site_id, assigns[:current_user], stored["language"]),
       script_writer?: ScriptWriter.writer?(assigns[:current_user]),
       name: stored["label"],
       kinds: Enum.map(infos, &%{label: &1.label, value: &1.key, description: &1.summary}),

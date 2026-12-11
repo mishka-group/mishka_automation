@@ -11,9 +11,11 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     * Success path, Failure path: the outcome of the step before it that it follows;
     * Loop: its rounds (the runs of its group, the first counted), whether it keeps every round
       (`keep_rounds`, "Keep every round") and what a run does when they are used up;
-    * Loop while Lua (`MishkaAutomation.PipeKind.ScriptLoop`): the loop's, and the Lua
+    * Loop while an expression (`MishkaAutomation.PipeKind.ScriptLoop`): the loop's, and the
       expression it goes round while (`script`, a code box), read-only for a person without the
-      script permission (`script_writer?` in `defaults`), who is not offered the kind either;
+      script permission (`script_writer?` in `defaults`), who is not offered the kind either, with
+      its language (`language`) a choice only when more than one is offered (`languages` in
+      `defaults`, `MishkaAutomation.Builder.Typed.languages?/1`);
     * an extension's kind with `settings/0`: its guarded_struct's fields, handed to its `apply/3`
       as `params["settings"]`;
     * Condition: the "When" line, which is its own form (`MishkaAutomation.Builder.PipeRule`).
@@ -22,14 +24,15 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   (`MishkaAutomationWeb.Builder.Document.convert/5`), "Made it the failure path" in History. A
   kind that refuses says its sentence under the field. The form is opened with `defaults`
   naming the session (`token`, `actor`, `workflow_id`), the pipe (`subject`), its values (`kind`,
-  `on`, `max_visits`, `at_cap`, `script`, `name`) and the choices (`kinds`, `outcomes` by kind,
+  `on`, `max_visits`, `at_cap`, `script`, `language`, `name`) and the choices (`kinds`,
+  `languages`, `outcomes` by kind,
   `settings_modules` by kind).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.{PipeSetup, Typed}
-  alias MishkaAutomation.{PipeKind, Plugins}
+  alias MishkaAutomation.{PipeKind, Plugins, ScriptLanguages}
   alias MishkaAutomation.PipeKind.ScriptLoop
   alias MishkaAutomationWeb.Builder.Document
   alias MishkaAutomationWeb.FormState
@@ -114,13 +117,26 @@ defmodule MishkaAutomation.Builder.PipeSetup do
           end
         end
 
+        field :language, :select do
+          readonly &Typed.lua_read_only?/1
+          options &Typed.languages/1
+
+          visible fn state ->
+            PipeSetup.chosen(state) == PipeSetup.script_loop() and Typed.languages?(state)
+          end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Written in") end
+          end
+        end
+
         field :script, :textarea do
           readonly &Typed.lua_read_only?/1
           visible fn state -> PipeSetup.chosen(state) == PipeSetup.script_loop() end
 
           ui do
             label fn ->
-              dgettext("mishka_gervaz", "Go round again while this Lua expression is true")
+              dgettext("mishka_gervaz", "Go round again while this expression is true")
             end
 
             rows 3
@@ -173,7 +189,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
     defaults [:read]
 
     create :keep do
-      accept [:kind, :on, :max_visits, :at_cap, :keep_rounds, :script, :settings, :name]
+      accept [:kind, :on, :max_visits, :at_cap, :keep_rounds, :script, :language, :settings, :name]
       manual Typed.Kept
     end
   end
@@ -190,6 +206,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
       public?: true,
       constraints: [trim?: false, allow_empty?: true]
 
+    attribute :language, :string, public?: true
     attribute :settings, :map, public?: true
     attribute :name, :string, public?: true
   end
@@ -283,7 +300,7 @@ defmodule MishkaAutomation.Builder.PipeSetup do
   defp kind_params(values, key, pipe, state) do
     kept =
       case key == pipe["kind"] do
-        true -> Map.take(values, ["on", "max_visits", "at_cap", "keep_rounds", "script"])
+        true -> Map.take(values, ["on", "max_visits", "at_cap", "keep_rounds", "script", "language"])
         false -> %{}
       end
 
@@ -324,7 +341,10 @@ defmodule MishkaAutomation.Builder.PipeSetup do
         [
           {"name", String.trim(values["name"] || "") != (pipe["label"] || "")},
           {"max_visits", typed?(values, pipe, "max_visits")},
-          {"script", typed?(values, pipe, "script")}
+          {"script", typed?(values, pipe, "script")},
+          {"language",
+           Map.has_key?(values, "language") and
+             ScriptLanguages.key(values["language"]) != ScriptLanguages.key(pipe["language"])}
         ],
         &elem(&1, 1)
       )

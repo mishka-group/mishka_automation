@@ -28,6 +28,8 @@ defmodule MishkaAutomation.Provision do
     * `…:script`: writing or changing a Lua script in a workflow (a Run a Lua script step, a
       group done by a Lua expression), on top of `…:workflow`
       (`MishkaAutomation.Resources.Validations.ScriptWriter`).
+    * `…:<permission>` of every other script language (`MishkaAutomation.ScriptLanguage`), such
+      as `…:script_elixir`: writing code in that language, on top of `…:workflow`.
 
   What a person may do with one workflow is then their role in its project
   (`MishkaAutomation.Checks.ProjectRole`).
@@ -92,9 +94,26 @@ defmodule MishkaAutomation.Provision do
 
   def call(payload), do: {:reply, payload}
 
-  @doc "The permission names Automation ships, with what each one opens."
+  @doc """
+  The permission names Automation ships, with what each one opens: its own, and the pair of every
+  script language other than Lua (`MishkaAutomation.ScriptLanguages.permissions/1`), so a language
+  an extension adds is installed with the rest.
+  """
   @spec permissions() :: [{String.t(), String.t()}]
-  def permissions, do: @permissions
+  def permissions, do: Enum.uniq_by(@permissions ++ language_permissions(), &elem(&1, 0))
+
+  defp language_permissions do
+    for language <- MishkaAutomation.ScriptLanguages.all(),
+        label = language.info().label,
+        {name, place} <-
+          Enum.zip(MishkaAutomation.ScriptLanguages.permissions(language), [
+            "on the dashboard",
+            "over the admin API"
+          ]),
+        do:
+          {name,
+           "Writing or changing #{label} code in a workflow, #{place}, on top of editing it."}
+  end
 
   @doc """
   What Automation declares about itself, the part of `MishkaCmsCore.Runtime.ExtensionProvision`'s
@@ -107,7 +126,7 @@ defmodule MishkaAutomation.Provision do
           section: String.t(),
           permissions: [{String.t(), String.t()}]
         }
-  def manifest, do: %{app: :mishka_automation, section: @key, permissions: @permissions}
+  def manifest, do: %{app: :mishka_automation, section: @key, permissions: permissions()}
 
   @doc """
   Installs Automation on `site_id` as `actor` and answers the report the installer shows, in the
@@ -146,7 +165,7 @@ defmodule MishkaAutomation.Provision do
       )
 
   defp created do
-    {:ok, %{created: created}} = Bootstrap.ensure_permissions(@permissions)
+    {:ok, %{created: created}} = Bootstrap.ensure_permissions(permissions())
     Enum.map(created, & &1.name)
   end
 

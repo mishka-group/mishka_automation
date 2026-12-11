@@ -27,10 +27,10 @@ defmodule MishkaAutomation.StepType.Condition do
 
   require Logger
 
-  alias MishkaAutomation.Script.Expression
+  alias MishkaAutomation.ScriptLanguages
 
   defmodule Settings do
-    @moduledoc "The rules of a condition step, at least one, or the Lua expression of a loop's pipe."
+    @moduledoc "The rules of a condition step, at least one, or the expression of a loop's pipe in its language."
     use GuardedStruct
     use Gettext, backend: MishkaCmsCore.Gettext
 
@@ -56,7 +56,12 @@ defmodule MishkaAutomation.StepType.Condition do
       field :script, String.t(),
         derives: "validate(optional=[string, max_len=2000])",
         doc:
-          "A Lua expression that holds when it answers true, in place of the rules (`MishkaAutomation.Script.Expression`)."
+          "An expression that holds when it answers true, in place of the rules, in `language`."
+
+      field :language, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=80])",
+        doc:
+          "The key of the script language `script` is written in (`MishkaAutomation.ScriptLanguages`); none is Lua."
     end
 
     @doc false
@@ -124,9 +129,14 @@ defmodule MishkaAutomation.StepType.Condition do
       index: data["index"]
     ]
 
-    case Expression.run(script, globals) do
-      {:ok, holds} -> {:ok, %{outcome: to_string(holds), output: %{"holds" => holds}}}
-      {:error, reason} -> {:error, %{message: failed(reason, script), retryable: false}}
+    language = params.settings.language
+
+    case ran(language, script, globals, context[:site_id]) do
+      {:ok, holds} ->
+        {:ok, %{outcome: to_string(holds), output: %{"holds" => holds}}}
+
+      {:error, reason} ->
+        {:error, %{message: failed(reason, script, language), retryable: false}}
     end
   end
 
@@ -143,25 +153,72 @@ defmodule MishkaAutomation.StepType.Condition do
     {:ok, %{outcome: to_string(holds), output: %{"holds" => holds}}}
   end
 
-  defp failed(:empty, _script), do: gettext("The Lua expression is empty.")
+  # A language a master turned off for the site stops a published workflow too, not only its save.
+  defp ran(language, script, globals, site_id) do
+    case ScriptLanguages.fetch(language) do
+      {:ok, module} ->
+        if ScriptLanguages.on?(module, site_id),
+          do: ScriptLanguages.expression(language, script, globals),
+          else: {:error, :off}
 
-  defp failed(:too_long, _script),
+      :error ->
+        {:error, :unknown_language}
+    end
+  end
+
+  defp failed(:off, _script, language),
     do:
-      gettext("A Lua expression is at most %{count} characters, with no Lua comment (--).",
-        count: Expression.longest()
+      gettext("%{language} is not on for this site: a master turns it on.",
+        language: ScriptLanguages.label(language)
       )
 
-  defp failed(:unreadable, _script), do: gettext("The Lua expression is not one Lua expression.")
+  defp failed(:empty, _script, language),
+    do: gettext("The %{language} expression is empty.", language: ScriptLanguages.label(language))
 
-  defp failed(exception, script) do
-    Logger.warning("A Lua expression failed: " <> Exception.message(exception))
+  defp failed(:too_long, _script, language) do
+    case ScriptLanguages.key(language) == ScriptLanguages.default() do
+      true ->
+        gettext("A Lua expression is at most %{count} characters, with no Lua comment (--).",
+          count: ScriptLanguages.longest(language)
+        )
 
-    case Expression.refused_calls(script) do
+      false ->
+        gettext("A %{language} expression is at most %{count} characters.",
+          language: ScriptLanguages.label(language),
+          count: ScriptLanguages.longest(language)
+        )
+    end
+  end
+
+  defp failed(:unreadable, _script, language),
+    do:
+      gettext("The %{language} expression is not one %{language} expression.",
+        language: ScriptLanguages.label(language)
+      )
+
+  defp failed(:unknown_language, _script, language),
+    do: gettext("No script language %{language} is installed.", language: language)
+
+  defp failed(:no_expression, _script, language),
+    do: gettext("%{language} runs no expression.", language: ScriptLanguages.label(language))
+
+  defp failed(%{message: message} = failure, _script, _language)
+       when is_binary(message) and not is_exception(failure),
+       do: message
+
+  defp failed(exception, script, language) do
+    Logger.warning("An expression failed: " <> Exception.message(exception))
+    words = ScriptLanguages.label(language)
+
+    case ScriptLanguages.refused_calls(language, script) do
       {:ok, [%{call: call} | _rest]} ->
-        gettext("The Lua expression calls %{call}, which it may not call.", call: call)
+        gettext("The %{language} expression calls %{call}, which it may not call.",
+          language: words,
+          call: call
+        )
 
       _none ->
-        gettext("The Lua expression could not run.")
+        gettext("The %{language} expression could not run.", language: words)
     end
   end
 

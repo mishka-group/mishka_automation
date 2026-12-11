@@ -322,7 +322,7 @@ SPDX-License-Identifier: Apache-2.0
 <div class="step-card" id="step-join">
   <h4>Join</h4>
   <p>"Waits for the steps before it, then goes on." Example: wait for three checks, then report. It closes a Fan out or a For each.</p>
-  <p>Settings: <strong>Done when</strong> (Every branch <code>all</code>, A number of them <code>count</code>, Enough approvals <code>approvals</code>, A Lua expression <code>script</code>), <strong>How many must succeed</strong> (<code>count</code>), <strong>If a branch fails</strong> (Stop <code>fail</code>, Carry on <code>continue</code>), <strong>At most at once</strong>, <strong>At most this many items</strong> and <strong>Time limit (seconds)</strong>. These are the same rules a group shows (section 3). Outcome: <code>ok</code>.</p>
+  <p>Settings: <strong>Done when</strong> (Every branch <code>all</code>, A number of them <code>count</code>, Enough approvals <code>approvals</code>, An expression <code>script</code>), <strong>How many must succeed</strong> (<code>count</code>), <strong>If a branch fails</strong> (Stop <code>fail</code>, Carry on <code>continue</code>), <strong>At most at once</strong>, <strong>At most this many items</strong> and <strong>Time limit (seconds)</strong>. These are the same rules a group shows (section 3). Outcome: <code>ok</code>.</p>
   <figure><img src="images/step-join.webp" loading="lazy" alt="The Inspector for a Join step: Done when, How many must succeed, If a branch fails, At most at once, At most this many items and Time limit."><figcaption>Join.</figcaption></figure>
 </div>
 
@@ -439,8 +439,8 @@ return { received = data.input }</code></pre>
   <figcaption>For each item.</figcaption>
 </figure>
 
-<h3>Done when: a Lua expression</h3>
-<p>Choose <strong>A Lua expression</strong> and an editor appears: "Done when this Lua expression is true". The expression reads six numbers:</p>
+<h3>Done when: an expression</h3>
+<p>Choose <strong>An expression</strong> and an editor appears: "Done when this expression is true". It is written in Lua. When a master has turned another script language on for the site, such as Elixir, and you hold its permission, a <strong>Written in</strong> select shows above the editor; a site with Lua alone never shows it. The expression reads six numbers:</p>
 <table>
   <thead><tr><th>Name</th><th>Meaning</th></tr></thead>
   <tbody>
@@ -452,7 +452,7 @@ return { received = data.input }</code></pre>
     <tr><td><code>open</code></td><td>Branches still running or waiting.</td></tr>
   </tbody>
 </table>
-<p>Example from the screen: <code>ok - refused &gt;= 2 and failed == 0</code>. Only <code>true</code> counts as true. Anything else is false. When every branch has ended and it still says false, the group fails. The expression is one Lua expression, at most 500 characters, with no <code>--</code> comment, and it calls nothing. Writing it needs the script permission. The button "What the expression reads" lists these names.</p>
+<p>Example from the screen: <code>ok - refused &gt;= 2 and failed == 0</code>. Only <code>true</code> counts as true. Anything else is false. When every branch has ended and it still says false, the group fails. In Lua the expression is one Lua expression, at most 500 characters, with no <code>--</code> comment, and it calls nothing. Writing it needs the script permission, and another language its own. The button "What the expression reads" lists these names.</p>
 <figure>
   <img src="images/group-done-when-lua.webp" loading="lazy" alt="The Done when select set to A Lua expression, with the Lua editor, the sentence that lists total, needed, ok, refused, failed and open, and a What the expression reads button.">
   <figcaption>Done when, with a Lua expression.</figcaption>
@@ -496,7 +496,7 @@ return { received = data.input }</code></pre>
 <p>A loop sends the run back to an earlier group, with a cap. The dialog "Add a loop" has <strong>From group</strong> and <strong>To group</strong>, then <strong>Go round again when</strong>:</p>
 <ul>
   <li><strong>A value compares</strong> (<code>value</code>): the same fields as a condition: a value, an operator and what to compare with.</li>
-  <li><strong>A Lua expression is true</strong> (<code>lua</code>): an editor, "Go round again while this Lua expression is true". It is offered only to a person with the script permission.</li>
+  <li><strong>An expression is true</strong> (<code>lua</code>): an editor, "Go round again while this expression is true", in Lua, or in the language chosen in <strong>Written in</strong> when the site offers more than one. It is offered only to a person with the script permission.</li>
 </ul>
 <p>Then <strong>Name on the pipe</strong> (default "Redo") and <strong>At most this many runs</strong> (default 3, from 2 up to the site's loop ceiling, 5 unless set). The cap counts the runs of the group, the first one too: 4 means the group runs 4 times, so the run goes back 3 times. "Every loop needs a cap. After it, the run takes the group's next pipe, or its path ends there when there is none."</p>
 <figure>

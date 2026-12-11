@@ -111,10 +111,17 @@ defmodule MishkaAutomation.Builder.Edits do
         "name" => args[:name],
         "at_cap" => cap && "pipe",
         "condition" => condition,
-        "script" => script
+        "script" => script,
+        "language" => script && language(args[:language])
       }
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  # A loop's language is kept only when it is not Lua, so a Lua loop's data is as it always was.
+  defp language(language) do
+    key = MishkaAutomation.ScriptLanguages.key(language)
+    if key == MishkaAutomation.ScriptLanguages.default(), do: nil, else: key
   end
 
   defp holds("script_loop", args), do: {nil, args[:script]}

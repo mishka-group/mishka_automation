@@ -520,6 +520,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         "name" => pipe["label"],
         "condition" => pipe["condition"],
         "script" => pipe["script"],
+        "language" => pipe["language"],
         "at_cap" => pipe["at_cap"],
         "keep_rounds" => pipe["keep_rounds"],
         "route" => pipe["route"]
@@ -728,6 +729,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "label" => data["name"],
       "condition" => data["condition"],
       "script" => data["script"],
+      "language" => data["language"],
       "at_cap" => data["at_cap"],
       "keep_rounds" => data["keep_rounds"],
       "kind" => data["kind"] || "always"
@@ -780,6 +782,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
           "on" => fields[:on],
           "condition" => fields[:condition],
           "script" => fields[:script],
+          "language" => fields[:language],
           "max_visits" => fields[:max_visits],
           "at_cap" => fields[:at_cap],
           "keep_rounds" => fields[:keep_rounds]
@@ -859,6 +862,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
             {"kind", next["kind"]},
             {"condition", next["condition"]},
             {"script", next["script"]},
+            {"language", next["language"]},
             {"at_cap", next["at_cap"]},
             {"keep_rounds", next["keep_rounds"]},
             {"name", next["label"]}
@@ -1121,6 +1125,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       "keep_rounds" => data["keep_rounds"],
       "condition" => data["condition"],
       "script" => data["script"],
+      "language" => data["language"],
       "route" => route(data["route"])
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
@@ -1270,8 +1275,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   defp op_rule(op, document, _ctx), do: rule(op, document)
 
-  # Lua is written only with the script permission (`ScriptWriter`): a change that adds a script
-  # or changes one is refused before it lands, in the workflow's own sentence; moving, renaming or
+  # Code is written only with its language's permission, in a language on for the site
+  # (`ScriptWriter`): a change that adds a script or changes one is refused before it lands, in
+  # the workflow's own sentence; moving, renaming or
   # removing one is anyone's who edits the workflow. A catch-up (`ctx.catch_up`) puts in place a
   # draft the workflow already holds, another person's saved one, so its scripts are not this
   # person's writing; the workflow's `:save_draft` still refuses a script that differs from it.
@@ -1280,9 +1286,9 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp lua_rule(op, document, ctx) do
     {before, after_op} = lua(op, document)
 
-    case ScriptWriter.written?(after_op, before) and not ScriptWriter.writer?(ctx[:actor]) do
-      true -> {:error, ScriptWriter.refusal()}
-      false -> :ok
+    case ScriptWriter.refused(after_op, before, ctx[:actor], %{}, site_of(ctx)) do
+      nil -> :ok
+      sentence -> {:error, sentence}
     end
   end
 

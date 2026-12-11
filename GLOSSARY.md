@@ -117,7 +117,17 @@ _Avoid_: edge type, link type, connector
 **Script writer**:
 A person who holds the Lua permission (`ScriptWriter.writer?/2`); only they may add a Lua step or
 change its code. Anyone who may edit the workflow still edits the rest, and sees the code read-only.
+Another script language has its own permission, and its writer holds that one
+(`ScriptWriter.writer?/3`).
 _Avoid_: Lua admin, developer, coder
+
+**Script language**:
+A language a workflow's code is written in (`MishkaAutomation.ScriptLanguage`, the
+`:script_languages` plugin kind): Lua, the core's and on everywhere, or one an extension adds, off
+for a site until a master names the site (`automation.scripts.<key>.sites`). Its key is kept next
+to the code as `language`; none is Lua. A form shows "Written in" only when a person is offered
+more than one.
+_Avoid_: runtime, engine, interpreter (an interpreter is how one language runs)
 
 **Watcher**:
 A person with a workflow's builder open while someone else holds the edit; they see who is editing

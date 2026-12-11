@@ -112,6 +112,7 @@ defmodule MishkaAutomation.PipeKind do
           optional(:on) => String.t() | nil,
           optional(:condition) => map() | nil,
           optional(:script) => String.t() | nil,
+          optional(:language) => String.t() | nil,
           optional(:max_visits) => pos_integer() | nil,
           optional(:at_cap) => String.t() | nil,
           optional(:keep_rounds) => boolean() | nil

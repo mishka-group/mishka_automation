@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Events do
   | `templates/0` | `"automation:templates"` |
   | `pipe_kinds/0` | `"automation:pipe_kinds"` |
   | `risk_classes/0` | `"automation:risk_classes"` |
+  | `script_languages/0` | `"automation:script_languages"` |
 
   ## Other events
 
@@ -115,6 +116,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The event of the `:risk_classes` kind: `"automation:risk_classes"`.)
   @spec risk_classes() :: String.t()
   def risk_classes, do: "automation:risk_classes"
+
+  @doc ~s(The event of the `:script_languages` kind: `"automation:script_languages"`.)
+  @spec script_languages() :: String.t()
+  def script_languages, do: "automation:script_languages"
 
   @doc ~s(The risk class of each tool of the Library, by its name: `"automation:tool_risks"`.)
   @spec tool_risks() :: String.t()
