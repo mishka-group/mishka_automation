@@ -36,6 +36,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   A package that is no longer installed while the site's workflows still name its step types is
   `MishkaAutomation.Settings.Installed.missing/2`'s: it shows as not installed, with no switch,
   the step types it would bring and the workflows that name them. Any other name is not here.
+
+  The plugin is read after the page connects, with a skeleton until then; a failed read says so
+  with **Try again** (`MishkaAutomationWeb.PageRead`). A tab change keeps what was read.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -51,12 +54,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   alias MishkaAutomation.{Events, Plugins}
   alias MishkaAutomation.Settings.{Installed, Pipeline, PluginSettings, StandInForm, StandIns}
   alias MishkaAutomation.Settings.Store
-  alias MishkaAutomationWeb.{Components, Design, PageFilters, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Design, PageFilters, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaAutomationWeb.Settings.Plugins, as: PluginsPart
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
+  alias Phoenix.LiveView.AsyncResult
 
   @tabs ~w(adds settings events used)
   @window "plugin-settings-window"
@@ -91,7 +95,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         q: nil,
         used_page: 1,
         event: nil,
-        followed: false
+        followed: false,
+        plugin_id: nil
       )
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
@@ -112,11 +117,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         q: Helpers.search_text(params["q"]),
         used_page: page_number(params["page"])
       )
-      |> load(id)
+      |> first_read(id)
       |> read_used()
 
     {:noreply, new_socket}
   end
+
+  defp first_read(%{assigns: %{plugin_id: id}} = socket, id), do: socket
+
+  defp first_read(socket, id) do
+    site_id = socket.assigns.current_user.site_id
+
+    socket
+    |> assign(plugin_id: id)
+    |> PageRead.start(:plugin_read, fn -> read(id, site_id) end)
+  end
+
+  defp read(id, site_id) do
+    case Installed.fetch(id, site_id) || Installed.missing(id, site_id) do
+      nil -> nil
+      plugin -> {plugin, fresh_values(plugin, site_id)}
+    end
+  end
+
+  @impl true
+  def handle_async(:plugin_read, {:ok, nil}, socket),
+    do: {:noreply, socket |> assign(plugin: nil) |> PageRead.ok(:plugin_read)}
+
+  def handle_async(:plugin_read, {:ok, {plugin, values}}, socket) do
+    new_socket =
+      socket
+      |> assign(plugin: plugin, page_title: plugin.title)
+      |> assign(values)
+      |> follow()
+      |> PageRead.ok(:plugin_read)
+      |> read_used()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:plugin_read, {:exit, reason}, socket),
+    do: {:noreply, PageRead.failed(socket, :plugin_read, __MODULE__, reason)}
 
   defp page_number(text) when is_binary(text) do
     case Integer.parse(text) do
@@ -161,17 +202,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp fresh(socket) do
     %{plugin: plugin, current_user: user} = socket.assigns
-    site_id = user.site_id
+    assign(socket, fresh_values(plugin, user.site_id))
+  end
+
+  defp fresh_values(plugin, site_id) do
     count = every_count(plugin, site_id)
 
-    assign(socket,
+    %{
       on?: Installed.on?(plugin, site_id),
       used_text: PluginsPart.used(plugin, count),
       used_count: used_count(plugin, count),
       values: StandIns.plugin_settings(plugin, site_id),
       limits: limits(plugin, site_id),
       hooks: hooks(plugin, site_id)
-    )
+    }
   end
 
   defp limits(%{core?: false, sample?: false} = plugin, site_id) do
@@ -234,6 +278,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   end
 
   def handle_event("on", _params, socket), do: {:noreply, switch(socket, true)}
+
+  def handle_event("read_retry", %{"key" => "plugin_read"}, socket) do
+    id = socket.assigns.plugin_id
+
+    new_socket =
+      socket
+      |> assign(plugin_id: nil)
+      |> first_read(id)
+
+    {:noreply, new_socket}
+  end
 
   def handle_event("why", _params, socket) do
     {:noreply,
@@ -345,6 +400,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   ## Drawing
 
   @impl true
+  def render(%{plugin_read: %AsyncResult{ok?: false}} = assigns) do
+    ~H"""
+    <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="plugin-page">
+      <Components.design_styles
+        nonce={assigns[:csp_nonce]}
+        page={__MODULE__}
+        user={@current_user}
+      />
+      <Components.read_state
+        read={@plugin_read}
+        key="plugin_read"
+        title={gettext("This plugin could not be read")}
+        testid="plugin-read"
+      >
+        <span></span>
+      </Components.read_state>
+    </div>
+    """
+  end
+
   def render(%{plugin: nil} = assigns) do
     ~H"""
     <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="plugin-page">

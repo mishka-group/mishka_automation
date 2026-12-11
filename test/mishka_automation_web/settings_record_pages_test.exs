@@ -515,6 +515,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       plugin = Enum.find(Sample.plugins(), &(not &1.core? and not &1.off?))
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path(plugin.id))
+      render_async(view)
       assert has_element?(view, "[data-testid=plugin-page] h1", plugin.title)
       refute has_element?(view, "[data-testid=record-tabs-adds-count]")
       assert has_element?(view, "[data-testid=record-tabs-events-count]")
@@ -528,6 +529,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(view, "[data-testid=plugin-on]")
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path("nope"))
+      render_async(view)
       refute has_element?(view, "[data-testid=plugin-stats]")
     end
 
@@ -535,6 +537,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
          ctx do
       path = MishkaAutomationWeb.Routes.plugin_path("mishka_automation_ai", "settings")
       {:ok, view, _html} = live(ctx.site_conn, path)
+      render_async(view)
 
       assert has_element?(view, "[data-testid=plugin-setting]", "8,000 tokens")
       view |> element("[data-testid=plugin-settings-edit]") |> render_click()
@@ -567,6 +570,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
          ctx do
       path = MishkaAutomationWeb.Routes.plugin_path("mishka_automation_trust", "settings")
       {:ok, view, _html} = live(ctx.site_conn, path)
+      render_async(view)
 
       assert has_element?(view, "[data-testid=plugin-settings]", "The engine reads these")
       assert has_element?(view, "[data-testid=plugin-setting]", "failed runs in a row")
@@ -590,6 +594,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       engine = Enum.find(Sample.plugins(), & &1.core?)
 
       {:ok, view, _html} = live(ctx.conn, MishkaAutomationWeb.Routes.plugin_path(engine.id))
+      render_async(view)
       assert has_element?(view, "[data-testid=plugin-locked]")
       refute has_element?(view, "[data-testid=plugin-off]")
     end

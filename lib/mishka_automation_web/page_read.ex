@@ -12,7 +12,12 @@ defmodule MishkaAutomationWeb.PageRead do
     * the page's `handle_async/3` puts what was read and calls `ok/2`, or `failed/4` when the read
       ended in an error: the reason goes to the log and to telemetry, never to the person, who
       reads a sentence with **Try again** (`MishkaAutomationWeb.Components.read_state/1`, the
-      page's `"panel_retry"` with the part's name as `key`), which reads that part again.
+      page's `"read_retry"` with the part's name as `key`), which reads that part again.
+
+  It is not `MishkaCmsCoreWeb.Live.Admin.Panel`: a panel keeps its value inside its async result,
+  while these pages keep what they read as their own assigns, which a change they follow rewrites
+  in place. Its event is not the panel's `"panel_retry"` either, which a page with a panel answers
+  for its own blocks only.
 
   A later change the page follows reads again in place (`MishkaCmsCoreWeb.Live.Admin.LivePage`),
   with no skeleton.

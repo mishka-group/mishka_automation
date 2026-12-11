@@ -188,7 +188,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   def handle_event("clear_steps", _params, socket),
     do: {:noreply, go(socket, %{"q" => nil, "risk" => nil})}
 
-  def handle_event("panel_retry", %{"key" => "shelves"}, socket),
+  def handle_event("read_retry", %{"key" => "shelves"}, socket),
     do: {:noreply, start_read(socket)}
 
   def handle_event("clear_tools", _params, socket),

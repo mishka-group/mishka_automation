@@ -1066,7 +1066,7 @@ defmodule MishkaAutomationWeb.Components do
 
   @doc """
   A part of a page read after it connects (`MishkaAutomationWeb.PageRead`): skeleton rows while
-  `read` loads, a sentence with **Try again** when it failed (`"panel_retry"`, with `key`), and the
+  `read` loads, a sentence with **Try again** when it failed (`"read_retry"`, with `key`), and the
   inner block once it is read.
   """
   attr(:read, Phoenix.LiveView.AsyncResult, required: true)
@@ -1094,7 +1094,7 @@ defmodule MishkaAutomationWeb.Components do
           >
             <:action>
               <.action_button
-                phx-click="panel_retry"
+                phx-click="read_retry"
                 phx-value-key={@key}
                 data-testid={@testid <> "-retry"}
               >

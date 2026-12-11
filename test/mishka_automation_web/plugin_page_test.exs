@@ -18,6 +18,8 @@ defmodule MishkaAutomationWeb.PluginPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  import ExUnit.CaptureLog
+
   alias MishkaAutomation.{Events, Plugins}
   alias MishkaAutomation.Settings.{Installed, PluginSettings, SiteLimits}
   alias MishkaAutomation.Test.Factory
@@ -92,7 +94,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
 
   defp used_tab(conn, id, query \\ %{}) do
     path = Routes.plugin_path(id, "used") <> "&" <> URI.encode_query(query)
-    {:ok, view, _html} = live(conn, path)
+    {:ok, view, _html} = open(conn, path)
     render_async(view)
     view
   end
@@ -187,9 +189,43 @@ defmodule MishkaAutomationWeb.PluginPageTest do
     end
 
     test "a plugin on the step types event says it adds step types", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package, "events"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package, "events"))
       assert has_element?(view, "[data-testid=plugin-event]", Events.step_types())
       assert has_element?(view, "[data-testid=plugin-event]", "adds step types")
+    end
+  end
+
+  describe "reading" do
+    test "it shows a skeleton first, and a failed read says so with Try again, which reads it again",
+         ctx do
+      workflow!("Old import", ["gone_pkg.fetch"], ctx)
+      {:ok, view, html} = live(ctx.site_conn, Routes.plugin_path("gone_pkg"))
+      assert html =~ "plugin-read-loading"
+      render_async(view)
+      assert has_element?(view, "[data-testid=plugin-state]")
+
+      ref = watch_telemetry([MishkaAutomationWeb.PageRead.failed_event()])
+      rename!("mishka_automation_workflows", "mishka_automation_workflows_gone")
+
+      log =
+        capture_log(fn ->
+          {:ok, failed, _html} = live(ctx.site_conn, Routes.plugin_path("gone_pkg"))
+          render_async(failed)
+          send(self(), {:view, failed})
+        end)
+
+      assert_received {:view, failed}
+      assert log =~ "could not read its plugin_read"
+      assert_received {_event, ^ref, %{count: 1}, %{page: Plugin, part: :plugin_read}}
+      assert has_element?(failed, "[data-testid=plugin-read-error]", "could not be read")
+      refute has_element?(failed, "[data-testid=plugin-state]")
+
+      rename!("mishka_automation_workflows_gone", "mishka_automation_workflows")
+      failed |> element("[data-testid=plugin-read-retry]") |> render_click()
+      render_async(failed)
+
+      refute has_element?(failed, "[data-testid=plugin-read-error]")
+      assert has_element?(failed, "[data-testid=plugin-state]")
     end
   end
 
@@ -197,7 +233,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
     test "a plugin the workflows still name shows as not installed, with what uses it", ctx do
       workflow!("Old import", ["gone_pkg.fetch", "gone_pkg.fetch"], ctx)
 
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path("gone_pkg"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path("gone_pkg"))
       assert has_element?(view, "[data-testid=plugin-state]", "Not installed")
       assert has_element?(view, "[data-testid=plugin-missing]")
       assert has_element?(view, "[data-testid=plugin-adds]", "gone_pkg.fetch")
@@ -208,15 +244,15 @@ defmodule MishkaAutomationWeb.PluginPageTest do
       assert has_element?(view, "[data-testid=plugin-used-row]", "Old import")
       assert has_element?(view, "[data-testid=plugin-used-row]", "2 steps")
 
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path("gone_pkg", "settings"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path("gone_pkg", "settings"))
       assert has_element?(view, "[data-testid=plugin-settings]", "once it is installed")
 
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path("gone_pkg", "events"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path("gone_pkg", "events"))
       refute has_element?(view, "[data-testid=plugin-event]")
     end
 
     test "a name no workflow and no install knows is not here", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path("gone_pkg"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path("gone_pkg"))
       refute has_element?(view, "[data-testid=plugin-stats]")
       assert has_element?(view, "[data-testid=plugin-page]", "This plugin is not here")
     end
@@ -224,7 +260,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
     test "another site's workflows never make a plugin show here", ctx do
       workflow!("Shop import", ["gone_pkg.fetch"], shop!(ctx))
 
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path("gone_pkg"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path("gone_pkg"))
       refute has_element?(view, "[data-testid=plugin-stats]")
     end
   end
@@ -257,7 +293,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
     test "the rows it adds to the limits show on its page with their values", ctx do
       :ok = plug_in(SiteLimits.event(), AddsLimit, %{extension: :test})
 
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package, "settings"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package, "settings"))
       assert has_element?(view, "[data-testid=plugin-limit]", "Longest crawl")
       assert has_element?(view, "[data-testid=plugin-limit]", "6 hours")
       assert has_element?(view, "[data-testid=plugin-limits-open]")
@@ -271,7 +307,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
 
       assert PluginSettings.read(@package, ctx.site.id) == %{"batch" => 50, "loud" => false}
 
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package, "settings"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package, "settings"))
       assert has_element?(view, "[data-testid=plugin-setting]", "Items in one batch")
       assert has_element?(view, "[data-testid=plugin-setting]", "Tell the owner")
       refute has_element?(view, "[data-testid=plugin-setting]", "broken")
@@ -291,7 +327,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
 
   describe "events" do
     test "an event row opens its drawer with the code of a hook on it", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package, "events"))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package, "events"))
 
       view |> element("[data-testid=plugin-event]", Events.step_types()) |> render_click()
 
@@ -307,7 +343,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
     end
 
     test "a plugin switched off in another tab updates the open page", ctx do
-      {:ok, view, _html} = live(ctx.site_conn, Routes.plugin_path(@package))
+      {:ok, view, _html} = open(ctx.site_conn, Routes.plugin_path(@package))
       assert has_element?(view, "[data-testid=plugin-off]")
 
       {:ok, _off} = Installed.set(ctx.admin, ctx.site.id, @package, false)
@@ -316,4 +352,15 @@ defmodule MishkaAutomationWeb.PluginPageTest do
       refute has_element?(view, "[data-testid=plugin-off]")
     end
   end
+
+  # The plugin is read after the page connects; its Used by tab is read once it is.
+  defp open(conn, path) do
+    {:ok, view, _html} = live(conn, path)
+    {:ok, view, render_async(view)}
+  end
+
+  # A table renamed inside the test's transaction: every read of it fails until it is named back,
+  # and the rollback at the end of the test undoes both.
+  defp rename!(from, to),
+    do: Ecto.Adapters.SQL.query!(MishkaAutomation.Repo, "ALTER TABLE #{from} RENAME TO #{to}")
 end
