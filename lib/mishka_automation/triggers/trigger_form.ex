@@ -55,6 +55,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
             :only_when,
             :own_changes,
             :verify,
+            :respond,
             :signal
           ]
 
@@ -202,6 +203,17 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
           end
         end
 
+        field :respond, :select do
+          default "started"
+          options &TriggerForm.respond_options/1
+          visible fn state -> FormState.value(state, :kind, "schedule") == "webhook" end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "What the caller is answered") end
+          end
+        end
+
         field :signal, :text do
           max_length 120
           visible fn state -> FormState.value(state, :kind, "schedule") == "signal" end
@@ -267,6 +279,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
         :only_when,
         :own_changes,
         :verify,
+        :respond,
         :signal,
         :dedupe
       ]
@@ -288,6 +301,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     attribute :only_when, :string, public?: true
     attribute :own_changes, :string, public?: true
     attribute :verify, :string, public?: true
+    attribute :respond, :string, public?: true
     attribute :signal, :string, public?: true
     attribute :dedupe, :boolean, public?: true
     attribute :title, :string, public?: true
@@ -318,6 +332,10 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       {dgettext("mishka_gervaz", "Run every missed time"), "each"}
     ]
   end
+
+  @doc "What a webhook's call is answered (`MishkaAutomation.Workflow.Trigger.Webhook.respond_options/0`)."
+  @spec respond_options(map()) :: [{String.t(), String.t()}]
+  def respond_options(_state), do: MishkaAutomation.Workflow.Trigger.Webhook.respond_options()
 
   @doc """
   How a webhook's call is checked (`MishkaAutomation.Workflow.Trigger.Webhook.verify_options/1`);
@@ -401,6 +419,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       missed: site["missed"],
       cron: "0 2 * * *",
       verify: "hmac_sha256",
+      respond: "started",
       dedupe: true,
       signed: site["signed"]
     }
@@ -423,6 +442,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
       only_when: settings["only_when"],
       own_changes: settings["own_changes"],
       verify: settings["verify"],
+      respond: settings["respond"],
       signal: settings["name"]
     }
     |> Map.reject(fn {_key, value} -> is_nil(value) end)
@@ -510,7 +530,9 @@ defmodule MishkaAutomation.Triggers.TriggerForm.Save do
     }
   end
 
-  defp settings("webhook", typed), do: %{"verify" => typed[:verify]}
+  defp settings("webhook", typed),
+    do: %{"verify" => typed[:verify], "respond" => typed[:respond] || "started"}
+
   defp settings("signal", typed), do: %{"name" => typed[:signal]}
   defp settings(_kind, _typed), do: %{}
 

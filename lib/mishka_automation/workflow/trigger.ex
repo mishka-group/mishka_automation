@@ -154,7 +154,9 @@ defmodule MishkaAutomation.Workflow.Trigger do
     Starts when a request reaches the trigger's own address. How the call is known to be real:
     `hmac_sha256`, a signature of the body made with the trigger's secret, in a header; `address`,
     the whole secret in the address; `none`, anyone with the address. The secret is kept sealed on
-    the trigger's row (`MishkaAutomation.Trigger`), never in a definition.
+    the trigger's row (`MishkaAutomation.Trigger`), never in a definition. `respond` is what the
+    caller is answered: `started` (`202` as the run starts) or `output`, the run's own answer,
+    which only a memory workflow gives (`MishkaAutomationWeb.Triggers.WebhookController`).
 
     In the builder's Inspector (`setup_keys/1`) and on the Triggers page
     (`MishkaAutomation.Triggers.TriggerForm`) the choices read in words (`verify_options/1`), and
@@ -171,7 +173,23 @@ defmodule MishkaAutomation.Workflow.Trigger do
       field :verify, String.t(),
         default: "hmac_sha256",
         derives: "sanitize(trim, downcase) validate(enum=String[hmac_sha256::address::none])"
+
+      field :respond, String.t(),
+        default: "started",
+        derives: "sanitize(trim, downcase) validate(enum=String[started::output])"
     end
+
+    @doc """
+    What a webhook's call is answered (`respond`), as `{words, stored value}`: at once that a run
+    started (`202`), or, for a memory workflow (ADR 0015), the run's own answer (`200` with the
+    last step's output) once it ended.
+    """
+    @spec respond_options() :: [{String.t(), String.t()}]
+    def respond_options,
+      do: [
+        {dgettext("mishka_gervaz", "At once: the run started"), "started"},
+        {dgettext("mishka_gervaz", "With the run's answer (memory workflows)"), "output"}
+      ]
 
     @doc """
     How a webhook's call can be checked, as `{words, stored value}`: a signature or a secret
@@ -208,6 +226,12 @@ defmodule MishkaAutomation.Workflow.Trigger do
         case key[:name] do
           :verify ->
             Keyword.merge(key, options: options, label: gettext("How we know the call is real"))
+
+          :respond ->
+            Keyword.merge(key,
+              options: respond_options(),
+              label: gettext("What the caller is answered")
+            )
 
           _other ->
             key

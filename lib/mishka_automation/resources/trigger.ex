@@ -65,7 +65,11 @@ defmodule MishkaAutomation.Trigger do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     extensions: [AshOban],
-    notifiers: [Ash.Notifier.PubSub, MishkaAutomation.Resources.Notifiers.ListenedEvents]
+    notifiers: [
+      Ash.Notifier.PubSub,
+      MishkaAutomation.Resources.Notifiers.ListenedEvents,
+      MishkaAutomation.Resources.Notifiers.MemoryNotices
+    ]
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 

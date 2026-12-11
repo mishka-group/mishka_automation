@@ -34,11 +34,14 @@ defmodule MishkaAutomation.Memory.Plan do
 
   A version never changes, so its plan is kept in `:persistent_term` under
   `{MishkaAutomation.Memory, version_id}` (`put/1`, `fetch/1`): a lookup copies nothing. It is
-  put when a memory version is published and on first use; `fetch/1` builds it once, with one
-  read of the version. A superseded version's plan is erased by `forget/1`.
+  put when a memory version is published, for every live memory version as a node starts
+  (`warm/0`), and on first use; `fetch/1` builds it once, with one read of the version. A
+  superseded version's plan is erased by `forget/1`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
 
   alias MishkaAutomation.{Plugins, Script, StepType}
   alias MishkaAutomation.Settings.Defaults
@@ -393,6 +396,23 @@ defmodule MishkaAutomation.Memory.Plan do
   end
 
   defp built(_missing), do: {:error, :not_found}
+
+  @doc """
+  Builds and keeps the plan of every live memory version of every site, in one read: a node does
+  it as it starts (`MishkaAutomation.Memory.Triggers`), so the first call after a deploy builds
+  nothing. Answers how many it kept.
+  """
+  @spec warm() :: non_neg_integer()
+  def warm do
+    MishkaAutomation.Version
+    |> Ash.Query.for_read(:read_any)
+    |> Ash.Query.filter(
+      workflow.live_version_id == id and workflow.live_mode == :memory and
+        workflow.state == :active
+    )
+    |> Ash.read!(authorize?: false)
+    |> Enum.count(&match?({:ok, _plan}, built({:ok, &1})))
+  end
 
   @doc "Keeps `plan` for its version and answers it."
   @spec put(t()) :: t()

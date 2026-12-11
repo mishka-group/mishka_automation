@@ -20,6 +20,12 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   A CMS event a run caused sends that run's `origin` (`MishkaAutomation.Engine.Origin`) and one
   more than its depth, so events and signals count one chain.
 
+  A CMS event heard by a trigger of a memory workflow (ADR 0015) gets no job: it starts a memory
+  run at once, in the caller's process, from the node's cache of the trigger and its workflow
+  (`MishkaAutomation.Memory.Fire`), and writes nothing; the one read of the listening triggers
+  stays. A run a full limit refused is dropped and counted, or queued as a durable one when the
+  workflow says `on_full: "spill"`.
+
   When no trigger took it, it emits `MishkaAutomation.Resources.Actions.Fire.unmatched_event/0`
   and a `Logger.debug` line, and stores no signal.
   """
@@ -30,6 +36,8 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
 
   require Logger
 
+  alias MishkaAutomation.Memory.Fire, as: MemoryFire
+  alias MishkaAutomation.Memory.Triggers, as: MemoryTriggers
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Trigger
   alias MishkaAutomation.Triggers.OnlyWhen
@@ -82,8 +90,37 @@ defmodule MishkaAutomation.Resources.Actions.SignalTriggers do
   end
 
   @impl Ash.Resource.Actions.Implementation
-  def run(%{arguments: arguments}, _opts, %{tenant: site_id}),
-    do: {:ok, site_id |> listening(arguments) |> queue(arguments) |> length()}
+  def run(%{arguments: arguments}, _opts, %{tenant: site_id}) do
+    {memory, durable} =
+      site_id
+      |> listening(arguments)
+      |> Enum.split_with(&memory?(&1, site_id, arguments[:type]))
+
+    Enum.each(memory, &in_memory(&1, site_id, arguments))
+    {:ok, length(memory) + (durable |> queue(arguments) |> length())}
+  end
+
+  # A CMS event of a memory workflow starts a memory run from the node's cache and writes nothing
+  # (`MishkaAutomation.Memory.Fire`); a named signal never starts one (Audit `memory_trigger`).
+  defp memory?(trigger, site_id, "event") do
+    case MemoryTriggers.entry(trigger.id, site_id) do
+      {:ok, %{workflow: %{live_mode: :memory}}} -> true
+      _durable -> false
+    end
+  end
+
+  defp memory?(_trigger, _site_id, _type), do: false
+
+  defp in_memory(trigger, site_id, arguments) do
+    {:ok, entry} = MemoryTriggers.entry(trigger.id, site_id)
+
+    case MemoryFire.fire(entry, arguments[:event_id], arguments[:payload] || %{},
+           started_by_kind: :event
+         ) do
+      :spill -> queue([trigger], arguments)
+      _fired -> :ok
+    end
+  end
 
   defp listening(nil, _arguments), do: []
 

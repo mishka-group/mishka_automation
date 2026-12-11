@@ -173,7 +173,7 @@ defmodule MishkaAutomation.Memory.PlanTest do
     assert plan.memory.sample_every == 1000
   end
 
-  test "a memory version's plan is kept as it is published, forgotten, and read again once" do
+  test "a memory version's plan is kept as it is published, read again once, and warmed as a node starts" do
     ctx = automation_site(%{})
     {:ok, _on} = Settings.put(MishkaAutomation.Memory.sites_key(), [ctx.site.id])
 
@@ -212,5 +212,9 @@ defmodule MishkaAutomation.Memory.PlanTest do
     assert {{:ok, %Plan{}}, []} = queries(fn -> Plan.fetch(version_id) end)
 
     assert {:error, :not_found} = Plan.fetch(Ecto.UUID.generate())
+
+    assert :ok = Plan.forget(version_id)
+    assert Plan.warm() >= 1
+    assert %Plan{version_id: ^version_id} = Plan.cached(version_id)
   end
 end

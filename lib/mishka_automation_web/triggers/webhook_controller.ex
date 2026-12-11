@@ -34,6 +34,25 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
   | `401` | refused: not signed, signed wrong, or too old |
   | `404` | no such webhook on this site |
   | `400` | no body could be read |
+
+  The trigger and its workflow are read from the node's cache
+  (`MishkaAutomation.Memory.Triggers`), so a call reads no row until it starts a run.
+
+  ## A memory workflow
+
+  A trigger of a workflow whose live version runs in memory (ADR 0015) starts a memory run
+  (`MishkaAutomation.Memory.Fire`) and stores no signal. Its `respond` says what the caller is
+  answered: `started` at once, or `output` once the run ended.
+
+  | Answer | When |
+  |---|---|
+  | `202` | `respond: "started"`: the run started, `%{result: "started", run: key}` (the key is the event id when the call sent one) |
+  | `200` | `respond: "output"`: the run ended well, `%{result: "ok", output: the last step's output}`; or nothing started: `%{result: "skipped" or "repeated", note: sentence}` |
+  | `502` | `respond: "output"`: the run failed, `%{result: "failed", error: sentence}` |
+  | `504` | `respond: "output"`: the run ran past its time limit |
+  | `429` | a limit of the site or of the node is full: `%{error: "busy", reason: "site_limit"}`, with `retry-after: 1`; when the workflow says `on_full: "spill"` the call is fired as a durable one instead |
+  | `413` | the body is over the site's `memory.max_input_kb` |
+  | `503` | memory runs are off for the site, or the version may not run in memory |
   """
 
   use Phoenix.Controller, formats: [:json]
@@ -42,20 +61,21 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   require Logger
 
-  alias MishkaAutomation.Trigger
+  alias MishkaAutomation.Memory.{Fire, Triggers}
   alias MishkaAutomation.Triggers.Secret
 
   @engine %{private: %{ash_oban?: true}}
   @window 300
+  @busy [:rate_limit, :site_limit, :node_limit]
 
   @doc false
   def receive(conn, %{"id" => id, "token" => token}) do
     with %{id: site_id} <- conn.assigns[:current_site],
-         {:ok, trigger} <- trigger(id, site_id),
+         {:ok, %{trigger: trigger} = entry} <- trigger(id, site_id),
          secret when is_binary(secret) <- Secret.open(trigger.secret),
          true <- token?(trigger, secret, token),
          {:ok, body, conn} <- raw_body(conn) do
-      answer(conn, trigger, secret, body)
+      answer(conn, entry, secret, body)
     else
       :none -> no_raw_body(conn)
       _not_here -> reply(conn, 404, %{error: "not_found"})
@@ -64,17 +84,12 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   defp trigger(id, site_id) do
     case Ecto.UUID.cast(id) do
-      {:ok, id} ->
-        Trigger
-        |> Ash.get(id, tenant: site_id, authorize?: false)
-        |> webhook()
-
-      :error ->
-        :error
+      {:ok, id} -> id |> Triggers.entry(site_id) |> webhook()
+      :error -> :error
     end
   end
 
-  defp webhook({:ok, %{type: "webhook", removed_at: nil} = trigger}), do: {:ok, trigger}
+  defp webhook({:ok, %{trigger: %{type: "webhook", removed_at: nil}} = entry}), do: {:ok, entry}
   defp webhook(_other), do: :error
 
   defp token?(%{settings: %{"verify" => "address"}}, secret, token),
@@ -85,14 +100,59 @@ defmodule MishkaAutomationWeb.Triggers.WebhookController do
 
   defp token?(_trigger, _secret, _token), do: false
 
-  defp answer(conn, trigger, secret, body) do
+  defp answer(conn, %{trigger: trigger} = entry, secret, body) do
     payload = payload(body)
 
     case verified(conn, trigger, secret, body) do
-      {:ok, event_id} -> hear(conn, trigger, event_id || payload_id(payload), payload)
+      {:ok, event_id} -> start(conn, entry, event_id || payload_id(payload), payload)
       {:refused, note} -> refuse(conn, trigger, note, payload)
     end
   end
+
+  defp start(
+         conn,
+         %{trigger: trigger, workflow: %{live_mode: :memory}} = entry,
+         event_id,
+         payload
+       ) do
+    wait? = trigger.settings["respond"] == "output"
+    event_id = event_id && String.slice(event_id, 0, 200)
+
+    case Fire.fire(entry, event_id, payload, wait: wait?, started_by_kind: :webhook) do
+      :spill -> hear(conn, trigger, event_id, payload)
+      fired -> memory_reply(conn, fired)
+    end
+  end
+
+  defp start(conn, %{trigger: trigger}, event_id, payload),
+    do: hear(conn, trigger, event_id, payload)
+
+  defp memory_reply(conn, {:started, key}),
+    do: reply(conn, 202, %{result: "started", run: key})
+
+  defp memory_reply(conn, {:answered, :ok, answer}),
+    do: reply(conn, 200, %{result: "ok", output: answer.output})
+
+  defp memory_reply(conn, {:answered, :timeout, answer}),
+    do: reply(conn, 504, %{result: "timeout", error: answer.error})
+
+  defp memory_reply(conn, {:answered, outcome, answer}),
+    do: reply(conn, 502, %{result: to_string(outcome), error: answer.error})
+
+  defp memory_reply(conn, {kind, note}) when kind in [:skipped, :repeated],
+    do: reply(conn, 200, %{result: to_string(kind), note: note})
+
+  defp memory_reply(conn, {:refused, reason}) when reason in @busy do
+    conn
+    |> put_resp_header("retry-after", "1")
+    |> reply(429, %{error: "busy", reason: to_string(reason)})
+  end
+
+  defp memory_reply(conn, {:refused, :too_large}),
+    do: reply(conn, 413, %{error: "too_large"})
+
+  defp memory_reply(conn, {:refused, reason}),
+    do: reply(conn, 503, %{error: "unavailable", reason: to_string(reason)})
 
   defp verified(conn, %{settings: %{"verify" => "hmac_sha256"}}, secret, body) do
     with {:ok, timestamp} <- timestamp(header(conn, "x-mishka-timestamp")),

@@ -158,3 +158,4 @@ config :mishka_automation, :control_refresh_every, 0
 # Memory runs' samples and minute counts are written by the tests themselves
 # (`MishkaAutomation.Memory.Stats`): a process of the admission's own may not reach the sandbox.
 config :mishka_automation, MishkaAutomation.Memory.Admission, flush: false
+config :mishka_automation, MishkaAutomation.Memory.Triggers, warm: false

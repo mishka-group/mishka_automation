@@ -36,8 +36,8 @@ defmodule MishkaAutomation.Memory do
   then caps its own heap (the site's `scripts.max_mb`, killed past it), runs the plan within
   `memory.max_run_ms` (or the workflow's shorter `max_run_seconds`), counts its outcome, keeps a
   failure in the workflow's ring and, now and then, a sample row
-  (`MishkaAutomation.Memory.Stats`), answers a waiting caller and gives its place back in its
-  `after`. A task killed from outside gives it back through the admission sweep, which also
+  (`MishkaAutomation.Memory.Stats`) and answers a waiting caller, all before its `:stop` event,
+  and gives its place back in its `after`. A task killed from outside gives it back through the admission sweep, which also
   kills a run a second past its deadline.
 
   ## Telemetry
@@ -88,7 +88,10 @@ defmodule MishkaAutomation.Memory do
   @type refusal ::
           :off | :not_memory_capable | :too_large | :rate_limit | :site_limit | :node_limit
 
-  @doc "The children the application starts for memory runs: the run supervisors, then the admission."
+  @doc """
+  The children the application starts for memory runs: the run supervisors, the admission and
+  the trigger cache (`MishkaAutomation.Memory.Triggers`).
+  """
   @spec children() :: [Supervisor.child_spec() | {module(), term()}]
   def children do
     [
@@ -96,7 +99,8 @@ defmodule MishkaAutomation.Memory do
        child_spec: {Task.Supervisor, max_children: 2_000},
        name: @runs,
        partitions: System.schedulers_online()},
-      Admission
+      Admission,
+      MishkaAutomation.Memory.Triggers
     ]
   end
 
@@ -227,13 +231,11 @@ defmodule MishkaAutomation.Memory do
     }
 
     try do
-      {outcome, answer} =
-        :telemetry.span(@span, span, fn ->
-          {outcome, answer} = Run.walk(plan, input, ctx)
-          {{outcome, answer}, Map.merge(span, %{outcome: outcome, steps: answer[:steps]})}
-        end)
-
-      ended(plan, outcome, answer, meta, System.monotonic_time(:millisecond) - started)
+      :telemetry.span(@span, span, fn ->
+        {outcome, answer} = Run.walk(plan, input, ctx)
+        ended(plan, outcome, answer, meta, System.monotonic_time(:millisecond) - started)
+        {outcome, Map.merge(span, %{outcome: outcome, steps: answer[:steps]})}
+      end)
     after
       Admission.ended(self())
     end

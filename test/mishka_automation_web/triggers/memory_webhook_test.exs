@@ -1,0 +1,146 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Triggers.MemoryWebhookTest do
+  @moduledoc """
+  A webhook of a memory workflow (#142): its call starts a memory run and stores no row; it is
+  answered with the run's output when the trigger says `respond: "output"`, or at once; a full
+  limit answers 429 with Retry-After, memory runs turned off answer 503, a repeated event id
+  starts nothing, and a paused workflow is seen at once though the trigger is kept in memory.
+  """
+
+  # serve_localhost!/1 caches the master site for the whole node; the sites list is global.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+
+  alias MishkaAutomation.{Memory, Run, Signal}
+  alias MishkaAutomation.Memory.Admission
+  alias MishkaCmsCore.Settings
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    {:ok, _on} = Settings.put(Memory.sites_key(), [site.id])
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    project = create_project!(name: "Memory", actor: admin, tenant: site.id)
+
+    draft = %{
+      "meta" => %{"name" => "Route a payment"},
+      "triggers" => [%{"type" => "manual"}],
+      "groups" => [%{"key" => "known", "name" => "Known"}, %{"key" => "said", "name" => "Said"}],
+      "steps" => [
+        %{
+          "id" => "known",
+          "group" => "known",
+          "name" => "Known currency",
+          "type" => "condition",
+          "settings" => %{
+            "match" => "all",
+            "rules" => [%{"path" => "input.currency", "op" => "eq", "value" => "EUR"}]
+          }
+        },
+        %{
+          "id" => "said",
+          "group" => "said",
+          "name" => "Said",
+          "type" => "flow.log",
+          "settings" => %{"message" => "order {{input.id}}"}
+        }
+      ],
+      "pipes" => [%{"from" => "known", "to" => "said", "on" => "true"}],
+      "limits" => %{"run_mode" => "memory"}
+    }
+
+    workflow =
+      published_workflow!(
+        name: "Route a payment",
+        project_id: project.id,
+        draft: draft,
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{site: site, admin: admin, workflow: workflow}
+  end
+
+  defp webhook!(ctx, respond) do
+    {:ok, trigger} =
+      MishkaAutomation.add_trigger(
+        %{
+          workflow_id: ctx.workflow.id,
+          type: "webhook",
+          settings: %{"verify" => "address", "respond" => respond}
+        },
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    "/webhooks/automation/#{trigger.id}/#{trigger.__metadata__.secret}"
+  end
+
+  defp call(address, body, event_id \\ nil) do
+    build_conn_for_host()
+    |> put_req_header("content-type", "application/json")
+    |> then(&if(event_id, do: put_req_header(&1, "x-mishka-event-id", event_id), else: &1))
+    |> post(address, body)
+  end
+
+  defp rows(ctx, resource), do: Ash.read!(resource, tenant: ctx.site.id, authorize?: false)
+
+  test "a call is answered with the run's output, and stores no run and no signal", ctx do
+    address = webhook!(ctx, "output")
+
+    assert %{"result" => "ok", "output" => %{"message" => "order 7"}} =
+             json_response(call(address, ~s({"id": 7, "currency": "EUR"})), 200)
+
+    assert %{"result" => "ok", "output" => %{"holds" => false}} =
+             json_response(call(address, ~s({"id": 8, "currency": "JPY"})), 200)
+
+    assert rows(ctx, Run) == []
+    assert rows(ctx, Signal) == []
+  end
+
+  test "a trigger that answers at once says the run started, by its event id", ctx do
+    address = webhook!(ctx, "started")
+    ref = watch_telemetry([[:mishka_cms, :automation_memory, :run, :stop]])
+
+    assert %{"result" => "started", "run" => "evt-1"} =
+             json_response(call(address, ~s({"currency": "EUR"}), "evt-1"), 202)
+
+    assert_receive {_stop, ^ref, _measurements, %{run_key: "evt-1", outcome: :ok}}
+
+    assert %{"result" => "repeated"} =
+             json_response(call(address, ~s({"currency": "EUR"}), "evt-1"), 200)
+  end
+
+  test "a full limit answers 429 with Retry-After, and memory runs turned off answer 503", ctx do
+    address = webhook!(ctx, "output")
+    limits = MishkaAutomation.Settings.Defaults.memory(ctx.site.id)
+
+    for _place <- 1..limits.at_once, do: :ok = Admission.take(ctx.site.id, limits)
+
+    conn = call(address, ~s({"currency": "EUR"}))
+    assert %{"error" => "busy", "reason" => "site_limit"} = json_response(conn, 429)
+    assert get_resp_header(conn, "retry-after") == ["1"]
+
+    for _place <- 1..limits.at_once, do: Admission.release(ctx.site.id)
+    assert %{"result" => "ok"} = json_response(call(address, ~s({"currency": "EUR"})), 200)
+
+    {:ok, _off} = Settings.put(Memory.sites_key(), [])
+
+    assert %{"error" => "unavailable", "reason" => "off"} =
+             json_response(call(address, ~s({"currency": "EUR"})), 503)
+  end
+
+  test "a paused workflow starts nothing at once, though its trigger is kept in memory", ctx do
+    address = webhook!(ctx, "output")
+    assert %{"result" => "ok"} = json_response(call(address, ~s({"currency": "EUR"})), 200)
+
+    MishkaAutomation.pause_workflow!(ctx.workflow, actor: ctx.admin, tenant: ctx.site.id)
+
+    assert %{"result" => "skipped", "note" => "The workflow is not live, so it starts nothing."} =
+             json_response(call(address, ~s({"currency": "EUR"})), 200)
+  end
+end

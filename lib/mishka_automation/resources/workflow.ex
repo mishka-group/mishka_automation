@@ -92,7 +92,8 @@ defmodule MishkaAutomation.Workflow do
       Ash.Notifier.PubSub,
       MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
       MishkaAutomation.Resources.Notifiers.CountWorkflows,
-      MishkaAutomation.Resources.Notifiers.ListenedEvents
+      MishkaAutomation.Resources.Notifiers.ListenedEvents,
+      MishkaAutomation.Resources.Notifiers.MemoryNotices
     ],
     fragments: [
       MishkaAutomation.Resources.Fragments.WorkflowAdmin,
