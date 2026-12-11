@@ -440,7 +440,8 @@ defmodule MishkaAutomation.Dev.Generator do
           secret: nil,
           ends_in: "keep",
           paused: nil,
-          reason: nil
+          reason: nil,
+          check: false
         ],
         connection
       )
