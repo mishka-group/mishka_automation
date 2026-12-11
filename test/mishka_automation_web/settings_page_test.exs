@@ -37,6 +37,8 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  import ExUnit.CaptureLog
+
   alias MishkaAutomation.Settings.Defaults
 
   alias MishkaAutomation.Settings.SiteLimits
@@ -58,6 +60,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
   defp open(conn, path \\ @path <> "?section=limits") do
     {:ok, view, _html} = live(conn, path)
+    render_async(view)
     view
   end
 
@@ -70,6 +73,42 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     render(view)
     render(view)
   end
+
+  test "the menu's numbers are a skeleton first, and a failed read says so with Try again",
+       ctx do
+    {:ok, view, html} = live(ctx.conn, @path <> "?section=limits")
+    assert html =~ "settings-menu-connections-count-loading"
+    render_async(view)
+    assert has_element?(view, "[data-testid=settings-menu-connections-count]")
+
+    ref = watch_telemetry([MishkaAutomationWeb.PageRead.failed_event()])
+    rename!("mishka_automation_connections", "mishka_automation_connections_gone")
+
+    log =
+      capture_log(fn ->
+        {:ok, failed, _html} = live(ctx.conn, @path <> "?section=limits")
+        render_async(failed)
+        send(self(), {:view, failed})
+      end)
+
+    assert_received {:view, failed}
+    assert log =~ "could not read its counted"
+    assert_received {_event, ^ref, %{count: 1}, %{part: :counted}}
+    assert has_element?(failed, "[data-testid=settings-counts-error]", "could not be read")
+    assert has_element?(failed, "[data-testid=settings-limits]")
+
+    rename!("mishka_automation_connections_gone", "mishka_automation_connections")
+    failed |> element("[data-testid=settings-counts-retry]") |> render_click()
+    render_async(failed)
+
+    refute has_element?(failed, "[data-testid=settings-counts-error]")
+    assert has_element?(failed, "[data-testid=settings-menu-connections-count]")
+  end
+
+  # A table renamed inside the test's transaction: every read of it fails until it is named back,
+  # and the rollback at the end of the test undoes both.
+  defp rename!(from, to),
+    do: Ecto.Adapters.SQL.query!(MishkaAutomation.Repo, "ALTER TABLE #{from} RENAME TO #{to}")
 
   test "only the registered parts are in the menu; an unknown section opens the first", ctx do
     view = open(ctx.site_conn, @path <> "?section=nope")

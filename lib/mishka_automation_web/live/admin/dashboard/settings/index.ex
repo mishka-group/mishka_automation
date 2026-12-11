@@ -23,8 +23,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       the toast has Undo. On All sites there is no switch: it is one site's.
 
   The head's buttons open People and roles (`MishkaAutomationWeb.Routes.people_path/0`) and Levels
-  and budgets. The menu's numbers are read once when the page opens and again when a setting of
-  the site changes, never on each draw.
+  and budgets. The menu's numbers are read once after the page connects, each a skeleton until
+  then, and again when a setting of the site changes, never on each draw; when they cannot be read
+  the menu says so with **Try again** (`MishkaAutomationWeb.PageRead`), and the sections still
+  open.
 
   A part draws its own windows and asks the page to open and close them
   (`{:settings_window, :open | :close, id}`, `MishkaCmsCoreWeb.Live.Admin.Windows`), so closing one
@@ -55,7 +57,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   alias MishkaAutomation.Settings.SiteLimits
 
   alias MishkaAutomation.Settings.Switch
-  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, PageParts, Windows}
@@ -86,7 +88,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       )
       |> assign(master?: AdminSite.master?(user))
       |> assign(sections: PageParts.all(@page, :section, context), section: nil)
-      |> counted()
+      |> assign(counts: %{})
+      |> start_counts()
       |> switch_state()
       |> Ask.attach()
       |> Windows.attach(outside: ["site-limits", "site-jobs"])
@@ -110,8 +113,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   defp counted(socket) do
     %{sections: sections, record: record} = socket.assigns
-    assign(socket, :counts, Map.new(sections, &{&1.key, PageParts.count(&1, record)}))
+    assign(socket, :counts, counts(sections, record))
   end
+
+  defp counts(sections, record), do: Map.new(sections, &{&1.key, PageParts.count(&1, record)})
+
+  defp start_counts(socket) do
+    %{sections: sections, record: record} = socket.assigns
+    PageRead.start(socket, :counted, fn -> counts(sections, record) end)
+  end
+
+  @impl true
+  def handle_async(:counted, {:ok, counts}, socket),
+    do: {:noreply, socket |> assign(counts: counts) |> PageRead.ok(:counted)}
+
+  def handle_async(:counted, {:exit, reason}, socket),
+    do: {:noreply, PageRead.failed(socket, :counted, __MODULE__, reason)}
 
   defp switch_state(%{assigns: %{context: %{site_id: nil}}} = socket),
     do: assign(socket, on?: true, why: nil)
@@ -126,6 +143,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
   end
 
   @impl true
+  def handle_event("read_retry", %{"key" => "counted"}, socket),
+    do: {:noreply, start_counts(socket)}
+
   def handle_event("section", %{"section" => key}, socket),
     do: {:noreply, push_patch(socket, to: section_path(key))}
 
@@ -255,7 +275,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       case key do
         "automation." <> _rest ->
           tell_section(socket, {:settings_changed, key})
-          socket |> switch_state() |> counted()
+          socket |> switch_state() |> counted() |> PageRead.ok(:counted)
 
         _other ->
           socket
@@ -406,6 +426,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
               </span>
               <span class="flex-auto">{SiteLimits.text(part.label)}</span>
               <span
+                :if={@counted.loading && part.count != nil}
+                class="mk-skel inline-block h-3 w-5 rounded"
+                aria-hidden="true"
+                data-testid={"settings-menu-" <> part.key <> "-count-loading"}
+              ></span>
+              <span
                 :if={@counts[part.key] != nil}
                 class={[
                   "text-[10.5px]",
@@ -417,6 +443,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
                 {@counts[part.key]}
               </span>
             </button>
+            <div
+              :if={@counted.failed}
+              role="alert"
+              class="flex flex-wrap items-center gap-2 px-2.5 py-2 text-[11.5px] font-medium text-[#a23a52]"
+              data-testid="settings-counts-error"
+            >
+              <span class="flex-auto">{gettext("The numbers could not be read.")}</span>
+              <button
+                type="button"
+                phx-click="read_retry"
+                phx-value-key="counted"
+                class="cursor-pointer rounded-lg border border-[#f0d5dc] bg-white px-2 py-1 text-[11.5px] font-bold text-[#a23a52]"
+                data-testid="settings-counts-retry"
+              >
+                {gettext("Try again")}
+              </button>
+            </div>
           </nav>
 
           <section
