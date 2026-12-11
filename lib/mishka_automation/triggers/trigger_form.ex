@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaAutomationWeb.Templates.WorkflowParts
 
+  @event_settings MishkaAutomation.Workflow.Trigger.Event
+
   mishka_gervaz do
     form do
       identity do
@@ -329,14 +331,26 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
     |> MishkaAutomation.Workflow.Trigger.Webhook.verify_options()
   end
 
-  @doc "Whether the form's event hands fields it knows, which `event_fields/1` names."
-  @spec event_fields?(map()) :: boolean()
-  def event_fields?(state),
-    do: FormState.value(state, :kind, "schedule") == "event" and picked_fields(state) != []
+  @doc """
+  Whether the form's trigger is a CMS event whose fields are known, which `event_fields/1` names.
+  `kind` is the form's field holding the trigger's type: `:kind` here, `:trigger_type` in the New
+  workflow form (`MishkaAutomation.Resources.Fragments.WorkflowAdmin`). The builder Inspector's
+  Setup of an event trigger (`MishkaAutomation.Builder.StepSetup`, opened with the event's
+  `settings_module`) holds the event in its settings and has no type field.
+  """
+  @spec event_fields?(map(), atom()) :: boolean()
+  def event_fields?(state, kind \\ :kind)
+
+  def event_fields?(%{defaults: %{settings_module: @event_settings}} = state, _kind),
+    do: picked_fields(state) != []
+
+  def event_fields?(state, kind),
+    do: FormState.value(state, kind, nil) == "event" and picked_fields(state) != []
 
   @doc """
   The sentence under the event's settings naming the fields the picked event hands a run, which
-  "Only when" and the steps read (`MishkaAutomation.Triggers.Events.field_paths/1`).
+  "Only when" and the steps read (`MishkaAutomation.Triggers.Events.field_paths/1`), in the
+  Triggers tab's window, the New workflow form and the builder Inspector alike.
   """
   @spec event_fields(map()) :: String.t()
   def event_fields(state) do
@@ -348,11 +362,28 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   end
 
   defp picked_fields(state) do
-    case FormState.value(state, :event, "") do
+    case picked_event(state) do
       "" -> []
       event -> MishkaAutomation.Triggers.Events.field_paths(event)
     end
   end
+
+  defp picked_event(%{defaults: %{settings_module: @event_settings} = defaults} = state) do
+    typed =
+      case state do
+        %{form: %Phoenix.HTML.Form{} = form} -> Phoenix.HTML.Form.input_value(form, :settings)
+        _none -> nil
+      end
+
+    case {MishkaAutomation.Shapes.to_data(typed),
+          MishkaAutomation.Shapes.to_data(defaults[:settings])} do
+      {%{"event" => event}, _kept} when is_binary(event) and event != "" -> event
+      {_typed, %{"event" => event}} when is_binary(event) -> event
+      _none -> ""
+    end
+  end
+
+  defp picked_event(state), do: FormState.value(state, :event, "")
 
   @doc """
   What the form starts from: a new trigger with the site's defaults, or `trigger`'s own values.

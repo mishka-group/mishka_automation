@@ -1154,6 +1154,31 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-role=automation-info]", "presses Run now")
     end
 
+    test "a picked CMS event names the fields it hands the run, as the Triggers tab does", ctx do
+      view = ctx.conn |> new_window() |> pick_site(ctx.site) |> go_to("trigger")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"trigger_type" => "event"}})
+
+      refute has_element?(view, "[data-role=automation-info]", "This event hands the run")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{
+        "form" => %{"trigger_type" => "event", "event" => "cms_core:media:any_create"}
+      })
+
+      assert has_element?(view, "[data-role=automation-info]", "This event hands the run")
+      assert has_element?(view, "[data-role=automation-info]", "name")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"trigger_type" => "manual"}})
+
+      refute has_element?(view, "[data-role=automation-info]", "This event hands the run")
+    end
+
     test "a signal's name starts empty with an example to follow, so what is typed is all it holds",
          ctx do
       view =

@@ -1018,6 +1018,28 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert kept_event(workflow) == "cms_core:media:after_update"
     end
 
+    test "says under the event the fields it hands the run, as the Triggers tab does", ctx do
+      workflow = event_workflow(ctx)
+      {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id, step: "trigger"))
+
+      note = "[data-testid=trigger-setup] [data-role=automation-info]"
+      assert has_element?(view, note, "This event hands the run")
+      assert view |> element(note) |> render() =~ "name"
+
+      picker =
+        "[data-testid=trigger-setup] [id='search-select-trigger-setup-event-settings.event']"
+
+      view
+      |> element(picker)
+      |> render_hook("relation_select", %{
+        "filter" => "settings.event",
+        "id" => "cms_core:media:any_create"
+      })
+
+      assert kept_event(workflow) == "cms_core:media:any_create"
+      assert has_element?(view, note, "This event hands the run")
+    end
+
     test "an event no extension offers any more stays chosen under its key", ctx do
       gone =
         put_in(

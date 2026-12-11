@@ -34,7 +34,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   who picks its site in the Site field whatever number of sites there is, in five tabs: Start, Basics, Trigger, Trust and
   People. Trust ends with "Try it in the sandbox first" (on: the draft's to-do asks for a sandbox
   try before it is published, `MishkaAutomation.Workflow.ToDo.sandbox_first?/1`), and People holds
-  "Tell the owner", the workflow's `tell_owner`. A choice that needs a word of explanation (starting empty, starting by hand) has it in a
+  "Tell the owner", the workflow's `tell_owner`. A choice that needs a word of explanation (starting empty, starting by hand, the fields
+  a picked CMS event hands the run, as the Triggers tab says them) has it in a
   `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
   writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
 
@@ -508,6 +509,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           end
 
           show_when fn state -> FormState.value(state, :trigger_type, "manual") == "manual" end
+        end
+
+        notice :event_fields do
+          position {:after_group, :trigger}
+          type :neutral
+          content &MishkaAutomation.Triggers.TriggerForm.event_fields/1
+          show_when &MishkaAutomation.Triggers.TriggerForm.event_fields?(&1, :trigger_type)
         end
       end
 

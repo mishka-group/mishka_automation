@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Builder.StepSetup do
   the type's guarded_struct (`MishkaCmsCoreWeb.Forms.GuardedKeys`) or the keys the type names
   itself (`setup_keys/1`), saved as you type (`MishkaAutomation.Builder.Typed`). The form is
   opened with `settings_module`, `step_type` and the step's `settings` in its defaults, and `path` when the settings sit elsewhere in the node's data (the
-  trigger's, `["trigger", "settings"]`).
+  trigger's, `["trigger", "settings"]`). Under a CMS event trigger's settings a note names the
+  fields the picked event hands the run (`MishkaAutomation.Triggers.TriggerForm.event_fields/1`).
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
@@ -38,6 +39,15 @@ defmodule MishkaAutomation.Builder.StepSetup do
           ui do
             label fn -> dgettext("mishka_gervaz", "What it does") end
           end
+        end
+      end
+
+      layout do
+        notice :event_fields do
+          position :before_submit
+          type :neutral
+          content &MishkaAutomation.Triggers.TriggerForm.event_fields/1
+          show_when &MishkaAutomation.Triggers.TriggerForm.event_fields?/1
         end
       end
 
