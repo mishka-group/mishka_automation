@@ -140,8 +140,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
          socket,
          :ok,
          cap_done(saved.memory_at_once),
-         undo: {:memory_cap, saved.workflow_id, saved.before},
-         ms: @undo_ms
+         undo: {:memory_cap, saved.workflow_id, saved.before}
        )}
 
   defp info({:toast_undo, {:memory_cap, id, before}}, socket),
