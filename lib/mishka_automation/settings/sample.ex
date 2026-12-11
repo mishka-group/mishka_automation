@@ -179,76 +179,64 @@ defmodule MishkaAutomation.Settings.Sample do
   def jobs do
     [
       job(
-        "default",
-        gettext("Default"),
-        gettext("any AI step that does not choose"),
-        "spark",
-        :l,
-        "claude-opus-5-5",
-        2,
-        "claude-sonnet-5-5",
-        1204
+        id: "default",
+        name: gettext("Default"),
+        sub: gettext("any AI step that does not choose"),
+        icon: "spark",
+        tone: :l,
+        model: "claude-opus-5-5",
+        effort: 2,
+        fallback: "claude-sonnet-5-5",
+        calls: 1204
       ),
       job(
-        "fast",
-        gettext("Fast and cheap"),
-        gettext("classify, extract, route"),
-        "bolt",
-        :g,
-        "claude-haiku-5-5",
-        1,
-        "claude-sonnet-5-5",
-        9880
+        id: "fast",
+        name: gettext("Fast and cheap"),
+        sub: gettext("classify, extract, route"),
+        icon: "bolt",
+        tone: :g,
+        model: "claude-haiku-5-5",
+        effort: 1,
+        fallback: "claude-sonnet-5-5",
+        calls: 9880
       ),
       job(
-        "writing",
-        gettext("Writing"),
-        gettext("drafts and replies"),
-        "edit",
-        :a,
-        "claude-sonnet-5-5",
-        2,
-        "claude-opus-5-5",
-        2311
+        id: "writing",
+        name: gettext("Writing"),
+        sub: gettext("drafts and replies"),
+        icon: "edit",
+        tone: :a,
+        model: "claude-sonnet-5-5",
+        effort: 2,
+        fallback: "claude-opus-5-5",
+        calls: 2311
       ),
       job(
-        "hard",
-        gettext("Hardest work"),
-        gettext("planning and long agent steps"),
-        "trend",
-        :b,
-        "claude-fable-5-2",
-        3,
-        "claude-opus-5-5",
-        96
+        id: "hard",
+        name: gettext("Hardest work"),
+        sub: gettext("planning and long agent steps"),
+        icon: "trend",
+        tone: :b,
+        model: "claude-fable-5-2",
+        effort: 3,
+        fallback: "claude-opus-5-5",
+        calls: 96
       ),
       job(
-        "judge",
-        gettext("Judge"),
-        gettext("must differ from the writer"),
-        "beaker",
-        :r,
-        "claude-opus-5-5",
-        2,
-        "stop",
-        640
+        id: "judge",
+        name: gettext("Judge"),
+        sub: gettext("must differ from the writer"),
+        icon: "beaker",
+        tone: :r,
+        model: "claude-opus-5-5",
+        effort: 2,
+        fallback: "stop",
+        calls: 640
       )
     ]
   end
 
-  # credo:disable-for-next-line Credo.Check.Refactor.FunctionArity
-  defp job(id, name, sub, icon, tone, model, effort, fallback, calls),
-    do: %{
-      id: id,
-      name: name,
-      sub: sub,
-      icon: icon,
-      tone: tone,
-      model: model,
-      effort: effort,
-      fallback: fallback,
-      calls: calls
-    }
+  defp job(fields), do: Map.new(fields)
 
   @doc "The words of an effort, 1 to 4."
   @spec effort(1..4) :: String.t()
