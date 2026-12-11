@@ -52,7 +52,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   @window "people-access-window"
   @kinds ~w(all makers approvers)
-  @undo_ms 10_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -271,8 +270,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       |> Toast.push(:ok, text,
         undo: {:access, saved},
         navigate: Routes.person_path(saved.user_id),
-        link_label: gettext("Open them"),
-        ms: @undo_ms
+        link_label: gettext("Open them")
       )
       |> refresh()
 

@@ -69,7 +69,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   @window "person-access-window"
   @drawer "person-drawer"
   @tabs ~w(overview made activity)
-  @undo_ms 10_000
   @failed_event [:mishka_cms, :automation_person, :read_failed]
   @panels %{
     cards: :cards,
@@ -548,8 +547,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           |> Toast.push(
             :ok,
             gettext("%{name} has no role in Automation any more.", name: found.person.name),
-            undo: {:give_back, removal.id},
-            ms: @undo_ms
+            undo: {:give_back, removal.id}
           )
           |> refresh()
 
@@ -622,7 +620,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       socket
       |> Windows.close(@window)
       |> assign(:form, nil)
-      |> Toast.push(:ok, text, undo: {:access, saved}, ms: @undo_ms)
+      |> Toast.push(:ok, text, undo: {:access, saved})
       |> refresh()
 
     {:noreply, new_socket}

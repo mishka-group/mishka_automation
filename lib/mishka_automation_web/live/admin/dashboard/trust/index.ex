@@ -94,7 +94,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @record "trust-record-window"
   @expiry "trust-expiry-window"
   @block "trust-block-window"
-  @undo_ms 10_000
   @views ~w(month today model)
   @kinds ~w(raised dropped refused)
   @periods ~w(today month)
@@ -604,7 +603,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
       socket
       |> assign(:answered, %{card: done, request: request})
-      |> Toast.push(:ok, said.(request), undo: {:undo_answer, done.id}, ms: @undo_ms)
+      |> Toast.push(:ok, said.(request), undo: {:undo_answer, done.id})
       |> push_patch(to: page_path(socket, %{"request" => nil}))
       |> refresh()
     else

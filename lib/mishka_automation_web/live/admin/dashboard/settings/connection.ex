@@ -90,7 +90,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   @secret "connection-secret-window"
   @call "connection-call-drawer"
   @inline "connection-page-form"
-  @undo_ms 10_000
 
   @impl true
   def mount(_params, _session, socket) do
@@ -395,10 +394,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         {:ok, changed} ->
           socket
           |> put(changed)
-          |> Toast.push(:info, reminded(changed, socket.assigns.zone),
-            undo: :forget_reminder,
-            ms: @undo_ms
-          )
+          |> Toast.push(:info, reminded(changed, socket.assigns.zone), undo: :forget_reminder)
 
         {:error, error} ->
           Toast.push(socket, :error, refusal(error))
