@@ -294,6 +294,7 @@ defmodule MishkaAutomation.Workflow do
       validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
+      validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
       change Changes.PutOwner
@@ -376,6 +377,7 @@ defmodule MishkaAutomation.Workflow do
       validate {MishkaAutomation.Resources.Validations.SitePeople, field: :answered_by}
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
+      validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
       change Changes.PutOwner
@@ -393,6 +395,7 @@ defmodule MishkaAutomation.Workflow do
       validate attribute_does_not_equal(:state, :archived)
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
+      validate MishkaAutomation.Resources.Validations.MemoryOn
 
       argument :stamp, :integer do
         description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."
@@ -412,6 +415,7 @@ defmodule MishkaAutomation.Workflow do
       validate attribute_does_not_equal(:state, :archived)
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
+      validate MishkaAutomation.Resources.Validations.MemoryOn
 
       argument :stamp, :integer do
         description "The `draft_revision` the saved draft descends from: when given, a workflow holding another one refuses the save."

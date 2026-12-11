@@ -23,7 +23,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       then;
     * `tell_owner`: how its owner hears about failures and held runs;
     * `max_parallel_runs`, `step_retries` and `keep_days`: runs at the same time, the tries of a
-      step that is safe to repeat, and how long run records are kept.
+      step that is safe to repeat, and how long run records are kept;
+    * `run_mode`: durable or memory (ADR 0015, `MishkaAutomation.Memory`). Unlike the others it
+      holds from the next publish, which writes it into the version (`limits.run_mode`), so a
+      version keeps the mode it was published with; `live_mode` is the live version's. Memory
+      is refused on a site a master has not turned it on for
+      (`MishkaAutomation.Resources.Validations.MemoryOn`). The builder's draft carries it as
+      `limits.run_mode`, which `:save_draft` moves here as it does `max_run_seconds`.
 
   `:update_settings` saves them with the name, the sentence of what it does and the owner
   (publisher). Moving it to another project stays `:move`, asked first on the page.
@@ -72,7 +78,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :tell_owner,
         :max_parallel_runs,
         :step_retries,
-        :keep_days
+        :keep_days,
+        :run_mode
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -87,6 +94,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:max_parallel_runs, [1, 5, 20, 100])
       validate one_of(:step_retries, [0, 2, 5])
       validate one_of(:keep_days, [30, 90, 365])
+      validate MishkaAutomation.Resources.Validations.MemoryOn
       change Changes.PutSettings
       change Changes.PutOwner
     end
@@ -106,7 +114,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
         :tell_owner,
         :max_parallel_runs,
         :step_retries,
-        :keep_days
+        :keep_days,
+        :run_mode
       ]
 
       argument :description, :string, constraints: [max_length: 200]
@@ -121,6 +130,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       validate one_of(:max_parallel_runs, [1, 5, 20, 100])
       validate one_of(:step_retries, [0, 2, 5])
       validate one_of(:keep_days, [30, 90, 365])
+      validate MishkaAutomation.Resources.Validations.MemoryOn
       change Changes.PutSettings
       change Changes.PutOwner
     end
@@ -321,6 +331,24 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   end
 
   attributes do
+    attribute :run_mode, :atom do
+      allow_nil? false
+      default :durable
+      public? true
+      constraints one_of: [:durable, :memory]
+
+      description "How its next published version runs: `:durable` (a journal of rows and jobs) or `:memory` (one task, no rows, lost if the server stops; ADR 0015)."
+    end
+
+    attribute :live_mode, :atom do
+      allow_nil? false
+      default :durable
+      public? true
+      constraints one_of: [:durable, :memory]
+
+      description "How its live version runs: the run mode it was published with."
+    end
+
     attribute :max_run_seconds, :integer do
       public? true
       constraints min: 0, max: 2_592_000

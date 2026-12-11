@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   ├── steps     id, type, name, settings by step type,   (MishkaAutomation.Workflow.Step)
   │             retry, timeout, position on the canvas
   ├── edges     from, to, on, max_visits                 (MishkaAutomation.Workflow.Edge)
-  ├── limits    autonomy level, run time, step count, cost
+  ├── limits    autonomy level, run time, step count, cost, run mode (durable or memory)
   ├── groups    the Builder's groups the steps came from   (MishkaAutomation.Workflow.Draft.Group)
   ├── pipes     the Builder's pipes the edges came from    (MishkaAutomation.Workflow.Draft.Pipe)
   └── metadata  free-form, keys kept as given
@@ -158,6 +158,42 @@ defmodule MishkaAutomation.Workflow.Definition do
       field :group_defaults, map(),
         doc:
           "Rules every group of this workflow takes when it sets none (`MishkaAutomation.Workflow.GroupRules`)."
+
+      field :run_mode, String.t(),
+        default: "durable",
+        derives: "sanitize(trim, downcase) validate(enum=String[durable::memory])",
+        doc:
+          "How its runs run: `durable` (rows, jobs, waits) or `memory` (one task, no row; `MishkaAutomation.Memory`, ADR 0015)."
+
+      sub_field :memory, struct(),
+        doc:
+          "How a memory run is kept and refused; nil takes every default (`MishkaAutomation.Memory.Plan`)." do
+        field :on_full, String.t(),
+          default: "reject",
+          derives: "sanitize(trim, downcase) validate(enum=String[reject::spill])",
+          doc:
+            "What a start the limits refuse does: `reject` (counted, dropped) or `spill` (a durable run)."
+
+        field :keep_failures, integer(),
+          default: 50,
+          derives: "validate(integer, min_len=1, max_len=200)",
+          doc: "How many of its last failures this node keeps in memory."
+
+        field :keep_failure_input, boolean(),
+          default: false,
+          derives: "validate(boolean)",
+          doc: "Whether a kept failure keeps the run's input too (personal data held in memory)."
+
+        field :sample_every, integer(),
+          default: 1000,
+          derives: "validate(integer, min_len=1, max_len=1000000)",
+          doc: "One run in this many is written down as a real run row."
+
+        field :step_events, boolean(),
+          default: false,
+          derives: "validate(boolean)",
+          doc: "Whether each step sends its own telemetry event (a debug option)."
+      end
     end
   end
 

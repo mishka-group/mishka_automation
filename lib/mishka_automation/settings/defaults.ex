@@ -14,11 +14,14 @@ defmodule MishkaAutomation.Settings.Defaults do
         loops: [default: 2, max: 5],
         ceilings: [max_parallel: 50, max_items: 10_000, max_depth: 5, max_branches: 100_000,
                    loops: 100, max_starts: 20, script_ms: 10_000, script_mb: 64,
-                   event_depth: 10],
+                   event_depth: 10, memory_at_once_node: 10_000, memory_share: 30,
+                   memory_per_second: 20_000],
         engine: [slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500],
         runs: [max_seconds: 86_400, count_waiting: false, at_once: 20, steps_at_once: 4,
                signal_depth: 5, event_depth: 3],
-        scripts: [max_ms: 1000, max_mb: 16]
+        scripts: [max_ms: 1000, max_mb: 16],
+        memory: [at_once: 500, per_second: 2_000, max_run_ms: 10_000, max_delay_ms: 5_000,
+                 max_loops: 10, max_input_kb: 256]
 
       defmodule MyExtension.AutomationLimits do
         use MishkaInstaller.Event.Hook, event: "automation:limits", initial: %{priority: 50}
@@ -54,6 +57,15 @@ defmodule MishkaAutomation.Settings.Defaults do
   may use (`MishkaAutomation.Script`): 1 s and 16 MB, which a site sets on the Settings page
   (`automation.scripts.max_ms`, `automation.scripts.max_mb`), never above the `script_ms` and
   `script_mb` ceilings (10 s, 64 MB). A script step may ask for less, never for more.
+
+  `memory` holds the limits of memory runs (`MishkaAutomation.Memory`, ADR 0015): how many of a
+  site's run at once on this node (`at_once`, 500) and start in one second (`per_second`, 2,000),
+  which a site sets on the Settings page (`automation.memory.at_once`,
+  `automation.memory.per_second`), how long one may take (`max_run_ms`, 10 s), the longest Wait
+  step and retry pause one may sleep (`max_delay_ms`, 5 s), the runs of a loop (`max_loops`, 10)
+  and the largest input (`max_input_kb`, 256). A site's in flight never pass `memory_share`
+  percent (30) of the node's `memory_at_once_node` (10,000) nor its starts a second
+  `memory_per_second` (20,000), so one site never holds the whole node (`memory/1`).
 
   `runs.signal_depth` is how long a chain of workflows that start each other with "Send a
   signal" may grow (`MishkaAutomation.StepType.Signal`): a signal deeper than it is refused, so
@@ -93,7 +105,10 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_starts: 20,
     script_ms: 10_000,
     script_mb: 64,
-    event_depth: 10
+    event_depth: 10,
+    memory_at_once_node: 10_000,
+    memory_share: 30,
+    memory_per_second: 20_000
   }
   @engine %{slice_seconds: 600, attempt_max_seconds: 1200, job_timeout_seconds: 1500}
   @runs %{
@@ -105,6 +120,14 @@ defmodule MishkaAutomation.Settings.Defaults do
     event_depth: 3
   }
   @scripts %{max_ms: 1000, max_mb: 16}
+  @memory %{
+    at_once: 500,
+    per_second: 2_000,
+    max_run_ms: 10_000,
+    max_delay_ms: 5_000,
+    max_loops: 10,
+    max_input_kb: 256
+  }
 
   @keys %{
     max_seconds: "automation.runs.max_seconds",
@@ -115,7 +138,9 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_items: "automation.groups.max_items",
     max_starts: "automation.groups.max_starts",
     script_ms: "automation.scripts.max_ms",
-    script_mb: "automation.scripts.max_mb"
+    script_mb: "automation.scripts.max_mb",
+    memory_at_once: "automation.memory.at_once",
+    memory_per_second: "automation.memory.per_second"
   }
 
   @typedoc "Every default and ceiling, after the config and the event."
@@ -125,7 +150,8 @@ defmodule MishkaAutomation.Settings.Defaults do
           ceilings: map(),
           engine: map(),
           runs: map(),
-          scripts: map()
+          scripts: map(),
+          memory: map()
         }
 
   @doc "The event a plugin changes the defaults and ceilings on."
@@ -157,13 +183,18 @@ defmodule MishkaAutomation.Settings.Defaults do
         :scripts
         |> configured(@scripts)
         |> put_set(:max_ms, set(:script_ms, site_id))
-        |> put_set(:max_mb, set(:script_mb, site_id))
+        |> put_set(:max_mb, set(:script_mb, site_id)),
+      memory:
+        :memory
+        |> configured(@memory)
+        |> put_set(:at_once, set(:memory_at_once, site_id))
+        |> put_set(:per_second, set(:memory_per_second, site_id))
     }
 
     @event
     |> MishkaInstaller.Event.Hook.call(data)
     |> answered(data)
-    |> Map.take([:groups, :loops, :ceilings, :engine, :runs, :scripts])
+    |> Map.take([:groups, :loops, :ceilings, :engine, :runs, :scripts, :memory])
   end
 
   @doc """
@@ -186,8 +217,8 @@ defmodule MishkaAutomation.Settings.Defaults do
 
   @doc """
   The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
-  `:at_once`, `:steps_at_once`, `:event_depth`, `:max_items`, `:max_starts`, `:script_ms` and
-  `:script_mb`.
+  `:at_once`, `:steps_at_once`, `:event_depth`, `:max_items`, `:max_starts`, `:script_ms`,
+  `:script_mb`, `:memory_at_once` and `:memory_per_second`.
   """
   @spec setting_keys() :: %{atom() => String.t()}
   def setting_keys, do: @keys
@@ -204,7 +235,8 @@ defmodule MishkaAutomation.Settings.Defaults do
       ceilings: configured(:ceilings, @ceilings),
       engine: configured(:engine, @engine),
       runs: configured(:runs, @runs),
-      scripts: configured(:scripts, @scripts)
+      scripts: configured(:scripts, @scripts),
+      memory: configured(:memory, @memory)
     }
   end
 
@@ -285,6 +317,25 @@ defmodule MishkaAutomation.Settings.Defaults do
        do: reply
 
   defp answered(_reply, data), do: data
+
+  @doc """
+  The memory-run limits of `site_id` (`MishkaAutomation.Memory`): its `at_once`, never above
+  `memory_share` percent of the node's `memory_at_once_node`, its `per_second`, never above
+  `memory_per_second`, the node's cap (`node`) and the rest of `memory` as they are.
+  """
+  @spec memory(String.t() | nil) :: map()
+  def memory(site_id) do
+    %{memory: memory, ceilings: ceilings} = get(site_id)
+    node = Map.get(ceilings, :memory_at_once_node, 10_000)
+    share = max(div(node * Map.get(ceilings, :memory_share, 30), 100), 1)
+
+    Map.merge(memory, %{
+      at_once: memory.at_once |> min(share) |> max(1),
+      per_second:
+        memory.per_second |> min(Map.get(ceilings, :memory_per_second, 20_000)) |> max(1),
+      node: node
+    })
+  end
 
   @doc "`value` held to the ceiling `key`."
   @spec clamp(integer() | nil, atom(), t()) :: integer() | nil

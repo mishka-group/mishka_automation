@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Application do
   registry a job lends the person a run's steps act as through (`MishkaAutomation.Engine.Actor`), the task
   supervisor every Lua script runs under (`MishkaAutomation.Script`), the one every step that is
   harmless to repeat runs under (`MishkaAutomation.Engine.Steps`, `MishkaAutomation.Engine.Piece`), the writer of agent receipts
-  (`MishkaAutomation.Receipts.Writer`), the taps on the CMS events a trigger listens on
+  (`MishkaAutomation.Receipts.Writer`), the run supervisors, admission and caches of memory runs
+  (`MishkaAutomation.Memory.children/0`), the taps on the CMS events a trigger listens on
   (`MishkaAutomation.Triggers.Taps`), and the bridges that turn listed telemetry events and PubSub messages into signals
   (`MishkaAutomation.Triggers.Bridges`). It also attaches the telemetry handler that reports how
   long each job of an Automation queue waited (`MishkaAutomation.Engine.QueueTime`).
@@ -133,6 +134,7 @@ defmodule MishkaAutomation.Application do
         {Task.Supervisor, name: MishkaAutomation.Engine.Steps},
         MishkaAutomation.Receipts.Writer
       ] ++
+        MishkaAutomation.Memory.children() ++
         MishkaAutomation.Triggers.Taps.children() ++
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()
 

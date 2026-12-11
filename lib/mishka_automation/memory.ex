@@ -1,0 +1,290 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Memory do
+  @moduledoc """
+  Memory runs (#142, ADR 0015): the second run mode. A workflow whose `limits.run_mode` is
+  `"memory"` runs each start as one task that walks its published version's plan
+  (`MishkaAutomation.Memory.Plan`, `MishkaAutomation.Memory.Run`) and ends. It writes no `Run`,
+  `StepRun`, `Wait` or `Branch` row, queues no Oban job and starts no Durable execution, so a
+  node runs thousands at once for workflows that are short, never wait for a person and need not
+  outlive a restart.
+
+  ## Starting one
+
+  `start/3` runs in the caller's process (a webhook request, an event hook) and never waits for a
+  process: it reads the site's switch and limits from the settings cache, takes a place
+  (`MishkaAutomation.Memory.Admission.take/2`, atomic ETS counters) and starts the run's task
+  under `MishkaAutomation.Memory.Runs`, a `PartitionSupervisor` of `Task.Supervisor`s (one a
+  scheduler, so no one supervisor's mailbox is the limit). `call/3` does the same and waits for
+  the run's answer, for a caller that answers with it (a webhook's `respond: "output"`).
+
+  A start is refused, and nothing runs, with:
+
+    * `:off`: a master has not turned memory runs on for the site (`sites_key/0`, Global
+      settings, as a script language is);
+    * `:not_memory_capable`: the version does not build a plan, or the workflow's level is below
+      the lowest at which no step asks a person (`Plan.min_level`);
+    * `:too_large`: the input is over `memory.max_input_kb`;
+    * `:rate_limit`, `:site_limit`, `:node_limit`: a limit of
+      `MishkaAutomation.Settings.Defaults.memory/1` was full.
+
+  ## The run's task
+
+  It caps its own heap (the site's `scripts.max_mb`, killed past it), runs the plan within
+  `memory.max_run_ms` (or the workflow's shorter `max_run_seconds`), counts its outcome, keeps a
+  failure in the workflow's ring and, now and then, a sample row
+  (`MishkaAutomation.Memory.Stats`), answers a waiting caller and gives its place back in its
+  `after`. A task killed from outside gives it back through the admission sweep, which also
+  kills a run a second past its deadline.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_memory, :run, :start | :stop | :exception]` (a
+      `:telemetry.span/3`) with `:site_id`, `:workflow_id`, `:version_id`, `:run_key` and
+      `:start_key`; `:stop` adds `:outcome` (`:ok`, `:failed`, `:timeout`, `:over_budget`) and
+      `:steps`;
+    * `[:mishka_cms, :automation_memory, :run, :rejected]`, `%{count: 1}`, with `:site_id`,
+      `:workflow_id` and `:reason`;
+    * `[:mishka_cms, :automation_memory, :step, :stop]` with `:site_id`, `:workflow_id`,
+      `:step_id` and `:outcome`, only for a workflow that asks for step events
+      (`limits.memory.step_events`);
+    * `[:mishka_cms, :automation_memory, :admission, :level]`, each second, `%{in_flight: n}`
+      with `:sites`, each site's in flight.
+
+  Their metadata never holds an input, a setting or a secret.
+
+  ## What a crash loses
+
+  A memory run is at most once from our side. When the node stops (a crash, a deploy) these are
+  lost, with no retry and no resume:
+
+    * the runs in flight; a caller waiting for an answer sees its connection drop and tries again
+      with the same event id, which the run hands its steps in their keys;
+    * the counts not yet written (up to a minute of `MishkaAutomation.MemoryStat`);
+    * the ring of last failures, and the samples not yet written (up to a second).
+
+  A run that was not sampled has no page.
+
+  Limits are counted per node: on a cluster a site's real cap is its limit times the nodes its
+  starts reach.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Memory.{Admission, Plan, Run, Stats}
+  alias MishkaAutomation.Settings.Defaults
+  alias MishkaCmsCore.Settings
+
+  @runs MishkaAutomation.Memory.Runs
+  @span [:mishka_cms, :automation_memory, :run]
+  @rejected [:mishka_cms, :automation_memory, :run, :rejected]
+  @sites "automation.memory.sites"
+  @grace_ms 1_000
+
+  @typedoc "Why a start was refused."
+  @type refusal ::
+          :off | :not_memory_capable | :too_large | :rate_limit | :site_limit | :node_limit
+
+  @doc "The children the application starts for memory runs: the run supervisors, then the admission."
+  @spec children() :: [Supervisor.child_spec() | {module(), term()}]
+  def children do
+    [
+      {PartitionSupervisor,
+       child_spec: {Task.Supervisor, max_children: 2_000},
+       name: @runs,
+       partitions: System.schedulers_online()},
+      Admission
+    ]
+  end
+
+  @doc "The master-only setting that lists the sites memory runs are on for."
+  @spec sites_key() :: String.t()
+  def sites_key, do: @sites
+
+  @doc "Whether memory runs are on for `site_id`: a master named it in `sites_key/0`. Read from the settings cache."
+  @spec on?(String.t() | nil) :: boolean()
+  def on?(site_id),
+    do: is_binary(site_id) and site_id in List.wrap(Settings.get(@sites, []))
+
+  @doc """
+  Starts a memory run of `plan` with `input`, and answers at once: `{:ok, %{key:, pid:}}` or
+  `{:error, refusal}`. `opts`:
+
+    * `:start_key`, the start it begins at (the main one when not given), `:start_type` its
+      trigger's type and `:started_by_kind` what started it (`:webhook`, `:event`, `:person`);
+    * `:key`, the run's key, its steps' keys begin with (an event id, so a caller that tries again
+      sends the same one); a new one when not given;
+    * `:level`, the workflow's level now; `:actor`, the person it acts as (nil for a trigger);
+    * `:reply_to`, `{pid, ref}` sent `{ref, outcome, answer}` when the run ends (`call/3`).
+  """
+  @spec start(Plan.t(), map(), keyword()) :: {:ok, map()} | {:error, refusal()}
+  def start(%Plan{site_id: site_id} = plan, input, opts \\ []) do
+    limits = Defaults.memory(site_id)
+
+    with :ok <- switched(on?(site_id)),
+         :ok <- level(plan, opts[:level]),
+         :ok <- fits(input, limits),
+         :ok <- Admission.take(site_id, limits) do
+      begin(plan, input, opts, limits)
+    else
+      {:error, reason} -> rejected(plan, reason)
+    end
+  end
+
+  defp switched(true), do: :ok
+  defp switched(false), do: {:error, :off}
+
+  defp level(%Plan{min_level: min}, level) when is_integer(level) and level < min,
+    do: {:error, :not_memory_capable}
+
+  defp level(_plan, _level), do: :ok
+
+  defp fits(input, limits) do
+    case :erlang.external_size(input) > limits.max_input_kb * 1024 do
+      true -> {:error, :too_large}
+      false -> :ok
+    end
+  end
+
+  @doc "Counts and tells a refused start of `plan`'s workflow, and answers `{:error, reason}`."
+  @spec rejected(Plan.t() | map(), refusal()) :: {:error, refusal()}
+  def rejected(plan, reason) do
+    Stats.refused(plan.workflow_id, plan.site_id)
+
+    :telemetry.execute(@rejected, %{count: 1}, %{
+      site_id: plan.site_id,
+      workflow_id: plan.workflow_id,
+      reason: reason
+    })
+
+    {:error, reason}
+  end
+
+  defp begin(plan, input, opts, limits) do
+    key = opts[:key] || Ecto.UUID.generate()
+    deadline = System.monotonic_time(:millisecond) + run_ms(plan, limits)
+
+    ctx = %{
+      key: key,
+      site_id: plan.site_id,
+      actor: opts[:actor],
+      deadline: deadline,
+      max_delay_ms: limits.max_delay_ms,
+      start_key: opts[:start_key] || "trigger",
+      start_type: opts[:start_type]
+    }
+
+    meta = %{
+      key: key,
+      input: input,
+      start_key: ctx.start_key,
+      started_by_kind: opts[:started_by_kind],
+      level: opts[:level],
+      reply_to: opts[:reply_to]
+    }
+
+    heap = Defaults.get(plan.site_id).scripts.max_mb
+
+    started =
+      Task.Supervisor.start_child(
+        {:via, PartitionSupervisor, {@runs, key}},
+        fn -> run(plan, input, ctx, meta, heap) end,
+        restart: :temporary
+      )
+
+    case started do
+      {:ok, pid} ->
+        Admission.track(pid, plan.site_id, deadline + @grace_ms)
+        {:ok, %{key: key, pid: pid}}
+
+      {:error, _full} ->
+        Admission.release(plan.site_id)
+        rejected(plan, :node_limit)
+    end
+  end
+
+  defp run_ms(plan, limits) do
+    case get_in(plan.limits, ["max_run_seconds"]) do
+      seconds when is_integer(seconds) and seconds > 0 -> min(seconds * 1000, limits.max_run_ms)
+      _none -> limits.max_run_ms
+    end
+  end
+
+  defp run(plan, input, ctx, meta, heap_mb) do
+    words = div(max(heap_mb, 16) * 1_048_576, :erlang.system_info(:wordsize))
+    Process.flag(:max_heap_size, %{size: words, kill: true, error_logger: false})
+    started = System.monotonic_time(:millisecond)
+
+    span = %{
+      site_id: plan.site_id,
+      workflow_id: plan.workflow_id,
+      version_id: plan.version_id,
+      run_key: ctx.key,
+      start_key: ctx.start_key
+    }
+
+    try do
+      {outcome, answer} =
+        :telemetry.span(@span, span, fn ->
+          {outcome, answer} = Run.walk(plan, input, ctx)
+          {{outcome, answer}, Map.merge(span, %{outcome: outcome, steps: answer[:steps]})}
+        end)
+
+      ended(plan, outcome, answer, meta, System.monotonic_time(:millisecond) - started)
+    after
+      Admission.ended(self())
+    end
+  end
+
+  defp ended(plan, outcome, answer, meta, ms) do
+    Stats.count(plan, outcome, ms)
+    failed(outcome, plan, answer, meta)
+    Stats.sample(plan, outcome, answer, meta)
+    reply(meta.reply_to, outcome, answer)
+  end
+
+  defp failed(:ok, _plan, _answer, _meta), do: :ok
+  defp failed(outcome, plan, answer, meta), do: Stats.failed(plan, outcome, answer, meta)
+
+  defp reply({pid, ref}, outcome, answer), do: send(pid, {ref, outcome, answer})
+  defp reply(nil, _outcome, _answer), do: :ok
+
+  @doc """
+  Starts a memory run as `start/3` does and waits for its answer: `{outcome, answer}` from
+  `MishkaAutomation.Memory.Run.walk/3`, `{:crashed, %{error: sentence}}` when its task died (a
+  step raised, it went past its memory or its deadline), or `{:error, refusal}`. It waits on the
+  run's own message or its end, never on a timer of its own: the admission sweep ends a run a
+  second past its deadline.
+  """
+  @spec call(Plan.t(), map(), keyword()) ::
+          {Run.outcome() | :crashed, map()} | {:error, refusal()}
+  def call(%Plan{} = plan, input, opts \\ []) do
+    ref = make_ref()
+
+    case start(plan, input, Keyword.put(opts, :reply_to, {self(), ref})) do
+      {:ok, %{pid: pid}} -> await(ref, Process.monitor(pid))
+      {:error, _reason} = refused -> refused
+    end
+  end
+
+  defp await(ref, monitor) do
+    receive do
+      {^ref, outcome, answer} ->
+        Process.demonitor(monitor, [:flush])
+        {outcome, answer}
+
+      {:DOWN, ^monitor, :process, _pid, _reason} ->
+        receive do
+          {^ref, outcome, answer} -> {outcome, answer}
+        after
+          0 -> {:crashed, %{error: gettext("The run stopped before it answered."), step: nil}}
+        end
+    end
+  end
+
+  @doc "The last failures this node kept of `workflow_id` (`MishkaAutomation.Memory.Stats.failures/1`)."
+  @spec failures(String.t()) :: [map()]
+  defdelegate failures(workflow_id), to: Stats
+end

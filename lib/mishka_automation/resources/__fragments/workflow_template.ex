@@ -111,6 +111,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
 
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
+      validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
       change Changes.PutOwner
@@ -154,6 +155,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
 
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.StartDraft
+      validate MishkaAutomation.Resources.Validations.MemoryOn
       change relate_actor(:created_by, allow_nil?: true)
       change relate_actor(:owner, allow_nil?: true)
       change Changes.PutOwner

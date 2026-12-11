@@ -1,0 +1,240 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Memory.Run do
+  @moduledoc """
+  One memory run (#142, ADR 0015): walks a `MishkaAutomation.Memory.Plan` in the task it was
+  started in, calling each step type's `run/2` with the settings the plan built, and ends. It
+  writes no row, queues no job and starts no Durable execution.
+
+  It follows the rules of the durable walker (`MishkaAutomation.Engine.Walk`) a memory run can
+  keep:
+
+    * a step's outcome follows the edge with that `on`; with none, the run has ended, `:ok`;
+    * a failed step is tried again at once, at most twice in all
+      (`MishkaAutomation.Memory.Plan.retries/0`), unless it said another try fails the same way
+      or a repeat of it is unsafe (`MishkaAutomation.StepType.repeat/1`); then it follows its
+      `error` edge, or the run fails with its error;
+    * an edge with `max_visits` is taken at most that many times; one more goes to its
+      `exhausted_to`, ends the run when it says `ends_at_cap`, or fails it;
+    * a step reads `input`, `steps`, `trigger` and `round` (how many times it ran in this run),
+      and a step that keeps its rounds (`keep_rounds`) keeps each under `rounds`;
+    * a step that asks to wait until a time (Wait) sleeps in the task when that is within the
+      site's `memory.max_delay_ms`, and is called again with `:resume`; any other wait fails it;
+    * before each step the run's deadline and its `max_steps` are read; past either, it ends as
+      `:timeout` or `:over_budget`.
+
+  A step is handed the context a durable one is (`MishkaAutomation.Engine.Step.given/2`): the
+  run's key as `:run_id`, `:step_id`, `:visit`, its stable key `"<run>:<step>:<visit>"` as
+  `:key` (so a call that sends it lets the other side drop a repeat), `:site_id`, the person it
+  acts as (`:actor`) and `:memory` (`true`).
+
+  `walk/3` answers `{outcome, answer}`: `:ok` with the last step's output, `:failed`,
+  `:timeout` or `:over_budget` with the sentence, and the step it ended at.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Memory.Plan
+
+  @step_stop [:mishka_cms, :automation_memory, :step, :stop]
+
+  @typedoc "How a memory run ended."
+  @type outcome :: :ok | :failed | :timeout | :over_budget
+
+  @doc """
+  Walks `plan` from the entry of the start `ctx.start_key` with `input`. `ctx` holds `:key` (the
+  run's key), `:site_id`, `:actor`, `:deadline` (a monotonic millisecond), `:max_delay_ms` and
+  `:start_type`.
+  """
+  @spec walk(Plan.t(), map(), map()) :: {outcome(), map()}
+  def walk(%Plan{} = plan, input, ctx) do
+    state = %{
+      plan: plan,
+      ctx: ctx,
+      data: %{
+        "input" => input,
+        "steps" => %{},
+        "trigger" => %{"start" => ctx.start_key, "type" => ctx[:start_type]}
+      },
+      visits: %{},
+      edges: %{},
+      steps_done: 0,
+      max_steps: get_in(plan.limits, ["max_steps"]) || 1_000,
+      last: nil
+    }
+
+    case Map.get(plan.entries, ctx.start_key) do
+      nil -> {:failed, %{error: gettext("The workflow has no such start."), step: nil}}
+      entry -> step(state, entry)
+    end
+  end
+
+  defp step(state, id) do
+    cond do
+      System.monotonic_time(:millisecond) > state.ctx.deadline ->
+        {:timeout, %{error: gettext("The run ran past its time limit."), step: id}}
+
+      state.steps_done >= state.max_steps ->
+        {:over_budget, %{error: gettext("The run took more steps than it may."), step: id}}
+
+      true ->
+        visit = Map.get(state.visits, id, 0) + 1
+        state = %{state | visits: Map.put(state.visits, id, visit)}
+        step = Map.fetch!(state.plan.steps, id)
+        answer = attempt(step, state, visit, 1, nil)
+        events(state, step, answer)
+        answered(answer, step, state, visit)
+    end
+  end
+
+  defp attempt(step, state, visit, try, resume) do
+    data = Map.put(state.data, "round", visit)
+
+    %{settings: step.settings, input: data}
+    |> step.module.run(context(step, state, visit, resume))
+    |> answer()
+    |> again(step, state, visit, try)
+  end
+
+  defp context(step, state, visit, resume) do
+    key = state.ctx.key
+
+    %{
+      run_id: key,
+      step_id: step.id,
+      visit: visit,
+      key: "#{key}:#{step.id}:#{visit}",
+      site_id: state.ctx.site_id,
+      actor: state.ctx.actor,
+      memory: true
+    }
+    |> put_resume(resume)
+  end
+
+  defp put_resume(context, nil), do: context
+  defp put_resume(context, resume), do: Map.put(context, :resume, resume)
+
+  defp answer({:ok, %{outcome: outcome, output: output}}), do: {:done, outcome, output}
+  defp answer({:ok, %{wait: %{until: %DateTime{} = until}}}), do: {:sleep, until}
+
+  defp answer({:ok, %{wait: _wait}}),
+    do: {:final, gettext("The step waits for a person, which a memory run cannot.")}
+
+  defp answer({:ok, _other}), do: {:final, gettext("The step answered nothing the engine knows.")}
+
+  defp answer({:error, reason}) do
+    case Jido.Error.retryable?(reason) do
+      true -> {:failed, message(reason)}
+      false -> {:final, message(reason)}
+    end
+  end
+
+  defp again({:sleep, until}, step, state, visit, try) do
+    ms = DateTime.diff(until, DateTime.utc_now(), :millisecond)
+
+    case ms <= state.ctx.max_delay_ms do
+      true ->
+        Process.sleep(max(ms, 0))
+        attempt(step, state, visit, try, %{"timeout" => false})
+
+      false ->
+        {:final, gettext("A memory run waits at most %{ms} ms.", ms: state.ctx.max_delay_ms)}
+    end
+  end
+
+  defp again({:failed, _message}, %{tries: tries, unsafe: false} = step, state, visit, try)
+       when try < tries,
+       do: attempt(step, state, visit, try + 1, nil)
+
+  defp again(answer, _step, _state, _visit, _try), do: answer
+
+  defp answered({:done, outcome, output}, step, state, visit) do
+    state
+    |> put_step(step, outcome, output, visit)
+    |> follow(step.id, outcome)
+  end
+
+  defp answered({_failed, message}, step, state, visit) do
+    case Map.get(state.plan.edges, {step.id, "error"}) do
+      nil ->
+        {:failed, %{error: message, step: step.id}}
+
+      _edge ->
+        state
+        |> put_step(step, "error", %{"error" => message}, visit)
+        |> follow(step.id, "error")
+    end
+  end
+
+  defp put_step(state, step, outcome, output, visit) do
+    answer = %{"outcome" => outcome, "output" => output}
+
+    answer =
+      case step.keep_rounds do
+        true ->
+          kept = get_in(state.data, ["steps", step.id, "rounds"]) || []
+          Map.put(answer, "rounds", kept ++ [Map.put(answer, "round", visit)])
+
+        false ->
+          answer
+      end
+
+    %{
+      state
+      | data: put_in(state.data, ["steps", step.id], answer),
+        steps_done: state.steps_done + 1,
+        last: output
+    }
+  end
+
+  defp follow(state, from, outcome) do
+    case Map.get(state.plan.edges, {from, outcome}) do
+      nil -> {:ok, %{output: state.last, step: from, steps: state.steps_done}}
+      edge -> take(state, from, edge)
+    end
+  end
+
+  defp take(state, from, edge) do
+    key = {from, edge.to, edge.on}
+    taken = Map.get(state.edges, key, 0) + 1
+
+    case is_integer(edge.max_visits) and taken > edge.max_visits do
+      false ->
+        step(%{state | edges: Map.put(state.edges, key, taken)}, edge.to)
+
+      true when is_binary(edge.exhausted_to) ->
+        step(state, edge.exhausted_to)
+
+      true when edge.ends_at_cap ->
+        {:ok, %{output: state.last, step: from, steps: state.steps_done}}
+
+      true ->
+        {:failed,
+         %{
+           error:
+             gettext("The loop from %{from} to %{to} reached its limit.", from: from, to: edge.to),
+           step: from
+         }}
+    end
+  end
+
+  defp events(%{plan: %{memory: %{step_events: true}}} = state, step, answer) do
+    :telemetry.execute(@step_stop, %{}, %{
+      site_id: state.ctx.site_id,
+      workflow_id: state.plan.workflow_id,
+      step_id: step.id,
+      outcome: elem(answer, 0)
+    })
+  end
+
+  defp events(_state, _step, _answer), do: :ok
+
+  defp message(%{details: %{reason: reason}}) when is_map(reason) or is_binary(reason),
+    do: message(reason)
+
+  defp message(%{message: message}) when is_binary(message), do: message
+  defp message(message) when is_binary(message), do: message
+  defp message(reason), do: inspect(reason)
+end

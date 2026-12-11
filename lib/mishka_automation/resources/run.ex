@@ -252,6 +252,26 @@ defmodule MishkaAutomation.Run do
       change Changes.EnqueueAdvance
     end
 
+    create :keep_memory do
+      description "The engine keeps one memory run as a row, already ended (`MishkaAutomation.Memory`): one in `sample_every`, and the first failures of a minute."
+
+      accept [
+        :workflow_id,
+        :version_id,
+        :input,
+        :data,
+        :state,
+        :start_key,
+        :started_by_kind,
+        :error,
+        :steps_done,
+        :finished_at,
+        :level_at_start
+      ]
+
+      change set_attribute(:mode, :memory)
+    end
+
     create :master_start do
       description "Starts a run of a workflow of the site `site_id` (the workflow's) by hand: a master."
       accept [:workflow_id, :input, :sandbox, :reason, :stand_ins, :site_id]
@@ -440,7 +460,8 @@ defmodule MishkaAutomation.Run do
         :forget_pieces,
         :forget_again,
         :fail,
-        :release_all_held
+        :release_all_held,
+        :keep_memory
       ]),
       AshOban.Checks.AshObanInteraction
     ] do
@@ -470,7 +491,8 @@ defmodule MishkaAutomation.Run do
              :release,
              :release_held,
              :stop_children,
-             :release_all_held
+             :release_all_held,
+             :keep_memory
            ]) do
       forbid_if always()
     end
@@ -551,6 +573,15 @@ defmodule MishkaAutomation.Run do
     end
 
     attribute :sandbox, :boolean, allow_nil?: false, default: false, public?: true
+
+    attribute :mode, :atom do
+      allow_nil? false
+      public? true
+      default :durable
+      constraints one_of: [:durable, :memory]
+
+      description "How it ran: `:durable`, a run of rows and jobs, or `:memory`, a memory run kept as a sample after it ended (`MishkaAutomation.Memory`)."
+    end
 
     attribute :started_by_kind, :atom do
       allow_nil? false

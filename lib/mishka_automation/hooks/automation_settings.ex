@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   definition is never seeded, listed or drawn, so they are not drawn a second time on the CMS's
   settings page. Registered in `MishkaAutomation.Application`.
 
-  It also declares, for each script language that is not on by default
+  It also declares the master-only list of the sites that may run workflows in memory
+  (`MishkaAutomation.Memory.sites_key/0`, ADR 0015) and, for each script language that is not on by default
   (`MishkaAutomation.ScriptLanguage`, such as Elixir), the master-only list of the sites that may
   write it (`MishkaAutomation.ScriptLanguages.sites_key/1`, scope `:master`, site ids). It is not
   drawn on the CMS's settings page (`visible: false`), where it could only be typed as ids: a
@@ -52,8 +53,24 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         permission: @areas
       )
-      | language_sites()
+      | [memory_sites() | language_sites()]
     ]
+  end
+
+  defp memory_sites do
+    Settings.define(MishkaAutomation.Memory.sites_key(), :list,
+      default: [],
+      scope: :master,
+      category: "automation",
+      source: :plugin,
+      group: gettext_noop("Memory runs"),
+      validate: &site_ids?/1,
+      label: gettext_noop("Sites that may run workflows in memory"),
+      description:
+        gettext_noop(
+          "Site ids separated by commas. A memory run keeps no journal and is lost if the server stops, so only these sites may switch a workflow to memory; empty: no site."
+        )
+    )
   end
 
   defp language_sites do

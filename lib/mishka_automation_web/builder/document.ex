@@ -430,18 +430,19 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   @doc """
   The draft of `workflow` with its own run limit in `limits.max_run_seconds`, where the trigger's
-  part reads it: the limit is kept on the workflow (`MishkaAutomation.Workflow`'s
-  `max_run_seconds`), and the draft the builder saves carries it back.
+  part reads it, and its run mode in `limits.run_mode`, where the Audit reads it: both are kept
+  on the workflow (`MishkaAutomation.Workflow`'s `max_run_seconds` and `run_mode`), and the draft
+  the builder saves carries them back.
   """
   @spec with_run_limit(map()) :: map()
-  def with_run_limit(%{draft: draft, max_run_seconds: seconds}) do
-    limits = draft |> Value.string_keys() |> Map.get("limits") || %{}
+  def with_run_limit(%{draft: draft, max_run_seconds: seconds} = workflow) do
+    limits =
+      (draft |> Value.string_keys() |> Map.get("limits") || %{})
+      |> Value.string_keys()
+      |> Map.put("max_run_seconds", seconds)
+      |> Map.put("run_mode", Atom.to_string(Map.get(workflow, :run_mode) || :durable))
 
-    Map.put(
-      Value.string_keys(draft),
-      "limits",
-      Map.put(Value.string_keys(limits), "max_run_seconds", seconds)
-    )
+    Map.put(Value.string_keys(draft), "limits", limits)
   end
 
   defp homed(step, keys) do

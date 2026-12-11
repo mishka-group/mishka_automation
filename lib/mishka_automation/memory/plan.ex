@@ -1,0 +1,413 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Memory.Plan do
+  @moduledoc """
+  A published version made ready to run in memory (#142, ADR 0015): its steps by id with their
+  step type and their settings already built, its edges by `{from, on}`, the entry of each start
+  and the limits a run of it keeps, so a memory run (`MishkaAutomation.Memory.Run`) builds and
+  parses nothing.
+
+  ## What may run in memory
+
+  `findings/2` is the one place that says it, for the builder's Audit, a publish and the runtime
+  alike (a plan that does not build is never kept, and its runs are refused as
+  `:not_memory_capable`). Each finding has a `:rule`:
+
+  | Rule | When |
+  |---|---|
+  | `memory_waits` | a step that waits: Ask for approval, Ask a question, Recover, Caught, or a Wait longer than `memory.max_delay_ms` |
+  | `memory_asks` | the level gate would ask a person before the step, at the workflow's level |
+  | `memory_step_type` | a step whose type has not said `memory: true`, or whose settings it refuses (`MishkaAutomation.StepType.memory/1`) |
+  | `memory_group` | a together or for-each group (not in memory runs yet) |
+  | `memory_trigger` | a start other than a webhook, a CMS event or by hand: a schedule or a signal needs rows |
+  | `memory_loop` | a loop whose cap is above `memory.max_loops` |
+  | `memory_script` | a Lua script that calls an action, or any Lua on a site that turned Lua off |
+  | `memory_retry` | a step whose own retry waits longer than `memory.max_delay_ms` between tries |
+
+  `memory_retry` reads a step's own `retry` as the builder's draft keeps it (`retry:` in `opts`);
+  a version keeps every step's retry filled, so a plan tries a failed step again at once, at most
+  twice, whatever pause it names (`MishkaAutomation.Memory.Run`).
+
+  ## The cache
+
+  A version never changes, so its plan is kept in `:persistent_term` under
+  `{MishkaAutomation.Memory, version_id}` (`put/1`, `fetch/1`): a lookup copies nothing. It is
+  put when a memory version is published and on first use; `fetch/1` builds it once, with one
+  read of the version. A superseded version's plan is erased by `forget/1`.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.{Plugins, Script, StepType}
+  alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.Trust.Gate
+
+  @starts ~w(webhook event manual)
+  @groups ~w(fan_out for_each join)
+  @waits ~w(approval question recover caught)
+  @retries 2
+
+  @enforce_keys [:version_id, :workflow_id, :site_id, :steps, :edges, :entries]
+  defstruct [
+    :version_id,
+    :workflow_id,
+    :site_id,
+    :steps,
+    :edges,
+    :entries,
+    :starts,
+    :limits,
+    :memory,
+    min_level: 1
+  ]
+
+  @typedoc "A finding: what may not run in memory, and where."
+  @type finding :: %{
+          required(:rule) => String.t(),
+          required(:message) => String.t(),
+          optional(:step) => String.t(),
+          optional(:group) => String.t(),
+          optional(:trigger) => String.t(),
+          optional(:edge) => {String.t(), String.t()}
+        }
+
+  @type t :: %__MODULE__{}
+
+  @doc "The most tries a memory run gives a failed step: 2, the second at once."
+  @spec retries() :: pos_integer()
+  def retries, do: @retries
+
+  @doc """
+  What in `definition` (a dumped definition, string keys) may not run in memory on `site_id`
+  (`findings/2`'s table). `opts`: `:level`, the workflow's level (the definition's when not
+  given), and `:retry`, a map of a step id to its own retry as the draft keeps it.
+  """
+  @spec findings(map(), String.t() | nil, keyword()) :: [finding()]
+  def findings(definition, site_id, opts \\ []) do
+    limits = Defaults.memory(site_id)
+    level = opts[:level] || get_in(definition, ["limits", "level"]) || 2
+    steps = List.wrap(definition["steps"])
+
+    triggers(definition) ++
+      groups(steps, definition) ++
+      Enum.flat_map(steps, &step(&1, limits, level, site_id, opts[:retry] || %{})) ++
+      loops(definition, limits)
+  end
+
+  defp triggers(definition) do
+    for trigger <- List.wrap(definition["triggers"]), trigger["type"] not in @starts do
+      %{
+        rule: "memory_trigger",
+        trigger: trigger["key"],
+        message:
+          gettext(
+            "A memory workflow starts from a webhook, a CMS event or by hand: a schedule or a signal needs rows."
+          )
+      }
+    end
+  end
+
+  defp groups(steps, definition) do
+    modes =
+      for group <- List.wrap(definition["groups"]), into: %{}, do: {group["key"], group["mode"]}
+
+    together =
+      for {key, mode} <- modes, mode in ["together", "for_each"], do: key
+
+    made =
+      for step <- steps, step["type"] in @groups, step["group"] not in together, uniq: true do
+        step["group"] || step["id"]
+      end
+
+    for key <- Enum.uniq(together ++ made) do
+      %{
+        rule: "memory_group",
+        group: key,
+        message:
+          gettext(
+            "A together or for-each group does not run in memory yet: keep its steps in order."
+          )
+      }
+    end
+  end
+
+  defp step(step, limits, level, site_id, retries) do
+    cond do
+      step["type"] in @groups ->
+        []
+
+      waits?(step, limits) ->
+        [found("memory_waits", step, waits_message(step, limits))]
+
+      true ->
+        typed(StepType.memory(step), step) ++
+          asks(step, level) ++
+          script(step, site_id) ++
+          retry(step, retries[step["id"]], limits)
+    end
+  end
+
+  defp waits?(%{"type" => type}, _limits) when type in @waits, do: true
+
+  defp waits?(%{"type" => "delay", "settings" => settings}, limits) do
+    seconds = (settings || %{})["seconds"]
+    is_integer(seconds) and seconds * 1000 > limits.max_delay_ms
+  end
+
+  defp waits?(%{"type" => type}, _limits) do
+    case Plugins.fetch(:step_types, type) do
+      {:ok, module} -> Plugins.values(module).kind == :human
+      :error -> false
+    end
+  end
+
+  defp waits_message(%{"type" => "delay"}, limits),
+    do:
+      gettext(
+        "A memory run waits at most %{seconds} s: wait less, or make this workflow durable.",
+        seconds: div(limits.max_delay_ms, 1000)
+      )
+
+  defp waits_message(_step, _limits),
+    do:
+      gettext(
+        "This step waits for a person or a card, which a memory run cannot: make this workflow durable."
+      )
+
+  defp typed(true, _step), do: []
+  defp typed({false, why}, step), do: [found("memory_step_type", step, why)]
+
+  defp asks(step, level) do
+    case Gate.decide(level, Gate.of(step), false) do
+      :ask ->
+        [
+          found(
+            "memory_asks",
+            step,
+            gettext(
+              "At level %{level} a person is asked before this step, and nobody is there in a memory run: raise the level.",
+              level: level
+            )
+          )
+        ]
+
+      _runs ->
+        []
+    end
+  end
+
+  defp script(%{"type" => "script.lua", "settings" => settings} = step, site_id) do
+    code = (settings || %{})["code"]
+
+    cond do
+      not Script.enabled?(site_id) ->
+        [found("memory_script", step, gettext("This site turned Lua off."))]
+
+      is_binary(code) and calls_action?(code) ->
+        [
+          found(
+            "memory_script",
+            step,
+            gettext(
+              "A memory run's script calls no action: it reads input() and settings() only."
+            )
+          )
+        ]
+
+      true ->
+        []
+    end
+  end
+
+  defp script(_step, _site_id), do: []
+
+  defp calls_action?(code) do
+    case Script.refused_calls(code, []) do
+      {:ok, refused} -> Enum.any?(refused, &(&1.kind == :action))
+      :error -> false
+    end
+  end
+
+  defp retry(step, %{} = own, limits) do
+    pause = own["backoff_seconds"]
+    tries = own["max_attempts"] || 1
+
+    case is_integer(pause) and tries > 1 and pause * 1000 > limits.max_delay_ms do
+      true ->
+        [
+          found(
+            "memory_retry",
+            step,
+            gettext(
+              "It waits %{seconds} s before trying again; a memory run tries again at once, at most twice.",
+              seconds: pause
+            )
+          )
+        ]
+
+      false ->
+        []
+    end
+  end
+
+  defp retry(_step, _own, _limits), do: []
+
+  defp loops(definition, limits) do
+    for edge <- List.wrap(definition["edges"]),
+        is_integer(edge["max_visits"]) and edge["max_visits"] > limits.max_loops do
+      %{
+        rule: "memory_loop",
+        edge: {edge["from"], edge["to"]},
+        step: edge["from"],
+        message:
+          gettext("A memory run goes round a loop at most %{cap} times.", cap: limits.max_loops)
+      }
+    end
+  end
+
+  defp found(rule, step, message), do: %{rule: rule, step: step["id"], message: message}
+
+  @doc """
+  The plan of `version` (a `MishkaAutomation.Version` with its `definition`, `site_id` and
+  `workflow_id`), or `{:error, findings}` when it may not run in memory. Its `min_level` is the
+  lowest workflow level at which no step asks a person, so a start at a lower level is refused.
+  """
+  @spec build(map()) :: {:ok, t()} | {:error, [finding()]}
+  def build(%{definition: definition, site_id: site_id} = version) do
+    with [] <- findings(definition, site_id, level: 4),
+         {:ok, steps} <- prepared_steps(List.wrap(definition["steps"])) do
+      {:ok, plan(version, definition, site_id, steps)}
+    else
+      {:error, _found} = refused -> refused
+      found -> {:error, found}
+    end
+  end
+
+  defp prepared_steps(steps) do
+    Enum.reduce_while(steps, {:ok, %{}}, fn step, {:ok, done} ->
+      case prepared(step) do
+        {:ok, ready} -> {:cont, {:ok, Map.put(done, ready.id, ready)}}
+        {:error, found} -> {:halt, {:error, [found]}}
+      end
+    end)
+  end
+
+  defp plan(version, definition, site_id, steps) do
+    %__MODULE__{
+      version_id: version.id,
+      workflow_id: version.workflow_id,
+      site_id: site_id,
+      steps: steps,
+      edges: Map.new(List.wrap(definition["edges"]), &{{&1["from"], &1["on"]}, edge(&1)}),
+      entries: Map.new(List.wrap(definition["triggers"]), &{&1["key"], &1["entry"]}),
+      starts: Map.new(List.wrap(definition["triggers"]), &{&1["key"], &1["type"]}),
+      limits: definition["limits"] || %{},
+      memory: options(get_in(definition, ["limits", "memory"])),
+      min_level: min_level(Map.values(steps))
+    }
+  end
+
+  defp prepared(step) do
+    with {:ok, module} <- Plugins.fetch(:step_types, step["type"]),
+         {:ok, settings} <- settings(Plugins.values(module).settings, step["settings"]) do
+      {:ok, ready(step, module, settings)}
+    else
+      _broken ->
+        {:error, found("memory_step_type", step, gettext("The step's settings no longer build."))}
+    end
+  end
+
+  defp ready(step, module, settings) do
+    retry = step["retry"] || %{}
+
+    %{
+      id: step["id"],
+      name: step["name"] || step["id"],
+      type: step["type"],
+      module: module,
+      settings: settings,
+      step: step,
+      tries: min(retry["max_attempts"] || 1, @retries),
+      unsafe: StepType.repeat(step) == :unsafe,
+      keep_rounds: step["keep_rounds"] == true
+    }
+  end
+
+  defp settings(nil, _stored), do: {:ok, nil}
+  defp settings(module, stored), do: module.builder(stored || %{})
+
+  defp edge(edge),
+    do: %{
+      to: edge["to"],
+      on: edge["on"],
+      max_visits: edge["max_visits"],
+      exhausted_to: edge["exhausted_to"],
+      ends_at_cap: edge["ends_at_cap"] == true
+    }
+
+  defp options(%{} = memory),
+    do: %{
+      on_full: memory["on_full"] || "reject",
+      keep_failures: memory["keep_failures"] || 50,
+      keep_failure_input: memory["keep_failure_input"] == true,
+      sample_every: memory["sample_every"] || 1000,
+      step_events: memory["step_events"] == true
+    }
+
+  defp options(_none), do: options(%{})
+
+  defp min_level(steps) do
+    Enum.find(1..4, 4, fn level ->
+      Enum.all?(steps, &(Gate.decide(level, Gate.of(&1.step), false) != :ask))
+    end)
+  end
+
+  @doc "The kept plan of `version_id`, or nil."
+  @spec cached(String.t()) :: t() | nil
+  def cached(version_id), do: :persistent_term.get({MishkaAutomation.Memory, version_id}, nil)
+
+  @doc """
+  The plan of `version_id`: the kept one, else built from the version (one read) and kept.
+  `{:error, :not_memory_capable}` when it does not build, `{:error, :not_found}` when there is
+  no such version.
+  """
+  @spec fetch(String.t()) :: {:ok, t()} | {:error, :not_memory_capable | :not_found}
+  def fetch(version_id) do
+    case cached(version_id) do
+      %__MODULE__{} = plan -> {:ok, plan}
+      nil -> version_id |> read() |> built()
+    end
+  end
+
+  defp read(version_id) do
+    Ash.get(MishkaAutomation.Version, version_id, action: :read_any, authorize?: false)
+  end
+
+  defp built({:ok, version}) do
+    case build(version) do
+      {:ok, plan} -> {:ok, put(plan)}
+      {:error, _found} -> {:error, :not_memory_capable}
+    end
+  end
+
+  defp built(_missing), do: {:error, :not_found}
+
+  @doc "Keeps `plan` for its version and answers it."
+  @spec put(t()) :: t()
+  def put(%__MODULE__{version_id: id} = plan) do
+    :persistent_term.put({MishkaAutomation.Memory, id}, plan)
+    plan
+  end
+
+  @doc """
+  Erases the kept plan of `version_id`. `:persistent_term.erase/1` makes every process scan its
+  heap, so a superseded version's plan is erased once its runs ended, not on each publish.
+  """
+  @spec forget(String.t()) :: :ok
+  def forget(version_id) do
+    _erased = :persistent_term.erase({MishkaAutomation.Memory, version_id})
+    :ok
+  end
+end

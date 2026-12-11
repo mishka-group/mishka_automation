@@ -119,6 +119,7 @@ defmodule MishkaAutomation do
     end
 
     resource MishkaAutomation.Effect
+    resource MishkaAutomation.MemoryStat
 
     resource MishkaAutomation.Branch do
       define :list_branches, action: :read

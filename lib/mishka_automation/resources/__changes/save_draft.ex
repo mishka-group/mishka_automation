@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
   The workflow's own run limit is kept on the workflow (`max_run_seconds`), where its Settings tab
   reads it too: a draft that carries `limits.max_run_seconds` (the builder sets it beside the
   trigger, empty for the site's) sets it there and is kept without it, so the two never differ.
-  A draft without the key leaves the limit as it is. A workflow's first draft
+  A draft without the key leaves the limit as it is. Its run mode (`limits.run_mode`, ADR 0015)
+  is moved to the workflow's `run_mode` the same way: `"memory"` or `"durable"`. A workflow's first draft
   (`MishkaAutomation.Resources.Changes.StartDraft`) is put the same way, with `put/2`.
 
   A saved draft never changes the workflow's level: its `limits.level` is kept at the level the
@@ -21,6 +22,8 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
+
+  @lifted [:max_run_seconds, :run_mode]
 
   @impl true
   def change(changeset, _opts, _context) do
@@ -40,29 +43,43 @@ defmodule MishkaAutomation.Resources.Changes.SaveDraft do
 
   defp keep_level(changeset, _level), do: changeset
 
-  @doc "Puts `draft` on the workflow changeset, its run limit on the workflow (see the moduledoc)."
+  @doc """
+  Puts `draft` on the workflow changeset, its run limit and its run mode on the workflow (see the
+  moduledoc).
+  """
   @spec put(Changeset.t(), map()) :: Changeset.t()
   def put(changeset, draft) do
-    case run_limit(draft) do
-      {:ok, seconds, kept} ->
-        changeset
-        |> Changeset.force_change_attribute(:max_run_seconds, seconds)
-        |> Draft.put(kept)
+    {lifted, kept} = lift(draft)
 
-      :none ->
-        Draft.put(changeset, draft)
+    changeset
+    |> Changeset.force_change_attributes(lifted)
+    |> Draft.put(kept)
+  end
+
+  defp lift(%{} = draft) do
+    case Enum.find(draft, &(elem(&1, 0) in ["limits", :limits])) do
+      {key, %{} = limits} ->
+        {lifted, limits} = Enum.reduce(@lifted, {%{}, limits}, &lifted/2)
+        {lifted, Map.put(draft, key, limits)}
+
+      _none ->
+        {%{}, draft}
     end
   end
 
-  defp run_limit(%{} = draft) do
-    with {key, %{} = limits} <- Enum.find(draft, &(elem(&1, 0) in ["limits", :limits])),
-         {name, seconds} <-
-           Enum.find(limits, &(elem(&1, 0) in ["max_run_seconds", :max_run_seconds])) do
-      {:ok, seconds, Map.put(draft, key, Map.delete(limits, name))}
-    else
-      _none -> :none
+  defp lift(draft), do: {%{}, draft}
+
+  defp lifted(attribute, {lifted, limits}) do
+    case Enum.find(limits, &(elem(&1, 0) in [attribute, Atom.to_string(attribute)])) do
+      {name, value} ->
+        {Map.put(lifted, attribute, cast(attribute, value)), Map.delete(limits, name)}
+
+      nil ->
+        {lifted, limits}
     end
   end
 
-  defp run_limit(_draft), do: :none
+  defp cast(:run_mode, mode) when mode in ["memory", :memory], do: :memory
+  defp cast(:run_mode, _mode), do: :durable
+  defp cast(_attribute, value), do: value
 end

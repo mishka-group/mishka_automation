@@ -16,6 +16,13 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   workflow's draft becomes the draft it was compiled from (`MishkaAutomation.Workflow.Draft.of/1`). A first publish makes a draft
   workflow active; a paused one stays paused.
 
+  The workflow's `run_mode` is written into the version's `limits.run_mode` (a restored version
+  keeps its own and the workflow takes it), and `live_mode` follows, so a version keeps the mode
+  it was published with (ADR 0015). A memory version is refused, each finding an error on
+  `:draft`, when the site does not run memory workflows (`MishkaAutomation.Memory.on?/1`) or a
+  step may not run in memory (`MishkaAutomation.Memory.Plan.findings/3`); a published one's plan
+  is kept at once (`MishkaAutomation.Memory.Plan.put/1`).
+
   The version is made with `authorize?: false` inside this change: the workflow action has already
   been authorized for the actor, and `MishkaAutomation.Version`'s own `:create` refuses every
   caller, so a version exists only through a publish or a restore. The lookup of the next number
@@ -34,6 +41,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   require Ash.Query
 
   alias Ash.Changeset
+  alias MishkaAutomation.Memory
+  alias MishkaAutomation.Memory.Plan
   alias MishkaAutomation.Resources.Changes.Draft
   alias MishkaAutomation.Version
   alias MishkaAutomation.Workflow
@@ -54,7 +63,8 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   defp run(changeset, source, context) do
     with {:ok, stored, note} <- source(source, changeset),
-         {:ok, definition} <- build(source, stored, changeset) do
+         {:ok, definition} <- build(source, stored, changeset),
+         :ok <- memory(definition, stored, changeset) do
       publish(changeset, definition, note, context)
     else
       {:error, changeset} -> changeset
@@ -92,9 +102,10 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   defp build(:draft, stored, changeset) do
     retries = Changeset.get_attribute(changeset, :step_retries)
+    moded = moded(stored, Changeset.get_attribute(changeset, :run_mode))
 
     built(
-      Workflow.Draft.definition(stored, changeset.tenant, step_retries: retries),
+      Workflow.Draft.definition(moded, changeset.tenant, step_retries: retries),
       stored,
       changeset
     )
@@ -119,6 +130,58 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
     {:error, refused}
   end
+
+  defp moded(%{} = stored, mode) do
+    limits = Map.get(stored, "limits") || %{}
+    Map.put(stored, "limits", Map.put(limits, "run_mode", Atom.to_string(mode || :durable)))
+  end
+
+  defp moded(stored, _mode), do: stored
+
+  # A memory version is published only on a site that runs them, and only when every step may
+  # run in memory at the workflow's level (`MishkaAutomation.Memory.Plan.findings/3`, the
+  # Audit's "Run mode" rules).
+  defp memory(%{limits: %{run_mode: "memory"}} = definition, stored, changeset) do
+    site_id = changeset.tenant || changeset.data.site_id
+
+    found =
+      definition
+      |> Definition.dump()
+      |> Plan.findings(site_id,
+        level: Changeset.get_attribute(changeset, :level),
+        retry: own_retries(stored)
+      )
+
+    case {Memory.on?(site_id), found} do
+      {true, []} -> :ok
+      {false, _found} -> {:error, refused(changeset, [off()])}
+      {true, found} -> {:error, refused(changeset, Enum.map(found, &finding/1))}
+    end
+  end
+
+  defp memory(_definition, _stored, _changeset), do: :ok
+
+  defp own_retries(%{"steps" => steps}) when is_list(steps),
+    do:
+      for(
+        %{"id" => id, "retry" => %{"max_attempts" => _tries} = retry} <- steps,
+        into: %{},
+        do: {id, retry}
+      )
+
+  defp own_retries(_stored), do: %{}
+
+  defp off,
+    do:
+      gettext("Memory runs are off for this site: a master turns them on in the Global settings.")
+
+  defp finding(%{step: step, message: message}) when is_binary(step),
+    do: gettext("Step %{step}: %{message}", step: step, message: message)
+
+  defp finding(%{message: message}), do: message
+
+  defp refused(changeset, messages),
+    do: Enum.reduce(messages, changeset, &Changeset.add_error(&2, field: :draft, message: &1))
 
   defp names(%{"groups" => groups}) when is_list(groups),
     do:
@@ -160,15 +223,33 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   end
 
   defp live({:ok, version}, changeset, definition) do
+    mode = mode(definition)
+    cached(mode, version)
+
     changeset
     |> Draft.put(Workflow.Draft.of(definition))
     |> Changeset.force_change_attributes(%{
       live_version_id: version.id,
+      live_mode: mode,
+      run_mode: mode,
       state: running(changeset.data.state)
     })
   end
 
   defp live({:error, error}, changeset, _stored), do: Changeset.add_error(changeset, error)
+
+  defp mode(%{limits: %{run_mode: "memory"}}), do: :memory
+  defp mode(_definition), do: :durable
+
+  # A memory version's plan is kept as it is published, so its first run builds nothing.
+  defp cached(:memory, version) do
+    case Plan.build(version) do
+      {:ok, plan} -> Plan.put(plan)
+      {:error, _found} -> nil
+    end
+  end
+
+  defp cached(:durable, _version), do: nil
 
   defp running(:draft), do: :active
   defp running(state), do: state
