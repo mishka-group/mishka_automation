@@ -148,15 +148,19 @@ defmodule MishkaAutomation.ScriptLanguages do
   (`MishkaAutomation.ScriptLanguage` `expression/3`): `{:ok, true}` only when it answers true.
   `{:error, :unknown_language}` for a language no plugin offers and `{:error, :no_expression}`
   for one that runs no expression. A failure that is not the text's own is told (see the
-  moduledoc).
+  moduledoc). `limits` is handed to the language as it is; each language has its own defaults.
   """
-  @spec expression(String.t() | nil, String.t() | nil, MishkaAutomation.ScriptLanguage.globals()) ::
-          {:ok, boolean()} | {:error, term()}
-  def expression(key, code, globals) do
+  @spec expression(
+          String.t() | nil,
+          String.t() | nil,
+          MishkaAutomation.ScriptLanguage.globals(),
+          map()
+        ) :: {:ok, boolean()} | {:error, term()}
+  def expression(key, code, globals, limits \\ %{}) do
     with {:ok, language} <- known(key),
          true <- expression?(language) || {:error, :no_expression} do
       started = System.monotonic_time()
-      language.expression(code, globals, %{}) |> told(key(key), started)
+      code |> language.expression(globals, limits) |> told(key(key), started)
     end
   end
 

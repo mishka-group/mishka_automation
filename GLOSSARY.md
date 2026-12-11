@@ -129,6 +129,12 @@ to the code as `language`; none is Lua. A form shows "Written in" only when a pe
 more than one.
 _Avoid_: runtime, engine, interpreter (an interpreter is how one language runs)
 
+**Interpreter step**:
+One node of an Elixir expression's syntax tree walked, or one call of a function the expression
+made (`MishkaAutomation.ElixirScript.Interpreter`); an expression may take 1,000. Lua counts
+instructions instead.
+_Avoid_: reduction (the VM's own count), instruction (Lua's)
+
 **Watcher**:
 A person with a workflow's builder open while someone else holds the edit; they see who is editing
 and their own changes are refused with that sentence until the edit is free.

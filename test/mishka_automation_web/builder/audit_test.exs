@@ -837,6 +837,43 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{container: "collect", level: :error}] = ruled(found, "script")
     end
 
+    test "a Done when in Elixir says where it runs, and is an error until a master turns it on",
+         ctx do
+      groups = [
+        %{
+          "key" => "collect",
+          "name" => "Collect",
+          "x" => 40,
+          "y" => 40,
+          "mode" => "together",
+          "rules" => %{
+            "join" => "script",
+            "join_options" => %{"expression" => "ok >= 1", "language" => "elixir"}
+          }
+        },
+        Enum.at(@draft["groups"], 1)
+      ]
+
+      audit = fn ->
+        @draft
+        |> Map.put("groups", groups)
+        |> document()
+        |> Audit.findings(%{actor: ctx.admin, site_id: ctx.site.id})
+        |> ruled("script")
+        |> Enum.map(&{&1.level, &1.message, &1[:container]})
+        |> Enum.sort()
+      end
+
+      assert audit.() == [
+               {:error, "Elixir is not on for this site", "collect"},
+               {:note, "Runs as Elixir", "collect"}
+             ]
+
+      MishkaCmsCore.Settings.put("automation.scripts.elixir.sites", [ctx.site.id])
+
+      assert audit.() == [{:note, "Runs as Elixir", "collect"}]
+    end
+
     defp coded(id, code),
       do: %{
         "id" => id,

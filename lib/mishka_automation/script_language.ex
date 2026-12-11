@@ -34,7 +34,7 @@ defmodule MishkaAutomation.ScriptLanguage do
     * `editor`: the code box's highlighting.
     * `isolation`: where its code runs. `:in_vm` in the CMS's own VM, as Lua does, with nothing
       native; `:worker_node` on another node with nothing to steal; `:os_process` in a process of
-      the system. The Settings page and the Audit say it.
+      the system. The Audit says it.
     * `permission`: the last part of the permission names that let a person write it,
       `admin:dashboard:automation:<permission>` and `admin:api:automation:<permission>` (Lua's is
       `script`). `MishkaAutomation.Resources.Validations.ScriptWriter` reads it, and

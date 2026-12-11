@@ -58,6 +58,7 @@ grep -rn "# TODO" lib
 - [ ] **Guide screenshots:** the Lua autocomplete popup, the result of Tidy up and Hide the latest run are not photographed. `docs/artifacts/workflow-builder-guide/index.html` (#138)
 - [ ] **Guide screenshots after script languages:** `group-done-when-lua.webp` and `dialog-loop-lua.webp` still show the old words "A Lua expression" and "this Lua expression is true", and no picture shows the Written in select of a site with Elixir on. `docs/artifacts/workflow-builder-guide/index.html` (#127)
 - [ ] **Code box per script language:** the code box of a condition, a loop and a Done when highlights and completes Lua whatever its Written in says (`extra %{code: "lua"}` is fixed when the form compiles), and its help lists Lua's names. `builder/add_pipe.ex`, `builder/pipe_setup.ex`, `builder/group_setup.ex` (#127)
+- [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
 
 ## Runs list and one run
 
