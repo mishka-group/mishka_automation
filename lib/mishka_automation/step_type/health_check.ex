@@ -21,6 +21,7 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     summary: "Asks a web address once, and goes on as healthy or unhealthy.",
     kind: :check,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["healthy", "unhealthy"],
     failures: ["unhealthy"],
     settings: MishkaAutomation.StepType.HealthCheck.Settings

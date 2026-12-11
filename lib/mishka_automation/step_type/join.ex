@@ -18,6 +18,7 @@ defmodule MishkaAutomation.StepType.Join do
     summary: "Waits for the steps before it, then goes on.",
     kind: :branch,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Join.Settings
 

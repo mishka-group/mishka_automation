@@ -19,6 +19,7 @@ defmodule MishkaAutomation.StepType.Approval do
     kind: :human,
     waits: true,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["approved", "rejected", "changes"],
     failures: ["rejected"],
     settings: MishkaAutomation.StepType.Human

@@ -27,6 +27,7 @@ defmodule MishkaAutomation.StepType.Log do
     summary: "Writes a line at a level in the run's journal, then goes on.",
     kind: :auto,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Log.Settings
 

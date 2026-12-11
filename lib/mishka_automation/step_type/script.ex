@@ -44,6 +44,7 @@ defmodule MishkaAutomation.StepType.Script do
     summary: "Runs a small Lua script in a sandbox with a time and a memory limit.",
     kind: :tool,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Script.Settings
 

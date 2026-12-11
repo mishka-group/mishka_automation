@@ -22,6 +22,7 @@ defmodule MishkaAutomation.StepType.Condition do
     summary: "Goes one way when its rules hold, and the other way when not.",
     kind: :branch,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["true", "false"],
     settings: MishkaAutomation.StepType.Condition.Settings
 

@@ -40,6 +40,12 @@ defmodule MishkaAutomation.StepType do
     * `:effect`: what a run of it may change, which the autonomy level reads: `:none` (reads only),
       `:undoable` (changes that can be undone), `:outside` (reaches another system) or
       `:permanent` (cannot be taken back).
+    * `:repeat`: what running a step of it a second time does, after a crash, a kill or a
+      timeout (#141): `:harmless` (it changes nothing outside the run, so the engine runs it with
+      no Durable record and a repeat only gives the same answer again), `:ours` (its effect is a
+      row the engine writes once by key), `:keyed` (it sends the step's key and needs the
+      receiver to honour it) or `:unsafe` (a repeat may do its effect twice). `nil` when not
+      given: the engine keeps its saved answer in a Durable record, as for any step that acts.
     * `:outcomes`: the names its edges may follow, such as `["ok"]` or `["true", "false"]`.
       `"error"` is always possible and never listed.
     * `:failures`: the outcomes of `:outcomes` that mean it did not go well, such as
@@ -168,6 +174,9 @@ defmodule MishkaAutomation.StepType do
   @typedoc "What a run of the step may change."
   @type effect :: :none | :undoable | :outside | :permanent
 
+  @typedoc "What running a step of it a second time does."
+  @type repeat :: :harmless | :ours | :keyed | :unsafe
+
   guardedstruct using: {__MODULE__, :jido_action}, main_validator: {__MODULE__, :check} do
     field :kind, atom(),
       enforce: true,
@@ -178,6 +187,10 @@ defmodule MishkaAutomation.StepType do
       enforce: true,
       derives: "validate(enum=Atom[none::undoable::outside::permanent])",
       doc: "What a run of it may change, which the autonomy level reads."
+
+    field :repeat, atom(),
+      derives: "validate(optional=[enum=Atom[harmless::ours::keyed::unsafe]])",
+      doc: "What running a step of it a second time does, or nil (kept in a Durable record)."
 
     field :outcomes, list(String.t()),
       enforce: true,
@@ -393,6 +406,15 @@ defmodule MishkaAutomation.StepType do
   @spec failures(t() | map()) :: [String.t()]
   def failures(%{failures: failures}) when is_list(failures), do: ["error" | failures]
   def failures(_info), do: ["error"]
+
+  @doc """
+  Whether a step of the type `module` is safe to repeat (`repeat: :harmless`), so the engine runs
+  it with no Durable record (`MishkaAutomation.Engine.Piece`). A type that is gone, or says
+  nothing, is not.
+  """
+  @spec harmless?(module() | nil) :: boolean()
+  def harmless?(nil), do: false
+  def harmless?(module), do: Plugins.values(module).repeat == :harmless
 
   @doc "The settings a new step of the type `module` starts with: its `seed/0`, else none."
   @spec seed(module()) :: map()

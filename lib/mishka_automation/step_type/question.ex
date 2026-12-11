@@ -23,6 +23,7 @@ defmodule MishkaAutomation.StepType.Question do
     kind: :human,
     waits: true,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["answered", "timed_out", "rejected"],
     failures: ["timed_out", "rejected"],
     settings: MishkaAutomation.StepType.Human

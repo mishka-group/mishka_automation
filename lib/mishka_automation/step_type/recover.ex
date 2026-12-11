@@ -16,6 +16,7 @@ defmodule MishkaAutomation.StepType.Recover do
     kind: :human,
     waits: true,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["again", "carry_on"],
     settings: MishkaAutomation.StepType.Human
 

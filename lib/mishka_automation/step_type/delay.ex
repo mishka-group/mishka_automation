@@ -29,6 +29,7 @@ defmodule MishkaAutomation.StepType.Delay do
     kind: :auto,
     waits: true,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Delay.Settings
 

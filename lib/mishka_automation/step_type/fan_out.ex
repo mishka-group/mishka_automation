@@ -19,6 +19,7 @@ defmodule MishkaAutomation.StepType.FanOut do
     summary: "Starts the steps after it at the same time.",
     kind: :branch,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["ok"]
 
   @impl Jido.Action

@@ -183,6 +183,14 @@ How many steps of one site's runs and branches run at the same time (`automation
 4); a job that finds its site at it snoozes a few seconds and spends no attempt.
 _Avoid_: concurrency, parallel steps, runs at once (that is how many runs, not steps)
 
+**Repeat**:
+What running a step a second time does, after a crash, a kill or a timeout, as its step type
+declares it (`repeat:`): **harmless** (it changes nothing outside the run; the engine keeps no
+Durable record for it), **ours** (its effect is a row the engine writes once by key), **keyed** (it
+sends the step's key and needs the receiver to honour it) or **unsafe** (a repeat may do its
+effect twice).
+_Avoid_: idempotent (say which of the four), retry-safe, durable: false
+
 **Human step**:
 A step that waits for a person on a decision card (approve, answer, fill in); nothing runs while it waits.
 _Avoid_: approval step, manual step

@@ -19,6 +19,7 @@ defmodule MishkaAutomation.StepType.ForEach do
     summary: "Runs the steps after it once for each item of a list.",
     kind: :branch,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.ForEach.Settings
 

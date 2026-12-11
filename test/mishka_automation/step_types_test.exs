@@ -70,6 +70,41 @@ defmodule MishkaAutomation.StepTypesTest do
           do: assert({:error, _errors} = StepType.builder(Map.put(good, field, bad)), "#{field}")
     end
 
+    test "a step type may say what a repeat of it does, among four words, or nothing" do
+      good = %{
+        key: "ext.note",
+        label: "Note",
+        summary: "Notes.",
+        kind: :auto,
+        effect: :none,
+        outcomes: ["ok"]
+      }
+
+      assert {:ok, %{repeat: nil}} = StepType.builder(good)
+
+      for repeat <- [:harmless, :ours, :keyed, :unsafe],
+          do: assert({:ok, %{repeat: ^repeat}} = StepType.builder(Map.put(good, :repeat, repeat)))
+
+      assert {:error, _errors} = StepType.builder(Map.put(good, :repeat, :twice))
+    end
+
+    test "every core step type that changes nothing outside its run is harmless to repeat" do
+      harmless =
+        for module <- Plugins.core(:step_types),
+            StepType.harmless?(module),
+            do: Plugins.key(module)
+
+      assert Enum.sort(harmless) ==
+               Enum.sort(~w(flow.log condition script.lua delay health_check caught recover
+                            approval question join fan_out for_each))
+
+      for module <- Plugins.core(:step_types),
+          StepType.harmless?(module),
+          do: assert(Plugins.values(module).effect == :none)
+
+      refute StepType.harmless?(nil)
+    end
+
     test "names the outcomes that mean it did not go well, always among its outcomes" do
       good = %{
         key: "ext.ask",

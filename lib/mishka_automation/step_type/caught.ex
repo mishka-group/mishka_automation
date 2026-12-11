@@ -22,6 +22,7 @@ defmodule MishkaAutomation.StepType.Caught do
     summary: "Where a failed group's retries and fallback start.",
     kind: :branch,
     effect: :none,
+    repeat: :harmless,
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Caught.Settings
 
