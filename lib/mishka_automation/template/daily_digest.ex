@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Template.DailyDigest do
   "Daily digest" (#156), the version with no AI: every morning it reads the site's records through
   a tool of the Library (`MishkaAutomation.StepType.ToolCall`, the posts of the blog through
   `blog:blog_post:read`, which Mishka Blog declares, unless the person picks another tool that
-  reads), counts them and joins their titles with no code
+  reads), only those made since its last run (the schedule's `since`, a day back for its first),
+  at most 20 of them, counts them and joins their titles with no code, ending with "and N more"
+  when there were more
   (`MishkaAutomation.StepType.Transform`), and sends one email
   (`MishkaAutomation.StepType.SendEmail`). It asks whom the email goes to, the tool it reads and the
   field it lists, and the schedule (`MishkaAutomation.Template.Questions`). An AI summary is a later version.
@@ -67,6 +69,9 @@ defmodule MishkaAutomation.Template.DailyDigest do
 
   alias MishkaAutomation.Template.Questions
 
+  # The records the email lists; the rest are counted, "and N more".
+  @listed 20
+
   @impl true
   def setup_keys(_context) do
     [
@@ -113,7 +118,12 @@ defmodule MishkaAutomation.Template.DailyDigest do
           "group" => "gather",
           "type" => "cms.tool_call",
           "name" => gettext("Read the records"),
-          "settings" => %{"tool" => answers.tool, "args" => %{}}
+          "settings" => %{
+            "tool" => answers.tool,
+            "args" => %{},
+            "since" => "{{input.since}}",
+            "limit" => @listed
+          }
         },
         %{
           "id" => "sum",
@@ -122,11 +132,12 @@ defmodule MishkaAutomation.Template.DailyDigest do
           "name" => gettext("Count them and list their titles"),
           "settings" => %{
             "set" => %{
-              "count" => %{"length" => "steps.read.output.records"},
+              "count" => %{"path" => "steps.read.output.count"},
               "titles" => %{
                 "join" => "steps.read.output.records",
                 "field" => answers.field,
-                "with" => "\n"
+                "with" => "\n",
+                "total" => "steps.read.output.count"
               }
             }
           }

@@ -62,6 +62,19 @@ defmodule MishkaAutomation.StepTypes.TransformTest do
            }
   end
 
+  test "a join with a total larger than its list ends with how many more there are" do
+    data = put_in(@data, ["input", "total"], 7)
+    rule = %{"join" => "input.posts", "field" => "title", "total" => "input.total"}
+
+    assert Transform.made(%{set: %{"t" => rule}}, data) == %{"t" => "One, Two, Three, and 4 more"}
+
+    assert Transform.made(%{set: %{"t" => rule}}, put_in(data, ["input", "total"], 3)) == %{
+             "t" => "One, Two, Three"
+           }
+
+    assert made(%{"t" => rule}) == %{"t" => "One, Two, Three"}
+  end
+
   test "a path the run does not have, or a rule it does not know, is left out" do
     assert made(%{
              "a" => "{{input.none}}",

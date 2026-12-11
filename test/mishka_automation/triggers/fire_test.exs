@@ -107,6 +107,23 @@ defmodule MishkaAutomation.Triggers.FireTest do
     assert length(signals(ctx)) == 1, "nothing is due until its next time"
   end
 
+  test "a schedule's run says the time it covers from: its last run, else a day back", ctx do
+    due(ctx.row, 5)
+    tick()
+
+    [first] = runs(ctx)
+    {:ok, due_at, 0} = DateTime.from_iso8601(first.input["scheduled_for"])
+    assert first.input["since"] == due_at |> DateTime.add(-1, :day) |> DateTime.to_iso8601()
+
+    row = Ash.get!(Trigger, ctx.row.id, tenant: ctx.site.id, authorize?: false)
+    cancel_all(ctx)
+    due(row, 5)
+    tick()
+
+    [second] = Enum.reject(runs(ctx), &(&1.id == first.id))
+    assert second.input["since"] == DateTime.to_iso8601(row.last_fired_at)
+  end
+
   test "a missed time runs once, is skipped, or runs each, as the trigger says", ctx do
     due(ctx.row, 600)
     tick()

@@ -202,6 +202,15 @@ defmodule MishkaAutomation.CoreTemplatesTest do
       assert run.state == :succeeded
       assert steps["sum"].output == %{"count" => 1, "titles" => "Monitoring"}
       assert steps["send"].outcome == "sent"
+
+      later = DateTime.utc_now() |> DateTime.add(1, :hour) |> DateTime.to_iso8601()
+      {_run, steps} = ran!(ctx, workflow, %{"since" => later})
+      assert steps["sum"].output == %{"count" => 0, "titles" => ""}
+
+      for n <- 1..21, do: MishkaAutomation.create_project!(%{name: "P#{n}"}, ctx.opts)
+      {_run, steps} = ran!(ctx, workflow, %{})
+      assert steps["sum"].output["count"] == 22
+      assert steps["sum"].output["titles"] =~ ~r/\nand 2 more$/
     end
 
     test "a nightly CVE check asks the feed and tells a person when a package is listed", ctx do

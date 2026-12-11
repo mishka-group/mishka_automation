@@ -31,7 +31,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     :ok
   end
 
-  defp run!(ctx, tool, args) do
+  defp run!(ctx, tool, args, more \\ %{}) do
     draft = %{
       "meta" => %{"name" => "Use a tool"},
       "triggers" => [%{"type" => "manual"}],
@@ -43,7 +43,7 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
           "type" => "cms.tool_call",
           "name" => "Use",
           "retry" => %{"max_attempts" => 1},
-          "settings" => %{"tool" => tool, "args" => args}
+          "settings" => Map.merge(%{"tool" => tool, "args" => args}, more)
         }
       ]
     }
@@ -88,6 +88,51 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
 
     assert run.state == :succeeded
     assert [%{"id" => _id} | _rest] = run.data["steps"]["use"]["output"]["records"]
+  end
+
+  describe "a read is bounded" do
+    setup ctx do
+      policy!(ctx, @read, :alone)
+      for n <- 1..3, do: MishkaAutomation.create_project!(%{name: "Many #{n}"}, opts(ctx))
+      all = ctx |> opts() |> then(&Ash.count!(Project, &1))
+      %{all: all}
+    end
+
+    test "it hands on at most its limit, and counts the rest", ctx do
+      output = run!(ctx, @read, %{}, %{"limit" => 2}).data["steps"]["use"]["output"]
+
+      assert length(output["records"]) == 2
+      assert output["count"] == ctx.all
+      assert output["more"] == ctx.all - 2
+    end
+
+    test "under its limit it counts what it read, with none more", ctx do
+      output = run!(ctx, @read, %{}).data["steps"]["use"]["output"]
+
+      assert length(output["records"]) == ctx.all
+      assert %{"count" => count, "more" => 0} = output
+      assert count == ctx.all
+    end
+
+    test "since reads only the records made after that time", ctx do
+      later = DateTime.add(DateTime.utc_now(), 1, :hour) |> DateTime.to_iso8601()
+      output = run!(ctx, @read, %{}, %{"since" => later}).data["steps"]["use"]["output"]
+
+      assert %{"records" => [], "count" => 0, "more" => 0} =
+               Map.take(output, ["records", "count", "more"])
+
+      earlier = DateTime.add(DateTime.utc_now(), -1, :hour) |> DateTime.to_iso8601()
+      output = run!(ctx, @read, %{}, %{"since" => earlier}).data["steps"]["use"]["output"]
+      assert output["count"] == ctx.all
+    end
+
+    @tag :capture_log
+    test "a since that is no time fails the step with a sentence", ctx do
+      run = run!(ctx, @read, %{}, %{"since" => "yesterday-ish"})
+
+      assert run.state == :failed
+      assert run.error =~ "Since is not a time"
+    end
   end
 
   @tag :capture_log

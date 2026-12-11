@@ -18,7 +18,10 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
   (the missed times passed while it was paused are skipped).
 
   The signal's id is the trigger and the time it was due, so a job that is tried again never
-  starts a second run.
+  starts a second run. The run's input says when it was due (`scheduled_for`) and the time it
+  covers from (`since`): when the schedule last started a run, or a day before it was due for its
+  first run, so a step that reads "what is new" (a read tool's `since`,
+  `MishkaAutomation.StepType.ToolCall`) reads from there.
   """
 
   use Ash.Resource.Change
@@ -49,7 +52,12 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
       case fire? do
         true ->
           id = "#{trigger.id}:#{DateTime.to_iso8601(due)}"
-          payload = %{"scheduled_for" => DateTime.to_iso8601(due)}
+
+          payload = %{
+            "scheduled_for" => DateTime.to_iso8601(due),
+            "since" => DateTime.to_iso8601(since(trigger, due))
+          }
+
           given = %{source: module.info().source, event_id: id, payload: payload}
           MishkaAutomation.fire_trigger(trigger, given, tenant: trigger.site_id, context: @engine)
 
@@ -61,6 +69,9 @@ defmodule MishkaAutomation.Resources.Changes.Tick do
     |> Changeset.force_change_attribute(:next_at, module.next_at(trigger.settings, from))
     |> last(fired, now)
   end
+
+  defp since(%{last_fired_at: %DateTime{} = last}, _due), do: last
+  defp since(_trigger, due), do: DateTime.add(due, -1, :day)
 
   defp plan(%{state: state}, _missed, _late, _due, now) when state != :active, do: {false, now}
   defp plan(_workflow, _missed, late, _due, now) when late < @late, do: {true, now}

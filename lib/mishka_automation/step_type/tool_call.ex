@@ -27,6 +27,12 @@ defmodule MishkaAutomation.StepType.ToolCall do
   record the action answered as plain fields (`MishkaAutomation.Triggers.Events.fields/1`), a
   read's records under `records`, and a `made` line.
 
+  A read is bounded: it hands on at most `limit` records (50 unless set, at most 500), with how
+  many there are in all under `count` and how many it left out under `more` (one count, only when
+  there are more than `limit`). With `since` (a time, or `{{path}}` to one, such as a schedule's
+  `{{input.since}}`) it reads only the records made since then (`inserted_at`); a tool whose
+  records keep no such time fails the step with a sentence. An empty `since` reads them all.
+
   A repeat may call the tool twice (`repeat: :unsafe`): an Ash action has no key it honours, so a
   step of it is tried once.
   """
@@ -42,6 +48,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
     outcomes: ["ok", "rejected"],
     failures: ["rejected"],
     settings: MishkaAutomation.StepType.ToolCall.Settings
+
+  require Ash.Query
 
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Settings.StandIns
@@ -65,6 +73,15 @@ defmodule MishkaAutomation.StepType.ToolCall do
       field :answered_by, list(String.t()),
         derives: "validate(optional=[list])",
         doc: "Who answers its card when the tool asks first; empty: the person the run acts as."
+
+      field :since, String.t(),
+        derives: "sanitize(trim) validate(optional=[string, max_len=200])",
+        doc: "A read: only records made since this time; {{path}} takes it from the run."
+
+      field :limit, integer(),
+        default: 50,
+        derives: "sanitize(string_integer) validate(optional=[integer, min_len=1, max_len=500])",
+        doc: "A read: at most this many records are handed on; the rest are counted."
     end
   end
 
@@ -74,7 +91,9 @@ defmodule MishkaAutomation.StepType.ToolCall do
     do: %{
       tool: gettext("Tool"),
       args: gettext("What it hands the tool"),
-      answered_by: gettext("Who answers when it asks first")
+      answered_by: gettext("Who answers when it asks first"),
+      since: gettext("Only records made since (a read)"),
+      limit: gettext("At most this many records (a read)")
     }
 
   @impl MishkaAutomation.StepType
@@ -101,7 +120,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   """
   def sample(%{tool: name}, _context) do
     case Tools.of(name) do
-      %{risk: :read} -> %{"records" => []}
+      %{risk: :read} -> %{"records" => [], "count" => 0, "more" => 0}
       _change -> %{}
     end
   end
@@ -173,13 +192,53 @@ defmodule MishkaAutomation.StepType.ToolCall do
     opts = Origin.opts(context, tenant: context[:site_id], actor: context[:actor])
 
     case Ash.Resource.Info.action(tool.resource, tool.action) do
+      %{type: :read} -> tool |> read(args, opts, bounds(settings, data)) |> answered(tool)
       %{type: type} -> type |> called(tool, args, opts) |> answered(tool)
       nil -> refused(gettext("The tool %{name} has no action to call.", name: tool.name))
     end
   end
 
-  defp called(:read, tool, args, opts),
-    do: tool.resource |> Ash.Query.for_read(tool.action, args, opts) |> Ash.read(opts)
+  defp bounds(settings, data),
+    do: %{since: Helpers.written(settings.since, data), limit: settings.limit || 50}
+
+  # A read hands on at most `limit` records; one more is read to tell whether there are more,
+  # and only then are they counted.
+  defp read(tool, args, opts, %{limit: limit} = bounds) do
+    query = Ash.Query.for_read(tool.resource, tool.action, args, opts)
+
+    with {:ok, query} <- since(query, tool.resource, bounds.since),
+         {:ok, read} <- query |> Ash.Query.limit(limit + 1) |> Ash.read(opts) do
+      read |> listed() |> counted(query, limit, opts)
+    end
+  end
+
+  # A read action whose pagination is required answers a page.
+  defp listed(%{results: records}) when is_list(records), do: records
+  defp listed(records), do: records
+
+  defp since(query, _resource, ""), do: {:ok, query}
+
+  defp since(query, resource, text) do
+    with {:ok, at, _offset} <- DateTime.from_iso8601(text),
+         %{} <- Ash.Resource.Info.attribute(resource, :inserted_at) do
+      {:ok, Ash.Query.filter(query, inserted_at >= ^at)}
+    else
+      nil ->
+        {:error,
+         gettext("This tool's records keep no time they were made, so Since cannot be used.")}
+
+      {:error, _bad} ->
+        {:error, gettext("Since is not a time: %{since}", since: text)}
+    end
+  end
+
+  defp counted(records, _query, limit, _opts) when length(records) <= limit,
+    do: {:ok, {:read, records, length(records)}}
+
+  defp counted(records, query, limit, opts) do
+    with {:ok, count} <- Ash.count(query, opts),
+         do: {:ok, {:read, Enum.take(records, limit), count}}
+  end
 
   defp called(:create, tool, args, opts),
     do: tool.resource |> Ash.Changeset.for_create(tool.action, args, opts) |> Ash.create(opts)
@@ -207,6 +266,18 @@ defmodule MishkaAutomation.StepType.ToolCall do
       |> Ash.Changeset.for_destroy(action, args, opts)
       |> Ash.destroy(Keyword.put(opts, :return_destroyed?, true))
 
+  defp answered({:ok, {:read, records, count}}, tool),
+    do:
+      ok(
+        %{
+          "records" => Enum.map(records, &Events.fields/1),
+          "count" => count,
+          "more" => count - length(records)
+        },
+        tool,
+        nil
+      )
+
   defp answered({:ok, records}, tool) when is_list(records),
     do: ok(%{"records" => Enum.map(records, &Events.fields/1)}, tool, nil)
 
@@ -228,6 +299,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp plain(value) when is_map(value), do: Events.fields(value)
   defp plain(value), do: value
 
+  defp sentence(message) when is_binary(message), do: message
   defp sentence(error) when is_exception(error), do: Exception.message(error)
   defp sentence(_error), do: gettext("The tool could not run.")
 

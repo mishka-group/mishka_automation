@@ -15,7 +15,8 @@ defmodule MishkaAutomation.StepType.Transform do
     * `%{"path" => path}`: the value at `path` as it is (to pick or rename one);
     * `%{"length" => path}`: how many items a list (or keys a map, or letters a text) has;
     * `%{"join" => path, "with" => ", ", "field" => name}`: a list's items (or one field of
-      each) written as one text;
+      each) written as one text; with `"total" => path` (how many there are in all, such as a
+      read tool's `count`) a list that holds fewer ends with "and N more";
     * `%{"sort" => path, "by" => field}`: a list sorted, by a field of its items when given;
     * `%{"filter" => path, "where" => %{field => value}}`: the items of a list whose fields hold
       those values;
@@ -84,8 +85,15 @@ defmodule MishkaAutomation.StepType.Transform do
   defp value(%{"path" => path}, data), do: read(data, path)
   defp value(%{"length" => path}, data), do: data |> read(path) |> size()
 
-  defp value(%{"join" => path} = rule, data),
-    do: data |> read(path) |> picked(rule["field"]) |> joined(Map.get(rule, "with", ", "))
+  defp value(%{"join" => path} = rule, data) do
+    list = read(data, path)
+    with = Map.get(rule, "with", ", ")
+
+    list
+    |> picked(rule["field"])
+    |> joined(with)
+    |> more(size(list), read(data, rule["total"]), with)
+  end
 
   defp value(%{"sort" => path} = rule, data), do: data |> read(path) |> sorted(rule["by"])
 
@@ -110,6 +118,12 @@ defmodule MishkaAutomation.StepType.Transform do
     do: Enum.map_join(list, with, &Helpers.written("{{v}}", %{"v" => &1}))
 
   defp joined(_none, _with), do: nil
+
+  defp more(text, shown, total, with)
+       when is_binary(text) and is_integer(shown) and is_integer(total) and total > shown,
+       do: text <> with <> gettext("and %{count} more", count: total - shown)
+
+  defp more(text, _shown, _total, _with), do: text
 
   defp picked(list, field) when is_list(list) and is_binary(field),
     do: Enum.map(list, &field(&1, field))
