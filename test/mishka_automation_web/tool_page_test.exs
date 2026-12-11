@@ -306,6 +306,35 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     refute has_element?(view, "[data-testid=tool-call-line]", "Answered")
   end
 
+  test "a call of another day says its day, one of today only its time", ctx do
+    workflow = workflow!(ctx, @destroy)
+    run!(ctx, workflow)
+    run!(ctx, workflow)
+    then = DateTime.add(DateTime.utc_now(), -3, :day)
+
+    MishkaAutomation.Repo.query!(
+      """
+      UPDATE mishka_automation_step_runs SET inserted_at = $1
+      WHERE id = (SELECT id FROM mishka_automation_step_runs WHERE site_id = $2 AND tool = $3
+                  ORDER BY inserted_at LIMIT 1)
+      """,
+      [then, Ecto.UUID.dump!(ctx.site.id), @destroy]
+    )
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy, "calls"))
+    render_async(view)
+
+    assert [today, older] =
+             view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("[data-testid=tool-call-at]")
+             |> Enum.map(&String.trim(LazyHTML.text(&1)))
+
+    assert {String.length(today), String.contains?(today, " ")} == {8, false}
+    assert older == Calendar.strftime(then, "%-d %b, %H:%M:%S")
+  end
+
   defp lines(view) do
     view
     |> render()

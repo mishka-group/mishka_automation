@@ -948,7 +948,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               Components.card_mode(:cell)
             ]}>
               <Components.card_label>{gettext("Time")}</Components.card_label>
-              {clock(call.at)}
+              <span data-testid="tool-call-at">{clock(call.at)}</span>
             </span>
             <span class={["min-w-0", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Workflow")}</Components.card_label>
@@ -998,7 +998,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
-  defp clock(at), do: Calendar.strftime(at, "%H:%M:%S")
+  defp clock(at) do
+    case DateTime.to_date(at) == Date.utc_today() do
+      true -> Calendar.strftime(at, "%H:%M:%S")
+      false -> Calendar.strftime(at, "%-d %b, %H:%M:%S")
+    end
+  end
 
   defp call_tone(:answered), do: :ok
   defp call_tone(:asked), do: :warn
