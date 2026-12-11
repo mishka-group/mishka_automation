@@ -16,12 +16,14 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
 
   alias MishkaAutomation.{LevelChange, People, Repo, Scope, Wait, Workflow}
   alias MishkaAutomation.Workflow.Trust
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index
 
   @path "/admin/dashboard/automation/trust"
   @lines ~w(scope failures silent undo)
@@ -121,6 +123,56 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     {:ok, _archived} = Scope.update(ctx.workflow, :archive, %{reason: "Old"}, ctx.admin)
     view = open(as(ctx.admin))
     assert has_element?(view, "[data-testid=trust-level-2-count]", "0")
+  end
+
+  # A table renamed inside the test's transaction: every read of it fails until it is named back,
+  # and the rollback at the end of the test undoes both.
+  defp rename!(from, to),
+    do: Ecto.Adapters.SQL.query!(Repo, "ALTER TABLE #{from} RENAME TO #{to}")
+
+  test "the top and the ledger each show their own error with Try again, which reads only it again",
+       ctx do
+    ref = watch_telemetry([Index.read_failed_event()])
+    rename!("mishka_automation_block_rules", "mishka_automation_block_rules_gone")
+
+    log = capture_log(fn -> send(self(), {:view, open(as(ctx.admin))}) end)
+    assert_received {:view, view}
+    assert log =~ "The Trust page could not read its top"
+    assert_received {_event, ^ref, %{count: 1}, %{part: :top}}
+
+    assert has_element?(view, "[data-testid=panel-top-error]", "could not be read")
+    refute has_element?(view, "[data-testid=trust-ladder]")
+    refute has_element?(view, "[data-testid=trust-blocked]")
+    assert has_element?(view, "[data-testid=trust-ledger-empty]")
+
+    rename!("mishka_automation_block_rules_gone", "mishka_automation_block_rules")
+    view |> element("[data-testid=panel-top-retry]") |> render_click()
+    render_async(view)
+
+    refute has_element?(view, "[data-testid=panel-top-error]")
+    assert has_element?(view, "[data-testid=trust-level-2-count]", "1")
+    assert has_element?(view, "[data-testid=trust-blocked]")
+
+    rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
+
+    log =
+      capture_log(fn ->
+        view |> element("[data-testid=trust-ledger-kind-raised]") |> render_click()
+        render_async(view)
+      end)
+
+    assert log =~ "The Trust page could not read its ledger"
+    assert_received {_event, ^ref, %{count: 1}, %{part: :ledger}}
+    assert has_element?(view, "[data-testid=trust-ledger-error]", "could not be read")
+    refute has_element?(view, "[data-testid=trust-ledger-empty]")
+    assert has_element?(view, "[data-testid=trust-level-2-count]", "1")
+
+    rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
+    view |> element("[data-testid=trust-ledger-retry]") |> render_click()
+    render_async(view)
+
+    refute has_element?(view, "[data-testid=trust-ledger-error]")
+    assert has_element?(view, "[data-testid=trust-ledger-empty]")
   end
 
   test "a request is listed with its gate; a line's drawer puts the proof on record", ctx do

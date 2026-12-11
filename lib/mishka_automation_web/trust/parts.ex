@@ -1000,6 +1000,12 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   attr(:shown, :integer, required: true)
   attr(:more?, :boolean, default: false)
   attr(:loading?, :boolean, default: false)
+
+  attr(:failed, :string,
+    default: nil,
+    doc: "the read that failed (`\"ledger\"`, `\"ledger_more\"`), which Try again reads again"
+  )
+
   attr(:user, :map, required: true)
   attr(:all_sites, :boolean, default: false)
 
@@ -1132,7 +1138,26 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         <div :for={_ <- 1..3} class="mk-skel h-9 rounded-[10px]"></div>
       </div>
       <div
-        :if={!@loading? and @shown == 0}
+        :if={@failed}
+        role="alert"
+        class="flex flex-col items-center gap-3 px-3 py-6 text-center"
+        data-testid="trust-ledger-error"
+      >
+        <p class="m-0 text-[13px] font-semibold text-[#a23a52]">
+          {gettext("The ledger could not be read.")}
+        </p>
+        <button
+          type="button"
+          phx-click="panel_retry"
+          phx-value-key={@failed}
+          class={b2()}
+          data-testid="trust-ledger-retry"
+        >
+          {gettext("Try again")}
+        </button>
+      </div>
+      <div
+        :if={!@loading? and !@failed and @shown == 0}
         class="flex flex-col items-center gap-1.5 px-3 py-6 text-center"
         data-testid="trust-ledger-empty"
       >
@@ -1164,7 +1189,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           {foot(@shown, @counts, @kind, @q || @alone || @period)}
         </span>
         <button
-          :if={@more?}
+          :if={@more? and !@failed}
           type="button"
           phx-click="ledger_more"
           class={b2("h-8 text-xs")}

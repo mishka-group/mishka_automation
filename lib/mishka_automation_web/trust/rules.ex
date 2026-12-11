@@ -10,7 +10,9 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   step types and tools of that kind, and how the engine's gate met its steps this month; and
   the risk classes (`MishkaAutomation.RiskClass`), which wait for a person at every level, each
   with how many cards asked about a step of it this month; and the site's blocklist
-  (`MishkaAutomation.BlockRule`), each rule with its refusals this month and the last ones.
+  (`MishkaAutomation.BlockRule`), each rule with its refusals this month and the last ones. A
+  read of `kinds/2`, `risks/2` or `blocked/2` that fails raises, so the page's top shows its error
+  with Try again instead of an empty block.
 
   The step types are the installed ones (`MishkaAutomation.Plugins.infos/1`), each in the kind
   its effect makes (`MishkaAutomation.Trust.Gate.kind/1`); the tools are the operations the
@@ -109,11 +111,8 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
     Wait
     |> Ash.Query.for_read(:cards, %{}, actor: user, tenant: user.site_id)
-    |> Ash.aggregate(aggregates, actor: user, tenant: user.site_id)
-    |> case do
-      {:ok, counts} -> Map.new(named, fn {name, key} -> {key, counts[name] || 0} end)
-      {:error, _error} -> %{}
-    end
+    |> Ash.aggregate!(aggregates, actor: user, tenant: user.site_id)
+    |> then(fn counts -> Map.new(named, fn {name, key} -> {key, counts[name] || 0} end) end)
   end
 
   @doc """
@@ -126,11 +125,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
     rules =
       BlockRule
       |> Ash.Query.for_read(Scope.action(user, :list), %{}, actor: user, tenant: user.site_id)
-      |> Ash.read(actor: user, tenant: user.site_id)
-      |> case do
-        {:ok, rules} -> rules
-        {:error, _error} -> []
-      end
+      |> Ash.read!(actor: user, tenant: user.site_id)
 
     refused = refused(user, since, rules)
 
@@ -168,11 +163,8 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
     user
     |> counted(since)
-    |> Ash.aggregate(aggregates, reader(user))
-    |> case do
-      {:ok, counts} -> Map.new(named, fn {name, rule} -> {rule.id, counts[name] || 0} end)
-      {:error, _error} -> %{}
-    end
+    |> Ash.aggregate!(aggregates, reader(user))
+    |> then(fn counts -> Map.new(named, fn {name, rule} -> {rule.id, counts[name] || 0} end) end)
   end
 
   defp hits(0), do: gettext("never tried this month")
@@ -226,11 +218,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
     user
     |> counted(since)
-    |> Ash.aggregate(aggregates, reader(user))
-    |> case do
-      {:ok, counts} -> counts
-      {:error, _error} -> %{}
-    end
+    |> Ash.aggregate!(aggregates, reader(user))
   end
 
   defp counted(%{site_id: nil} = user, since) do

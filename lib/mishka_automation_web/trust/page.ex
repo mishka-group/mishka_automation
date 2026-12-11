@@ -17,6 +17,9 @@ defmodule MishkaAutomationWeb.Trust.Page do
     * `requests/1`: the open requests (one read) with their workflows' evidence and projects
       (two more), and their sites for a master on All sites.
     * `ledger/3`: one page of the ledger, with who and the workflow's name.
+
+  A read that fails raises: the page reads them off its first paint (`start_async/3`) and shows
+  the block's error with Try again, never an empty block that looks like no data.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -72,11 +75,8 @@ defmodule MishkaAutomationWeb.Trust.Page do
     Workflow
     |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
     |> Ash.Query.unset([:load])
-    |> Ash.aggregate(aggregates, opts)
-    |> case do
-      {:ok, counts} -> Map.new(1..4, &{&1, counts[&1] || 0})
-      {:error, _error} -> Map.new(1..4, &{&1, 0})
-    end
+    |> Ash.aggregate!(aggregates, opts)
+    |> then(fn counts -> Map.new(1..4, &{&1, counts[&1] || 0}) end)
   end
 
   @doc """
@@ -104,11 +104,8 @@ defmodule MishkaAutomationWeb.Trust.Page do
 
     LevelChange
     |> Ash.Query.for_read(Scope.action(user, :ledger), %{}, opts)
-    |> Ash.aggregate(aggregates, opts)
-    |> case do
-      {:ok, counts} -> Map.new(counts, fn {key, count} -> {key, count || 0} end)
-      {:error, _error} -> %{}
-    end
+    |> Ash.aggregate!(aggregates, opts)
+    |> Map.new(fn {key, count} -> {key, count || 0} end)
   end
 
   @doc "The first day of this month, in UTC: where \"this month\" starts."
@@ -128,11 +125,8 @@ defmodule MishkaAutomationWeb.Trust.Page do
     Wait
     |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, opts)
     |> Ash.Query.load(loads)
-    |> Ash.read(opts)
-    |> case do
-      {:ok, cards} -> for card <- cards, card.workflow, do: request(card, now)
-      {:error, _error} -> []
-    end
+    |> Ash.read!(opts)
+    |> then(fn cards -> for card <- cards, card.workflow, do: request(card, now) end)
   end
 
   @doc """
@@ -162,11 +156,10 @@ defmodule MishkaAutomationWeb.Trust.Page do
     LevelChange
     |> Ash.Query.for_read(Scope.action(user, :ledger), args, opts)
     |> Ash.Query.load(loads)
-    |> Ash.read(opts ++ [page: [limit: limit, offset: offset]])
-    |> case do
-      {:ok, %{results: entries, more?: more?}} -> %{entries: named(entries, user), more?: more?}
-      {:error, _error} -> %{entries: [], more?: false}
-    end
+    |> Ash.read!(opts ++ [page: [limit: limit, offset: offset]])
+    |> then(fn %{results: entries, more?: more?} ->
+      %{entries: named(entries, user), more?: more?}
+    end)
   end
 
   @doc "The ledger entry `id` as `user` reads it, turned into what the page draws; nil when not found."

@@ -41,6 +41,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   and **Lift this rule** asks first, then removes it through `MishkaAutomation.Scope`. What nothing
   records yet (bots, budgets and spend) comes from `MishkaAutomationWeb.Trust.Sample`.
 
+  The top (the ladder, what each level may do, the requests and the gate, the blocklist) is read
+  once after the page connects (`start_async/3`), with a skeleton while it reads; a later address
+  change only picks the request again from what it read. When the top or the ledger cannot be
+  read, its block says so with **Try again** (`panel_retry`), which reads only that block again;
+  the reason goes to the log, never to the page.
+
   Live: it follows the site's workflows, cards and blocklist (`MishkaAutomation.Topics`); a burst
   of changes reads the ladder, the kinds' calls, the risk classes' asks, the blocklist, the
   requests, the counts and the ledger's shown entries once
@@ -49,6 +55,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   ## Telemetry
 
+    * `[:mishka_cms, :automation_trust, :read_failed]` (`read_failed_event/0`) when a block
+      could not be read, with the measurement `:count` (`1`) and the metadata `:part` (`:top`,
+      `:ledger` or `:ledger_more`) and `:site_id`.
     * `[:mishka_cms, :automation_card, :answered]` after a person raises or refuses here, as the
       Decisions page sends it, with the metadata `:wait_id`, `:kind` (`"approved"`,
       `"rejected"`) and `:user_id`; measurement `:count` (`1`).
@@ -65,6 +74,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  require Logger
+
   alias MishkaAutomation.BlockRule
   alias MishkaAutomation.Decisions.CardForm
   alias MishkaAutomation.Run.List, as: RunList
@@ -74,9 +85,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Trust.{Page, Parts, Rules, Sample}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
+  alias Phoenix.LiveView.AsyncResult
 
   @drawer "trust-drawer"
   @record "trust-record-window"
@@ -89,6 +101,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @scopes ~w(all workflow team project person)
   @answered_event [:mishka_cms, :automation_card, :answered]
   @undone_event [:mishka_cms, :automation_card, :undone]
+  @failed_event [:mishka_cms, :automation_trust, :read_failed]
 
   @impl true
   def mount(_params, _session, socket) do
@@ -109,7 +122,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         risks: [],
         blocked: []
       )
-      |> assign(shown: 0, more?: false, ledger_loading?: true, ledger_key: nil)
+      |> assign(top: AsyncResult.loading())
+      |> assign(
+        shown: 0,
+        more?: false,
+        ledger_loading?: true,
+        ledger_key: nil,
+        ledger_failed: nil
+      )
       |> assign(drawer: nil, form: nil, form_round: 0, answered: nil, download: nil)
       |> assign(blocking?: false)
       |> stream(:ledger, [])
@@ -117,9 +137,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
       |> LivePage.follow(&(Topics.workflows(&1) ++ Topics.cards(&1) ++ Topics.block_rules(&1)))
+      |> start_top()
 
     {:ok, new_socket}
   end
+
+  @doc "The telemetry event of a block that could not be read, see the moduledoc."
+  @spec read_failed_event() :: [atom()]
+  def read_failed_event, do: @failed_event
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -133,7 +158,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         period: Helpers.pick(params["period"], @periods, nil)
       )
       |> assign(q: Helpers.search_text(params["q"]), chosen_id: params["request"])
-      |> read_top()
+      |> pick_request()
       |> read_ledger()
 
     {:noreply, new_socket}
@@ -155,22 +180,52 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   ## Reading
 
+  defp start_top(socket) do
+    case connected?(socket) do
+      true ->
+        user = socket.assigns.current_user
+
+        socket
+        |> assign(top: AsyncResult.loading())
+        |> MishkaGervaz.Messages.start_async(:top, fn -> top(user) end)
+
+      false ->
+        socket
+    end
+  end
+
   defp read_top(socket) do
-    user = socket.assigns.current_user
-    requests = Page.requests(user)
+    socket
+    |> assign(top(socket.assigns.current_user))
+    |> assign(top: AsyncResult.ok(true))
+    |> pick_request()
+  end
 
-    chosen =
-      Enum.find(requests, &(&1.id == socket.assigns.chosen_id)) || List.first(requests)
+  defp top(user) do
+    month = Page.month_start()
 
-    assign(socket,
+    %{
       ladder: Page.ladder(user),
-      kinds: Rules.kinds(user, Page.month_start()),
-      risks: Rules.risks(user, Page.month_start()),
-      blocked: Rules.blocked(user, Page.month_start()),
-      counts: Page.ledger_counts(user, Page.month_start()),
-      requests: requests,
-      chosen: chosen
-    )
+      kinds: Rules.kinds(user, month),
+      risks: Rules.risks(user, month),
+      blocked: Rules.blocked(user, month),
+      counts: Page.ledger_counts(user, month),
+      requests: Page.requests(user)
+    }
+  end
+
+  defp pick_request(%{assigns: %{requests: requests, chosen_id: id}} = socket),
+    do: assign(socket, :chosen, Enum.find(requests, &(&1.id == id)) || List.first(requests))
+
+  defp failed(socket, part, reason) do
+    Logger.warning("The Trust page could not read its #{part}: #{inspect(reason, limit: 8)}")
+
+    :telemetry.execute(@failed_event, %{count: 1}, %{
+      part: part,
+      site_id: socket.assigns.current_user.site_id
+    })
+
+    socket
   end
 
   defp ledger_args(%{kind: kind, q: q, alone: alone, period: period, current_user: user}) do
@@ -203,11 +258,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     args = ledger_args(socket.assigns)
 
     socket
-    |> assign(ledger_key: ledger_key(socket.assigns), ledger_loading?: true)
+    |> assign(ledger_key: ledger_key(socket.assigns), ledger_loading?: true, ledger_failed: nil)
     |> MishkaGervaz.Messages.start_async(:ledger, fn -> Page.ledger(user, args, 0) end)
   end
 
+  defp read_ledger_more(socket) do
+    %{current_user: user, shown: shown} = socket.assigns
+    args = ledger_args(socket.assigns)
+
+    socket
+    |> assign(ledger_failed: nil)
+    |> MishkaGervaz.Messages.start_async(:ledger_more, fn -> Page.ledger(user, args, shown) end)
+  end
+
   @impl true
+  def handle_async(:top, {:ok, top}, socket) do
+    new_socket =
+      socket
+      |> assign(top)
+      |> assign(top: AsyncResult.ok(true))
+      |> pick_request()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:top, {:exit, reason}, socket) do
+    new_socket =
+      socket
+      |> failed(:top, reason)
+      |> assign(top: AsyncResult.failed(socket.assigns.top, reason))
+
+    {:noreply, new_socket}
+  end
+
   def handle_async(:ledger, {:ok, %{entries: entries, more?: more?}}, socket) do
     new_socket =
       socket
@@ -226,8 +309,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
-  def handle_async(_name, {:exit, _reason}, socket),
-    do: {:noreply, assign(socket, ledger_loading?: false)}
+  def handle_async(name, {:exit, reason}, socket) when name in [:ledger, :ledger_more] do
+    new_socket =
+      socket
+      |> failed(name, reason)
+      |> assign(ledger_loading?: false, ledger_failed: Atom.to_string(name))
+
+    {:noreply, new_socket}
+  end
 
   defp refresh(socket) do
     %{current_user: user, shown: shown} = socket.assigns
@@ -236,7 +325,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     socket
     |> read_top()
     |> stream(:ledger, page.entries, reset: true)
-    |> assign(shown: length(page.entries), more?: page.more?)
+    |> assign(shown: length(page.entries), more?: page.more?, ledger_failed: nil)
     |> refresh_drawer()
   end
 
@@ -273,15 +362,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, push_patch(socket, to: page_path(socket, changes))}
   end
 
-  def handle_event("ledger_more", _params, socket) do
-    %{current_user: user, shown: shown} = socket.assigns
-    args = ledger_args(socket.assigns)
+  def handle_event("ledger_more", _params, socket), do: {:noreply, read_ledger_more(socket)}
 
-    {:noreply,
-     MishkaGervaz.Messages.start_async(socket, :ledger_more, fn ->
-       Page.ledger(user, args, shown)
-     end)}
-  end
+  def handle_event("panel_retry", %{"key" => "top"}, socket), do: {:noreply, start_top(socket)}
+
+  def handle_event("panel_retry", %{"key" => "ledger"}, socket),
+    do: {:noreply, read_new_ledger(socket)}
+
+  def handle_event("panel_retry", %{"key" => "ledger_more"}, socket),
+    do: {:noreply, read_ledger_more(socket)}
 
   def handle_event("open", %{"what" => what, "key" => key}, socket) do
     new_socket =
@@ -738,15 +827,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
       <Parts.sections />
 
-      <Parts.ladder ladder={@ladder} counts={@counts} asking={length(@requests)} />
+      <Panel.panel
+        :let={_read}
+        async={@top}
+        key={:top}
+        rows={4}
+        error={gettext("The levels and the requests could not be read.")}
+        class="flex flex-col gap-4"
+      >
+        <Parts.ladder ladder={@ladder} counts={@counts} asking={length(@requests)} />
 
-      <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
-        <div class="flex min-w-0 flex-col gap-4">
-          <Parts.matrix kinds={@kinds} risks={@risks} />
-          <Parts.asks requests={@requests} chosen={@chosen} all_sites={@all_sites} />
+        <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
+          <div class="flex min-w-0 flex-col gap-4">
+            <Parts.matrix kinds={@kinds} risks={@risks} />
+            <Parts.asks requests={@requests} chosen={@chosen} all_sites={@all_sites} />
+          </div>
+          <Parts.gate request={@chosen} position={@position} of={length(@requests)} />
         </div>
-        <Parts.gate request={@chosen} position={@position} of={length(@requests)} />
-      </div>
+      </Panel.panel>
 
       <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
         <Parts.budgets view={@view} scope={@scope} site={@site} />
@@ -762,10 +860,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
             shown={@shown}
             more?={@more?}
             loading?={@ledger_loading?}
+            failed={@ledger_failed}
             user={@current_user}
             all_sites={@all_sites}
           />
-          <Parts.blocked rules={@blocked} all_sites={@all_sites} />
+          <Parts.blocked :if={@top.ok?} rules={@blocked} all_sites={@all_sites} />
         </div>
       </div>
 
