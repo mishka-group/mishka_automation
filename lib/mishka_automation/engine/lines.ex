@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Engine.Lines do
   @moduledoc """
   The sentences the engine writes in a run's journal and in its steps' logs (#57), each one row
-  through `MishkaAutomation.Engine.Journal.write/3`. A step's line carries its step run, so the step's Log
+  through `MishkaAutomation.Engine.Journal.write_many/2`; a step's log lines and its "done" line
+  are one insert. A step's line carries its step run, so the step's Log
   tab lists it; the kinds in `MishkaAutomation.RunEvent.journal_kinds/0` are listed in the run's
   journal too, so one row serves both.
 
@@ -92,21 +93,24 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc """
   The lines a step answered under `log:` (`%{level:, message:}`, a level among `debug`, `info`,
   `warn` and `error`, `info` for any other), each written on `step_run` as `log_<level>`, so its
-  step's log and the run's journal list it. Each is kept once per step run.
+  step's log and the run's journal list it, in one insert. Each is kept once per step run.
+  `step_done/8` writes them with the step's "done" line instead, when the step went on.
   """
   @spec step_log(map(), map(), map(), [map()]) :: :ok
-  def step_log(run, step, step_run, lines) when is_list(lines) do
+  def step_log(run, step, step_run, lines), do: write_lines(run, log_lines(step, step_run, lines))
+
+  defp log_lines(step, step_run, lines) when is_list(lines) do
     lines
     |> Enum.with_index()
-    |> Enum.each(fn {line, index} ->
+    |> Enum.map(fn {line, index} ->
       level = level(line_value(line, :level))
       message = gettext("%{step}: %{line}", step: name(step), line: line_value(line, :message))
       meta = Map.put(at(step_run), "level", level)
-      write(run, "log_" <> level, message, step_run, meta, once("log_#{index}", step_run))
+      line("log_" <> level, message, step_run, meta, once("log_#{index}", step_run))
     end)
   end
 
-  def step_log(_run, _step, _step_run, _lines), do: :ok
+  defp log_lines(_step, _step_run, _lines), do: []
 
   defp line_value(line, key) when is_map(line),
     do: to_string(Map.get(line, key, Map.get(line, Atom.to_string(key))) || "")
@@ -122,10 +126,20 @@ defmodule MishkaAutomation.Engine.Lines do
 
   @doc """
   A step answered `outcome`; `recorded?` when the sandbox only wrote down what it would do; a
-  person's step says its `answer` instead of "done".
+  person's step says its `answer` instead of "done". The lines the step answered under `log:`
+  (`log`, see `step_log/4`) come first, in the same insert.
   """
-  @spec step_done(map(), map(), map(), String.t(), boolean(), integer() | nil, answer()) :: :ok
-  def step_done(run, step, step_run, outcome, recorded?, ran_ms, answer \\ nil) do
+  @spec step_done(
+          map(),
+          map(),
+          map(),
+          String.t(),
+          boolean(),
+          integer() | nil,
+          answer(),
+          [map()]
+        ) :: :ok
+  def step_done(run, step, step_run, outcome, recorded?, ran_ms, answer \\ nil, log \\ []) do
     message =
       case {recorded?, step_run.output} do
         {true, %{"stand_in" => true}} ->
@@ -150,7 +164,8 @@ defmodule MishkaAutomation.Engine.Lines do
     meta =
       Map.merge(at(step_run), %{"outcome" => outcome, "real" => not recorded?, "ms" => ran_ms})
 
-    write(run, "step_done", message, step_run, meta, once("step_done", step_run))
+    done = line("step_done", message, step_run, meta, once("step_done", step_run))
+    write_lines(run, log_lines(step, step_run, log) ++ [done])
   end
 
   defp done_sentence(step, {:expired, then}) when is_binary(then),
@@ -399,16 +414,22 @@ defmodule MishkaAutomation.Engine.Lines do
   # again writes it once.
   defp once(kind, %{execution_id: execution_id}), do: "#{kind}:#{execution_id}"
 
-  defp write(run, kind, message, step_run, meta, key) do
-    line = [message: cut(message), step_run: step_run, meta: meta, key: key]
+  defp write(run, kind, message, step_run, meta, key),
+    do: write_lines(run, [line(kind, message, step_run, meta, key)])
 
-    case Journal.write(run, kind, line) do
-      {:ok, _line} ->
+  defp line(kind, message, step_run, meta, key),
+    do: {kind, [message: cut(message), step_run: step_run, meta: meta, key: key]}
+
+  defp write_lines(run, lines) do
+    case Journal.write_many(run, lines) do
+      {:ok, _lines} ->
         :ok
 
       {:error, error} ->
+        kinds = Enum.map_join(lines, ", ", &elem(&1, 0))
+
         Logger.warning(
-          "Automation could not write a #{kind} line of run #{run.id}: #{inspect(error)}"
+          "Automation could not write the #{kinds} lines of run #{run.id}: #{inspect(error)}"
         )
 
         :ok

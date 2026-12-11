@@ -22,11 +22,19 @@ defmodule MishkaAutomation.Engine.Journal do
   `automation:run_event:<run_id>`. A run's start or end tells the core's open activity logs too
   (`MishkaAutomation.Activity.written/1`).
 
+  `write_many/2` writes several lines of one run in one insert (a step's log lines and its "done"
+  line, `MishkaAutomation.Engine.Lines`): each is kept once by its key as above, and each new one
+  is broadcast and counted as if written alone.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_journal, :written]` after a line is written, with the measurement
       `:count` (`1`) and the metadata `:run_id`, `:kind` and `:step_run_id`.
   """
+
+  require Ash.Expr
+
+  import Ash.Expr, only: [expr: 1]
 
   alias MishkaAutomation.RunEvent
 
@@ -40,55 +48,68 @@ defmodule MishkaAutomation.Engine.Journal do
   @doc "Writes one line of `run`'s journal, or of a step's log with `step_run:` (see the moduledoc)."
   @spec write(map(), String.t(), keyword()) ::
           {:ok, RunEvent.t() | :kept} | {:error, term()}
-  def write(%{id: run_id, site_id: site_id}, kind, opts) when is_binary(kind) do
-    step_run_id = opts |> Keyword.get(:step_run) |> step_run_id()
-    key = Keyword.get(opts, :key)
-
-    attributes = %{
-      run_id: run_id,
-      step_run_id: step_run_id,
-      kind: kind,
-      message: Keyword.fetch!(opts, :message),
-      meta: Keyword.get(opts, :meta, %{}),
-      key: key
-    }
-
-    RunEvent
-    |> Ash.Changeset.for_create(:write, attributes, tenant: site_id, context: @engine)
-    |> Ash.create(once(key))
-    |> kept()
-    |> written(run_id, kind, step_run_id)
+  def write(run, kind, opts) when is_binary(kind) do
+    case write_many(run, [{kind, opts}]) do
+      {:ok, [event]} -> {:ok, event}
+      {:ok, []} -> {:ok, :kept}
+      error -> error
+    end
   end
 
-  defp once(nil), do: []
+  @doc """
+  Writes `lines` (`{kind, opts}`, the arguments of `write/3`) of `run` in one insert, in their
+  order; answers the lines it added, none for a line whose key was already written.
+  """
+  @spec write_many(map(), [{String.t(), keyword()}]) ::
+          {:ok, [RunEvent.t()]} | {:error, term()}
+  def write_many(_run, []), do: {:ok, []}
 
-  defp once(_key),
-    do: [
+  def write_many(%{id: run_id, site_id: site_id}, lines) when is_list(lines) do
+    lines
+    |> Enum.map(&attributes(run_id, &1))
+    |> Ash.bulk_create(RunEvent, :write,
+      tenant: site_id,
+      context: @engine,
       upsert?: true,
       upsert_identity: :one_per_key,
       upsert_fields: [],
-      return_skipped_upsert?: true
-    ]
+      upsert_condition: expr(false),
+      return_records?: true,
+      return_errors?: true,
+      stop_on_error?: true,
+      notify?: true,
+      sorted?: true,
+      transaction: false
+    )
+    |> written()
+  end
 
-  defp kept({:ok, %{__metadata__: %{upsert_skipped: true}}}), do: {:ok, :kept}
-  defp kept(result), do: result
+  defp attributes(run_id, {kind, opts}) when is_binary(kind),
+    do: %{
+      run_id: run_id,
+      step_run_id: opts |> Keyword.get(:step_run) |> step_run_id(),
+      kind: kind,
+      message: Keyword.fetch!(opts, :message),
+      meta: Keyword.get(opts, :meta, %{}),
+      key: Keyword.get(opts, :key)
+    }
 
   defp step_run_id(%{id: id}), do: id
   defp step_run_id(_none), do: nil
 
-  defp written({:ok, :kept} = kept, _run_id, _kind, _step_run_id), do: kept
+  defp written(%Ash.BulkResult{status: :success, records: events}) do
+    Enum.each(events, fn event ->
+      :ok = MishkaAutomation.Activity.written(event)
 
-  defp written({:ok, event} = written, run_id, kind, step_run_id) do
-    :ok = MishkaAutomation.Activity.written(event)
+      :telemetry.execute(@written, %{count: 1}, %{
+        run_id: event.run_id,
+        kind: event.kind,
+        step_run_id: event.step_run_id
+      })
+    end)
 
-    :telemetry.execute(@written, %{count: 1}, %{
-      run_id: run_id,
-      kind: kind,
-      step_run_id: step_run_id
-    })
-
-    written
+    {:ok, events}
   end
 
-  defp written(error, _run_id, _kind, _step_run_id), do: error
+  defp written(%Ash.BulkResult{errors: [error | _rest]}), do: {:error, error}
 end

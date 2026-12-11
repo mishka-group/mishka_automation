@@ -54,7 +54,23 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
         extra
       )
 
+  defp log(id),
+    do: %{
+      "id" => id,
+      "type" => "flow.log",
+      "name" => "Note " <> id,
+      "settings" => %{"message" => "Line of " <> id}
+    }
+
   defp journal(ctx, run), do: MishkaAutomation.run_journal!(run.id, opts(ctx))
+
+  # The run's own writes and reads in this process while its job runs.
+  defp run_queries(ctx, steps) do
+    run = start_run!(%{workflow_id: workflow!(ctx, steps).id}, opts(ctx))
+    {_drained, sources} = queries(fn -> drain() end)
+    assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
+    Enum.count(sources, &(&1 == "mishka_automation_runs"))
+  end
 
   test "a three-step run leaves its lines in order, each with a higher seq", ctx do
     stub_net(&Req.Test.json(&1, %{"ok" => true}))
@@ -195,5 +211,97 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
     |> Ash.update!()
 
     assert [%RunEvent{kind: "run_failed"}] = journal(ctx, run)
+  end
+
+  test "a step's log lines and its done line are one insert, each counted, each kept once", ctx do
+    run = start_run!(%{workflow_id: workflow!(ctx, [log("a")]).id}, opts(ctx))
+    drain()
+    [step_run] = step_runs(run, opts(ctx))
+    step = log("a")
+
+    assert step_run.id |> MishkaAutomation.step_log!(opts(ctx)) |> Enum.map(& &1.kind) ==
+             ["step_started", "log_info", "step_done"]
+
+    ref = watch_telemetry([Journal.written_event()])
+
+    {:ok, written} =
+      Journal.write_many(run, [
+        {"log_info", [message: "x", step_run: step_run, key: "extra:1"]},
+        {"log_info", [message: "y", step_run: step_run, key: "extra:2"]}
+      ])
+
+    assert Enum.map(written, & &1.message) == ["x", "y"]
+    assert_received {_event, ^ref, %{count: 1}, %{kind: "log_info"}}
+    assert_received {_event, ^ref, %{count: 1}, %{kind: "log_info"}}
+
+    {_ok, sources} =
+      queries(fn ->
+        Lines.step_done(run, step, step_run, "ok", false, 1, nil, [%{message: "Line of a"}])
+      end)
+
+    assert sources == ["mishka_automation_run_events"]
+    refute_received {_event, ^ref, _measurements, _metadata}
+
+    assert {:ok, []} =
+             Journal.write_many(run, [{"log_info", [message: "x", key: "extra:1"]}])
+
+    refute_received {_event, ^ref, _measurements, _metadata}
+  end
+
+  test "a chain of steps harmless to repeat writes the run no more often than one such step",
+       ctx do
+    stub_net(&Req.Test.json(&1, %{"ok" => true}))
+    one = run_queries(ctx, [log("a")])
+    three = run_queries(ctx, [log("a"), log("b"), log("c")])
+    around_a_call = run_queries(ctx, [log("a"), http("b"), log("c")])
+
+    assert three == one
+    # at least once into the call and once out of it
+    assert around_a_call >= one + 2
+  end
+
+  @tag :capture_log
+  test "a job killed after two harmless steps runs them again from its start, writing each once",
+       ctx do
+    run = start_run!(%{workflow_id: workflow!(ctx, [log("a"), log("b"), log("c")]).id}, opts(ctx))
+    handler = "killed-after-b-#{inspect(self())}"
+    test = self()
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        [:mishka_cms, :automation_piece, :stop],
+        fn _event, _measurements, %{step_id: step_id}, test ->
+          if step_id == "b" and self() != test, do: Process.exit(self(), :kill)
+        end,
+        test
+      )
+
+    {:ok, job} =
+      Task.Supervisor.start_child(MishkaAutomation.Engine.Steps, fn ->
+        MishkaAutomation.Engine.Advance.run(run, ctx.admin)
+      end)
+
+    watched = Process.monitor(job)
+    assert_receive {:DOWN, ^watched, :process, ^job, :killed}
+    :telemetry.detach(handler)
+
+    assert MishkaAutomation.get_run!(run.id, opts(ctx)).current_step_id in [nil, "a"]
+
+    drain()
+
+    assert MishkaAutomation.get_run!(run.id, opts(ctx)).state == :succeeded
+    step_runs = step_runs(run, opts(ctx))
+    assert step_runs |> Enum.map(& &1.step_id) |> Enum.sort() == ["a", "b", "c"]
+    assert Enum.all?(step_runs, &(&1.state == :succeeded))
+
+    kinds = ctx |> journal(run) |> Enum.map(& &1.kind)
+    assert Enum.count(kinds, &(&1 == "run_started")) == 1
+    assert Enum.count(kinds, &(&1 == "run_finished")) == 1
+
+    for step_run <- step_runs do
+      log = step_run.id |> MishkaAutomation.step_log!(opts(ctx)) |> Enum.map(& &1.kind)
+      assert log == ["step_started", "log_info", "step_done"], step_run.step_id
+    end
   end
 end

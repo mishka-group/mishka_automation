@@ -507,9 +507,11 @@ defmodule MishkaAutomation.Engine.Walk do
   defp resume(%{"step_id" => id, "visit" => visit, "payload" => payload}, id, visit), do: payload
   defp resume(_resume, _id, _visit), do: nil
 
+  # The step's log lines are written with its "done" line (one insert), or alone when a plugin
+  # stopped it after it ran.
   defp answered({:done, %{outcome: outcome, output: output} = done}, step_run, piece, state) do
     output = Shapes.to_data(output)
-    Lines.step_log(state.run, piece.step, step_run, Map.get(done, :log, []))
+    piece = Map.put(piece, :log, Map.get(done, :log, []))
 
     case Hooks.after_run(state.run, piece.step, step_run, outcome, output) do
       :ok ->
@@ -519,6 +521,7 @@ defmodule MishkaAutomation.Engine.Walk do
         done(Map.get(done, :recorded, false), outcome, changed, step_run, piece, state)
 
       {:stop, message} ->
+        Lines.step_log(state.run, piece.step, step_run, piece.log)
         answered({:failed, message}, step_run, piece, state)
     end
   end
@@ -598,7 +601,8 @@ defmodule MishkaAutomation.Engine.Walk do
       outcome,
       recorded?,
       Map.get(piece, :ran_ms),
-      woke_by(piece, outcome, state)
+      woke_by(piece, outcome, state),
+      piece.log
     )
 
     state
@@ -788,6 +792,8 @@ defmodule MishkaAutomation.Engine.Walk do
   defp move(state, to) do
     visit = (get_in(state.data, ["visits", to]) || 0) + 1
 
+    from = state.current
+
     state =
       state
       |> put_in_data(["visits", to], visit)
@@ -795,9 +801,21 @@ defmodule MishkaAutomation.Engine.Walk do
       |> Map.put(:current, to)
 
     state
-    |> state.owner.progress!()
-    |> Map.put(:progressed, true)
+    |> progress(boundary?(state, from) or boundary?(state, to))
     |> walk()
+  end
+
+  # Where the cursor is gets written only next to a step kept in a Durable record (an effect):
+  # between steps that are harmless to repeat it is written by the job's end, and a job run again
+  # after a crash runs those steps again from the last boundary (ADR 0004, 2026-12-11).
+  defp progress(state, true), do: state |> state.owner.progress!() |> Map.put(:progressed, true)
+  defp progress(state, false), do: state
+
+  defp boundary?(state, id) do
+    case Map.get(state.steps, id) do
+      nil -> false
+      step -> Piece.durable?(step)
+    end
   end
 
   @doc "The edge from `from` on `on`, or nil."
