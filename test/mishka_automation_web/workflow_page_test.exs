@@ -954,6 +954,18 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "There is nothing to discard."
     end
 
+    test "a rename's toast names the workflow by its new name", ctx do
+      workflow = live!(ctx)
+      view = settings(ctx.conn, workflow)
+
+      save_settings(view, %{"name" => "Monthly digest"})
+
+      html = render(view)
+      assert html =~ "The settings of &quot;Monthly digest&quot; are saved."
+      refute html =~ "The settings of &quot;Weekly digest&quot;"
+      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).name == "Monthly digest"
+    end
+
     test "a workflow told in a chat keeps that choice shown, so its other settings still save",
          ctx do
       workflow = ctx |> live!() |> Ash.Seed.update!(%{tell_owner: :chat})

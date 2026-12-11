@@ -390,7 +390,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
          {:ok, _changed?} <- SettingsForm.save(moved, values, opts) do
       socket
       |> assign(:moving, nil)
-      |> settings_saved(workflow.name)
+      |> settings_saved()
     else
       {:error, error} -> socket |> assign(:moving, nil) |> Actions.refused(error)
     end
@@ -398,10 +398,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   defp move(socket), do: socket
 
-  defp settings_saved(socket, name) do
-    socket
+  # The toast names the workflow as the save left it, read back by the reload, so a rename shows
+  # the new name.
+  defp settings_saved(socket) do
+    new_socket = reload(socket)
+    name = new_socket.assigns.workflow && new_socket.assigns.workflow.name
+
+    new_socket
     |> Toast.push(:ok, gettext("The settings of \"%{name}\" are saved.", name: name))
-    |> reload()
     |> settings_clean()
   end
 
@@ -500,7 +504,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     do: {:noreply, Toast.push(socket, :info, gettext("Nothing changed."))}
 
   def handle_info({:form_saved, :create, %SettingsForm{}}, socket),
-    do: {:noreply, settings_saved(socket, socket.assigns.workflow.name)}
+    do: {:noreply, settings_saved(socket)}
 
   def handle_info({:form_saved, :create, %LowerForm{level: level}}, socket) do
     new_socket =
