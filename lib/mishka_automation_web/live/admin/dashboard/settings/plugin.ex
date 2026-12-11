@@ -28,7 +28,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   The plugin is `MishkaAutomation.Settings.Installed.fetch/2`'s: the engine, a package the
   installer holds hooks of on Automation's events (its switch skips its hooks on the site's runs,
   `MishkaAutomation.Settings.Installed.set/4`), or a plugin still to come, with the Sample chip,
-  whose own settings are kept for the site (`MishkaAutomation.Settings.StandIns`) until it ships.
+  whose own settings are kept for the site (`MishkaAutomation.Settings.StandIns`) until it ships;
+  the ones marked `settings_live?` (the Autonomy levels plugin's runs, runs in a row and drop,
+  `MishkaAutomation.Workflow.Trust.rule/1`) are read by the engine already, and the tab says so.
   A package that is no longer installed while the site's workflows still name its step types is
   `MishkaAutomation.Settings.Installed.missing/2`'s: it shows as not installed, with no switch,
   the step types it would bring and the workflows that name them. Any other name is not here.
@@ -858,6 +860,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     do: adds <> ". " <> gettext("A plugin of Automation: it can be switched off for this site.")
 
   defp settings_sub(%{settings: []}), do: gettext("This plugin has nothing to set here.")
+
+  defp settings_sub(%{sample?: true, settings_live?: true}),
+    do:
+      gettext(
+        "The engine reads these on this site already, though the plugin is still to come. A change applies from the next run."
+      )
 
   defp settings_sub(_plugin),
     do:

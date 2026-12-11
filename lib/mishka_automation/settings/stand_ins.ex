@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Settings.StandIns do
   |---|---|---|
   | `automation.models.jobs` | each job's model, effort (1 to 4) and fallback | the AI plugin, once it exists |
   | `automation.models.off` | the providers turned off | the AI plugin |
-  | `automation.plugin.<id>` | one plugin's own settings | that plugin |
+  | `automation.plugin.<id>` | one plugin's own settings | that plugin; the Autonomy levels plugin's (`mishka_automation_trust`) by `MishkaAutomation.Workflow.Trust.rule/1` already |
   | `automation.provider.<id>` | one model provider's limits | the AI plugin |
   | `automation.tools.policy` | what each tool may do alone (`alone`, `ask`, `never`) | the AI steps, bots and the MCP hub |
   | `automation.tools.off` | the tools turned off (`true`) | the AI steps, bots and the MCP hub |
@@ -158,18 +158,19 @@ defmodule MishkaAutomation.Settings.StandIns do
   def set_model(actor, site_id, id, model_id, on?) do
     case Sample.provider(id) do
       %{models: models} when is_list(models) ->
-        case Enum.any?(models, &(&1.id == model_id)) do
-          true ->
-            off = models_off(site_id) -- [model_id]
-            put(actor, site_id, @model_off, if(on?, do: off, else: [model_id | off]))
-
-          false ->
-            {:error, :refused}
-        end
+        offers? = Enum.any?(models, &(&1.id == model_id))
+        set_model_off(offers?, actor, site_id, model_id, on?)
 
       _none ->
         {:error, :refused}
     end
+  end
+
+  defp set_model_off(false, _actor, _site_id, _model_id, _on?), do: {:error, :refused}
+
+  defp set_model_off(true, actor, site_id, model_id, on?) do
+    off = models_off(site_id) -- [model_id]
+    put(actor, site_id, @model_off, if(on?, do: off, else: [model_id | off]))
   end
 
   @doc """
@@ -311,6 +312,14 @@ defmodule MishkaAutomation.Settings.StandIns do
     set = map(plugin_key(plugin.id), site_id)
     Map.new(plugin.settings, fn key -> {key[:name], Map.get(set, key[:name], key[:default])} end)
   end
+
+  @doc """
+  What `site_id` (nil: All sites) saved for the plugin `id`, the site's own else All sites', with
+  no defaults: `%{}` when nothing was saved. The Autonomy levels plugin's are read this way by
+  `MishkaAutomation.Workflow.Trust.rule/1`.
+  """
+  @spec plugin_saved(String.t(), String.t() | nil) :: map()
+  def plugin_saved(id, site_id), do: map(plugin_key(id), site_id)
 
   defp plugin_key(id), do: "automation.plugin." <> id
 

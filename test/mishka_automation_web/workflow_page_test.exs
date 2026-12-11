@@ -1069,7 +1069,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(view, "[data-testid=trust-history-entry]", "Created at level 2")
 
-      rule = MishkaAutomation.Workflow.Trust.rule()
+      rule = MishkaAutomation.Workflow.Trust.rule(nil)
 
       assert has_element?(
                view,
@@ -1112,7 +1112,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     test "Ask to go up sends the request with its evidence to the person chosen, once", ctx do
       workflow = live!(ctx)
-      rule = MishkaAutomation.Workflow.Trust.rule()
+      rule = MishkaAutomation.Workflow.Trust.rule(nil)
 
       for number <- 1..rule.runs do
         Repo.query!(

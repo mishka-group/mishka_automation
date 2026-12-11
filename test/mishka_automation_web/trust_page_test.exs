@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   end
 
   defp earned!(workflow) do
-    for number <- 1..Trust.rule().runs do
+    for number <- 1..Trust.rule(nil).runs do
       Repo.query!(
         """
         INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)

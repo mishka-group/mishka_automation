@@ -222,7 +222,8 @@ defmodule MishkaAutomationWeb.Trust.Page do
     decision = card.decision || %{}
     workflow = card.workflow
     recorded = decision["evidence"] || %{}
-    on = Trust.on_record(workflow.evidence, recorded)
+    rule = Trust.rule(card.site_id)
+    on = Trust.on_record(workflow.evidence, recorded, rule)
     count = Enum.count(Trust.lines(), &on[&1])
     numbers = Trust.numbers(workflow.evidence)
     from = decision["from"] || workflow.level
@@ -248,7 +249,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
       asked: DecisionParts.ago(card.inserted_at, now),
       until: Trust.until(recorded),
       runs: numbers.runs,
-      lines: lines(%{evidence: workflow.evidence, recorded: recorded, on: on, to: to})
+      lines: lines(%{evidence: workflow.evidence, recorded: recorded, on: on, to: to, rule: rule})
     }
   end
 
@@ -288,30 +289,30 @@ defmodule MishkaAutomationWeb.Trust.Page do
   def asks("expiry"),
     do: gettext("A date when the raise ends. A gate without a date cannot open.")
 
-  defp line_text("cases", _on?, %{evidence: evidence}) do
+  defp line_text("cases", _on?, %{evidence: evidence, rule: rule}) do
     numbers = Trust.numbers(evidence)
 
     gettext(
       "The last %{clean} runs in a row finished well, of %{need} needed. %{approved} cards approved as they were, %{changes} sent back and %{rejected} rejected in 30 days.",
       clean: numbers.clean,
-      need: Trust.rule().in_a_row,
+      need: rule.in_a_row,
       approved: numbers.approved,
       changes: numbers.changes,
       rejected: numbers.rejected
     )
   end
 
-  defp line_text("runs", _on?, %{evidence: evidence}) do
+  defp line_text("runs", _on?, %{evidence: evidence, rule: rule}) do
     numbers = Trust.numbers(evidence)
 
     gettext(
       "%{runs} runs at this level, of %{need} needed, over %{days} days, %{from}. %{failed} failed in the last %{week} days.",
       runs: numbers.runs,
-      need: Trust.rule().runs,
+      need: rule.runs,
       days: numbers.days,
       from: ngettext("from 1 person", "from %{count} people", numbers.people),
       failed: numbers.failed_week,
-      week: Trust.rule().days
+      week: rule.days
     )
   end
 

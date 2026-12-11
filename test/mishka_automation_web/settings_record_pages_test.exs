@@ -563,6 +563,29 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(view, "[data-testid=plugin-setting]", "4,000 tokens")
     end
 
+    test "the Autonomy levels plugin's runs, runs in a row and drop are the site's trust rule",
+         ctx do
+      path = MishkaAutomationWeb.Routes.plugin_path("mishka_automation_trust", "settings")
+      {:ok, view, _html} = live(ctx.site_conn, path)
+
+      assert has_element?(view, "[data-testid=plugin-settings]", "The engine reads these")
+      assert has_element?(view, "[data-testid=plugin-setting]", "failed runs in a row")
+      view |> element("[data-testid=plugin-settings-edit]") |> render_click()
+
+      view
+      |> form("#plugin-settings-form-1-form")
+      |> render_submit(%{
+        "form" => %{"values" => %{"runs" => "12", "clean" => "8", "drop" => "5"}}
+      })
+
+      settled(view)
+
+      assert MishkaAutomation.Workflow.Trust.rule(ctx.site.id) ==
+               %{runs: 12, in_a_row: 8, days: 7, drop_after: 5}
+
+      assert has_element?(view, "[data-testid=plugin-setting]", "5 failed runs in a row")
+    end
+
     test "the engine cannot be turned off", ctx do
       engine = Enum.find(Sample.plugins(), & &1.core?)
 

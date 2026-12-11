@@ -714,7 +714,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         next: level + 1,
         runs: numbers.runs,
         clean: numbers.clean,
-        days: Trust.rule().days
+        days: Trust.days()
       )
 
   defp not_ready(:top, %{level_until: %DateTime{} = until}, _numbers),
@@ -731,18 +731,20 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     do:
       gettext("It asked to go up. The request waits for an answer of a person who may raise it.")
 
-  defp not_ready(why, _workflow, _numbers) when why in [:draft, :paused, :archived],
-    do: AskLevel.refusal(why)
+  defp not_ready(why, workflow, _numbers) when why in [:draft, :paused, :archived],
+    do: AskLevel.refusal(why, workflow.site_id)
 
-  defp not_ready(:failing, _workflow, numbers),
+  defp not_ready(:failing, workflow, numbers),
     do:
       gettext("It cannot ask to go up now.") <>
-        " " <> AskLevel.refusal(:runs) <> " " <> so_far(numbers)
+        " " <>
+        AskLevel.refusal(:runs, workflow.site_id) <> " " <> so_far(numbers, workflow.site_id)
 
-  defp not_ready(why, _workflow, numbers), do: AskLevel.refusal(why) <> " " <> so_far(numbers)
+  defp not_ready(why, workflow, numbers),
+    do: AskLevel.refusal(why, workflow.site_id) <> " " <> so_far(numbers, workflow.site_id)
 
-  defp so_far(numbers) do
-    rule = Trust.rule()
+  defp so_far(numbers, site_id) do
+    rule = Trust.rule(site_id)
 
     gettext(
       "So far: %{runs} of %{need} runs, %{clean} of %{in_a_row} in a row, %{failed} failed in %{days} days.",

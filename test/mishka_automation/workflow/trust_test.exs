@@ -99,7 +99,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   # A workflow whose record holds the rule (`Trust.rule/0`, a few runs in tests): its runs at its
   # level, every one finished well.
   defp earned(ctx) do
-    ran!(ctx.workflow, String.duplicate("g", Trust.rule().runs))
+    ran!(ctx.workflow, String.duplicate("g", Trust.rule(nil).runs))
   end
 
   defp ask!(ctx, asker \\ nil) do
@@ -189,7 +189,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
   describe "asking to go up" do
     test "is refused until the rule holds", ctx do
-      ran!(ctx.workflow, String.duplicate("g", Trust.rule().runs - 1))
+      ran!(ctx.workflow, String.duplicate("g", Trust.rule(nil).runs - 1))
 
       assert {:error, error} =
                Scope.update(
@@ -199,7 +199,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
                  ctx.publisher
                )
 
-      assert Exception.message(error) =~ "#{Trust.rule().runs} runs at this level"
+      assert Exception.message(error) =~ "#{Trust.rule(nil).runs} runs at this level"
       refute request(ctx)
     end
 
@@ -309,7 +309,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       earned(ctx)
       card = ctx |> ask!() |> record_all!(ctx.publisher)
 
-      assert Trust.missing(loaded(fresh(ctx), ctx).evidence, card.decision["evidence"]) == []
+      evidence = loaded(fresh(ctx), ctx).evidence
+      assert Trust.missing(evidence, card.decision["evidence"], Trust.rule(ctx.site.id)) == []
 
       assert {:ok, answered} =
                Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
@@ -322,7 +323,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       assert [%{kind: :raised, from: 2, level: 3} = entry | _rest] = ledger(ctx)
       assert entry.by_id == ctx.admin.id
-      assert entry.evidence["clean"] == Trust.rule().runs
+      assert entry.evidence["clean"] == Trust.rule(nil).runs
       assert entry.evidence["on_record"] == 8
       assert entry.until
     end

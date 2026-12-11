@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Settings.Sample do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Events
+  alias MishkaAutomation.Workflow.Trust
 
   @typedoc "A tile's colour in the design: lavender, green, blue, amber, rose or neutral."
   @type tone :: :l | :g | :b | :a | :r | :n
@@ -823,6 +824,7 @@ defmodule MishkaAutomation.Settings.Sample do
         tone: :r,
         used: :all,
         page: :workflows,
+        settings_live?: true,
         gives: [
           {gettext("Hooks"), gettext("Level gate: may it run alone? (before)")},
           {gettext("Other"),
@@ -832,12 +834,23 @@ defmodule MishkaAutomation.Settings.Sample do
         ],
         settings: [
           [
+            name: "runs",
+            type: :number,
+            label: gettext("Runs at its level before it may ask to go up"),
+            unit: gettext("runs"),
+            default: Trust.defaults().runs,
+            min: 5,
+            max: 500,
+            span: 2
+          ],
+          [
             name: "clean",
             type: :number,
-            label: gettext("Runs that must finish well before it may ask to go up"),
-            unit: gettext("runs"),
-            default: 30,
-            min: 5,
+            label: gettext("Of them, the last ones that must finish well in a row"),
+            note: gettext("Never more than the runs above."),
+            unit: gettext("runs in a row"),
+            default: Trust.defaults().in_a_row,
+            min: 1,
             max: 500,
             span: 2
           ],
@@ -845,8 +858,9 @@ defmodule MishkaAutomation.Settings.Sample do
             name: "drop",
             type: :number,
             label: gettext("Drop a level after"),
+            note: gettext("A cancelled run counts for neither side."),
             unit: gettext("failed runs in a row"),
-            default: 3,
+            default: Trust.defaults().drop_after,
             min: 1,
             max: 20,
             span: 2
@@ -896,7 +910,8 @@ defmodule MishkaAutomation.Settings.Sample do
       version: Keyword.get(opts, :version, "0.0.1"),
       page: Keyword.fetch!(opts, :page),
       gives: Keyword.fetch!(opts, :gives),
-      settings: Keyword.fetch!(opts, :settings)
+      settings: Keyword.fetch!(opts, :settings),
+      settings_live?: Keyword.get(opts, :settings_live?, false)
     }
   end
 

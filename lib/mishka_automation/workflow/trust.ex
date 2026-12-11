@@ -7,15 +7,21 @@ defmodule MishkaAutomation.Workflow.Trust do
   The rule a workflow's level is earned by (#37, #56), read from its `evidence`
   (`MishkaAutomation.Resources.Fragments.WorkflowTrust`).
 
-  ## The rule for the next level
+  ## The rule for the next level, and the drop
 
   30 runs at this level, the last 20 in a row finished well, and no run failed in the last
-  7 days (`rule/0`). `may_ask/1` says whether a workflow may ask to go up: below level 4, live
-  (not a draft, paused, archived or failing), with no request open, and the rule held.
+  7 days (`rule/1`). `may_ask/1` says whether a workflow may ask to go up: below level 4, live
+  (not a draft, paused, archived or failing), with no request open, and the rule held. A level
+  drops one by itself after 3 runs in a row ended failed at it (`drop_after`, a cancelled run
+  counts for neither side; `MishkaAutomation.Resources.Actions.DropAfterFailures`).
 
-  The two counts are a developer's option; the week is what the evidence reads:
+  Each site sets the three counts in the Autonomy levels plugin's settings (Settings, Plugins,
+  `automation.plugin.mishka_automation_trust`: `runs`, `clean` and `drop`, a master's on All
+  sites holding for every site that set none, `MishkaAutomation.Settings.StandIns`); the runs in
+  a row are never more than the runs. What a site did not set is the developer's default
+  (`defaults/0`), and the week is what the evidence reads:
 
-      config :mishka_automation, MishkaAutomation.Workflow.Trust, runs: 30, in_a_row: 20
+      config :mishka_automation, MishkaAutomation.Workflow.Trust, runs: 30, in_a_row: 20, drop_after: 3
 
   ## The gate
 
@@ -41,26 +47,66 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   require Ash.Query
 
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @rule [runs: 30, in_a_row: 20]
+  @rule [runs: 30, in_a_row: 20, drop_after: 3]
+  @plugin "mishka_automation_trust"
   @days 7
   @lines ~w(scope failures cases runs silent undo remain expiry)
   @person_lines ~w(scope failures silent undo expiry)
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
+  @doc "The days the rule looks back for a failed run."
+  @spec days() :: pos_integer()
+  def days, do: @days
+
   @doc """
-  The rule for the next level: runs at this level, runs in a row (both from the application's
-  config, see the moduledoc), days without a failed run.
+  The counts a site that set none follows: built in, then the application's config (see the
+  moduledoc).
   """
-  @spec rule() :: %{runs: pos_integer(), in_a_row: pos_integer(), days: pos_integer()}
-  def rule do
+  @spec defaults() :: %{runs: pos_integer(), in_a_row: pos_integer(), drop_after: pos_integer()}
+  def defaults do
     @rule
     |> Keyword.merge(Application.get_env(:mishka_automation, __MODULE__, []))
-    |> Keyword.take([:runs, :in_a_row])
+    |> Keyword.take([:runs, :in_a_row, :drop_after])
     |> Map.new()
-    |> Map.put(:days, @days)
   end
+
+  @doc """
+  The rule on `site_id` (nil: All sites'): runs at this level, runs in a row, days without a
+  failed run, and the failed runs in a row that drop a level (`drop_after`), each as the site set
+  it in the Autonomy levels plugin's settings, else `defaults/0` (see the moduledoc).
+  """
+  @spec rule(String.t() | nil) :: %{
+          runs: pos_integer(),
+          in_a_row: pos_integer(),
+          days: pos_integer(),
+          drop_after: pos_integer()
+        }
+  def rule(site_id) do
+    set = StandIns.plugin_saved(@plugin, site_id)
+    defaults = defaults()
+    runs = whole(set["runs"], defaults.runs)
+
+    %{
+      runs: runs,
+      in_a_row: min(whole(set["clean"], defaults.in_a_row), runs),
+      days: @days,
+      drop_after: whole(set["drop"], defaults.drop_after)
+    }
+  end
+
+  defp whole(value, _default) when is_integer(value) and value > 0, do: value
+
+  defp whole(value, default) when is_binary(value) do
+    case Integer.parse(value) do
+      {number, ""} when number > 0 -> number
+      _other -> default
+    end
+  end
+
+  defp whole(_value, default), do: default
 
   @doc "The latest day a raise made at `now` may end: three months ahead."
   @spec latest_end(DateTime.t()) :: DateTime.t()
@@ -106,9 +152,9 @@ defmodule MishkaAutomation.Workflow.Trust do
   def may_ask(%{shown_state: :failing}), do: {:error, :failing}
   def may_ask(%{open_request_id: id}) when is_binary(id), do: {:error, :asked}
 
-  def may_ask(%{evidence: evidence}) do
+  def may_ask(%{evidence: evidence} = workflow) do
     numbers = numbers(evidence)
-    rule = rule()
+    rule = rule(Map.get(workflow, :site_id))
 
     cond do
       numbers.runs < rule.runs -> {:error, :runs}
@@ -132,11 +178,13 @@ defmodule MishkaAutomation.Workflow.Trust do
         do: {key, evidence[Atom.to_string(key)] || evidence[key] || 0}
   end
 
-  @doc "The measured lines of the gate, on record or not, from the workflow's `evidence`."
-  @spec measured(map() | nil) :: %{String.t() => boolean()}
-  def measured(evidence) do
+  @doc """
+  The measured lines of the gate, on record or not, from the workflow's `evidence` and its
+  site's `rule` (`rule/1`).
+  """
+  @spec measured(map() | nil, map()) :: %{String.t() => boolean()}
+  def measured(evidence, rule) do
     numbers = numbers(evidence)
-    rule = rule()
 
     %{
       "cases" => numbers.clean >= rule.in_a_row,
@@ -147,22 +195,22 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   @doc """
   Each line of the gate, on record or not: the measured ones from `evidence`, a person's from the
-  card's `recorded` lines (`%{"scope" => %{"text" => …}, …}`).
+  card's `recorded` lines (`%{"scope" => %{"text" => …}, …}`), under the site's `rule`.
   """
-  @spec on_record(map() | nil, map() | nil) :: %{String.t() => boolean()}
-  def on_record(evidence, recorded) do
+  @spec on_record(map() | nil, map() | nil, map()) :: %{String.t() => boolean()}
+  def on_record(evidence, recorded, rule) do
     recorded = recorded || %{}
 
     people =
       Map.new(@person_lines, &{&1, match?(%{"text" => text} when text != "", recorded[&1])})
 
-    Map.merge(people, measured(evidence))
+    Map.merge(people, measured(evidence, rule))
   end
 
-  @doc "The lines not on record yet, in the gate's order."
-  @spec missing(map() | nil, map() | nil) :: [String.t()]
-  def missing(evidence, recorded) do
-    on = on_record(evidence, recorded)
+  @doc "The lines not on record yet under the site's `rule`, in the gate's order."
+  @spec missing(map() | nil, map() | nil, map()) :: [String.t()]
+  def missing(evidence, recorded, rule) do
+    on = on_record(evidence, recorded, rule)
     Enum.reject(@lines, &on[&1])
   end
 
@@ -179,11 +227,11 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   @doc """
   What the ledger keeps of the evidence when a request is decided: the measured numbers and the
-  lines that were on record, with what each said.
+  lines that were on record under the site's `rule`, with what each said.
   """
-  @spec snapshot(map() | nil, map() | nil) :: map()
-  def snapshot(evidence, recorded) do
-    on = on_record(evidence, recorded)
+  @spec snapshot(map() | nil, map() | nil, map()) :: map()
+  def snapshot(evidence, recorded, rule) do
+    on = on_record(evidence, recorded, rule)
 
     evidence
     |> numbers()

@@ -54,7 +54,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   defp may_ask(workflow) do
     case Trust.may_ask(workflow) do
       :ok -> :ok
-      {:error, why} -> {:error, :level, refusal(why)}
+      {:error, why} -> {:error, :level, refusal(why, workflow.site_id)}
     end
   end
 
@@ -87,7 +87,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
       "subject" => reason,
       "body" => body(numbers),
       "chips" => [gettext("Level %{from} › %{to}", from: workflow.level, to: to_level)],
-      "proof" => proof(numbers),
+      "proof" => proof(numbers, workflow.site_id),
       "next" => [],
       "back_to" => [],
       "may_send_back" => false,
@@ -138,8 +138,8 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
     )
   end
 
-  defp proof(numbers) do
-    rule = Trust.rule()
+  defp proof(numbers, site_id) do
+    rule = Trust.rule(site_id)
 
     [
       %{
@@ -168,20 +168,26 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   defp tone(true), do: "ok"
   defp tone(false), do: "bad"
 
-  @doc "The sentence of why a workflow may not ask to go up, for each reason of `Trust.may_ask/1`."
-  @spec refusal(atom()) :: String.t()
-  def refusal(:top), do: gettext("It stands on the highest level already.")
-  def refusal(:draft), do: gettext("A draft has no evidence yet. Publish it first.")
+  @doc """
+  The sentence of why a workflow of `site_id` may not ask to go up, for each reason of
+  `Trust.may_ask/1`, with its site's rule.
+  """
+  @spec refusal(atom(), String.t() | nil) :: String.t()
+  def refusal(:top, _site_id), do: gettext("It stands on the highest level already.")
+  def refusal(:draft, _site_id), do: gettext("A draft has no evidence yet. Publish it first.")
 
-  def refusal(:paused),
+  def refusal(:paused, _site_id),
     do: gettext("A paused workflow cannot ask to go up. Turn it on again first.")
 
-  def refusal(:archived), do: gettext("An archived workflow cannot ask to go up.")
-  def refusal(:failing), do: gettext("It cannot ask to go up while its latest run failed.")
-  def refusal(:asked), do: gettext("It asked already. The request waits for an answer.")
+  def refusal(:archived, _site_id), do: gettext("An archived workflow cannot ask to go up.")
 
-  def refusal(why) when why in [:runs, :in_a_row, :failed] do
-    rule = Trust.rule()
+  def refusal(:failing, _site_id),
+    do: gettext("It cannot ask to go up while its latest run failed.")
+
+  def refusal(:asked, _site_id), do: gettext("It asked already. The request waits for an answer.")
+
+  def refusal(why, site_id) when why in [:runs, :in_a_row, :failed] do
+    rule = Trust.rule(site_id)
 
     gettext(
       "To ask for the next level it needs %{runs} runs at this level, the last %{in_a_row} in a row finished well, and no failed run in the last %{days} days.",

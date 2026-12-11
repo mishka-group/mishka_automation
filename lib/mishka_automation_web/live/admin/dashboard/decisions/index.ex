@@ -1619,11 +1619,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     end
   end
 
-  defp tired(_card, streak) do
+  defp tired(card, streak) do
     rule =
       gettext(
         "Tired of this card? When its last %{n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
-        n: Trust.rule().in_a_row
+        n: Trust.rule(card.site_id).in_a_row
       )
 
     case streak do

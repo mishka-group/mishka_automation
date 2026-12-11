@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
         [Ecto.UUID.dump!(ctx.workflow.id)]
       )
 
-    for index <- 0..(Trust.rule().runs - 1) do
+    for index <- 0..(Trust.rule(nil).runs - 1) do
       repo.query!(
         """
         INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)

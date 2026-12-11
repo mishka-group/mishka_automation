@@ -41,16 +41,17 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
     decision = wait.decision || %{}
 
     with {:ok, workflow} <- workflow(wait) do
-      snapshot = Trust.snapshot(workflow.evidence, decision["evidence"])
-      done(kind, changeset, wait, workflow, decision, snapshot, actor)
+      rule = Trust.rule(workflow.site_id)
+      snapshot = Trust.snapshot(workflow.evidence, decision["evidence"], rule)
+      done(kind, changeset, wait, workflow, decision, {snapshot, rule}, actor)
     end
   end
 
   defp decide(_changeset, _wait, _actor),
     do: Helpers.refuse_answer(gettext("A request to go up is approved or refused."))
 
-  defp done(:approved, _changeset, wait, workflow, decision, snapshot, actor) do
-    case Trust.missing(workflow.evidence, decision["evidence"]) do
+  defp done(:approved, _changeset, wait, workflow, decision, {snapshot, rule}, actor) do
+    case Trust.missing(workflow.evidence, decision["evidence"], rule) do
       [] ->
         params = %{
           level: decision["to"],
@@ -71,7 +72,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
     end
   end
 
-  defp done(:rejected, changeset, wait, workflow, decision, snapshot, actor) do
+  defp done(:rejected, changeset, wait, workflow, decision, {snapshot, _rule}, actor) do
     fields = %{
       workflow_id: workflow.id,
       level: decision["to"] || workflow.level + 1,

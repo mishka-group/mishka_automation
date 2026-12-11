@@ -1471,7 +1471,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
       ]),
       trusted(people, "Index failed payments", "Commerce", :sara, 2, "failed payments", [
         {:raise, :sara, @all_lines},
-        {:runs, MishkaAutomation.Workflow.Trust.rule().runs + 1},
+        {:runs, MishkaAutomation.Workflow.Trust.rule(nil).runs + 1},
         {:raise, :sara, @all_lines}
       ]),
       trusted(people, "Summarize newsletter signups", "Marketing", :jonas, 2, "signups", [
@@ -1516,7 +1516,7 @@ defmodule MishkaAutomation.Dev.SampleWorkflows do
   end
 
   defp trusted_runs([{step, _who, _lines} | _steps]) when step in [:ask, :raise, :refuse],
-    do: MishkaAutomation.Workflow.Trust.rule().runs - 1
+    do: MishkaAutomation.Workflow.Trust.rule(nil).runs - 1
 
   defp trusted_runs(_trust), do: 2
 
