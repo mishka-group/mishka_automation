@@ -290,7 +290,7 @@ SPDX-License-Identifier: Apache-2.0
 </figure>
 
 <h3 id="logic">Logic</h3>
-<div class="note">A group set to <strong>Together</strong> or <strong>For each item</strong> already compiles to <em>Fan out</em> plus <em>Join</em>, or to <em>For each</em> plus <em>Join</em>. Use the group's options (section 3) first. The Library tiles below are for when you want the step itself.</div>
+<div class="note">A group set to <strong>Together</strong> or <strong>For each item</strong> already compiles to <em>Fan out</em> plus <em>Join</em>, or to <em>For each</em> plus <em>Join</em>, with the group's Done when as the Join's rule. For most flows, use the group's options (section 3). The Library keeps the Fan out, For each and Join tiles for drawing the graph by hand: each tile's hint and its step's Setup say so.</div>
 
 <div class="step-card" id="step-wait">
   <h4>Wait</h4>
@@ -752,15 +752,13 @@ return { score = score, long = score &gt; 10 }</code></pre>
 
 <div class="gap"><b>2. The Assistant tab is an empty state, not a sample.</b> It reads "No assistant is connected". Nothing there can be tried until an assistant extension exists. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/19">#19</a>.</div>
 
-<div class="gap"><b>3. Fan out, For each and Join overlap the group's options.</b> A Together or For each group compiles to a Fan out or For each step plus a Join with the group's rules, yet the Library also offers Fan out, For each and Join as steps with the same settings. The screen does not say which to use. This guide recommends the group's own options first. The owner decides what the Library does. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/133">#133</a>.</div>
+<div class="gap"><b>3. A sandbox try answers a person's step by itself.</b> A step that asks a person (Ask for approval, Ask a question) does not open a card in a try: the sandbox answers it at once with its first outcome, so an approval is always approved, and the run page reads "Approved (sandbox)". To try another outcome, set "Answer with my outcome" on the step's Sandbox tab. The owner decides whether a try should ask the person who started it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/134">#134</a>.</div>
 
-<div class="gap"><b>4. A sandbox try answers a person's step by itself.</b> A step that asks a person (Ask for approval, Ask a question) does not open a card in a try: the sandbox answers it at once with its first outcome, so an approval is always approved, and the run page reads "Approved (sandbox)". To try another outcome, set "Answer with my outcome" on the step's Sandbox tab. The owner decides whether a try should ask the person who started it. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/134">#134</a>.</div>
+<div class="gap"><b>4. The canvas flows top to bottom.</b> Tidy up lays groups out in rows and pipes leave a group's foot and enter its head. Whether it should flow left to right is the owner's decision. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/135">#135</a>.</div>
 
-<div class="gap"><b>5. The canvas flows top to bottom.</b> Tidy up lays groups out in rows and pipes leave a group's foot and enter its head. Whether it should flow left to right is the owner's decision. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/135">#135</a>.</div>
+<div class="gap"><b>5. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
 
-<div class="gap"><b>6. A "joins here" chip cannot jump to its start.</b> Where two lines meet, the first step of the group they enter carries a chip such as "Start joins here". The chip is words only: pressing it does not select or scroll to that start. It needs a change in the builder. Issue <a href="https://github.com/mishka-group/mishka_cms_builder/issues/72">mishka_cms_builder#72</a>.</div>
-
-<div class="gap"><b>7. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
+<div class="gap"><b>6. Not captured.</b> The Lua autocomplete popup (it exists: the editors are given the names each place may use), the result of Tidy up and the Hide the latest run button were not photographed. Every other item in the brief has a screenshot above. Issue <a href="https://github.com/mishka-group/mishka_automation/issues/138">#138</a>.</div>
 
 <h3>Notes, not gaps</h3>
 

@@ -542,6 +542,13 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
           {@info.summary}
         </p>
         <p
+          :if={Library.by_hand_note(@step.type)}
+          class="mb-2 rounded-[9px] bg-(--pb-subtle) px-2.5 py-2 text-[11.5px] font-medium leading-[1.45] text-(--pb-text-3)"
+          data-testid="step-by-hand-note"
+        >
+          {Library.by_hand_note(@step.type)}
+        </p>
+        <p
           :if={is_nil(@kept.setup.settings_module)}
           class="text-[12px] font-medium text-(--pb-text-hint)"
         >

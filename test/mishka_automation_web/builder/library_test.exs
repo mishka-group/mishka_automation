@@ -49,6 +49,20 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     refute "recover" in types
   end
 
+  test "Fan out, For each and Join stay for a graph drawn by hand, and their hint says when to use them" do
+    entries = Library.steps(%{})
+
+    for type <- ~w(fan_out for_each join) do
+      assert %{section: "logic", line: line} = Enum.find(entries, &(&1[:type] == type))
+      assert line =~ "For most flows"
+      assert line =~ "for drawing the graph by hand"
+    end
+
+    assert Library.by_hand_note("for_each") =~ "For each item"
+    refute Enum.find(entries, &(&1[:type] == "condition")).line =~ "by hand"
+    assert Library.by_hand_note("http") == nil
+  end
+
   test "every entry carries its tile colours, its icon's path and its hint" do
     for entry <- Library.steps(%{}) do
       assert "var(--pb-" <> _ = entry.tile

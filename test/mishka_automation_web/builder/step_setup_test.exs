@@ -508,6 +508,9 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     form = "#step-setup-join-form"
     assert has_element?(view, "#{form} select[name='form[settings][join]'] option[value=count]")
 
+    assert view |> element("[data-testid=step-by-hand-note]") |> render() =~
+             "for drawing the graph by hand"
+
     assert has_element?(
              view,
              "#{form} select[name='form[settings][join]'] option[value=approvals]"

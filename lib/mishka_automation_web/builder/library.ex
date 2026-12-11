@@ -20,6 +20,11 @@ defmodule MishkaAutomationWeb.Builder.Library do
   (`MishkaAutomation.Resources.Validations.ScriptWriter`) in muted colours, pressed rather than
   dragged, with the reason as its hint: a press says that sentence and adds nothing
   (`MishkaAutomationWeb.Builder.Document.new_node/3`).
+
+  Fan out, For each and Join are the steps a Together or For each group compiles to
+  (`MishkaAutomation.Workflow.Parts`). They stay in the library for a graph drawn by hand, and
+  their tiles' hint and their Setup say so (`by_hand_note/1`): for most flows a group's own mode
+  and its Done when do the same.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -134,9 +139,38 @@ defmodule MishkaAutomationWeb.Builder.Library do
       label: info.label,
       icon: icon(info.key),
       svg: Icons.path(icon(info.key)),
-      line: info.summary
+      line: hinted(info.summary, by_hand_note(info.key))
     }
   end
+
+  defp hinted(summary, nil), do: summary
+  defp hinted(summary, note), do: summary <> " " <> note
+
+  @doc """
+  When to use a step type that a group's own options already give, or `nil` for any other: Fan
+  out, For each and Join are for a graph drawn by hand; for most flows a group's Together or For
+  each item and its Done when do the same.
+  """
+  @spec by_hand_note(String.t()) :: String.t() | nil
+  def by_hand_note("fan_out"),
+    do:
+      gettext(
+        "For most flows, set a group to Together and use its Done when; this tile is for drawing the graph by hand."
+      )
+
+  def by_hand_note("for_each"),
+    do:
+      gettext(
+        "For most flows, set a group to For each item and use its Done when; this tile is for drawing the graph by hand."
+      )
+
+  def by_hand_note("join"),
+    do:
+      gettext(
+        "For most flows, a Together or For each group joins by itself with its Done when; this tile is for drawing the graph by hand."
+      )
+
+  def by_hand_note(_type), do: nil
 
   @doc "The tile colours `{background, ink}` of a tone `tone/1` gives."
   @spec colours(String.t()) :: {String.t(), String.t()}
