@@ -54,7 +54,9 @@ defmodule MishkaAutomation.Trigger do
 
   A webhook's secret is kept sealed (`MishkaAutomation.Triggers.Secret`) in `secret`, which no page
   reads; its first eight characters are `secret_hint`. `:add` hands the whole secret back once, in
-  the record's metadata (`:secret`).
+  the record's metadata (`:secret`). `:new_secret` (a publisher, `:master_new_secret` for a master)
+  replaces it: the old address and signature stop at once, the new secret is handed back once
+  the same way, and the change is a line of the activity log (`MishkaAutomation.TriggerChange`).
 
   Every change is broadcast on `automation:trigger:<workflow_id>` (`MishkaAutomation.Topics.triggers/1`).
   """
@@ -304,6 +306,38 @@ defmodule MishkaAutomation.Trigger do
       change Changes.BuildTrigger
     end
 
+    update :new_secret do
+      description "Gives a webhook trigger a new secret: the old address and signature stop at once, the whole new secret is handed back once (metadata `:secret`), and the change is kept in the activity log (`MishkaAutomation.TriggerChange`)."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:type, "webhook")
+
+      metadata :secret, :string do
+        allow_nil? false
+      end
+
+      change Changes.SecretReplaced
+      change Changes.BuildTrigger
+    end
+
+    update :master_new_secret do
+      description "Gives a webhook trigger a new secret, as `:new_secret` does, on any site: a master."
+      require_atomic? false
+      accept []
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate attribute_equals(:type, "webhook")
+
+      metadata :secret, :string do
+        allow_nil? false
+      end
+
+      change Changes.SecretReplaced
+      change Changes.BuildTrigger
+    end
+
     create :sync do
       description "The engine copies one of the draft's triggers onto its own row as the workflow goes live."
       accept [:workflow_id, :type, :settings, :from_draft, :start_key]
@@ -511,7 +545,9 @@ defmodule MishkaAutomation.Trigger do
              :remove,
              :master_remove,
              :bring_back,
-             :master_bring_back
+             :master_bring_back,
+             :new_secret,
+             :master_new_secret
            ]) do
       authorize_if actor_attribute_equals(:site_id, nil)
       authorize_if {AccessPermissions, permissions: @all}

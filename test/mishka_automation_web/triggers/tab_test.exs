@@ -6,7 +6,9 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
   @moduledoc """
   One workflow's Triggers tab (#56): the builder's trigger and the always-on "By hand" card are
   drawn, a trigger is added through the form (a webhook's secret shown once, its address on the
-  site's host and never the whole secret after), switched off and on with its toast, tested in
+  site's host and never the whole secret after; a signed one's card copies its whole working
+  address, one whose address holds the secret is sealed with nothing to copy, and "Make a new
+  secret" stops the old address and shows the new one once), switched off and on with its toast, tested in
   the sandbox with "Follow it", removed after the question and brought back with Undo, and the tab
   follows a change made elsewhere.
   """
@@ -133,11 +135,159 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     view |> element("[data-testid=triggers-secret-hide]") |> render_click()
     refute render(view) =~ secret
 
-    assert has_element?(
-             view,
-             "[data-testid=trigger-#{trigger.id}] [data-testid=trigger-code]",
-             trigger.secret_hint <> "…"
-           )
+    card = "[data-testid=trigger-#{trigger.id}]"
+    code = text(view, card <> " [data-testid=trigger-code]")
+    assert String.ends_with?(code, "/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}")
+    refute code =~ secret
+  end
+
+  defp text(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> String.trim()
+  end
+
+  # What the card's Copy puts on the clipboard: the text of its `mishka:copy` dispatch.
+  defp copied(view, card) do
+    [click] =
+      view
+      |> element(card <> " [data-testid=trigger-copy]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.attribute("phx-click")
+
+    click
+    |> Jason.decode!()
+    |> Enum.find_value(fn [kind, args] ->
+      kind == "dispatch" and args["event"] == "mishka:copy" and args["detail"]["text"]
+    end)
+  end
+
+  defp webhook!(ctx, verify) do
+    {:ok, trigger} =
+      MishkaAutomation.add_trigger(
+        %{workflow_id: ctx.workflow.id, type: "webhook", settings: %{"verify" => verify}},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+    trigger
+  end
+
+  defp post_json(path) do
+    build_conn_for_host()
+    |> put_req_header("content-type", "application/json")
+    |> post(path, "{}")
+  end
+
+  defp post_signed(address, secret) do
+    body = ~s({"order": 42})
+    timestamp = to_string(System.system_time(:second))
+
+    build_conn_for_host()
+    |> put_req_header("content-type", "application/json")
+    |> put_req_header("x-mishka-timestamp", timestamp)
+    |> put_req_header(
+      "x-mishka-signature",
+      "sha256=" <> MishkaAutomation.Triggers.Secret.signature(secret, timestamp, body)
+    )
+    |> post(URI.parse(address).path, body)
+  end
+
+  test "a signed webhook's card shows and copies its whole working address, which starts the workflow",
+       ctx do
+    trigger = webhook!(ctx, "hmac_sha256")
+    view = open(ctx)
+    card = "[data-testid=trigger-#{trigger.id}]"
+
+    address = copied(view, card)
+    assert address == text(view, card <> " [data-testid=trigger-code]")
+    refute address =~ "…"
+    refute has_element?(view, card <> " [data-testid=trigger-sealed]")
+
+    conn = post_signed(address, trigger.__metadata__.secret)
+    assert %{"result" => "started"} = json_response(conn, 202)
+
+    assert [%{started_by_kind: :webhook}] =
+             MishkaAutomation.list_runs!(actor: ctx.admin, tenant: ctx.site.id)
+  end
+
+  test "a webhook whose address holds its secret is sealed on its card, with nothing to copy",
+       ctx do
+    trigger = webhook!(ctx, "address")
+    view = open(ctx)
+    card = "[data-testid=trigger-#{trigger.id}]"
+
+    refute has_element?(view, card <> " [data-testid=trigger-copy]")
+    assert has_element?(view, card <> " [data-testid=trigger-sealed]", "shown once")
+    assert text(view, card <> " [data-testid=trigger-code]") =~ "#{trigger.secret_hint}…"
+    refute render(view) =~ trigger.__metadata__.secret
+  end
+
+  test "Make a new secret asks first, stops the old address, shows the new one once and logs it",
+       ctx do
+    trigger = webhook!(ctx, "address")
+    old = trigger.__metadata__.secret
+    old_path = "/webhooks/automation/#{trigger.id}/#{old}"
+
+    ref =
+      :telemetry_test.attach_event_handlers(self(), [
+        [:mishka_cms, :automation_trigger, :secret_replaced]
+      ])
+
+    view = open(ctx)
+    card = "[data-testid=trigger-#{trigger.id}]"
+
+    view |> element(card <> " [data-testid=trigger-new-secret]") |> render_click()
+    assert has_element?(view, "[data-testid=trigger-new-secret-window]", "Make a new secret?")
+    view |> element("[data-testid=trigger-new-secret-cancel]") |> render_click()
+    refute has_element?(view, "[data-testid=trigger-new-secret-window]")
+    assert json_response(post_json(old_path), 202)
+
+    view |> element(card <> " [data-testid=trigger-new-secret]") |> render_click()
+    view |> element("[data-testid=trigger-new-secret-confirm]") |> render_click()
+    html = settled(view)
+    assert html =~ "has a new secret. The old address and signature stopped."
+
+    new_address = text(view, "[data-testid=triggers-secret-address]")
+    refute new_address =~ old
+    assert json_response(post_json(old_path), 404)
+    assert json_response(post_json(URI.parse(new_address).path), 202)
+
+    trigger_id = trigger.id
+
+    assert_received {[:mishka_cms, :automation_trigger, :secret_replaced], ^ref, %{count: 1},
+                     %{trigger_id: ^trigger_id}}
+
+    view |> element("[data-testid=triggers-secret-hide]") |> render_click()
+    refute render(view) =~ new_address
+
+    assert [line] =
+             %{
+               site_id: ctx.site.id,
+               limit: 20,
+               resource: to_string(MishkaAutomation.TriggerChange)
+             }
+             |> MishkaCmsCore.Activity.Query.page()
+             |> Enum.filter(&String.starts_with?(&1.id, "automation-trigger-"))
+
+    assert {line.action, line.severity, line.user_id} ==
+             {:trigger_secret_replaced, :warn, ctx.admin.id}
+
+    assert line.link == MishkaAutomationWeb.Routes.workflow_path(ctx.workflow.id, "triggers")
+  end
+
+  test "a viewer cannot make a new secret", ctx do
+    trigger = webhook!(ctx, "hmac_sha256")
+
+    viewer =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             MishkaAutomation.Scope.update(trigger, :new_secret, viewer)
   end
 
   test "a CMS event trigger keeps whether a change its own run makes starts it again", ctx do

@@ -22,6 +22,11 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   the builder's card as it will be, dashed.
 
   A webhook's secret is shown once, right after the trigger is added, with the whole address.
+  Its card then shows the address with the secret's first eight characters, which is the working
+  address of a signed webhook, so Copy copies it whole. A webhook whose address holds the whole
+  secret shows its address sealed and offers no Copy: "Make a new secret" (a publisher, after
+  "Make a new secret?") replaces the secret through `:new_secret`, so the old address and
+  signature stop, and shows the new address and secret once, the same way.
 
   It follows `automation:trigger:<workflow_id>`; the page hands it what it hears (`heard:`), and
   `changed:`/`retry:` read it again. Adding, changing, switching and removing need the publisher
@@ -52,6 +57,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
        today: Date.utc_today(),
        editing: nil,
        removing: nil,
+       renewing: nil,
        secret: nil,
        round: 0,
        followed: nil,
@@ -168,15 +174,19 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
 
   defp secret(%{added?: true, secret: secret, kind: "webhook", trigger_id: id}, host)
        when is_binary(secret) do
-    trigger = Ash.get!(Trigger, id, authorize?: false, tenant: nil, action: :engine_read)
-
-    token = if trigger.settings["verify"] == "address", do: secret, else: trigger.secret_hint
-    address = Webhook.address(host, id, token)
-
-    %{secret: secret, address: address, verify: trigger.settings["verify"]}
+    Trigger
+    |> Ash.get!(id, authorize?: false, tenant: nil, action: :engine_read)
+    |> shown_secret(secret, host)
   end
 
   defp secret(_saved, _host), do: nil
+
+  defp shown_secret(trigger, secret, host) do
+    token = if Webhook.sealed?(trigger.settings), do: secret, else: trigger.secret_hint
+    address = Webhook.address(host, trigger.id, token)
+
+    %{secret: secret, address: address, verify: trigger.settings["verify"]}
+  end
 
   defp removed(socket, id) do
     %{record: workflow, context: context} = socket.assigns
@@ -257,6 +267,36 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   end
 
   def handle_event("remove", _params, socket), do: {:noreply, socket}
+
+  def handle_event("ask_new_secret", %{"id" => id}, socket),
+    do: {:noreply, assign(socket, :renewing, find(socket, id))}
+
+  def handle_event("cancel_new_secret", _params, socket),
+    do: {:noreply, assign(socket, :renewing, nil)}
+
+  def handle_event("new_secret", _params, %{assigns: %{renewing: %Trigger{} = trigger}} = socket) do
+    shown =
+      case Scope.update(trigger, :new_secret, socket.assigns.context.actor) do
+        {:ok, %Trigger{__metadata__: %{secret: secret}} = renewed} ->
+          Toast.send_toast(
+            :warn,
+            gettext("\"%{title}\" has a new secret. The old address and signature stopped.",
+              title: renewed.title
+            )
+          )
+
+          shown_secret(renewed, secret, socket.assigns[:host])
+
+        _refused ->
+          Toast.send_toast(:error, gettext("You may not make a new secret for this trigger."))
+          socket.assigns.secret
+      end
+
+    new_socket = socket |> assign(renewing: nil, secret: shown) |> read()
+    {:noreply, new_socket}
+  end
+
+  def handle_event("new_secret", _params, socket), do: {:noreply, socket}
 
   defp find(socket, id), do: Enum.find(socket.assigns.triggers || [], &(&1.id == id))
 
@@ -364,10 +404,13 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         <div class="text-[13px] font-bold text-[#8a6414]">
           {gettext("Keep this secret now. It is sealed and never shown in full again.")}
         </div>
-        <div class={[
-          "mt-2 break-all rounded-[10px] border border-[#ecebe6] bg-white px-3 py-2 text-[11.5px] text-[#4f4bcc]",
-          Components.mono_font()
-        ]}>
+        <div
+          class={[
+            "mt-2 break-all rounded-[10px] border border-[#ecebe6] bg-white px-3 py-2 text-[11.5px] text-[#4f4bcc]",
+            Components.mono_font()
+          ]}
+          data-testid="triggers-secret-address"
+        >
           {@secret.address}
         </div>
         <div
@@ -474,6 +517,15 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           {Words.deep_stops(trigger, @today)}
         </p>
         <p
+          :if={not Words.copyable?(trigger)}
+          class="m-0 mt-2 text-xs font-medium text-[#6f6d68]"
+          data-testid="trigger-sealed"
+        >
+          {gettext(
+            "The address holds the secret, so it was shown once, when the trigger was added. Make a new secret to see a new address."
+          )}
+        </p>
+        <p
           :if={trigger.from_draft and card_changed?(@record.draft, trigger)}
           class="m-0 mt-2 text-xs font-semibold text-[#8a6414]"
           data-testid="trigger-builder-changed"
@@ -493,6 +545,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             {Words.code(trigger, @host)}
           </div>
           <Components.action_button
+            :if={Words.copyable?(trigger)}
             icon="copy"
             phx-click={
               LivePage.copy(
@@ -503,6 +556,16 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
             data-testid="trigger-copy"
           >
             {gettext("Copy")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@may? and trigger.type == "webhook"}
+            icon="key"
+            phx-click="ask_new_secret"
+            phx-value-id={trigger.id}
+            phx-target={@myself}
+            data-testid="trigger-new-secret"
+          >
+            {gettext("Make a new secret")}
           </Components.action_button>
           <Components.action_button
             icon="beaker"
@@ -578,6 +641,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       />
 
       <.remove_window :if={@removing} removing={@removing} myself={@myself} />
+      <.renew_window :if={@renewing} renewing={@renewing} myself={@myself} />
     </div>
     """
   end
@@ -684,6 +748,44 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           data-testid="trigger-remove-confirm"
         >
           {gettext("Remove it")}
+        </Components.action_button>
+      </div>
+    </.overlay>
+    """
+  end
+
+  defp renew_window(assigns) do
+    ~H"""
+    <.overlay
+      id="trigger-new-secret-window"
+      close="cancel_new_secret"
+      myself={@myself}
+      testid="trigger-new-secret-window"
+    >
+      <h2 class={["m-0 text-lg font-semibold text-[#17161a]", Components.space_font()]}>
+        {gettext("Make a new secret?")}
+      </h2>
+      <p class="m-0 mt-2 text-[13px] font-medium text-[#3a382f]">
+        {gettext(
+          "The address and the signature of \"%{title}\" stop at once. Every service that calls it needs the new ones, which are shown once.",
+          title: @renewing.title
+        )}
+      </p>
+      <div class="mt-4 flex justify-end gap-2">
+        <Components.action_button
+          phx-click="cancel_new_secret"
+          phx-target={@myself}
+          data-testid="trigger-new-secret-cancel"
+        >
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:danger}
+          phx-click="new_secret"
+          phx-target={@myself}
+          data-testid="trigger-new-secret-confirm"
+        >
+          {gettext("Make a new secret")}
         </Components.action_button>
       </div>
     </.overlay>

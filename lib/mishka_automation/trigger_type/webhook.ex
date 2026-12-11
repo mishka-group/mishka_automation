@@ -7,6 +7,12 @@ defmodule MishkaAutomation.TriggerType.Webhook do
   The core trigger type `webhook`: another service calls the trigger's own address,
   `/webhooks/automation/<id>/<token>` (`MishkaAutomationWeb.WebhookController`). Its secret is
   made when the trigger is added, sealed on the row, and shown once.
+
+  The card's code box (`code/2`) is the working address when the address holds no secret: a
+  signed webhook's or an unchecked one's `<token>` is the secret's first eight characters
+  (`secret_hint`), which the address may show. A webhook checked by "a secret in the address"
+  holds the whole secret there, so its card shows only the hint and an ellipsis, a sealed
+  address no caller can use (`sealed?/1`), and a new secret is the way to a new one.
   """
   use MishkaAutomation.TriggerType,
     key: "webhook",
@@ -26,10 +32,17 @@ defmodule MishkaAutomation.TriggerType.Webhook do
   def title(_settings), do: gettext("A signed webhook")
 
   @impl true
-  def code(_settings, %{trigger: %{id: id} = trigger} = context),
-    do: address(context[:host], id, Map.get(trigger, :secret_hint) || "") <> "…"
+  def code(settings, %{trigger: %{id: id} = trigger} = context) do
+    address = address(context[:host], id, Map.get(trigger, :secret_hint) || "")
+    if sealed?(settings), do: address <> "…", else: address
+  end
 
   def code(_settings, _context), do: "/webhooks/automation/<id>/<token>"
+
+  @doc "Whether a webhook with `settings` holds its whole secret in its address, shown only once."
+  @spec sealed?(map()) :: boolean()
+  def sealed?(%{"verify" => "address"}), do: true
+  def sealed?(_settings), do: false
 
   @doc """
   The address another service calls for the webhook trigger `id` with `token`, on the site's

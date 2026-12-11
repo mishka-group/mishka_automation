@@ -225,6 +225,8 @@ defmodule MishkaAutomation do
       define :block_step, action: :create, args: [:pattern, :why]
     end
 
+    resource MishkaAutomation.TriggerChange
+
     resource MishkaAutomation.ToolChange do
       define :change_tool, action: :record
     end

@@ -106,6 +106,16 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def code(trigger, host),
     do: module(trigger.type).code(trigger.settings, %{trigger: trigger, host: host})
 
+  @doc """
+  Whether a trigger card's code box is what a person may copy and use: not a webhook whose address
+  holds its secret, which the card shows sealed (`MishkaAutomation.TriggerType.Webhook.sealed?/1`).
+  """
+  @spec copyable?(MishkaAutomation.Trigger.t()) :: boolean()
+  def copyable?(%{type: "webhook", settings: settings}),
+    do: not MishkaAutomation.TriggerType.Webhook.sealed?(settings)
+
+  def copyable?(_trigger), do: true
+
   @doc "The line under a trigger's title."
   @spec detail(MishkaAutomation.Trigger.t()) :: String.t()
   def detail(%{type: "schedule", settings: settings}) do
