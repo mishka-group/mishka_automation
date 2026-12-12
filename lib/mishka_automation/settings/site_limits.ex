@@ -27,7 +27,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | Days an archived workflow with runs waits before it can be deleted | `automation.workflows.delete_after_days` | days, 0 to 730 | a site admin's Delete (`MishkaAutomation.Resources.Validations.MayDelete`); a master deletes at once |
   | Keep eval results for | `automation.evals.keep_days` | days | the checks plugin, still to come |
   | Keep a removed eval case for | `automation.evals.case_keep_days` | days | the checks plugin, still to come |
-  | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | the MCP hub, still to come |
+  | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | a hub call as it passes the door (`MishkaAutomation.Hub.Call`); a key's own limit may be lower |
   | Starts in one workflow | `automation.groups.max_starts` | starts | a workflow as it is published: its triggers, each with its own line |
   | Count time waiting for a person | `automation.runs.count_waiting` | on or off | a run as it starts |
   | Run Lua scripts | `automation.scripts.enabled` | on or off | a Run a Lua script step as it runs (`MishkaAutomation.Script`) |
@@ -89,8 +89,8 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   # after these
   @eval_days "automation.evals.keep_days"
   @case_days "automation.evals.case_keep_days"
-  # Not obeyed yet (TODO.md, Settings): the MCP hub refuses a caller over this many calls a minute
   @hub_calls "automation.hub.calls_per_minute"
+  @hub_calls_shipped 120
 
   defmodule Row do
     @moduledoc """
@@ -158,6 +158,15 @@ defmodule MishkaAutomation.Settings.SiteLimits do
     case Settings.get(@receipt_days, nil, site_id) do
       days when is_integer(days) and days > 0 -> days
       _unset -> @receipt_shipped
+    end
+  end
+
+  @doc "How many calls a minute one caller of `site_id`'s MCP hub may make (`MishkaAutomation.Hub.Call`)."
+  @spec hub_calls(String.t() | nil) :: pos_integer()
+  def hub_calls(site_id) do
+    case Settings.get(@hub_calls, nil, site_id) do
+      calls when is_integer(calls) and calls > 0 -> calls
+      _unset -> @hub_calls_shipped
     end
   end
 
@@ -392,7 +401,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         unit: gettext_noop("calls"),
         min: 10,
         max: 6000,
-        default: 120,
+        default: @hub_calls_shipped,
         order: 100
       },
       %Row{

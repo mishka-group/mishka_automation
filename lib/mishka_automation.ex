@@ -329,6 +329,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Template.Page.UseForm
     resource MishkaAutomation.Template.Page.SiteForm
     resource MishkaAutomation.HubClient
+    resource MishkaAutomation.HubCall
   end
 
   @doc """

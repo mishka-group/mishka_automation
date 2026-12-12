@@ -1,0 +1,210 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.HubCall do
+  @moduledoc """
+  One line of the MCP hub's call log (#173): every tool call that passes the door
+  (`MishkaAutomation.Hub.Call`), whatever it ended in, one row each.
+
+    * `outcome`: `:ok` (it ran), `:asked` (a person decides first, `card_id` names the card),
+      `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
+      `rejected`, `expired`), `:failed` (the action answered an error).
+    * `args` and `answer` keep only what `MishkaCmsCore.Agent.Redactor.evidence/1` lets a receipt
+      hold: short identifier-like values, never a title, a body or a secret.
+    * `pending`: the clear arguments of a call that asked first, kept only until it runs (private,
+      never shown, never sent on a PubSub message), then cleared. `ran_at` is set once, by the
+      atomic `:claim`, so an approved call runs once however many times it is asked about.
+
+  Kept 30 days (the `:forget` trigger, nightly). Every new row is announced on
+  `automation:<site_id>:hub`.
+
+  A person reads the calls of their own keys; the hub's manage area reads every call of its site;
+  a master every site's. The rows are written by the door alone (`:log`, `:claim`, `:settle`, run
+  with `authorize?: false`); no actor writes one.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    extensions: [AshOban]
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+  @outcomes [:ok, :asked, :refused, :failed]
+  @system [:log, :claim, :settle, :engine_read, :forget]
+
+  postgres do
+    table "mishka_automation_hub_calls"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :client, on_delete: :nilify
+      reference :user, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:inserted_at], all_tenants?: true
+      index [:client_id, :inserted_at], all_tenants?: true
+      index [:tool, :inserted_at], all_tenants?: true
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :forget do
+        action :forget
+        read_action :engine_read
+        use_tenant_from_record?(true)
+        where expr(inserted_at < ago(30, :day))
+        queue(:automation)
+        scheduler_cron("41 3 * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+        worker_module_name(MishkaAutomation.HubCall.Workers.Forget)
+        scheduler_module_name(MishkaAutomation.HubCall.Schedulers.Forget)
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    read :engine_read do
+      description "The `:forget` trigger's read: every site's calls when no tenant is given, one site's when it is."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    create :log do
+      description "Writes one call of the door (`MishkaAutomation.Hub.Call`)."
+
+      accept [
+        :client_id,
+        :user_id,
+        :group,
+        :tool,
+        :outcome,
+        :reason,
+        :ms,
+        :args,
+        :answer,
+        :card_id,
+        :pending
+      ]
+    end
+
+    update :claim do
+      description "Takes an asked call to run, once: refused when it already ran."
+      accept []
+      validate attribute_equals(:outcome, :asked)
+      validate attribute_equals(:ran_at, nil)
+      change set_attribute(:ran_at, &DateTime.utc_now/0)
+    end
+
+    update :settle do
+      description "Writes how an asked call ended, and forgets its clear arguments."
+      accept [:outcome, :reason, :ms, :answer]
+      change set_attribute(:pending, nil)
+    end
+
+    destroy :forget do
+      description "Forgets a call older than 30 days (`:forget`)."
+    end
+  end
+
+  policies do
+    bypass [action(@system), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(@system) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if expr(user_id == ^actor(:id))
+      authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action_type(:read) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation"
+    transform &MishkaAutomation.HubCall.message/1
+
+    publish :log, [:site_id, "hub"]
+    publish :settle, [:site_id, "hub"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :group, :string, allow_nil?: false, public?: true, constraints: [max_length: 40]
+    attribute :tool, :string, allow_nil?: false, public?: true, constraints: [max_length: 160]
+
+    attribute :outcome, :atom do
+      allow_nil? false
+      public? true
+      constraints one_of: @outcomes
+    end
+
+    attribute :reason, :string, public?: true, constraints: [max_length: 40]
+    attribute :ms, :integer, public?: true, constraints: [min: 0]
+    attribute :args, :map, public?: true, default: %{}
+    attribute :answer, :map, public?: true, default: %{}
+    attribute :card_id, :uuid, public?: true
+
+    attribute :pending, :map do
+      sensitive? true
+      description "The clear arguments of an asked call, until it runs."
+    end
+
+    attribute :ran_at, :utc_datetime_usec, public?: true
+
+    create_timestamp :inserted_at
+    update_timestamp :updated_at
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :client, MishkaAutomation.HubClient, public?: true
+
+    belongs_to :user, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      description "Whom the call acted as."
+    end
+  end
+
+  @doc "The PubSub message of a call: its notification with the clear arguments taken out."
+  @spec message(Ash.Notifier.Notification.t()) :: Ash.Notifier.Notification.t()
+  def message(%{data: %__MODULE__{} = call} = notification),
+    do: %{notification | data: %{call | pending: nil}, changeset: nil}
+
+  @doc "What a call may end in."
+  @spec outcomes() :: [atom()]
+  def outcomes, do: @outcomes
+end

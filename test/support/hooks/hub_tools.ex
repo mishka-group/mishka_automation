@@ -67,3 +67,32 @@ defmodule MishkaAutomation.Test.Hooks.HubBrokenTools do
       {:reply,
        %{data | tools: tools ++ [%{name: "hub_test.broken", resource: MishkaAutomation.Project}]}}
 end
+
+defmodule MishkaAutomation.Test.Hooks.HubRefusingCheck do
+  @moduledoc "A `\"hub:checks\"` plugin that refuses every call handed the name `blocked`."
+  use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 50}
+
+  @impl true
+  def call(%{args: %{"name" => "blocked"}} = data),
+    do: {:reply, %{data | refused: "This name is blocked on this site."}}
+
+  def call(data), do: {:reply, data}
+end
+
+defmodule MishkaAutomation.Test.Hooks.HubSink do
+  @moduledoc """
+  A `\"hub:call_sinks\"` plugin that hands every written call to the process registered as
+  `:hub_sink_test`, when there is one.
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:call_sinks", initial: %{priority: 50}
+
+  @impl true
+  def call(%{call: call} = data) do
+    case Process.whereis(:hub_sink_test) do
+      nil -> :ok
+      pid -> send(pid, {:hub_sink, call})
+    end
+
+    {:reply, data}
+  end
+end

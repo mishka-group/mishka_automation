@@ -139,6 +139,7 @@ defmodule MishkaAutomation.Hub.Auth do
       user: client.user,
       site_id: client.site_id,
       client_id: client.id,
+      client_name: client.name,
       group: group.key,
       read_only: client.read_only,
       calls_a_minute: client.calls_a_minute

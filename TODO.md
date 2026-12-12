@@ -116,7 +116,7 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **Use it for a job** (Provider page, a model's row and drawer): opens the Models and providers part, where the job table changes a job's model. The design's own window (pick a job as cards, then its effort) comes with the AI plugin's jobs. `live/admin/dashboard/settings/provider.ex` (#31)
 - [ ] **A provider's limits and the settings of the plugins still to come** (the Sample plugins): saved per site as stand-ins nothing reads yet, except the Autonomy levels plugin's (runs, runs in a row and drop), which `Workflow.Trust.rule/1` reads. An installed plugin declares its own and reads them (`Settings.PluginSettings`). Real once the AI plugin and each sample plugin ship and read theirs. `settings/stand_ins.ex` `save_provider_limits/4`, `save_plugin_settings/4` (#31)
 - [ ] **Revisit, owner's choice for now:** the Limits part keeps two rows the design does not show ("Starts in one workflow", "Count time waiting for a person"), because the engine obeys both; and "A chat message" stays among the trigger kinds while the `:chat` feature is off, as the design shows it, although Settings hides a part that is off. Decide both when the channels plugin and the design's limits are settled. `settings/site_limits.ex`, `triggers/words.ex` `kinds/0` (#31)
-- [ ] **Limit rows with no reader yet** (rounds in an agent step, fix rounds, eval results and removed cases, hub calls a minute): saved and checked, not yet obeyed. Real once the AI plugin, the checks plugin and the MCP hub read them. `settings/site_limits.ex` (#31)
+- [ ] **Limit rows with no reader yet** (rounds in an agent step, fix rounds, eval results and removed cases): saved and checked, not yet obeyed. Real once the AI plugin and the checks plugin read them. `settings/site_limits.ex` (#31)
 
 ## Library
 
@@ -170,6 +170,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 ## MCP hub
 
 - [ ] **The key-ending notice links to a page that is not there yet.** `HubRemind` links the bell's notice to `/admin/dashboard/automation/hub`, the hub's page. Real once the hub page is built. Issue: [#181](https://github.com/mishka-group/mishka_automation/issues/181). `resources/__changes/hub_remind.ex`
+- [ ] **Only a person with the decision area can answer their agent's Ask first card.** `Hub.Call` opens the card for the key's person, and `Wait :answer` takes the decision or workflow area, so a site user without it cannot approve their own agent's call. Issue: [#176](https://github.com/mishka-group/mishka_automation/issues/176). `hub/call.ex`, `resources/wait.ex`
 - [ ] **A client of kind `agent` has no way in yet.** `HubClient` keeps the `:agent` kind for an agent's browser sign-in; only access keys are made and checked today. Issue: [#175](https://github.com/mishka-group/mishka_automation/issues/175). `resources/hub_client.ex`
 
 ## Later version

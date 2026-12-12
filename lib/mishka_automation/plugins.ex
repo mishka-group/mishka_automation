@@ -135,7 +135,8 @@ defmodule MishkaAutomation.Plugins do
         CardClass.Out,
         CardClass.Approval,
         CardClass.Level,
-        CardClass.Alert
+        CardClass.Alert,
+        CardClass.Hub
       ]
     },
     connection_kinds: %{

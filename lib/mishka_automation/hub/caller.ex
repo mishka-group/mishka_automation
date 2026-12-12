@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Hub.Caller do
 
     * `user`: the user the client acts as, read fresh on each request, with its permissions;
     * `site_id`: the site of the request's host, the same as the client's;
-    * `client_id`: the `MishkaAutomation.HubClient` it signed in with;
+    * `client_id`: the `MishkaAutomation.HubClient` it signed in with, and `client_name` its name,
+      which a tool's action reads as `context.shared.hub.client_name` (the builder's History);
     * `group`: the key of the group the client may use;
     * `read_only`: a read-only client finds and calls only tools that read;
     * `calls_a_minute`: the client's limit (`MishkaAutomation.Hub.Call`).
@@ -24,6 +25,7 @@ defmodule MishkaAutomation.Hub.Caller do
     field :user, struct(), enforce: true
     field :site_id, String.t(), enforce: true, derives: "validate(string, uuid)"
     field :client_id, String.t(), derives: "validate(optional=[string, uuid])"
+    field :client_name, String.t(), derives: "validate(optional=[string, max_len=80])"
     field :group, String.t(), enforce: true, derives: "validate(string, max_len=40)"
     field :read_only, boolean(), default: true, derives: "validate(boolean)"
     field :calls_a_minute, integer(), default: 60, derives: "validate(integer, min_len=1)"

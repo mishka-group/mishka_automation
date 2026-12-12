@@ -1,0 +1,428 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Call do
+  @moduledoc """
+  The MCP hub's door (#173): every tool call, from any protocol, a page's "Try it" or a script,
+  passes `run/3`, and every one leaves one row in the call log (`MishkaAutomation.HubCall`).
+
+      Hub.Call.run(caller, "blog:blog_post:publish", %{"id" => post.id})
+      #=> {:ok, %{"id" => "…", "title" => "…", "made" => […]}}  it ran as the caller's person
+      #=> {:asked, %{call: "…", card: "…", status: "waiting"}}  a person decides first
+      #=> {:refused, :not_found}                               not a tool this caller may use
+      #=> {:failed, "…"}                                       the action answered an error
+
+  In order, each step refusing ends the call:
+
+    1. **Calls a minute.** At most the caller's `calls_a_minute`, never more than the site's
+       "Hub calls each minute, per caller" (`MishkaAutomation.Settings.SiteLimits.hub_calls/1`),
+       counted per client in the core's `MishkaCmsCore.Runtime.States.RateLimitState`. Over it,
+       `{:refused, {:slow_down, ms}}`, logged once a minute, not once a call.
+    2. **The catalogue.** The tool is among those the caller may find in its group
+       (`MishkaAutomation.Hub.Catalog.describe/3`): a forged name, a tool of another group, a change
+       for a read-only caller, a tool turned off, Never on this site or one the person lacks the
+       permission of is `{:refused, :not_found}`, the same answer for each, so a caller learns
+       nothing of the tools it may not use. The catalogue is a convenience, never the wall: the
+       action's own policies still decide.
+    3. **The site's choice** (ADR 0016, `MishkaAutomation.StepType.ToolCall.policy/2`): Never is
+       `{:refused, :never}`.
+    4. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, refused:
+       nil}` and may set `refused` to a sentence; `{:refused, {:check, sentence}}`.
+    5. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
+       :open_hub`) and the call answers at once with `{:asked, …}`. `status/2` (the
+       `decision_status` tool) reads it; approved, the call runs then, once.
+    6. **The action** runs through `MishkaAutomation.Tools.Run` with the caller's person as
+       `actor`, the site as `tenant`, `authorize?: true` and `context: %{shared: %{hub: %{client_id,
+       client_name, group, read_only}}}`, so the CMS's events tell a hub call apart and the
+       builder's History names the agent by its key's name ("Agent" for none). A read hands on at most 20
+       records with how many there are.
+    7. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
+       row is written; what it answers is not read.
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_hub, :call]` (`event/0`), a span: `:start` and `:stop` with the
+  metadata `:site_id`, `:client_id`, `:user_id`, `:group`, `:tool`, and on `:stop` the `:outcome`
+  (`:ok`, `:asked`, `:refused`, `:failed`).
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Decisions.Settings, as: Cards
+  alias MishkaAutomation.Events
+  alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
+  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.Resources.Changes.Helpers
+  alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaAutomation.StepType.ToolCall
+  alias MishkaAutomation.Tools.Run
+  alias MishkaAutomation.Triggers.Events, as: Fields
+  alias MishkaCmsCore.Agent.Redactor
+  alias MishkaCmsCore.Runtime.States.RateLimitState
+  alias MishkaInstaller.Event.Hook
+
+  @event [:mishka_cms, :automation_hub, :call]
+  @window :timer.minutes(1)
+  @limit 20
+
+  @type refusal ::
+          :not_found
+          | :never
+          | :rejected
+          | :expired
+          | {:check, String.t()}
+          | {:slow_down, pos_integer()}
+  @type answer ::
+          {:ok, map()}
+          | {:asked, %{call: String.t(), card: String.t(), status: String.t()}}
+          | {:refused, refusal()}
+          | {:failed, String.t()}
+
+  @doc "The telemetry span of every call, see the moduledoc."
+  @spec event() :: [atom()]
+  def event, do: @event
+
+  @doc "Calls the tool `name` with `args` as `caller`, see the moduledoc."
+  @spec run(Caller.t(), String.t(), map()) :: answer()
+  def run(%Caller{} = caller, name, args) when is_binary(name) and is_map(args) do
+    meta = meta(caller, name)
+
+    :telemetry.span(@event, meta, fn ->
+      answer = door(caller, name, args)
+      {answer, Map.put(meta, :outcome, elem(answer, 0))}
+    end)
+  end
+
+  @doc """
+  How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
+  approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, :rejected}`
+  or `{:refused, :expired}` when the person said no or the card ended; `{:refused, :not_found}`
+  for a call of another client or none. A call that already ran answers `{:done, outcome}`.
+  """
+  @spec status(Caller.t(), String.t()) :: answer() | {:done, atom()}
+  def status(%Caller{} = caller, call_id) when is_binary(call_id) do
+    with {:ok, %HubCall{} = call} <- own_call(caller, call_id),
+         {:ok, card} <-
+           Ash.get(MishkaAutomation.Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
+      settled(caller, call, card)
+    else
+      _none -> {:refused, :not_found}
+    end
+  end
+
+  defp door(caller, name, args) do
+    started = System.monotonic_time()
+
+    with :ok <- room(caller, name),
+         {:ok, tool} <- found(caller, name),
+         {:ok, choice} <- allowed(caller, tool),
+         :ok <- checked(caller, tool, args) do
+      case choice do
+        :ask -> ask(caller, tool, args)
+        :alone -> ran(caller, tool, args, started)
+      end
+    else
+      {:refused, {:slow_down, _ms}} = refused ->
+        refused
+
+      {:refused, reason} = refused ->
+        log(caller, name, :refused, %{reason: reason(reason), args: args, started: started})
+        refused
+    end
+  end
+
+  defp room(caller, name) do
+    key = "hub:calls:#{caller.client_id || caller.user.id}"
+    limit = min(caller.calls_a_minute, SiteLimits.hub_calls(caller.site_id))
+
+    case RateLimitState.hit(key, @window, limit) do
+      {:allow, _count} ->
+        :ok
+
+      {:deny, ms} ->
+        once_a_minute(caller, name, key)
+        {:refused, {:slow_down, max(ms, 1)}}
+    end
+  end
+
+  defp once_a_minute(caller, name, key) do
+    case RateLimitState.hit(key <> ":logged", @window, 1) do
+      {:allow, _count} -> log(caller, name, :refused, %{reason: "slow_down", args: %{}})
+      {:deny, _ms} -> :ok
+    end
+  end
+
+  defp found(caller, name) do
+    case Catalog.describe(caller, caller.group, name) do
+      {:ok, %Tool{} = tool} -> {:ok, tool}
+      {:error, :not_found} -> {:refused, :not_found}
+    end
+  end
+
+  defp allowed(caller, tool) do
+    case ToolCall.policy(tool, caller.site_id) do
+      :never -> {:refused, :never}
+      choice -> {:ok, choice}
+    end
+  end
+
+  defp checked(caller, tool, args) do
+    case Hook.call(Events.hub_checks(), %{caller: caller, tool: tool, args: args, refused: nil}) do
+      %{refused: sentence} when is_binary(sentence) -> {:refused, {:check, sentence}}
+      _passed -> :ok
+    end
+  end
+
+  defp ask(caller, tool, args) do
+    with {:ok, card} <- card(caller, tool, args),
+         {:ok, call} <-
+           log(caller, tool.name, :asked, %{args: args, card_id: card.id, pending: args}) do
+      {:asked, %{call: call.id, card: card.id, status: "waiting"}}
+    else
+      _failed -> {:failed, gettext("The decision card could not be opened.")}
+    end
+  end
+
+  defp card(caller, tool, args) do
+    now = DateTime.utc_now()
+    defaults = Cards.get(caller.site_id)
+    until = DateTime.add(now, defaults.ends_after * 3600, :second)
+    people = ["user:" <> caller.user.id]
+    title = gettext("An agent asks to use %{name}", name: tool.name)
+
+    decision = %{
+      "kind" => "approval",
+      "prompt" => gettext("May an agent use the tool %{name} as you?", name: tool.name),
+      "title" => String.slice(title, 0, 160),
+      "subject" => tool.summary || tool.name,
+      "body" => args |> kept() |> Enum.map_join("\n", fn {key, value} -> "#{key}: #{value}" end),
+      "chips" => [gettext("MCP hub"), caller.group],
+      "next" => [],
+      "back_to" => [],
+      "may_send_back" => false,
+      "why" =>
+        gettext(
+          "This tool asks first on this site. Approved, it runs once, when the agent looks again."
+        ),
+      "card_class" => "hub",
+      "tool" => tool.name,
+      "answered_by" => people,
+      "expires_at" => until
+    }
+
+    MishkaAutomation.Wait
+    |> Ash.Changeset.for_create(
+      :open_hub,
+      %{
+        decision: decision,
+        title: decision["title"],
+        asked: people,
+        until: until,
+        remind_at: Helpers.remind_at(now, defaults)
+      },
+      tenant: caller.site_id,
+      authorize?: false
+    )
+    |> Ash.create()
+  end
+
+  defp ran(caller, tool, args, started) do
+    {outcome, answer, kept} = executed(caller, tool, args)
+    log(caller, tool.name, outcome, %{args: args, answer: kept, started: started})
+    answer
+  end
+
+  defp executed(caller, tool, args) do
+    opts = [
+      actor: caller.user,
+      tenant: caller.site_id,
+      authorize?: true,
+      context: %{
+        shared: %{
+          hub: %{
+            client_id: caller.client_id,
+            client_name: caller.client_name || gettext("Agent"),
+            group: caller.group,
+            read_only: caller.read_only
+          }
+        }
+      }
+    ]
+
+    tool
+    |> Run.call(args, opts, %{limit: @limit})
+    |> shaped(tool)
+  end
+
+  defp shaped({:ok, {:read, records, count}}, _tool) do
+    answer = %{
+      "records" => Enum.map(records, &Fields.fields/1),
+      "count" => count,
+      "more" => count - length(records)
+    }
+
+    {:ok, {:ok, answer}, %{count: count, more: count - length(records)}}
+  end
+
+  defp shaped({:ok, %{id: id} = record}, tool),
+    do: {:ok, {:ok, made(Fields.fields(record), tool, id)}, %{id: id}}
+
+  defp shaped({:ok, value}, tool) when is_map(value),
+    do: {:ok, {:ok, made(Fields.fields(value), tool, nil)}, %{}}
+
+  defp shaped({:ok, value}, tool), do: {:ok, {:ok, made(%{"result" => value}, tool, nil)}, %{}}
+  defp shaped(:ok, tool), do: {:ok, {:ok, made(%{}, tool, nil)}, %{}}
+
+  defp shaped({:error, error}, _tool) do
+    sentence = sentence(error)
+    {:failed, {:failed, sentence}, Redactor.error(:error, error)}
+  end
+
+  defp made(answer, tool, id) do
+    line =
+      case id do
+        nil -> gettext("The tool %{name} ran", name: tool.name)
+        id -> gettext("The tool %{name} ran, record %{id}", name: tool.name, id: id)
+      end
+
+    Map.put(answer, "made", [line])
+  end
+
+  defp sentence(message) when is_binary(message), do: message
+  defp sentence(%Ash.Error.Forbidden{}), do: gettext("You may not do this.")
+  defp sentence(error) when is_exception(error), do: Exception.message(error)
+  defp sentence(_error), do: gettext("The tool could not run.")
+
+  defp own_call(caller, call_id) do
+    case Ash.get(HubCall, call_id, authorize?: false, tenant: caller.site_id) do
+      {:ok, %HubCall{outcome: _outcome, card_id: card_id} = call} when not is_nil(card_id) ->
+        mine(call, caller)
+
+      _none ->
+        :error
+    end
+  end
+
+  defp mine(%{client_id: client_id, user_id: user_id} = call, caller)
+       when client_id == caller.client_id and user_id == caller.user.id,
+       do: {:ok, call}
+
+  defp mine(_call, _caller), do: :error
+
+  defp settled(_caller, %HubCall{ran_at: %DateTime{}, outcome: outcome}, _card),
+    do: {:done, outcome}
+
+  defp settled(_caller, %HubCall{outcome: outcome}, _card) when outcome != :asked,
+    do: {:done, outcome}
+
+  defp settled(_caller, call, %{state: :open}),
+    do: {:asked, %{call: call.id, card: call.card_id, status: "waiting"}}
+
+  defp settled(caller, call, %{state: :answered, answer: %{"answer" => "approved"}}),
+    do: approved(caller, call)
+
+  defp settled(_caller, call, %{state: :answered}), do: ended(call, :rejected)
+  defp settled(_caller, call, _card), do: ended(call, :expired)
+
+  defp approved(caller, call) do
+    started = System.monotonic_time()
+
+    with {:ok, claimed} <- claim(call),
+         {:ok, tool} <- found(caller, call.tool) do
+      {outcome, answer, kept} = executed(caller, tool, claimed.pending || %{})
+      settle(claimed, outcome, nil, kept, started)
+      answer
+    else
+      {:refused, reason} = refused ->
+        settle(call, :refused, reason(reason), %{}, started)
+        refused
+
+      _taken ->
+        {:done, :ok}
+    end
+  end
+
+  defp claim(call),
+    do:
+      call
+      |> Ash.Changeset.for_update(:claim, %{}, authorize?: false, tenant: call.site_id)
+      |> Ash.update()
+
+  defp ended(call, reason) do
+    settle(call, :refused, Atom.to_string(reason), %{}, nil)
+    {:refused, reason}
+  end
+
+  defp settle(call, outcome, reason, answer, started) do
+    call
+    |> Ash.Changeset.for_update(
+      :settle,
+      %{outcome: outcome, reason: reason, answer: answer, ms: ms(started)},
+      authorize?: false,
+      tenant: call.site_id
+    )
+    |> Ash.update()
+    |> sunk()
+  end
+
+  defp log(caller, name, outcome, facts) do
+    HubCall
+    |> Ash.Changeset.for_create(
+      :log,
+      %{
+        client_id: caller.client_id,
+        user_id: caller.user.id,
+        group: caller.group,
+        tool: String.slice(name, 0, 160),
+        outcome: outcome,
+        reason: Map.get(facts, :reason),
+        ms: ms(Map.get(facts, :started)),
+        args: kept(Map.get(facts, :args, %{})),
+        answer: Redactor.evidence(Map.get(facts, :answer, %{})),
+        card_id: Map.get(facts, :card_id),
+        pending: Map.get(facts, :pending)
+      },
+      tenant: caller.site_id,
+      authorize?: false
+    )
+    |> Ash.create()
+    |> sunk()
+  end
+
+  defp sunk({:ok, call} = written) do
+    Hook.call(Events.hub_call_sinks(), %{call: %{call | pending: nil}})
+    written
+  end
+
+  defp sunk(failed), do: failed
+
+  defp kept(args) do
+    args
+    |> Enum.filter(fn {key, value} ->
+      is_binary(key) and byte_size(key) <= 64 and Redactor.scalar?(value)
+    end)
+    |> Enum.sort()
+    |> Enum.take(16)
+    |> Map.new()
+  end
+
+  defp ms(nil), do: nil
+
+  defp ms(started),
+    do: System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
+
+  defp reason({:check, _sentence}), do: "check"
+  defp reason({:slow_down, _ms}), do: "slow_down"
+  defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
+  defp reason(reason) when is_binary(reason), do: reason
+
+  defp meta(caller, name),
+    do: %{
+      site_id: caller.site_id,
+      client_id: caller.client_id,
+      user_id: caller.user.id,
+      group: caller.group,
+      tool: name
+    }
+end

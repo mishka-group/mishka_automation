@@ -56,7 +56,9 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
   @ended [:succeeded, :failed, :cancelled, :skipped]
 
   @impl true
-  def change(%{data: %{purpose: :alert}} = changeset, _opts, _context), do: changeset
+  def change(%{data: %{purpose: purpose}} = changeset, _opts, _context)
+      when purpose in [:alert, :hub],
+      do: changeset
 
   def change(%{data: %{purpose: :level}} = changeset, _opts, context),
     do:

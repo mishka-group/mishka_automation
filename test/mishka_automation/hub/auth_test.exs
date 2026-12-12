@@ -57,6 +57,7 @@ defmodule MishkaAutomation.Hub.AuthTest do
     assert {:ok, %Caller{} = caller} = Auth.caller(conn(ctx.site, ctx.token), "read")
     assert caller.user.id == ctx.user.id and caller.site_id == ctx.site.id
     assert caller.group == "read" and caller.read_only and caller.client_id == ctx.client.id
+    assert caller.client_name == "agent"
 
     client_id = ctx.client.id
     assert_receive {_event, ^ref, %{count: 1}, %{outcome: :ok, client_id: ^client_id}}

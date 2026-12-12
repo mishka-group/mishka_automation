@@ -57,6 +57,11 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
 
   defp then_text(%{purpose: :alert}, _kind, _answer), do: gettext("The alert's card is closed")
 
+  defp then_text(%{purpose: :hub}, :approved, _answer),
+    do: gettext("The agent's call runs when it looks again")
+
+  defp then_text(%{purpose: :hub}, _kind, _answer), do: gettext("The agent's call is refused")
+
   defp then_text(%{purpose: :level}, :rejected, _answer),
     do: gettext("Refused. The level stays and the reason is in the ledger")
 

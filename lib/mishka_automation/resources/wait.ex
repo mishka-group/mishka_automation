@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Wait do
   What a `MishkaAutomation.Run`, or one of its branches (`branch_id`), waits for, between two
   pieces (ADR 0004), a request to raise a workflow's level (`purpose: :level`, no run,
   `MishkaAutomation.Resources.Fragments.WaitLevel`), or an alert's card (`purpose: :alert`, no
-  run, `MishkaAutomation.Alert.Deliver`; answering it or its end closes it, nothing more): a timer (`until`), a
+  run, `MishkaAutomation.Alert.Deliver`; answering it or its end closes it, nothing more), an MCP
+  hub call that asks first (`purpose: :hub`, no run, `MishkaAutomation.Hub.Call`; approved, the
+  call runs on its caller's next look): a timer (`until`), a
   person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
@@ -202,6 +204,15 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:card_class, "alert")
     end
 
+    create :open_hub do
+      description "Opens an MCP hub call's card (`MishkaAutomation.Hub.Call`), with no run: the call runs once it is approved."
+      accept [:decision, :title, :asked, :until, :remind_at]
+      change set_attribute(:kind, :decision)
+      change set_attribute(:purpose, :hub)
+      change set_attribute(:step_id, "hub")
+      change set_attribute(:card_class, "hub")
+    end
+
     update :answer do
       description "A person answers a decision; its run goes on."
       require_atomic? false
@@ -346,6 +357,7 @@ defmodule MishkaAutomation.Wait do
              :open,
              :open_level,
              :open_alert,
+             :open_hub,
              :expire,
              :close,
              :remind,
@@ -398,7 +410,7 @@ defmodule MishkaAutomation.Wait do
       allow_nil? false
       public? true
       default :step
-      constraints one_of: [:step, :retry, :level, :level_gate, :alert, :review]
+      constraints one_of: [:step, :retry, :level, :level_gate, :alert, :review, :hub]
 
       description "`retry`: the backoff before a failed step's next attempt; `level`: a request to raise a workflow's level, with no run; `level_gate`: the level gate asks a person before a step runs; `alert`: an alert's decision card, with no run; `review`: a step's Guard asks a person to look at it, before it runs, at its result, or when it failed after its tries."
     end

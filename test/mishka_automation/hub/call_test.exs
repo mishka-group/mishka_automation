@@ -1,0 +1,252 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.CallTest do
+  @moduledoc """
+  The hub's door (#173): a tool the caller may use runs as its person on its site; anything else
+  is refused with one log row and the action never runs; a tool that asks first opens a card and
+  runs once when it is approved; a loop waits; every call is one telemetry span.
+  """
+  # The test's tools and checks are plugins on global events, and the settings cache is the node's.
+  use MishkaAutomation.Test.Case, async: false
+
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Numbers}
+  alias MishkaAutomation.{HubCall, HubClient, Project, Scope}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.Hooks.{HubOperations, HubRefusingCheck, HubSink, HubTools}
+  alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.Run
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
+
+  @area "admin:dashboard:automation:project"
+
+  setup do
+    :ok = plug_in(Operation.event(), HubOperations)
+    :ok = plug_in("hub:tools", HubTools)
+    site = create_site!()
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+
+    staff =
+      create_user_with_permissions!(
+        [@area, "admin:dashboard:automation:hub:keys", "admin:dashboard:automation:decision"],
+        site_id: site.id
+      )
+
+    client =
+      HubClient
+      |> Ash.Changeset.for_create(:issue, %{name: "agent", group: "dev"},
+        actor: staff,
+        tenant: site.id
+      )
+      |> Ash.create!()
+
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    %{site: site, staff: staff, client: client, admin: admin}
+  end
+
+  defp caller(ctx, opts \\ []) do
+    {:ok, caller} =
+      Caller.builder(%{
+        user: Keyword.get(opts, :user, ctx.staff),
+        site_id: ctx.site.id,
+        client_id: ctx.client.id,
+        group: Keyword.get(opts, :group, "dev"),
+        read_only: Keyword.get(opts, :read_only, false),
+        calls_a_minute: Keyword.get(opts, :calls_a_minute, 60)
+      })
+
+    caller
+  end
+
+  defp calls(ctx),
+    do:
+      HubCall
+      |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+  defp projects(ctx), do: Ash.read!(Project, authorize?: false, tenant: ctx.site.id)
+
+  defp policy(ctx, name, policy),
+    do: {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), policy)
+
+  test "a tool the caller may use runs as its person, with one log row and one span", ctx do
+    ref = watch_telemetry([Call.event() ++ [:stop]])
+
+    assert {:ok, %{"name" => "Made by an agent", "made" => [_line]}} =
+             Call.run(caller(ctx), "hub_test:project:create", %{"name" => "Made by an agent"})
+
+    assert [%{name: "Made by an agent"}] = projects(ctx)
+
+    assert [%HubCall{outcome: :ok, tool: "hub_test:project:create", group: "dev"} = row] =
+             calls(ctx)
+
+    assert row.user_id == ctx.staff.id and row.client_id == ctx.client.id
+    assert is_integer(row.ms) and is_binary(row.answer["id"])
+
+    assert_receive {[:mishka_cms, :automation_hub, :call, :stop], ^ref, %{duration: _},
+                    %{outcome: :ok, tool: "hub_test:project:create"}}
+  end
+
+  test "a read hands on the records with how many there are", ctx do
+    MishkaAutomation.Test.Factory.create_project!([name: "One"],
+      actor: ctx.staff,
+      tenant: ctx.site.id
+    )
+
+    assert {:ok, %{"records" => [%{"name" => "One"}], "count" => 1, "more" => 0}} =
+             Call.run(caller(ctx, group: "content"), "hub_test:project:read", %{})
+  end
+
+  test "a forged name, another group's tool, a read-only change and a Never tool are refused, each logged, nothing runs",
+       ctx do
+    policy(ctx, "hub_test:project:update", :never)
+
+    refusals = [
+      {caller(ctx), "hub_test:project:forged"},
+      {caller(ctx, group: "content"), "hub_test:project:create"},
+      {caller(ctx, read_only: true), "hub_test:project:create"},
+      {caller(ctx), "hub_test:project:update"}
+    ]
+
+    for {caller, name} <- refusals do
+      assert {:refused, :not_found} = Call.run(caller, name, %{"name" => "Should not exist"})
+    end
+
+    assert projects(ctx) == []
+
+    assert ctx |> calls() |> Enum.map(&{&1.outcome, &1.reason}) ==
+             List.duplicate({:refused, "not_found"}, 4)
+  end
+
+  test "the action's own policy forbids a person without the permission, catalogue or not", ctx do
+    stranger = create_user_with_permissions!(["admin:dashboard:blog"], site_id: ctx.site.id)
+    tool = Enum.find(Catalog.tools(), &(&1.name == "hub_test:project:create"))
+
+    assert {:refused, :not_found} =
+             Call.run(caller(ctx, user: stranger), "hub_test:project:create", %{"name" => "x"})
+
+    assert {:error, %Ash.Error.Forbidden{}} =
+             Run.call(tool, %{"name" => "x"},
+               actor: stranger,
+               tenant: ctx.site.id,
+               authorize?: true
+             )
+
+    assert projects(ctx) == []
+  end
+
+  test "a check plugin refuses with its sentence, and a sink hears every written call", ctx do
+    :ok = plug_in("hub:checks", HubRefusingCheck)
+    :ok = plug_in("hub:call_sinks", HubSink)
+    Process.register(self(), :hub_sink_test)
+
+    assert {:refused, {:check, "This name is blocked on this site."}} =
+             Call.run(caller(ctx), "hub_test:project:create", %{"name" => "blocked"})
+
+    assert_receive {:hub_sink, %HubCall{outcome: :refused, reason: "check", pending: nil}}
+    assert projects(ctx) == []
+  end
+
+  describe "ask first" do
+    setup ctx do
+      policy(ctx, "hub_test:project:create", :ask)
+      Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, "automation:wait:#{ctx.site.id}:changed")
+      :ok
+    end
+
+    defp asked!(ctx, name) do
+      assert {:asked, %{call: call_id, card: card_id, status: "waiting"}} =
+               Call.run(caller(ctx), "hub_test:project:create", %{"name" => name})
+
+      assert_receive %Phoenix.Socket.Broadcast{
+        event: "open_hub",
+        payload: %{data: %{id: ^card_id, purpose: :hub}}
+      }
+
+      {call_id, Ash.get!(MishkaAutomation.Wait, card_id, authorize?: false, tenant: ctx.site.id)}
+    end
+
+    test "a yes runs the call once, on the caller's next look", ctx do
+      {call_id, card} = asked!(ctx, "Approved one")
+
+      assert card.state == :open and card.decision["answered_by"] == ["user:" <> ctx.staff.id]
+      assert projects(ctx) == []
+      assert {:asked, %{status: "waiting"}} = Call.status(caller(ctx), call_id)
+
+      {:ok, _answered} =
+        Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.staff)
+
+      assert {:ok, %{"name" => "Approved one"}} = Call.status(caller(ctx), call_id)
+      assert {:done, :ok} = Call.status(caller(ctx), call_id)
+      assert [%{name: "Approved one"}] = projects(ctx)
+
+      assert %HubCall{outcome: :ok, pending: nil, ran_at: %DateTime{}} =
+               Ash.get!(HubCall, call_id, authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "a no ends the call refused and nothing runs", ctx do
+      {call_id, card} = asked!(ctx, "Refused one")
+
+      {:ok, _answered} =
+        Scope.update(
+          card,
+          :answer,
+          %{answer: %{"answer" => "rejected", "note" => "Not this one"}},
+          ctx.staff
+        )
+
+      assert {:refused, :rejected} = Call.status(caller(ctx), call_id)
+      assert projects(ctx) == []
+      assert {:done, :refused} = Call.status(caller(ctx), call_id)
+    end
+
+    test "another client cannot look at or run the call", ctx do
+      {call_id, card} = asked!(ctx, "Theirs")
+
+      {:ok, _answered} =
+        Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.staff)
+
+      other = %{caller(ctx) | client_id: Ecto.UUID.generate()}
+      assert {:refused, :not_found} = Call.status(other, call_id)
+      assert projects(ctx) == []
+    end
+  end
+
+  test "a loop is refused after the limit with the time to wait, logged once", ctx do
+    looping = caller(ctx, group: "content", calls_a_minute: 3)
+
+    for _call <- 1..3,
+        do: assert({:ok, _answer} = Call.run(looping, "hub_test:project:read", %{}))
+
+    for _call <- 1..4 do
+      assert {:refused, {:slow_down, ms}} = Call.run(looping, "hub_test:project:read", %{})
+      assert ms in 1..60_000
+    end
+
+    assert ctx |> calls() |> Enum.count(&(&1.reason == "slow_down")) == 1
+  end
+
+  test "one read call costs its own queries and the log row", ctx do
+    {answer, queries} =
+      queries(fn -> Call.run(caller(ctx, group: "content"), "hub_test:project:read", %{}) end)
+
+    assert {:ok, _read} = answer
+    assert Enum.count(queries, &(&1 == "mishka_automation_hub_calls")) == 1
+    assert length(queries) <= 4
+  end
+
+  test "the numbers count today's calls, answered, asked and refused, in 24 bars", ctx do
+    policy(ctx, "hub_test:project:update", :never)
+    {:ok, _answer} = Call.run(caller(ctx, group: "content"), "hub_test:project:read", %{})
+    {:refused, _reason} = Call.run(caller(ctx), "hub_test:project:update", %{})
+
+    assert {:ok, %{calls: 2, answered: 1, asked: 0, refused: 1, bars: bars}} =
+             Numbers.of(ctx.site.id)
+
+    assert length(bars) == 24 and Enum.sum(bars) == 2
+
+    assert {:ok, %{calls: 1}} = Numbers.of(ctx.site.id, tool: "hub_test:project:read")
+  end
+end
