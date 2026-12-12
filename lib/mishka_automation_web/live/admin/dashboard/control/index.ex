@@ -177,6 +177,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp sites(_one_site), do: nil
 
+  # The map's workflow boxes name their site for a master, on All sites or one picked site; a
+  # site's admin sees only their own site, so the line stays out. The names come from the site
+  # cache, no query.
+  defp map_graph(data, %{current_user: user, all_sites: all_sites?}) do
+    site_names =
+      case AdminSite.master?(user) do
+        true -> Map.new(SiteState.get_active_sites(), &{&1.id, &1.name})
+        false -> %{}
+      end
+
+    MapLayout.graph(data, all_sites?, site_names)
+  end
+
   @impl true
   def handle_params(params, _uri, socket) do
     params = Map.take(params, @params)
@@ -288,7 +301,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
     new_socket =
       socket
-      |> assign(data: data, graph: MapLayout.graph(data, socket.assigns.all_sites))
+      |> assign(data: data, graph: map_graph(data, socket.assigns))
       |> assign(read_failed?: false)
       |> put_view()
 

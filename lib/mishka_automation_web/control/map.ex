@@ -55,13 +55,14 @@ defmodule MishkaAutomationWeb.Control.Map do
   Projects), the log filter of its events (`ev`, nil when the log holds none of its) and
   `sample?`.
   """
-  @spec graph(map(), boolean()) :: %{nodes: [map()], links: [map()], cols: [map()]}
-  def graph(data, all_sites? \\ false) do
+  @spec graph(map(), boolean(), %{optional(String.t()) => String.t()}) ::
+          %{nodes: [map()], links: [map()], cols: [map()]}
+  def graph(data, all_sites? \\ false, site_names \\ %{}) do
     shown = shown_workflows(data.work)
 
     nodes =
       triggers(data.work) ++
-        work(data.work, shown, all_sites?) ++
+        work(data.work, shown, all_sites?, site_names) ++
         done_by(data) ++ uses(data) ++ guards(data)
 
     by_id = Map.new(nodes, &{&1.id, &1})
@@ -162,7 +163,7 @@ defmodule MishkaAutomationWeb.Control.Map do
     end
   end
 
-  defp work(work, shown, all_sites?) do
+  defp work(work, shown, all_sites?, site_names) do
     shown_ids = MapSet.new(shown, & &1.id)
 
     projects =
@@ -170,7 +171,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         mine = Enum.filter(project.workflows, &MapSet.member?(shown_ids, &1.id))
 
         [project_node(project, all_sites?)] ++
-          Enum.map(mine, &workflow_node/1) ++ more_node(project, length(mine))
+          Enum.map(mine, &workflow_node(&1, site_names)) ++ more_node(project, length(mine))
       end)
 
     projects ++ more_projects_node(work)
@@ -260,7 +261,7 @@ defmodule MishkaAutomationWeb.Control.Map do
   defp project_href(nil), do: Routes.workflows_path()
   defp project_href(id), do: Routes.workflows_path(project: id)
 
-  defp workflow_node(workflow) do
+  defp workflow_node(workflow, site_names) do
     state = workflow_state(workflow.state)
     level = Design.level(workflow.level)
 
@@ -273,19 +274,28 @@ defmodule MishkaAutomationWeb.Control.Map do
       state: state,
       live: state in [:run, :wait],
       note: workflow.project,
-      rows: [
-        {gettext("State"), Design.workflow_state(workflow.state).label},
-        {gettext("Level"), "#{workflow.level} · #{String.downcase(level.rule, :default)}"},
-        {gettext("Starts from"), trigger_name(workflow.trigger)},
-        {gettext("Runs today"), OverviewParts.number(Map.get(workflow, :runs_today) || 0)},
-        {gettext("Finished well"), OverviewParts.share(Map.get(workflow, :well_share))}
-      ],
+      rows:
+        site_row(site_names, Map.get(workflow, :site_id)) ++
+          [
+            {gettext("State"), Design.workflow_state(workflow.state).label},
+            {gettext("Level"), "#{workflow.level} · #{String.downcase(level.rule, :default)}"},
+            {gettext("Starts from"), trigger_name(workflow.trigger)},
+            {gettext("Runs today"), OverviewParts.number(Map.get(workflow, :runs_today) || 0)},
+            {gettext("Finished well"), OverviewParts.share(Map.get(workflow, :well_share))}
+          ],
       href: Routes.workflow_path(workflow.id),
       opens: gettext("the workflow"),
       ev: {:workflow_id, workflow.id},
       project: workflow.project_id,
       trigger: workflow.trigger
     })
+  end
+
+  defp site_row(site_names, site_id) do
+    case Map.get(site_names, site_id) do
+      nil -> []
+      name -> [{gettext("Site"), name}]
+    end
   end
 
   defp workflow_state(:failing), do: :fail

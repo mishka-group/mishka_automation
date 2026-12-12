@@ -293,6 +293,14 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       assert MapSet.new(sites_of(ctx, lines(view))) == MapSet.new([ctx.site.id, ctx.other.id])
 
+      {:ok, %{name: site_name}} = MishkaCmsCore.Runtime.States.SiteState.get(ctx.site.id)
+
+      tips =
+        all(view, "[data-testid=control-node][data-id^='wf:'] [data-testid=control-tip]", "class")
+
+      assert tips != []
+      assert render(view) =~ ~r/>Site<\/span>\s*<span[^>]*>\s*#{Regex.escape(site_name)}/
+
       view = open(master, @path <> "?level=debug&site=#{ctx.other.id}")
       assert ctx |> sites_of(lines(view)) |> Enum.uniq() == [ctx.other.id]
 
