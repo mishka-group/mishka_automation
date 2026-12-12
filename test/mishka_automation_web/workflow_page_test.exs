@@ -1275,6 +1275,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = settings(ctx.conn, ran)
       view |> element("[data-testid=danger-delete]") |> render_click()
       assert render(view) =~ "It has runs, so it must be archived first."
+
+      render_click(view, "question_cancel", %{})
+      view |> element("[data-testid=danger-archive]") |> render_click()
+      assert render(view) =~ "Its run is kept."
     end
 
     test "archived with runs, a site's admin waits for the day while a master deletes it with its runs",
@@ -1285,6 +1289,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       until = archived.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
 
       admin_view = settings(log_in(build_conn_for_host(), ctx.admin), archived)
+      refute has_element?(admin_view, "[data-testid=danger-archive]")
 
       assert has_element?(
                admin_view,

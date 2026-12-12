@@ -186,7 +186,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
             {gettext("Danger zone")}
           </h2>
           <div class="mt-3 flex flex-col gap-2.5">
-            <div class="flex items-center gap-3 rounded-xl border border-[#ecebe6] px-3.5 py-3">
+            <div
+              :if={@workflow.state != :archived}
+              class="flex items-center gap-3 rounded-xl border border-[#ecebe6] px-3.5 py-3"
+            >
               <span class="flex-auto">
                 <span class="block text-[12.5px] font-bold text-[#17161a]">
                   {gettext("Archive this workflow")}
