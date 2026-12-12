@@ -1292,7 +1292,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       ran = live!(ctx)
       run!(ctx, ran, %{})
       view = settings(ctx.conn, ran)
-      view |> element("[data-testid=danger-delete]") |> render_click()
+
+      assert has_element?(
+               view,
+               "[data-testid=danger-delete][disabled][title*='Archive it first']"
+             )
+
+      render_click(view, "delete", %{})
       assert render(view) =~ "It has runs, so it must be archived first."
 
       render_click(view, "question_cancel", %{})

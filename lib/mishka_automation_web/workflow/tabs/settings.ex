@@ -217,8 +217,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
               </span>
               <Components.action_button
                 phx-click="delete"
-                class={!@deletable? && "opacity-60"}
+                class={!@deletable? && "cursor-not-allowed opacity-50"}
+                disabled={!@deletable?}
                 aria-disabled={!@deletable? && "true"}
+                title={!@deletable? && delete_text(@workflow, @context.actor)}
                 aria-describedby="danger-delete-text"
                 data-testid="danger-delete"
               >
