@@ -12,8 +12,9 @@ defmodule MishkaAutomation.MemoryWorkflow do
   `read_in_process`). It is its own resource because a resource has one gervaz table, and
   `MishkaAutomation.Workflow`'s is the Workflows list.
 
-  A site's admin reads their own site's memory workflows; a master on All sites every site's, each
-  row naming its site (`site_name`, from the site cache, no query). The numbers of every node
+  A site's admin reads their own site's memory workflows, with no site name; a master reads every
+  site's on All sites, or one picked site's, each row naming its site on a line under the
+  workflow (`site_name`, from the site cache, no query). The numbers of every node
   reach each row each second after the read (`MishkaAutomation.Memory.Level`,
   `MishkaAutomationWeb.Control.Memory`); a change of a workflow (its state, its cap, its mode)
   reads its row again on the workflows' topic.
@@ -29,6 +30,7 @@ defmodule MishkaAutomation.MemoryWorkflow do
   require Ash.Query
 
   alias MishkaAutomation.Memory.{Admission, Control, Stats}
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
 
   @fields [:id, :site_id, :name, :memory_state, :memory_at_once]
@@ -162,8 +164,7 @@ defmodule MishkaAutomation.MemoryWorkflow do
   def rows(actor) do
     in_flight = Admission.workflows()
     counts = Stats.by_site()
-    all_sites? = is_nil(actor.site_id)
-    names = if all_sites?, do: site_names(), else: %{}
+    names = if AdminSite.master?(actor), do: site_names(), else: %{}
 
     on =
       MapSet.new(List.wrap(MishkaCmsCore.Settings.get(MishkaAutomation.Memory.sites_key(), [])))

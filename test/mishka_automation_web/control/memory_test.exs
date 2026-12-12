@@ -252,6 +252,20 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     picked = open(master)
     assert has_element?(picked, "[data-testid=control-memory-pause]")
     refute has_element?(picked, "[data-testid=control-memory-pick]")
+
+    # A master who picked one site still sees each row's site; a site admin needs no label.
+    assert text(picked, "[data-testid=memory-row] [data-testid=memory-site]") == ctx.site.name
+  end
+
+  test "a site admin's rows carry no site label, and each row's site name is a title too", ctx do
+    view = open(ctx.admin)
+
+    assert has_element?(view, "[data-testid=memory-row]")
+    refute has_element?(view, "[data-testid=memory-site]")
+
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    all = open(master)
+    assert has_element?(all, "[data-testid=memory-row] span[title] [data-testid=memory-site]")
   end
 
   test "a site taken off the memory sites in another tab hides the part and its rows at once",

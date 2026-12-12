@@ -227,18 +227,22 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
         <span class="flex h-[30px] w-[30px] flex-none items-center justify-center rounded-[9px] bg-[#f2f1fc] text-[#4f4bcc]">
           <Components.glyph name="bolt" size={15} />
         </span>
-        <.link
-          navigate={@path}
-          class="truncate text-[13px] font-bold text-[#17161a] no-underline"
-          data-testid={"memory-workflow-#{@record.id}"}
-        >
-          {@record.name}
-        </.link>
-        <Components.site_label
-          :if={@record.site_name not in [nil, ""]}
-          name={@record.site_name}
-          testid="memory-site"
-        />
+        <span class="min-w-0">
+          <.link
+            navigate={@path}
+            class="block truncate text-[13px] font-bold text-[#17161a] no-underline"
+            data-testid={"memory-workflow-#{@record.id}"}
+          >
+            {@record.name}
+          </.link>
+          <span
+            :if={@record.site_name not in [nil, ""]}
+            title={gettext("Site: %{name}", name: @record.site_name)}
+            class="mt-0.5 block truncate"
+          >
+            <Components.site_label name={@record.site_name} testid="memory-site" />
+          </span>
+        </span>
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("State")}</Components.card_label>
