@@ -550,9 +550,15 @@ defmodule MishkaAutomation.Workflow.Trust do
     end
   end
 
-  @doc "Whether `person` may raise a level: a master or a holder of all of Automation."
+  @doc """
+  Whether `person` may raise a level: a master (`MishkaCmsCore.Accounts.AdminSite.master?/1`,
+  a master acting in a picked site too) or a holder of all of Automation.
+  """
   @spec raiser?(map() | nil) :: boolean()
-  def raiser?(%{site_id: nil, id: id}) when is_binary(id), do: true
-  def raiser?(%{id: _id} = person), do: AccessPermissions.match?(person, %{}, permissions: @all)
+  def raiser?(%{id: id} = person) when is_binary(id),
+    do:
+      MishkaCmsCore.Accounts.AdminSite.master?(person) or
+        AccessPermissions.match?(person, %{}, permissions: @all)
+
   def raiser?(_person), do: false
 end

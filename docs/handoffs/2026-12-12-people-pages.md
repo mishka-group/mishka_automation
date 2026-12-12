@@ -18,7 +18,7 @@ Branch `lane/people` in the worktree `../mishka_automation_people`, made from lo
 
 ## Open
 
-- FRICTION: `Trust.raiser?` / `Trust.may_raise` do not cover an acting master (Trust lane files).
+- `Trust.raiser?` / `Trust.may_raise` cover an acting master too (fixed after the merge).
 - TODO.md: Change the budget (hidden), median answer time in SQL.
 - Not checked in Chrome from this lane; check People, One person, Settings › Who may use it and the Danger zone on :4030 as a master (All sites and one site picked) and as a site admin after the cherry-pick.
 

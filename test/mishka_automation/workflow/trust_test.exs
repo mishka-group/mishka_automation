@@ -447,6 +447,18 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     end
   end
 
+  describe "who raises" do
+    test "a master acting in a picked site raises there; a publisher does not", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:automation:workflow"])
+      acting = MishkaCmsCore.Accounts.AdminSite.acting(master, ctx.site.id)
+
+      assert Trust.raiser?(acting)
+      assert Trust.raiser?(master)
+      refute Trust.raiser?(ctx.publisher)
+      assert :ok = Trust.may_raise(acting, ctx.workflow, 4)
+    end
+  end
+
   describe "the checks each level asks for" do
     test "by default a move to level 3 needs what it touches, what can go wrong and an undo",
          ctx do
