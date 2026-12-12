@@ -479,6 +479,13 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       listed = Ash.read!(MishkaAutomation.Workflow, Keyword.put(ctx.opts, :action, :lanes))
       refute Enum.any?(listed, &(&1.id == workflow_id))
 
+      holding =
+        MishkaAutomation.Workflow
+        |> Ash.Query.for_read(:holding_step_type, %{key: "health_check"}, ctx.opts)
+        |> Ash.read!(ctx.opts)
+
+      refute Enum.any?(holding, &(&1.id == workflow_id))
+
       {:ok, run_view, _html} = live(ctx.site_conn, path)
       assert has_element?(run_view, "[data-testid=run-record-head]", "Ping")
       assert has_element?(run_view, "[data-testid=run-log]")

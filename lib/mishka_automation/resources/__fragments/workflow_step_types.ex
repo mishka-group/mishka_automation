@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       version's alone, kept by `MishkaAutomation.Resources.Changes.PutStepTypes` on every create
       and update that changes the draft or the live version; a GIN index finds every workflow
       that holds a type in one read;
-    * `:holding_step_type`, the workflows of the site that hold a step type, archived ones left
+    * `:holding_step_type`, the workflows of the site that hold a step type, archived ones and tries left
       out, a page at a time with their count: the One step type page's "Used by";
     * `:holding_plugin`, the workflows that hold any of a plugin's step types or trigger types
       (or every one, for a plugin whose hooks run on every run), a page at a time with their
@@ -38,7 +38,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
 
   actions do
     read :holding_step_type do
-      description "The workflows of the site that hold a step type, archived ones left out."
+      description "The workflows of the site that hold a step type, archived ones and tries left out."
       pagination offset?: true, countable: true, default_limit: 20, required?: false
 
       argument :key, :string do
@@ -47,7 +47,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowStepTypes do
       end
 
       filter expr(
-               fragment("? @> ARRAY[?]::text[]", step_types, ^arg(:key)) and state != :archived
+               fragment("? @> ARRAY[?]::text[]", step_types, ^arg(:key)) and state != :archived and
+                 template_try == false
              )
 
       prepare build(sort: [updated_at: :desc])
