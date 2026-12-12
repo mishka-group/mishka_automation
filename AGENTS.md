@@ -270,8 +270,9 @@ Before writing a new piece, find the same shape already built and follow it:
       through mishka_installer events, never our signals.
     - **Temporal resources** (Ash, experimental; `temporal do … end`, `as_of`): the first choice
       for "the state at a past time" and "a change that takes effect later", before AshPaperTrail,
-      AshEvents or event sourcing. They need AshPostgres on PostgreSQL 18+; the CMS runs on
-      PostgreSQL 16 today, so see `docs/agents/ash.md` for what is used until it moves.
+      AshEvents or event sourcing. The CMS, its CI and this repo run on **PostgreSQL 18+**, which
+      they need. A temporal read is one instant: it cannot list a record's history, so a page
+      that lists past states (the Versions tab) keeps its own rows. See `docs/agents/ash.md`.
 24. **Ash's newest features are re-checked at every Ash bump**: when `mix.lock` moves Ash or an
     Ash extension, read its CHANGELOG and the blog since the last version, and update
     `docs/agents/ash.md` with what we now use or why we do not yet.

@@ -29,4 +29,5 @@ jobs:
       # Postgres for the suite, its schema made from the resources it reaches, the core's included;
       # the migrations are generated here, never committed.
       postgres: true
+      postgres-image: postgres:18
       pre-test: mix ash.codegen ci

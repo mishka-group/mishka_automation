@@ -4,7 +4,7 @@ Hard rules 23 and 24. Read the newest docs before designing: hexdocs for each pa
 version in `mix.lock` (and the newest one), its CHANGELOG, and the Ash blog
 (<https://ash-hq.org/blog>). The local copies are in `deps/<pkg>/documentation`.
 
-Checked 2026-11-30 with Ash 3.38.1, AshPostgres 2.16.0, AshOban 0.10.3, AshPaperTrail 0.8.1.
+Checked 2026-11-30 with Ash 3.38.1 (temporal decision re-checked 2026-12-12, Ash 3.41.0), AshPostgres 2.16.0, AshOban 0.10.3, AshPaperTrail 0.8.1.
 
 ## Always
 
@@ -87,14 +87,19 @@ WITHOUT OVERLAPS)`, `PERIOD` foreign keys with no `ON DELETE` / `ON UPDATE`), co
 retried up to 25 times then `AshPostgres.Temporal.WriteConflict`, one point in time per read,
 custom changes and validations marked temporal-safe, manual actions not handled.
 
-**Decision (2026-11-30): not used yet.** The CMS and its CI run PostgreSQL 16, and its tables are
-not temporal. Until the host requires PostgreSQL 18:
+**Decision (2026-12-12): PostgreSQL 18+ is required, so temporal resources may be used.** The
+CMS, its demo, the shared CI (`postgres:18`, pinned in `.github/workflows/ci.yml`) and local
+development run PostgreSQL 18.
 
-- a workflow's history is its `Version` rows; AshPaperTrail stays where the core and the other
-  extensions use it;
-- when the host moves to PostgreSQL 18, look first at: project membership (who held which role
-  when, for an audit of a past decision), workflow settings changed ahead of time (a level or a
-  budget from a date), and the workflow row itself (its state as of a past run).
+- A temporal read is one instant, never "all of history" (the guide's limits). A workflow's
+  published history is a list a person pages through, compares and restores from, so it stays its
+  `Version` rows; a run stays pinned to one (ADR 0004). AshPaperTrail stays where the core and
+  the other extensions use it.
+- Where temporal resources fit, first: project membership (who held which role when, for an
+  audit of a past decision), workflow settings changed ahead of time (a level or a budget from a
+  date), and the workflow row itself (its state as of a past run).
+- Every change, validation and preparation on a temporal resource declares `temporal_safe?/1`;
+  `PERIOD` foreign keys take no `on_delete`, so cascades are written as Ash changes.
 
 ## Still to check before we write our own
 
