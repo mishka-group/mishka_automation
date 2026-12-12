@@ -246,7 +246,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     |> element("[data-testid=templates-header-describe]", "Describe what you want")
     |> render_click()
 
-    assert_redirect(view, "/admin/dashboard/automation/workflows?new=empty")
+    assert_redirect(view, "/admin/dashboard/automation/workflows?new=1")
   end
 
   test "a template that declares a usual cost shows it in the Pick step and the Use window, one that does not shows its steps' cost",

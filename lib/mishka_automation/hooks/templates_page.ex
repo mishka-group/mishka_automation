@@ -60,11 +60,11 @@ defmodule MishkaAutomation.Hooks.TemplatesPage do
   @spec describe(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def describe(socket, params), do: start_empty(socket, params)
 
-  @doc ~s("Start empty": the shared "New workflow" form of the Workflows page, on "Start empty".)
+  @doc ~s("Start empty": the shared "New workflow" form of the Workflows page, which opens on "From a template".)
   @spec start_empty(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def start_empty(socket, _params),
     do:
       Phoenix.LiveView.push_navigate(socket,
-        to: "/admin/dashboard/automation/workflows?new=empty"
+        to: "/admin/dashboard/automation/workflows?new=1"
       )
 end

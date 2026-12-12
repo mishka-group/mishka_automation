@@ -126,29 +126,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     {:noreply, new_socket}
   end
 
-  # `?new=1` opens the "New workflow" form on "From a template", and `?new=empty` on "Start
-  # empty", as the Templates page's "Start empty" asks, then leaves the address, so a reload does
-  # not open it again.
-  defp open_new(socket, %{"new" => new}) when new in ["1", "empty"] do
+  # `?new=1` opens the "New workflow" form, as One step type's "Use it in a new workflow" and the
+  # Templates page's "Start empty" ask, then leaves the address, so a reload does not open it again.
+  defp open_new(socket, %{"new" => "1"}) do
     case connected?(socket) do
-      true ->
-        socket
-        |> fresh_defaults()
-        |> start_with(new)
-        |> Windows.open(@new_window)
-        |> patch(%{}, false)
-
-      false ->
-        socket
+      true -> socket |> fresh_defaults() |> Windows.open(@new_window) |> patch(%{}, false)
+      false -> socket
     end
   end
 
   defp open_new(socket, _params), do: socket
-
-  defp start_with(socket, "empty"),
-    do: update(socket, :new_defaults, &Map.put(&1, :start_with, "empty"))
-
-  defp start_with(socket, _template), do: socket
 
   ## The address
 

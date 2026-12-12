@@ -742,13 +742,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert has_element?(view, "[data-role=automation-info]", "You get an empty canvas")
     end
 
-    test "?new=empty opens New workflow on Start empty, as the Templates page's Start empty asks",
+    test "?new=1, as the Templates page's buttons open it, opens New workflow on From a template",
          ctx do
-      {:ok, view, _html} = live(ctx.conn, "/admin/dashboard/automation/workflows?new=empty")
+      {:ok, view, _html} = live(ctx.conn, "/admin/dashboard/automation/workflows?new=1")
       render_async(view)
 
-      assert has_element?(view, "input[name='form[start_with]'][value=empty][checked]")
-      refute has_element?(view, @picker)
+      assert has_element?(view, "input[name='form[start_with]'][value=template][checked]")
+      assert has_element?(view, @picker)
     end
 
     test "the picker searches by name and group, and picking one opens its one-click window",

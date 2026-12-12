@@ -42,8 +42,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
   writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
 
-  The Start tab offers "From a template", picked when the form opens, then "Start empty" (a page
-  that opens the form to start empty hands it `start_with: "empty"`). "From a template" shows a template picker, a
+  The Start tab offers "From a template", picked whenever the form opens, then "Start empty".
+  "From a template" shows a template picker, a
   `:select` in `:search` mode over `MishkaAutomationWeb.Pickers.templates/1`, which searches and
   reads a page at a time; picking one is handed to the page (`Pickers.template_picked/2`), which opens
   that template's one-click window on the Templates page. `:create` refuses `start_with` `template`,
