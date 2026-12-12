@@ -248,7 +248,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             <h2 class={[@title, Components.space_font()]}>{gettext("The floor")}</h2>
             <div class="text-xs font-medium text-[#6f6d68]">
               {gettext(
-                "One square for each workflow. Press a state to light only those, press a group to open it."
+                "One square for each workflow, in the state of its newest run: a workflow with runs going may wait or fail. Press a state to light only those, press a group to open it."
               )}
             </div>
           </div>
