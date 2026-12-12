@@ -5,11 +5,13 @@
 defmodule MishkaAutomationWeb.Workflow.Actions do
   @moduledoc """
   What a page does to one workflow, the same on the Workflows page (#28) and One workflow (#56):
-  read it for the person, ask before it pauses or archives it (`MishkaCmsCoreWeb.Live.Admin.Ask`,
-  with a reason), do it, and say what happened in a toast with Undo (`MishkaGervaz.Toast`).
+  read it for the person, ask before it pauses, archives or deletes it
+  (`MishkaCmsCoreWeb.Live.Admin.Ask`, with a reason or the name to type), do it, and say what
+  happened in a toast with Undo (`MishkaGervaz.Toast`).
 
   A page that uses it answers the events the questions keep, `"do_pause"` and `"do_archive"`
-  (`%{"id" => id, "reason" => reason}`), and gervaz's `{:toast_undo, {action, ids}}`:
+  (`%{"id" => id, "reason" => reason}`) and `"do_delete"` (`%{"id" => id}`), and gervaz's
+  `{:toast_undo, {action, ids}}`:
 
       def handle_event("do_pause", %{"id" => id, "reason" => reason}, socket),
         do: {:noreply, Actions.pause(socket, id, reason)}
@@ -27,6 +29,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Value
+  alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Scope, Workflow}
   alias MishkaAutomation.Workflow.Definition
   alias MishkaCmsCoreWeb.Live.Admin.Ask
@@ -160,6 +163,64 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
         {:error, error} -> refused(socket, error)
       end
     end)
+  end
+
+  @doc """
+  Asks "Delete … for good?" with the workflow's name to type, when the page's person may delete
+  `workflow` now (`MishkaAutomation.Resources.Validations.MayDelete.check/2`, with its loaded
+  `run_count`); one with runs says they go with it, which a master may do at once. The answer runs the
+  page's `"do_delete"` with `%{"id" => id}`. When it may not be deleted yet, a toast says why.
+  """
+  @spec ask_delete(Phoenix.LiveView.Socket.t(), Workflow.t()) :: Phoenix.LiveView.Socket.t()
+  def ask_delete(socket, workflow) do
+    case MayDelete.check(workflow, actor(socket)) do
+      :ok ->
+        confirm = [
+          title: gettext("Delete \"%{name}\" for good?", name: workflow.name),
+          body: delete_body(workflow.run_count || 0),
+          tone: :danger,
+          answer: workflow.name,
+          answer_label: gettext("Type the name of the workflow to confirm"),
+          confirm_label: gettext("Delete it")
+        ]
+
+        Ask.ask(socket, confirm, workflow, "do_delete", %{"id" => workflow.id})
+
+      {:error, error} ->
+        toast(socket, :warn, error[:message])
+    end
+  end
+
+  defp delete_body(0),
+    do: gettext("This cannot be undone. The draft, its versions and its settings are removed.")
+
+  defp delete_body(runs),
+    do:
+      ngettext(
+        "This cannot be undone. Its 1 run is deleted with it, with its steps and journal, and so are the draft, its versions and its settings.",
+        "This cannot be undone. Its %{count} runs are deleted with it, with their steps and journals, and so are the draft, its versions and its settings.",
+        runs
+      )
+
+  @doc """
+  Deletes `workflow` for good as the page's person, the master twin for a master
+  (`MishkaAutomation.Scope`), and says so in a toast with `toast_opts`. Answers `{:ok, socket}`, or
+  `{:error, socket}` with the refusal in a toast. Its row leaves a list through the table's own
+  realtime (the workflow's `destroyed` broadcast).
+  """
+  @spec delete(Phoenix.LiveView.Socket.t(), Workflow.t(), keyword()) ::
+          {:ok | :error, Phoenix.LiveView.Socket.t()}
+  def delete(socket, workflow, toast_opts \\ []) do
+    case Scope.destroy(workflow, :destroy, actor(socket)) do
+      :ok ->
+        deleted =
+          toast(socket, :ok, gettext("\"%{name}\" was deleted.", name: workflow.name), toast_opts)
+
+        {:ok, deleted}
+
+      {:error, error} ->
+        {:error, refused(socket, error)}
+    end
   end
 
   defp restored_words(%Workflow{state: :draft, name: name}),

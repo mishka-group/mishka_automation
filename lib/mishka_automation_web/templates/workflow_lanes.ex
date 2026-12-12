@@ -10,7 +10,10 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   moves, its newest run as step segments and a line, its last 20 results, the share that finished
   well, what a run costs and four square actions. A ticked row is tinted, a new one glows once, and the pages are
   under the rows. With `scope` archived it draws the Archived view instead: who archived each
-  workflow, when and why, and Restore.
+  workflow, when and why, Restore and Delete. Delete is greyed, with why on hover and for a screen
+  reader, while the reader may not delete it yet
+  (`MishkaAutomation.Resources.Validations.MayDelete.check/2`, from the row's loaded `run_count`
+  and its site's wait, an ETS read: no query per row); a master may delete an archived one at once.
 
   Above the rows it draws the page's filter row (the table's `filter_actions` slot, handed the
   table for its filters, `MishkaAutomationWeb.PageFilters`), the view row
@@ -27,6 +30,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     features [:filter, :select, :bulk_actions, :paginate]
   end
 
+  alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
@@ -35,7 +39,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   alias MishkaGervaz.Table.Templates.Shared
 
   @grid "grid-cols-[22px_minmax(0,1.5fr)_62px_132px_minmax(0,1fr)_122px_52px_58px_154px]"
-  @archived_grid "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)_130px]"
+  @archived_grid "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)_200px]"
   @skeleton [
     {"78%", "70%"},
     {"62%", "88%"},
@@ -175,10 +179,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
           ]}>
             {gettext("Archived")}
           </h2>
-          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
-            {gettext(
-              "An archived workflow starts nothing and keeps its runs. Restore it at any time. After 90 days it can be deleted."
-            )}
+          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]" data-testid="archived-sub">
+            {archived_sub(@state.current_user)}
           </div>
         </div>
         <div class={[
@@ -400,6 +402,33 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     """
   end
 
+  # The site's wait (an ETS read, no query); a master on All sites reads the value set for every site.
+  defp archived_sub(actor) do
+    lead =
+      gettext("An archived workflow starts nothing and keeps its runs. Restore it at any time.")
+
+    days = actor |> Map.get(:site_id) |> MayDelete.days()
+
+    rest =
+      case MishkaAutomation.Scope.master?(actor) do
+        true ->
+          ngettext(
+            "One with runs can be deleted 1 day later; you can delete it at once, with its runs.",
+            "One with runs can be deleted %{count} days later; you can delete it at once, with its runs.",
+            days
+          )
+
+        false ->
+          ngettext(
+            "One with runs can be deleted 1 day later; one that never ran, at once.",
+            "One with runs can be deleted %{count} days later; one that never ran, at once.",
+            days
+          )
+      end
+
+    lead <> " " <> rest
+  end
+
   attr(:id, :string, required: true)
   attr(:record, :map, required: true)
   attr(:state, :map, required: true)
@@ -426,6 +455,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         ((record.project && record.project.name) || "") <>
           " · " <> MishkaAutomationWeb.Design.trigger_text(record.trigger)
       )
+      |> assign(:not_yet, not_yet(MayDelete.check(record, assigns.state.current_user)))
 
     ~H"""
     <div
@@ -451,7 +481,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         <Components.card_label>{gettext("Why")}</Components.card_label>
         {@record.archived_reason}
       </span>
-      <span class="flex justify-end min-[641px]:max-[980px]:col-span-full">
+      <span class="flex justify-end gap-2 min-[641px]:max-[980px]:col-span-full">
         <button
           type="button"
           phx-click="restore"
@@ -462,10 +492,31 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
           <Components.glyph name="undo" size={13} />
           {gettext("Restore")}
         </button>
+        <button
+          type="button"
+          phx-click="delete"
+          phx-value-id={@record.id}
+          title={@not_yet}
+          aria-disabled={@not_yet && "true"}
+          data-testid="workflow-delete"
+          data-may={if @not_yet, do: "later", else: "now"}
+          class={[
+            "mk-b2 inline-flex h-8 items-center gap-[7px] rounded-[10px] border px-[13px] text-xs font-bold",
+            @not_yet && "cursor-not-allowed border-[#ecebe6] bg-[#faf9f6] text-[#a3a09a]",
+            !@not_yet && "cursor-pointer border-[#f0dcd8] bg-white text-[#b3445c]"
+          ]}
+        >
+          <Components.glyph name="trash" size={13} />
+          {gettext("Delete")}
+          <span :if={@not_yet} class="sr-only">{@not_yet}</span>
+        </button>
       </span>
     </div>
     """
   end
+
+  defp not_yet(:ok), do: nil
+  defp not_yet({:error, error}), do: error[:message]
 
   attr(:grid, :string, required: true)
   attr(:a, :string, required: true)

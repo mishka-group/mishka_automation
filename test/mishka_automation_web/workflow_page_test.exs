@@ -1249,6 +1249,39 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "It has runs, so it must be archived first."
     end
 
+    test "archived with runs, a site's admin waits for the day while a master deletes it with its runs",
+         ctx do
+      ran = live!(ctx)
+      run!(ctx, ran, %{})
+      archived = MishkaAutomation.archive_workflow!(ran, %{reason: "Old"}, ctx.opts)
+      until = archived.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+
+      admin_view = settings(log_in(build_conn_for_host(), ctx.admin), archived)
+
+      assert has_element?(
+               admin_view,
+               "[data-testid=danger-delete-text]",
+               "It has 1 run. It can be deleted on #{until}."
+             )
+
+      assert has_element?(admin_view, "[data-testid=danger-delete][aria-disabled=true]")
+
+      view = settings(ctx.conn, archived)
+
+      assert has_element?(
+               view,
+               "[data-testid=danger-delete-text]",
+               "You can delete it now, with its run."
+             )
+
+      view |> element("[data-testid=danger-delete]") |> render_click()
+      assert render(view) =~ "Its 1 run is deleted with it"
+      render_change(view, "question_typed", %{"answer" => "Weekly digest"})
+      render_submit(view, "question_confirm", %{})
+
+      assert {:error, _gone} = MishkaAutomation.get_workflow(archived.id, ctx.opts)
+    end
+
     test "archived, its page says so and offers only Restore, which brings it back paused", ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow)

@@ -8,6 +8,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
   alias MishkaAutomation.{Template, Workflow}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index
@@ -1604,6 +1606,105 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     html = render(view)
     assert html =~ "is back in the list, as a draft."
     refute html =~ "paused."
+  end
+
+  # Archived `days_ago` days ago, with `runs` sandbox runs.
+  defp archived!(ctx, name, runs, days_ago \\ 0) do
+    workflow = workflow(ctx, name)
+
+    for _run <- List.duplicate(nil, runs),
+        do: start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+
+    archived = MishkaAutomation.archive_workflow!(workflow, %{reason: "Old"}, opts(ctx))
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_workflows SET archived_at = $1 WHERE id = $2",
+      [DateTime.add(DateTime.utc_now(), -days_ago, :day), Ecto.UUID.dump!(archived.id)]
+    )
+
+    MishkaAutomation.get_workflow!(archived.id, opts(ctx))
+  end
+
+  defp delete_button(view, workflow),
+    do: element(view, "[data-testid=workflow-delete][phx-value-id='#{workflow.id}']")
+
+  defp runs_of(workflow) do
+    MishkaAutomation.Run
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.read!(tenant: workflow.site_id, authorize?: false)
+  end
+
+  defp confirm_delete(view, name) do
+    render_change(view, "question_typed", %{"answer" => name})
+    render_submit(view, "question_confirm", %{})
+  end
+
+  describe "Delete on an archived row" do
+    test "a site's admin deletes one that never ran, and waits on one with runs, told why",
+         ctx do
+      never = archived!(ctx, "Never ran", 0)
+      waits = archived!(ctx, "Ran twice", 2, 3)
+      until = waits.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+      reason = "It has 2 runs. It can be deleted on #{until}."
+
+      view = open(log_in(build_conn_for_host(), ctx.admin), @path <> "?scope=archived")
+      assert has_element?(view, "[data-testid=archived-sub]", "deleted 90 days later")
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-delete][phx-value-id='#{never.id}'][data-may=now]"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-delete][phx-value-id='#{waits.id}'][data-may=later][aria-disabled=true][title='#{reason}']"
+             )
+
+      delete_button(view, waits) |> render_click()
+      assert render(view) =~ reason
+      refute render(view) =~ "Type the name of the workflow to confirm"
+
+      render_click(view, "do_delete", %{"id" => waits.id})
+      assert {:ok, _kept} = MishkaAutomation.get_workflow(waits.id, opts(ctx))
+      assert length(runs_of(waits)) == 2
+
+      delete_button(view, never) |> render_click()
+      assert render(view) =~ "Delete &quot;Never ran&quot; for good?"
+      confirm_delete(view, "Never ran")
+
+      assert {:error, _gone} = MishkaAutomation.get_workflow(never.id, opts(ctx))
+      assert render(view) =~ "&quot;Never ran&quot; was deleted."
+      refute has_element?(view, "[data-testid=workflow-delete][phx-value-id='#{never.id}']")
+    end
+
+    test "a master deletes one inside the wait at once, with its runs, and every list follows",
+         ctx do
+      waits = archived!(ctx, "Ran twice", 2, 3)
+      path = @path <> "?scope=archived"
+
+      view = open(ctx.conn, path)
+      other_tab = open(ctx.conn, path)
+      admin_view = open(log_in(build_conn_for_host(), ctx.admin), path)
+
+      assert has_element?(view, "[data-testid=archived-sub]", "you can delete it at once")
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-delete][phx-value-id='#{waits.id}'][data-may=now]"
+             )
+
+      delete_button(view, waits) |> render_click()
+      assert render(view) =~ "Its 2 runs are deleted with it"
+      assert render(view) =~ "This cannot be undone."
+      confirm_delete(view, "Ran twice")
+
+      assert {:error, _gone} = MishkaAutomation.get_workflow(waits.id, opts(ctx))
+      assert runs_of(waits) == []
+
+      for seen <- [view, other_tab, admin_view] do
+        refute has_element?(seen, "[data-testid=workflow-delete][phx-value-id='#{waits.id}']")
+      end
+    end
   end
 
   defp more(view, column) do

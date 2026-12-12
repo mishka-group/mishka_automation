@@ -53,7 +53,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.{Run, Scope, Topics}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
@@ -332,40 +331,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp ask_delete(%{assigns: %{workflow: workflow}} = socket) do
-    case MayDelete.check(workflow) do
-      :ok ->
-        confirm = [
-          title: gettext("Delete \"%{name}\" for good?", name: workflow.name),
-          body:
-            gettext(
-              "This cannot be undone. The draft, its versions and its settings are removed."
-            ),
-          tone: :danger,
-          answer: workflow.name,
-          answer_label: gettext("Type the name of the workflow to confirm"),
-          confirm_label: gettext("Delete it")
-        ]
-
-        Ask.ask(socket, confirm, workflow, "do_delete")
-
-      {:error, error} ->
-        Toast.push(socket, :warn, error[:message])
-    end
-  end
+  defp ask_delete(%{assigns: %{workflow: workflow}} = socket),
+    do: Actions.ask_delete(socket, workflow)
 
   defp delete(%{assigns: %{workflow: workflow}} = socket) do
-    case Scope.destroy(workflow, :destroy, socket.assigns.current_user) do
-      :ok ->
-        socket
-        |> Toast.push(:ok, gettext("\"%{name}\" was deleted.", name: workflow.name),
-          navigate: "/admin/dashboard/automation/workflows",
-          link_label: gettext("Back to Workflows")
-        )
-        |> assign(workflow: nil, tabs: [], tab: nil)
-
-      {:error, error} ->
-        Actions.refused(socket, error)
+    case Actions.delete(socket, workflow,
+           navigate: "/admin/dashboard/automation/workflows",
+           link_label: gettext("Back to Workflows")
+         ) do
+      {:ok, deleted} -> assign(deleted, workflow: nil, tabs: [], tab: nil)
+      {:error, refused} -> refused
     end
   end
 

@@ -28,7 +28,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   gervaz forms `MishkaAutomation.Workflow.Page.LowerManyForm` and `MoveForm`, whose answer the page
   acts on) and says what happened in toasts with Undo
   (`MishkaGervaz.Toast`). The rows follow their workflows and runs live through the table's own
-  realtime (`MishkaGervaz.Table.Realtime`).
+  realtime (`MishkaGervaz.Table.Realtime`). An archived row's Delete asks "Delete … for good?" with
+  the name to type (`MishkaAutomationWeb.Workflow.Actions.ask_delete/2`), and the row leaves every
+  open list on the workflow's `destroyed` broadcast.
 
   The filter row is the table's own filters (`MishkaAutomationWeb.PageFilters`): Search, Level and
   Starts from change the table, which tells the page the new values for its address; Project and
@@ -170,6 +172,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   def handle_event("restore", %{"id" => id}, socket),
     do: {:noreply, Actions.restore(socket, id)}
+
+  def handle_event("delete", %{"id" => id}, socket),
+    do: {:noreply, Actions.with_workflow(socket, id, &Actions.ask_delete(socket, &1))}
+
+  def handle_event("do_delete", %{"id" => id}, socket) do
+    new_socket =
+      Actions.with_workflow(socket, id, fn workflow ->
+        {_done, said} = Actions.delete(socket, workflow)
+        said
+      end)
+
+    {:noreply, new_socket}
+  end
 
   ## Many workflows
 

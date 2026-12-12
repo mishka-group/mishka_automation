@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     assigns =
       assign(assigns,
         may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
+        deletable?: MayDelete.check(assigns.workflow, assigns.context.actor) == :ok,
         form_id: "workflow-settings-#{assigns.round}"
       )
 
@@ -204,15 +205,18 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
                   {gettext("Delete it for good")}
                 </span>
                 <span
+                  id="danger-delete-text"
                   class="block text-[11.5px] font-medium text-[#6f6d68]"
                   data-testid="danger-delete-text"
                 >
-                  {delete_text(@workflow)}
+                  {delete_text(@workflow, @context.actor)}
                 </span>
               </span>
               <Components.action_button
                 phx-click="delete"
-                class={(@workflow.run_count || 0) > 0 && "opacity-60"}
+                class={!@deletable? && "opacity-60"}
+                aria-disabled={!@deletable? && "true"}
+                aria-describedby="danger-delete-text"
                 data-testid="danger-delete"
               >
                 {gettext("Delete")}
@@ -225,14 +229,42 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
     """
   end
 
-  defp delete_text(%{run_count: count}) when is_integer(count) and count > 0,
-    do:
-      gettext("It has %{n} runs. Archive it first; it can be deleted %{days} days later.",
-        n: count,
-        days: MayDelete.days()
-      )
+  # What Delete does for `actor` now, from the loaded run count and the site's wait (an ETS read).
+  defp delete_text(%{run_count: count} = workflow, actor) when is_integer(count) and count > 0 do
+    case {workflow.state, MayDelete.check(workflow, actor), MishkaAutomation.Scope.master?(actor)} do
+      {:archived, :ok, true} ->
+        ngettext(
+          "It has 1 run. You can delete it now, with its run.",
+          "It has %{count} runs. You can delete it now, with its runs.",
+          count
+        )
 
-  defp delete_text(_workflow), do: gettext("It has no runs, so it can be deleted now.")
+      {:archived, :ok, false} ->
+        ngettext(
+          "It has 1 run. It can be deleted now, with its run.",
+          "It has %{count} runs. It can be deleted now, with its runs.",
+          count
+        )
+
+      {:archived, {:error, error}, _master?} ->
+        error[:message]
+
+      {_state, _may?, true} ->
+        ngettext(
+          "It has 1 run. Archive it first; then you can delete it at once, with its run.",
+          "It has %{count} runs. Archive it first; then you can delete it at once, with its runs.",
+          count
+        )
+
+      {_state, _may?, false} ->
+        gettext("It has %{n} runs. Archive it first; it can be deleted %{days} days later.",
+          n: count,
+          days: MayDelete.days(workflow.site_id)
+        )
+    end
+  end
+
+  defp delete_text(_workflow, _actor), do: gettext("It has no runs, so it can be deleted now.")
 
   @doc """
   What the settings form opens with for `workflow`, with the choices read for it: the site's run
