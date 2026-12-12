@@ -328,9 +328,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         ]}
       >
         <:sub>
-          {gettext(
-            "Everything here is for one site. Each part is a plugin, so you can switch one off and the rest keeps working."
-          )}
+          <span data-testid="settings-scope">
+            {(@context.site_id &&
+                gettext(
+                  "Everything here is for this site. Each part is a plugin, so you can switch one off and the rest keeps working."
+                )) ||
+              gettext(
+                "Everything here is for every site, until a site sets its own. Each part is a plugin, so you can switch one off and the rest keeps working."
+              )}
+          </span>
         </:sub>
         <:actions>
           <Components.action_button

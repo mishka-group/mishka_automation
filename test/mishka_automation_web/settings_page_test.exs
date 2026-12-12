@@ -115,6 +115,15 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
   defp rename!(from, to),
     do: Ecto.Adapters.SQL.query!(MishkaAutomation.Repo, "ALTER TABLE #{from} RENAME TO #{to}")
 
+  test "the head says one scope: this site with a site, every site on All sites", ctx do
+    site = open(ctx.site_conn, @path)
+    assert has_element?(site, "[data-testid=settings-scope]", "Everything here is for this site.")
+
+    all = open(ctx.conn, @path)
+    assert has_element?(all, "[data-testid=settings-scope]", "for every site, until a site sets")
+    refute render(all) =~ "for one site"
+  end
+
   test "only the registered parts are in the menu; an unknown section opens the first", ctx do
     view = open(ctx.site_conn, @path <> "?section=nope")
 
