@@ -154,20 +154,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_async(:rows, {:ok, page}, socket), do: {:noreply, show(socket, page, reset: true)}
 
-  def handle_async(:more, {:ok, page}, socket) do
+  def handle_async(:more, {:ok, {key, page}}, socket) do
     new_socket =
-      socket
-      |> stream(:rows, rows(socket, page.rows), at: -1)
-      |> assign(shown: socket.assigns.shown + length(page.rows), more?: page.more?)
+      case Refresh.fits({key, 0}, {args(socket.assigns), 0}) do
+        :same ->
+          socket
+          |> stream(:rows, rows(socket, page.rows), at: -1)
+          |> assign(shown: socket.assigns.shown + length(page.rows), more?: page.more?)
+
+        _other_words ->
+          socket
+      end
 
     {:noreply, new_socket}
   end
 
-  def handle_async(:refresh, {:ok, {top, projects, page}}, socket) do
+  def handle_async(:refresh, {:ok, {key, shown, top, projects, page}}, socket) do
     new_socket =
       socket
       |> assign(top: top, max_runs: max_runs(top), projects: projects)
-      |> show(page, reset: true)
+      |> refreshed_rows(
+        Refresh.fits({key, shown}, {args(socket.assigns), socket.assigns.shown}),
+        page
+      )
       |> Refresh.refreshed(&read_again/1)
 
     {:noreply, new_socket}
@@ -181,6 +190,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   def handle_async(_more, {:exit, _reason}, socket),
     do: {:noreply, assign(socket, loading?: false)}
+
+  defp refreshed_rows(socket, :same, page), do: show(socket, page, reset: true)
+  defp refreshed_rows(socket, :other_words, _page), do: socket
+  defp refreshed_rows(socket, :fewer_rows, _page), do: assign(socket, :refresh_again?, true)
 
   defp show(socket, page, opts) do
     socket
@@ -203,7 +216,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   defp refresh(socket, opts \\ []), do: Refresh.refresh(socket, &read_again/1, opts)
 
   # What a change reads again, off the page's process: the top, the projects and as many rows of
-  # the table as were shown, a page at a time.
+  # the table as were shown, a page at a time, with the words, project and kind and the rows shown
+  # it read for: rows read for words the person has since changed are dropped, and a read that
+  # landed after Show more added rows reads again, so the rows shown never shrink.
   defp read_again(socket) do
     %{current_user: user, shown: shown} = socket.assigns
     args = args(socket.assigns)
@@ -211,7 +226,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     fn ->
       top = Page.top(user)
       page = more_pages(user, args, top, Page.table(user, args, top, 0), shown)
-      {top, Page.projects(user), page}
+      {args, shown, top, Page.projects(user), page}
     end
   end
 
@@ -259,8 +274,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     %{current_user: user, shown: shown} = socket.assigns
     args = args(socket.assigns)
 
-    {:noreply,
-     MishkaGervaz.Messages.start_async(socket, :more, fn -> Page.table(user, args, top, shown) end)}
+    new_socket =
+      MishkaGervaz.Messages.start_async(socket, :more, fn ->
+        {args, Page.table(user, args, top, shown)}
+      end)
+
+    {:noreply, new_socket}
   end
 
   def handle_event("give", _params, %{assigns: %{current_user: user, top: top}} = socket)

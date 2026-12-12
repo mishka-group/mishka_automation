@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
   alias MishkaAutomation.{People, ProjectMember, Removal, Wait}
   alias MishkaAutomation.People.AccessForm
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Show
   alias MishkaAutomationWeb.People.Page
   alias MishkaCmsCore.Accounts.AdminSite
@@ -218,6 +219,28 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       render_async(view)
       assert length(texts(view, "[data-testid=people-row]")) == 12
       refute has_element?(view, "[data-testid=people-more]")
+    end
+
+    test "a read that lands after its words changed, or after Show more added rows, is not shown" do
+      old = %{q: "old", project: nil, kind: "all"}
+      now = %{q: "new", project: nil, kind: "all"}
+
+      assert Refresh.fits({old, 10}, {now, 10}) == :other_words
+      assert Refresh.fits({now, 10}, {now, 17}) == :fewer_rows
+      assert Refresh.fits({now, 17}, {now, 17}) == :same
+      assert Refresh.fits({now, 20}, {now, 17}) == :same
+    end
+
+    test "Show more after a live change still adds the next page", ctx do
+      for _ <- 1..11, do: person!(ctx)
+      view = open(as(ctx.admin))
+
+      person!(ctx)
+      render_async(view)
+      view |> element("[data-testid=people-more]") |> render_click()
+      render_async(view)
+
+      assert length(texts(view, "[data-testid=people-row]")) == 13
     end
 
     test "the first read costs the same queries for many people as for few", ctx do

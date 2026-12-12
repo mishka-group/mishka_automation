@@ -75,6 +75,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers do
     |> again(again?, read)
   end
 
+  @doc """
+  Whether rows read for `{key, shown}` (the words, project and kind, and how many rows were shown
+  when the read started) still fit a page that now shows `{key, shown}`: `:same` when they do,
+  `:other_words` when the person changed the words, project or kind since (the rows are dropped),
+  `:fewer_rows` when Show more added rows since (the page reads again, so its rows never shrink).
+  """
+  @spec fits({term(), non_neg_integer()}, {term(), non_neg_integer()}) ::
+          :same | :other_words | :fewer_rows
+  def fits({key, _read}, {now_key, _shown}) when key != now_key, do: :other_words
+  def fits({_key, read}, {_now_key, shown}) when read < shown, do: :fewer_rows
+  def fits(_read_for, _now), do: :same
+
   defp again(socket, true, read), do: refresh(socket, read)
   defp again(socket, false, _read), do: socket
 
