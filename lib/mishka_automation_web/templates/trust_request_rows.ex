@@ -126,6 +126,13 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
           />
         </div>
 
+        <span
+          :if={!@loading?}
+          id={"#{@static.id}-drawn"}
+          hidden
+          phx-mounted={JS.push("requests_drawn")}
+        ></span>
+
         <div
           :if={@empty? and !@failed? and !@loading?}
           class="flex flex-col items-center gap-1.5 px-5 py-[34px] text-center"

@@ -8,7 +8,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   without asking you, on one page. A jump bar under the head reaches each part; `?tab=requests`,
   `history`, `levels` or `never` scrolls to it: the address gets the part's section as its
   `#hash` (`MishkaAutomationWeb.Trust.Parts.part_id/1`), which LiveView scrolls to the top of
-  the page, so the old tab links still land with the part's head in view.
+  the page, so the old tab links still land with the part's head in view; on a fresh page once
+  the Requests list is drawn (`requests_drawn`), so the rows arriving above it move nothing.
 
     * **The ladder** (`MishkaAutomationWeb.Trust.Parts.levels/1`): the workflows on each level,
       each a link to them, how many ask to climb each step (a link to Requests kept to that move),
@@ -121,7 +122,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(head_at: nil, head_timer: nil)
       |> assign(month: AsyncResult.loading(), kinds: Rules.kinds(), risks: Rules.risks())
       |> assign(drawer: nil, rule_read: AsyncResult.loading(), form_round: 0, blocking?: false)
-      |> assign(writing: nil, download: nil)
+      |> assign(writing: nil, download: nil, drawn?: false, land: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -158,20 +159,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   # address without the part's `#hash` (an old link, a chip of the page) is patched to carry it,
   # and LiveView scrolls the section the hash names to the top, its head under the jump bar. A
   # focus would bring a section taller than the screen to its middle, with its head out of view.
-  defp scrolled(socket, nil, _uri), do: socket
+  # On a fresh page the patch waits for the Requests list to be drawn (`requests_drawn`, sent by
+  # its template once its rows are in): scrolled sooner, the rows arriving above would push the
+  # part far down.
+  defp scrolled(socket, nil, _uri), do: assign(socket, :land, nil)
 
   defp scrolled(socket, tab, uri) do
     url = URI.parse(uri)
+    land = URI.to_string(%URI{path: url.path, query: url.query, fragment: Parts.part_id(tab)})
 
-    case connected?(socket) and url.fragment in [nil, ""] do
-      true ->
-        to = %URI{path: url.path, query: url.query, fragment: Parts.part_id(tab)}
-        push_patch(socket, to: URI.to_string(to), replace: true)
-
-      false ->
-        socket
+    case {connected?(socket) and url.fragment in [nil, ""], socket.assigns.drawn?} do
+      {true, true} -> socket |> assign(:land, nil) |> push_patch(to: land, replace: true)
+      {true, false} -> assign(socket, :land, land)
+      {false, _drawn?} -> socket
     end
   end
+
+  defp landed(%{assigns: %{land: nil}} = socket), do: socket
+
+  defp landed(%{assigns: %{land: land}} = socket),
+    do: socket |> assign(:land, nil) |> push_patch(to: land, replace: true)
 
   defp read_month(socket) do
     user = socket.assigns.current_user
@@ -225,6 +232,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @impl true
   def handle_event("trust_" <> _name = event, params, socket),
     do: Decide.handle_event(event, params, socket)
+
+  def handle_event("requests_drawn", _params, socket) do
+    new_socket =
+      socket
+      |> assign(:drawn?, true)
+      |> landed()
+
+    {:noreply, new_socket}
+  end
 
   def handle_event("open", %{"what" => what, "key" => key}, socket) do
     new_socket =

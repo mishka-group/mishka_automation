@@ -224,6 +224,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
                "[data-testid=trust-tab-history][href='#{@path}?tab=history#trust-tab-history-panel']"
              )
 
+      # The list draws itself, then tells the page (phx-mounted), which a browser runs.
+      assert has_element?(view, "#trust-requests-drawn[phx-mounted*=requests_drawn]")
+      render_hook(view, "requests_drawn", %{})
+
       view |> element("[data-testid=trust-tab-history]") |> render_click()
       assert_patch(view, @path <> "?tab=history")
       :ok = refute_patched(view)
@@ -238,6 +242,15 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view |> element("[data-testid=trust-status-runs]") |> render_click()
       assert_patch(view, @path <> "?status=runs&tab=requests")
       assert_patch(view, @path <> "?status=runs&tab=requests")
+
+      # An old link opened afresh lands once the list above is drawn: scrolled sooner, the rows
+      # that arrive above would push the part far down.
+      {:ok, fresh, _html} = live(as(ctx.admin), @path <> "?tab=history")
+      :ok = refute_patched(fresh)
+      render_hook(fresh, "requests_drawn", %{})
+      assert_patch(fresh, @path <> "?tab=history")
+      render_hook(fresh, "requests_drawn", %{})
+      :ok = refute_patched(fresh)
 
       view = open(as(ctx.admin), @path <> "?tab=nothing")
       assert has_element?(view, "[data-testid=trust-tab-requests-panel]")
