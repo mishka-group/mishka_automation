@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Hub.Catalog do
       given a group open to site users;
     * it only reads, when the caller is read only;
     * it is open to site users, when the caller is not staff (`Caller.staff?/1`);
-    * its application is installed and switched on for the caller's site (the core's is always);
+    * its application is installed and switched on for the caller's site, when it is an
+      extension a site installs (`MishkaCmsCore.Install.Extensions.installable/0`); the core's
+      and the platform's own, such as the page builder, are always on;
     * the site has not turned it off nor set it to Never;
     * the user holds one of its `needs` (see `MishkaAutomation.Hub.Tool`).
 
@@ -137,7 +139,8 @@ defmodule MishkaAutomation.Hub.Catalog do
       choices = %{
         policies: StandIns.tool_policies(caller.site_id),
         off: StandIns.tools_off(caller.site_id),
-        staff?: Caller.staff?(caller)
+        staff?: Caller.staff?(caller),
+        installable: MapSet.new(Extensions.installable(), & &1.app)
       }
 
       Enum.filter(tools(), &offered?(&1, group, caller, choices))
@@ -150,17 +153,19 @@ defmodule MishkaAutomation.Hub.Catalog do
     Group.holds?(group, tool) and
       (not caller.read_only or tool.risk == :read) and
       (choices.staff? or tool.open_to == :site_user) and
-      on_site?(tool.app, caller.site_id) and
+      on_site?(tool.app, caller.site_id, choices.installable) and
       not MapSet.member?(choices.off, tool.name) and
       Map.get(choices.policies, tool.name, tool.default) != :never and
       permitted?(tool, caller.user)
   end
 
-  defp on_site?(nil, _site_id), do: true
-  defp on_site?(:mishka_cms_core, _site_id), do: true
+  defp on_site?(nil, _site_id, _installable), do: true
+  defp on_site?(:mishka_cms_core, _site_id, _installable), do: true
 
-  defp on_site?(app, site_id),
-    do: Extensions.installed?(site_id, app) and Extensions.active?(site_id, app)
+  defp on_site?(app, site_id, installable) do
+    not MapSet.member?(installable, app) or
+      (Extensions.installed?(site_id, app) and Extensions.active?(site_id, app))
+  end
 
   defp permitted?(%Tool{needs: [], open_to: :site_user}, _user), do: true
 

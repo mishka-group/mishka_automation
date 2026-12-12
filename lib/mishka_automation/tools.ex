@@ -14,7 +14,8 @@ defmodule MishkaAutomation.Tools do
 
     * `name`, the operation's name (`"blog:blog_post:publish"`), and `source`, the OTP
       application of its resource, as its title ("Mishka Blog");
-    * `risk`: `:read` for a read action, `:person` ("Always a person") for one that deletes,
+    * `risk`: `:read` for a read action (or a generic action named `read_…` or `list_…`),
+      `:person` ("Always a person") for one that deletes,
       `:outside` for one that makes something public (its name says publish or schedule), else
       `:change` when an operation takes it back (`undo`) and `:permanent` when none does, so the
       risk class never says "Change it can undo" beside "Can be undone: No"; a `:person` tool is
@@ -35,7 +36,9 @@ defmodule MishkaAutomation.Tools do
       change, `:ask` for an outside action or a permanent change, `:never` for a locked one;
     * `takes`, the inputs of its action (what it accepts and its public arguments), and
       `gives`, what comes back;
-    * `undo`, the operation of the same resource that takes it back, when there is one;
+    * `undo`, the operation of the same resource that takes it back, when there is one: its
+      opposite action (`unpublish` for `publish`...), else the `undo` operation of the same stem
+      (`builder:document:undo` takes back `builder:document:apply`);
     * `needs`, the permissions it needs, and `checks`, the stages that must pass for its receipt
       to say it worked.
 
@@ -170,6 +173,14 @@ defmodule MishkaAutomation.Tools do
   defp risk(%{type: :read}, _name), do: :read
   defp risk(%{type: :destroy}, _name), do: :person
 
+  defp risk(%{type: :action}, name) when is_atom(name) and not is_nil(name) do
+    case Atom.to_string(name) do
+      "read_" <> _rest -> :read
+      "list_" <> _rest -> :read
+      _other -> risk(nil, name)
+    end
+  end
+
   defp risk(_action, name) when is_atom(name) and not is_nil(name) do
     text = Atom.to_string(name)
 
@@ -266,11 +277,17 @@ defmodule MishkaAutomation.Tools do
   defp undo(%Operation{name: name, action: action}, names) when is_atom(action) do
     stem = name |> String.split(":") |> Enum.drop(-1) |> Enum.join(":")
 
-    @opposites
-    |> Map.get(action, [])
-    |> Enum.map(&"#{stem}:#{&1}")
-    |> Enum.find(&MapSet.member?(names, &1))
+    opposite =
+      @opposites
+      |> Map.get(action, [])
+      |> Enum.map(&"#{stem}:#{&1}")
+      |> Enum.find(&MapSet.member?(names, &1))
+
+    opposite || own_undo(name, "#{stem}:undo", names)
   end
+
+  defp own_undo(name, name, _names), do: nil
+  defp own_undo(_name, undo, names), do: if(MapSet.member?(names, undo), do: undo)
 
   defp undo(_operation, _names), do: nil
 
