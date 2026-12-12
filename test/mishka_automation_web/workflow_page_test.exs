@@ -1656,6 +1656,24 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view |> element("[data-testid=trust-raise][data-ready=false]") |> render_click()
       refute render(view) =~ "workflow-ask-form-"
       assert has_element?(view, "[data-role=gervaz-toast][data-tone=warn]", "It asked to go up.")
+
+      Repo.query!(
+        """
+        INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
+        VALUES ($1, $2, 'failed', false, $3, clock_timestamp() AT TIME ZONE 'UTC', clock_timestamp() AT TIME ZONE 'UTC')
+        """,
+        [Ecto.UUID.dump!(workflow.site_id), Ecto.UUID.dump!(workflow.id), rule.runs + 1]
+      )
+
+      view = open(ctx.conn, workflow, "?tab=trust")
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-evidence][data-tone=bad]",
+               "Its request to go up stays open, but its evidence is not ready"
+             )
+
+      refute render(view) =~ "It can&#39;t ask to go up while its latest run failed"
     end
 
     test "the may-do pills of its own level carry a thin border in their tone, never a ring",

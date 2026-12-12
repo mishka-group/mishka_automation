@@ -808,7 +808,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
       {:error, why} when why in [:runs, :spread, :in_a_row, :failed, :failing] ->
         %{
-          text: held(why, workflow.level),
+          text: held(why, workflow),
           tone: tone(why),
           ask?: false,
           checks: checks(workflow, numbers)
@@ -837,11 +837,17 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp tone(why) when why in [:runs, :spread, :in_a_row], do: :warn
   defp tone(_why), do: :mute
 
-  defp held(:failing, _level),
+  defp held(:failing, %{open_request_id: id}) when is_binary(id),
+    do:
+      gettext(
+        "Its latest run failed. Its request to go up stays open, but its evidence is not ready: fix it, then run it again."
+      )
+
+  defp held(:failing, _workflow),
     do: gettext("It can't ask to go up while its latest run failed. Fix it, then run it again.")
 
-  defp held(_why, level),
-    do: gettext("It can't ask for level %{next} yet.", next: level + 1)
+  defp held(_why, workflow),
+    do: gettext("It can't ask for level %{next} yet.", next: workflow.level + 1)
 
   @doc """
   Each part of the rule for the next level, `%{met?:, text:}`: the runs at this level, the days
