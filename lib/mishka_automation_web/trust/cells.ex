@@ -80,13 +80,13 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     """
   end
 
-  @doc ~s(Runs at this level against the rule: "24 of 30".)
+  @doc ~s{Runs at this level against the rule: "24 runs (needs 30)".}
   @spec request_runs(map()) :: Phoenix.LiveView.Rendered.t()
   def request_runs(card) do
     request = Request.summary(card)
 
     assigns = %{
-      text: Request.of_text(request.runs),
+      text: Request.of_text(request.runs, :runs),
       done?: request.runs.have >= request.runs.need
     }
 
@@ -101,13 +101,13 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     """
   end
 
-  @doc ~s(Runs in a row that finished well against the rule: "18 of 20".)
+  @doc ~s{Runs in a row that finished well against the rule: "18 in a row (needs 20)".}
   @spec request_in_a_row(map()) :: Phoenix.LiveView.Rendered.t()
   def request_in_a_row(card) do
     request = Request.summary(card)
 
     assigns = %{
-      text: Request.of_text(request.in_a_row),
+      text: Request.of_text(request.in_a_row, :in_a_row),
       done?: request.in_a_row.have >= request.in_a_row.need
     }
 
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     """
   end
 
-  @doc ~s(The person checks on record against those this move needs: "3 of 5".)
+  @doc ~s{The person checks on record against those this move needs: "3 done (needs 5)".}
   @spec request_checks(map()) :: Phoenix.LiveView.Rendered.t()
   def request_checks(card) do
     request = Request.summary(card)

@@ -1159,7 +1159,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       {:ok, view, _html} = live(ctx.conn, @path)
       render_async(view)
 
-      assert has_element?(view, "[data-testid=chosen-missing]", "Not on record yet")
+      assert has_element?(view, "[data-testid=chosen-missing]", "Still missing: ")
       view |> element("[data-testid=chosen-approve-anyway]") |> render_click()
 
       render_submit(view, "question_confirm", %{"reason" => ""})

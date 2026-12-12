@@ -415,10 +415,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       confirm = [
         title: gettext("Raise it without full evidence?"),
         body:
-          gettext(
-            "Not on record yet: %{lines}. The history keeps your reason and these lines.",
-            lines: Enum.map_join(deck_missing(socket), ", ", &Trust.name/1)
-          ),
+          Trust.missing_text(deck_missing(socket)) <>
+            " " <> gettext("The history keeps your reason and these lines."),
         tone: :danger,
         confirm_label: gettext("Raise anyway"),
         reason: [
@@ -1510,10 +1508,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               class="mt-5 rounded-xl border border-[#f1e2bf] bg-[#fdf8ec] px-[13px] py-[11px] text-[12.5px] font-medium text-[#3a382f]"
               data-testid="chosen-missing"
             >
-              {gettext(
-                "It cannot go up yet: a promotion needs every gate line on record. Not on record yet: %{lines}.",
-                lines: Enum.map_join(@missing, ", ", &Trust.name/1)
-              )}
+              {gettext("It cannot go up yet: a promotion needs every gate line on record.")}
+              {Trust.missing_text(@missing)}
               <.link
                 :if={@workflow_id}
                 navigate={Routes.workflow_path(@workflow_id, "trust")}
@@ -1770,9 +1766,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp missing_title([]), do: nil
 
-  defp missing_title(missing),
-    do:
-      gettext("Not on record yet: %{lines}.", lines: Enum.map_join(missing, ", ", &Trust.name/1))
+  defp missing_title(missing), do: Trust.missing_text(missing)
 
   defp proof_tone("warn"), do: :warn
   defp proof_tone("bad"), do: :bad

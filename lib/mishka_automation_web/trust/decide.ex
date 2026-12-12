@@ -808,21 +808,21 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         key: "runs",
         name: gettext("Runs at this level"),
         text: gettext("Runs that finished, well or failed, since its last level change."),
-        value: Request.of_text(request.runs),
+        value: Request.of_text(request.runs, :runs),
         ok?: request.runs.have >= request.runs.need
       },
       %{
         key: "days",
         name: gettext("Days with runs"),
         text: gettext("The runs must spread over this many days, not one busy afternoon."),
-        value: Request.of_text(request.days),
+        value: Request.of_text(request.days, :days),
         ok?: request.days.have >= request.days.need
       },
       %{
         key: "in_a_row",
         name: gettext("Good runs in a row"),
         text: gettext("The last runs that finished well, one after another."),
-        value: Request.of_text(request.in_a_row),
+        value: Request.of_text(request.in_a_row, :in_a_row),
         ok?: request.in_a_row.have >= request.in_a_row.need
       },
       %{

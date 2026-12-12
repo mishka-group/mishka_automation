@@ -258,8 +258,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
                "Every check on record"
 
       assert has_element?(view, "#trust-requests [data-testid=trust-request-move]", "Level 2 → 3")
-      assert has_element?(view, "#trust-requests [data-testid=trust-request-runs]", " of ")
-      assert has_element?(view, "#trust-requests [data-testid=trust-request-checks]", " of ")
+      assert has_element?(view, "#trust-requests [data-testid=trust-request-runs]", "(needs ")
+      assert has_element?(view, "#trust-requests [data-testid=trust-request-checks]", "(needs ")
 
       assert has_element?(
                view,
@@ -355,6 +355,17 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       assert has_element?(view, "[data-role=gervaz-toast][data-tone=warn]")
       assert level(ctx.workflow) == 2
+    end
+
+    test "a measured number says its unit and what it needs, also past the target" do
+      assert MishkaAutomationWeb.Trust.Request.of_text(%{have: 12, need: 3}, :days) ==
+               "12 days (needs 3)"
+
+      assert MishkaAutomationWeb.Trust.Request.of_text(%{have: 1, need: 30}, :runs) ==
+               "1 run (needs 30)"
+
+      assert Trust.missing_text(["runs", "undo"]) ==
+               "Still missing: Representative runs (counted from its runs) and A tested undo (to put on record)."
     end
 
     test "each answer's Undo takes back that answer while its window is open, not only the latest",

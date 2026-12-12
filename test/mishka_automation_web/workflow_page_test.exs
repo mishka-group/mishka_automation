@@ -1483,7 +1483,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-check][data-met=false]",
-               "0 of #{rule.runs} runs at this level: #{rule.runs} more to go."
+               "0 runs at this level (needs #{rule.runs}): #{rule.runs} more to go."
              )
 
       assert has_element?(
@@ -1494,7 +1494,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
-               ~s([data-testid=trust-raise][title^="It can't ask for level 3 yet. 0 of #{rule.runs} runs"])
+               ~s{[data-testid=trust-raise][title^="It can't ask for level 3 yet. 0 runs at this level (needs #{rule.runs})"]}
              )
 
       view |> element("[data-testid=trust-raise][data-ready=false]") |> render_click()
@@ -1502,7 +1502,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-role=gervaz-toast][data-tone=warn]",
-               "It can't ask for level 3 yet. 0 of #{rule.runs} runs at this level"
+               "It can't ask for level 3 yet. 0 runs at this level (needs #{rule.runs})"
              )
 
       refute has_element?(view, "[data-testid=ask-evidence]")
@@ -1600,13 +1600,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-check][data-met=false]",
-               "1 of #{rule.in_a_row} runs in a row finished well. Run #2 failed 3 h ago, so the count starts again after it."
+               "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 failed 3 h ago, so the count starts again after it."
              )
 
       assert has_element?(
                view,
                "[data-testid=trust-check][data-met=false]",
-               "3 of #{rule.runs} runs at this level"
+               "3 runs at this level (needs #{rule.runs})"
              )
     end
 

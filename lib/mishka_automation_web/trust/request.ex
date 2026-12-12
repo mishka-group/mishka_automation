@@ -187,15 +187,23 @@ defmodule MishkaAutomationWeb.Trust.Request do
   @spec move_text(map()) :: String.t()
   def move_text(%{from: from, to: to}), do: gettext("Level %{from} → %{to}", from: from, to: to)
 
-  @doc ~s(One measured number against its target: "24 of 30".)
-  @spec of_text(%{have: non_neg_integer(), need: pos_integer()}) :: String.t()
-  def of_text(%{have: have, need: need}),
-    do: gettext("%{have} of %{need}", have: have, need: need)
+  @doc """
+  One measured number with its unit and what the rule needs, which reads right also past the
+  target: "24 runs (needs 30)", "12 days (needs 3)", "18 in a row (needs 20)".
+  """
+  @spec of_text(%{have: non_neg_integer(), need: pos_integer()}, :runs | :days | :in_a_row) ::
+          String.t()
+  def of_text(%{have: have, need: need}, unit),
+    do: gettext("%{have} (needs %{need})", have: amount(have, unit), need: need)
 
-  @doc ~s(The checks recorded against those needed: "3 of 5", or "None needed".)
+  defp amount(n, :runs), do: ngettext("1 run", "%{count} runs", n)
+  defp amount(n, :days), do: ngettext("1 day", "%{count} days", n)
+  defp amount(n, :in_a_row), do: gettext("%{count} in a row", count: n)
+
+  @doc ~s{The checks recorded against those needed: "3 done (needs 5)", or "None needed".}
   @spec checks_text(map()) :: String.t()
   def checks_text(%{checks: []}), do: gettext("None needed")
 
   def checks_text(%{checks: checks, checks_done: done}),
-    do: gettext("%{have} of %{need}", have: done, need: length(checks))
+    do: gettext("%{have} done (needs %{need})", have: done, need: length(checks))
 end

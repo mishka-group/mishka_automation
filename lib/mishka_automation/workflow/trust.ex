@@ -238,6 +238,32 @@ defmodule MishkaAutomation.Workflow.Trust do
   def name("remain"), do: gettext("Approvals that remain")
   def name("expiry"), do: gettext("Expiry date")
 
+  @doc """
+  What `lines` (keys of the gate, `lines/0`) still miss, in one sentence a person can act on: each
+  line by its name, a measured one said to come from the workflow's runs and a person's one to be
+  put on record. "Still missing: Representative runs (counted from its runs) and A tested undo (to
+  put on record)."
+  """
+  @spec missing_text([String.t()]) :: String.t()
+  def missing_text(lines) do
+    named =
+      Enum.map(lines, fn line ->
+        case line in @person_lines do
+          true -> gettext("%{line} (to put on record)", line: name(line))
+          false -> gettext("%{line} (counted from its runs)", line: name(line))
+        end
+      end)
+
+    gettext("Still missing: %{lines}.", lines: joined(named))
+  end
+
+  defp joined([one]), do: one
+
+  defp joined(many) do
+    {head, [last]} = Enum.split(many, -1)
+    gettext("%{head} and %{last}", head: Enum.join(head, ", "), last: last)
+  end
+
   @doc "The lines a person puts on record; the others are measured."
   @spec person_lines() :: [String.t()]
   def person_lines, do: @person_lines

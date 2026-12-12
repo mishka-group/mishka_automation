@@ -866,8 +866,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       %{
         met?: false,
         text:
-          gettext("Its runs spread over %{days} of %{need} days: it needs runs on more days.",
-            days: days,
+          gettext("Its runs spread over %{days} (needs %{need}): it needs runs on more days.",
+            days: ngettext("1 day", "%{count} days", days),
             need: need
           )
       }
@@ -876,7 +876,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp runs_check(%{runs: runs}, %{runs: need}) when runs >= need,
     do: %{
       met?: true,
-      text: gettext("%{runs} runs at this level, of %{need}.", runs: runs, need: need)
+      text: gettext("%{runs} runs at this level (needs %{need}).", runs: runs, need: need)
     }
 
   defp runs_check(%{runs: runs}, %{runs: need}),
@@ -884,8 +884,8 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       met?: false,
       text:
         gettext(
-          "%{runs} of %{need} runs at this level: %{left} more to go. Sandbox runs and runs still going do not count.",
-          runs: runs,
+          "%{runs} at this level (needs %{need}): %{left} more to go. Sandbox runs and runs still going do not count.",
+          runs: ngettext("1 run", "%{count} runs", runs),
           need: need,
           left: need - runs
         )
@@ -901,7 +901,12 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     %{
       met?: false,
       text:
-        gettext("%{clean} of %{need} runs in a row finished well.", clean: clean, need: need) <>
+        ngettext(
+          "1 run in a row finished well (needs %{need}).",
+          "%{count} runs in a row finished well (needs %{need}).",
+          clean,
+          need: need
+        ) <>
           " " <> broken(numbers)
     }
   end

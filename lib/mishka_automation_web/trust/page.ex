@@ -211,7 +211,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     numbers = Trust.numbers(evidence)
 
     gettext(
-      "The last %{clean} runs in a row finished well, of %{need} needed. %{approved} cards approved as they were, %{changes} sent back and %{rejected} rejected in 30 days.",
+      "The last %{clean} runs in a row finished well (needs %{need}). %{approved} cards approved as they were, %{changes} sent back and %{rejected} rejected in 30 days.",
       clean: numbers.clean,
       need: rule.in_a_row,
       approved: numbers.approved,
@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     numbers = Trust.numbers(evidence)
 
     gettext(
-      "%{runs} runs at this level, of %{need} needed, over %{days} days. %{failed} failed in the last %{week} days.",
+      "%{runs} runs at this level (needs %{need}), over %{days} days. %{failed} failed in the last %{week} days.",
       runs: numbers.runs,
       need: rule.runs,
       days: numbers.days,
