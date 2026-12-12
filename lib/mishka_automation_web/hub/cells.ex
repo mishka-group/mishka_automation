@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.People
   alias MishkaAutomation.Resources.Fragments.HubClientAdmin
   alias MishkaAutomationWeb.Decisions.Parts
 
@@ -57,11 +58,13 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   defp may_text(%{read_only: false}), do: gettext("may change things")
   defp may_text(_client), do: gettext("read only")
 
-  @doc "Whom a row acts as: its `user_text`, else the account's name or address, else someone."
+  @doc """
+  Whom a row acts as: its `user_text` (a site's read), else the account it loaded (All sites)
+  named as every page names a person (`MishkaAutomation.People.display/1`), else someone.
+  """
   @spec who(map()) :: String.t()
   def who(%{user_text: text}) when is_binary(text) and text != "", do: text
-  def who(%{user: %{name: name}}) when is_binary(name) and name != "", do: name
-  def who(%{user: %{email: email}}) when not is_nil(email), do: to_string(email)
+  def who(%{user: %{email: email} = user}) when not is_nil(email), do: People.display(user)
   def who(_row), do: gettext("someone")
 
   @doc ~s(When a client was last used: "used 3 min ago", or "not used yet".)

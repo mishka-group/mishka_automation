@@ -84,6 +84,22 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-number-calls]", "—")
     end
 
+    test "a master on All sites sees a person by name in the list and on the key, never the address",
+         ctx do
+      key = hub_key!(ctx, actor: ctx.master, name: "master-key")
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      name = MishkaAutomation.People.display(ctx.master)
+      email = to_string(ctx.master.email)
+
+      {:ok, view, _html} = open_hub(ctx.master_conn, :hub, nil, clients: "all")
+      assert has_element?(view, "[data-testid=hub-client-row]", "as " <> name)
+      refute has_element?(view, "[data-testid=hub-client-row]", email)
+
+      {:ok, view, _html} = open_hub(ctx.master_conn, :client, key)
+      assert has_element?(view, "[data-testid=hub-client-facts]", name)
+      refute has_element?(view, "[data-testid=hub-client-facts]", email)
+    end
+
     test "the page's facts are read in a few queries, however many keys the site has", ctx do
       read = fn -> Facts.read(ctx.site_admin, ctx.site.id, "http://localhost") end
       {{:ok, _facts}, few} = queries(read)

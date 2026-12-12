@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Page.Facts
-  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.{HubCall, People}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.Cells
 
@@ -114,7 +114,10 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   end
 
   defp made_by(%{made_by_text: text}) when is_binary(text) and text != "", do: text
-  defp made_by(%{made_by: %{email: email}}) when not is_nil(email), do: to_string(email)
+
+  defp made_by(%{made_by: %{email: email} = person}) when not is_nil(email),
+    do: People.display(person)
+
   defp made_by(_client), do: "—"
 
   defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y")
