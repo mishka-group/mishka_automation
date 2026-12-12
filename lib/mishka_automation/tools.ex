@@ -286,10 +286,10 @@ defmodule MishkaAutomation.Tools do
     opposite || own_undo(name, "#{stem}:undo", names)
   end
 
+  defp undo(_operation, _names), do: nil
+
   defp own_undo(name, name, _names), do: nil
   defp own_undo(_name, undo, names), do: if(MapSet.member?(names, undo), do: undo)
-
-  defp undo(_operation, _names), do: nil
 
   defp missing_summary,
     do:
