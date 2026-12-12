@@ -20,7 +20,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **One workflow › Settings:** site limits and card hours (follow `Store.topics`); "Last failures" (MemoryFailure) never refreshes.
 - [ ] **Templates:** the setup panel's "needs" does not follow connections.
 - [ ] **Decisions:** names of who may answer and workflow names (members, workflows topics).
-- [ ] **Trust:** request evidence does not follow runs; month counts, risk asks and refusals do not follow step runs (`automation:step_run:<site>:created|updated`, now published).
+- [ ] **Trust:** request evidence and where the requests stand (Autonomy levels' status bar) do not follow runs, only workflows, level cards and the level history; month counts, risk asks and refusals do not follow step runs (`automation:step_run:<site>:created|updated`, now published).
 - [ ] **Projects:** the opened project's People drawer.
 - [ ] **Library and One step type:** a step type turned on or off (`automation:step_type_switch:<site>:changed` has no `Topics` function and no follower); Used by count and table (follow workflows); Hooks table (settings and plugin changes).
 - [ ] **One tool:** "Blocked by a rule" (follow `Topics.block_rules`).
@@ -91,7 +91,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 
 ## Autonomy levels
 
-The page of #168: the level tiles, Requests with their panel (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with Search, its kind filter and Export, How levels work with this month's numbers, and Never allowed read real data. Hidden until their parts exist (#168):
+The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, this month's raises and drops, the site's rule), Requests with where they stand (ready, needs checks, needs runs, closing soon), their moves and their panel beside the list (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with the last 30 days, each kind's count, Search, its kind filter and Export, How levels work with this month's calls per kind, and Never allowed read real data. Hidden until their parts exist (#168):
 
 - [ ] **Budgets** (the site's spend, cap and forecast, the rows per workflow, person, team and model, Today, By model and **New budget**): not drawn on the page or the workflow's Trust tab. Real once the AI steps plugin keeps usage rows and budgets are stored and checked before every model call. The Overview, Control and People still draw the sample month. `trust/sample.ex` `month/0`
 - [ ] **Bots on each level** (the tiles' second count): not drawn. Real once Automation has bots (#168).
