@@ -845,6 +845,77 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       refute has_element?(view, "[data-testid=person-add-role]")
     end
 
+    test "the full admin row says it in business words, the permission as a chip, and its button never wraps",
+         ctx do
+      cms_admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+      view = open(as(granter!(ctx)), @path <> "/" <> cms_admin.id)
+
+      assert has_element?(
+               view,
+               "[data-testid=person-role]",
+               "Full admin of the site: every part of Automation. Changed in the CMS Users page."
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=person-role] [data-role=permission]",
+               "admin:dashboard:*"
+             )
+
+      refute render(view) =~ "(holds admin:dashboard:*)"
+      assert has_element?(view, "[data-testid=person-full-users].whitespace-nowrap")
+
+      assert has_element?(
+               view,
+               "[data-testid=person-sub] [data-role=permission]",
+               "admin:dashboard:*"
+             )
+
+      rows = granter!(ctx) |> as() |> open() |> texts("[data-testid=people-row] [data-role=role]")
+      assert Enum.any?(rows, &(&1 =~ ~r/^Full admin of the site\s+admin:dashboard:\*$/))
+      refute Enum.any?(rows, &(&1 =~ "in the CMS ·"))
+    end
+
+    test "a master's roles on many sites name each one's site, and Edit opens the role on its site",
+         ctx do
+      other = create_site!(name: "second-shop")
+
+      %{project: other_project, workflow: other_workflow} =
+        live_workflow(%{"type" => "manual"}, site: other)
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      {:ok, _run} =
+        MishkaAutomation.Scope.create(
+          MishkaAutomation.Run,
+          :start,
+          %{workflow_id: other_workflow.id},
+          master,
+          other.id
+        )
+
+      for {project_id, site} <- [{ctx.project_id, ctx.site}, {other_project.id, other}] do
+        Ash.Seed.seed!(
+          MishkaAutomation.ProjectMember,
+          %{site_id: site.id, project_id: project_id, user_id: master.id, role: :publisher},
+          tenant: site.id
+        )
+      end
+
+      view = open(ctx.conn, @path <> "/" <> master.id)
+      sites = texts(view, "[data-testid=person-role] [data-role=site]")
+      assert Enum.sort(sites) == Enum.sort([ctx.site.name, other.name])
+
+      view
+      |> element(
+        "[data-testid=person-role][data-project='#{other_project.id}'] [data-testid=person-role-edit]"
+      )
+      |> render_click()
+
+      assert has_element?(view, "#person-access-window", "Role of")
+      assert render(view) =~ other_project.name
+    end
+
     test "Add a role is not offered on the reader's own page", ctx do
       view = open(as(ctx.admin), @path <> "/" <> ctx.admin.id)
       refute has_element?(view, "[data-testid=person-add-role]")

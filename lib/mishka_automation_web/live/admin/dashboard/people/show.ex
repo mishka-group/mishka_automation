@@ -511,7 +511,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
         member ->
           defaults = %{
-            site_id: found.site_id,
+            site_id: member.site_id || found.site_id,
             user_id: found.person.id,
             project_id: member.project_id,
             fixed_project: true,
@@ -930,6 +930,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         <:sub>
           <span data-testid="person-sub">
             {gettext("%{role} · last seen %{seen}", role: @person.role_text, seen: @person.seen)}
+            <Parts.permission_chip key={@person[:permission]} />
           </span>
         </:sub>
         <:actions>

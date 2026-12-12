@@ -334,6 +334,7 @@ defmodule MishkaAutomationWeb.People.Page do
       approver?: Roster.approver?(person, members),
       access?: not person.removed? and (person.owner? or holds_part?(person)),
       role_text: role_words(person, roles, master?),
+      permission: person.owner? && full_key(person.full),
       main_project: main_project(roles),
       live?: active?(person.last_seen, now),
       seen: seen(person.last_seen, now),
@@ -399,20 +400,20 @@ defmodule MishkaAutomationWeb.People.Page do
   end
 
   @doc """
-  What gives a person all of Automation, in words (`MishkaAutomation.People.Roster.full/1`): "Full
-  access to Automation · admin:dashboard:automation:*", "Full admin of the site in the CMS · *",
-  "A master of every site".
+  What gives a person all of Automation, in business words (`MishkaAutomation.People.Roster.full/1`):
+  "Full access to Automation", "Full admin of the site", "A master of every site". The permission
+  that gives it is `full_key/1`, shown beside as a small chip.
   """
   @spec full_words(term()) :: String.t()
   def full_words(:master), do: gettext("A master of every site")
-
-  def full_words({:cms, name}),
-    do: gettext("Full admin of the site in the CMS · %{permission}", permission: name)
-
-  def full_words({:automation, names}),
-    do: gettext("Full access to Automation · %{permission}", permission: Enum.join(names, ", "))
-
+  def full_words({:cms, _name}), do: gettext("Full admin of the site")
   def full_words(_other), do: gettext("Full access to Automation")
+
+  @doc ~s{The CMS permission that gives a person all of Automation ("admin:dashboard:automation:*"), nil for a master.}
+  @spec full_key(term()) :: String.t() | nil
+  def full_key({:cms, name}), do: name
+  def full_key({:automation, names}), do: Enum.join(names, ", ")
+  def full_key(_other), do: nil
 
   defp main_project([%{project: project} | _rest]), do: project
   defp main_project([]), do: nil

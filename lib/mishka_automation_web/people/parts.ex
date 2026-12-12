@@ -29,7 +29,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   @soft "rounded-xl border border-[#ecebe6] bg-[#faf9f6]"
   @grid "grid grid-cols-[minmax(0,1.5fr)_minmax(0,1.25fr)_92px_minmax(0,1.05fr)_104px] items-center gap-3"
   @made_grid "grid grid-cols-[minmax(0,1.8fr)_120px_64px_150px_minmax(0,1fr)_80px] items-center gap-3"
-  @role_grid "grid grid-cols-[minmax(0,0.9fr)_100px_minmax(0,2fr)_70px] items-center gap-3"
+  @role_grid "col-span-full grid grid-cols-subgrid items-center"
 
   @roles %{
     viewer: "bg-[#f2f1ec] text-[#5c5a54]",
@@ -328,6 +328,7 @@ defmodule MishkaAutomationWeb.People.Parts do
                     {(row.masked? &&
                         gettext("%{role} · last seen %{seen}", role: row.role_text, seen: row.seen)) ||
                       row.role_text}
+                    <.permission_chip key={row[:permission]} />
                   </span>
                 </span>
               </span>
@@ -798,80 +799,92 @@ defmodule MishkaAutomationWeb.People.Parts do
           {gettext("Add a role")}
         </button>
       </div>
-      <div class={[
-        role_grid(),
-        "border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54] max-[640px]:hidden"
-      ]}>
-        <span>{gettext("Project")}</span>
-        <span>{gettext("Role")}</span>
-        <span>{gettext("It allows")}</span>
-        <span></span>
-      </div>
-      <div
-        :for={role <- role_rows(@person)}
-        class={[
+      <div class="grid grid-cols-[minmax(0,0.9fr)_100px_minmax(0,2fr)_max-content] gap-x-3 max-[640px]:block">
+        <div class={[
           role_grid(),
-          "mk-row border-b border-[#f0efea] px-5 py-2.5 max-[640px]:grid-cols-[minmax(0,1fr)_auto] max-[640px]:gap-y-1"
-        ]}
-        data-testid="person-role"
-        data-project={role.project_id}
-      >
-        <span class="text-[12.5px] font-bold text-[#17161a]">{role.project}</span>
-        <span>
-          <span class={[
-            "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-0.5 text-[10.5px] font-bold",
-            role_class(role.key)
-          ]}>
-            {role.name}
-          </span>
-        </span>
-        <span class="text-xs font-medium text-[#6f6d68] max-[640px]:col-span-full">
-          {role.text}
-          <span :if={role[:quiet?]} class="font-semibold text-[#8a5a00]" data-role="no-cards">
-            {gettext("Cards of this project reach them only when a card names them.")}
-          </span>
-        </span>
-        <span class="flex flex-col items-end gap-1 max-[640px]:col-start-2 max-[640px]:row-start-1">
-          <button
-            :if={@may_manage? and role.key != :owner}
-            type="button"
-            phx-click="edit_role"
-            phx-value-id={role.id}
-            class={b2("h-7 px-2.5 text-[11.5px]")}
-            data-testid="person-role-edit"
-          >
-            {gettext("Edit")}
-          </button>
-          <button
-            :if={role[:full] == :automation}
-            type="button"
-            phx-click="full_access"
-            disabled={@full_edit != :ok}
-            title={full_reason(@full_edit)}
-            class={[
-              b2("h-7 px-2.5 text-[11.5px]"),
-              @full_edit != :ok && "cursor-not-allowed opacity-50"
-            ]}
-            data-testid="person-full-edit"
-          >
-            {gettext("Edit")}
-          </button>
-          <.link
-            :if={role[:full] == :cms}
-            navigate={Routes.cms_users_path()}
-            class={b2("h-7 px-2.5 text-[11.5px]")}
-            data-testid="person-full-users"
-          >
-            {gettext("Open the CMS users")}
-          </.link>
-        </span>
-        <span
-          :if={role[:full] == :automation and @full_edit != :ok}
-          class="col-span-full text-[11px] font-medium text-[#6f6d68]"
-          data-testid="person-full-why"
+          "border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54] max-[640px]:hidden"
+        ]}>
+          <span>{gettext("Project")}</span>
+          <span>{gettext("Role")}</span>
+          <span>{gettext("It allows")}</span>
+          <span></span>
+        </div>
+        <div
+          :for={role <- role_rows(@person)}
+          class={[
+            role_grid(),
+            "mk-row border-b border-[#f0efea] px-5 py-2.5 max-[640px]:grid-cols-[minmax(0,1fr)_auto] max-[640px]:gap-x-3 max-[640px]:gap-y-1"
+          ]}
+          data-testid="person-role"
+          data-project={role.project_id}
         >
-          {full_reason(@full_edit)}
-        </span>
+          <span class="min-w-0 text-[12.5px] font-bold text-[#17161a]">
+            {role.project}
+            <span
+              :if={role[:site]}
+              class="block truncate text-[11px] font-medium text-[#6f6d68]"
+              data-role="site"
+            >
+              {role.site}
+            </span>
+          </span>
+          <span>
+            <span class={[
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-0.5 text-[10.5px] font-bold",
+              role_class(role.key)
+            ]}>
+              {role.name}
+            </span>
+          </span>
+          <span class="min-w-0 text-xs font-medium text-[#6f6d68] max-[640px]:col-span-full">
+            {role.text}
+            <.permission_chip key={role[:permission]} />
+            <span :if={role[:quiet?]} class="font-semibold text-[#8a5a00]" data-role="no-cards">
+              {gettext("Cards of this project reach them only when a card names them.")}
+            </span>
+          </span>
+          <span class="flex shrink-0 flex-col items-end gap-1 whitespace-nowrap max-[640px]:col-start-2 max-[640px]:row-start-1">
+            <button
+              :if={@may_manage? and role.key != :owner}
+              type="button"
+              phx-click="edit_role"
+              phx-value-id={role.id}
+              class={b2("h-7 px-2.5 text-[11.5px]")}
+              data-testid="person-role-edit"
+            >
+              {gettext("Edit")}
+            </button>
+            <button
+              :if={role[:full] == :automation}
+              type="button"
+              phx-click="full_access"
+              disabled={@full_edit != :ok}
+              title={full_reason(@full_edit)}
+              class={[
+                b2("h-7 px-2.5 text-[11.5px]"),
+                @full_edit != :ok && "cursor-not-allowed opacity-50"
+              ]}
+              data-testid="person-full-edit"
+            >
+              {gettext("Edit")}
+            </button>
+            <.link
+              :if={role[:full] == :cms}
+              navigate={Routes.cms_users_path()}
+              class={b2("h-7 shrink-0 whitespace-nowrap px-2.5 text-[11.5px]")}
+              data-testid="person-full-users"
+            >
+              {gettext("CMS users")}
+            </.link>
+          </span>
+          <span
+            :if={role[:full] == :automation and @full_edit != :ok}
+            class="col-span-full text-[11px] font-medium text-[#6f6d68]"
+            data-testid="person-full-why"
+          >
+            {full_reason(@full_edit)}
+          </span>
+        </div>
       </div>
       <div
         :if={role_rows(@person) == []}
@@ -895,10 +908,24 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
+  @doc "A CMS permission as a small muted code chip beside the business words, nothing for nil."
+  attr(:key, :any, required: true)
+
+  def permission_chip(%{key: key} = assigns) when is_binary(key) do
+    ~H"""
+    <code
+      class="ml-1 inline-block rounded-md bg-[#f4f3ef] px-1.5 py-px align-middle font-mono text-[10.5px] font-semibold text-[#6f6d68]"
+      data-role="permission"
+    >{@key}</code>
+    """
+  end
+
+  def permission_chip(assigns), do: ~H""
+
   defp role_rows(%{removed?: true}), do: []
 
   defp role_rows(%{owner?: true} = person) do
-    {key, name, text} = full_row(person.full)
+    {key, name, text, permission} = full_row(person.full)
 
     [
       %{
@@ -908,7 +935,8 @@ defmodule MishkaAutomationWeb.People.Parts do
         key: :owner,
         full: key,
         name: name,
-        text: text
+        text: text,
+        permission: permission
       }
       | member_rows(person)
     ]
@@ -919,35 +947,39 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp full_row(:master),
     do:
       {:master, gettext("Master"),
-       gettext("A master has every role on every site. It is not changed here.")}
+       gettext("A master has every role on every site. It is not changed here."), nil}
 
   defp full_row({:cms, permission}),
     do:
       {:cms, gettext("Full admin"),
        gettext(
-         "A full admin of the site in the CMS (holds %{permission}): every part of Automation in every project. It is changed on the CMS's Users page.",
-         permission: permission
-       )}
+         "Full admin of the site: every part of Automation. Changed in the CMS Users page."
+       ), permission}
 
   defp full_row({:automation, names}),
     do:
       {:automation, gettext("Full access"),
-       gettext(
-         "Holds %{permission} in the CMS: every part of Automation in every project, and may raise levels.",
-         permission: Enum.join(names, ", ")
-       )}
+       gettext("Every part of Automation in every project, and raising levels."),
+       Enum.join(names, ", ")}
 
   defp full_row(_other),
-    do: {nil, gettext("Full access"), gettext("Every part of Automation in every project.")}
+    do: {nil, gettext("Full access"), gettext("Every part of Automation in every project."), nil}
 
   defp full_reason({:error, reason}), do: reason
   defp full_reason(_ok), do: nil
 
+  # A master's roles, or roles on more than one site, name each one's site: a project's name
+  # alone can be the same on many sites.
   defp member_rows(person) do
+    sited? =
+      is_nil(person.site_id) or
+        Enum.count_until(Enum.uniq_by(person.roles, & &1.site_id), 2) == 2
+
     for member <- person.roles do
       %{
         id: member.id,
         project_id: member.project_id,
+        site: sited? && Page.site_name(member.site_id),
         project: member.project || gettext("A project"),
         key: member.role,
         name: Page.role_name(member.role),
