@@ -584,8 +584,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       settled(view)
 
-      assert MishkaAutomation.Workflow.Trust.rule(ctx.site.id) ==
-               %{runs: 12, in_a_row: 8, days: 7, drop_after: 5}
+      assert %{runs: 12, in_a_row: 8, days: 7, drop_after: 5} =
+               MishkaAutomation.Workflow.Trust.rule(ctx.site.id)
 
       assert has_element?(view, "[data-testid=plugin-setting]", "5 failed runs in a row")
     end

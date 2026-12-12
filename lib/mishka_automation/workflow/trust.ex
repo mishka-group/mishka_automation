@@ -9,28 +9,38 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   ## The rule for the next level, and the drop
 
-  30 runs at this level, the last 20 in a row finished well, and no run failed in the last
-  7 days (`rule/1`). `may_ask/1` says whether a workflow may ask to go up: below level 4, live
-  (not a draft, paused, archived or failing), with no request open, and the rule held. A level
-  drops one by itself after 3 runs in a row ended failed at it (`drop_after`, a cancelled run
-  counts for neither side; `MishkaAutomation.Resources.Actions.DropAfterFailures`).
+  30 runs at this level, spread over at least 3 days, the last 20 in a row finished well, and no
+  run failed in the last 7 days (`rule/1`). A run counts when it finished well or failed; a
+  cancelled run or a sandbox run counts for neither side and never breaks the row. `may_ask/1`
+  says whether a workflow may ask to go up: below level 4, live (not a draft, paused, archived or
+  failing), with no request open, and the rule held. A level drops one by itself after 3 runs in
+  a row ended failed at it (`drop_after`; `MishkaAutomation.Resources.Actions.DropAfterFailures`).
+  A request nobody answered closes by itself after 30 days (`request_days`).
 
-  Each site sets the three counts in the Autonomy levels plugin's settings (Settings, Plugins,
-  `automation.plugin.mishka_automation_trust`: `runs`, `clean` and `drop`, a master's on All
-  sites holding for every site that set none, `MishkaAutomation.Settings.StandIns`); the runs in
-  a row are never more than the runs. What a site did not set is the developer's default
-  (`defaults/0`), and the week is what the evidence reads:
+  Each site sets them in the Autonomy levels plugin's settings (Settings, Plugins,
+  `automation.plugin.mishka_automation_trust`: `runs`, `clean`, `drop`, `spread_days`,
+  `request_days` and `checks_2` to `checks_4`, a master's on All sites holding for every site
+  that set none, `MishkaAutomation.Settings.StandIns`); the runs in a row are never more than the
+  runs. What a site did not set is the developer's default (`defaults/0`), and the week is what
+  the evidence reads:
 
-      config :mishka_automation, MishkaAutomation.Workflow.Trust, runs: 30, in_a_row: 20, drop_after: 3
+      config :mishka_automation, MishkaAutomation.Workflow.Trust,
+        runs: 30, in_a_row: 20, drop_after: 3, spread_days: 3, request_days: 30,
+        checks: %{2 => ["scope"], 3 => ["scope", "failures", "undo"]}
 
   ## The gate
 
-  A request is raised only with its eight lines on record (`lines/0`). Three are measured
-  (`measured/1`): "Good and bad cases seen" (the last 20 runs in a row finished well),
-  "Representative runs" (30 runs at this level and none failed in 7 days) and "Approvals that
-  remain" (always: what still asks a person at the new level is the engine's rule). The other five
-  a person puts on record on the request (`person_lines/0`, kept in the card's `evidence`),
-  the expiry date among them, which a raise cannot open without.
+  A gate has eight lines (`lines/0`). Three are measured (`measured/2`): "Good and bad cases
+  seen" (the last 20 runs in a row finished well), "Representative runs" (30 runs at this level
+  over at least 3 days, and none failed in 7 days) and "Approvals that remain" (always: what still
+  asks a person at the new level is the engine's rule). The other five a person puts on record
+  on the request (`person_lines/0`, kept in the card's `evidence`); an expiry date that has
+  passed is not on record.
+
+  A move needs the measured lines and the person lines the site asks for at its level
+  (`required_lines/2`, the rule's `checks`): by default "scope" to go to level 2, "scope",
+  "failures" and "undo" to level 3, and all five to level 4. A raise always ends: on the expiry
+  line's day when it is on record, else three months ahead (`raise_until/1`).
 
   ## Who may raise
 
@@ -50,11 +60,20 @@ defmodule MishkaAutomation.Workflow.Trust do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @rule [runs: 30, in_a_row: 20, drop_after: 3]
-  @plugin "mishka_automation_trust"
-  @days 7
   @lines ~w(scope failures cases runs silent undo remain expiry)
   @person_lines ~w(scope failures silent undo expiry)
+  @measured_lines ~w(cases runs remain)
+  @checks %{2 => ~w(scope), 3 => ~w(scope failures undo), 4 => @person_lines}
+  @rule [
+    runs: 30,
+    in_a_row: 20,
+    drop_after: 3,
+    spread_days: 3,
+    request_days: 30,
+    checks: @checks
+  ]
+  @plugin "mishka_automation_trust"
+  @days 7
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   @doc "The days the rule looks back for a failed run."
@@ -65,24 +84,40 @@ defmodule MishkaAutomation.Workflow.Trust do
   The counts a site that set none follows: built in, then the application's config (see the
   moduledoc).
   """
-  @spec defaults() :: %{runs: pos_integer(), in_a_row: pos_integer(), drop_after: pos_integer()}
+  @spec defaults() :: %{
+          runs: pos_integer(),
+          in_a_row: pos_integer(),
+          drop_after: pos_integer(),
+          spread_days: pos_integer(),
+          request_days: pos_integer(),
+          checks: %{pos_integer() => [String.t()]}
+        }
   def defaults do
+    config = Application.get_env(:mishka_automation, __MODULE__, [])
+    checks = Map.merge(@checks, Map.new(Keyword.get(config, :checks, %{})))
+
     @rule
-    |> Keyword.merge(Application.get_env(:mishka_automation, __MODULE__, []))
-    |> Keyword.take([:runs, :in_a_row, :drop_after])
+    |> Keyword.merge(config)
+    |> Keyword.take([:runs, :in_a_row, :drop_after, :spread_days, :request_days])
     |> Map.new()
+    |> Map.put(:checks, Map.new(checks, fn {level, lines} -> {level, ordered(lines)} end))
   end
 
   @doc """
   The rule on `site_id` (nil: All sites'): runs at this level, runs in a row, days without a
-  failed run, and the failed runs in a row that drop a level (`drop_after`), each as the site set
-  it in the Autonomy levels plugin's settings, else `defaults/0` (see the moduledoc).
+  failed run, the failed runs in a row that drop a level (`drop_after`), the days the runs must
+  spread over (`spread_days`), the days a request stays open (`request_days`) and the person
+  lines each level asks for (`checks`, `%{2 => [...], 3 => [...], 4 => [...]}`), each as the site
+  set it in the Autonomy levels plugin's settings, else `defaults/0` (see the moduledoc).
   """
   @spec rule(String.t() | nil) :: %{
           runs: pos_integer(),
           in_a_row: pos_integer(),
           days: pos_integer(),
-          drop_after: pos_integer()
+          drop_after: pos_integer(),
+          spread_days: pos_integer(),
+          request_days: pos_integer(),
+          checks: %{pos_integer() => [String.t()]}
         }
   def rule(site_id) do
     set = StandIns.plugin_saved(@plugin, site_id)
@@ -93,8 +128,51 @@ defmodule MishkaAutomation.Workflow.Trust do
       runs: runs,
       in_a_row: min(whole(set["clean"], defaults.in_a_row), runs),
       days: @days,
-      drop_after: whole(set["drop"], defaults.drop_after)
+      drop_after: whole(set["drop"], defaults.drop_after),
+      spread_days: whole(set["spread_days"], defaults.spread_days),
+      request_days: whole(set["request_days"], defaults.request_days),
+      checks: Map.new(2..4, &{&1, checked(set["checks_#{&1}"], defaults.checks[&1])})
     }
+  end
+
+  defp checked(value, default) when is_binary(value) do
+    case value |> String.split(",", trim: true) |> ordered() do
+      [] -> default
+      lines -> lines
+    end
+  end
+
+  defp checked(_value, default), do: default
+
+  defp ordered(lines), do: Enum.filter(@person_lines, &(&1 in List.wrap(lines)))
+
+  @doc """
+  The choices of the person lines a level asks for, as the Autonomy levels settings offer them
+  (`checks_2` to `checks_4`): `{label, value}`, the value the lines joined by commas.
+  """
+  @spec check_options() :: [{String.t(), String.t()}]
+  def check_options do
+    [
+      {gettext("What it may touch"), "scope"},
+      {gettext("What it may touch and what can go wrong"), "scope,failures"},
+      {gettext("What it may touch, what can go wrong and a tested undo"), "scope,failures,undo"},
+      {gettext("The same, and whether a check can fail silently"), "scope,failures,silent,undo"},
+      {gettext("All five, with an end date"), Enum.join(@person_lines, ",")}
+    ]
+  end
+
+  @doc "The settings value of the person lines `lines` (`check_options/0`)."
+  @spec check_value([String.t()]) :: String.t()
+  def check_value(lines), do: lines |> ordered() |> Enum.join(",")
+
+  @doc """
+  The lines of the gate a move to `to_level` needs on record under `rule` (`rule/1`): the
+  measured ones and the person lines the site asks for at that level, in the gate's order.
+  """
+  @spec required_lines(map(), pos_integer()) :: [String.t()]
+  def required_lines(rule, to_level) do
+    asked = Map.get(rule.checks, to_level, @person_lines)
+    Enum.filter(@lines, &(&1 in @measured_lines or &1 in asked))
   end
 
   defp whole(value, _default) when is_integer(value) and value > 0, do: value
@@ -142,7 +220,8 @@ defmodule MishkaAutomation.Workflow.Trust do
   @doc """
   Whether `workflow` (its `evidence`, `shown_state` and `open_request_id` loaded) may ask to go up:
   `:ok`, or why not (`:top`, `:draft`, `:paused`, `:archived`, `:failing`, `:asked`, `:runs`,
-  `:in_a_row`, `:failed`).
+  `:spread` (the runs spread over fewer days than the rule's `spread_days`), `:in_a_row`,
+  `:failed`).
   """
   @spec may_ask(map()) :: :ok | {:error, atom()}
   def may_ask(%{level: 4}), do: {:error, :top}
@@ -158,6 +237,7 @@ defmodule MishkaAutomation.Workflow.Trust do
 
     cond do
       numbers.runs < rule.runs -> {:error, :runs}
+      numbers.days < rule.spread_days -> {:error, :spread}
       numbers.clean < rule.in_a_row -> {:error, :in_a_row}
       numbers.failed_week > 0 -> {:error, :failed}
       true -> :ok
@@ -195,31 +275,67 @@ defmodule MishkaAutomation.Workflow.Trust do
 
     %{
       "cases" => numbers.clean >= rule.in_a_row,
-      "runs" => numbers.runs >= rule.runs and numbers.failed_week == 0,
+      "runs" =>
+        numbers.runs >= rule.runs and numbers.days >= rule.spread_days and
+          numbers.failed_week == 0,
       "remain" => true
     }
   end
 
   @doc """
   Each line of the gate, on record or not: the measured ones from `evidence`, a person's from the
-  card's `recorded` lines (`%{"scope" => %{"text" => …}, …}`), under the site's `rule`.
+  card's `recorded` lines (`%{"scope" => %{"text" => …}, …}`), under the site's `rule`. The
+  expiry line is on record only while its day (`until`) is still to come.
   """
   @spec on_record(map() | nil, map() | nil, map()) :: %{String.t() => boolean()}
   def on_record(evidence, recorded, rule) do
     recorded = recorded || %{}
-
-    people =
-      Map.new(@person_lines, &{&1, match?(%{"text" => text} when text != "", recorded[&1])})
+    now = DateTime.utc_now()
+    people = Map.new(@person_lines, &{&1, recorded?(&1, recorded, now)})
 
     Map.merge(people, measured(evidence, rule))
   end
 
-  @doc "The lines not on record yet under the site's `rule`, in the gate's order."
+  defp recorded?("expiry", recorded, now) do
+    case until(recorded) do
+      %DateTime{} = until -> DateTime.after?(until, now)
+      nil -> false
+    end
+  end
+
+  defp recorded?(line, recorded, _now),
+    do: match?(%{"text" => text} when is_binary(text) and text != "", recorded[line])
+
+  @doc "The lines of all eight not on record yet under the site's `rule`, in the gate's order."
   @spec missing(map() | nil, map() | nil, map()) :: [String.t()]
   def missing(evidence, recorded, rule) do
     on = on_record(evidence, recorded, rule)
     Enum.reject(@lines, &on[&1])
   end
+
+  @doc """
+  The lines a move to `to_level` needs (`required_lines/2`) that are not on record yet under the
+  site's `rule`, in the gate's order: `[]` when the request may be approved.
+  """
+  @spec missing(map() | nil, map() | nil, map(), pos_integer()) :: [String.t()]
+  def missing(evidence, recorded, rule, to_level) do
+    on = on_record(evidence, recorded, rule)
+    Enum.reject(required_lines(rule, to_level), &on[&1])
+  end
+
+  @doc """
+  When a raise approved at `now` with the card's `recorded` lines ends: the expiry line's day when
+  it is on record (still to come), else three months ahead.
+  """
+  @spec raise_until(map() | nil, DateTime.t()) :: DateTime.t()
+  def raise_until(recorded, now \\ DateTime.utc_now()) do
+    case until(recorded) do
+      %DateTime{} = until -> if(DateTime.after?(until, now), do: until, else: default_end(now))
+      nil -> default_end(now)
+    end
+  end
+
+  defp default_end(now), do: DateTime.shift(now, month: 3)
 
   @doc "When the raise of a request ends: its expiry line's day, nil before it is set."
   @spec until(map() | nil) :: DateTime.t() | nil

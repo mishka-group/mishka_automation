@@ -424,6 +424,97 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     end
   end
 
+  describe "the checks each level asks for" do
+    test "by default a move to level 3 needs what it touches, what can go wrong and an undo",
+         ctx do
+      rule = Trust.rule(ctx.site.id)
+
+      assert Trust.required_lines(rule, 2) == ~w(scope cases runs remain)
+      assert Trust.required_lines(rule, 3) == ~w(scope failures cases runs undo remain)
+      assert Trust.required_lines(rule, 4) == Trust.lines()
+
+      custom = %{rule | checks: Map.put(rule.checks, 3, ["silent"])}
+      assert Trust.required_lines(custom, 3) == ~w(cases runs silent remain)
+    end
+
+    test "approving needs only the lines of its level, and a raise with no end date lasts three months",
+         ctx do
+      earned(ctx)
+      card = ask!(ctx)
+
+      card =
+        Enum.reduce(~w(scope failures undo), card, fn line, card ->
+          {:ok, put} =
+            Scope.update(card, :put_evidence, %{line: line, text: "Seen on run #12."}, ctx.admin)
+
+          put
+        end)
+
+      rule = Trust.rule(ctx.site.id)
+      evidence = loaded(fresh(ctx), ctx).evidence
+      assert Trust.missing(evidence, card.decision["evidence"], rule, 3) == []
+      assert "expiry" in Trust.missing(evidence, card.decision["evidence"], rule)
+
+      assert {:ok, _answered} =
+               Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+      raised = fresh(ctx)
+      assert raised.level == 3
+      three_months = DateTime.shift(DateTime.utc_now(), month: 3)
+      assert abs(DateTime.diff(raised.level_until, three_months, :second)) < 60
+    end
+
+    test "an expiry date that has passed is not on record", ctx do
+      rule = Trust.rule(ctx.site.id)
+      past = DateTime.utc_now() |> DateTime.add(-1, :day) |> DateTime.to_iso8601()
+      ahead = DateTime.utc_now() |> DateTime.add(5, :day) |> DateTime.to_iso8601()
+
+      refute Trust.on_record(nil, %{"expiry" => %{"until" => past, "text" => "Ends"}}, rule)[
+               "expiry"
+             ]
+
+      assert Trust.on_record(nil, %{"expiry" => %{"until" => ahead, "text" => "Ends"}}, rule)[
+               "expiry"
+             ]
+
+      assert "expiry" in Trust.missing(nil, %{"expiry" => %{"until" => past}}, rule, 4)
+
+      now = DateTime.utc_now()
+
+      assert DateTime.diff(Trust.raise_until(%{"expiry" => %{"until" => past}}, now), now, :day) >
+               80
+    end
+
+    test "the runs must spread over the site's days before it may ask", ctx do
+      {:ok, _saved} =
+        MishkaAutomation.Settings.StandIns.save_plugin_settings(
+          ctx.admin,
+          ctx.site.id,
+          "mishka_automation_trust",
+          %{
+            "runs" => "5",
+            "clean" => "3",
+            "drop" => "3",
+            "spread_days" => "2",
+            "request_days" => "30"
+          }
+        )
+
+      ran!(ctx.workflow, "ggggg")
+      assert Trust.may_ask(loaded(fresh(ctx), ctx)) == {:error, :spread}
+
+      assert {:error, error} =
+               Scope.update(
+                 fresh(ctx),
+                 :ask_level,
+                 %{to_id: ctx.admin.id, reason: "Please"},
+                 ctx.publisher
+               )
+
+      assert Exception.message(error) =~ "over at least 2 days"
+    end
+  end
+
   describe "raising, lowering and dropping" do
     test "raising needs the site's owner or a master, one step, until a day ahead", ctx do
       earned(ctx)

@@ -82,7 +82,10 @@ case System.get_env("AUTOMATION_SCALE") do
 end
 
 # A level is earned from a few runs in tests, so the samples and the trust tests stay fast.
-config :mishka_automation, MishkaAutomation.Workflow.Trust, runs: 4, in_a_row: 3
+config :mishka_automation, MishkaAutomation.Workflow.Trust,
+  runs: 4,
+  in_a_row: 3,
+  spread_days: 1
 
 # Boot-time settings seeding announces itself over PubSub; tests neither need nor assert it.
 config :mishka_cms_core, seed_announce: false

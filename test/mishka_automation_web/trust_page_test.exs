@@ -243,7 +243,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
   test "a level card says its gate's lines and, on Decisions, the day the raise ends", ctx do
     card = ctx.workflow |> earned!() |> ask!(ctx.admin)
-    assert card.decision["why"] =~ "a gate with all #{length(Trust.lines())} lines on record"
+    lines = Trust.required_lines(Trust.rule(ctx.site.id), card.decision["to"])
+    assert card.decision["why"] =~ "a gate with all #{length(lines)} lines on record"
 
     decisions = "/admin/dashboard/automation/decisions"
     view = open(as(ctx.admin), decisions)

@@ -832,40 +832,62 @@ defmodule MishkaAutomation.Settings.Sample do
              "The ledger of every outside action, the list of actions that are never allowed"
            )}
         ],
-        settings: [
+        settings:
           [
-            name: "runs",
-            type: :number,
-            label: gettext("Runs at its level before it may ask to go up"),
-            unit: gettext("runs"),
-            default: Trust.defaults().runs,
-            min: 5,
-            max: 500,
-            span: 2
-          ],
-          [
-            name: "clean",
-            type: :number,
-            label: gettext("Of them, the last ones that must finish well in a row"),
-            note: gettext("Never more than the runs above."),
-            unit: gettext("runs in a row"),
-            default: Trust.defaults().in_a_row,
-            min: 1,
-            max: 500,
-            span: 2
-          ],
-          [
-            name: "drop",
-            type: :number,
-            label: gettext("Drop a level after"),
-            note: gettext("A cancelled run counts for neither side."),
-            unit: gettext("failed runs in a row"),
-            default: Trust.defaults().drop_after,
-            min: 1,
-            max: 20,
-            span: 2
-          ]
-        ]
+            [
+              name: "runs",
+              type: :number,
+              label: gettext("Runs at its level before it may ask to go up"),
+              unit: gettext("runs"),
+              default: Trust.defaults().runs,
+              min: 5,
+              max: 500,
+              span: 2
+            ],
+            [
+              name: "clean",
+              type: :number,
+              label: gettext("Of them, the last ones that must finish well in a row"),
+              note: gettext("Never more than the runs above."),
+              unit: gettext("runs in a row"),
+              default: Trust.defaults().in_a_row,
+              min: 1,
+              max: 500,
+              span: 2
+            ],
+            [
+              name: "drop",
+              type: :number,
+              label: gettext("Drop a level after"),
+              note: gettext("A cancelled run counts for neither side."),
+              unit: gettext("failed runs in a row"),
+              default: Trust.defaults().drop_after,
+              min: 1,
+              max: 20,
+              span: 2
+            ],
+            [
+              name: "spread_days",
+              type: :number,
+              label: gettext("The runs at its level spread over at least"),
+              note: gettext("A cancelled run counts for neither side and never breaks the row."),
+              unit: gettext("days"),
+              default: Trust.defaults().spread_days,
+              min: 1,
+              max: 60,
+              span: 2
+            ],
+            [
+              name: "request_days",
+              type: :number,
+              label: gettext("A request to go up nobody answers closes after"),
+              unit: gettext("days"),
+              default: Trust.defaults().request_days,
+              min: 1,
+              max: 365,
+              span: 2
+            ]
+          ] ++ check_settings()
       ),
       plugin("mishka_automation_jizoku", gettext("Jizoku engine"),
         adds: gettext("Optional. Another engine, for graphs without loops"),
@@ -894,6 +916,20 @@ defmodule MishkaAutomation.Settings.Sample do
         ]
       )
     ]
+  end
+
+  # The person checks a move to each level asks for (`MishkaAutomation.Workflow.Trust.required_lines/2`).
+  defp check_settings do
+    for level <- 2..4 do
+      [
+        name: "checks_#{level}",
+        type: :select,
+        label: gettext("A person checks before level %{n}", n: level),
+        options: Trust.check_options(),
+        default: Trust.check_value(Trust.defaults().checks[level]),
+        span: 2
+      ]
+    end
   end
 
   defp plugin(id, title, opts) do

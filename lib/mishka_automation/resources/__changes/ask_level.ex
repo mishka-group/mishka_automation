@@ -94,7 +94,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
       "why" =>
         gettext(
           "Going up needs a person who may raise levels, and a gate with all %{n} lines on record.",
-          n: length(Trust.lines())
+          n: length(Trust.required_lines(Trust.rule(workflow.site_id), to_level))
         ),
       "card_class" => "level",
       "workflow_id" => workflow.id,
@@ -186,12 +186,13 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
 
   def refusal(:asked, _site_id), do: gettext("It asked already. The request waits for an answer.")
 
-  def refusal(why, site_id) when why in [:runs, :in_a_row, :failed] do
+  def refusal(why, site_id) when why in [:runs, :spread, :in_a_row, :failed] do
     rule = Trust.rule(site_id)
 
     gettext(
-      "To ask for the next level it needs %{runs} runs at this level, the last %{in_a_row} in a row finished well, and no failed run in the last %{days} days.",
+      "To ask for the next level it needs %{runs} runs at this level over at least %{spread} days, the last %{in_a_row} in a row finished well, and no failed run in the last %{days} days.",
       runs: rule.runs,
+      spread: rule.spread_days,
       in_a_row: rule.in_a_row,
       days: rule.days
     )

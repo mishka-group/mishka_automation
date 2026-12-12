@@ -7,12 +7,14 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
   What answering a level card does (#37), in the answer's own transaction, as the person who
   answered:
 
-    * approved: the workflow goes up one level until the request's expiry date
-      (`MishkaAutomation.Workflow :raise_level`, its master twin for a master), with the evidence
+    * approved: the workflow goes up one level until the request's expiry date, or three months
+      ahead when the move does not ask for one (`MishkaAutomation.Workflow.Trust.raise_until/2`;
+      `MishkaAutomation.Workflow :raise_level`, its master twin for a master), with the evidence
       on record kept in the ledger, and the end of the raise that ran before it
       (`evidence["until_before"]`), which taking the raise back gives back
-      (`MishkaAutomation.Resources.Changes.UndoLevelAnswer`). With a line of the gate not on
-      record the answer is refused: a promotion without evidence is refused;
+      (`MishkaAutomation.Resources.Changes.UndoLevelAnswer`). With a line the move needs not on
+      record (`MishkaAutomation.Workflow.Trust.required_lines/2`, the site's checks for the level
+      it asks for) the answer is refused: a promotion without evidence is refused;
     * rejected: the ledger keeps the refusal with its reason (`:level_changed`, kind `refused`),
       and the workflow stays where it is.
 
@@ -55,11 +57,13 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
     do: Helpers.refuse_answer(gettext("A request to go up is approved or refused."))
 
   defp done(:approved, _changeset, wait, workflow, decision, {snapshot, rule}, actor) do
-    case Trust.missing(workflow.evidence, decision["evidence"], rule) do
+    to_level = decision["to"] || workflow.level + 1
+
+    case Trust.missing(workflow.evidence, decision["evidence"], rule, to_level) do
       [] ->
         params = %{
-          level: decision["to"],
-          until: Trust.until(decision["evidence"]),
+          level: to_level,
+          until: Trust.raise_until(decision["evidence"]),
           reason: decision["prompt"],
           evidence: Map.put(snapshot, "until_before", until_text(workflow.level_until))
         }

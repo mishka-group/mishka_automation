@@ -145,10 +145,21 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
       StandIns.save_plugin_settings(ctx.admin, ctx.site.id, "mishka_automation_trust", %{
         "runs" => "40",
         "clean" => "50",
-        "drop" => "2"
+        "drop" => "2",
+        "spread_days" => "5",
+        "request_days" => "14",
+        "checks_3" => "scope,failures"
       })
 
-    assert Trust.rule(ctx.site.id) == %{runs: 40, in_a_row: 40, days: 7, drop_after: 2}
+    assert %{runs: 40, in_a_row: 40, days: 7, drop_after: 2, spread_days: 5, request_days: 14} =
+             rule = Trust.rule(ctx.site.id)
+
+    assert rule.checks == %{
+             2 => ["scope"],
+             3 => ["scope", "failures"],
+             4 => ["scope", "failures", "silent", "undo", "expiry"]
+           }
+
     assert Trust.rule(nil) == Map.put(Trust.defaults(), :days, 7)
     assert Trust.defaults().drop_after == 3
 
