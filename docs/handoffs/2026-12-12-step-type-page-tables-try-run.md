@@ -13,4 +13,4 @@ Local `master`, not pushed; the owner pushes.
 ## Open
 
 - #167 Recent runs live.
-- Gervaz row `event` is stored but not drawn by the table template (only `path`); the Hooks table works around it with a button in the cell.
+- Gervaz row `event` is stored but not drawn by the table template (only `path`), mishka-group/mishka_gervaz#69; the Hooks table works around it with a button in the cell.
