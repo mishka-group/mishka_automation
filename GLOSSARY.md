@@ -559,8 +559,15 @@ _Avoid_: gateway, proxy, dispatcher
 
 **Fixed tools**:
 The six MCP tools an agent sees at `/mcp/<group>` in search mode (`MishkaAutomation.HubDoor`):
-`find_tools`, `describe_tool`, `call_tool`, `decision_status`, `lua_docs`, `lua_eval`.
+`find_tools`, `describe_tool`, `call_tool`, `decision_status`, `lua_docs`, `lua_eval` (the last
+two only on a site with Lua on).
 _Avoid_: meta-tools, built-ins
+
+**Code mode**:
+One Lua script an agent sends with `lua_eval` instead of many calls (`MishkaAutomation.Hub.Lua`):
+it runs in the Automation script sandbox, and its one way to a tool is `hub.call(name,
+arguments)`, which passes the door like `call_tool`. A tool that asks first stops the script.
+_Avoid_: Lua tool, eval, scripting API
 
 **Access key**:
 A hub client's secret, `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`): shown once when

@@ -76,3 +76,10 @@ packages' source.
   door's and the server's tests).
 - A tool built while running cannot be listed by Ash AI's `tools/list`; until stage 15 a client
   sees the six fixed tools.
+
+## Amendment, 2026-12-12 (#184)
+
+`lua_docs` and `lua_eval` are code mode (`MishkaAutomation.Hub.Lua`): the script runs in the
+Automation script sandbox (ADR 0013) with no ash_lua action, and its one way to a tool is
+`hub.call`, which passes `Hub.Call.run/3` as the caller. A site with Lua off lists the four other
+fixed tools only.
