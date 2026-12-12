@@ -193,6 +193,10 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view = open(ctx.conn, @path <> "?project=#{other.id}")
     assert names(view) == ["Restock"]
 
+    view = open(ctx.conn, @path <> "?" <> URI.encode_query(%{"q" => "<script>"}))
+    assert names(view) == []
+    assert has_element?(view, "[data-testid=workflows-empty]", "Nothing fits")
+
     view = open(ctx.conn, @path <> "?state=draft")
     assert names(view) == ["A draft"]
   end
