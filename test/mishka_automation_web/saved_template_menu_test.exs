@@ -98,6 +98,16 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
 
       assert has_element?(
                view,
+               "[data-testid=template-menu-#{ctx.saved.id}] [data-testid=record-more]"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=template-menu-#{ctx.saved.id}] [data-testid=record-more-menu][role=menu]"
+             )
+
+      assert has_element?(
+               view,
                "[data-testid=template-rename-#{ctx.saved.id}]",
                "Rename and describe"
              )

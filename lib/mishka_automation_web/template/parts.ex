@@ -20,6 +20,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   alias MishkaAutomationWeb.{Components, Design}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SiteState
+  alias MishkaCmsCoreWeb.Live.Admin.RecordPage
   alias Phoenix.LiveView.JS
 
   @tints %{
@@ -219,8 +220,8 @@ defmodule MishkaAutomationWeb.Template.Parts do
   end
 
   @doc """
-  The menu of a saved template's card, opened and closed in the browser (`Phoenix.LiveView.JS`; a
-  press outside or Escape closes it): "Rename and describe", "Update from its workflow" and
+  The menu of a saved template's card: the same `RecordPage.more/1` as One workflow's, opened and
+  closed in the browser (`Phoenix.LiveView.JS`; a press outside or Escape closes it): "Rename and describe", "Update from its workflow" and
   "Remove". "Update from its workflow" is disabled, with the reason under it, when the workflow
   is gone or the person may not read it. A press sends the page `"template_rename"`,
   `"template_refresh"` or `"template_remove"` with the card's `template` key; the page checks the
@@ -233,35 +234,20 @@ defmodule MishkaAutomationWeb.Template.Parts do
     id = "template-menu-" <> row_id
 
     assigns =
-      assign(assigns, id: id, list: id <> "-list", key: assigns.entry.key, row_id: row_id)
+      assign(assigns,
+        id: id,
+        more: "template-more-" <> row_id,
+        key: assigns.entry.key,
+        row_id: row_id
+      )
 
     ~H"""
-    <div class="absolute top-3 right-3" id={@id}>
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-controls={@list}
-        aria-label={gettext("Actions of this template")}
-        phx-click={JS.toggle_attribute({"hidden", "hidden"}, to: "##{@list}")}
-        data-testid={"template-menu-#{@row_id}"}
-        class="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3]"
-      >
-        <Components.glyph name="more" size={15} />
-      </button>
-      <div
-        id={@list}
-        role="menu"
-        hidden
-        phx-click-away={JS.set_attribute({"hidden", "hidden"}, to: "##{@list}")}
-        phx-window-keydown={JS.set_attribute({"hidden", "hidden"}, to: "##{@list}")}
-        phx-key="escape"
-        data-testid={"template-menu-list-#{@row_id}"}
-        class="absolute right-0 z-30 mt-1.5 flex w-[230px] flex-col rounded-[13px] border border-[#ecebe6] bg-white p-1.5 shadow-[0_18px_40px_rgba(23,22,26,0.14)]"
-      >
+    <div class="absolute top-3 right-3" id={@id} data-testid={"template-menu-#{@row_id}"}>
+      <RecordPage.more id={@more} label={gettext("Actions of this template")} icon_only>
         <.menu_item
           event="template_rename"
           key={@key}
-          list={@list}
+          list={@more <> "-menu"}
           testid={"template-rename-#{@row_id}"}
         >
           {gettext("Rename and describe")}
@@ -269,7 +255,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
         <.menu_item
           event="template_refresh"
           key={@key}
-          list={@list}
+          list={@more <> "-menu"}
           testid={"template-refresh-#{@row_id}"}
           disabled={@entry.source_workflow != :ready}
         >
@@ -281,13 +267,13 @@ defmodule MishkaAutomationWeb.Template.Parts do
         <.menu_item
           event="template_remove"
           key={@key}
-          list={@list}
+          list={@more <> "-menu"}
           testid={"template-remove-#{@row_id}"}
           danger
         >
           {gettext("Remove")}
         </.menu_item>
-      </div>
+      </RecordPage.more>
     </div>
     """
   end
@@ -316,12 +302,12 @@ defmodule MishkaAutomationWeb.Template.Parts do
       }
       data-testid={@testid}
       class={[
-        "flex flex-col rounded-[9px] px-3 py-2 text-left text-[12.5px] font-semibold hover:bg-[#f7f6f3] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent",
-        (@danger && "text-[#a23a52]") || "text-[#3a382f]"
+        "disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent!",
+        @danger && "text-[#a23a52]!"
       ]}
     >
       {render_slot(@inner_block)}
-      <span :if={@reason != []} class="mt-0.5 text-[11px] font-medium text-[#6f6d68]">
+      <span :if={@reason != []} class="mt-0.5 block text-[11px] font-medium text-[#6f6d68]">
         {render_slot(@reason)}
       </span>
     </button>
