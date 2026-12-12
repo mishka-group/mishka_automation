@@ -84,7 +84,9 @@ defmodule MishkaAutomationWeb.AgentAccessPageTest do
     mine = card!(ctx, ctx.member)
     render_async(view)
 
-    assert has_element?(view, "[data-card='#{mine.id}']")
+    assert has_element?(view, "#agent-access [data-card='#{mine.id}']"),
+           "the block redrawn by the live change keeps the id the page gave it"
+
     refute has_element?(view, "[data-card='#{theirs.id}']")
 
     view |> element("[data-card='#{mine.id}'] button", "Allow once") |> render_click()
