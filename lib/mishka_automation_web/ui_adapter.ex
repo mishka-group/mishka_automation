@@ -273,7 +273,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
         :for={{option, index} <- Enum.with_index(@options)}
         data-value={option.value}
         class={[
-          "relative flex items-start gap-[9px] rounded-[13px] border border-[#e2e0d9] bg-white px-3 py-[11px] text-[#1b1a18] transition-colors",
+          "relative isolate flex items-start gap-[9px] rounded-[13px] border border-[#e2e0d9] bg-white px-3 py-[11px] text-[#1b1a18] transition-colors",
           "has-checked:border-[#5b57d6] has-checked:bg-[#faf9ff] has-focus-visible:border-[#5b57d6]",
           if(@disabled or option[:disabled] == true,
             do: "cursor-not-allowed opacity-60",
@@ -465,7 +465,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
     ~H"""
     <label class={[
-      "relative flex w-full items-center gap-3 rounded-[12px] border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-start",
+      "relative isolate flex w-full items-center gap-3 rounded-[12px] border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-start",
       if(@disabled, do: "cursor-not-allowed opacity-60", else: "cursor-pointer")
     ]}>
       <input type="hidden" name={@name} value="false" />
