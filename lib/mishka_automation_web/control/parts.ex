@@ -1317,6 +1317,25 @@ defmodule MishkaAutomationWeb.Control.Parts do
   end
 
   @doc """
+  The site a line of the log belongs to, for a master: a small chip with the site glyph and its
+  name, the full name on hover.
+  """
+  attr(:name, :string, required: true)
+
+  def line_site(assigns) do
+    ~H"""
+    <span
+      title={gettext("Site: %{name}", name: @name)}
+      class="inline-flex max-w-[150px] flex-none items-center gap-1 rounded-[6px] border border-[#dddbf5] bg-[#f4f3fd] px-1.5 py-px text-[10px] leading-[14px] font-semibold text-[#4f4bcc]"
+      data-testid="control-line-site"
+    >
+      <Components.glyph name="server" size={10} class="flex-none" />
+      <span class="truncate">{@name}</span>
+    </span>
+    """
+  end
+
+  @doc """
   One line of the log, as `MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index` shapes it
   (`id`, `seq`, `time`, `level`, `source`, `message`, `who`, `took`, `site`, `trace`, `run_id`,
   `attrs`, `links`, `json`). A press opens its details under it, in the browser; its trace id
@@ -1326,7 +1345,11 @@ defmodule MishkaAutomationWeb.Control.Parts do
   attr(:line, :map, required: true)
 
   def log_line(assigns) do
-    toggle = JS.toggle(to: "##{assigns.id}-more", in: "mk-in", display: "block")
+    toggle =
+      "[data-testid=control-line-more]:not(##{assigns.id}-more)"
+      |> then(&JS.hide(to: &1))
+      |> JS.toggle(to: "##{assigns.id}-more", in: "mk-in", display: "block")
+
     assigns = assign(assigns, level: level_look(assigns.line.level), toggle: toggle, grid: @grid)
 
     ~H"""
@@ -1362,15 +1385,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             {source_label(@line.source)}
           </span>
           <span class="flex min-w-0 items-center gap-[7px]">
-            <span
-              :if={@line.site}
-              class={[
-                "flex-none rounded-[5px] bg-[#17161a] px-[5px] text-[9.5px] text-white",
-                Components.mono_font()
-              ]}
-            >
-              {@line.site}
-            </span>
+            <.line_site :if={@line.site} name={@line.site} />
             <span
               class={[
                 "truncate text-[11.5px] leading-[15px] font-medium",
@@ -1415,6 +1430,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           <span class={Components.mono_font()}>{@line.time}</span>
           <span class="font-extrabold" style={"color: #{@level.fg}"}>{@level.label}</span>
           <span class="font-bold text-[#3a382f]">{source_word(@line.source)}</span>
+          <.line_site :if={@line.site} name={@line.site} />
           <span class="flex-auto"></span>
           <span class={["text-[#4f4bcc]", Components.mono_font()]}>{@line.trace}</span>
         </span>

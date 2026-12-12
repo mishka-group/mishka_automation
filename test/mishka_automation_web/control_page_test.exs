@@ -301,6 +301,14 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert tips != []
       assert render(view) =~ ~r/>Site<\/span>\s*<span[^>]*>\s*#{Regex.escape(site_name)}/
 
+      chips = all(view, "[data-testid=control-line-site]", "title")
+      assert "Site: #{site_name}" in chips
+
+      # A row's press closes every other row's details before it opens its own.
+      [press | _rows] = all(view, "[data-testid=control-line] button.mk-row", "phx-click")
+      assert press =~ "[data-testid=control-line-more]:not("
+      assert press =~ ~s("hide")
+
       view = open(master, @path <> "?level=debug&site=#{ctx.other.id}")
       assert ctx |> sites_of(lines(view)) |> Enum.uniq() == [ctx.other.id]
 
@@ -310,6 +318,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert value(view, "today") == "1"
       refute render(view) =~ "Theirs"
       refute has_element?(view, "[data-testid=control-event-site]")
+      refute has_element?(view, "[data-testid=control-line-site]")
       assert view |> lines() |> MapSet.new() == events(ctx) |> MapSet.new(&to_string(&1.seq))
     end
   end
