@@ -66,6 +66,17 @@ defmodule MishkaAutomation.Test.Hub do
   def hub_key!(opts), do: opts |> Generator.hub_key() |> Generator.generate()
 
   @doc """
+  A key `actor` makes for themselves on their account page (`MishkaAutomation.HubClient
+  :issue_own`), for the group `account` unless `group:` names another; the site must open it to
+  its users first (`open_to_site_users!/2`):
+
+      :ok = open_to_site_users!(site.id)
+      key = own_hub_key!(actor: member, tenant: site.id)
+  """
+  @spec own_hub_key!(keyword()) :: Ash.Resource.Record.t()
+  def own_hub_key!(opts), do: opts |> Generator.own_hub_key() |> Generator.generate()
+
+  @doc """
   An agent registered on `site_id`, public and PKCE only, going back to `#{@redirect}` unless
   `attrs` names its `redirect_uris`.
   """
@@ -137,19 +148,30 @@ defmodule MishkaAutomation.Test.Hub do
     }
   end
 
-  @doc "Lets the users of `site_id` sign in to the hub, for the groups named (`account` by default)."
+  @doc """
+  Lets the users of `site_id` sign in to the hub, to the groups named (`account` by default) and no
+  other group open to site users (`MishkaAutomation.Hub.Settings`). With no group named, the
+  switch is on and every group is closed.
+  """
   @spec open_to_site_users!(String.t(), [String.t()]) :: :ok
   def open_to_site_users!(site_id, groups \\ ["account"]) do
-    keys = Settings.keys()
+    {:ok, true} = put(Settings.keys().site_users, true, site_id)
 
-    {:ok, true} =
-      CoreSettings.put(keys.site_users, true, site_id: site_id, category: "automation")
-
-    {:ok, _groups} =
-      CoreSettings.put(keys.site_user_groups, groups, site_id: site_id, category: "automation")
+    for key <- Settings.open_keys(),
+        do: {:ok, _on} = put(Settings.group_key(key), key in groups, site_id)
 
     :ok
   end
+
+  @doc "Keeps the site's users out of the hub again (`MishkaAutomation.Hub.Settings`)."
+  @spec close_to_site_users!(String.t()) :: :ok
+  def close_to_site_users!(site_id) do
+    {:ok, false} = put(Settings.keys().site_users, false, site_id)
+    :ok
+  end
+
+  defp put(key, value, site_id),
+    do: CoreSettings.put(key, value, site_id: site_id, category: "automation")
 
   @doc """
   Posts one JSON-RPC message, `method` with `params`, to `/mcp/<group>` on `conn`'s host, with

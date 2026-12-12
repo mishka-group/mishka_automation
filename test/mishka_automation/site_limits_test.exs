@@ -310,7 +310,11 @@ defmodule MishkaAutomation.SiteLimitsTest do
          ctx do
       plug_in(SiteLimits.event(), MishkaAutomation.Test.CardLimitRow)
 
-      names = ctx.site.id |> SiteLimits.rows() |> Enum.map(& &1.name)
+      all = ctx.site.id |> SiteLimits.rows() |> Enum.map(& &1.name)
+      {hub, names} = Enum.split_with(all, &String.starts_with?(&1, "hub."))
+
+      assert Enum.sort(hub) ==
+               Enum.sort(Enum.map(MishkaAutomation.Hooks.HubLimits.rows(), & &1.name))
 
       assert names == [
                "agent_rounds",

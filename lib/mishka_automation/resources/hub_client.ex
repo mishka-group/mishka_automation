@@ -41,6 +41,10 @@ defmodule MishkaAutomation.HubClient do
       as the tenant (`MishkaCmsCore.Runtime.Resources.Validations.TenantContext` lets a master
       give any).
     * A key is made only on a site that has Automation installed (owner, 2026-12-12).
+    * Anyone signed in makes a key for themselves on their account page (`:issue_own`, #176): a
+      group the site opens to its users, read only, as many and as long as the site allows
+      (`MishkaAutomation.Resources.Validations.HubOwnKey`, `MishkaAutomation.Hub.Settings`). They
+      read, rotate and revoke it as their own.
     * A key never makes, rotates or revokes a key: the hub has no such tool.
 
   ## An agent's sign-in
@@ -73,7 +77,15 @@ defmodule MishkaAutomation.HubClient do
     fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
 
   alias MishkaAutomation.Resources.Changes.{HubEndSignIn, HubIssue, HubKey, HubRemind}
-  alias MishkaAutomation.Resources.Validations.{HubActsAs, HubGroup, HubOnSite, HubWrites}
+
+  alias MishkaAutomation.Resources.Validations.{
+    HubActsAs,
+    HubGroup,
+    HubOnSite,
+    HubOwnKey,
+    HubWrites
+  }
+
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -202,6 +214,25 @@ defmodule MishkaAutomation.HubClient do
       change HubKey
     end
 
+    create :issue_own do
+      description "A person makes a key for themselves on their account page: a group the site opens to its users, read only, acting as them."
+      accept [:name, :group]
+
+      argument :ends_in_days, :integer,
+        default: 90,
+        constraints: [min: 1, max: 180],
+        description: "Days until the key ends: 90 unless given, at most what the site allows."
+
+      validate {TenantContext, require_master: false}
+      validate HubOnSite
+      validate HubGroup
+      validate HubOwnKey
+      change set_attribute(:kind, :key)
+      change set_attribute(:read_only, true)
+      change HubIssue
+      change HubKey
+    end
+
     create :sign_in do
       description "An agent's row, made by its first call to the hub after its person approved it; again the same row."
       upsert? true
@@ -280,6 +311,10 @@ defmodule MishkaAutomation.HubClient do
 
     policy action([:issue, :master_issue]) do
       authorize_if {AccessPermissions, permissions: @keys}
+    end
+
+    policy action(:issue_own) do
+      authorize_if actor_present()
     end
 
     policy action([:rotate, :revoke]) do

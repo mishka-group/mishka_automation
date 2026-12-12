@@ -26,12 +26,14 @@ defmodule MishkaAutomation.Application do
   @provision [MishkaAutomation.Provision]
 
   # The MCP hub's own tool groups (`hub:groups`, #171), its pages' parts (`dashboard:page_parts`,
-  # #181), and its ways of signing in: an access key and an agent's OAuth token (`hub:sign_ins`, #175).
+  # #181), its ways of signing in: an access key and an agent's OAuth token (`hub:sign_ins`, #175),
+  # and who besides staff may sign in, as rows of the Limits part (`automation:settings:limits`, #176).
   @hub [
     MishkaAutomation.Hooks.HubGroups,
     MishkaAutomation.Hooks.HubPage,
     MishkaAutomation.Hooks.HubKeySignIn,
-    MishkaAutomation.Hooks.HubOAuthSignIn
+    MishkaAutomation.Hooks.HubOAuthSignIn,
+    MishkaAutomation.Hooks.HubLimits
   ]
 
   # The role accounts of a development site's seed (`installer:seed`).
