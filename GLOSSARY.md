@@ -253,6 +253,15 @@ What a node keeps of a site for its memory starts, built once and kept 30 second
 types. The node's own gate is closed while it drains.
 _Avoid_: site cache, limits row
 
+**Job owner**:
+Who runs a background job: the extension whose OTP app holds its worker module, Automation for
+every `MishkaAutomation` worker, or the CMS for the core's, the host's and a library's
+(`MishkaCmsCore.Activity.Sources.Oban.owners/0`). The bell lists failed jobs under their owner's
+group ("Automation") and the activity log's Jobs of filter (`?activity_filter_owner=mishka_automation`)
+reads one owner's jobs. Automation gets its group by registering on `installer:extension:install`;
+it declares nothing more.
+_Avoid_: job group, plugin jobs, failed runs (a run is not a job)
+
 **Run watcher**:
 The process that monitors a partition's memory runs and gives back a run's place when it ends,
 however it ends, counting how (`Memory.Watcher`); a run never cleans up after itself. Not a

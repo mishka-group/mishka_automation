@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Alert.Deliver do
   `deliver` targets, in order.
 
     * `"bell"`: the people's bell (`MishkaCmsCore.Notify`), with a link to the Control room's log
-      kept to the alert's rule;
+      kept to the alert's rule, its level the notification's severity (`:error` for errors only,
+      `:warn` for warnings and errors), so its row is tinted and opened as that level;
     * `"card"`: a decision card on Decisions for the alert's people
       (`MishkaAutomation.Wait :open_alert`), with the alert's words and the same link. It ends
       after the site's card time (`automation.cards.ends_after`) and is reminded as any card;
@@ -142,6 +143,7 @@ defmodule MishkaAutomation.Alert.Deliver do
         title: message.title,
         body: message.body,
         icon: "hero-bell",
+        severity: severity(alert),
         link: message.link,
         source: "mishka_automation"
       },
@@ -178,6 +180,9 @@ defmodule MishkaAutomation.Alert.Deliver do
         :skipped
     end
   end
+
+  defp severity(%{level: "warn"}), do: :warn
+  defp severity(_errors_only), do: :error
 
   defp told(alert, target, outcome) do
     :telemetry.execute(@delivered, %{count: 1}, %{

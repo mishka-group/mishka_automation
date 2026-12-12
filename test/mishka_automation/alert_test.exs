@@ -90,14 +90,26 @@ defmodule MishkaAutomation.AlertTest do
     assert [notice] = told(ctx)
     assert notice.title == "Alert: Step errors"
     assert notice.icon == "hero-bell"
+    assert notice.severity == :error
     assert notice.body =~ "3 events in the last 5 min, more than its line of 2."
     assert notice.link =~ "source=step"
     assert notice.link =~ "q=401"
+    assert notice.link =~ "level=error"
 
     lines!(ctx, 4)
     check!()
     assert length(told(ctx)) == 1
     refute_received {[:mishka_cms, :automation_alert, :told], ^ref, _measures, _meta}
+  end
+
+  test "an alert on warnings and errors tells as a warning, its link on that level", ctx do
+    alert!(ctx, %{level: "warn"})
+    lines!(ctx, 3)
+
+    check!()
+
+    assert [%{severity: :warn, link: link}] = told(ctx)
+    assert link =~ "level=warn"
   end
 
   test "under its line, muted or snoozed it tells nobody", ctx do
