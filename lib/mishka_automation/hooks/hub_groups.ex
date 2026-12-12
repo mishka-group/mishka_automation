@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Hooks.HubGroups do
       builder), for staff;
     * `dev`: Automation's own tools (workflows, runs, decisions), for staff;
     * `account`: the tools an extension opens to every signed-in user of a site (their own
-      orders, their own downloads), for site users when the site allows them (#176).
+      orders, their own downloads), for site users when the site allows them (#176); only the
+      ones that read (`reads_only`), so a buyer's key never changes anything.
 
   Their labels are translated where they are drawn.
   """
@@ -58,8 +59,9 @@ defmodule MishkaAutomation.Hooks.HubGroups do
       %{
         key: "account",
         label: gettext_noop("My account"),
-        summary: gettext_noop("What a signed-in user of the site may do with their own things."),
-        open_to: :site_user
+        summary: gettext_noop("What a signed-in user of the site may see of their own things."),
+        open_to: :site_user,
+        reads_only: true
       }
     ]
 end

@@ -14,9 +14,11 @@ defmodule MishkaAutomation.Hub.Catalog do
   what the plugins of `"hub:groups"` declare (`MishkaAutomation.Hub.Group`). A caller
   (`MishkaAutomation.Hub.Caller`) gets a tool of a group only when:
 
+    * the caller's user belongs to the caller's site, or is a master (`Caller.on_own_site?/1`);
     * the group holds it (`MishkaAutomation.Hub.Group.holds?/2`), and a site user is only ever
       given a group open to site users;
-    * it only reads, when the caller is read only;
+    * it only reads, when the caller is read only or the group offers only reads
+      (`reads_only`, the `account` group);
     * it is open to site users, when the caller is not staff (`Caller.staff?/1`);
     * its application is installed and switched on for the caller's site, when it is an
       extension a site installs (`MishkaCmsCore.Install.Extensions.installable/0`); the core's
@@ -140,7 +142,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   defp offered(caller, key) do
-    with %Group{} = group <- group(key),
+    with true <- Caller.on_own_site?(caller),
+         %Group{} = group <- group(key),
          true <- group.open_to == :site_user or Caller.staff?(caller) do
       choices = %{
         policies: StandIns.tool_policies(caller.site_id),
@@ -157,13 +160,17 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   defp offered?(tool, group, caller, choices) do
     Group.holds?(group, tool) and
-      (not caller.read_only or tool.risk == :read) and
+      may_change?(tool, group, caller) and
       (choices.staff? or tool.open_to == :site_user) and
       on_site?(tool.app, caller.site_id, choices.installable) and
       not MapSet.member?(choices.off, tool.name) and
       Map.get(choices.policies, tool.name, tool.default) != :never and
       permitted?(tool, caller.user)
   end
+
+  defp may_change?(%Tool{risk: :read}, _group, _caller), do: true
+  defp may_change?(_tool, %Group{reads_only: true}, _caller), do: false
+  defp may_change?(_tool, _group, %Caller{read_only: read_only}), do: not read_only
 
   defp on_site?(nil, _site_id, _installable), do: true
   defp on_site?(:mishka_cms_core, _site_id, _installable), do: true

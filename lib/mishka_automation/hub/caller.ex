@@ -43,4 +43,13 @@ defmodule MishkaAutomation.Hub.Caller do
   @spec staff?(t()) :: boolean()
   def staff?(%__MODULE__{user: %{site_id: nil}}), do: true
   def staff?(%__MODULE__{user: user}), do: AccessPermissions.holds_under?(user, "admin:dashboard")
+
+  @doc """
+  Whether the caller's user belongs to the caller's site: a master belongs to every site, anyone
+  else only to their own. A caller of another site's user finds no tool (`MishkaAutomation.Hub.Catalog`).
+  """
+  @spec on_own_site?(t()) :: boolean()
+  def on_own_site?(%__MODULE__{user: %{site_id: nil}}), do: true
+  def on_own_site?(%__MODULE__{user: %{site_id: site_id}, site_id: site_id}), do: true
+  def on_own_site?(%__MODULE__{}), do: false
 end

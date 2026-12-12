@@ -24,7 +24,10 @@ defmodule MishkaAutomation.Hub.Group do
       (every tool listed, #185);
     * `holds`: `:all` (every tool), `:reads` (every tool that only reads) or `:listed` (only
       the tools that name this group, and those of the applications in `apps` that name no
-      group).
+      group);
+    * `reads_only`: `true` for a group that offers only the tools that read, whatever its tools
+      say, as a read-only key gets: the `account` group of site users is one, so a buyer's key
+      sees their own things and never changes anything, nothing that moves money among them.
 
   A group of the same key as one before it is dropped; a map that does not build is dropped with
   one warning (`MishkaAutomation.Hub.Catalog.groups/0`).
@@ -51,6 +54,7 @@ defmodule MishkaAutomation.Hub.Group do
     field :mode, atom(), default: :search, derives: "validate(enum=Atom[search::full])"
     field :holds, atom(), default: :listed, derives: "validate(enum=Atom[all::reads::listed])"
     field :apps, list(atom()), default: [], derives: "validate(list)"
+    field :reads_only, boolean(), default: false, derives: "validate(boolean)"
   end
 
   @doc "The last part of the group's address: its `path`, else its key."
