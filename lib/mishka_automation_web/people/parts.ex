@@ -1017,10 +1017,18 @@ defmodule MishkaAutomationWeb.People.Parts do
     assigns = assign(assigns, :first, first(assigns.person))
 
     ~H"""
-    <section class={[card(), "p-5"]} data-testid="person-cards">
+    <section
+      id="person-cards"
+      tabindex="-1"
+      aria-labelledby="person-cards-title"
+      class={[card(), "scroll-mt-16 p-5 outline-none"]}
+      data-testid="person-cards"
+    >
       <div class="flex items-center justify-between gap-2.5">
         <div>
-          <h2 class={[title_class(), Components.space_font()]}>{gettext("Has to answer")}</h2>
+          <h2 id="person-cards-title" class={[title_class(), Components.space_font()]}>
+            {gettext("Has to answer")}
+          </h2>
           <div class={["mt-[3px]", muted()]}>{cards_sub(@person, @shown, @answer_time)}</div>
         </div>
         <.link

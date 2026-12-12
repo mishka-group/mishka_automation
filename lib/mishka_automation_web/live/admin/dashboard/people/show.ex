@@ -34,7 +34,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       a holder of all of Automation, a master or the reader themselves, whom Removal refuses.
       The person's CMS permissions are not touched.
     * The ⋯ menu is the core's `MishkaCmsCoreWeb.Live.Admin.RecordPage.more/1`, as on One
-      workflow.
+      workflow. Its **Cards to answer** patches the address to Overview with `#person-cards`,
+      which LiveView scrolls to, and focuses Has to answer, all of whose cards are reached
+      with its Show more (`Phoenix.LiveView.JS`, no round trip of its own).
 
   Spend, the own agent and the bots come from `MishkaAutomationWeb.People.Sample`.
 
@@ -147,9 +149,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, new_socket}
   end
 
-  defp page_path(socket, changes) do
-    %{tab: tab, act: act, id: id} = socket.assigns
+  defp page_path(%{assigns: assigns}, changes), do: page_path(assigns, changes)
 
+  defp page_path(%{tab: tab, act: act, id: id}, changes) do
     query =
       %{"tab" => tab, "act" => act}
       |> Map.merge(changes)
@@ -572,31 +574,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("their_cards", _params, %{assigns: %{found: %{} = found}} = socket) do
-    first = Parts.first(found.person)
-
-    text =
-      case found.waiting do
-        0 ->
-          gettext("Nothing waits for %{name}.", name: first)
-
-        count ->
-          ngettext(
-            ~s(1 card waits for %{name}. It is listed under "Has to answer".),
-            ~s(%{count} cards wait for %{name}. They are listed under "Has to answer".),
-            count,
-            name: first
-          )
-      end
-
-    new_socket =
-      socket
-      |> push_patch(to: page_path(socket, %{"tab" => "overview"}))
-      |> Toast.push(:info, text)
-
-    {:noreply, new_socket}
-  end
-
   def handle_event("remove", _params, %{assigns: %{found: %{person: person}}} = socket) do
     new_socket =
       cond do
@@ -894,7 +871,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         usage: Sample.usage(person),
         agent: Sample.agent(person),
         bots: Sample.bots_of(person, [person]),
-        extras: Page.extras(person)
+        extras: Page.extras(person),
+        cards_path: page_path(assigns, %{"tab" => "overview"}) <> "#person-cards"
       )
 
     ~H"""
@@ -950,12 +928,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
                 type="button"
                 role="menuitem"
                 phx-click={
-                  JS.push("their_cards")
-                  |> JS.set_attribute({"hidden", "hidden"}, to: "#person-more-menu")
+                  JS.set_attribute({"hidden", "hidden"}, to: "#person-more-menu")
+                  |> JS.patch(@cards_path)
+                  |> JS.focus(to: "#person-cards")
                 }
                 data-testid="person-their-cards"
               >
-                {gettext("Show the cards they have to answer")}
+                {gettext("Cards to answer")}
               </button>
               <button
                 :if={@manage? and not @person.removed? and not @person.owner? and not @person.me?}

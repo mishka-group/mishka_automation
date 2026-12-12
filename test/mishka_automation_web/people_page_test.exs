@@ -527,6 +527,32 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=person-act-card]", "Cards")
     end
 
+    test "the menu's Cards to answer takes the reader to Has to answer on Overview, with no toast",
+         ctx do
+      runner = person!(ctx, :runner, true)
+      card!(ctx, ["role:runner"])
+      person_path = @path <> "/" <> runner.id
+
+      view = open(as(ctx.admin), person_path <> "?tab=made")
+      item = element(view, "[data-testid=person-their-cards][role=menuitem]")
+      assert render(item) =~ "Cards to answer"
+
+      # The press is the browser's: it patches the address to Overview with the panel's #hash,
+      # which LiveView scrolls to, and focuses the panel when it is already in view.
+      assert has_element?(
+               view,
+               ~s([data-testid=person-their-cards][phx-click*='"#{person_path}#person-cards"'])
+             )
+
+      assert has_element?(view, "[data-testid=person-their-cards][phx-click*=focus]")
+      assert has_element?(view, "section#person-cards[tabindex='-1'][data-testid=person-cards]")
+
+      refute has_element?(view, "[data-testid=person-their-cards][phx-click*=their_cards]")
+
+      render_patch(view, person_path)
+      assert has_element?(view, "#person-cards [data-testid=person-card]", "Send the newsletter")
+    end
+
     test "shows the head's skeleton until the person is read, and each part's own error with Try again",
          ctx do
       ref = watch_telemetry([Show.read_failed_event()])
