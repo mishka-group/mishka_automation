@@ -93,6 +93,7 @@ defmodule MishkaAutomation.BlockRule do
           search_field :name
           mode :search
           restricted true
+          required true
           show_on :create
 
           ui do

@@ -754,5 +754,11 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view = open(as(ctx.admin), @path <> "?tab=never")
       assert length(texts(view, "#trust-rules [data-testid=trust-rule-pattern]")) == 1
     end
+
+    test "a master on All sites sees the rule's Site marked as needed before sending", ctx do
+      view = open(ctx.conn, @path <> "?tab=never")
+      view |> element("[data-testid=trust-add-rule]") |> render_click()
+      assert has_element?(view, "label[id$=form_site_id-label] span", "*")
+    end
   end
 end
