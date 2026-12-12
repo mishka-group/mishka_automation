@@ -167,7 +167,8 @@ defmodule MishkaAutomation.Engine.Walk do
   @doc "Walks the cursor from its current step and answers what its owner ends with."
   @spec walk(state()) :: term()
   def walk(%{owner: owner, current: id} = state) do
-    with :go <- owner.check(state),
+    with :go <- held(state),
+         :go <- owner.check(state),
          :go <- in_time(owner.deadline(state)),
          :walk <- owner.own(state.steps[id]["type"], state),
          :go <- fits(state) do
@@ -202,6 +203,19 @@ defmodule MishkaAutomation.Engine.Walk do
       deadline -> max(DateTime.diff(deadline, DateTime.utc_now(), :millisecond), 1)
     end
   end
+
+  # The cursor stands on a step its version does not hold (a row written by hand or by a script,
+  # never by the engine): the cursor ends with a sentence instead of a KeyError in the job.
+  defp held(%{current: id, steps: steps} = state)
+       when is_binary(id) and not is_map_key(steps, id),
+       do:
+         {:done,
+          state.owner.ended(
+            state,
+            gettext("A step this run needs, \"%{step}\", is missing from its version.", step: id)
+          )}
+
+  defp held(_state), do: :go
 
   # A job yields before a step once it ran past its slice, or when one more attempt would not
   # end before the job's timeout (`MishkaAutomation.Engine.Limits`).

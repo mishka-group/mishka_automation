@@ -22,6 +22,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Builder.Typed
+  alias MishkaAutomation.Engine.Errors
   alias MishkaAutomation.Plugins
   alias MishkaAutomationWeb.Builder.Library
   alias MishkaAutomationWeb.Components
@@ -164,10 +165,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </.panel_box>
 
       <.panel_box :if={@kind == :failed} tone={:bad} icon="warn">
-        <:title>{gettext("Failed at \"%{step}\"", step: @at_name)}</:title>
+        <:title>
+          {(@at_name == "" && gettext("It failed")) ||
+            gettext("Failed at \"%{step}\"", step: @at_name)}
+        </:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium">
           {gettext("%{error}. The steps before it are kept, so a new run can start from here.",
-            error: String.trim_trailing(@run.error || gettext("It stopped"), ".")
+            error: String.trim_trailing(Errors.readable(@run.error) || gettext("It stopped"), ".")
           )}
         </p>
         <:below :if={@at && @at.step_run && @at.step_run.error}>
@@ -252,7 +256,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
             reason: stopped_why(@run, @user),
             ago: Page.ago(@run.finished_at)
           )}
-          <span :if={@run.error}>{gettext("Why: %{reason}", reason: @run.error)}</span>
+          <span :if={@run.error}>{gettext("Why: %{reason}", reason: Errors.readable(@run.error))}</span>
         </p>
         <:actions :if={@may.run}>
           <Components.action_button icon="play" phx-click="run_again" data-testid="run-again-panel">
@@ -264,7 +268,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <.panel_box :if={@kind == :skipped} tone={:mute} icon="pause">
         <:title>{gettext("Skipped: a connection it uses is refused")}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-skipped-text">
-          {@run.error}
+          {Errors.readable(@run.error)}
           {gettext("Nothing ran. Test the connection or save a new secret, then run it again.")}
         </p>
         <:actions :if={@may.run}>

@@ -472,6 +472,29 @@ defmodule MishkaAutomationWeb.RunPageTest do
   end
 
   @tag :capture_log
+  test "a run that stored a raw engine error reads as a sentence, never the exception", ctx do
+    run = run!(ctx, %{"fail_once" => ["b"]})
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_runs SET current_step_id = NULL, error = $2 WHERE id = $1",
+      [
+        Ecto.UUID.dump!(run.id),
+        "Bread Crumbs:\n  > Exception raised in: MishkaAutomation.Run.advance\n\n* ** (KeyError) key \"x\" not found"
+      ]
+    )
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+    html = render(view)
+    refute html =~ "KeyError"
+    refute html =~ "Bread Crumbs"
+    assert html =~ "The engine stopped on an error of its own"
+
+    assert MishkaAutomation.Engine.Errors.message(
+             Ash.Error.to_error_class(%KeyError{key: "x", term: %{}})
+           ) == "The engine stopped on an error of its own. The server log has the details."
+  end
+
+  @tag :capture_log
   test "a failed run shows its error and starts again from the failed step", ctx do
     run = run!(ctx, %{"fail_once" => ["b"]})
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)

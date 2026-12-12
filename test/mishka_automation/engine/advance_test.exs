@@ -142,6 +142,27 @@ defmodule MishkaAutomation.Engine.AdvanceTest do
     assert :counters.get(calls, 1) == 2
   end
 
+  test "a run whose place is a step its version does not hold fails with a sentence, never a raw error",
+       ctx do
+    stub_net(fn conn -> Req.Test.json(conn, %{"status" => "ok"}) end)
+
+    workflow =
+      workflow!(ctx, [http("fetch"), http("send")], [%{"from" => "fetch", "to" => "send"}])
+
+    started = start_run!(%{workflow_id: workflow.id}, opts(ctx, ctx.people.runner))
+
+    Ecto.Adapters.SQL.query!(
+      Application.fetch_env!(:mishka_cms_core, :repo),
+      "UPDATE mishka_automation_runs SET current_step_id = 'wait_batch' WHERE id = $1",
+      [Ecto.UUID.dump!(started.id)]
+    )
+
+    drain()
+    run = reload(ctx, started)
+    assert run.state == :failed
+    assert run.error == ~s{A step this run needs, "wait_batch", is missing from its version.}
+  end
+
   test "each job, piece and wait is reported to telemetry", ctx do
     ref =
       watch_telemetry([
