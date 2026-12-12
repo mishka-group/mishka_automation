@@ -260,7 +260,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   def tiles(counts, picked) do
     [
       %{state: "running", label: gettext("Runs going now")},
-      %{state: "waiting", label: gettext("Waiting for a person")},
+      %{state: "waiting", label: gettext("Runs waiting for a person")},
       %{state: "failed", label: gettext("Failed")},
       %{state: "finished", label: gettext("Finished well")},
       %{state: "sandbox", label: gettext("Sandbox runs")}

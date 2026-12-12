@@ -242,6 +242,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       view = open(ctx.admin)
       assert value(view, "overview-pulse-asked") == "2"
+      assert has_element?(view, "[data-testid=overview-pulse-failed] [data-role=window]", "24 h")
 
       assert href(view, "overview-pulse-failed") ==
                "/admin/dashboard/automation/runs?state=failed&range=24h"
@@ -304,6 +305,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       view |> element("[data-testid=overview-pulse-span-7d]") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=overview-pulse-sub]", "last 7 days")
+      assert has_element?(view, "[data-testid=overview-pulse-well] [data-role=window]", "7 days")
 
       assert href(view, "overview-pulse-failed") ==
                "/admin/dashboard/automation/runs?state=failed&range=week"
@@ -499,6 +501,8 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       runs = open(ctx.admin, "/admin/dashboard/automation/runs")
       render_async(runs)
       assert has_element?(runs, "[data-testid=runs-tile-waiting]", "54 min left")
+      assert has_element?(runs, "[data-testid=runs-tile-waiting]", "Runs waiting for a person")
+      assert has_element?(open(ctx.admin), "[data-testid=overview-band-waiting]", "Cards waiting")
     end
 
     test "says no end time only when no card waiting has one", ctx do

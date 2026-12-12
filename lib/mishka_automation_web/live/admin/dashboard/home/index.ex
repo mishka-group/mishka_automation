@@ -429,7 +429,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       },
       %{
         key: "waiting",
-        label: gettext("Waiting for you"),
+        label: gettext("Cards waiting for you"),
         value: Parts.number(waiting.count),
         note: waiting_note(waiting),
         until: waiting.count > 0 && waiting.soonest_until,

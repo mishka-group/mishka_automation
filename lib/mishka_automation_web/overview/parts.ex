@@ -694,7 +694,10 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           class="mk-card block rounded-xl bg-[#edf7f1] px-3 py-2.5 no-underline"
           data-testid="overview-pulse-well"
         >
-          <span class="block text-[10.5px] font-bold text-[#177a53]">{gettext("Finished well")}</span>
+          <span class="block text-[10.5px] font-bold text-[#177a53]">
+            {gettext("Finished well")}
+            <span class="font-medium opacity-80" data-role="window">{window(@pulse)}</span>
+          </span>
           <span
             class={[
               "mt-[3px] block text-xl font-semibold tracking-[-0.02em] text-[#17161a]",
@@ -710,7 +713,10 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           class="mk-card block rounded-xl bg-[#fbf1df] px-3 py-2.5 no-underline"
           data-testid="overview-pulse-asked"
         >
-          <span class="block text-[10.5px] font-bold text-[#8a5a00]">{gettext("Asked a person")}</span>
+          <span class="block text-[10.5px] font-bold text-[#8a5a00]">
+            {gettext("Asked a person")}
+            <span class="font-medium opacity-80" data-role="window">{window(@pulse)}</span>
+          </span>
           <span
             class={[
               "mt-[3px] block text-xl font-semibold tracking-[-0.02em] text-[#17161a]",
@@ -726,7 +732,10 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           class="mk-card block rounded-xl bg-[#fbeef1] px-3 py-2.5 no-underline"
           data-testid="overview-pulse-failed"
         >
-          <span class="block text-[10.5px] font-bold text-[#a23a52]">{gettext("Failed")}</span>
+          <span class="block text-[10.5px] font-bold text-[#a23a52]">
+            {gettext("Failed")}
+            <span class="font-medium opacity-80" data-role="window">{window(@pulse)}</span>
+          </span>
           <span
             class={[
               "mt-[3px] block text-xl font-semibold tracking-[-0.02em] text-[#17161a]",
@@ -741,6 +750,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     </section>
     """
   end
+
+  defp window("7d"), do: gettext("· 7 days")
+  defp window(_day), do: gettext("· 24 h")
 
   defp pulse_sub("7d"), do: gettext("Runs each 6 hours, last 7 days")
   defp pulse_sub(_day), do: gettext("Runs each hour, last 24 hours")
