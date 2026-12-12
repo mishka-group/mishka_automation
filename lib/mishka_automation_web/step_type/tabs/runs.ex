@@ -179,7 +179,10 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Runs do
               </span>
               <span class={Components.card_mode(:cell)}>
                 <Components.card_label>{gettext("How it ended")}</Components.card_label>
-                <Components.pill entry={state(step)} testid="step-type-run-state" />
+                <span class="inline-flex flex-wrap items-center gap-1">
+                  <Components.pill entry={state(step)} testid="step-type-run-state" />
+                  <Components.sandbox_tag :if={step.run.sandbox} />
+                </span>
               </span>
               <span
                 class={[
@@ -218,7 +221,6 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Runs do
     """
   end
 
-  defp state(%{run: %{sandbox: true}}), do: Design.run_state(:sandbox)
   defp state(%{state: :succeeded}), do: Design.run_state(:ok)
   defp state(%{state: :failed}), do: Design.run_state(:fail)
   defp state(%{state: :waiting}), do: Design.run_state(:wait)
