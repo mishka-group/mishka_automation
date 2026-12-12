@@ -279,15 +279,16 @@ defmodule MishkaAutomation.RunListTest do
     run(ctx, ctx.restock, %{state: :failed})
     run(ctx, ctx.restock)
     run(ctx, ctx.restock, %{sandbox: true})
+    run(ctx, ctx.restock, %{sandbox: true, state: :failed})
 
     ref = watch_telemetry([RunList.tiles_event()])
     tiles = RunList.tiles(ctx.admin, range: "today")
 
-    assert %{running: 1, failed: 2, failed_workflows: 2, well: 1, sandbox: 1, total: 5} = tiles
+    assert %{running: 1, failed: 3, failed_workflows: 2, well: 1, sandbox: 2, total: 6} = tiles
     assert %{waiting: 0, workflows: 2} = tiles
-    assert_in_delta tiles.well_share, 0.2, 0.001
+    assert_in_delta tiles.well_share, 1 / 6, 0.001
 
-    assert_received {[:mishka_cms, :automation_runs, :tiles], ^ref, %{total: 5},
+    assert_received {[:mishka_cms, :automation_runs, :tiles], ^ref, %{total: 6},
                      %{range: "today"}}
   end
 

@@ -473,13 +473,47 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
-  @doc "The pill of a run state (`:run`, `:wait`, `:timer`, `:fail`, `:ok`, `:asked`, `:stopped`, `:sandbox`)."
+  @doc """
+  The pill of a run state (`:run`, `:wait`, `:timer`, `:fail`, `:ok`, `:asked`, `:stopped`,
+  `:sandbox`). Given the run's `sandbox` (and `asked`), a sandbox run reads its real outcome
+  ("Failed", "Finished well", "Waiting"…) followed by a blue "Sandbox" tag, so every run says both
+  how it ended and whether it ran in the sandbox or for real.
+  """
   attr(:state, :atom, required: true)
+  attr(:sandbox, :boolean, default: false)
+  attr(:asked, :boolean, default: false)
   attr(:testid, :string, default: "run-state")
 
   def run_pill(assigns) do
+    assigns = assign(assigns, :outcome, outcome(assigns.state, assigns.sandbox, assigns.asked))
+
     ~H"""
-    <.pill entry={Design.run_state(@state)} testid={@testid} />
+    <span class="inline-flex flex-wrap items-center gap-1">
+      <.pill entry={Design.run_state(@outcome)} testid={@testid} />
+      <.sandbox_tag :if={@sandbox} />
+    </span>
+    """
+  end
+
+  defp outcome(:sandbox, _sandbox?, true), do: :asked
+  defp outcome(:sandbox, _sandbox?, _asked), do: :ok
+  defp outcome(state, _sandbox?, _asked), do: state
+
+  @doc """
+  The tag of a run that ran in the sandbox: real input, every outside action only written down.
+  """
+  attr(:testid, :string, default: "run-sandbox")
+
+  def sandbox_tag(assigns) do
+    ~H"""
+    <span
+      title={gettext("Ran in the sandbox: real input, nothing outside the site was done")}
+      class="inline-flex items-center gap-1 whitespace-nowrap rounded-[20px] border border-[#cfe0f7] bg-[#eef5fd] px-2 py-[3px] text-[10.5px] font-bold text-[#2f6fb8]"
+      data-testid={@testid}
+    >
+      <.glyph name="shield" size={11} class="flex-none" />
+      {gettext("Sandbox")}
+    </span>
     """
   end
 

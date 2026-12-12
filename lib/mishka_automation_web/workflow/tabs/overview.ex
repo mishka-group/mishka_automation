@@ -363,7 +363,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <span class={["text-[11px] font-semibold text-[#17161a]", Components.mono_font()]}>
                 {Words.number(run)}
               </span>
-              <span><Components.run_pill state={run.shown_state} /></span>
+              <span><Components.run_pill
+                state={run.shown_state}
+                sandbox={run.sandbox}
+                asked={run.asked}
+              /></span>
               <span class="truncate text-xs font-medium text-[#6f6d68]">{Words.started_by(run)}</span>
               <span class="text-xs font-medium text-[#6f6d68]">{WorkflowParts.ago(run.inserted_at)}</span>
               <span class={["text-right text-[11px] text-[#5c5a54]", Components.mono_font()]}>

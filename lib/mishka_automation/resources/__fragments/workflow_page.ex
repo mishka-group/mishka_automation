@@ -276,7 +276,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
                      'ok', count(*) FILTER (WHERE state = 'succeeded' AND NOT sandbox AND NOT asked),
                      'asked', count(*) FILTER (WHERE state = 'succeeded' AND NOT sandbox AND asked),
                      'fail', count(*) FILTER (WHERE state = 'failed'),
-                     'sandbox', count(*) FILTER (WHERE state = 'succeeded' AND sandbox))
+                     'sandbox', count(*) FILTER (WHERE sandbox))
                    FROM mishka_automation_runs WHERE workflow_id = ?)
                   """,
                   id

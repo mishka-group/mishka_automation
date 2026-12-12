@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Run.List do
     "finished" => [:ok, :asked],
     "stopped" => [:stopped],
     "skipped" => [:skipped],
+    # The Sandbox filter keeps every sandbox run, however it ended (`state/2`), not this shown state.
     "sandbox" => [:sandbox],
     # Track C: One workflow's Runs tab keeps the two ways of finishing apart (#56).
     "well" => [:ok],
@@ -232,6 +233,8 @@ defmodule MishkaAutomation.Run.List do
     end
   end
 
+  defp state(query, "sandbox"), do: Ash.Query.filter(query, sandbox == true)
+
   defp state(query, word) when is_binary(word) do
     case shown_states(word) do
       [] -> query
@@ -356,7 +359,7 @@ defmodule MishkaAutomation.Run.List do
   in `range` (`ranges/0`), of one workflow when `workflow_id` is given: `:running` (now, whatever
   the range), `:waiting` (waiting for a person, as the Waiting filter keeps them), `:total`, `:failed`, `:failed_workflows`, `:well` (finished, a person asked or not,
   as the Finished filter keeps them), `:asked` (finished after asking a person, the shown state
-  `:asked`), `:sandbox`, and `:well_share` (`:well` of `:total`, nil with none). One aggregate
+  `:asked`), `:sandbox` (every sandbox run, however it ended, as the Sandbox filter keeps them), and `:well_share` (`:well` of `:total`, nil with none). One aggregate
   read of the runs of the range and those still going, never the whole history (the runs'
   `(site_id, inserted_at)` and `(site_id, state)` indexes); the Overview reads its band from it.
   """
@@ -377,7 +380,7 @@ defmodule MishkaAutomation.Run.List do
       {:well, :count, query: Ash.Query.filter(in_range, state == :succeeded and not sandbox)},
       {:asked, :count,
        query: Ash.Query.filter(in_range, state == :succeeded and asked and not sandbox)},
-      {:sandbox, :count, query: Ash.Query.filter(in_range, state == :succeeded and sandbox)}
+      {:sandbox, :count, query: Ash.Query.filter(in_range, sandbox)}
     ]
 
     counts =

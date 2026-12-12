@@ -29,7 +29,7 @@
     ]}
   >
     <:pill>
-      <Components.run_pill state={@run.shown_state} />
+      <Components.run_pill state={@run.shown_state} sandbox={@run.sandbox} asked={@run.asked} />
       <Components.pill
         :if={@run.sandbox and @run.shown_state != :sandbox}
         entry={Design.run_state(:sandbox)}

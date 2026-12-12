@@ -199,7 +199,11 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Result")}</Components.card_label>
-        <Components.run_pill state={@record.shown_state} />
+        <Components.run_pill
+          state={@record.shown_state}
+          sandbox={@record.sandbox}
+          asked={@record.asked}
+        />
       </span>
       <span class={["min-w-0", Components.card_mode(:cell)]}>
         <Components.card_label>{gettext("Stopped or stands at")}</Components.card_label>
@@ -520,7 +524,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("State")}</Components.card_label>
-        <Components.run_pill state={@shown} />
+        <Components.run_pill state={@shown} sandbox={@record.sandbox} asked={@record.asked} />
       </span>
       <span class={["min-w-0", Components.card_mode(:cell), Components.card_mode(:wide)]}>
         <Components.card_label>{gettext("Progress")}</Components.card_label>
