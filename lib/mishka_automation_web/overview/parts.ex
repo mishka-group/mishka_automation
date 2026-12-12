@@ -1166,13 +1166,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   # the counts.
   defp ladder_height(level), do: 34 + level * 28
 
-  defp ladder_bar(1), do: "bg-[#e9e7e1]"
-  defp ladder_bar(2), do: "bg-[#dcdbf5]"
-  defp ladder_bar(3), do: "bg-[#8b87ea]"
-  defp ladder_bar(4), do: "bg-[#17161a]"
+  defp ladder_bar(level), do: Design.level(level).dot
 
-  defp ladder_text(1), do: "text-[#3a382f]"
-  defp ladder_text(2), do: "text-[#3b37a8]"
+  defp ladder_text(1), do: "text-[#5c4413]"
   defp ladder_text(_high), do: "text-white"
 
   ## Fuel

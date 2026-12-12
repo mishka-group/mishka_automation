@@ -162,8 +162,10 @@ defmodule MishkaAutomationWeb.Design do
   def step_kind(:branch), do: entry(:mute, gettext("Condition"), icon: "branch")
 
   @doc """
-  The four levels of autonomy, coloured on one ramp from light to dark. `:rule` is the short rule
-  the pages print beside the level, `:text` the sentence that explains it.
+  The four levels of autonomy, each with its own colour, the same on every Automation page: sand,
+  green, lilac and near-black. `:bg` and `:fg` draw a level's pill, `:dot` is its strong colour (a
+  bar, a dot), `:border` the edge of a tinted card. `:rule` is the short rule the pages print beside
+  the level, `:text` the sentence that explains it.
   """
   @spec levels() :: [1..4]
   def levels, do: [1, 2, 3, 4]
@@ -174,10 +176,10 @@ defmodule MishkaAutomationWeb.Design do
       label: gettext("Level %{n}", n: 1),
       rule: gettext("Asks every time"),
       text: gettext("Every step waits for a person."),
-      bg: "bg-[#e9e7e1]",
-      fg: "text-[#3a382f]",
-      dot: "bg-[#e9e7e1]",
-      border: "border-[#e9e7e1]"
+      bg: "bg-[#f6efe1]",
+      fg: "text-[#7a5a1e]",
+      dot: "bg-[#d9b878]",
+      border: "border-[#e8dbc0]"
     }
   end
 
@@ -189,10 +191,10 @@ defmodule MishkaAutomationWeb.Design do
         gettext(
           "Reads and changes it can undo run. Outside or permanent actions wait for a person."
         ),
-      bg: "bg-[#dcdbf5]",
-      fg: "text-[#3b37a8]",
-      dot: "bg-[#dcdbf5]",
-      border: "border-[#dcdbf5]"
+      bg: "bg-[#e8f5ee]",
+      fg: "text-[#177a53]",
+      dot: "bg-[#4fb486]",
+      border: "border-[#c6e6d3]"
     }
   end
 
@@ -201,10 +203,10 @@ defmodule MishkaAutomationWeb.Design do
       label: gettext("Level %{n}", n: 3),
       rule: gettext("Asks only when unsure"),
       text: gettext("Waits only on low confidence, a risky path or a failed check."),
-      bg: "bg-[#8b87ea]",
-      fg: "text-white",
+      bg: "bg-[#eeedfb]",
+      fg: "text-[#4f4bcc]",
       dot: "bg-[#8b87ea]",
-      border: "border-[#8b87ea]"
+      border: "border-[#d3d1f3]"
     }
   end
 
@@ -212,7 +214,7 @@ defmodule MishkaAutomationWeb.Design do
     %{
       label: gettext("Level %{n}", n: 4),
       rule: gettext("Runs alone, reports after"),
-      text: gettext("Runs inside its budget and scope, and reports after."),
+      text: gettext("Runs on its own and reports after. Risk classes still wait for a person."),
       bg: "bg-[#17161a]",
       fg: "text-white",
       dot: "bg-[#17161a]",
