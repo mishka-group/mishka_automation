@@ -1,0 +1,714 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autonomy levels v2 · mockup</title>
+<style>
+:root{--bg:#f6f5f2;--ink:#17161a;--ink2:#3a382f;--mut:#6f6d68;--line:#ecebe6;--line2:#e4e2dc;--soft:#faf9f6;
+--ok:#177a53;--ok2:#1f9d6b;--okbg:#edf7f1;--warn:#8a5a00;--warn2:#e0a23a;--warnbg:#fdf3dc;--bad:#a23a52;--bad2:#c8546d;--badbg:#fbeef1;
+--ind:#4f4bcc;--ind2:#6d69e6;
+--l1:#f6efe1;--l1b:#e8dbc0;--l1i:#7a5a1e;--l1s:#d9b878;
+--l2:#e8f5ee;--l2b:#c6e6d3;--l2i:#177a53;--l2s:#4fb486;
+--l3:#eeedfb;--l3b:#d3d1f3;--l3i:#4f4bcc;--l3s:#8b87ea;
+--l4:#17161a;--l4s:#17161a}
+*{box-sizing:border-box}
+body{margin:0;background:#e9e7e1;font-family:Manrope,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);font-size:13px;line-height:1.45}
+a{color:inherit;text-decoration:none}
+.mono{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+.muted{color:var(--mut);font-weight:500}
+.doc{max-width:1440px;margin:0 auto;padding:28px 0 18px}
+.doc h1{font-family:"Space Grotesk",sans-serif;font-size:22px;margin:0 0 4px}
+.doc p{margin:0;color:var(--mut);max-width:980px}
+.label{font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.06em;color:#5c5a54;margin:28px auto 10px;max-width:1440px}
+.dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px}.dot.ok{background:var(--ok2)}.dot.warn{background:var(--warn2)}
+/* frame */
+.frame{width:1440px;margin:0 auto;display:flex;background:var(--bg);border-radius:14px;overflow:hidden;box-shadow:0 20px 60px rgba(30,28,24,.14)}
+.side{width:232px;flex:none;background:#fff;border-right:1px solid var(--line);padding:16px 12px;display:flex;flex-direction:column;gap:14px}
+.brand{display:flex;gap:10px;align-items:center;padding:4px 6px 14px;border-bottom:1px solid var(--line)}
+.logo{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);display:grid;place-items:center;font-family:"Space Grotesk";font-weight:700;color:var(--ind)}
+.brand b{display:block;font-family:"Space Grotesk",sans-serif;font-size:16px}.brand span{font-size:9.5px;font-weight:700;color:var(--mut);letter-spacing:.05em}
+nav{display:flex;flex-direction:column;gap:2px}.ni{padding:8px 12px;border-radius:10px;font-weight:600;color:var(--ink2)}
+.ns{font-size:10px;font-weight:700;color:#9b988f;letter-spacing:.08em;padding:12px 12px 4px}
+.act-parent{background:#eeedfb;color:var(--ind)}
+.sub{display:flex;flex-direction:column;margin-left:14px;border-left:1px solid var(--line);padding-left:8px}
+.sub a{padding:7px 10px;border-radius:9px;font-weight:600;color:var(--ink2);display:flex;justify-content:space-between}
+.sub a em{font-style:normal;font-size:10.5px;background:#f0efea;border-radius:9px;padding:0 7px}.sub a em.am{background:var(--warnbg);color:var(--warn)}
+.sub a.on{background:#eeedfb;color:var(--ind)}
+.health{margin-top:auto;border:1px solid #f1e1bd;background:#fdf8ec;border-radius:12px;padding:10px 12px;font-size:11.5px}.health b{display:block;color:var(--warn)}.health span{color:#8a7a55}
+.main{flex:1;min-width:0}
+.top{height:58px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 24px;background:#fbfaf8}
+.search{width:360px;height:34px;border-radius:10px;background:#f0efea;color:#9b988f;display:flex;align-items:center;padding:0 14px;font-size:12.5px}
+.tr{display:flex;gap:10px;align-items:center}
+.sitepick{display:flex;gap:8px;align-items:center;height:34px;padding:0 12px;border:1px solid var(--line);border-radius:10px;background:#fff;font-weight:700;font-size:12.5px}
+.master{background:var(--ink);color:#fff;font-size:9px;border-radius:6px;padding:2px 6px;letter-spacing:.05em}
+.ib{width:34px;height:34px;border:1px solid var(--line);border-radius:10px;display:grid;place-items:center;background:#fff;position:relative}.bell i{position:absolute;top:-4px;right:-4px;background:var(--ind2);color:#fff;font-size:9px;font-style:normal;border-radius:8px;padding:0 4px}
+.me{display:flex;gap:8px;align-items:center;border:1px solid var(--line);border-radius:20px;padding:3px 12px 3px 3px;background:#fff;font-weight:600;font-size:12.5px}.me i{width:28px;height:28px;border-radius:50%;background:var(--ind2);color:#fff;display:grid;place-items:center;font-style:normal;font-weight:700}
+.content{padding:24px 28px 40px;display:flex;flex-direction:column;gap:16px}
+.phead{display:flex;justify-content:space-between;align-items:flex-end;gap:20px}
+.crumb{font-size:10.5px;font-weight:800;letter-spacing:.08em;color:var(--ind)}
+h1{font-family:Newsreader,Georgia,serif;font-weight:500;font-size:34px;margin:4px 0 6px;letter-spacing:-.01em}
+.lead{margin:0;color:#5f5c55;font-weight:500;max-width:720px}.lead.sm{font-size:12px}
+.hact{display:flex;gap:8px;align-items:center}
+.live{display:flex;align-items:center;border:1px solid var(--line);background:#fff;border-radius:10px;height:34px;padding:0 12px;font-weight:700;font-size:12px}
+.pulse{box-shadow:0 0 0 4px rgba(31,157,107,.16)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;border-radius:10px;border:1px solid var(--line2);background:#fff;font-weight:700;font-size:12.5px;color:var(--ink2);white-space:nowrap;cursor:pointer}
+.btn.sm{height:30px;font-size:12px;padding:0 12px}
+.btn.primary{background:var(--ind2);border-color:var(--ind2);color:#fff;box-shadow:0 4px 14px rgba(109,105,230,.3)}
+.btn.inv{background:#2a2830;color:#fff;border-color:#3a3842}
+.btn.wide{width:100%}
+.btn.dis{background:#f2f1ec;color:#8f8c84;border-style:dashed;cursor:not-allowed}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;box-shadow:0 1px 2px rgba(30,28,24,.04);padding:20px}
+.ch{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;margin-bottom:14px}
+h2{font-family:"Space Grotesk",sans-serif;font-size:16px;font-weight:600;margin:0 0 2px;letter-spacing:-.01em;display:flex;gap:8px;align-items:center}
+h3{font-family:"Space Grotesk",sans-serif;font-size:15px;margin:18px 0 8px;display:flex;gap:8px;align-items:center}
+.ch p{margin:0;font-size:12px}
+.count{font-family:"JetBrains Mono",monospace;font-size:11px;background:var(--warnbg);color:var(--warn);border-radius:10px;padding:1px 8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:11px;font-weight:700;border-radius:20px;padding:4px 11px;white-space:nowrap}.chip b{font-family:"JetBrains Mono",monospace;margin-right:2px}
+.chip.ok{background:var(--okbg);color:var(--ok)}.chip.bad{background:var(--badbg);color:var(--bad)}.chip.warn{background:var(--warnbg);color:var(--warn)}
+/* level chips */
+.lc{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:8px;font-family:"JetBrains Mono",monospace;font-weight:700;font-size:12px;border:1px solid}
+.lc.sm{width:20px;height:20px;border-radius:6px;font-size:11px}
+.lc.l1{background:var(--l1);border-color:var(--l1b);color:var(--l1i)}.lc.l2{background:var(--l2);border-color:var(--l2b);color:var(--l2i)}
+.lc.l3{background:var(--l3);border-color:var(--l3b);color:var(--l3i)}.lc.l4{background:var(--l4);border-color:var(--l4);color:#fff}
+.move{display:inline-flex;align-items:center;gap:4px;color:#a8a5a0}
+/* ladder */
+.ladder{padding-bottom:16px;background:linear-gradient(180deg,#fff 0%,#fff 55%,#fbfaf7 100%)}
+.stairs{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;align-items:end;margin-top:6px}
+.stepwrap{position:relative}
+.step{position:absolute;inset:0;border-radius:18px;border:1px solid;padding:16px 18px;display:flex;flex-direction:column;transition:transform .15s}
+.step:hover{transform:translateY(-3px)}
+.step.l1{background:var(--l1);border-color:var(--l1b)}.step.l2{background:var(--l2);border-color:var(--l2b)}.step.l3{background:var(--l3);border-color:var(--l3b)}
+.step.l4{background:radial-gradient(120% 90% at 100% 0%,#2c2a36 0%,#17161a 60%);border-color:#17161a;color:#fff}
+.sh{display:flex;justify-content:space-between;align-items:center}.sh .mono{font-size:10.5px;font-weight:700;letter-spacing:.06em;color:#5c5a54}.l4 .sh .mono{color:#b3b0a8}
+.stair .on{fill:var(--ink)}.stair .off{fill:rgba(23,22,26,.12)}
+.step.l1 .stair .on{fill:var(--l1s)}.step.l2 .stair .on{fill:var(--l2s)}.step.l3 .stair .on{fill:var(--l3s)}
+.stair.dk .on{fill:#fff}.stair.dk .off{fill:rgba(255,255,255,.2)}
+.sn{font-family:"Space Grotesk",sans-serif;font-size:20px;font-weight:600;margin-top:8px}
+.sr{font-size:12px;font-weight:800;margin-top:1px}
+.l1 .sr{color:var(--l1i)}.l2 .sr{color:var(--l2i)}.l3 .sr{color:var(--l3i)}.l4 .sr{color:#c9c6ff}
+.st{font-size:11.5px;color:#5c5a54;margin-top:4px;font-weight:500}.l4 .st{color:#b3b0a8}
+.sc{margin-top:auto;display:flex;align-items:baseline;gap:6px}
+.sc b{font-family:"Space Grotesk",sans-serif;font-size:36px;font-weight:600;letter-spacing:-.02em;line-height:1}
+.sc span{font-size:11.5px;color:#5c5a54;font-weight:600}.l4 .sc span{color:#b3b0a8}
+.sc em{margin-left:auto;font-style:normal;font-family:"JetBrains Mono",monospace;font-size:11px;font-weight:700;border-radius:8px;padding:2px 7px;background:rgba(255,255,255,.7)}
+.l4 .sc em{background:rgba(255,255,255,.12)}
+.riser{position:absolute;right:-50px;top:-30px;z-index:2;display:flex;align-items:center;gap:5px;background:#fff;border:1px solid var(--line2);border-radius:20px;padding:3px 10px 3px 6px;box-shadow:0 4px 14px rgba(30,28,24,.08);font-size:11px;white-space:nowrap}
+.riser b{font-family:"JetBrains Mono",monospace;color:var(--warn)}.riser span{color:var(--mut);font-weight:600}
+.riser.r1{color:var(--l2s)}.riser.r2{color:var(--l3s)}.riser.r3{color:var(--ink)}
+.strip{display:flex;height:8px;border-radius:6px;overflow:hidden;margin-top:14px;gap:2px}
+.strip i{display:block}.strip .l1{background:var(--l1s)}.strip .l2{background:var(--l2s)}.strip .l3{background:var(--l3s)}.strip .l4{background:var(--l4)}
+.rule{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:14px;padding-top:12px;border-top:1px dashed var(--line2)}
+.rl{font-size:11px;font-weight:800;color:var(--ink2);margin-right:4px}
+.rp{font-size:11.5px;font-weight:600;color:#5c5a54;background:var(--soft);border:1px solid var(--line);border-radius:20px;padding:3px 10px}
+.rp b{font-family:"JetBrains Mono",monospace;color:var(--ink)}.rp.bad{background:var(--badbg);border-color:#f0d5dc;color:var(--bad)}.rp.bad b{color:var(--bad)}
+.lnk{margin-left:auto;font-weight:800;color:var(--ind);font-size:12px}
+/* grid */
+.row2{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px;align-items:start}
+.col{display:flex;flex-direction:column;gap:16px}
+/* requests */
+.sumrow{display:flex;gap:18px;align-items:flex-start;padding:12px 14px;background:var(--soft);border:1px solid var(--line);border-radius:14px;margin-bottom:12px}
+.sumbar{flex:1}
+.sbar{display:flex;gap:2px;border-radius:7px;overflow:hidden}
+.seg{display:block}.s-ready{background:var(--ok2)}.s-checks{background:var(--warn2)}.s-runs{background:#b8b4a9}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:8px}.legend.sm{gap:2px 10px;margin:6px 0 10px}
+.lg{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:600;color:#5c5a54}.lg b{font-family:"JetBrains Mono",monospace;color:var(--ink)}
+.lg i{width:9px;height:9px;border-radius:3px;display:inline-block}
+.lg.close i{background:#fff;border:2px solid var(--bad2)}.lg.close b{color:var(--bad)}
+.bymove{display:flex;flex-direction:column;gap:5px;font-size:11px}
+.bm{display:flex;align-items:center;gap:8px;justify-content:space-between}.bm b{font-family:"JetBrains Mono",monospace;font-size:12px}
+.tools{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+.sin{flex:1;min-width:180px;height:34px;border:1px solid var(--line2);border-radius:10px;display:flex;align-items:center;padding:0 12px;color:#9b988f;font-size:12.5px;background:#fff}
+.sel{height:34px;border:1px solid var(--line2);border-radius:10px;display:flex;align-items:center;padding:0 12px;font-weight:600;font-size:12px}
+.seg3{display:flex;background:#f2f1ec;border-radius:10px;padding:3px}.seg3 a{padding:5px 10px;border-radius:8px;font-size:11.5px;font-weight:700;color:#6f6d68}.seg3 a.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.rqh,.rq{display:grid;grid-template-columns:minmax(0,1.35fr) 66px minmax(0,1.9fr) 128px;gap:12px;align-items:center}
+.rqh{font-size:10.5px;font-weight:700;color:#9b988f;letter-spacing:.04em;text-transform:uppercase;padding:0 12px 6px}
+.rqlist{display:flex;flex-direction:column;gap:6px}
+.rq{border:1px solid var(--line);border-radius:13px;padding:10px 12px;transition:border-color .15s,background .15s}
+.rq:hover{border-color:#d3d1f3;background:#fcfcff}
+.rq.cur{border-color:#b9b6f0;background:#f7f6ff;box-shadow:inset 3px 0 0 var(--ind2)}
+.rqn{display:flex;flex-direction:column;min-width:0}.rqn b{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.rqn span{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.site{font-style:normal;font-weight:700;color:#5c5a54;background:#f2f1ec;border-radius:6px;padding:0 6px;font-size:10.5px}
+.site.dk{background:#2a2830;color:#b3b0a8}
+.rqm{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.meter{display:flex;flex-direction:column;gap:3px;min-width:0}
+.mt{display:flex;justify-content:space-between;font-size:10.5px;gap:4px;white-space:nowrap}.mt em small{color:#a8a5a0;font-size:9.5px}.mt b{font-weight:700;color:#5c5a54}.mt em{font-style:normal;font-family:"JetBrains Mono",monospace;font-size:10px;color:var(--ink2)}
+.bar{height:5px;border-radius:4px;background:#efede7;overflow:hidden;display:block}.bar i{display:block;height:100%;border-radius:4px}
+.bar i.ok{background:var(--ok2)}.bar i.warn{background:var(--warn2)}
+.rqs{display:flex;flex-direction:column;align-items:flex-start;gap:3px}.rqs em{font-style:normal;font-size:10.5px;color:#9b988f}
+.pill{font-size:10.5px;font-weight:800;border-radius:20px;padding:3px 9px;white-space:nowrap}
+.pill.ok{background:var(--okbg);color:var(--ok)}.pill.warn{background:var(--warnbg);color:var(--warn)}.pill.mute{background:#f2f1ec;color:#5c5a54}
+.foot{display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:11.5px}
+/* panel */
+.panel{position:sticky;top:16px;padding:18px}
+.pht{display:flex;gap:12px;align-items:flex-start}
+.picon{width:40px;height:40px;border-radius:12px;background:var(--warnbg);display:grid;place-items:center;flex:none}
+.ptt{flex:1;display:flex;flex-direction:column;min-width:0}.ptt b{font-family:"Space Grotesk",sans-serif;font-size:17px;margin:1px 0}.ptt .muted{font-size:11.5px}
+.kick{font-size:10px;font-weight:700;letter-spacing:.07em;color:#8f8c84}
+.bigmove{display:flex;align-items:center;gap:6px;font-weight:700;color:#a8a5a0}.bigmove .lc{width:30px;height:30px;font-size:14px;border-radius:9px}
+blockquote{margin:12px 0 4px;padding:10px 12px;border-left:3px solid var(--l3s);background:#faf9ff;border-radius:0 10px 10px 0;font-size:12px;color:var(--ink2);font-weight:500}
+.sect{display:flex;justify-content:space-between;align-items:center;margin:16px 0 8px;font-size:11.5px;font-weight:800;color:var(--ink2)}
+.sect em{font-style:normal;font-size:10.5px;color:#8f8c84}.sect em.warn{color:var(--warn)}
+.rings{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.ring{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:12px;padding:6px 10px 6px 6px;background:var(--soft)}
+.ring b{display:block;font-size:12.5px}.ring span{font-size:11px;color:var(--mut);font-weight:500}
+.rt{font-family:"JetBrains Mono",monospace;font-size:12px;font-weight:700;fill:var(--ink)}
+.pbar{height:7px;border-radius:5px;background:#efede7;overflow:hidden}.pbar i{display:block;height:100%;background:linear-gradient(90deg,#e0a23a,#eab45a);border-radius:5px}
+.gate{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.gl{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:12px;padding:9px 10px}
+.gl.no{background:#fdf6f7;border-color:#f0d5dc}
+.gl div{flex:1;display:flex;flex-direction:column}.gl b{font-size:12.5px}.gl span{font-size:11.5px;color:#5c5a54}.gl em{font-style:normal;font-size:10.5px;color:#9b988f;margin-top:2px}
+.tick{width:20px;height:20px;border-radius:50%;display:grid;place-items:center;flex:none;margin-top:1px}.tick.ok{background:var(--ok2)}.tick.no{background:var(--bad2)}
+.mini{font-size:11px;font-weight:800;color:var(--ind);border:1px solid #d3d1f3;border-radius:8px;padding:4px 9px;white-space:nowrap;background:#fff}
+.mini.ghost{color:#8f8c84;border-color:var(--line)}
+.ends{display:flex;flex-direction:column;gap:3px;margin:14px 0 10px;padding:10px 12px;border-radius:12px;background:#f7f6ff;border:1px solid #e4e2f7;font-size:11.5px;color:#4a4760}
+.pact{display:flex;flex-direction:column;gap:8px}.two{display:grid;grid-template-columns:1.4fr 1fr;gap:8px}
+.pact p{margin:2px 0 0;font-size:11px}
+.plinks{display:flex;gap:14px;margin-top:12px;padding-top:10px;border-top:1px solid var(--line)}.plinks a{font-size:12px;font-weight:800;color:var(--ind)}
+/* history */
+.h30{display:grid;grid-template-columns:170px 1fr;gap:16px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:var(--soft);margin-bottom:12px}
+.h30l{display:flex;flex-direction:column;gap:6px}
+.big{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:8px;align-items:baseline}
+.big b{font-family:"Space Grotesk",sans-serif;font-size:22px;line-height:1}.big span{font-size:11.5px;font-weight:700}.big svg{grid-column:1/3;margin-top:2px}
+.big.ok b,.big.ok span{color:var(--ok)}.big.bad b,.big.bad span{color:var(--bad)}.big.warn b,.big.warn span{color:var(--warn)}
+.hchart{height:170px}.ax{font-family:"JetBrains Mono",monospace;font-size:9.5px;fill:#9b988f}
+.kchips{display:flex;gap:4px;flex-wrap:wrap}
+.kc{font-size:11.5px;font-weight:700;color:#5c5a54;border:1px solid var(--line);border-radius:9px;padding:5px 9px;background:#fff}
+.kc em{font-style:normal;font-family:"JetBrains Mono",monospace;font-size:10px;margin-left:3px;color:#9b988f}
+.kc.on{background:var(--ink);color:#fff;border-color:var(--ink)}.kc.on em{color:#b3b0a8}
+.kc.k-raised em{color:var(--ok)}.kc.k-dropped em{color:var(--bad)}.kc.k-refused em{color:var(--warn)}
+.hlist{display:flex;flex-direction:column}
+.hr{display:grid;grid-template-columns:38px minmax(0,1fr) 96px 96px;gap:10px;align-items:center;padding:10px 4px;border-bottom:1px solid #f2f1ec}
+.hb{width:34px;height:34px;border-radius:50%;display:grid;place-items:center}
+.hb.h-raised{background:var(--okbg)}.hb.h-dropped{background:var(--badbg)}.hb.h-refused{background:var(--warnbg)}
+.hx{min-width:0}.hx>div{display:flex;gap:6px;align-items:center;white-space:nowrap;overflow:hidden}.hx b{font-size:12.5px}.hx .muted{font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.hy{display:block;font-size:11.5px;color:#5c5a54;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.kp{font-size:9.5px;font-weight:800;border-radius:6px;padding:1px 6px;text-transform:uppercase;letter-spacing:.04em}
+.kp.k-raised{background:var(--okbg);color:var(--ok)}.kp.k-dropped{background:var(--badbg);color:var(--bad)}.kp.k-refused{background:var(--warnbg);color:var(--warn)}.kp.k-anyway{background:#eeedfb;color:var(--ind)}
+.hs{justify-self:start}.hw{font-size:10.5px;color:#8f8c84;text-align:right}
+/* how */
+.mx{display:flex;flex-direction:column;gap:6px}
+.mxh,.mr{display:grid;grid-template-columns:minmax(0,1fr) repeat(4,54px);gap:5px;align-items:center}.mr .mm{grid-column:1/-1;flex-direction:row;align-items:center;gap:8px;margin-top:2px}.mr .mm .kbar{flex:1}.mxh .mm{display:none}
+.mxh{font-size:10.5px;padding:0 0 2px}.mh{display:grid;place-items:center}
+.mr{border:1px solid var(--line);border-radius:12px;padding:7px 8px}
+.mr:hover{border-color:#d3d1f3}
+.mk{display:flex;flex-direction:column;min-width:0}.mk b{font-size:12px}.mk em{font-style:normal;font-size:10.5px;color:#8f8c84;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cell{font-size:9.5px;font-weight:800;text-align:center;border-radius:7px;padding:6px 2px;line-height:1.15}
+.c-run{background:var(--okbg);color:var(--ok)}.c-wait{background:var(--warnbg);color:var(--warn)}.c-uns{background:#fdf3dc;color:var(--warn);border:1px dashed #e8c77f}.c-aft{background:var(--ink);color:#fff}
+.mm{display:flex;flex-direction:column;gap:3px;min-width:0}.mm em{font-style:normal;font-size:10px;color:#8f8c84;white-space:nowrap}.mm em .a{color:var(--warn)}.mm em .r{color:var(--bad)}
+.kbar{display:flex;height:7px;border-radius:4px;overflow:hidden;gap:1px;background:#efede7}
+.kbar i{display:block}.k-ask{background:var(--warn2)}.k-ref{background:var(--bad2)}.k-oth{background:#d9d6ce}
+.klegend{display:flex;gap:12px;margin:8px 0 0;font-size:10.5px;color:#8f8c84;font-weight:600}.klegend i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}
+.risks{display:flex;flex-direction:column;gap:6px;margin-top:12px;padding:10px 12px;border-radius:12px;background:#fdf8f8;border:1px solid #f0d5dc}
+.risks.sm{margin:10px 0}
+.rkl b{font-size:12px;color:var(--bad);margin-right:6px}.rkl em{font-style:normal;font-size:10.5px;color:#8f8c84}
+.risks>div{display:flex;gap:5px;flex-wrap:wrap}.risks.sm{flex-direction:row;flex-wrap:wrap}
+.rk{font-size:11px;font-weight:700;color:var(--bad);background:#fff;border:1px solid #f0d5dc;border-radius:20px;padding:3px 9px}.rk em{font-style:normal;font-family:"JetBrains Mono",monospace;color:#5c5a54;margin-left:2px}
+/* never */
+.never{background:radial-gradient(140% 100% at 100% 0%,#26242e 0%,#17161a 55%);color:#fff;border-radius:18px;padding:18px}
+.nh{display:flex;justify-content:space-between;align-items:center}.nh>span{display:flex;gap:8px;align-items:center;font-family:"Space Grotesk",sans-serif;font-weight:600;font-size:15px}
+.never p{margin:6px 0 12px;font-size:11.5px;color:#b3b0a8}
+.nl{display:flex;flex-direction:column;gap:5px}
+.nr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;align-items:center;border:1px solid #2f2d36;background:#1e1d23;border-radius:10px;padding:8px 10px}
+.nr:hover{border-color:#4a4757}
+.nr .mono{font-size:11.5px;color:#e5c07b;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nc{font-family:"JetBrains Mono",monospace;font-size:10.5px;color:#8f8c84;white-space:nowrap;grid-column:1/-1}.nc b{color:#f0a3b4}
+.nf{display:flex;justify-content:space-between;margin-top:10px;font-size:11px;color:#8f8c84}.nf a{color:#c9c6ff;font-weight:800}
+/* phone */
+.phones{display:flex;gap:28px;justify-content:center;max-width:1440px;margin:0 auto 60px;flex-wrap:wrap;align-items:flex-start}
+.phone{width:390px;height:844px;border-radius:44px;background:var(--bg);border:10px solid #17161a;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(30,28,24,.18)}
+.pbar-top{height:56px;flex:none;display:flex;align-items:center;gap:10px;padding:14px 16px 0;background:#fbfaf8;border-bottom:1px solid var(--line)}
+.pbar-top b{flex:1;font-family:"Space Grotesk",sans-serif;font-size:15px}.pbar-top .hb{width:32px;height:32px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:13px}
+.pp{font-size:11px;font-weight:700;border:1px solid var(--line);border-radius:9px;padding:4px 8px;background:#fff}
+.pscroll{flex:1;overflow:hidden;padding:12px 14px}
+.jump{position:relative;display:flex;gap:4px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:3px;margin:10px 0}
+.jump a{flex:1;text-align:center;font-size:11.5px;font-weight:700;color:var(--mut);padding:6px 0;border-radius:9px}.jump a.on{background:var(--ink);color:#fff}
+.pstairs{display:flex;flex-direction:column;gap:4px;margin:10px 0 0}
+.pst{display:flex;align-items:center;gap:8px;border:1px solid;border-radius:12px;padding:8px 12px}
+.pst.l1{background:var(--l1);border-color:var(--l1b)}.pst.l2{background:var(--l2);border-color:var(--l2b)}.pst.l3{background:var(--l3);border-color:var(--l3b)}.pst.l4{background:var(--l4);color:#fff;border-color:var(--l4)}
+.pst .mono{font-size:10.5px;font-weight:700;color:#8f8c84}.pst b{flex:1;font-size:13px}.pst em{font-style:normal;font-family:"Space Grotesk",sans-serif;font-size:20px;font-weight:600}
+.pst.l1 .stair .on{fill:var(--l1s)}.pst.l2 .stair .on{fill:var(--l2s)}.pst.l3 .stair .on{fill:var(--l3s)}
+.pmv{font-size:10.5px;color:var(--mut);font-weight:600}.pmv b{font-family:"JetBrains Mono",monospace;color:var(--warn)}
+.prq{display:block;background:#fff;border:1px solid var(--line);border-radius:13px;padding:10px 12px;margin-bottom:6px}
+.prq.cur{border-color:#b9b6f0;box-shadow:inset 3px 0 0 var(--ind2)}
+.prq .t{display:flex;justify-content:space-between;gap:8px;align-items:center}.prq .t b{font-size:12.5px}.prq>.muted{display:block;font-size:11px;margin:2px 0 6px}
+.pm{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:6px}
+.ph30 .hchart{height:120px}.ph30{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px}
+.p3{display:flex;gap:12px;margin:6px 0 8px;font-size:11.5px;font-weight:700}.p3 b{font-family:"Space Grotesk",sans-serif;font-size:16px}.p3 .ok{color:var(--ok)}.p3 .bad{color:var(--bad)}.p3 .warn{color:var(--warn)}
+.phr{display:flex;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid #efede7}.phr b{display:block;font-size:12px}.phr .muted{font-size:11px}.phr .hb{width:30px;height:30px;flex:none}
+.sheet{padding:0}.panel.ph{position:static;border:none;border-radius:0;box-shadow:none;padding:14px}
+.panel.ph .two{grid-template-columns:1fr}
+.pk{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:6px}.pk .t{display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px}.pk .t em{font-style:normal;font-size:10.5px;color:#8f8c84}
+.pcells{display:grid;grid-template-columns:repeat(4,1fr);gap:3px;margin-top:6px}.pcells .cell{font-size:9px;padding:4px 2px}
+.phone .never{padding:14px}
+.notes{max-width:1440px;margin:0 auto 80px;display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.notes .card h2{margin-bottom:8px}.notes ul{margin:0;padding-left:18px;font-size:12px;color:var(--ink2)}.notes li{margin:3px 0}
+.notes code{font-family:"JetBrains Mono",monospace;font-size:11px;background:#f2f1ec;border-radius:5px;padding:0 4px}
+</style></head>
+<body>
+<div class="doc"><h1>Autonomy levels, v2 mockup</h1>
+<p>One page, no tabs: the ladder, the requests with one request open beside them, History with its last 30 days, How levels work and Never allowed. Every number is a real read of the local CMS (All sites, master view, 12 Dec 2026). No budgets, no bots, no spend. Desktop 1440 first, then the phone at 390.</p></div>
+<div class="label">DESKTOP · 1440 · ALL SITES, MASTER</div>
+
+<div class="frame">
+  
+<aside class="side">
+  <div class="brand"><span class="logo">M</span><div><b>MishkaCMS</b><span><i class="dot ok"></i>ADMIN CONSOLE</span></div></div>
+  <nav>
+    <a class="ni">Users</a><a class="ni">Permissions</a>
+    <div class="ns">PLUGINS</div>
+    <a class="ni">Blog</a><a class="ni">Documents</a><a class="ni">File seller</a>
+    <a class="ni act-parent">Automation</a>
+    <div class="sub">
+      <a>Overview</a><a>Workflows <em>1,620</em></a><a>Decisions <em class="am">61</em></a><a>Library</a>
+      <a class="on">Autonomy levels</a>
+    </div>
+  </nav>
+  <div class="health"><b><i class="dot warn"></i>2 issues</b><span>2 endpoints failing or switched off</span></div>
+</aside>
+  <div class="main">
+    
+<header class="top">
+  <div class="search">Search workflows, people, cards and runs…</div>
+  <div class="tr">
+    <a href="#" class="sitepick" title="Opens the site picker: All sites or one site"><svg width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>All sites <span class="master">MASTER</span><svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 3.5l3 3 3-3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a>
+    <span class="ib">&#9790;</span><span class="ib bell">&#9675;<i>7</i></span>
+    <span class="me"><i>M</i>master@example.com</span>
+  </div>
+</header>
+    <div class="content">
+      
+<div class="phead">
+  <div>
+    <div class="crumb">AUTOMATION · AUTONOMY LEVELS</div>
+    <h1>Autonomy levels</h1>
+    <p class="lead">How much each workflow may do without asking you. A level goes up only when you raise it, from what its runs show, and it drops by itself when runs start to fail.</p>
+  </div>
+  <div class="hact">
+    <span class="live"><i class="dot ok pulse"></i>Live</span>
+    <a href="#history" class="btn" title="Scrolls to History">History</a>
+    <a href="#never" class="btn" title="Scrolls to Never allowed">Never allowed</a>
+  </div>
+</div>
+      
+<section class="card ladder" id="levels">
+  <div class="ch">
+    <div><h2>The ladder</h2><p class="muted">1,620 workflows by the level they hold today. Press a level to see its workflows, an arrow to see who asks to climb.</p></div>
+    <div class="chips">
+      <a href="#history" class="chip ok" title="Opens History kept to Raised"><b>30</b> raised this month</a>
+      <a href="#history" class="chip bad" title="Opens History kept to drops by themselves this month"><b>14</b> dropped by themselves</a>
+      <a href="#requests" class="chip warn" title="Scrolls to Requests"><b>349</b> ask to go up</a>
+    </div>
+  </div>
+  <div class="stairs">
+      <div class="stepwrap" style="height:206px">
+        <a href="#" class="step l1" title="Opens Workflows kept to level 1">
+          <div class="sh"><span class="mono">LEVEL 1</span><svg class="stair" width="22" height="14" viewBox="0 0 22 14"><rect x="0" y="9" width="4" height="5" rx="1" class="on"/><rect x="6" y="6" width="4" height="8" rx="1" class="off"/><rect x="12" y="3" width="4" height="11" rx="1" class="off"/><rect x="18" y="0" width="4" height="14" rx="1" class="off"/></svg></div>
+          <div class="sn">Assist</div>
+          <div class="sr">Asks every time</div>
+          <div class="st">Every step that reads or changes something waits for a person.</div>
+          <div class="sc"><b>335</b><span>workflows</span><em>21%</em></div>
+        </a><a href="#requests" class="riser r1" title="Opens Requests kept to the move 1 → 2">
+          <svg width="26" height="18" viewBox="0 0 26 18"><path d="M2 15 C 9 15, 12 4, 22 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17 1.5 L22.5 4 L19 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <b>73</b><span>ask 1→2</span></a>
+      </div>
+      <div class="stepwrap" style="height:230px">
+        <a href="#" class="step l2" title="Opens Workflows kept to level 2">
+          <div class="sh"><span class="mono">LEVEL 2</span><svg class="stair" width="22" height="14" viewBox="0 0 22 14"><rect x="0" y="9" width="4" height="5" rx="1" class="on"/><rect x="6" y="6" width="4" height="8" rx="1" class="on"/><rect x="12" y="3" width="4" height="11" rx="1" class="off"/><rect x="18" y="0" width="4" height="14" rx="1" class="off"/></svg></div>
+          <div class="sn">Supervised</div>
+          <div class="sr">Asks before outside actions</div>
+          <div class="st">Reads and changes it can undo run. Outside or permanent steps wait.</div>
+          <div class="sc"><b>853</b><span>workflows</span><em>53%</em></div>
+        </a><a href="#requests" class="riser r2" title="Opens Requests kept to the move 2 → 3">
+          <svg width="26" height="18" viewBox="0 0 26 18"><path d="M2 15 C 9 15, 12 4, 22 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17 1.5 L22.5 4 L19 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <b>197</b><span>ask 2→3</span></a>
+      </div>
+      <div class="stepwrap" style="height:254px">
+        <a href="#" class="step l3" title="Opens Workflows kept to level 3">
+          <div class="sh"><span class="mono">LEVEL 3</span><svg class="stair" width="22" height="14" viewBox="0 0 22 14"><rect x="0" y="9" width="4" height="5" rx="1" class="on"/><rect x="6" y="6" width="4" height="8" rx="1" class="on"/><rect x="12" y="3" width="4" height="11" rx="1" class="on"/><rect x="18" y="0" width="4" height="14" rx="1" class="off"/></svg></div>
+          <div class="sn">Trusted</div>
+          <div class="sr">Asks when unsure</div>
+          <div class="st">For now it also asks before outside actions, until a confidence plugin can answer.</div>
+          <div class="sc"><b>338</b><span>workflows</span><em>21%</em></div>
+        </a><a href="#requests" class="riser r3" title="Opens Requests kept to the move 3 → 4">
+          <svg width="26" height="18" viewBox="0 0 26 18"><path d="M2 15 C 9 15, 12 4, 22 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M17 1.5 L22.5 4 L19 8.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <b>79</b><span>ask 3→4</span></a>
+      </div>
+      <div class="stepwrap" style="height:278px">
+        <a href="#" class="step l4" title="Opens Workflows kept to level 4">
+          <div class="sh"><span class="mono">LEVEL 4</span><svg class="stair dk" width="22" height="14" viewBox="0 0 22 14"><rect x="0" y="9" width="4" height="5" rx="1" class="on"/><rect x="6" y="6" width="4" height="8" rx="1" class="on"/><rect x="12" y="3" width="4" height="11" rx="1" class="on"/><rect x="18" y="0" width="4" height="14" rx="1" class="on"/></svg></div>
+          <div class="sn">Autonomous</div>
+          <div class="sr">Runs alone, reports after</div>
+          <div class="st">Every step runs on its own and is reported after. Risk classes still wait.</div>
+          <div class="sc"><b>94</b><span>workflows</span><em>6%</em></div>
+        </a>
+      </div></div>
+  <div class="strip"><i class="l1" style="flex:335 0 0" title="Level 1: 335 workflows"></i><i class="l2" style="flex:853 0 0" title="Level 2: 853 workflows"></i><i class="l3" style="flex:338 0 0" title="Level 3: 338 workflows"></i><i class="l4" style="flex:94 0 0" title="Level 4: 94 workflows"></i></div>
+  <div class="rule">
+    <span class="rl">The rule to go up</span>
+    <span class="rp"><b>30</b> runs at the level</span>
+    <span class="rp"><b>20</b> in a row finished well</span>
+    <span class="rp"><b>3</b> days or more</span>
+    <span class="rp"><b>0</b> failed in 7 days</span>
+    <span class="rp bad"><b>3</b> failed in a row drop a level</span>
+    <span class="rp"><b>30</b> days, then a request closes</span>
+    <a href="#" class="lnk" title="Opens Settings › Plugins › Autonomy levels">Change the rule</a>
+  </div>
+</section>
+      <div class="row2">
+        
+<section class="card reqs" id="requests">
+  <div class="ch">
+    <div><h2>Asking to go up <span class="count">349</span></h2><p class="muted">A person reads the evidence, then decides. The ready ones first, then the oldest.</p></div>
+  </div>
+  <div class="sumrow">
+    <div class="sumbar"><div class="sbar" style="height:14px"><a href="#" class="seg s-ready" style="flex:174 0 0" title="Ready to raise: 174 — opens Requests kept to it"></a><a href="#" class="seg s-checks" style="flex:173 0 0" title="Needs checks: 173 — opens Requests kept to it"></a><a href="#" class="seg s-runs" style="flex:2 0 0" title="Needs runs: 2 — opens Requests kept to it"></a></div><div class="legend"><a href="#" class="lg" title="Opens Requests kept to Ready to raise"><i class="s-ready"></i><b>174</b> ready to raise</a><a href="#" class="lg" title="Opens Requests kept to Needs checks"><i class="s-checks"></i><b>173</b> needs checks</a><a href="#" class="lg" title="Opens Requests kept to Needs runs"><i class="s-runs"></i><b>2</b> needs runs</a>
+      <a href="#" class="lg close" title="Opens Requests kept to the ones that close within 7 days"><i></i><b>15</b> close by themselves within 7 days</a></div></div>
+    <div class="bymove">
+      <span class="muted">By move</span>
+      <a href="#" class="bm" title="Opens Requests kept to 1 → 2"><span class="move"><span class="lc l1 sm">1</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l2 sm">2</span></span><b>73</b></a><a href="#" class="bm" title="Opens Requests kept to 2 → 3"><span class="move"><span class="lc l2 sm">2</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l3 sm">3</span></span><b>197</b></a><a href="#" class="bm" title="Opens Requests kept to 3 → 4"><span class="move"><span class="lc l3 sm">3</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l4 sm">4</span></span><b>79</b></a>
+    </div>
+  </div>
+  <div class="tools">
+    <div class="sin">&#9906;&nbsp; Search a workflow…</div>
+    <div class="sel">Site: All sites &#9662;</div>
+    <div class="seg3"><a class="on">All 349</a><a>Ready 174</a><a>Needs checks 173</a><a>Needs runs 2</a></div>
+  </div>
+  <div class="rqh"><span>Workflow</span><span>Move</span><span>Evidence</span><span>Status</span></div>
+  <div class="rqlist">
+      <a href="#panel" class="rq" title="Opens this request beside the list">
+        <span class="rqn"><b>Scale Tag broken links 17</b><span><em class="site">scale-shop</em> · Scale Content · Scale Omar, 16 Nov 05:37</span></span>
+        <span class="move"><span class="lc l2 sm">2</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l3 sm">3</span></span>
+        <span class="rqm"><span class="meter" title="Runs: 36 of 30"><span class="mt"><b>Runs</b><em>36<small>/30</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="In a row: 23 of 20"><span class="mt"><b>In a row</b><em>23<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 3 of 3"><span class="mt"><b>Checks</b><em>3<small>/3</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span></span>
+        <span class="rqs"><span class="pill ok">Ready to raise</span><em>closes 16 Dec</em></span>
+      </a>
+      <a href="#panel" class="rq" title="Opens this request beside the list">
+        <span class="rqn"><b>Scale Tag price changes 15</b><span><em class="site">scale-shop</em> · Scale Finance · Scale Ines, 19 Nov 08:11</span></span>
+        <span class="move"><span class="lc l3 sm">3</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l4 sm">4</span></span>
+        <span class="rqm"><span class="meter" title="Runs: 31 of 30"><span class="mt"><b>Runs</b><em>31<small>/30</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="In a row: 20 of 20"><span class="mt"><b>In a row</b><em>20<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 5 of 5"><span class="mt"><b>Checks</b><em>5<small>/5</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span></span>
+        <span class="rqs"><span class="pill ok">Ready to raise</span><em>closes 19 Dec</em></span>
+      </a>
+      <a href="#panel" class="rq" title="Opens this request beside the list">
+        <span class="rqn"><b>Scale Tag broken links 1</b><span><em class="site">scale-shop</em> · Scale Content · Scale Nora, 19 Nov 10:08</span></span>
+        <span class="move"><span class="lc l1 sm">1</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l2 sm">2</span></span>
+        <span class="rqm"><span class="meter" title="Runs: 37 of 30"><span class="mt"><b>Runs</b><em>37<small>/30</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="In a row: 23 of 20"><span class="mt"><b>In a row</b><em>23<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 1 of 1"><span class="mt"><b>Checks</b><em>1<small>/1</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span></span>
+        <span class="rqs"><span class="pill ok">Ready to raise</span><em>closes 19 Dec</em></span>
+      </a>
+      <a href="#panel" class="rq" title="Opens this request beside the list">
+        <span class="rqn"><b>Scale Review old drafts 20</b><span><em class="site">scale-shop</em> · Scale Engineering · Scale Omar, 20 Nov 05:26</span></span>
+        <span class="move"><span class="lc l3 sm">3</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l4 sm">4</span></span>
+        <span class="rqm"><span class="meter" title="Runs: 36 of 30"><span class="mt"><b>Runs</b><em>36<small>/30</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="In a row: 23 of 20"><span class="mt"><b>In a row</b><em>23<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 5 of 5"><span class="mt"><b>Checks</b><em>5<small>/5</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span></span>
+        <span class="rqs"><span class="pill ok">Ready to raise</span><em>closes 20 Dec</em></span>
+      </a>
+      <a href="#panel" class="rq" title="Opens this request beside the list">
+        <span class="rqn"><b>Scale Review redirects 6</b><span><em class="site">scale-shop</em> · Scale Operations · Scale Ines, 20 Nov 13:43</span></span>
+        <span class="move"><span class="lc l1 sm">1</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l2 sm">2</span></span>
+        <span class="rqm"><span class="meter" title="Runs: 31 of 30"><span class="mt"><b>Runs</b><em>31<small>/30</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="In a row: 21 of 20"><span class="mt"><b>In a row</b><em>21<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 1 of 1"><span class="mt"><b>Checks</b><em>1<small>/1</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span></span>
+        <span class="rqs"><span class="pill ok">Ready to raise</span><em>closes 20 Dec</em></span>
+      </a>
+      <a href="#panel" class="rq" title="Opens this request beside the list">
+        <span class="rqn"><b>Archive release notes</b><span><em class="site">local-store</em> · Content · Master, 29 Nov 18:56</span></span>
+        <span class="move"><span class="lc l3 sm">3</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l4 sm">4</span></span>
+        <span class="rqm"><span class="meter" title="Runs: 52 of 30"><span class="mt"><b>Runs</b><em>52<small>/30</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="In a row: 52 of 20"><span class="mt"><b>In a row</b><em>52<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 0 of 5"><span class="mt"><b>Checks</b><em>0<small>/5</small></em></span><span class="bar"><i class="warn" style="width:0%"></i></span></span></span>
+        <span class="rqs"><span class="pill warn">Needs 5 more checks</span><em>closes 29 Dec</em></span>
+      </a>
+      <a href="#panel" class="rq cur" title="Opens this request beside the list">
+        <span class="rqn"><b>Publish product pages</b><span><em class="site">local-store</em> · Content · Lena Fischer, 10 Dec 14:29</span></span>
+        <span class="move"><span class="lc l2 sm">2</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l3 sm">3</span></span>
+        <span class="rqm"><span class="meter" title="Runs: 24 of 30"><span class="mt"><b>Runs</b><em>24<small>/30</small></em></span><span class="bar"><i class="warn" style="width:80%"></i></span></span><span class="meter" title="In a row: 24 of 20"><span class="mt"><b>In a row</b><em>24<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 2 of 3"><span class="mt"><b>Checks</b><em>2<small>/3</small></em></span><span class="bar"><i class="warn" style="width:67%"></i></span></span></span>
+        <span class="rqs"><span class="pill mute">Needs 6 more runs</span><em>closes 9 Jan</em></span>
+      </a>
+      <a href="#panel" class="rq" title="Opens this request beside the list">
+        <span class="rqn"><b>Tag new comments</b><span><em class="site">local-store</em> · Content · Mina Park, 10 Dec 14:30</span></span>
+        <span class="move"><span class="lc l1 sm">1</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l2 sm">2</span></span>
+        <span class="rqm"><span class="meter" title="Runs: 24 of 30"><span class="mt"><b>Runs</b><em>24<small>/30</small></em></span><span class="bar"><i class="warn" style="width:80%"></i></span></span><span class="meter" title="In a row: 24 of 20"><span class="mt"><b>In a row</b><em>24<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 1 of 1"><span class="mt"><b>Checks</b><em>1<small>/1</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span></span>
+        <span class="rqs"><span class="pill mute">Needs 6 more runs</span><em>closes 9 Jan</em></span>
+      </a></div>
+  <div class="foot"><span class="muted">Showing 1–8 of 349 · 20 a page</span><a href="#" class="btn sm" title="Loads the next 20">Load more</a></div>
+</section>
+        
+<aside class="card panel" id="panel">
+  <div class="pht">
+    <span class="picon"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M4 18l6-6 4 4 6-8" fill="none" stroke="#8a5a00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 8h5v5" fill="none" stroke="#8a5a00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <div class="ptt"><span class="mono kick">ASKS TO GO UP · LOCAL-STORE</span><b>Publish product pages</b><span class="muted">Asked by Lena Fischer · 10 Dec 14:29 · Content</span></div>
+    <div class="bigmove"><span class="lc l2">2</span><span>›</span><span class="lc l3">3</span></div>
+  </div>
+  <blockquote>“It ran for weeks without a wrong action, and every card it asked was approved.”</blockquote>
+
+  <div class="sect"><span>What we measured</span><em class="mono">site rule · 30 · 20 · 3 days</em></div>
+  <div class="rings">
+    <div class="ring">
+  <svg width="58" height="58" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" fill="none" stroke="#efede7" stroke-width="5"/>
+  <circle cx="26" cy="26" r="22" fill="none" stroke="#e0a23a" stroke-width="5" stroke-linecap="round" stroke-dasharray="110.6 138.2" transform="rotate(-90 26 26)"/>
+  <text x="26" y="30" text-anchor="middle" class="rt">24</text></svg>
+  <div><b>24 of 30</b><span>runs at level 2</span></div></div>
+    <div class="ring">
+  <svg width="58" height="58" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" fill="none" stroke="#efede7" stroke-width="5"/>
+  <circle cx="26" cy="26" r="22" fill="none" stroke="#1f9d6b" stroke-width="5" stroke-linecap="round" stroke-dasharray="138.2 138.2" transform="rotate(-90 26 26)"/>
+  <text x="26" y="30" text-anchor="middle" class="rt">24</text></svg>
+  <div><b>24 of 20</b><span>in a row, well</span></div></div>
+    <div class="ring">
+  <svg width="58" height="58" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" fill="none" stroke="#efede7" stroke-width="5"/>
+  <circle cx="26" cy="26" r="22" fill="none" stroke="#1f9d6b" stroke-width="5" stroke-linecap="round" stroke-dasharray="138.2 138.2" transform="rotate(-90 26 26)"/>
+  <text x="26" y="30" text-anchor="middle" class="rt">12</text></svg>
+  <div><b>12 of 3</b><span>days they spread over</span></div></div>
+    <div class="ring">
+  <svg width="58" height="58" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" fill="none" stroke="#efede7" stroke-width="5"/>
+  <circle cx="26" cy="26" r="22" fill="none" stroke="#1f9d6b" stroke-width="5" stroke-linecap="round" stroke-dasharray="138.2 138.2" transform="rotate(-90 26 26)"/>
+  <text x="26" y="30" text-anchor="middle" class="rt">&#10003;</text></svg>
+  <div><b>0 failed</b><span>in the last 7 days</span></div></div>
+  </div>
+
+  <div class="sect"><span>Your checklist for level 3</span><em class="mono warn">2 of 3 on record</em></div>
+  <div class="pbar"><i style="width:66.6%"></i></div>
+  <div class="gate"><div class="gl ok"><span class="tick ok"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><b>Scope, and what stays out</b><span>It reads and changes its own records only. Pages, payments and people stay out.</span><em>Lena Fischer, today</em></div><a href="#" class="mini ghost" title="Takes this line off the record (asks first)">Take it off</a></div><div class="gl ok"><span class="tick ok"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><b>Failure modes, and how each is caught</b><span>3 listed: a wrong match, a missing record, a timeout. Each stops the run and tells the owner.</span><em>Lena Fischer, today</em></div><a href="#" class="mini ghost" title="Takes this line off the record (asks first)">Take it off</a></div><div class="gl no"><span class="tick no"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></span><div><b>A tested undo</b><span>Not on record yet. A way back that someone has really tried since the last change.</span></div><a href="#" class="mini" title="Opens the record window for this check">Check it</a></div></div>
+
+  <div class="ends"><span><b>If raised today</b> it holds level 3 until <b>12 Mar</b> (no end date on record: three months).</span><span>Unanswered, this request closes by itself on <b>9 Jan</b>.</span></div>
+  <div class="pact">
+    <span class="btn wide dis" title="Raise needs every line: 6 more runs and a tested undo">Raise to level 3 · needs 6 more runs</span>
+    <div class="two">
+      <a href="#" class="btn primary" title="Opens Raise anyway: a reason is required; kept in History with the missing lines">Raise anyway, with a reason</a>
+      <a href="#" class="btn" title="Opens Refuse: asks why">Refuse</a>
+    </div>
+    <p class="muted sm">Every answer shows <b>Undo</b> for 30 seconds. A raise without full evidence is kept in History with your reason and the lines that were missing.</p>
+  </div>
+  <div class="plinks"><a href="#" title="Shows every number and all eight gate lines">Show details</a><a href="#" title="Opens Runs kept to this workflow">Its 24 runs</a><a href="#" title="Opens the workflow's Trust tab">Open the workflow</a></div>
+</aside>
+      </div>
+      <div class="row2">
+        
+<section class="card hist" id="history">
+  <div class="ch">
+    <div><h2>History</h2><p class="muted">Every raise, drop, refusal and answer taken back, newest first. Times in each site's zone.</p></div>
+    <a href="#" class="btn" title="Writes a CSV of what is shown, in the background, then downloads it">&#8681; Export</a>
+  </div>
+  <div class="h30">
+    <div class="h30l">
+      <span class="mono kick">LAST 30 DAYS</span>
+      <a href="#" class="big ok" title="Opens History kept to Raised"><b>53</b><span>raised</span><svg width="120" height="28" viewBox="0 0 120 28"><polygon points="0,28 0.0,26.0 4.1,21.6 8.3,21.6 12.4,21.6 16.6,17.2 20.7,26.0 24.8,21.6 29.0,21.6 33.1,21.6 37.2,21.6 41.4,26.0 45.5,12.8 49.7,26.0 53.8,17.2 57.9,21.6 62.1,21.6 66.2,17.2 70.3,4.0 74.5,8.4 78.6,12.8 82.8,17.2 86.9,17.2 91.0,21.6 95.2,17.2 99.3,17.2 103.4,17.2 107.6,17.2 111.7,17.2 115.9,4.0 120.0,12.8 120,28" fill="#1f9d6b" opacity=".12"/><polyline points="0.0,26.0 4.1,21.6 8.3,21.6 12.4,21.6 16.6,17.2 20.7,26.0 24.8,21.6 29.0,21.6 33.1,21.6 37.2,21.6 41.4,26.0 45.5,12.8 49.7,26.0 53.8,17.2 57.9,21.6 62.1,21.6 66.2,17.2 70.3,4.0 74.5,8.4 78.6,12.8 82.8,17.2 86.9,17.2 91.0,21.6 95.2,17.2 99.3,17.2 103.4,17.2 107.6,17.2 111.7,17.2 115.9,4.0 120.0,12.8" fill="none" stroke="#1f9d6b" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg></a>
+      <a href="#" class="big bad" title="Opens History kept to Lowered"><b>28</b><span>lowered</span><svg width="120" height="28" viewBox="0 0 120 28"><polygon points="0,28 0.0,26.0 4.1,26.0 8.3,26.0 12.4,26.0 16.6,26.0 20.7,26.0 24.8,26.0 29.0,26.0 33.1,26.0 37.2,26.0 41.4,26.0 45.5,26.0 49.7,26.0 53.8,26.0 57.9,26.0 62.1,26.0 66.2,26.0 70.3,26.0 74.5,26.0 78.6,22.3 82.8,15.0 86.9,15.0 91.0,15.0 95.2,18.7 99.3,18.7 103.4,18.7 107.6,18.7 111.7,18.7 115.9,4.0 120.0,18.7 120,28" fill="#c8546d" opacity=".12"/><polyline points="0.0,26.0 4.1,26.0 8.3,26.0 12.4,26.0 16.6,26.0 20.7,26.0 24.8,26.0 29.0,26.0 33.1,26.0 37.2,26.0 41.4,26.0 45.5,26.0 49.7,26.0 53.8,26.0 57.9,26.0 62.1,26.0 66.2,26.0 70.3,26.0 74.5,26.0 78.6,22.3 82.8,15.0 86.9,15.0 91.0,15.0 95.2,18.7 99.3,18.7 103.4,18.7 107.6,18.7 111.7,18.7 115.9,4.0 120.0,18.7" fill="none" stroke="#c8546d" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg></a>
+      <a href="#" class="big warn" title="Opens History kept to Refused"><b>19</b><span>refused</span><svg width="120" height="28" viewBox="0 0 120 28"><polygon points="0,28 0.0,15.0 4.1,26.0 8.3,26.0 12.4,26.0 16.6,26.0 20.7,26.0 24.8,15.0 29.0,15.0 33.1,15.0 37.2,26.0 41.4,15.0 45.5,26.0 49.7,26.0 53.8,15.0 57.9,26.0 62.1,26.0 66.2,26.0 70.3,26.0 74.5,4.0 78.6,4.0 82.8,26.0 86.9,26.0 91.0,26.0 95.2,26.0 99.3,4.0 103.4,4.0 107.6,4.0 111.7,4.0 115.9,15.0 120.0,26.0 120,28" fill="#e0a23a" opacity=".12"/><polyline points="0.0,15.0 4.1,26.0 8.3,26.0 12.4,26.0 16.6,26.0 20.7,26.0 24.8,15.0 29.0,15.0 33.1,15.0 37.2,26.0 41.4,15.0 45.5,26.0 49.7,26.0 53.8,15.0 57.9,26.0 62.1,26.0 66.2,26.0 70.3,26.0 74.5,4.0 78.6,4.0 82.8,26.0 86.9,26.0 91.0,26.0 95.2,26.0 99.3,4.0 103.4,4.0 107.6,4.0 111.7,4.0 115.9,15.0 120.0,26.0" fill="none" stroke="#e0a23a" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg></a>
+    </div>
+    <div class="h30c"><svg class="hchart" viewBox="0 0 640 150" width="100%" preserveAspectRatio="none" role="img" aria-label="Raises and drops, last 30 days"><line x1="0" x2="640" y1="72" y2="72" stroke="#d6d3cb" stroke-width="1"/><line x1="0" x2="640" y1="50" y2="50" stroke="#f0efea"/><line x1="0" x2="640" y1="94" y2="94" stroke="#f0efea"/><line x1="0" x2="640" y1="28" y2="28" stroke="#f0efea"/><line x1="0" x2="640" y1="116" y2="116" stroke="#f0efea"/><line x1="0" x2="640" y1="6" y2="6" stroke="#f0efea"/><line x1="0" x2="640" y1="138" y2="138" stroke="#f0efea"/><circle cx="10.7" cy="66.0" r="2.6" fill="#e0a23a"><title>13 Nov: 0 raised, 0 lowered, 1 refused</title></circle><text x="4.5" y="146" text-anchor="start" class="ax">13 Nov</text><rect x="25.8" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>14: 1 raised, 0 lowered, 0 refused</title></rect><rect x="47.1" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>15: 1 raised, 0 lowered, 0 refused</title></rect><rect x="68.5" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>16: 1 raised, 0 lowered, 0 refused</title></rect><rect x="89.8" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>17: 2 raised, 0 lowered, 0 refused</title></rect><rect x="132.5" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>19: 1 raised, 0 lowered, 1 refused</title></rect><circle cx="138.7" cy="55.0" r="2.6" fill="#e0a23a"><title>19: 1 raised, 0 lowered, 1 refused</title></circle><rect x="153.8" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>20: 1 raised, 0 lowered, 1 refused</title></rect><circle cx="160.0" cy="55.0" r="2.6" fill="#e0a23a"><title>20: 1 raised, 0 lowered, 1 refused</title></circle><text x="160.0" y="146" text-anchor="middle" class="ax">20</text><rect x="175.1" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>21: 1 raised, 0 lowered, 1 refused</title></rect><circle cx="181.3" cy="55.0" r="2.6" fill="#e0a23a"><title>21: 1 raised, 0 lowered, 1 refused</title></circle><rect x="196.5" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>22: 1 raised, 0 lowered, 0 refused</title></rect><circle cx="224.0" cy="66.0" r="2.6" fill="#e0a23a"><title>23: 0 raised, 0 lowered, 1 refused</title></circle><rect x="239.1" y="39.0" width="12.4" height="32.0" rx="2.5" fill="#1f9d6b"><title>24: 3 raised, 0 lowered, 0 refused</title></rect><rect x="281.8" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>26: 2 raised, 0 lowered, 1 refused</title></rect><circle cx="288.0" cy="44.0" r="2.6" fill="#e0a23a"><title>26: 2 raised, 0 lowered, 1 refused</title></circle><rect x="303.1" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>27: 1 raised, 0 lowered, 0 refused</title></rect><text x="309.3" y="146" text-anchor="middle" class="ax">27</text><rect x="324.5" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>28: 1 raised, 0 lowered, 0 refused</title></rect><rect x="345.8" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>29: 2 raised, 0 lowered, 0 refused</title></rect><rect x="367.1" y="17.0" width="12.4" height="54.0" rx="2.5" fill="#1f9d6b"><title>30: 5 raised, 0 lowered, 0 refused</title></rect><rect x="388.5" y="28.0" width="12.4" height="43.0" rx="2.5" fill="#1f9d6b"><title>1 Dec: 4 raised, 0 lowered, 2 refused</title></rect><circle cx="394.7" cy="22.0" r="2.6" fill="#e0a23a"><title>1 Dec: 4 raised, 0 lowered, 2 refused</title></circle><circle cx="394.7" cy="15.0" r="2.6" fill="#e0a23a"><title>1 Dec: 4 raised, 0 lowered, 2 refused</title></circle><text x="394.7" y="146" text-anchor="middle" class="ax">1 Dec</text><rect x="409.8" y="39.0" width="12.4" height="32.0" rx="2.5" fill="#1f9d6b"><title>2: 3 raised, 1 lowered, 2 refused</title></rect><rect x="409.8" y="73.0" width="12.4" height="10.0" rx="2.5" fill="#c8546d"><title>2: 3 raised, 1 lowered, 2 refused</title></rect><circle cx="416.0" cy="33.0" r="2.6" fill="#e0a23a"><title>2: 3 raised, 1 lowered, 2 refused</title></circle><circle cx="416.0" cy="26.0" r="2.6" fill="#e0a23a"><title>2: 3 raised, 1 lowered, 2 refused</title></circle><rect x="431.1" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>3: 2 raised, 3 lowered, 0 refused</title></rect><rect x="431.1" y="73.0" width="12.4" height="32.0" rx="2.5" fill="#c8546d"><title>3: 2 raised, 3 lowered, 0 refused</title></rect><rect x="452.5" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>4: 2 raised, 3 lowered, 0 refused</title></rect><rect x="452.5" y="73.0" width="12.4" height="32.0" rx="2.5" fill="#c8546d"><title>4: 2 raised, 3 lowered, 0 refused</title></rect><rect x="473.8" y="61.0" width="12.4" height="10.0" rx="2.5" fill="#1f9d6b"><title>5: 1 raised, 3 lowered, 0 refused</title></rect><rect x="473.8" y="73.0" width="12.4" height="32.0" rx="2.5" fill="#c8546d"><title>5: 1 raised, 3 lowered, 0 refused</title></rect><text x="480.0" y="146" text-anchor="middle" class="ax">5</text><rect x="495.1" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>6: 2 raised, 2 lowered, 0 refused</title></rect><rect x="495.1" y="73.0" width="12.4" height="21.0" rx="2.5" fill="#c8546d"><title>6: 2 raised, 2 lowered, 0 refused</title></rect><rect x="516.5" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>7: 2 raised, 2 lowered, 2 refused</title></rect><rect x="516.5" y="73.0" width="12.4" height="21.0" rx="2.5" fill="#c8546d"><title>7: 2 raised, 2 lowered, 2 refused</title></rect><circle cx="522.7" cy="44.0" r="2.6" fill="#e0a23a"><title>7: 2 raised, 2 lowered, 2 refused</title></circle><circle cx="522.7" cy="37.0" r="2.6" fill="#e0a23a"><title>7: 2 raised, 2 lowered, 2 refused</title></circle><rect x="537.8" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>8: 2 raised, 2 lowered, 2 refused</title></rect><rect x="537.8" y="73.0" width="12.4" height="21.0" rx="2.5" fill="#c8546d"><title>8: 2 raised, 2 lowered, 2 refused</title></rect><circle cx="544.0" cy="44.0" r="2.6" fill="#e0a23a"><title>8: 2 raised, 2 lowered, 2 refused</title></circle><circle cx="544.0" cy="37.0" r="2.6" fill="#e0a23a"><title>8: 2 raised, 2 lowered, 2 refused</title></circle><rect x="559.1" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>9: 2 raised, 2 lowered, 2 refused</title></rect><rect x="559.1" y="73.0" width="12.4" height="21.0" rx="2.5" fill="#c8546d"><title>9: 2 raised, 2 lowered, 2 refused</title></rect><circle cx="565.3" cy="44.0" r="2.6" fill="#e0a23a"><title>9: 2 raised, 2 lowered, 2 refused</title></circle><circle cx="565.3" cy="37.0" r="2.6" fill="#e0a23a"><title>9: 2 raised, 2 lowered, 2 refused</title></circle><rect x="580.5" y="50.0" width="12.4" height="21.0" rx="2.5" fill="#1f9d6b"><title>10: 2 raised, 2 lowered, 2 refused</title></rect><rect x="580.5" y="73.0" width="12.4" height="21.0" rx="2.5" fill="#c8546d"><title>10: 2 raised, 2 lowered, 2 refused</title></rect><circle cx="586.7" cy="44.0" r="2.6" fill="#e0a23a"><title>10: 2 raised, 2 lowered, 2 refused</title></circle><circle cx="586.7" cy="37.0" r="2.6" fill="#e0a23a"><title>10: 2 raised, 2 lowered, 2 refused</title></circle><rect x="601.8" y="17.0" width="12.4" height="54.0" rx="2.5" fill="#1f9d6b"><title>11: 5 raised, 6 lowered, 1 refused</title></rect><rect x="601.8" y="73.0" width="12.4" height="65.0" rx="2.5" fill="#c8546d"><title>11: 5 raised, 6 lowered, 1 refused</title></rect><circle cx="608.0" cy="11.0" r="2.6" fill="#e0a23a"><title>11: 5 raised, 6 lowered, 1 refused</title></circle><rect x="623.1" y="39.0" width="12.4" height="32.0" rx="2.5" fill="#1f9d6b"><title>12 Dec: 3 raised, 2 lowered, 0 refused</title></rect><rect x="623.1" y="73.0" width="12.4" height="21.0" rx="2.5" fill="#c8546d"><title>12 Dec: 3 raised, 2 lowered, 0 refused</title></rect><text x="635.5" y="146" text-anchor="end" class="ax">today</text><text x="640" y="12" text-anchor="end" class="ax">up: raised</text><text x="640" y="150" text-anchor="end" class="ax">down: lowered</text></svg></div>
+  </div>
+  <div class="tools"><div class="sin">&#9906;&nbsp; Search the history…</div><div class="kchips"><a href="#" class="kc on k-all" title="Opens History kept to Everything">Everything <em>690</em></a><a href="#" class="kc k-raised" title="Opens History kept to Raised">Raised <em>592</em></a><a href="#" class="kc k-dropped" title="Opens History kept to Lowered">Lowered <em>68</em></a><a href="#" class="kc k-refused" title="Opens History kept to Refused">Refused <em>29</em></a><a href="#" class="kc k-undone" title="Opens History kept to Taken back">Taken back <em>1</em></a><a href="#" class="kc k-closed" title="Opens History kept to Closed">Closed <em>0</em></a><a href="#" class="kc k-expired" title="Opens History kept to Expired">Expired <em>0</em></a></div></div>
+  <div class="hlist">
+      <div class="hr">
+        <span class="hb h-raised"><span class="lc l3">3</span></span>
+        <div class="hx"><div><span class="kp k-raised">Raised</span><span class="kp k-anyway">anyway</span><b>Weekly link check</b><span class="muted"> · Raised from level 2 to level 3 without full evidence</span></div><span class="hy">Raised without full evidence: link checks are reviewed by hand this week. Not on record: Representative runs. By you.</span></div>
+        <span class="hs site">local-store</span>
+        <span class="hw mono">today 15:41</span>
+      </div>
+      <div class="hr">
+        <span class="hb h-dropped"><span class="lc l1">1</span></span>
+        <div class="hx"><div><span class="kp k-dropped">Lowered</span><b>Fix an issue</b><span class="muted"> · Lowered from level 2 to level 1</span></div><span class="hy">By itself: 3 runs in a row failed.</span></div>
+        <span class="hs site">local-store</span>
+        <span class="hw mono">11 Dec 17:26</span>
+      </div>
+      <div class="hr">
+        <span class="hb h-refused"><span class="lc l2">2</span></span>
+        <div class="hx"><div><span class="kp k-refused">Refused</span><b>Refund small orders</b><span class="muted"> · Asked for level 3, refused</span></div><span class="hy">Refused by Alex Brandt: No tested undo for a refund. It stays at level 2.</span></div>
+        <span class="hs site">local-store</span>
+        <span class="hw mono">11 Dec 14:29</span>
+      </div>
+      <div class="hr">
+        <span class="hb h-dropped"><span class="lc l2">2</span></span>
+        <div class="hx"><div><span class="kp k-dropped">Lowered</span><b>Summarize newsletter signups</b><span class="muted"> · Lowered from level 3 to level 2</span></div><span class="hy">By itself: the raise ended on 11 Dec.</span></div>
+        <span class="hs site">local-store</span>
+        <span class="hw mono">11 Dec 14:29</span>
+      </div>
+      <div class="hr">
+        <span class="hb h-raised"><span class="lc l4">4</span></span>
+        <div class="hx"><div><span class="kp k-raised">Raised</span><b>Index failed payments</b><span class="muted"> · Raised from level 3 to level 4</span></div><span class="hy">Approved by Alex Brandt after 32 clean runs. It ran for weeks without a wrong action.</span></div>
+        <span class="hs site">local-store</span>
+        <span class="hw mono">11 Dec 14:29</span>
+      </div>
+      <div class="hr">
+        <span class="hb h-dropped"><span class="lc l1">1</span></span>
+        <div class="hx"><div><span class="kp k-dropped">Lowered</span><b>Draft new products</b><span class="muted"> · Lowered from level 2 to level 1</span></div><span class="hy">A check started to fail. · Alex Brandt</span></div>
+        <span class="hs site">local-store</span>
+        <span class="hw mono">11 Dec 14:29</span>
+      </div>
+      <div class="hr">
+        <span class="hb h-raised"><span class="lc l3">3</span></span>
+        <div class="hx"><div><span class="kp k-raised">Raised</span><b>Translate search terms</b><span class="muted"> · Raised from level 2 to level 3</span></div><span class="hy">Approved by Alex Brandt after 30 clean runs.</span></div>
+        <span class="hs site">local-store</span>
+        <span class="hw mono">11 Dec 14:29</span>
+      </div>
+      <div class="hr">
+        <span class="hb h-raised"><span class="lc l3">3</span></span>
+        <div class="hx"><div><span class="kp k-raised">Raised</span><b>Report new products</b><span class="muted"> · Raised from level 2 to level 3</span></div><span class="hy">Approved by Alex Brandt. Its record held at level 2: every run ended well.</span></div>
+        <span class="hs site">local-store</span>
+        <span class="hw mono">2 Dec 03:14</span>
+      </div></div>
+  <div class="foot"><span class="muted">Showing 1–8 of 690 · 20 a page</span><a href="#" class="btn sm" title="Loads the next 20">Load more</a></div>
+</section>
+        <div class="col">
+<section class="card how" id="how">
+  <div class="ch"><div><h2>How levels work</h2><p class="muted">The engine decides at run time from what a step does. A prompt cannot change it.</p></div></div>
+  <div class="mx">
+    <div class="mxh"><span class="mk"></span><span class="mh"><span class="lc l1 sm">1</span></span><span class="mh"><span class="lc l2 sm">2</span></span><span class="mh"><span class="lc l3 sm">3</span></span><span class="mh"><span class="lc l4 sm">4</span></span></div>
+    
+      <a href="#" class="mr" title="Opens what counts as Read, with this month's numbers">
+        <span class="mk"><b>Read</b><em>search, fetch, list</em></span><span class="cell c-wait" title="Waits">Waits</span><span class="cell c-run" title="Runs">Runs</span><span class="cell c-run" title="Runs">Runs</span><span class="cell c-aft" title="Runs, reports after">Runs, reports after</span>
+        <span class="mm"><div class="kbar"><i class="k-ask" style="flex:1375 0 0" title="1,375 asked a person first"></i><i class="k-ref" style="flex:15 0 0;min-width:3px" title="15 a person refused"></i><i class="k-oth" style="flex:6944 0 0" title="6,944 other calls"></i></div><em>8,334 calls · <b class="a">1,375</b> asked · <b class="r">15</b> refused</em></span>
+      </a>
+      <a href="#" class="mr" title="Opens what counts as Change it can undo, with this month's numbers">
+        <span class="mk"><b>Change it can undo</b><em>save a draft, add a tag</em></span><span class="cell c-wait" title="Waits">Waits</span><span class="cell c-run" title="Runs">Runs</span><span class="cell c-run" title="Runs">Runs</span><span class="cell c-aft" title="Runs, reports after">Runs, reports after</span>
+        <span class="mm"><div class="kbar"><i class="k-ask" style="flex:383 0 0" title="383 asked a person first"></i><i class="k-ref" style="flex:0.0001 0 0;min-width:0px" title="0 a person refused"></i><i class="k-oth" style="flex:1690 0 0" title="1,690 other calls"></i></div><em>2,073 calls · <b class="a">383</b> asked</em></span>
+      </a>
+      <a href="#" class="mr" title="Opens what counts as Outside action, with this month's numbers">
+        <span class="mk"><b>Outside action</b><em>send a message, open a pull request</em></span><span class="cell c-wait" title="Waits">Waits</span><span class="cell c-wait" title="Waits">Waits</span><span class="cell c-uns" title="Waits, for now">Waits, for now</span><span class="cell c-aft" title="Runs, reports after">Runs, reports after</span>
+        <span class="mm"><div class="kbar"><i class="k-ask" style="flex:3619 0 0" title="3,619 asked a person first"></i><i class="k-ref" style="flex:54 0 0;min-width:3px" title="54 a person refused"></i><i class="k-oth" style="flex:722 0 0" title="722 other calls"></i></div><em>4,395 calls · <b class="a">3,619</b> asked · <b class="r">54</b> refused</em></span>
+      </a>
+      <a href="#" class="mr" title="Opens what counts as Permanent change, with this month's numbers">
+        <span class="mk"><b>Permanent change</b><em>publish, merge, send money back</em></span><span class="cell c-wait" title="Waits">Waits</span><span class="cell c-wait" title="Waits">Waits</span><span class="cell c-uns" title="Waits, for now">Waits, for now</span><span class="cell c-aft" title="Runs, reports after">Runs, reports after</span>
+        <span class="mm"><div class="kbar"><i class="k-ask" style="flex:3341 0 0" title="3,341 asked a person first"></i><i class="k-ref" style="flex:58 0 0;min-width:3px" title="58 a person refused"></i><i class="k-oth" style="flex:871 0 0" title="871 other calls"></i></div><em>4,270 calls · <b class="a">3,341</b> asked · <b class="r">58</b> refused</em></span>
+      </a>
+  </div>
+  <div class="klegend"><span><i class="k-ask"></i>asked a person first</span><span><i class="k-ref"></i>a person refused</span><span><i class="k-oth"></i>other calls</span></div>
+  <div class="risks"><span class="rkl"><b>Risk classes</b><em>wait for a person at every level · cards this month</em></span><div><a href="#" class="rk" title="Opens this risk class: what it covers and its cards this month">&#9888; Sign-in <em>966</em></a><a href="#" class="rk" title="Opens this risk class: what it covers and its cards this month">&#9888; Payments <em>763</em></a><a href="#" class="rk" title="Opens this risk class: what it covers and its cards this month">&#9888; Migrations <em>993</em></a><a href="#" class="rk" title="Opens this risk class: what it covers and its cards this month">&#9888; Production <em>943</em></a><a href="#" class="rk" title="Opens this risk class: what it covers and its cards this month">&#9888; Delete <em>1,057</em></a></div></div>
+</section>
+<section class="never" id="never">
+  <div class="nh"><span><svg width="15" height="15" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg> Never allowed, at any level</span>
+    <a href="#" class="btn inv sm" title="Opens the Add a rule form">+ Add a rule</a></div>
+  <p>No workflow may run these, whatever a person or a prompt says. The engine checks them before every step.</p>
+  <div class="nl"><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">pay:*:refund</span><em class="site dk">scale-shop</em><span class="nc">refused <b>41</b> times this month</span></a><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">blog:*:destroy</span><em class="site dk">scale-shop</em><span class="nc">refused <b>37</b> times this month</span></a><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">installer:library:uninstall</span><em class="site dk">scale-shop</em><span class="nc">refused <b>16</b> times this month</span></a><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">installer:library:uninstall</span><em class="site dk">local-store</em><span class="nc">refused <b>6</b> times this month</span></a><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">blog:*:destroy</span><em class="site dk">scale-site-08</em><span class="nc">refused <b>2</b> times this month</span></a></div>
+  <div class="nf"><span>Showing 5 of 18 rules · most refused first</span><a href="#" title="Loads the next rules">Show more</a></div>
+</section></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="label">PHONE · 390 · THE PAGE, A REQUEST OPENED AS A SHEET, AND THE RULES PART</div>
+<div class="phones">
+<div class="phone">
+  <div class="pbar-top"><span class="hb">&#9776;</span><b>Autonomy levels</b><span class="pp">All sites</span></div>
+  <div class="pscroll">
+    <p class="lead sm">How much each workflow may do without asking you.</p>
+    <div class="jump"><a class="on">Levels</a><a>Requests</a><a>History</a><a>Rules</a></div>
+    <div class="chips"><a class="chip ok"><b>30</b> raised</a><a class="chip bad"><b>14</b> dropped</a><a class="chip warn"><b>349</b> ask</a></div>
+    <div class="pstairs">
+    <a href="#" class="pst l1" style="margin-left:0px"><span class="mono">L1</span><b>Assist</b><em>335</em><svg class="stair" width="22" height="14" viewBox="0 0 22 14"><rect x="0" y="9" width="4" height="5" rx="1" class="on"/><rect x="6" y="6" width="4" height="8" rx="1" class="off"/><rect x="12" y="3" width="4" height="11" rx="1" class="off"/><rect x="18" y="0" width="4" height="14" rx="1" class="off"/></svg></a>
+    <a href="#" class="pmv" style="margin-left:18px">↗ <b>73</b> ask 1→2</a>
+    <a href="#" class="pst l2" style="margin-left:14px"><span class="mono">L2</span><b>Supervised</b><em>853</em><svg class="stair" width="22" height="14" viewBox="0 0 22 14"><rect x="0" y="9" width="4" height="5" rx="1" class="on"/><rect x="6" y="6" width="4" height="8" rx="1" class="on"/><rect x="12" y="3" width="4" height="11" rx="1" class="off"/><rect x="18" y="0" width="4" height="14" rx="1" class="off"/></svg></a>
+    <a href="#" class="pmv" style="margin-left:32px">↗ <b>197</b> ask 2→3</a>
+    <a href="#" class="pst l3" style="margin-left:28px"><span class="mono">L3</span><b>Trusted</b><em>338</em><svg class="stair" width="22" height="14" viewBox="0 0 22 14"><rect x="0" y="9" width="4" height="5" rx="1" class="on"/><rect x="6" y="6" width="4" height="8" rx="1" class="on"/><rect x="12" y="3" width="4" height="11" rx="1" class="on"/><rect x="18" y="0" width="4" height="14" rx="1" class="off"/></svg></a>
+    <a href="#" class="pmv" style="margin-left:46px">↗ <b>79</b> ask 3→4</a>
+    <a href="#" class="pst l4" style="margin-left:42px"><span class="mono">L4</span><b>Autonomous</b><em>94</em><svg class="stair dk" width="22" height="14" viewBox="0 0 22 14"><rect x="0" y="9" width="4" height="5" rx="1" class="on"/><rect x="6" y="6" width="4" height="8" rx="1" class="on"/><rect x="12" y="3" width="4" height="11" rx="1" class="on"/><rect x="18" y="0" width="4" height="14" rx="1" class="on"/></svg></a>
+    </div>
+    <div class="strip"><i class="l1" style="flex:335 0 0"></i><i class="l2" style="flex:853 0 0"></i><i class="l3" style="flex:338 0 0"></i><i class="l4" style="flex:94 0 0"></i></div>
+    <h3>Asking to go up <span class="count">349</span></h3>
+    <div class="sbar" style="height:10px"><a href="#" class="seg s-ready" style="flex:174 0 0" title="Ready to raise: 174 — opens Requests kept to it"></a><a href="#" class="seg s-checks" style="flex:173 0 0" title="Needs checks: 173 — opens Requests kept to it"></a><a href="#" class="seg s-runs" style="flex:2 0 0" title="Needs runs: 2 — opens Requests kept to it"></a></div>
+    <div class="legend sm"><a class="lg"><i class="s-ready"></i><b>174</b> ready to raise</a><a class="lg"><i class="s-checks"></i><b>173</b> needs checks</a><a class="lg"><i class="s-runs"></i><b>2</b> needs runs</a><a class="lg close"><i></i><b>15</b> close in 7 days</a></div>
+    <div class="sin">&#9906;&nbsp; Search a workflow…</div>
+    
+    <a href="#" class="prq"><div class="t"><b>Scale Review redirects 6</b><span class="move"><span class="lc l1 sm">1</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l2 sm">2</span></span></div><span class="muted"><em class="site">scale-shop</em> · Scale Ines</span>
+      <div class="pm"><span class="meter" title="Runs: 31 of 30"><span class="mt"><b>Runs</b><em>31<small>/30</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Row: 21 of 20"><span class="mt"><b>Row</b><em>21<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 1 of 1"><span class="mt"><b>Checks</b><em>1<small>/1</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span></div><span class="pill ok">Ready to raise</span></a>
+    <a href="#" class="prq"><div class="t"><b>Archive release notes</b><span class="move"><span class="lc l3 sm">3</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l4 sm">4</span></span></div><span class="muted"><em class="site">local-store</em> · Master</span>
+      <div class="pm"><span class="meter" title="Runs: 52 of 30"><span class="mt"><b>Runs</b><em>52<small>/30</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Row: 52 of 20"><span class="mt"><b>Row</b><em>52<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 0 of 5"><span class="mt"><b>Checks</b><em>0<small>/5</small></em></span><span class="bar"><i class="warn" style="width:0%"></i></span></span></div><span class="pill warn">Needs 5 more checks</span></a>
+    <a href="#" class="prq cur"><div class="t"><b>Publish product pages</b><span class="move"><span class="lc l2 sm">2</span><svg width="14" height="10" viewBox="0 0 14 10"><path d="M1 5h11M8 1l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg><span class="lc l3 sm">3</span></span></div><span class="muted"><em class="site">local-store</em> · Lena Fischer</span>
+      <div class="pm"><span class="meter" title="Runs: 24 of 30"><span class="mt"><b>Runs</b><em>24<small>/30</small></em></span><span class="bar"><i class="warn" style="width:80%"></i></span></span><span class="meter" title="Row: 24 of 20"><span class="mt"><b>Row</b><em>24<small>/20</small></em></span><span class="bar"><i class="ok" style="width:100%"></i></span></span><span class="meter" title="Checks: 2 of 3"><span class="mt"><b>Checks</b><em>2<small>/3</small></em></span><span class="bar"><i class="warn" style="width:67%"></i></span></span></div><span class="pill mute">Needs 6 more runs</span></a>
+    <a class="btn wide sm">Load more</a>
+    <h3>History</h3>
+    <div class="ph30"><svg class="hchart" viewBox="0 0 340 150" width="100%" preserveAspectRatio="none" role="img" aria-label="Raises and drops, last 30 days"><line x1="0" x2="340" y1="72" y2="72" stroke="#d6d3cb" stroke-width="1"/><line x1="0" x2="340" y1="50" y2="50" stroke="#f0efea"/><line x1="0" x2="340" y1="94" y2="94" stroke="#f0efea"/><line x1="0" x2="340" y1="28" y2="28" stroke="#f0efea"/><line x1="0" x2="340" y1="116" y2="116" stroke="#f0efea"/><line x1="0" x2="340" y1="6" y2="6" stroke="#f0efea"/><line x1="0" x2="340" y1="138" y2="138" stroke="#f0efea"/><circle cx="5.7" cy="66.0" r="2.6" fill="#e0a23a"><title>13 Nov: 0 raised, 0 lowered, 1 refused</title></circle><text x="2.4" y="146" text-anchor="start" class="ax">13 Nov</text><rect x="13.7" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>14: 1 raised, 0 lowered, 0 refused</title></rect><rect x="25.0" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>15: 1 raised, 0 lowered, 0 refused</title></rect><rect x="36.4" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>16: 1 raised, 0 lowered, 0 refused</title></rect><rect x="47.7" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>17: 2 raised, 0 lowered, 0 refused</title></rect><rect x="70.4" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>19: 1 raised, 0 lowered, 1 refused</title></rect><circle cx="73.7" cy="55.0" r="2.6" fill="#e0a23a"><title>19: 1 raised, 0 lowered, 1 refused</title></circle><rect x="81.7" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>20: 1 raised, 0 lowered, 1 refused</title></rect><circle cx="85.0" cy="55.0" r="2.6" fill="#e0a23a"><title>20: 1 raised, 0 lowered, 1 refused</title></circle><text x="85.0" y="146" text-anchor="middle" class="ax">20</text><rect x="93.0" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>21: 1 raised, 0 lowered, 1 refused</title></rect><circle cx="96.3" cy="55.0" r="2.6" fill="#e0a23a"><title>21: 1 raised, 0 lowered, 1 refused</title></circle><rect x="104.4" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>22: 1 raised, 0 lowered, 0 refused</title></rect><circle cx="119.0" cy="66.0" r="2.6" fill="#e0a23a"><title>23: 0 raised, 0 lowered, 1 refused</title></circle><rect x="127.0" y="39.0" width="6.6" height="32.0" rx="2.5" fill="#1f9d6b"><title>24: 3 raised, 0 lowered, 0 refused</title></rect><rect x="149.7" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>26: 2 raised, 0 lowered, 1 refused</title></rect><circle cx="153.0" cy="44.0" r="2.6" fill="#e0a23a"><title>26: 2 raised, 0 lowered, 1 refused</title></circle><rect x="161.0" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>27: 1 raised, 0 lowered, 0 refused</title></rect><text x="164.3" y="146" text-anchor="middle" class="ax">27</text><rect x="172.4" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>28: 1 raised, 0 lowered, 0 refused</title></rect><rect x="183.7" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>29: 2 raised, 0 lowered, 0 refused</title></rect><rect x="195.0" y="17.0" width="6.6" height="54.0" rx="2.5" fill="#1f9d6b"><title>30: 5 raised, 0 lowered, 0 refused</title></rect><rect x="206.4" y="28.0" width="6.6" height="43.0" rx="2.5" fill="#1f9d6b"><title>1 Dec: 4 raised, 0 lowered, 2 refused</title></rect><circle cx="209.7" cy="22.0" r="2.6" fill="#e0a23a"><title>1 Dec: 4 raised, 0 lowered, 2 refused</title></circle><circle cx="209.7" cy="15.0" r="2.6" fill="#e0a23a"><title>1 Dec: 4 raised, 0 lowered, 2 refused</title></circle><text x="209.7" y="146" text-anchor="middle" class="ax">1 Dec</text><rect x="217.7" y="39.0" width="6.6" height="32.0" rx="2.5" fill="#1f9d6b"><title>2: 3 raised, 1 lowered, 2 refused</title></rect><rect x="217.7" y="73.0" width="6.6" height="10.0" rx="2.5" fill="#c8546d"><title>2: 3 raised, 1 lowered, 2 refused</title></rect><circle cx="221.0" cy="33.0" r="2.6" fill="#e0a23a"><title>2: 3 raised, 1 lowered, 2 refused</title></circle><circle cx="221.0" cy="26.0" r="2.6" fill="#e0a23a"><title>2: 3 raised, 1 lowered, 2 refused</title></circle><rect x="229.0" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>3: 2 raised, 3 lowered, 0 refused</title></rect><rect x="229.0" y="73.0" width="6.6" height="32.0" rx="2.5" fill="#c8546d"><title>3: 2 raised, 3 lowered, 0 refused</title></rect><rect x="240.4" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>4: 2 raised, 3 lowered, 0 refused</title></rect><rect x="240.4" y="73.0" width="6.6" height="32.0" rx="2.5" fill="#c8546d"><title>4: 2 raised, 3 lowered, 0 refused</title></rect><rect x="251.7" y="61.0" width="6.6" height="10.0" rx="2.5" fill="#1f9d6b"><title>5: 1 raised, 3 lowered, 0 refused</title></rect><rect x="251.7" y="73.0" width="6.6" height="32.0" rx="2.5" fill="#c8546d"><title>5: 1 raised, 3 lowered, 0 refused</title></rect><text x="255.0" y="146" text-anchor="middle" class="ax">5</text><rect x="263.0" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>6: 2 raised, 2 lowered, 0 refused</title></rect><rect x="263.0" y="73.0" width="6.6" height="21.0" rx="2.5" fill="#c8546d"><title>6: 2 raised, 2 lowered, 0 refused</title></rect><rect x="274.4" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>7: 2 raised, 2 lowered, 2 refused</title></rect><rect x="274.4" y="73.0" width="6.6" height="21.0" rx="2.5" fill="#c8546d"><title>7: 2 raised, 2 lowered, 2 refused</title></rect><circle cx="277.7" cy="44.0" r="2.6" fill="#e0a23a"><title>7: 2 raised, 2 lowered, 2 refused</title></circle><circle cx="277.7" cy="37.0" r="2.6" fill="#e0a23a"><title>7: 2 raised, 2 lowered, 2 refused</title></circle><rect x="285.7" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>8: 2 raised, 2 lowered, 2 refused</title></rect><rect x="285.7" y="73.0" width="6.6" height="21.0" rx="2.5" fill="#c8546d"><title>8: 2 raised, 2 lowered, 2 refused</title></rect><circle cx="289.0" cy="44.0" r="2.6" fill="#e0a23a"><title>8: 2 raised, 2 lowered, 2 refused</title></circle><circle cx="289.0" cy="37.0" r="2.6" fill="#e0a23a"><title>8: 2 raised, 2 lowered, 2 refused</title></circle><rect x="297.0" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>9: 2 raised, 2 lowered, 2 refused</title></rect><rect x="297.0" y="73.0" width="6.6" height="21.0" rx="2.5" fill="#c8546d"><title>9: 2 raised, 2 lowered, 2 refused</title></rect><circle cx="300.3" cy="44.0" r="2.6" fill="#e0a23a"><title>9: 2 raised, 2 lowered, 2 refused</title></circle><circle cx="300.3" cy="37.0" r="2.6" fill="#e0a23a"><title>9: 2 raised, 2 lowered, 2 refused</title></circle><rect x="308.4" y="50.0" width="6.6" height="21.0" rx="2.5" fill="#1f9d6b"><title>10: 2 raised, 2 lowered, 2 refused</title></rect><rect x="308.4" y="73.0" width="6.6" height="21.0" rx="2.5" fill="#c8546d"><title>10: 2 raised, 2 lowered, 2 refused</title></rect><circle cx="311.7" cy="44.0" r="2.6" fill="#e0a23a"><title>10: 2 raised, 2 lowered, 2 refused</title></circle><circle cx="311.7" cy="37.0" r="2.6" fill="#e0a23a"><title>10: 2 raised, 2 lowered, 2 refused</title></circle><rect x="319.7" y="17.0" width="6.6" height="54.0" rx="2.5" fill="#1f9d6b"><title>11: 5 raised, 6 lowered, 1 refused</title></rect><rect x="319.7" y="73.0" width="6.6" height="65.0" rx="2.5" fill="#c8546d"><title>11: 5 raised, 6 lowered, 1 refused</title></rect><circle cx="323.0" cy="11.0" r="2.6" fill="#e0a23a"><title>11: 5 raised, 6 lowered, 1 refused</title></circle><rect x="331.0" y="39.0" width="6.6" height="32.0" rx="2.5" fill="#1f9d6b"><title>12 Dec: 3 raised, 2 lowered, 0 refused</title></rect><rect x="331.0" y="73.0" width="6.6" height="21.0" rx="2.5" fill="#c8546d"><title>12 Dec: 3 raised, 2 lowered, 0 refused</title></rect><text x="337.6" y="146" text-anchor="end" class="ax">today</text><text x="340" y="12" text-anchor="end" class="ax">up: raised</text><text x="340" y="150" text-anchor="end" class="ax">down: lowered</text></svg></div>
+    <div class="p3"><span class="ok"><b>53</b> raised</span><span class="bad"><b>28</b> lowered</span><span class="warn"><b>19</b> refused</span></div>
+    
+    <div class="phr"><span class="hb h-dropped"><span class="lc l1 sm">1</span></span><div><b>Fix an issue</b><span class="muted">Lowered 2→1 · 11 Dec 17:26</span></div></div>
+    <div class="phr"><span class="hb h-refused"><span class="lc l2 sm">2</span></span><div><b>Refund small orders</b><span class="muted">Refused 2→3 · 11 Dec 14:29</span></div></div>
+    <div class="phr"><span class="hb h-dropped"><span class="lc l2 sm">2</span></span><div><b>Summarize newsletter signups</b><span class="muted">Lowered 3→2 · 11 Dec 14:29</span></div></div>
+    <div class="phr"><span class="hb h-raised"><span class="lc l4 sm">4</span></span><div><b>Index failed payments</b><span class="muted">Raised 3→4 · 11 Dec 14:29</span></div></div>
+    <a class="btn wide sm">Load more</a>
+  </div>
+</div>
+<div class="phone">
+  <div class="pbar-top"><span class="hb">&#10005;</span><b>Request</b><span class="pp">local-store</span></div>
+  <div class="pscroll sheet">
+<aside class="card panel ph" id="panel">
+  <div class="pht">
+    <span class="picon"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M4 18l6-6 4 4 6-8" fill="none" stroke="#8a5a00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M15 8h5v5" fill="none" stroke="#8a5a00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <div class="ptt"><span class="mono kick">ASKS TO GO UP · LOCAL-STORE</span><b>Publish product pages</b><span class="muted">Asked by Lena Fischer · 10 Dec 14:29 · Content</span></div>
+    <div class="bigmove"><span class="lc l2">2</span><span>›</span><span class="lc l3">3</span></div>
+  </div>
+  <blockquote>“It ran for weeks without a wrong action, and every card it asked was approved.”</blockquote>
+
+  <div class="sect"><span>What we measured</span><em class="mono">site rule · 30 · 20 · 3 days</em></div>
+  <div class="rings">
+    <div class="ring">
+  <svg width="58" height="58" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" fill="none" stroke="#efede7" stroke-width="5"/>
+  <circle cx="26" cy="26" r="22" fill="none" stroke="#e0a23a" stroke-width="5" stroke-linecap="round" stroke-dasharray="110.6 138.2" transform="rotate(-90 26 26)"/>
+  <text x="26" y="30" text-anchor="middle" class="rt">24</text></svg>
+  <div><b>24 of 30</b><span>runs at level 2</span></div></div>
+    <div class="ring">
+  <svg width="58" height="58" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" fill="none" stroke="#efede7" stroke-width="5"/>
+  <circle cx="26" cy="26" r="22" fill="none" stroke="#1f9d6b" stroke-width="5" stroke-linecap="round" stroke-dasharray="138.2 138.2" transform="rotate(-90 26 26)"/>
+  <text x="26" y="30" text-anchor="middle" class="rt">24</text></svg>
+  <div><b>24 of 20</b><span>in a row, well</span></div></div>
+    <div class="ring">
+  <svg width="58" height="58" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" fill="none" stroke="#efede7" stroke-width="5"/>
+  <circle cx="26" cy="26" r="22" fill="none" stroke="#1f9d6b" stroke-width="5" stroke-linecap="round" stroke-dasharray="138.2 138.2" transform="rotate(-90 26 26)"/>
+  <text x="26" y="30" text-anchor="middle" class="rt">12</text></svg>
+  <div><b>12 of 3</b><span>days they spread over</span></div></div>
+    <div class="ring">
+  <svg width="58" height="58" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22" fill="none" stroke="#efede7" stroke-width="5"/>
+  <circle cx="26" cy="26" r="22" fill="none" stroke="#1f9d6b" stroke-width="5" stroke-linecap="round" stroke-dasharray="138.2 138.2" transform="rotate(-90 26 26)"/>
+  <text x="26" y="30" text-anchor="middle" class="rt">&#10003;</text></svg>
+  <div><b>0 failed</b><span>in the last 7 days</span></div></div>
+  </div>
+
+  <div class="sect"><span>Your checklist for level 3</span><em class="mono warn">2 of 3 on record</em></div>
+  <div class="pbar"><i style="width:66.6%"></i></div>
+  <div class="gate"><div class="gl ok"><span class="tick ok"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><b>Scope, and what stays out</b><span>It reads and changes its own records only. Pages, payments and people stay out.</span><em>Lena Fischer, today</em></div><a href="#" class="mini ghost" title="Takes this line off the record (asks first)">Take it off</a></div><div class="gl ok"><span class="tick ok"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M2.5 6.2l2.3 2.3 4.7-5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg></span><div><b>Failure modes, and how each is caught</b><span>3 listed: a wrong match, a missing record, a timeout. Each stops the run and tells the owner.</span><em>Lena Fischer, today</em></div><a href="#" class="mini ghost" title="Takes this line off the record (asks first)">Take it off</a></div><div class="gl no"><span class="tick no"><svg width="12" height="12" viewBox="0 0 12 12"><path d="M3.5 3.5l5 5M8.5 3.5l-5 5" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round"/></svg></span><div><b>A tested undo</b><span>Not on record yet. A way back that someone has really tried since the last change.</span></div><a href="#" class="mini" title="Opens the record window for this check">Check it</a></div></div>
+
+  <div class="ends"><span><b>If raised today</b> it holds level 3 until <b>12 Mar</b> (no end date on record: three months).</span><span>Unanswered, this request closes by itself on <b>9 Jan</b>.</span></div>
+  <div class="pact">
+    <span class="btn wide dis" title="Raise needs every line: 6 more runs and a tested undo">Raise to level 3 · needs 6 more runs</span>
+    <div class="two">
+      <a href="#" class="btn primary" title="Opens Raise anyway: a reason is required; kept in History with the missing lines">Raise anyway, with a reason</a>
+      <a href="#" class="btn" title="Opens Refuse: asks why">Refuse</a>
+    </div>
+    <p class="muted sm">Every answer shows <b>Undo</b> for 30 seconds. A raise without full evidence is kept in History with your reason and the lines that were missing.</p>
+  </div>
+  <div class="plinks"><a href="#" title="Shows every number and all eight gate lines">Show details</a><a href="#" title="Opens Runs kept to this workflow">Its 24 runs</a><a href="#" title="Opens the workflow's Trust tab">Open the workflow</a></div>
+</aside></div>
+</div>
+<div class="phone">
+  <div class="pbar-top"><span class="hb">&#9776;</span><b>Autonomy levels</b><span class="pp">All sites</span></div>
+  <div class="pscroll">
+    <div class="jump"><a>Levels</a><a>Requests</a><a>History</a><a class="on">Rules</a></div>
+    <h3>How levels work</h3>
+    <div class="pk"><div class="t"><b>Read</b><em>8,334 calls · 1,375 asked</em></div><div class="kbar"><i class="k-ask" style="flex:1375 0 0" title="1,375 asked a person first"></i><i class="k-ref" style="flex:15 0 0;min-width:3px" title="15 a person refused"></i><i class="k-oth" style="flex:6944 0 0" title="6,944 other calls"></i></div><div class="pcells"><span class="cell c-wait">1 · Waits</span><span class="cell c-run">2 · Runs</span><span class="cell c-run">3 · Runs</span><span class="cell c-aft">4 · Reports after</span></div></div><div class="pk"><div class="t"><b>Change it can undo</b><em>2,073 calls · 383 asked</em></div><div class="kbar"><i class="k-ask" style="flex:383 0 0" title="383 asked a person first"></i><i class="k-ref" style="flex:0.0001 0 0;min-width:0px" title="0 a person refused"></i><i class="k-oth" style="flex:1690 0 0" title="1,690 other calls"></i></div><div class="pcells"><span class="cell c-wait">1 · Waits</span><span class="cell c-run">2 · Runs</span><span class="cell c-run">3 · Runs</span><span class="cell c-aft">4 · Reports after</span></div></div><div class="pk"><div class="t"><b>Outside action</b><em>4,395 calls · 3,619 asked</em></div><div class="kbar"><i class="k-ask" style="flex:3619 0 0" title="3,619 asked a person first"></i><i class="k-ref" style="flex:54 0 0;min-width:3px" title="54 a person refused"></i><i class="k-oth" style="flex:722 0 0" title="722 other calls"></i></div><div class="pcells"><span class="cell c-wait">1 · Waits</span><span class="cell c-wait">2 · Waits</span><span class="cell c-uns">3 · Waits, for now</span><span class="cell c-aft">4 · Reports after</span></div></div><div class="pk"><div class="t"><b>Permanent change</b><em>4,270 calls · 3,341 asked</em></div><div class="kbar"><i class="k-ask" style="flex:3341 0 0" title="3,341 asked a person first"></i><i class="k-ref" style="flex:58 0 0;min-width:3px" title="58 a person refused"></i><i class="k-oth" style="flex:871 0 0" title="871 other calls"></i></div><div class="pcells"><span class="cell c-wait">1 · Waits</span><span class="cell c-wait">2 · Waits</span><span class="cell c-uns">3 · Waits, for now</span><span class="cell c-aft">4 · Reports after</span></div></div>
+    <div class="risks sm"><a class="rk">&#9888; Sign-in <em>966</em></a><a class="rk">&#9888; Payments <em>763</em></a><a class="rk">&#9888; Migrations <em>993</em></a><a class="rk">&#9888; Production <em>943</em></a><a class="rk">&#9888; Delete <em>1,057</em></a></div>
+    
+<section class="never" id="never">
+  <div class="nh"><span><svg width="15" height="15" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z" fill="none" stroke="currentColor" stroke-width="1.8"/></svg> Never allowed, at any level</span>
+    <a href="#" class="btn inv sm" title="Opens the Add a rule form">+ Add a rule</a></div>
+  <p>No workflow may run these, whatever a person or a prompt says. The engine checks them before every step.</p>
+  <div class="nl"><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">pay:*:refund</span><em class="site dk">scale-shop</em><span class="nc">refused <b>41</b> times this month</span></a><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">blog:*:destroy</span><em class="site dk">scale-shop</em><span class="nc">refused <b>37</b> times this month</span></a><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">installer:library:uninstall</span><em class="site dk">scale-shop</em><span class="nc">refused <b>16</b> times this month</span></a><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">installer:library:uninstall</span><em class="site dk">local-store</em><span class="nc">refused <b>6</b> times this month</span></a><a href="#" class="nr" title="Opens this rule: its last refusals and Lift this rule"><span class="mono">blog:*:destroy</span><em class="site dk">scale-site-08</em><span class="nc">refused <b>2</b> times this month</span></a></div>
+  <div class="nf"><span>Showing 5 of 18 rules · most refused first</span><a href="#" title="Loads the next rules">Show more</a></div>
+</section>
+  </div>
+</div></div>
+
+<div class="notes">
+  <section class="card"><h2>What every press opens (phase 2 wires each one)</h2><ul>
+    <li>A level card: Workflows kept to that level (<code>Routes.workflows_path(level: n)</code>).</li>
+    <li>An arrow between levels, or "By move": Requests kept to that move (a new <code>move</code> filter on the Requests table).</li>
+    <li>"30 raised this month" / "14 dropped by themselves": History at <code>?kind=raised</code> / <code>?kind=dropped&amp;by_itself=this_month</code>.</li>
+    <li>"349 ask to go up", a status segment or legend: Requests kept to that status (Ready, Needs checks, Needs runs, Closes within 7 days).</li>
+    <li>"Change the rule": Settings, Plugins, Autonomy levels.</li>
+    <li>A request row: its panel beside the list (a sheet on a phone). Check it, Take it off, Raise, Raise anyway with a reason, Refuse, Undo, Show details, Its runs, Open the workflow.</li>
+    <li>History: the 30-day numbers keep History to that kind; Search and the kind chips are the gervaz filters; Export writes the CSV in the background.</li>
+    <li>How levels work: a row opens its drawer (what counts, this month); a risk class opens its drawer.</li>
+    <li>Never allowed: a rule opens its drawer with Lift this rule; "+ Add a rule" opens the form; "Show more" pages the rules.</li>
+  </ul></section>
+  <section class="card"><h2>Where each number comes from (read on 2026-12-12, All sites)</h2><ul>
+    <li>Ladder 335 / 853 / 338 / 94 = 1,620 workflows not archived: <code>Page.head/1</code>, one aggregate.</li>
+    <li>349 open requests; by move 73 / 197 / 79: one grouped count of open level cards.</li>
+    <li>Status 174 ready / 173 need checks / 2 need runs; 15 close within 7 days: open level cards with the workflows' evidence.</li>
+    <li>This month 30 raised, 14 dropped by themselves: <code>Page.ledger_counts/2</code>. Last 30 days 53 raised, 28 lowered, 19 refused, by day: one grouped read of <code>LevelChange</code>.</li>
+    <li>History chips 690 / 592 / 68 / 29 / 1 / 0 / 0: every entry except "created".</li>
+    <li>How levels work, this month: step calls by kind, asked a person, refused (<code>Rules.month/2</code>); risk-class cards this month.</li>
+    <li>Never allowed: 18 rules, each with its refusals this month (<code>refused_since</code>).</li>
+    <li>The opened request: Publish product pages (local-store), 24 runs over 12 days, 24 in a row, 0 failed, scope and failure modes on record, no tested undo.</li>
+  </ul></section>
+</div>
+</body></html>
