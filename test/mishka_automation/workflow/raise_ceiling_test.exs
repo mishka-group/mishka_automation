@@ -223,6 +223,24 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
       assert fresh(ctx).level == 4
     end
 
+    test "a publisher with a ceiling may not raise anyway: the full evidence is needed", ctx do
+      {:ok, _asked} = ask(ctx, ctx.raiser)
+      card = card(ctx)
+
+      assert {:error, error} =
+               Scope.update(
+                 card,
+                 :answer,
+                 %{answer: %{"answer" => "approved"}, anyway: "Trust me"},
+                 ctx.raiser
+               )
+
+      assert Exception.message(error) =~
+               "Only a master or the site's owner may raise a workflow without full evidence."
+
+      assert fresh(ctx).level == 2
+    end
+
     test "a master raises past any ceiling", ctx do
       {:ok, _asked} = ask(ctx, ctx.master)
       card = ctx |> card() |> recorded(ctx.master)

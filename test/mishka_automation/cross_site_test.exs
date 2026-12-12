@@ -656,6 +656,23 @@ defmodule MishkaAutomation.CrossSiteTest do
            actor
          )
        end, control: false},
+      {Workflow, [:raise_level, :master_raise_level],
+       "raises a level on a request of another site",
+       fn actor, home, there ->
+         workflow = fresh(home, Workflow, home.workflow.id)
+
+         Scope.update(
+           workflow,
+           :raise_level,
+           %{
+             level: workflow.level + 1,
+             until: DateTime.add(DateTime.utc_now(), 10, :day),
+             request_id: there.level_card.id,
+             anyway: "Tried across sites"
+           },
+           actor
+         )
+       end},
       {Run, [:start, :master_start], "starts a workflow of another site",
        fn actor, home, there ->
          Scope.create(Run, :start, %{workflow_id: there.workflow.id}, actor, home.site.id)

@@ -207,6 +207,12 @@ defmodule MishkaAutomation.Wait do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :answer, :map, allow_nil?: false
+
+      argument :anyway, :string,
+        constraints: [max_length: 500],
+        description:
+          "On a request to go up: why a master or the site's owner raises it with a line of its gate missing."
+
       validate attribute_equals(:state, :open)
       validate attribute_equals(:kind, :decision)
       validate MishkaAutomation.Resources.Validations.MayAnswer
@@ -228,6 +234,12 @@ defmodule MishkaAutomation.Wait do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :answer, :map, allow_nil?: false
+
+      argument :anyway, :string,
+        constraints: [max_length: 500],
+        description:
+          "On a request to go up: why a master or the site's owner raises it with a line of its gate missing."
+
       validate attribute_equals(:state, :open)
       validate attribute_equals(:kind, :decision)
       validate MishkaAutomation.Resources.Validations.MayAnswer

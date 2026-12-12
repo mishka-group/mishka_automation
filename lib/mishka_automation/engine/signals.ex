@@ -134,6 +134,9 @@ defmodule MishkaAutomation.Engine.Signals do
 
       argument :evidence, :map, description: "The evidence on record at that moment."
       argument :until, :utc_datetime_usec, description: "When a raise ends."
+
+      argument :anyway, :string,
+        description: "Why a raise went ahead with a line of its gate missing; nil when none was."
     end
 
     signal :workflow_moved do

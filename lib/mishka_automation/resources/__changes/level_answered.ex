@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
       (`evidence["until_before"]`), which taking the raise back gives back
       (`MishkaAutomation.Resources.Changes.UndoLevelAnswer`). With a line the move needs not on
       record (`MishkaAutomation.Workflow.Trust.required_lines/2`, the site's checks for the level
-      it asks for) the answer is refused: a promotion without evidence is refused;
+      it asks for) the answer is refused: a promotion without evidence is refused, unless a
+      master or the site's owner gives why (`anyway`, `MishkaAutomation.Workflow.Trust.raise_check/3`),
+      which the ledger keeps;
     * rejected: the ledger keeps the refusal with its reason (`:level_changed`, kind `refused`),
       and the workflow stays where it is.
 
@@ -56,29 +58,29 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
   defp decide(_changeset, _wait, _actor),
     do: Helpers.refuse_answer(gettext("A request to go up is approved or refused."))
 
-  defp done(:approved, _changeset, wait, workflow, decision, {snapshot, rule}, actor) do
+  defp done(:approved, changeset, wait, workflow, decision, {snapshot, rule}, actor) do
     to_level = decision["to"] || workflow.level + 1
+    missing = Trust.missing(workflow.evidence, decision["evidence"], rule, to_level)
+    anyway = Ash.Changeset.get_argument(changeset, :anyway)
 
-    case Trust.missing(workflow.evidence, decision["evidence"], rule, to_level) do
-      [] ->
+    case Trust.raise_check(missing, anyway, actor) do
+      {:error, message} ->
+        Helpers.refuse_answer(message)
+
+      _goes_ahead ->
         params = %{
           level: to_level,
           until: Trust.raise_until(decision["evidence"]),
           reason: decision["prompt"],
-          evidence: Map.put(snapshot, "until_before", until_text(workflow.level_until))
+          evidence: Map.put(snapshot, "until_before", until_text(workflow.level_until)),
+          request_id: wait.id,
+          anyway: anyway
         }
 
         with {:ok, _raised} <- Scope.update(workflow, :raise_level, params, actor) do
           AnswerNotice.tell(wait, workflow, :approved, actor)
           {:ok, wait}
         end
-
-      missing ->
-        Helpers.refuse_answer(
-          gettext("A promotion without evidence is refused. Not on record yet: %{lines}.",
-            lines: Enum.map_join(missing, ", ", &Trust.name/1)
-          )
-        )
     end
   end
 

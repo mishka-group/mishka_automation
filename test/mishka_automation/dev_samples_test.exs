@@ -377,9 +377,12 @@ defmodule MishkaAutomation.Dev.SamplesTest do
   test "every open card moved back has its one expire job at its new end", ctx do
     worker = inspect(MishkaAutomation.Engine.Workers.Expire)
 
+    # A request to go up is no run's card: the `:expire` trigger's minute sweep ends it.
     cards =
       Wait
-      |> Ash.Query.filter(state == :open and kind == :decision and not is_nil(until))
+      |> Ash.Query.filter(
+        state == :open and kind == :decision and purpose != :level and not is_nil(until)
+      )
       |> Ash.read!(tenant: ctx.site.id, authorize?: false)
 
     assert Enum.any?(cards, &(DateTime.diff(DateTime.utc_now(), &1.inserted_at, :minute) > 10))

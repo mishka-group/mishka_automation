@@ -9,6 +9,14 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
   an end cannot open. The draft's own level follows, so the next publish keeps it, and the reason
   is kept as the level's why. A draft, a paused or an archived workflow, or a jump of more than
   one level, is refused.
+
+  The move needs its lines on record (`MishkaAutomation.Workflow.Trust.required_lines/2`): the
+  measured ones from the workflow's evidence, and the person lines from the request it answers
+  (`:request_id`, a level card of this workflow, any other refused; none for a raise made
+  straight from the workflow). With a line missing it is refused, unless a master or the site's owner gives why
+  (`:anyway`, `MishkaAutomation.Workflow.Trust.raise_check/3`): then it goes ahead, and the
+  ledger keeps that reason (`anyway`) and the lines that were missing (`evidence["missing"]`).
+  One read of the evidence, and one of the request when it is named.
   """
 
   use Ash.Resource.Change
@@ -19,13 +27,18 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
   alias MishkaAutomation.Workflow.Trust
 
   @impl true
-  def change(changeset, _opts, _context) do
+  def change(changeset, _opts, context) do
     level = Changeset.get_argument(changeset, :level)
     until = Changeset.get_argument(changeset, :until)
 
     case refusal(changeset.data, level, until) do
-      nil -> raise_to(changeset, level, until)
-      message -> Changeset.add_error(changeset, field: :level, message: message)
+      nil ->
+        changeset
+        |> evidence(level, context.actor)
+        |> raise_to(level, until)
+
+      message ->
+        Changeset.add_error(changeset, field: :level, message: message)
     end
   end
 
@@ -52,6 +65,58 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
 
       true ->
         nil
+    end
+  end
+
+  defp evidence(%{data: workflow} = changeset, level, actor) do
+    measured =
+      Ash.load!(workflow, :evidence, authorize?: false, tenant: workflow.site_id).evidence
+
+    case recorded(workflow, Changeset.get_argument(changeset, :request_id)) do
+      {:ok, recorded} ->
+        measured
+        |> Trust.missing(recorded, Trust.rule(workflow.site_id), level)
+        |> check(changeset, actor)
+
+      {:error, message} ->
+        Changeset.add_error(changeset, field: :request_id, message: message)
+    end
+  end
+
+  defp check(missing, changeset, actor) do
+    case Trust.raise_check(missing, Changeset.get_argument(changeset, :anyway), actor) do
+      :ok ->
+        Changeset.set_argument(changeset, :anyway, nil)
+
+      {:anyway, reason} ->
+        kept = Changeset.get_argument(changeset, :evidence) || %{}
+
+        changeset
+        |> Changeset.set_argument(:anyway, reason)
+        |> Changeset.set_argument(:evidence, Map.put(kept, "missing", missing))
+
+      {:error, message} ->
+        refuse_after_policies(changeset, message)
+    end
+  end
+
+  # A raise that lacks its evidence is refused once the policies let the person raise at all, so
+  # a person who may not raise hears that first.
+  defp refuse_after_policies(changeset, message) do
+    Changeset.before_action(changeset, fn changeset ->
+      Changeset.add_error(changeset, field: :level, message: message)
+    end)
+  end
+
+  defp recorded(_workflow, nil), do: {:ok, %{}}
+
+  defp recorded(workflow, request_id) do
+    case Ash.get(MishkaAutomation.Wait, request_id, authorize?: false, tenant: workflow.site_id) do
+      {:ok, %{purpose: :level, workflow_id: id, decision: decision}} when id == workflow.id ->
+        {:ok, (decision || %{})["evidence"] || %{}}
+
+      _other ->
+        {:error, gettext("That request to go up is not one of this workflow's.")}
     end
   end
 

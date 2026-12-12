@@ -16,7 +16,8 @@ defmodule MishkaAutomation.LevelChange do
   for, `evidence["request_id"]` the request; `MishkaAutomation.Resources.Changes.LevelRequestEnded`).
   Only `created`, `raised` and `dropped` change a level (`MishkaAutomation.Workflow`'s
   `level_since`). Each keeps
-  why, who, the evidence on record at that moment and, for a raise, the day it ends (`until`).
+  why, who, the evidence on record at that moment and, for a raise, the day it ends (`until`) and,
+  when it was raised anyway, the reason given (`anyway`).
 
   Each row keeps the workflow's name at that moment (`workflow_name`), so a workflow's history
   stays readable after the workflow is deleted: its rows stay, with no `workflow_id`. Deleting a
@@ -112,7 +113,8 @@ defmodule MishkaAutomation.LevelChange do
         :by_id,
         :kind,
         :evidence,
-        :until
+        :until,
+        :anyway
       ]
     end
   end
@@ -176,6 +178,13 @@ defmodule MishkaAutomation.LevelChange do
     attribute :until, :utc_datetime_usec do
       public? true
       description "When a raise ends; nil for every other entry."
+    end
+
+    attribute :anyway, :string do
+      public? true
+      constraints max_length: 500
+
+      description "Why a master or the site's owner raised it with a line of its gate missing (`MishkaAutomation.Workflow.Trust.raise_check/3`; the lines in `evidence[\"missing\"]`); nil for a raise with its evidence full."
     end
 
     create_timestamp :inserted_at, public?: true

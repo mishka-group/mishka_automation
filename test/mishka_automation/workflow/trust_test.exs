@@ -538,6 +538,64 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     end
   end
 
+  describe "raise anyway" do
+    defp approve_anyway(card, person, anyway),
+      do:
+        Scope.update(
+          card,
+          :answer,
+          %{answer: %{"answer" => "approved"}, anyway: anyway},
+          person
+        )
+
+    test "the site's owner approves a request with lines missing by giving why, and the ledger keeps it",
+         ctx do
+      earned(ctx)
+      card = ask!(ctx)
+
+      assert {:error, error} = approve_anyway(card, ctx.admin, "  ")
+      assert Exception.message(error) =~ "A promotion without evidence is refused"
+
+      assert {:ok, _answered} = approve_anyway(card, ctx.admin, "  The launch needs it today ")
+      assert fresh(ctx).level == 3
+
+      assert [%{kind: :raised, by_id: by_id} = entry | _rest] = ledger(ctx)
+      assert by_id == ctx.admin.id
+      assert entry.anyway == "The launch needs it today"
+      assert entry.evidence["missing"] == ~w(scope failures undo)
+    end
+
+    test "a master raises a workflow straight from it with a reason, never without one", ctx do
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+
+      assert {:error, error} =
+               Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.master)
+
+      assert Exception.message(error) =~ "Representative runs"
+
+      assert {:ok, %{level: 3}} =
+               Scope.update(
+                 fresh(ctx),
+                 :raise_level,
+                 %{level: 3, until: until, anyway: "Migration weekend"},
+                 ctx.master
+               )
+
+      assert [%{kind: :raised, anyway: "Migration weekend"} = entry | _rest] = ledger(ctx)
+      assert entry.by_id == ctx.master.id
+      assert "runs" in entry.evidence["missing"]
+    end
+
+    test "a raise with its evidence full keeps no reason to go anyway", ctx do
+      earned(ctx)
+      card = ctx |> ask!() |> record_all!(ctx.publisher)
+
+      assert {:ok, _answered} = approve_anyway(card, ctx.admin, "Just in case")
+      assert [%{kind: :raised, anyway: nil} = entry | _rest] = ledger(ctx)
+      refute Map.has_key?(entry.evidence, "missing")
+    end
+  end
+
   describe "this month" do
     test "begins at midnight of the first day of the site's calendar month, in its time zone",
          ctx do
@@ -566,7 +624,12 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       until = DateTime.add(DateTime.utc_now(), 10, :day)
 
       {:ok, _raised} =
-        Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.admin)
+        Scope.update(
+          fresh(ctx),
+          :raise_level,
+          %{level: 3, until: until, anyway: "Urgent fix week"},
+          ctx.admin
+        )
 
       assert request(ctx).state == :cancelled
       card_id = card.id
@@ -594,7 +657,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
         Scope.update(
           fresh(ctx),
           :raise_level,
-          %{level: 2, until: DateTime.add(DateTime.utc_now(), 10, :day)},
+          %{level: 2, until: DateTime.add(DateTime.utc_now(), 10, :day), anyway: "Back again"},
           ctx.admin
         )
 
@@ -665,14 +728,24 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert Exception.message(error) =~ "one step at a time"
 
       assert {:ok, %{level: 3}} =
-               Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.master)
+               Scope.update(
+                 fresh(ctx),
+                 :raise_level,
+                 %{level: 3, until: until, anyway: "Owner asked"},
+                 ctx.master
+               )
     end
 
     test "a raise that ended drops one level by itself", ctx do
       until = DateTime.add(DateTime.utc_now(), 1, :day)
 
       {:ok, _raised} =
-        Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.admin)
+        Scope.update(
+          fresh(ctx),
+          :raise_level,
+          %{level: 3, until: until, anyway: "A short trial"},
+          ctx.admin
+        )
 
       repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
 

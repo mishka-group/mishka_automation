@@ -35,8 +35,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
     * `:raise_level` (`:master_raise_level`): a master or a person holding all of Automation
       (the site's owner) raises it one level until a day at most three months ahead
       (`MishkaAutomation.Resources.Changes.RaiseLevel`), and a publisher of its project up to the
-      level their role allows (`raise_to`, `MishkaAutomation.Workflow.Trust.ceiling/2`).
-      Approving a level card does it, as the person who approved.
+      level their role allows (`raise_to`, `MishkaAutomation.Workflow.Trust.ceiling/2`), with
+      the lines its move needs on record; a master or the site's owner may raise it anyway with
+      a reason (`anyway`). Approving a level card does it, as the person who approved.
     * `:undo_raise` (`:master_undo_raise`): a raise taken back a moment after it, as the undo of
       its request's answer (`MishkaAutomation.Wait :undo_level_answer`): back one level, with the
       end of the raise that ran before it (`MishkaAutomation.Resources.Changes.UndoRaise`). The
@@ -130,11 +131,19 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       argument :until, :utc_datetime_usec, allow_nil?: false
       argument :reason, :string, constraints: [max_length: 500]
       argument :evidence, :map, default: %{}
+
+      argument :request_id, :uuid,
+        description: "The request to go up it answers, whose person lines count for its gate."
+
+      argument :anyway, :string,
+        constraints: [max_length: 500],
+        description: "Why a master or the site's owner raises it with a line of its gate missing."
+
       change Changes.RaiseLevel
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id, workflow_name: :name],
-        values: LevelChanged.by_person(:raised, [:reason, :evidence, :until]),
+        values: LevelChanged.by_person(:raised, [:reason, :evidence, :until, :anyway]),
         where: [changing(:level)]
 
       emit MishkaAutomation.Engine.Signals, :workflow_moved,
@@ -152,11 +161,19 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       argument :until, :utc_datetime_usec, allow_nil?: false
       argument :reason, :string, constraints: [max_length: 500]
       argument :evidence, :map, default: %{}
+
+      argument :request_id, :uuid,
+        description: "The request to go up it answers, whose person lines count for its gate."
+
+      argument :anyway, :string,
+        constraints: [max_length: 500],
+        description: "Why a master or the site's owner raises it with a line of its gate missing."
+
       change Changes.RaiseLevel
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id, workflow_name: :name],
-        values: LevelChanged.by_person(:raised, [:reason, :evidence, :until]),
+        values: LevelChanged.by_person(:raised, [:reason, :evidence, :until, :anyway]),
         where: [changing(:level)]
 
       emit MishkaAutomation.Engine.Signals, :workflow_moved,

@@ -42,6 +42,14 @@ defmodule MishkaAutomation.Workflow.Trust do
   "failures" and "undo" to level 3, and all five to level 4. A raise always ends: on the expiry
   line's day when it is on record, else three months ahead (`raise_until/1`).
 
+  ## Raise anyway
+
+  A master (`MishkaCmsCore.Accounts.AdminSite.master?/1`, an acting master too) and the site's
+  owner (all of Automation) may raise a workflow even when a line the move needs is not on
+  record, by giving why (`anyway`, `may_raise_anyway?/1`, `raise_check/3`). The ledger keeps the
+  raise with that reason (`MishkaAutomation.LevelChange`'s `anyway`) and the missing lines
+  (`evidence["missing"]`). Everyone else, a publisher with a ceiling among them, needs every line.
+
   ## Who may raise
 
   A master, and a person of the site holding all of Automation (`admin:dashboard:automation:*`,
@@ -503,6 +511,44 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   def request(_id, _actor),
     do: {:error, %{message: gettext("This request is answered already.")}}
+
+  @doc """
+  Whether `person` may raise a workflow without full evidence, with a reason: a master (an acting
+  master too) or the site's owner (all of Automation).
+  """
+  @spec may_raise_anyway?(map() | nil) :: boolean()
+  def may_raise_anyway?(%{} = person),
+    do: MishkaCmsCore.Accounts.AdminSite.master?(person) or raiser?(person)
+
+  def may_raise_anyway?(_person), do: false
+
+  @doc """
+  Whether a raise with the lines `missing` (`missing/4`) goes ahead for `person`, who gave the
+  reason `anyway` (nil or blank: none): `:ok` with nothing missing, `{:anyway, reason}` when a
+  person who may raise anyway gave a reason, else `{:error, sentence}`.
+  """
+  @spec raise_check([String.t()], String.t() | nil, map() | nil) ::
+          :ok | {:anyway, String.t()} | {:error, String.t()}
+  def raise_check([], _anyway, _person), do: :ok
+
+  def raise_check(missing, anyway, person) do
+    reason = if is_binary(anyway), do: String.trim(anyway), else: ""
+
+    cond do
+      reason != "" and may_raise_anyway?(person) ->
+        {:anyway, reason}
+
+      reason != "" ->
+        {:error,
+         gettext("Only a master or the site's owner may raise a workflow without full evidence.")}
+
+      true ->
+        {:error,
+         gettext("A promotion without evidence is refused. Not on record yet: %{lines}.",
+           lines: Enum.map_join(missing, ", ", &name/1)
+         )}
+    end
+  end
 
   @doc "Whether `person` may raise a level: a master or a holder of all of Automation."
   @spec raiser?(map() | nil) :: boolean()

@@ -248,13 +248,16 @@ defmodule MishkaAutomation.Dev.Generator do
     )
   end
 
-  @doc "`workflow` raised a level (`:raise_level`) until `until`, with no evidence unless given."
+  @doc """
+  `workflow` raised a level (`:raise_level`) until `until`, with no evidence unless given; a raise
+  whose gate is not on record needs `anyway`, why a master or the site's owner raises it anyway.
+  """
   @spec raise_level(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
   def raise_level(%Workflow{} = workflow, opts \\ []) do
     changeset_generator(
       subject(workflow, opts),
       twin(Workflow, :raise_level, opts),
-      options(opts, [level: nil, until: nil, reason: nil, evidence: %{}], workflow)
+      options(opts, [level: nil, until: nil, reason: nil, evidence: %{}, anyway: nil], workflow)
     )
   end
 
