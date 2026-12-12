@@ -159,6 +159,17 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=people-role-viewer]", "1 person")
     end
 
+    test "Waiting on people shows a skeleton while it reads, never a false zero", ctx do
+      {:ok, view, html} = live(as(ctx.admin), @path)
+      assert html =~ ~s(data-testid="people-waits-loading")
+      refute html =~ "Nobody is waited on"
+      refute html =~ "0 cards"
+
+      render_async(view)
+      assert has_element?(view, "[data-testid=people-waits-count]")
+      refute has_element?(view, "[data-testid=people-waits-loading]")
+    end
+
     test "shows the loading look until its read lands, and Try again after a failed read",
          ctx do
       {:ok, view, html} = live(as(ctx.admin), @path)

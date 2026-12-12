@@ -464,7 +464,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
           all_sites={@all_sites}
         />
         <div class="flex min-w-0 flex-col gap-4">
-          <Parts.waits waits={(@top && @top.waits) || []} all_sites={@all_sites} />
+          <Parts.waits
+            waits={(@top && @top.waits) || []}
+            all_sites={@all_sites}
+            loading?={is_nil(@top) and !@failed?}
+          />
           <Parts.bots bots={Sample.bots((@top && @top.everyone) || [])} />
           <Parts.roles
             roles={(@top && @top.roles) || Enum.map(Page.roles(), &Map.put(&1, :count, nil))}

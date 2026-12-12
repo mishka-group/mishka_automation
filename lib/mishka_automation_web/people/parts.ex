@@ -495,6 +495,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:waits, :list, required: true)
   attr(:shown, :integer, default: 6)
   attr(:all_sites, :boolean, default: false)
+  attr(:loading?, :boolean, default: false)
 
   def waits(assigns) do
     ~H"""
@@ -507,6 +508,12 @@ defmodule MishkaAutomationWeb.People.Parts do
           </div>
         </div>
         <span
+          :if={@loading?}
+          class="mk-skel h-[22px] w-16 flex-none rounded-[20px]"
+          data-testid="people-waits-count-loading"
+        ></span>
+        <span
+          :if={!@loading?}
           class={[
             "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[11px] py-1 text-[10.5px] font-bold",
             (@waits != [] && "bg-[#fdf3dc] text-[#8a5a00]") || "bg-[#edf7f1] text-[#177a53]"
@@ -516,7 +523,10 @@ defmodule MishkaAutomationWeb.People.Parts do
           {ngettext("1 card", "%{count} cards", length(@waits))}
         </span>
       </div>
-      <div class="mt-3 flex flex-col gap-[7px]">
+      <div :if={@loading?} class="mt-3 flex flex-col gap-[7px]" data-testid="people-waits-loading">
+        <span :for={_row <- 1..3} class="mk-skel block h-[42px] rounded-[11px]"></span>
+      </div>
+      <div :if={!@loading?} class="mt-3 flex flex-col gap-[7px]">
         <.link
           :for={wait <- Enum.take(@waits, @shown)}
           navigate={"/admin/dashboard/automation/decisions?card=" <> wait.id}
