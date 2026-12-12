@@ -208,11 +208,10 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   pages following it; `lit` is the state the address names. A group opens its workflows (a site,
   for a master on All sites, is picked).
 
-  Only what the reader opened is drawn (`MishkaAutomationWeb.Overview.Page.floor_view/4`): each
-  group shows two lines of squares and a "Show N more" press adds the next ten lines; the floor
-  shows six groups and a "Show more groups" press adds six. The squares and the groups scroll
-  inside the card, so the first failing workflow, named under them with a link to the others,
-  stays right under the floor however much is open.
+  Only what the reader opened is drawn (`MishkaAutomationWeb.Overview.Page.floor_view/4`): two
+  rows of groups and a "Show more groups" press adds two rows more; each group is drawn whole up
+  to 25 lines of squares, and only a larger one has "Show N more". The first failing workflow,
+  named with a link to the others, stays in the card right under the groups.
   """
   attr(:floor, :string, required: true)
   attr(:floors, :list, required: true)
@@ -307,7 +306,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
       <div
         :if={!@loading? and @groups != []}
-        class="mt-4 max-h-[560px] overflow-y-auto pr-1"
+        class="mt-4"
         data-testid="overview-floor-scroll"
       >
         <div class={["grid items-start gap-x-4 gap-y-3.5", @cols]} data-testid="overview-floor-groups">

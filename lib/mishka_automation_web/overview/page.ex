@@ -62,9 +62,9 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @lanes 6
   @waiting 3
   @per_row %{"project" => 20, "level" => 32, "site" => 52}
-  @first_lines 2
-  @more_lines 10
-  @group_page 6
+  @first_lines 25
+  @more_lines 25
+  @group_page %{"project" => 6, "level" => 4, "site" => 2}
 
   @doc """
   The range of the Runs list (`MishkaAutomation.Run.List.ranges/0`) a span of the pulse covers:
@@ -244,17 +244,23 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @spec per_row(String.t()) :: pos_integer()
   def per_row(by), do: Map.get(@per_row, by, @per_row["project"])
 
-  @doc "How many lines of squares each group shows before the reader asks for more: 2."
+  @doc """
+  How many lines of squares each group shows before the reader asks for more: 25, so a group
+  of a few hundred workflows is drawn whole and only a very large one asks for more.
+  """
   @spec first_lines() :: pos_integer()
   def first_lines, do: @first_lines
 
-  @doc "How many lines of squares one press of a group's \"Show more\" adds: 10."
+  @doc "How many lines of squares one press of a group's \"Show more\" adds: 25."
   @spec more_lines() :: pos_integer()
   def more_lines, do: @more_lines
 
-  @doc "How many groups the floor shows at first and one press of \"Show more groups\" adds: 6."
-  @spec group_page() :: pos_integer()
-  def group_page, do: @group_page
+  @doc """
+  How many groups the floor `by` shows at first and one press of "Show more groups" adds: two
+  rows of its grid, 6 by project (three columns), 4 by level (two), 2 by site (one).
+  """
+  @spec group_page(String.t()) :: pos_integer()
+  def group_page(by), do: Map.get(@group_page, by, @group_page["project"])
 
   @doc """
   The floor as the page draws it: only what the reader has opened, so a site with thousands of
@@ -264,7 +270,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   a state: the floor then holds only the squares of that state and the groups that have one, so
   the counts and the pages follow it) and `open` what the reader pressed: `%{groups:, lines:}`,
   the pages of groups shown (1 at first) and, for each group key (`to_string/1`), the pages of
-  lines added to its first two.
+  lines added to its first ones.
 
   Answers `%{groups:, hidden_groups:, next_groups:}`. Each group is `groups/2`'s with `squares`
   cut to the lines shown and `total:` (its squares), `left:` (those not shown) and `next:` (those
@@ -277,7 +283,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
         }
   def floor_view(squares, by, lit, open) do
     groups = lit_groups(squares, by, lit)
-    shown = Enum.take(groups, @group_page * open.groups)
+    page = group_page(by)
+    shown = Enum.take(groups, page * open.groups)
     hidden = length(groups) - length(shown)
     per_row = per_row(by)
 
@@ -285,7 +292,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
       groups:
         Enum.map(shown, &page_group(&1, per_row, Map.get(open.lines, to_string(&1.key), 0))),
       hidden_groups: hidden,
-      next_groups: min(hidden, @group_page)
+      next_groups: min(hidden, page)
     }
   end
 

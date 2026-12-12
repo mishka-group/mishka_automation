@@ -30,8 +30,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   state.
 
   The floor draws only what the reader opened (`MishkaAutomationWeb.Overview.Page.floor_view/4`):
-  two lines of squares in each group, "Show N more" (`"more_squares"`) for the next ten lines, six
-  groups, "Show more groups" (`"more_groups"`) for six more. What is open is kept across live reads
+  two rows of groups (six by project, four by level, two by site) with "Show more groups"
+  (`"more_groups"`) for two rows more; each group drawn whole up to 25 lines of squares, "Show N
+  more" (`"more_squares"`) for the next 25 only in a very large group. What is open is kept across live reads
   and starts again when the grouping or the lit state changes. The floor is not a mishka_gervaz
   table: it is one derived shape of every workflow, grouped and counted in memory, not a paged
   read of one resource, so the paging is here, over assigns.

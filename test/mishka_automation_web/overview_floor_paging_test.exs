@@ -4,10 +4,10 @@
 
 defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
   @moduledoc """
-  The floor of the Overview (#27, board 2) shows what the reader opened: two lines of squares in
-  each group with "Show N more" for the rest, a few groups with "Show more groups", the failing
-  callout always under it, a lit state paging its own squares, and what is open kept when the
-  page reads again behind a live change.
+  The floor of the Overview (#27, board 2) shows two rows of groups with "Show more groups" for
+  the rest; each group is drawn whole (only a group of more than 500 workflows asks for "Show N
+  more"), the failing callout is always under it, a lit state shows only its own squares, and what
+  is open is kept when the page reads again behind a live change.
   """
   use MishkaAutomation.ConnCase, async: false
 
@@ -76,43 +76,31 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
       %{failing: failing!(ctx, "Restock shelves")}
     end
 
-    test "show two lines, and Show more adds the next page", ctx do
+    test "are drawn whole, with no Show more for a group of a few hundred", ctx do
       view = open(ctx.admin)
-
-      assert count(view, @squares) == 2 * Page.per_row("project")
-      assert texts(view, "[data-testid=overview-floor-more]") == ["Show 6 more"]
-      assert has_element?(view, "[data-testid=overview-floor-group]", "46")
-
-      view |> element("[data-testid=overview-floor-more]") |> render_click()
 
       assert count(view, @squares) == 46
       refute has_element?(view, "[data-testid=overview-floor-more]")
+      assert has_element?(view, "[data-testid=overview-floor-group]", "46")
     end
 
-    test "the failing callout is right under the floor, shown and not paged away", ctx do
+    test "the failing callout is right under the floor, in its card", ctx do
       view = open(ctx.admin)
-      assert has_element?(view, "[data-testid=overview-failing]", "Restock shelves")
-
-      refute has_element?(
-               view,
-               "[data-testid=overview-floor-scroll] [data-testid=overview-failing]"
-             )
-
-      view |> element("[data-testid=overview-floor-more]") |> render_click()
 
       assert has_element?(view, "[data-testid=overview-floor] [data-testid=overview-failing]")
 
       refute has_element?(
                view,
-               "[data-testid=overview-floor-scroll] [data-testid=overview-failing]"
+               "[data-testid=overview-floor-groups] [data-testid=overview-failing]"
              )
+
+      assert has_element?(view, "[data-testid=overview-failing]", "Restock shelves")
     end
 
-    test "a lit state pages its own squares, and the chips keep counting every state", ctx do
+    test "a lit state shows only its own squares, and the chips keep counting every state", ctx do
       view = open(ctx.admin, @path <> "?state=draft")
 
-      assert count(view, @squares) == 2 * Page.per_row("project")
-      assert Enum.uniq(texts(view, "[data-testid=overview-floor-more]")) == ["Show 5 more"]
+      assert count(view, @squares) == 45
       assert has_element?(view, "[data-testid=overview-floor-group]", "45")
       assert has_element?(view, "[data-testid=overview-floor-state-all] [data-role=count]", "46")
 
@@ -122,14 +110,10 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
                "1"
              )
 
-      view |> element("[data-testid=overview-floor-more]") |> render_click()
-      assert count(view, @squares) == 45
-
       view |> element("[data-testid=overview-floor-state-failing]") |> render_click()
       assert_patch(view, @path <> "?state=failing")
 
       assert count(view, @squares) == 1
-      refute has_element?(view, "[data-testid=overview-floor-more]")
       assert has_element?(view, "[data-testid=overview-failing]", "Restock shelves")
     end
 
@@ -145,10 +129,8 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
       assert has_element?(view, "[data-testid=overview-floor-state-all]")
     end
 
-    test "what the reader opened stays through a live read, and resets with the grouping",
-         ctx do
+    test "a live read adds the new workflow's square", ctx do
       view = open(ctx.admin)
-      view |> element("[data-testid=overview-floor-more]") |> render_click()
       assert count(view, @squares) == 46
 
       ref = watch_telemetry([Index.read_event()])
@@ -160,13 +142,7 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
       |> Ash.update!(authorize?: false, tenant: ctx.site.id)
 
       assert_receive {_event, ^ref, %{workflows: 47}, _metadata}
-
       assert count(view, @squares) == 47
-      refute has_element?(view, "[data-testid=overview-floor-more]")
-
-      view |> element("[data-testid=overview-floor-by-level]") |> render_click()
-      assert_patch(view, @path <> "?floor=level")
-      assert count(view, @squares) <= 4 * 2 * Page.per_row("level")
     end
   end
 
@@ -184,10 +160,11 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
       %{projects: projects}
     end
 
-    test "show the first six, and Show more groups adds the rest", ctx do
+    test "show two rows (six by project), and Show more groups adds the rest, kept through a live read",
+         ctx do
       view = open(ctx.admin)
 
-      assert count(view, @cells) == Page.group_page()
+      assert count(view, @cells) == Page.group_page("project")
       assert texts(view, "[data-testid=overview-floor-more-groups]") == ["Show 2 more groups"]
       assert has_element?(view, "[data-testid=overview-failing]", "Restock shelves")
 
@@ -196,6 +173,15 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
       assert count(view, @cells) == 8
       refute has_element?(view, "[data-testid=overview-floor-more-groups]")
       assert has_element?(view, "[data-testid=overview-floor] [data-testid=overview-failing]")
+
+      ref = watch_telemetry([Index.read_event()])
+      drafts!(ctx, hd(ctx.projects), 1, "Later")
+      assert_receive {_event, ^ref, _measurements, _metadata}
+      assert count(view, @cells) == 8
+
+      view |> element("[data-testid=overview-floor-by-level]") |> render_click()
+      assert_patch(view, @path <> "?floor=level")
+      assert count(view, @cells) <= Page.group_page("level")
     end
 
     test "follow a lit state: only the groups that hold it", ctx do
@@ -205,7 +191,7 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
       refute has_element?(view, "[data-testid=overview-floor-more-groups]")
 
       view = open(ctx.admin, @path <> "?state=draft")
-      assert count(view, @cells) == Page.group_page()
+      assert count(view, @cells) == Page.group_page("project")
       assert texts(view, "[data-testid=overview-floor-more-groups]") == ["Show 2 more groups"]
     end
   end
@@ -257,27 +243,30 @@ defmodule MishkaAutomationWeb.OverviewFloorPagingTest do
 
     @closed %{groups: 1, lines: %{}}
 
-    test "cuts a group to two lines and each press adds ten lines" do
+    test "draws a group whole up to 25 lines, and each press adds 25 more" do
       per_row = Page.per_row("project")
-      all = squares(1_000)
+      all = squares(1_200)
 
       assert %{groups: [one]} = Page.floor_view(all, "project", :all, @closed)
-      assert length(one.squares) == 2 * per_row
-      assert one.total == 1_000
-      assert one.left == 1_000 - 2 * per_row
-      assert one.next == 10 * per_row
+      assert length(one.squares) == 25 * per_row
+      assert one.total == 1_200
+      assert one.left == 1_200 - 25 * per_row
+      assert one.next == 25 * per_row
 
       open = %{groups: 1, lines: %{"p" => 1}}
       assert %{groups: [one]} = Page.floor_view(all, "project", :all, open)
-      assert length(one.squares) == 12 * per_row
+      assert length(one.squares) == 50 * per_row
 
-      open = %{groups: 1, lines: %{"p" => 5}}
+      open = %{groups: 1, lines: %{"p" => 2}}
       assert %{groups: [one]} = Page.floor_view(all, "project", :all, open)
       assert one.left == 0
-      assert length(one.squares) == 1_000
+      assert length(one.squares) == 1_200
     end
 
-    test "cuts the groups to six and each press adds six" do
+    test "shows two rows of groups: six by project, four by level, two by site" do
+      for {by, page} <- [{"project", 6}, {"level", 4}, {"site", 2}],
+          do: assert(Page.group_page(by) == page)
+
       all = Enum.flat_map(1..20, &squares(1, :draft, "p#{&1}"))
 
       assert %{groups: groups, hidden_groups: 14, next_groups: 6} =
