@@ -20,8 +20,9 @@ defmodule MishkaAutomation.Removal do
   removal's toast runs it too. A person has at most one open removal: while it is open they are
   "removed" on People, and no new role is given to them until their roles are given back.
 
-  Taking a person out and giving them back is the project area's, and only a master or a holder of
-  all of Automation does it, since it reaches every project of the site. Each change is broadcast
+  Taking a person out and giving them back is the project area's, and only a master (on All sites
+  or in a site they picked, `MishkaAutomation.Resources.Checks.Master`, who needs no area) or a
+  holder of all of Automation does it, since it reaches every project of the site. Each change is broadcast
   on `automation:removal:<site_id>:changed` (and `automation:removal:changed` for a master on All
   sites).
   """
@@ -36,6 +37,7 @@ defmodule MishkaAutomation.Removal do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes.{GiveRolesBack, RemoveRoles}
+  alias MishkaAutomation.Resources.Checks.Master
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -129,11 +131,12 @@ defmodule MishkaAutomation.Removal do
     end
 
     policy action([:remove, :master_remove, :give_back, :master_give_back]) do
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
     policy action([:remove, :master_remove, :give_back, :master_give_back]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
     end
   end

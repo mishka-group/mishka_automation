@@ -20,8 +20,9 @@ defmodule MishkaAutomation.ProjectMember do
   to", `MishkaAutomation.Workflow.Trust.ceiling/2`): only the site's owner and the masters give or
   change it, and any other role clears it (`MishkaAutomation.Resources.Changes.RaiseCeiling`).
 
-  Adding, changing and removing members is the project's publisher's, with the project area. A
-  person never adds themselves; the first publisher is written by `MishkaAutomation.Project`'s
+  Adding, changing and removing members is the project's publisher's, with the project area, and
+  a master's (on All sites or in a site they picked, `MishkaAutomation.Resources.Checks.Master`)
+  and a holder of all of Automation's on their site. A person never adds themselves; the first publisher is written by `MishkaAutomation.Project`'s
   create (`:first`, only through that relationship). The person must belong to the project's site.
 
   Every change is broadcast on `automation:project_member:<site_id>:changed`, and on
@@ -39,7 +40,7 @@ defmodule MishkaAutomation.ProjectMember do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -175,6 +176,7 @@ defmodule MishkaAutomation.ProjectMember do
     end
 
     policy action([:add, :change_role, :remove, :master_add, :master_change_role, :master_remove]) do
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @areas}
     end
 
@@ -184,7 +186,7 @@ defmodule MishkaAutomation.ProjectMember do
     end
 
     policy action([:add, :change_role, :remove, :master_add, :master_change_role, :master_remove]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}
     end
