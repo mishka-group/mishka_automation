@@ -135,6 +135,13 @@ defmodule MishkaAutomation.Hub.AuthTest do
     assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.token), "read")
   end
 
+  test "a person moved to another site after the key was made is refused", ctx do
+    other = create_site!()
+    Ash.Seed.update!(ctx.user, %{site_id: other.id})
+
+    assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.token), "read")
+  end
+
   test "a site without Automation, or with it switched off, has no hub", ctx do
     bare = create_site!()
     assert {:error, :closed} = Auth.caller(conn(bare, ctx.token), "read")
