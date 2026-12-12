@@ -321,7 +321,7 @@ defmodule MishkaAutomation.Hub.Call do
     Map.put(answer, "made", [line])
   end
 
-  defp sentence(text) when is_binary(text) and text != "", do: text
+  defp sentence(text) when is_binary(text) and text != "", do: String.slice(text, 0, 500)
   defp sentence(_error), do: gettext("The tool could not run.")
 
   defp own_call(caller, call_id) do

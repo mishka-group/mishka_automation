@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
   @moduledoc """
   What `describe_tool` tells a client to send is what `call_tool` takes: every read tool's schema
   names `filter`, `sort`, `limit`, `offset` and `result_type`, and a call with each of them
-  answers; an action's inputs travel under `"input"` and a record to change by its `"id"`.
+  answers; an action's inputs travel under `"input"` and a record to change by its `"id"`. A
+  failed call answers a short sentence, never the error's text with its stack.
   """
   # The test's tools are plugins on global events, and the settings cache is the node's.
   use MishkaAutomation.Test.Case, async: false
@@ -98,5 +99,18 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
                "id" => id,
                "input" => %{"name" => "Hub renamed"}
              })
+  end
+
+  test "a failed call answers a short sentence with no module, path or stack", ctx do
+    assert {:failed, sentence} =
+             Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"name" => ""}})
+
+    refute sentence =~ ~r/Elixir\.|\.ex:|deps\/|lib\/|Bread Crumbs|\*\* \(/
+    assert String.length(sentence) < 300
+
+    assert {:failed, unknown} =
+             Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"nope" => 1}})
+
+    refute unknown =~ ~r/Elixir\.|\.ex:|deps\/|lib\//
   end
 end
