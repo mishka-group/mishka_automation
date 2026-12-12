@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Application do
   # and Automation's own tools (`hub:tools`, #177).
   @hub [
     MishkaAutomation.Hooks.HubGroups,
+    MishkaAutomation.Hooks.HubServerKinds,
     MishkaAutomation.Hooks.HubPage,
     MishkaAutomation.Hooks.HubKeySignIn,
     MishkaAutomation.Hooks.HubOAuthSignIn,

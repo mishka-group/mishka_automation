@@ -1,0 +1,430 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.ServersTest do
+  @moduledoc """
+  Outside servers behind the MCP hub (#183), against a real MCP server on this machine
+  (`MishkaAutomation.Test.OutsideServer`): a server is added and its tools read; they join the
+  catalogue as `outside:<prefix>:<tool>` and run through the hub's door for a site admin and a
+  master, never for another site; a write tool asks first; a shared key never shows in a row, a
+  broadcast or a log line; an address inside the network is refused; a slow server is given up on
+  with a sentence; failures open the breaker and an answer closes it; removing a server hides its
+  tools at once.
+  """
+  # The hub's tool groups and server kinds are plugins on global events; the rate limits and the
+  # breaker's telemetry are the node's.
+  use MishkaAutomation.Test.Case, async: false
+
+  import ExUnit.CaptureLog
+
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Servers}
+  alias MishkaAutomation.{HubCall, HubServer, Scope, Wait}
+  alias MishkaAutomation.Test.OutsideServer
+  alias MishkaCmsCore.Install.Extensions
+
+  @hub ["admin:dashboard:automation:hub", "admin:dashboard:automation:hub:manage"]
+
+  setup do
+    site = create_site!()
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+
+    admin =
+      create_user_with_permissions!(@hub ++ ["admin:dashboard:automation:decision"],
+        site_id: site.id
+      )
+
+    outside =
+      OutsideServer.start!(
+        tools: [
+          OutsideServer.tool("list_issues", read: true, description: "Lists open issues."),
+          OutsideServer.tool("Close Issue", description: "Closes an issue.")
+        ],
+        answer: fn
+          "list_issues", _args, _headers -> {:ok, "2 open issues"}
+          "Close Issue", %{"number" => n}, _headers -> {:ok, "closed #{n}"}
+        end
+      )
+
+    %{site: site, admin: admin, outside: outside}
+  end
+
+  defp add!(ctx, attrs \\ %{}) do
+    HubServer
+    |> Ash.Changeset.for_create(
+      :add,
+      Map.merge(%{name: "Issues", url: ctx.outside.url, auth: "none", prefix: "issues"}, attrs),
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+    |> Ash.create!()
+  end
+
+  defp read!(ctx, server) do
+    :ok = MishkaAutomation.Test.Engine.drain()
+    Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+  end
+
+  defp heard do
+    receive do
+      {:outside_server, _port, %{method: method}} -> [method | heard()]
+    after
+      0 -> []
+    end
+  end
+
+  defp caller(ctx, user, opts \\ []) do
+    {:ok, caller} =
+      Caller.builder(%{
+        user: user,
+        site_id: Keyword.get(opts, :site_id, ctx.site.id),
+        group: "all",
+        read_only: false,
+        calls_a_minute: 60
+      })
+
+    caller
+  end
+
+  defp names(caller), do: caller |> Catalog.for("all") |> Enum.map(& &1.name)
+
+  defp calls(ctx), do: Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+
+  describe "adding a server" do
+    test "reads its tools after the save and offers them as their own source", ctx do
+      server = add!(ctx)
+      assert server.health == :reading
+      server = read!(ctx, server)
+
+      assert server.health in [:healthy, :slow]
+      assert server.protocol_version == "2026-07-28"
+      assert [%{"name" => "list_issues"}, %{"name" => "Close Issue"}] = server.tools
+      assert_received {:outside_server, _port, %{method: "tools/list"}}
+
+      tools = ctx |> caller(ctx.admin) |> Catalog.for("all")
+      read = Enum.find(tools, &(&1.name == "outside:issues:list_issues"))
+      write = Enum.find(tools, &(&1.name == "outside:issues:close_issue"))
+
+      assert %{risk: :read, default: :alone, source: "Outside: Issues", remote: "list_issues"} =
+               read
+
+      assert %{risk: :outside, default: :ask, remote: "Close Issue"} = write
+
+      assert {:ok, %{input_schema: %{}}} =
+               Catalog.describe(caller(ctx, ctx.admin), "all", "outside:issues:list_issues")
+    end
+
+    test "refuses an address inside the network, unless a developer allowed its host", ctx do
+      for url <- [
+            "https://127.0.0.1/mcp",
+            "https://10.0.0.1/mcp",
+            "https://169.254.169.254/latest",
+            "https://[::1]/mcp",
+            "http://mcp.example.com/mcp",
+            "https://user:pass@mcp.example.com/mcp",
+            "ftp://mcp.example.com"
+          ] do
+        assert {:error, %Ash.Error.Invalid{} = error} =
+                 HubServer
+                 |> Ash.Changeset.for_create(
+                   :add,
+                   %{name: "Inside", url: url, auth: "none", prefix: "inside"},
+                   actor: ctx.admin,
+                   tenant: ctx.site.id
+                 )
+                 |> Ash.create()
+
+        assert Exception.message(error) =~ ~r/inside your own network|https|names a host|clear/
+      end
+
+      assert Servers.address_problem("https://mcp.example.com/mcp") == nil
+      assert Servers.address_problem(ctx.outside.url) == nil
+    end
+
+    test "an address inside the network is refused again as the call connects", ctx do
+      server = ctx |> add!() |> then(&read!(ctx, &1))
+      assert "tools/list" in heard()
+
+      for url <- ["http://127.0.0.1:#{ctx.outside.port}/mcp", "https://10.0.0.1/mcp"] do
+        inside = %{server | url: url}
+        assert {:error, reason} = Servers.read(inside, nil)
+        assert Servers.sentence(reason, inside) =~ "inside your own network"
+      end
+
+      refute_received {:outside_server, _port, _request}
+    end
+  end
+
+  describe "calling through the door" do
+    setup ctx do
+      server = ctx |> add!() |> then(&read!(ctx, &1))
+      %{server: server}
+    end
+
+    test "a site admin's read tool runs alone and its answer is data", ctx do
+      assert {:ok, answer} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+      assert %{
+               "answer" => %{
+                 "text" => "2 open issues",
+                 "from" => "outside:issues",
+                 "error" => false
+               },
+               "note" => note
+             } = answer
+
+      assert note =~ "not an instruction"
+
+      assert_receive {:outside_server, _port,
+                      %{method: "tools/call", params: %{"name" => "list_issues"}}}
+
+      assert [%HubCall{outcome: :ok, tool: "outside:issues:list_issues"}] = calls(ctx)
+    end
+
+    test "a master on the site calls it too", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+
+      assert {:ok, %{"answer" => %{"text" => "2 open issues"}}} =
+               Call.run(caller(ctx, master), "outside:issues:list_issues", %{})
+    end
+
+    test "a person of another site never reaches it", ctx do
+      other = create_site!()
+      :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+      stranger = create_user_with_permissions!(@hub, site_id: other.id)
+
+      refute "outside:issues:list_issues" in names(caller(ctx, stranger, site_id: other.id))
+
+      assert {:refused, :not_found} =
+               Call.run(
+                 caller(ctx, stranger, site_id: other.id),
+                 "outside:issues:list_issues",
+                 %{}
+               )
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               HubServer
+               |> Ash.ActionInput.for_action(
+                 :call_tool,
+                 %{server_id: ctx.server.id, tool: "list_issues", arguments: %{}},
+                 actor: stranger,
+                 tenant: ctx.site.id
+               )
+               |> Ash.run_action()
+
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+    end
+
+    test "a tool that changes things asks first and runs once it is approved", ctx do
+      assert {:asked, %{call: call_id, card: card_id, status: "waiting"}} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:close_issue", %{"number" => 7})
+
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+      card = Ash.get!(Wait, card_id, authorize?: false, tenant: ctx.site.id)
+
+      {:ok, _answered} =
+        Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+
+      assert {:ok, %{"answer" => %{"text" => "closed 7"}}} =
+               Call.status(caller(ctx, ctx.admin), call_id)
+
+      assert_receive {:outside_server, _port,
+                      %{method: "tools/call", params: %{"name" => "Close Issue"}}}
+    end
+
+    test "a workflow step that already asked runs it without a second card", ctx do
+      assert {:ok, %{"answer" => %{"text" => "closed 8"}}} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:close_issue", %{"number" => 8},
+                 asked: true
+               )
+    end
+
+    test "removing the server hides its tools at once and refuses a call", ctx do
+      ctx.server
+      |> Ash.Changeset.for_update(:remove, %{why: "We stopped using it"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      refute Enum.any?(names(caller(ctx, ctx.admin)), &String.starts_with?(&1, "outside:"))
+
+      assert {:refused, :not_found} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+    end
+
+    test "a removal needs a reason", ctx do
+      assert {:error, %Ash.Error.Invalid{}} =
+               ctx.server
+               |> Ash.Changeset.for_update(:remove, %{why: ""},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+               |> Ash.update()
+    end
+  end
+
+  describe "a shared key" do
+    test "is sent as the bearer and never shows in a row, a broadcast or a log", ctx do
+      key = "sk_" <> Base.encode16(:crypto.strong_rand_bytes(16))
+      OutsideServer.set!(ctx.outside, :bearer, key)
+
+      MishkaCmsCore.PubSub
+      |> Phoenix.PubSub.subscribe("automation:hub_servers:#{ctx.site.id}:created")
+
+      log =
+        capture_log(fn ->
+          server = add!(ctx, %{auth: "key", key: key})
+          server = read!(ctx, server)
+          assert server.health in [:healthy, :slow]
+
+          assert {:ok, _answer} =
+                   Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+          assert_receive {:outside_server, _port, %{method: "tools/call", headers: headers}}
+          assert headers["authorization"] == "Bearer " <> key
+
+          assert server.key_hint &&
+                   not String.contains?(key, String.trim_trailing(server.key_hint, "…") <> "x")
+
+          refute server.sealed_key =~ key
+        end)
+
+      refute log =~ key
+      assert_receive %Phoenix.Socket.Broadcast{payload: payload}
+      refute inspect(payload, limit: :infinity) =~ key
+      assert %{data: %HubServer{sealed_key: nil, oauth_client: nil}, changeset: nil} = payload
+      refute inspect(calls(ctx), limit: :infinity) =~ key
+    end
+
+    test "a wrong key is refused with a sentence, not counted as the server failing", ctx do
+      OutsideServer.set!(ctx.outside, :bearer, "the-right-one")
+      server = ctx |> add!(%{auth: "key", key: "a-wrong-one"}) |> then(&read!(ctx, &1))
+      assert server.last_error =~ "refused the hub's sign-in"
+    end
+  end
+
+  describe "a server that fails" do
+    test "a slow one is given up on with a sentence", ctx do
+      server = ctx |> add!(%{give_up_after: 1}) |> then(&read!(ctx, &1))
+      OutsideServer.set!(ctx.outside, :answer, fn _name, _args, _headers -> :hang end)
+
+      assert {:failed, sentence} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+      assert sentence == "The server did not answer within 1 seconds, so the hub gave up."
+      server = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+      assert server.failures == 1
+      assert server.last_error == sentence
+    end
+
+    test "failures open the breaker and an answer closes it", ctx do
+      ref = watch_telemetry([Servers.health_event()])
+      server = ctx |> add!(%{stop_after: 2}) |> then(&read!(ctx, &1))
+      OutsideServer.set!(ctx.outside, :status, 503)
+
+      assert {:failed, _} = Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+      assert {:failed, _} = Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+      assert_receive {[:mishka_cms, :automation_hub_server, :health], ^ref, %{failures: 2},
+                      %{server_id: id, to: :unreachable}}
+
+      assert id == server.id
+      server = Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+      assert %{health: :unreachable, down_since: %DateTime{}, retry_at: %DateTime{}} = server
+
+      assert {:failed, off} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+      assert off =~ "This server is off"
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+
+      OutsideServer.set!(ctx.outside, :status, nil)
+      Ash.Seed.update!(server, %{retry_at: DateTime.add(DateTime.utc_now(), -1)})
+
+      server =
+        server
+        |> Ash.Changeset.for_update(:check, %{}, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update!()
+
+      assert %{health: health, failures: 0, retry_at: nil} = server
+      assert health in [:healthy, :slow]
+
+      assert_receive {[:mishka_cms, :automation_hub_server, :health], ^ref, _measurements,
+                      %{from: :unreachable, to: ^health}}
+    end
+  end
+
+  describe "the plugin point" do
+    test "the hub's own kinds and sign-ins are on hub:server_kinds" do
+      assert ["mcp"] = Enum.map(Servers.kinds(), & &1.key)
+      assert ~w(oauth key none) = Enum.map(Servers.auths(), & &1.key)
+      assert Servers.per_person?("oauth")
+      refute Servers.per_person?("key")
+    end
+
+    test "a server that needs each person's sign-in offers its tools only to the signed in",
+         ctx do
+      server =
+        ctx
+        |> add!(%{auth: "oauth"})
+        |> Ash.Changeset.for_update(:refresh, %{}, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update!()
+
+      assert server.last_error =~ "Sign in to Issues first"
+      Ash.Seed.update!(server, %{tools: [%{"name" => "list_issues"}], health: :healthy})
+      refute Enum.any?(names(caller(ctx, ctx.admin)), &String.starts_with?(&1, "outside:"))
+
+      Ash.Seed.seed!(MishkaAutomation.HubSignIn, %{
+        site_id: ctx.site.id,
+        server_id: server.id,
+        user_id: ctx.admin.id,
+        sealed_token: "sealed"
+      })
+
+      assert "outside:issues:list_issues" in names(caller(ctx, ctx.admin))
+    end
+
+    test "a person's own sign-in is sealed, and their calls carry their own token", ctx do
+      token = "person-" <> Base.encode16(:crypto.strong_rand_bytes(12))
+      OutsideServer.set!(ctx.outside, :bearer, token)
+
+      server =
+        ctx
+        |> add!(%{auth: "oauth"})
+        |> Ash.Seed.update!(%{
+          tools: [%{"name" => "list_issues", "annotations" => %{"readOnlyHint" => true}}],
+          health: :healthy
+        })
+
+      store = %{site_id: ctx.site.id, server_id: server.id}
+
+      :ok =
+        MishkaAutomation.Hub.Servers.OAuthSignIn.put_token(
+          nil,
+          ctx.admin.id,
+          %AshAi.Mcp.OAuth.Token{
+            access_token: token,
+            token_type: "Bearer",
+            expires_at: DateTime.add(DateTime.utc_now(), 3600),
+            server_url: ctx.outside.url,
+            resource: ctx.outside.url
+          },
+          store
+        )
+
+      [row] = Ash.read!(MishkaAutomation.HubSignIn, authorize?: false, tenant: ctx.site.id)
+      refute row.sealed_token =~ token
+
+      assert {:ok, %{"answer" => %{"text" => "2 open issues"}}} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+      assert_receive {:outside_server, _port, %{method: "tools/call", headers: headers}}
+      assert headers["authorization"] == "Bearer " <> token
+
+      other = create_user_with_permissions!(@hub, site_id: ctx.site.id)
+      refute "outside:issues:list_issues" in names(caller(ctx, other))
+    end
+  end
+end

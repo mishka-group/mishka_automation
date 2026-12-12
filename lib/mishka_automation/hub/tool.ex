@@ -46,7 +46,11 @@ defmodule MishkaAutomation.Hub.Tool do
     * `get_by`: for a read of one record, the fields a caller names it by (`[:id]`): the call
       takes them beside `input` and answers that one record, or not found;
     * `fixed`: inputs the tool always sends and a caller cannot change, left out of what
-      `describe_tool` shows (`%{"sandbox" => true}` makes a start a try in the sandbox).
+      `describe_tool` shows (`%{"sandbox" => true}` makes a start a try in the sandbox);
+    * `server_id`, `remote` and `input_schema`: a tool of an outside server
+      (`MishkaAutomation.Hub.Servers`), its row, its own name there and the input schema it
+      listed; its action is `MishkaAutomation.HubServer`'s `:call_tool`, and `describe_tool`
+      answers that schema as it is.
 
   `get_by`, `fixed` and `default` are a new tool's own; a map that names an operation adds only
   `group`, `open_to`, `summary` and `needs`, and keeps the Library's `default`. A new tool is not
@@ -80,6 +84,9 @@ defmodule MishkaAutomation.Hub.Tool do
     field :app, atom(), derives: "validate(optional=[atom])"
     field :get_by, list(atom()), default: [], derives: "validate(list)"
     field :fixed, map(), default: %{}, derives: "validate(map)"
+    field :server_id, String.t(), derives: "validate(optional=[string, uuid])"
+    field :remote, String.t(), derives: "validate(optional=[string, max_len=200])"
+    field :input_schema, map(), derives: "validate(optional=[map])"
   end
 
   @doc """
@@ -109,6 +116,8 @@ defmodule MishkaAutomation.Hub.Tool do
   (`AshAi.Tools.parameter_schema/2`) without the inputs the tool fixes.
   """
   @spec schema(t()) :: map()
+  def schema(%__MODULE__{input_schema: %{} = schema}), do: schema
+
   def schema(%__MODULE__{} = tool) do
     schema = tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
 

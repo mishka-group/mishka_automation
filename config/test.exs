@@ -164,3 +164,8 @@ config :mishka_automation, :control_refresh_every, 0
 # Memory runs' samples and minute counts are written by the tests themselves, and no plan is
 # warmed as the app starts (`MishkaAutomation.Memory.Keeper`): its tasks may not reach the sandbox.
 config :mishka_automation, MishkaAutomation.Memory.Keeper, flush: false, warm: false
+
+# Outside servers of the MCP hub (#183): the tests start a real server on this machine
+# (`MishkaAutomation.Test.OutsideServer`) and reach it as `localhost`; every other address inside
+# the network stays refused, as in production.
+config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]

@@ -1,0 +1,58 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.ServerKind do
+  @moduledoc """
+  A kind of outside server behind the MCP hub (#183), a plugin on `"hub:server_kinds"`
+  (`MishkaAutomation.Events.hub_server_kinds/0`): how the hub reads a server's tools, calls one and
+  asks whether it answers. Automation's own kind is `mcp` (`MishkaAutomation.Hub.Servers.Mcp`, an
+  MCP server over Streamable HTTP); an extension adds another, such as an API described by an
+  OpenAPI file, with a module of this behaviour:
+
+      defmodule MyExtension.Hub.Kinds do
+        use MishkaInstaller.Event.Hook, event: "hub:server_kinds", initial: %{priority: 50}
+
+        @impl true
+        def call(%{kinds: kinds} = data),
+          do: {:reply, %{data | kinds: kinds ++ [%{key: "openapi", label: "An API as tools", module: MyExtension.OpenApiKind}]}}
+      end
+
+  The event's data is `%{kinds: [...], auths: [...]}`; `auths` are the ways to sign in
+  (`MishkaAutomation.Hub.ServerAuth`). A map that does not build is dropped with one warning.
+
+  Each callback is handed the `MishkaAutomation.HubServer` row and `auth`, what its sign-in gives
+  (`{module, opts}` of `AshAi.Mcp.Client.Auth`, or nil), and answers plain data:
+
+    * `tools/2`: the tool definitions, `{:ok, [%{"name", "description", "inputSchema",
+      "annotations"}], %{protocol_version: …}}`;
+    * `call/4`: one tool by the server's own name, with its arguments:
+      `{:ok, %{content: [...], structured_content: term, is_error: boolean}}`;
+    * `check/2`: whether it answers, `:ok`.
+
+  Each answers `{:error, reason}` when it fails; `MishkaAutomation.Hub.Servers.sentence/1` says the
+  reason in words, and a kind's own reason may be a sentence already.
+  """
+
+  use GuardedStruct
+
+  @type auth :: {module(), keyword()} | nil
+
+  @callback tools(server :: struct(), auth()) :: {:ok, [map()], map()} | {:error, term()}
+  @callback call(server :: struct(), auth(), name :: String.t(), arguments :: map()) ::
+              {:ok, map()} | {:error, term()}
+  @callback check(server :: struct(), auth()) :: :ok | {:error, term()}
+
+  guardedstruct authorized_fields: true do
+    field :key, String.t(),
+      enforce: true,
+      derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z0-9_]+$)"
+
+    field :label, String.t(),
+      enforce: true,
+      derives: "sanitize(trim) validate(string, max_len=80)"
+
+    field :summary, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=300])"
+    field :module, atom(), enforce: true, derives: "validate(atom)"
+  end
+end

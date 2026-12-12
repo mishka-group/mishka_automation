@@ -151,13 +151,13 @@ defmodule MishkaAutomation.Hub.CatalogTest do
     assert {:error, :not_found} = Catalog.describe(staff, "dev", "hub_test:project:read")
   end
 
-  test "reads no row and says what it answered", ctx do
+  test "reads only the site's outside servers, once, and says what it answered", ctx do
     ref = watch_telemetry([Catalog.event()])
     staff = caller(ctx.staff, ctx.site)
 
     {found, queried} = queries(fn -> Catalog.for(staff, "dev") end)
 
-    assert queried == []
+    assert queried == ["mishka_automation_hub_servers"]
     count = length(found)
     site_id = ctx.site.id
 

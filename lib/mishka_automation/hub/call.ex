@@ -39,7 +39,10 @@ defmodule MishkaAutomation.Hub.Call do
        with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
        default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only}}}`, so
        the CMS's events tell a hub call apart and the builder's History names the agent by its
-       key's name ("Agent" for none). A read hands on at most 20 records and says whether
+       key's name ("Agent" for none). A tool of an outside server runs
+       `MishkaAutomation.HubServer`'s `:call_tool` the same way, as the caller, which calls the
+       server behind its breaker and limits (`MishkaAutomation.Hub.Servers.call/4`) and answers
+       what it said as data. A read hands on at most 20 records and says whether
        there are `"more"`; a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
        error of the code itself only an id the server log names.
     7. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
@@ -57,7 +60,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
-  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.{HubCall, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType.ToolCall
@@ -87,13 +90,17 @@ defmodule MishkaAutomation.Hub.Call do
   @spec event() :: [atom()]
   def event, do: @event
 
-  @doc "Calls the tool `name` with `args` as `caller`, see the moduledoc."
-  @spec run(Caller.t(), String.t(), map()) :: answer()
-  def run(%Caller{} = caller, name, args) when is_binary(name) and is_map(args) do
+  @doc """
+  Calls the tool `name` with `args` as `caller`, see the moduledoc. `opts`: `asked: true` when a
+  person already approved this very call elsewhere (a workflow's tool step asked first, ADR
+  0016), so step 5 does not ask again; every other step still runs.
+  """
+  @spec run(Caller.t(), String.t(), map(), keyword()) :: answer()
+  def run(%Caller{} = caller, name, args, opts \\ []) when is_binary(name) and is_map(args) do
     meta = meta(caller, name)
 
     :telemetry.span(@event, meta, fn ->
-      answer = door(caller, name, args)
+      answer = door(caller, name, args, Keyword.get(opts, :asked, false))
       {answer, Map.put(meta, :outcome, elem(answer, 0))}
     end)
   end
@@ -116,16 +123,16 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  defp door(caller, name, args) do
+  defp door(caller, name, args, asked?) do
     started = System.monotonic_time()
 
     with :ok <- room(caller, name),
          {:ok, tool} <- found(caller, name),
          {:ok, choice} <- allowed(caller, tool),
          :ok <- checked(caller, tool, args) do
-      case choice do
-        :ask -> ask(caller, tool, args)
-        :alone -> ran(caller, tool, args, started)
+      case {choice, asked?} do
+        {:ask, false} -> ask(caller, tool, args)
+        _alone_or_asked -> ran(caller, tool, args, started)
       end
     else
       {:refused, {:slow_down, _ms}} = refused ->
@@ -245,6 +252,19 @@ defmodule MishkaAutomation.Hub.Call do
     answer
   end
 
+  defp executed(caller, %Tool{server_id: server_id} = tool, args) when is_binary(server_id) do
+    HubServer
+    |> Ash.ActionInput.for_action(
+      :call_tool,
+      %{server_id: server_id, tool: tool.remote, arguments: args},
+      actor: caller.user,
+      tenant: caller.site_id,
+      context: %{shared: shared(caller)}
+    )
+    |> Ash.run_action()
+    |> outside(tool)
+  end
+
   defp executed(caller, tool, args) do
     context = %{
       actor: caller.user,
@@ -320,6 +340,15 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp shaped({:error, text}, _action, _tool, _args),
     do: {:failed, {:failed, sentence(text)}, %{}}
+
+  defp outside({:ok, %{"failed" => sentence}}, _tool), do: {:failed, {:failed, sentence}, %{}}
+  defp outside({:ok, answer}, tool), do: {:ok, {:ok, made(answer, tool, nil)}, %{}}
+
+  defp outside({:error, %Ash.Error.Forbidden{}}, _tool),
+    do: {:refused, {:refused, :not_found}, %{reason: "forbidden"}}
+
+  defp outside({:error, _error}, _tool),
+    do: {:failed, {:failed, gettext("The tool could not run.")}, %{}}
 
   defp made(answer, tool, id) do
     line =

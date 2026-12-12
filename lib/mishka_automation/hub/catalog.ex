@@ -6,11 +6,13 @@ defmodule MishkaAutomation.Hub.Catalog do
   @moduledoc """
   What a caller of the MCP hub may find in one group (#171): the one read of the hub SDK. Every
   call asks the events again, so installing or stopping an extension changes the hub at once;
-  nothing is cached, and no query is made: the site's tool choices come from the settings cache
-  (`MishkaAutomation.Settings.StandIns`).
+  nothing is cached: the site's tool choices come from the settings cache
+  (`MishkaAutomation.Settings.StandIns`), and only the outside servers are read (below).
 
-  The tools are those of the Library (`MishkaAutomation.Tools`, the core's `"agent:operations"`)
-  and those the plugins of `"hub:tools"` declare (`MishkaAutomation.Hub.Tool`); the groups are
+  The tools are those of the Library (`MishkaAutomation.Tools`, the core's `"agent:operations"`),
+  those the plugins of `"hub:tools"` declare (`MishkaAutomation.Hub.Tool`) and those of the
+  caller's site's outside servers (`MishkaAutomation.Hub.Servers.tools/1`, one query, two when a
+  server needs each person's sign-in: the only reads of the catalogue); the groups are
   what the plugins of `"hub:groups"` declare (`MishkaAutomation.Hub.Group`). A caller
   (`MishkaAutomation.Hub.Caller`) gets a tool of a group only when:
 
@@ -42,7 +44,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   require Logger
 
   alias MishkaAutomation.{Events, Tools}
-  alias MishkaAutomation.Hub.{Caller, Group, Tool}
+  alias MishkaAutomation.Hub.{Caller, Group, Servers, Tool}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.Operation
@@ -152,7 +154,7 @@ defmodule MishkaAutomation.Hub.Catalog do
         installable: MapSet.new(Extensions.installable(), & &1.app)
       }
 
-      Enum.filter(tools(), &offered?(&1, group, caller, choices))
+      Enum.filter(tools() ++ Servers.tools(caller), &offered?(&1, group, caller, choices))
     else
       _not_here -> []
     end
