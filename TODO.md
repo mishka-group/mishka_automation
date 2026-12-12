@@ -15,7 +15,7 @@ grep -rn "# TODO" lib
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
 
 - [ ] **Control room:** connection health, people count and step type count; project names on the map. Follow `Topics.connections`, `Topics.members`, `Topics.projects` and a step type switch topic. `live/admin/dashboard/control/index.ex`
-- [ ] **Overview, One run, One workflow, People show:** project renames (`Topics.projects`); One run also a workflow rename (`Topics.workflows`); Workflows list `also Project` in `__fragments/workflow_admin.ex`.
+- [ ] **Overview, One run, One workflow:** project renames (`Topics.projects`); One run also a workflow rename (`Topics.workflows`); Workflows list `also Project` in `__fragments/workflow_admin.ex`.
 - [ ] **Workflows list:** "Create your first workflow" banner and the New form's projects are read once (`choices`). Follow workflows and projects, read them again.
 - [ ] **One workflow › Settings:** site limits and card hours (follow `Store.topics`); "Last failures" (MemoryFailure) never refreshes.
 - [ ] **Templates:** the setup panel's "needs" does not follow connections.
@@ -117,7 +117,7 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **Chat channels** (the part, its menu count): sample platforms. Real once the channels plugin offers them on an `automation:channels` event. `settings/sample.ex` `channels/0`
 - [ ] **Plugins still to come** (the rows with the Sample chip: AI, checks, channels and the rest): samples a site can switch, so the switch is ready when the package ships. Drop each one once its package registers on an automation event. `settings/sample.ex` `plugins/0`
 - [ ] **Hooks still to come** (pipeline rows with the Sample chip): the level gate is the engine's own act now (`automation.level_gate`, `engine/hooks.ex`). Left: the AI plugin's (budget gate, prompt, cost, fallback model) and the knowledge plugin's (notes, memory) come with the AI steps; running the checks, telling a channel, undoing the finished steps and asking a person when a step fails are not AI, but each needs a plugin the design does not spell out yet (check verdicts, a channel's sending, a way back for every step, the card a failure opens). Drop each one once its plugin registers on the step events. `settings/sample.ex` `hooks/0`
-- [ ] **Owners, access keys and bots** (Who may use it counts): one owner, sample key and bot counts. Real once core says who owns a site and Automation issues keys and keeps bots. `settings/roles.ex`
+- [ ] **Access keys and bots** (Who may use it counts): sample key and bot counts. Real once Automation issues keys and keeps bots. `settings/roles.ex`
 - [ ] **What a connection is for** (the Kind column of the connections list: Model provider, Chat channel, OAuth app, Webhook secret, HTTP key): read from the sample providers and channels by the connection's name. Real once the AI and channels plugins say which connections they sign in with. `settings/connection_cells.ex` `service/1`
 - [ ] **Test it** (Provider page): says what a test would do. Real once the AI plugin can test a provider. The Connection page's Test it is real: it asks the connection's address and keeps the result as a call. `live/admin/dashboard/settings/provider.ex`
 - [ ] **Add a model** (Provider page): a toast only. Real once the AI plugin adds a model after its conformance test. `live/admin/dashboard/settings/provider.ex`
@@ -143,7 +143,8 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 The people, their roles, what they made, the runs they started, the cards they answered and the cards waiting for them, their level changes and versions, what they may do, Give access, a role's Edit, Remove from Automation and Give the roles back (each with Undo) read and write real data. The rest is drawn from samples, each block marked with the "Sample" chip:
 
 - [ ] **Spend and budgets** (the Spend column, the person's Spend tile and Usage this month with its days, the steps on their own agent): sample numbers made from the person's id and their real runs. Real once the AI steps plugin keeps usage rows and budgets are stored per person. `people/sample.ex` `spend/1`, `usage/1`
-- [ ] **Change the budget**: a toast that opens the site's limits. Real once the budget form exists. `live/admin/dashboard/people/show.ex` `handle_event("budget", ...)`
+- [ ] **Change the budget** (one person's page and Usage this month's Change): hidden until budgets exist. Show them again with the budget form, once budgets are stored per person. `live/admin/dashboard/people/show.ex` page head, `people/parts.ex` `usage/1`
+- [ ] **Median answer time** (one person's Answers in tile): read from the cards they answered in memory. Move it into one SQL `percentile_cont` once the deck keeps many answers per person. `lib/mishka_automation_web/people/page.ex` `answer_time/2`
 - [ ] **Bots as accounts** (the top number, "Bots act as accounts", "Bots they answer for"): sample bots whose owners are the table's people in turn. Real once Automation has bots with an owner. `people/sample.ex` `bot_count/0`, `bots/1`, `bots_of/2`
 - [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1`
 - [ ] **Bots and notes in Made**: the Made column and the Made by them tab list workflows only; the design's bot and note chips wait for bots and notes. `people/parts.ex` `made_chips/1`
