@@ -253,6 +253,34 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     assert {200, _tools} = list(access)
   end
 
+  # Every site signs its tokens with one shared key (the library reads the signing secret with no
+  # tenant), so a signature proves nothing about the site: the tenant claim and the person do.
+  test "a token signed with the shared key works on no site but its own", ctx do
+    %{access_token: access} = oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+    assert {:ok, %{"tenant" => tenant}} = Jwt.verify(OAuth, access)
+    assert tenant == ctx.site.id
+
+    other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
+    cache_site(other)
+    :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+    assert {401, _refused} = list(access, "dev", other.host)
+
+    {:ok, for_other, _claims} =
+      Jwt.mint(OAuth,
+        sub: ctx.staff.id,
+        client_id: "x",
+        scope: "mcp:dev",
+        tenant: other.id
+      )
+
+    assert {:ok, _claims} = Jwt.verify(OAuth, for_other)
+    assert {401, _refused} = list(for_other, "dev", other.host)
+    assert {401, _refused} = list(for_other)
+    assert agents(other.id) == []
+    assert {200, _tools} = list(access)
+  end
+
   test "revoking an agent stops its token at once and its refresh token too", ctx do
     %{access_token: access, refresh_token: refresh_token, client: client} =
       oauth_sign_in!(ctx.staff, ctx.site.id, "dev")

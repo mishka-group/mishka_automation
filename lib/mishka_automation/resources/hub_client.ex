@@ -83,6 +83,7 @@ defmodule MishkaAutomation.HubClient do
     HubGroup,
     HubOnSite,
     HubOwnKey,
+    HubSignInPerson,
     HubWrites
   }
 
@@ -239,6 +240,7 @@ defmodule MishkaAutomation.HubClient do
       upsert_identity :unique_sign_in
       upsert_fields [:sign_in]
       accept [:name, :group, :read_only, :sign_in, :oauth_client, :user_id, :made_by_id]
+      validate HubSignInPerson
       change set_attribute(:kind, :agent)
       change set_attribute(:ends_at, &__MODULE__.agent_ends_at/0)
     end
