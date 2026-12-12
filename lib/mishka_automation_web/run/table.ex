@@ -167,13 +167,29 @@ defmodule MishkaAutomationWeb.Run.Table do
     Enum.map(RunList.modes(), &{words[&1], &1})
   end
 
+  @doc """
+  The counts of the table's State filter (`MishkaAutomation.Run.List.state_counts/2`), which the
+  table holds in `filter_counts`, as the async result a `MishkaCmsCoreWeb.Live.Admin.Panel` block
+  draws: loading until the table's first count lands. `table` is what the `filters` and `head`
+  slots are handed.
+  """
+  @spec counts_async(map()) :: Phoenix.LiveView.AsyncResult.t()
+  def counts_async(%{state: %{filter_counts: %{state: %{} = counts}}}),
+    do: Phoenix.LiveView.AsyncResult.ok(counts)
+
+  def counts_async(_table), do: Phoenix.LiveView.AsyncResult.loading()
+
   @doc "The table: gervaz's table of runs, with the page's filter row and the card's heading."
   attr(:id, :string, required: true)
   attr(:current_user, :map, required: true)
   attr(:url_state, :map, required: true)
   attr(:parts, :map, default: nil)
   slot(:filters)
-  slot(:head)
+
+  slot(:head,
+    doc: "Above the rows, handed the table (`%{state: state, static: static, myself: myself}`)."
+  )
+
   slot(:foot, doc: "Under the rows, handed the table's counts; One workflow's Runs tab draws it.")
 
   @spec table(map()) :: Phoenix.LiveView.Rendered.t()
@@ -189,7 +205,7 @@ defmodule MishkaAutomationWeb.Run.Table do
       url_state={@url_state}
     >
       <:filter_actions :let={table} parts={@parts}>{render_slot(@filters, table)}</:filter_actions>
-      <:before_table>{render_slot(@head)}</:before_table>
+      <:before_table :let={table}>{render_slot(@head, table)}</:before_table>
       <:table_footer :let={counts}>{render_slot(@foot, counts)}</:table_footer>
     </.live_component>
     """

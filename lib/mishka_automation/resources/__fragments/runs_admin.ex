@@ -30,6 +30,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
   pick the page writes into its address (`MishkaAutomationWeb.PageFilters`). The rows follow their runs
   live (`realtime`, prefix `automation:run`): a run that starts slides in at the top, one on screen
   changes in place. One workflow's Runs tab (#56) draws the same table with the `workflow` filter.
+  Its `state` filter counts its words (`MishkaAutomation.Run.List.state_counts/2`) after each load
+  and each burst of changes, under the other filters, so the Runs page's tiles and the tab's
+  segments draw the table's own counts.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -82,6 +85,14 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
       argument :range, :string
       validate {MishkaCmsCore.Runtime.Resources.Validations.TenantContext, require_master: true}
       prepare {MishkaAutomation.Resources.Preparations.RunsList, rows?: false}
+    end
+  end
+
+  aggregates do
+    min :card_until, :waits, :until do
+      description "When the soonest open decision card of the run ends: the Runs page's waiting tile."
+      read_action :cards
+      filter expr(kind == :decision and state == :open)
     end
   end
 
@@ -174,6 +185,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunsAdmin do
         filter :state, :select do
           options &RunTable.state_options/0
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :state, value) end
+          counts &MishkaAutomation.Run.List.state_counts/2
 
           ui do
             label fn -> dgettext("mishka_gervaz", "State") end

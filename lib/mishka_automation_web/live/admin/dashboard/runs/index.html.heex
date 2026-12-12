@@ -62,15 +62,6 @@ SPDX-License-Identifier: Apache-2.0
     </button>
   </div>
 
-  <Panel.panel :let={tiles} async={@tiles} key={:tiles} rows={1}>
-    <div
-      class="grid grid-cols-5 gap-3 max-[900px]:grid-cols-2 max-[520px]:grid-cols-1"
-      data-testid="runs-tiles"
-    >
-      <.tile_button :for={tile <- tiles(tiles, @params["state"])} tile={tile} />
-    </div>
-  </Panel.panel>
-
   <MishkaAutomationWeb.Live.newer_line table={table_id()} count={@newer[table_id()]} />
 
   <Table.table
@@ -81,6 +72,20 @@ SPDX-License-Identifier: Apache-2.0
     parts={@parts}
   >
     <:filters :let={table}>
+      <Panel.panel
+        :let={counts}
+        async={Table.counts_async(table)}
+        key={:tiles}
+        rows={1}
+        class="mb-4 w-full"
+      >
+        <div
+          class="grid grid-cols-5 gap-3 max-[900px]:grid-cols-2 max-[520px]:grid-cols-1"
+          data-testid="runs-tiles"
+        >
+          <.tile_button :for={tile <- tiles(counts, @params["state"])} tile={tile} />
+        </div>
+      </Panel.panel>
       <div
         class="flex flex-wrap items-end gap-3"
         data-testid="runs-filters"
@@ -115,8 +120,10 @@ SPDX-License-Identifier: Apache-2.0
         </div>
       </div>
     </:filters>
-    <:head>
-      <.async_result :let={tiles} assign={@tiles}>{sub(tiles, @tiles_range)}</.async_result>
+    <:head :let={table}>
+      <.async_result :let={counts} assign={Table.counts_async(table)}>
+        {sub(counts, RunList.range(@params["range"]))}
+      </.async_result>
     </:head>
   </Table.table>
 
@@ -135,7 +142,9 @@ SPDX-License-Identifier: Apache-2.0
       current_user={@current_user}
       submit={:external}
       notify_dirty
-      defaults={%{range: export_range(@tiles_range), format: "csv", columns: ["steps"]}}
+      defaults={
+        %{range: export_range(RunList.range(@params["range"])), format: "csv", columns: ["steps"]}
+      }
     />
     <:footer>
       <span class="flex-auto"></span>

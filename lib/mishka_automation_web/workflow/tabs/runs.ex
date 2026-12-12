@@ -8,10 +8,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   is open at the top, in the Runs page's table
   (`MishkaAutomationWeb.Run.Table`, with the columns and actions other extensions add on
   `automation.workflow.runs`) kept to this workflow and drawn in the tab's own columns
-  (`MishkaAutomationWeb.Templates.RunRows`), one result at a time from a segmented control whose
-  every choice carries its count from one grouped read (`run_counts`), and the way to all its runs
-  on the Runs page (its `workflow` filter). Its foot says how many rows the table shows, as the
-  table counts them, never the 12 it read first.
+  (`MishkaAutomationWeb.Templates.RunRows`), one result at a time from a segmented control, and
+  the way to all its runs on the Runs page (its `workflow` filter). Each choice carries the count
+  of the table's State filter (`MishkaAutomation.Run.List.state_counts/2`), which the table reads
+  itself after each load and each burst of changes, so a choice says how many rows it shows; the
+  tab's head is drawn in the table's filter slot, the place that is handed the table. Its foot
+  says how many rows the table shows, as the table counts them, never the 12 it read first.
   """
 
   use Phoenix.LiveComponent
@@ -20,7 +22,6 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   alias MishkaAutomation.Run
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Run.Table
-  alias MishkaAutomationWeb.Workflow.Page
   alias MishkaCmsCoreWeb.Live.Admin.{Panel, UrlNames}
 
   @latest 12
@@ -36,8 +37,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   }
 
   @impl true
-  def update(%{retry: "counts"}, socket), do: {:ok, read(socket)}
-  def update(%{changed: true}, socket), do: {:ok, read(socket)}
+  def update(%{changed: true}, socket), do: {:ok, socket}
 
   def update(%{heard: _message}, socket), do: {:ok, socket}
 
@@ -50,24 +50,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
         Table.parts(MishkaAutomation.Events.workflow_runs_page(), assigns.context)
       end)
       |> url_state()
-      |> read_once()
 
     {:ok, new_socket}
-  end
-
-  defp read_once(%{assigns: %{counts: _read}} = socket), do: socket
-  defp read_once(socket), do: read(socket)
-
-  defp read(socket) do
-    %{id: id, site_id: site} = socket.assigns.workflow
-    actor = socket.assigns.context.actor
-
-    MishkaGervaz.Messages.assign_async(socket, :counts, fn ->
-      case Page.run_counts(id, site, actor) do
-        {:ok, counts} -> {:ok, %{counts: counts}}
-        {:error, reason} -> {:error, reason}
-      end
-    end)
   end
 
   defp url_state(socket) do
@@ -96,39 +80,50 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
       class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
       data-testid="workflow-runs"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
-        <div>
-          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-            {gettext("Runs of this workflow")}
-          </h2>
-          <div class="mt-[3px] text-xs font-medium text-[#6f6d68]" data-testid="workflow-runs-sub">
-            {if (@workflow.run_count || 0) == 0,
-              do: gettext("It has not run yet."),
-              else:
-                gettext(
-                  "%{n} runs in all. Runs that failed in the last day, wait for a person or are running come first, then the newest.",
-                  n: @workflow.run_count
-                )}
-          </div>
-        </div>
-        <Panel.panel :let={counts} async={@counts} key={:counts} rows={1} class="max-w-full">
-          <Components.segmented
-            options={options(counts)}
-            value={@result}
-            event="result"
-            param="result"
-            target={@myself}
-            label={gettext("Which runs")}
-            testid="runs-result"
-          />
-        </Panel.panel>
-      </div>
       <Table.table
         id={"workflow-runs-#{@result}"}
         current_user={@context.actor}
         url_state={@url_state}
         parts={@parts}
       >
+        <:filters :let={table}>
+          <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
+            <div>
+              <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+                {gettext("Runs of this workflow")}
+              </h2>
+              <div
+                class="mt-[3px] text-xs font-medium text-[#6f6d68]"
+                data-testid="workflow-runs-sub"
+              >
+                {if (@workflow.run_count || 0) == 0,
+                  do: gettext("It has not run yet."),
+                  else:
+                    gettext(
+                      "%{n} runs in all. Runs that failed in the last day, wait for a person or are running come first, then the newest.",
+                      n: @workflow.run_count
+                    )}
+              </div>
+            </div>
+            <Panel.panel
+              :let={counts}
+              async={Table.counts_async(table)}
+              key={:counts}
+              rows={1}
+              class="max-w-full"
+            >
+              <Components.segmented
+                options={options(counts)}
+                value={@result}
+                event="result"
+                param="result"
+                target={@myself}
+                label={gettext("Which runs")}
+                testid="runs-result"
+              />
+            </Panel.panel>
+          </div>
+        </:filters>
         <:foot :let={counts}>
           <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 py-3">
             <span class="text-xs font-medium text-[#6f6d68]" data-testid="workflow-runs-foot">
@@ -169,6 +164,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
       {"fail", gettext("Failed")},
       {"sandbox", gettext("Sandbox")}
     ]
-    |> Enum.map(fn {value, label} -> %{value: value, label: label, count: counts[value] || 0} end)
+    |> Enum.map(fn {value, label} ->
+      %{value: value, label: label, count: counts[@results[value] || ""] || 0}
+    end)
   end
 end

@@ -263,28 +263,6 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       description "Its last 20 runs in numbers: `finished`, `well`, `asked`, `usual_ms` and `slowest_ms` (nil before one finished)."
     end
 
-    calculate :run_counts,
-              :map,
-              expr(
-                fragment(
-                  """
-                  (SELECT jsonb_build_object(
-                     'all', count(*),
-                     'run', count(*) FILTER (WHERE state IN ('queued', 'running')),
-                     'ok', count(*) FILTER (WHERE state = 'succeeded' AND NOT sandbox AND NOT asked),
-                     'asked', count(*) FILTER (WHERE state = 'succeeded' AND NOT sandbox AND asked),
-                     'fail', count(*) FILTER (WHERE state = 'failed'),
-                     'sandbox', count(*) FILTER (WHERE sandbox))
-                   FROM mishka_automation_runs WHERE workflow_id = ?)
-                  """,
-                  id
-                )
-              ) do
-      public? true
-
-      description "Its runs by result in one grouped read: `all`, `run`, `ok`, `asked`, `fail` and `sandbox` (#56, the Runs tab)."
-    end
-
     calculate :runs_by_day,
               {:array, :map},
               expr(

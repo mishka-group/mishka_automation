@@ -7,9 +7,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   The Runs page (#29) at `/admin/dashboard/automation/runs`: every run of every workflow of the
   site, or of every site for a master on All sites, newest first with the live ones on top.
 
-  The page is thin. Five tiles count the runs (`MishkaAutomation.Run.List.tiles/2`, a block that
-  reads by itself, `MishkaCmsCoreWeb.Live.Admin.Panel`) and each one filters the list; the list is
-  `MishkaAutomationWeb.Run.Table`, `MishkaAutomation.Run`'s gervaz table. The page owns its
+  The page is thin. The list is `MishkaAutomationWeb.Run.Table`, `MishkaAutomation.Run`'s gervaz
+  table, and five tiles above it each filter it by a word of its State filter. The tiles draw that
+  filter's counts, which the table reads itself after each load and each burst of changes, under
+  its other filters (`MishkaAutomation.Run.List.state_counts/2`, gervaz's `filter_counts`), so a
+  tile says how many rows pressing it shows; the card's heading counts all runs from the same read. The page owns its
   address in #29's parameters, `state`, `q`, `project`, `by`, `mode` (how it ran, durable or in
   memory), `range` (today, week, month, and
   24h, which the Overview's pulse links to and the Time control shows only while it is picked) and
@@ -21,9 +23,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   ## Live
 
-  The rows follow their runs through the table's own realtime; every change also reads the tiles
-  again, once for a burst (`MishkaCmsCoreWeb.Live.Admin.LivePage.heard_row/4`), and so does a
-  decision card made, answered or ended (`MishkaAutomation.Topics.cards/1`). "Pause live" holds
+  The rows and the tiles follow their runs through the table's own realtime; a decision card made,
+  answered or ended (`MishkaAutomation.Topics.cards/1`) asks the table to count again, once for a
+  burst (`MishkaCmsCoreWeb.Live.Admin.LivePage.heard_row/4`, `MishkaGervaz.Table.Web.Live.recount/1`). "Pause live" holds
   every change until Resume (`LivePage.live_toggle/1`).
 
   ## Export
@@ -81,7 +83,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       |> assign(:parts, parts)
       |> assign(:form_round, 0)
       |> assign(:download, nil)
-      |> assign(:tiles_range, nil)
       |> assign(:only, nil)
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -107,7 +108,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
       |> assign(:params, own)
       |> assign(:url_state, url_state)
       |> only(own["workflow"])
-      |> tiles_of_range(RunList.range(own["range"]))
 
     {:noreply, new_socket}
   end
@@ -153,8 +153,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   ## What the table, the topics and the form say
 
   @impl true
+  def handle_info(
+        %Phoenix.Socket.Broadcast{payload: %Ash.Notifier.Notification{resource: Run}} = message,
+        socket
+      ),
+      do: {:noreply, LivePage.heard_row(socket, message, %{}, & &1)}
+
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_tiles/1)}
+    do: {:noreply, LivePage.heard_row(socket, message, %{}, &recount/1)}
 
   def handle_info({:form_saved, :create, %RunExport{} = export}, socket) do
     new_socket =
@@ -222,32 +228,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
         {:error, _error} -> nil
       end
 
-    socket
-    |> assign(:only, workflow && %{id: workflow.id, name: workflow.name})
-    |> assign(:tiles_range, nil)
+    assign(socket, :only, workflow && %{id: workflow.id, name: workflow.name})
   end
 
   defp only(%{assigns: %{only: nil}} = socket, _none), do: socket
-  defp only(socket, _none), do: socket |> assign(:only, nil) |> assign(:tiles_range, nil)
+  defp only(socket, _none), do: assign(socket, :only, nil)
 
   ## The tiles
 
-  defp tiles_of_range(%{assigns: %{tiles_range: range}} = socket, range), do: socket
-
-  defp tiles_of_range(socket, range) do
+  defp recount(socket) do
+    MishkaGervaz.Table.Web.Live.recount(@table)
     socket
-    |> assign(:tiles_range, range)
-    |> read_tiles()
-  end
-
-  defp read_tiles(socket) do
-    user = socket.assigns.current_user
-    range = socket.assigns.tiles_range
-    workflow_id = socket.assigns.only && socket.assigns.only.id
-
-    Panel.read(socket, :tiles, fn ->
-      {:ok, RunList.tiles(user, range: range, workflow_id: workflow_id)}
-    end)
   end
 
   ## What the template draws
@@ -266,40 +257,43 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
     do: Enum.any?(params, fn {key, value} -> key != "range" and value not in [nil, ""] end)
 
   @doc false
-  def tiles(tiles, picked) do
+  def tiles(counts, picked) do
     [
-      %{state: "running", label: gettext("Running now"), value: tiles.running},
-      %{state: "waiting", label: gettext("Waiting for a person"), value: tiles.waiting},
-      %{state: "failed", label: gettext("Failed"), value: tiles.failed},
-      %{state: "finished", label: gettext("Finished well"), value: tiles.well},
-      %{state: "sandbox", label: gettext("Sandbox runs"), value: tiles.sandbox}
+      %{state: "running", label: gettext("Running now")},
+      %{state: "waiting", label: gettext("Waiting for a person")},
+      %{state: "failed", label: gettext("Failed")},
+      %{state: "finished", label: gettext("Finished well")},
+      %{state: "sandbox", label: gettext("Sandbox runs")}
     ]
-    |> Enum.map(&Map.merge(&1, tile_look(&1.state, tiles)))
+    |> Enum.map(&Map.put(&1, :value, counts[&1.state] || 0))
+    |> Enum.map(&Map.merge(&1, tile_look(&1, counts)))
     |> Enum.map(&Map.put(&1, :on, &1.state == picked))
   end
 
-  defp tile_look("running", _tiles),
+  defp tile_look(%{state: "running"}, _counts),
     do: %{note: gettext("they move while you watch"), tone: :info, live: true}
 
-  defp tile_look("waiting", tiles),
-    do: %{note: waiting_note(tiles), tone: :warn, live: tiles.waiting > 0}
+  defp tile_look(%{state: "waiting", value: waiting}, counts),
+    do: %{note: waiting_note(waiting, counts["soonest_until"]), tone: :warn, live: waiting > 0}
 
-  defp tile_look("failed", tiles),
+  defp tile_look(%{state: "failed"}, counts),
     do: %{
-      note: ngettext("in %{count} workflow", "in %{count} workflows", tiles.failed_workflows),
+      note:
+        ngettext("in %{count} workflow", "in %{count} workflows", counts["failed_workflows"] || 0),
       tone: :bad,
       live: false
     }
 
-  defp tile_look("finished", tiles), do: %{note: share(tiles.well_share), tone: :ok, live: false}
+  defp tile_look(%{state: "finished"}, counts),
+    do: %{note: share(counts["well_share"]), tone: :ok, live: false}
 
-  defp tile_look("sandbox", _tiles),
+  defp tile_look(%{state: "sandbox"}, _counts),
     do: %{note: gettext("nothing left the site"), tone: :blue, live: false}
 
-  defp waiting_note(%{waiting: waiting, soonest_until: %DateTime{} = until}) when waiting > 0,
+  defp waiting_note(waiting, %DateTime{} = until) when waiting > 0,
     do: gettext("the soonest has %{time} left", time: DecisionParts.left(until))
 
-  defp waiting_note(_tiles), do: gettext("nothing waits")
+  defp waiting_note(_waiting, _until), do: gettext("nothing waits")
 
   defp share(nil), do: gettext("none yet")
 
@@ -310,32 +304,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   def count(number), do: String.trim_leading(Words.number(%{number: number}), "#")
 
   @doc false
-  def sub(tiles, "week"),
+  def sub(counts, "week"),
     do:
       gettext("%{count} in the last 7 days across %{workflows} workflows",
-        count: count(tiles.total),
-        workflows: count(tiles.workflows)
+        count: count(counts[""] || 0),
+        workflows: count(counts["workflows"] || 0)
       )
 
-  def sub(tiles, "24h"),
+  def sub(counts, "24h"),
     do:
       gettext("%{count} in the last 24 hours across %{workflows} workflows",
-        count: count(tiles.total),
-        workflows: count(tiles.workflows)
+        count: count(counts[""] || 0),
+        workflows: count(counts["workflows"] || 0)
       )
 
-  def sub(tiles, "month"),
+  def sub(counts, "month"),
     do:
       gettext("%{count} in the last 30 days across %{workflows} workflows",
-        count: count(tiles.total),
-        workflows: count(tiles.workflows)
+        count: count(counts[""] || 0),
+        workflows: count(counts["workflows"] || 0)
       )
 
-  def sub(tiles, _today),
+  def sub(counts, _today),
     do:
       gettext("%{count} today across %{workflows} workflows",
-        count: count(tiles.total),
-        workflows: count(tiles.workflows)
+        count: count(counts[""] || 0),
+        workflows: count(counts["workflows"] || 0)
       )
 
   @doc false

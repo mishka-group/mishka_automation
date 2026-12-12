@@ -234,15 +234,6 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     |> Ash.read(actor: actor, tenant: site_id)
   end
 
-  @doc "Its runs by result, from one grouped read (`run_counts`), for the Runs tab's choices."
-  @spec run_counts(String.t(), String.t(), map()) :: {:ok, map()} | {:error, term()}
-  def run_counts(id, site_id, actor) do
-    with {:ok, workflow} <-
-           Ash.get(Workflow, id, actor: actor, tenant: site_id, load: [:run_counts]) do
-      {:ok, workflow.run_counts || %{}}
-    end
-  end
-
   @doc ~s(The share of the last 20 runs that finished well, "95%", or "n/a" before one finished.)
   @spec share(map() | nil) :: String.t()
   def share(%{"finished" => finished, "well" => well}) when is_integer(finished) and finished > 0,

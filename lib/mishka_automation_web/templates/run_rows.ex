@@ -12,8 +12,9 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
   The page's filter row is drawn above the card (the table's `filter_actions` slot, whose `parts`
   are the page's `MishkaAutomationWeb.Run.Table.parts/2`; the slot is handed the table for its
-  filters, `MishkaAutomationWeb.PageFilters`), the card's heading at its top
-  (`before_table`). After the table's own cells come the cells of other extensions' `:column`
+  filters, `MishkaAutomationWeb.PageFilters`, and the State filter's counts for the tiles), the
+  card's heading at its top (`before_table`, handed the table too). One workflow's Runs tab draws
+  its own head in the `filter_actions` slot, above its rows. After the table's own cells come the cells of other extensions' `:column`
   parts and their `:row_action` buttons.
 
   While a read that starts the list afresh runs, the rows fade and after 0.2 s five grey rows take
@@ -86,12 +87,14 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
       assigns
       |> assign(:parts, parts)
       |> assign_new(:table_footer, fn -> [] end)
+      |> assign_new(:filter_actions, fn -> [] end)
       |> assign(:grid, grid(@one, parts))
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:skeleton, @skeleton)
 
     ~H"""
     <div id={@static.id} data-testid="runs-table">
+      {render_slot(@filter_actions, %{state: @state, static: @static, myself: @myself})}
       <div class="overflow-x-auto">
         <div class={["min-w-[860px] max-[980px]:px-4 max-[980px]:pt-1", Components.card_mode(:frame)]}>
           <div
@@ -323,7 +326,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
               {title(@filtered?, @counts)}
             </h2>
             <div class="mt-[3px] text-xs font-medium text-[#6f6d68]" data-testid="runs-sub">
-              {render_slot(@before_table)}
+              {render_slot(@before_table, %{state: @state, static: @static, myself: @myself})}
             </div>
           </div>
           <button

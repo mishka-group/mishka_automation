@@ -472,6 +472,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert note(open(ctx.admin), "overview-band-waiting") == "Soonest: 54 min left"
 
       runs = open(ctx.admin, "/admin/dashboard/automation/runs")
+      render_async(runs)
       assert has_element?(runs, "[data-testid=runs-tile-waiting]", "54 min left")
     end
 

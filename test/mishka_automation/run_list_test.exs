@@ -336,7 +336,7 @@ defmodule MishkaAutomation.RunListTest do
     tiles = query_count(fn -> RunList.tiles(ctx.admin, range: "today") end)
 
     assert few == many
-    assert tiles == 3
+    assert tiles == 2
   end
 
   defp query_count(fun) do
