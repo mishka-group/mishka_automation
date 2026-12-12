@@ -5,22 +5,36 @@
 defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
   @moduledoc """
   The rows of Autonomy levels' Requests (#168), the template of
-  `MishkaAutomation.Resources.Fragments.LevelRequestTable`: a search box (the table's `find`
-  filter), then one row a request with its workflow (a master on All sites sees its site), who
-  asked when, why, its move as two level squares, three meters (runs at the level, good runs in a
-  row and the checks this move needs, each against the site's rule) and its status, with the day
-  it closes by itself. Pressing a row marks it and sends `trust_open`
-  (`MishkaAutomationWeb.Trust.Decide`), which opens its panel beside the list.
+  `MishkaAutomation.Resources.Fragments.LevelRequestTable`: the filter bar, then one row a
+  request with its workflow (a master on All sites sees its site), who asked when, why, its move
+  as two level squares, three meters (runs at the level, good runs in a row and the checks this
+  move needs, each against the site's rule) and its status, with the day it closes by itself.
+  Pressing a row marks it and sends `trust_open` (`MishkaAutomationWeb.Trust.Decide`), which opens
+  its panel beside the list.
+
+  ## The filter bar
+
+  The table's three filters, drawn from its state: where the requests stand as a split bar, then
+  the `status` chips (All, ready, need checks, need runs, close by themselves soon) and the `move`
+  chips (All, 1 → 2, 2 → 3, 3 → 4), each with the count of rows picking it shows (the filters'
+  `counts`, `filter_counts`), and the `find` search box. The picked chip is filled and carries an
+  ×; pressing it again or All takes it off, and "Clear filters" takes every filter off while one
+  is on. Each press goes to the page (`requests_status`, `requests_move`, `requests_find`,
+  `requests_clear`), which writes the address the table reads back. One workflow's Trust tab (a
+  fixed `workflow`) draws no bar.
 
   While a read that starts the list afresh runs, the rows fade and four grey rows take their place
   after 0.2 s; the first read shows only those grey rows. An empty list says nobody asks; one a
-  search or the page's status emptied says so and offers "Clear the search". More than a page
-  ends with "Load more requests".
+  filter emptied says so and offers "Clear filters". More than a page ends with "Load more
+  requests".
 
   ## Test ids
 
-  `trust-request-search`, `trust-request-row` (with `data-status`), `trust-request-skeleton`,
-  `trust-request-empty`, `trust-request-clear`; the cells' own in `MishkaAutomationWeb.Trust.Cells`.
+  `trust-status` (the bar), `trust-status-<all|ready|checks|runs|closing>` and
+  `trust-by-move-<all|1|2|3>` (with `aria-pressed` and `data-count`), `trust-status-skeleton`
+  (while the counts are read), `trust-split`, `trust-request-search`, `trust-request-clear-all`,
+  `trust-request-row` (with `data-status`), `trust-request-skeleton`, `trust-request-empty`,
+  `trust-request-clear`; the cells' own in `MishkaAutomationWeb.Trust.Cells`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -31,13 +45,18 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
 
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Templates.Helpers
-  alias MishkaAutomationWeb.Trust.{Cells, Request, When}
+  alias MishkaAutomationWeb.Trust.{Cells, Charts, Request, When}
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
 
   @grid "minmax(0,1.7fr) 76px minmax(0,1.6fr) 158px"
   @skeleton ["62%", "48%", "70%", "54%"]
+  @groups [
+    {"ready", "bg-[#1f9d6b]"},
+    {"checks", "bg-[#e0a23a]"},
+    {"runs", "bg-[#b9b6ad]"}
+  ]
 
   @impl true
   def name, do: :trust_request_rows
@@ -60,35 +79,12 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
       |> assign(:grid, @grid)
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:skeleton, @skeleton)
-      |> assign(:find, Helpers.filter_value(state, :find))
       |> assign(:kept?, kept?(state))
+      |> assign(:bar?, bar?(state))
 
     ~H"""
     <div id={@static.id} data-testid="trust-request-table">
-      <form
-        id={"#{@static.id}-filter"}
-        phx-change="filter"
-        phx-submit="filter"
-        phx-target={@myself}
-        role="search"
-        class="flex flex-wrap items-center gap-2.5 px-5 pb-3"
-      >
-        <div class="relative max-w-[340px] flex-[1_1_220px]">
-          <input
-            type="text"
-            name="find"
-            value={@find || ""}
-            placeholder={gettext("Search a workflow…")}
-            aria-label={gettext("Search the requests by workflow")}
-            phx-debounce="300"
-            data-testid="trust-request-search"
-            class="mk-field h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-[34px] text-[12.5px] font-medium text-[#3a382f] outline-none"
-          />
-          <span class="pointer-events-none absolute top-2.5 left-[11px] flex text-[#6f6d68]">
-            <Components.glyph name="search" size={15} />
-          </span>
-        </div>
-      </form>
+      <.filter_bar :if={@bar?} state={@state} kept?={@kept?} />
 
       <div class={Components.card_mode(:frame)}>
         <div
@@ -148,14 +144,13 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
             {empty_text(@kept?)}
           </div>
           <button
-            :if={@find}
+            :if={@kept? and @bar?}
             type="button"
-            phx-click="clear_filters"
-            phx-target={@myself}
+            phx-click="requests_clear"
             data-testid="trust-request-clear"
             class="mk-b2 mt-1.5 inline-flex h-9 cursor-pointer items-center rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f]"
           >
-            {gettext("Clear the search")}
+            {gettext("Clear filters")}
           </button>
         </div>
       </div>
@@ -177,6 +172,202 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
   defp kept?(state) do
     Enum.any?([:find, :status, :move], &Helpers.filter_value(state, &1))
   end
+
+  defp bar?(%{fixed_filters: %{workflow: _workflow}}), do: false
+  defp bar?(%{static: _static}), do: true
+  defp bar?(_no_state), do: false
+
+  attr(:state, :map, required: true)
+  attr(:kept?, :boolean, required: true)
+
+  defp filter_bar(assigns) do
+    state = assigns.state
+    status = Map.get(state.filter_counts || %{}, :status)
+    moves = Map.get(state.filter_counts || %{}, :move)
+
+    assigns =
+      assign(assigns,
+        status: Helpers.filter_value(state, :status),
+        move: Helpers.filter_value(state, :move),
+        find: Helpers.filter_value(state, :find),
+        status_counts: counted(status),
+        move_counts: counted(moves),
+        parts:
+          for {key, class} <- @groups do
+            %{key: key, class: class, title: group_name(key), count: count(status, key)}
+          end
+      )
+
+    ~H"""
+    <div class="flex flex-col gap-3 px-5 pb-3" data-testid="trust-status">
+      <span
+        :if={!@status_counts}
+        class="mk-skel block h-3.5 rounded-[7px]"
+        data-testid="trust-status-skeleton"
+      ></span>
+      <Charts.split
+        :if={@status_counts}
+        parts={@parts}
+        label={Enum.map_join(@parts, ", ", &"#{&1.title}: #{&1.count}")}
+      />
+      <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
+        <div
+          class="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label={gettext("Keep the list to where the requests stand")}
+        >
+          <.chip
+            event="requests_status"
+            name="status"
+            value=""
+            on?={is_nil(@status)}
+            count={count(@status_counts, "")}
+            testid="trust-status-all"
+          >
+            {gettext("All")}
+          </.chip>
+          <.chip
+            :for={part <- @parts}
+            event="requests_status"
+            name="status"
+            value={part.key}
+            on?={@status == part.key}
+            count={count(@status_counts, part.key)}
+            title={part.title}
+            testid={"trust-status-#{part.key}"}
+          >
+            <span class={["inline-block h-2 w-2 rounded-full", part.class]}></span>
+            {group_words(part.key)}
+          </.chip>
+          <.chip
+            event="requests_status"
+            name="status"
+            value="closing"
+            on?={@status == "closing"}
+            count={count(@status_counts, "closing")}
+            title={gettext("Close by themselves within 7 days")}
+            testid="trust-status-closing"
+          >
+            <span class="inline-block h-2 w-2 rounded-full border-2 border-[#c8546d]"></span>
+            {gettext("close within 7 days")}
+          </.chip>
+        </div>
+        <div
+          class="flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label={gettext("Keep the list to one move")}
+        >
+          <span class="text-[11px] font-bold text-[#8a877f]">{gettext("By move")}</span>
+          <.chip
+            event="requests_move"
+            name="move"
+            value=""
+            on?={is_nil(@move)}
+            count={count(@move_counts, "")}
+            testid="trust-by-move-all"
+          >
+            {gettext("All")}
+          </.chip>
+          <.chip
+            :for={from <- 1..3}
+            event="requests_move"
+            name="move"
+            value={to_string(from)}
+            on?={@move == to_string(from)}
+            count={count(@move_counts, to_string(from))}
+            title={gettext("Keep the list to the requests from level %{n}", n: from)}
+            testid={"trust-by-move-#{from}"}
+          >
+            <Cells.move_chips from={from} to={from + 1} />
+          </.chip>
+        </div>
+      </div>
+      <div class="flex flex-wrap items-center gap-2.5">
+        <form
+          id="trust-requests-find"
+          phx-change="requests_find"
+          phx-submit="requests_find"
+          role="search"
+          class="relative max-w-[340px] flex-[1_1_220px]"
+        >
+          <input
+            type="text"
+            name="find"
+            value={@find || ""}
+            placeholder={gettext("Search a workflow…")}
+            aria-label={gettext("Search the requests by workflow")}
+            phx-debounce="300"
+            data-testid="trust-request-search"
+            class="mk-field h-9 w-full rounded-[11px] border border-[#ecebe6] bg-white pr-[13px] pl-[34px] text-[12.5px] font-medium text-[#3a382f] outline-none"
+          />
+          <span class="pointer-events-none absolute top-2.5 left-[11px] flex text-[#6f6d68]">
+            <Components.glyph name="search" size={15} />
+          </span>
+        </form>
+        <button
+          :if={@kept?}
+          type="button"
+          phx-click="requests_clear"
+          data-testid="trust-request-clear-all"
+          class="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-[10px] border-0 bg-transparent px-2 text-xs font-extrabold text-[#4f4bcc] hover:bg-[#f2f1fc]"
+        >
+          <Components.glyph name="x" size={13} stroke="2.2" />
+          {gettext("Clear filters")}
+        </button>
+      </div>
+    </div>
+    """
+  end
+
+  attr(:event, :string, required: true)
+  attr(:name, :string, required: true)
+  attr(:value, :string, required: true)
+  attr(:on?, :boolean, required: true)
+  attr(:count, :integer, default: nil)
+  attr(:title, :string, default: nil)
+  attr(:testid, :string, required: true)
+  slot(:inner_block, required: true)
+
+  defp chip(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click={@event}
+      phx-value-status={@name == "status" && @value}
+      phx-value-move={@name == "move" && @value}
+      aria-pressed={to_string(@on?)}
+      title={@title}
+      data-testid={@testid}
+      data-count={@count}
+      class={[
+        "relative inline-flex h-7 flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[20px] border px-2.5 text-[11.5px] font-semibold transition-[background] duration-150",
+        (@on? && "border-[#6d69e6] bg-[#f2f1fc] text-[#3b37a8] shadow-[inset_0_0_0_1px_#6d69e6]") ||
+          "border-[#ecebe6] bg-white text-[#3a382f] hover:bg-[#f7f6f3]"
+      ]}
+    >
+      <b :if={@count} class={["font-extrabold", Components.mono_font()]}>{@count}</b>
+      <span :if={!@count} class="mk-skel inline-block h-3 w-5 rounded-[5px]"></span>
+      {render_slot(@inner_block)}
+      <span :if={@on? and @value != ""} class="-mr-0.5 flex text-[#6d69e6]" aria-hidden="true">
+        <Components.glyph name="x" size={12} stroke="2.4" />
+      </span>
+    </button>
+    """
+  end
+
+  defp counted(%{"" => _all} = counts), do: counts
+  defp counted(_none), do: nil
+
+  defp count(%{} = counts, key), do: Map.get(counts, key, 0)
+  defp count(_none, _key), do: nil
+
+  defp group_name("ready"), do: gettext("Ready to raise")
+  defp group_name("checks"), do: gettext("Needs checks")
+  defp group_name("runs"), do: gettext("Needs runs")
+
+  defp group_words("ready"), do: gettext("ready")
+  defp group_words("checks"), do: gettext("need checks")
+  defp group_words("runs"), do: gettext("need runs")
 
   @impl true
   def render_item(assigns) do
@@ -329,12 +520,17 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
 
   @impl true
   def render_loading(assigns) do
+    state = assigns.state
+
     assigns =
       assigns
       |> assign(:grid, @grid)
       |> assign(:skeleton, @skeleton)
+      |> assign(:bar?, bar?(state))
+      |> assign(:kept?, bar?(state) and kept?(state))
 
     ~H"""
+    <.filter_bar :if={@bar?} state={@state} kept?={@kept?} />
     <div class="mk-late" data-testid="trust-request-skeleton">
       <.skeleton_row :for={width <- @skeleton} grid={@grid} width={width} />
     </div>
@@ -343,7 +539,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
 
   @doc false
   def empty_text(true),
-    do: gettext("Nothing here fits what the list is kept to. Clear the search or pick All.")
+    do: gettext("Nothing here fits what the list is kept to. Clear filters to see every request.")
 
   def empty_text(false),
     do:

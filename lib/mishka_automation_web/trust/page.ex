@@ -23,11 +23,6 @@ defmodule MishkaAutomationWeb.Trust.Page do
       by themselves and refusals, and the raises, drops and refusals of each of the last 30 days
       in the reader's site zone). A failed read is answered as an error, never raised, so the
       page's head shows Try again.
-    * `standing/2`: where the open requests stand, read from their workflows' evidence, not the
-      numbers kept when they were asked: ready, needs checks, needs runs
-      (`MishkaAutomation.Trust.Checklist.group/1`), and those that close by themselves within
-      `MishkaAutomation.Trust.Checklist.closing_days/0` days. Two queries: the cards, then their
-      workflows with what the gate measures.
     * `ledger_counts/2`: one aggregate read of the history (each kind, and the raises and the
       drops by themselves since `since`), for the Overview's note.
   """
@@ -39,7 +34,6 @@ defmodule MishkaAutomationWeb.Trust.Page do
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
-  alias MishkaAutomation.Trust.Checklist
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Design
 
@@ -149,39 +143,6 @@ defmodule MishkaAutomationWeb.Trust.Page do
         {:error, error}
     end
   end
-
-  @doc """
-  Where the open requests `user` reads stand at `now`: `%{all:, ready:, checks:, runs:,
-  closing:}`, from their workflows' evidence (see the moduledoc). Two queries.
-  """
-  @spec standing(map(), DateTime.t()) :: {:ok, map()} | {:error, term()}
-  def standing(user, now \\ DateTime.utc_now()) do
-    opts = Reads.reader(user)
-    soon = DateTime.add(now, Checklist.closing_days(), :day)
-
-    Wait
-    |> Ash.Query.for_read(Scope.action(user, :request_rows), %{}, opts)
-    |> Ash.read(opts)
-    |> case do
-      {:ok, cards} ->
-        groups = Enum.frequencies_by(cards, &Checklist.request_group/1)
-
-        {:ok,
-         %{
-           all: length(cards),
-           ready: Map.get(groups, :ready, 0),
-           checks: Map.get(groups, :checks, 0),
-           runs: Map.get(groups, :runs, 0),
-           closing: Enum.count(cards, &closing?(&1, soon))
-         }}
-
-      {:error, error} ->
-        {:error, error}
-    end
-  end
-
-  defp closing?(%{until: %DateTime{} = until}, soon), do: DateTime.compare(until, soon) != :gt
-  defp closing?(_card, _soon), do: false
 
   @doc """
   The history `user` reads, counted at `now` in one aggregate read: `counts` (`all`, every entry

@@ -15,14 +15,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     * **The ladder** (`MishkaAutomationWeb.Trust.Parts.levels/1`): the workflows on each level,
       each a link to them, how many ask to climb each step (a link to Requests kept to that move),
       this month's raises and drops by themselves, and the site's rule to go up.
-    * **Requests**: where the open requests stand now (ready, needs checks, needs runs, closing
-      soon, read from their workflows' evidence, `MishkaAutomationWeb.Trust.Page.standing/2`) and
-      their moves, each a patch of the address (`?status=`, `?move=`) the table reads; then the
-      table on `MishkaAutomation.Wait` (`MishkaAutomation.Resources.Fragments.LevelRequestTable`,
-      drawn by `MishkaAutomationWeb.Templates.TrustRequestRows`), those with every check on record first, 20 at a
-      time, live, with Search. Pressing a row opens its panel beside the list, a sheet below
-      980px (`MishkaAutomationWeb.Trust.Decide.aside/1`): what we measured, your checklist, Raise
-      and Refuse with Undo, and Show details.
+    * **Requests**: the table on `MishkaAutomation.Wait`
+      (`MishkaAutomation.Resources.Fragments.LevelRequestTable`, drawn by
+      `MishkaAutomationWeb.Templates.TrustRequestRows`), those with every check on record first, 20
+      at a time, live. Its filter bar keeps it to where the requests stand now (ready, needs
+      checks, needs runs, closing soon, read from their workflows' evidence), to one move, and to
+      what Search finds, each chip with its live count; they combine, and Clear filters takes
+      them all off. The page owns the address (`?status=`, `?move=`, `?find=`): a press patches it
+      (`requests_status`, `requests_move`, `requests_find`, `requests_clear`; picking the chip
+      that is on takes it off) and the table reads it back, so a reload or Back keeps the list as
+      it was. Pressing a row opens its panel beside the list, a sheet below 980px
+      (`MishkaAutomationWeb.Trust.Decide.aside/1`): what we measured, your checklist, Raise and
+      Refuse with Undo, and Show details.
     * **History**: the last 30 days (raises, drops and refusals by day) and each kind's count,
       each a link that keeps History to it, then every entry newest first, a gervaz table on
       `MishkaAutomation.LevelChange` (`MishkaAutomation.Resources.Fragments.LevelChangeTable`,
@@ -45,9 +49,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   The page itself follows only what its head shows: the workflows of its sites (a workflow made,
   deleted, or whose level or state changed), the level cards and the level history
-  (`MishkaAutomation.Topics`). Everything else is its tables' own (gervaz `realtime`). A burst of
-  changes reads the head (three aggregate reads) and where the requests stand (two reads) once, in
-  the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
+  (`MishkaAutomation.Topics`). Everything else is its tables' own (gervaz `realtime`); a change of
+  a workflow also asks Requests to count its chips again (`MishkaGervaz.Table.Web.Live.recount/1`).
+  A burst of changes reads the head (three aggregate reads) once, in the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
   (`head_every`, in milliseconds, in this module's config); a read that fails shows Try again in
   its part, never a crash. This month's numbers of How levels work are read once, after the page
   connects. While a part reads for the first time it shows one grey shape. When the opened
@@ -102,6 +106,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @history_filters ~w(q kind by_itself)
   @request_names [prefix: "rq", filters: [:status, :move, :find]]
   @request_filters ~w(status move find)
+  @statuses ~w(ready checks runs closing)
+  @moves ~w(1 2 3)
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
@@ -120,7 +126,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(page_title: gettext("Autonomy levels"), context: %{actor: user})
       |> assign(tab: nil, params: %{}, history_state: nil, history_filters: %{})
       |> assign(request_state: nil, rule: Trust.rule(user.site_id))
-      |> assign(head: AsyncResult.loading(), standing: AsyncResult.loading())
+      |> assign(head: AsyncResult.loading())
       |> assign(head_at: nil, head_timer: nil)
       |> assign(month: AsyncResult.loading(), kinds: Rules.kinds(), risks: Rules.risks())
       |> assign(drawer: nil, rule_read: AsyncResult.loading(), form_round: 0, blocking?: false)
@@ -207,7 +213,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         socket
         |> assign(head_at: System.monotonic_time(:millisecond), head_timer: nil)
         |> Panel.read(:head, fn -> Page.head(user) end)
-        |> Panel.read(:standing, fn -> Page.standing(user) end)
 
       false ->
         socket
@@ -239,6 +244,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   def handle_event("requests_drawn", _params, socket),
     do: {:noreply, assign(socket, :drawn?, true)}
+
+  def handle_event("requests_status", params, socket) do
+    status = Helpers.pick(params["status"], @statuses, nil)
+    picked = if status == socket.assigns.params["status"], do: nil, else: status
+    {:noreply, requests_patch(socket, %{"status" => picked})}
+  end
+
+  def handle_event("requests_move", params, socket) do
+    move = Helpers.pick(params["move"], @moves, nil)
+    picked = if move == socket.assigns.params["move"], do: nil, else: move
+    {:noreply, requests_patch(socket, %{"move" => picked})}
+  end
+
+  def handle_event("requests_find", params, socket) do
+    find = params |> Map.get("find", "") |> to_string() |> String.trim() |> String.slice(0, 120)
+    {:noreply, requests_patch(socket, %{"find" => find}, replace: true)}
+  end
+
+  def handle_event("requests_clear", _params, socket),
+    do: {:noreply, requests_patch(socket, Map.new(@request_filters, &{&1, nil}))}
 
   def handle_event("open", %{"what" => what, "key" => key}, socket) do
     new_socket =
@@ -328,6 +353,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  # The page's address with `changes` to the filters of Requests, the rest of what it keeps as it
+  # is; the part's `tab` is left out, so a filter keeps the reader where they are.
+  defp requests_patch(socket, changes, opts \\ []) do
+    query = socket.assigns.params |> Map.merge(changes) |> UrlNames.query()
+    to = if query == "", do: Routes.trust_path(), else: Routes.trust_path() <> "?" <> query
+    push_patch(socket, Keyword.put(opts, :to, to))
+  end
 
   defp export_args(filters) do
     kind = Helpers.pick(text(filters[:kind]), LevelChangeTable.kinds(), nil)
@@ -479,7 +512,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       ) do
     new_socket =
       case head_changed?(message) do
-        true -> LivePage.heard_row(socket, message, %{}, &head_soon/1)
+        true -> LivePage.heard_row(socket, message, %{}, &workflows_moved/1)
         false -> socket
       end
 
@@ -487,6 +520,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # A workflow's level or state moves where its request stands: the head and the chips' counts.
+  defp workflows_moved(socket) do
+    MishkaGervaz.Table.Web.Live.recount("trust-requests")
+    head_soon(socket)
+  end
 
   defp decided(message, socket) do
     {_halt, new_socket} = Decide.handle_info(message, socket)
@@ -553,7 +592,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       assign(assigns,
         head_words: Parts.head(assigns.drawer),
         asking: assigns.head.result && assigns.head.result.asking,
-        moves: (assigns.head.result && assigns.head.result.moves) || %{},
         landing?: is_binary(assigns.land) and drawn?(assigns)
       )
 
@@ -620,12 +658,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
               </p>
             </div>
           </div>
-          <Parts.requests_head
-            standing={@standing}
-            moves={@moves}
-            status={@params["status"]}
-            move={@params["move"]}
-          />
           <.live_component
             :if={@request_state}
             module={MishkaGervaz.Table.Web.Live}

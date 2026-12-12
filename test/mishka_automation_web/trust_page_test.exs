@@ -107,6 +107,29 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
   defp as(user), do: log_in(build_conn_for_host(), user)
 
+  # The rows a filter keeps, then the chips' counts: the table counts them in a read it starts
+  # once its rows are in, which the second `render_async/1` waits for.
+  defp drawn(view) do
+    render_async(view)
+    render_async(view)
+  end
+
+  # Four requests: "Nightly check" needs checks, "Ready one" is ready, "Few runs" needs runs (all
+  # three from level 2), and "Starter" needs runs from level 1.
+  defp four_requests!(ctx) do
+    ctx.workflow |> earned!() |> ask!(ctx.admin)
+    ready = ctx |> another!("Ready one") |> earned!(1000) |> ask!(ctx.admin)
+    record_all!(ready, ctx.admin)
+    seed_card!(another!(ctx, "Few runs"), "Not enough yet")
+    seed_card!(another!(ctx, "Starter"), "From one", [], %{"from" => 1, "to" => 2})
+  end
+
+  defp pressed(view, testid, count),
+    do: has_element?(view, "[data-testid=#{testid}][aria-pressed=true][data-count='#{count}']")
+
+  defp names(view),
+    do: view |> texts("#trust-requests [data-testid=trust-request-name]") |> Enum.sort()
+
   # Every change a write broadcast is in the page's mailbox once the write returns. The first
   # render is answered after the page heard them all, the second after it ran the reads they held
   # (`LivePage.soon/2` sends itself one message for them), and `render_async/1` waits for those
@@ -239,9 +262,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert_patch(view, @path <> "?tab=never")
       assert_patch(view, @path <> "?tab=never")
 
+      # A filter of Requests keeps the reader where they are: no part to scroll to.
       view |> element("[data-testid=trust-status-runs]") |> render_click()
-      assert_patch(view, @path <> "?status=runs&tab=requests")
-      assert_patch(view, @path <> "?status=runs&tab=requests")
+      assert_patch(view, @path <> "?status=runs")
+      :ok = refute_patched(view)
 
       # An old link opened afresh lands once the list above is drawn: scrolled sooner, the rows
       # that arrive above would push the part far down.
@@ -394,10 +418,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-split-runs][data-count='1']")
 
       view |> element("[data-testid=trust-status-runs]") |> render_click()
-      assert_patch(view, @path <> "?status=runs&tab=requests")
+      assert_patch(view, @path <> "?status=runs")
       render_async(view)
       assert texts(view, "#trust-requests [data-testid=trust-request-name]") == ["Few runs"]
-      assert has_element?(view, "[data-testid=trust-status-runs][aria-current=true]")
+      assert has_element?(view, "[data-testid=trust-status-runs][aria-pressed=true]")
 
       view |> element("[data-testid=trust-status-all]") |> render_click()
       render_async(view)
@@ -421,7 +445,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert_patch(view, @path <> "?move=1&tab=requests")
       render_async(view)
       assert texts(view, "#trust-requests [data-testid=trust-request-name]") == ["Starter"]
-      assert has_element?(view, "[data-testid=trust-by-move-1][aria-current=true]")
+      assert has_element?(view, "[data-testid=trust-by-move-1][aria-pressed=true]")
 
       # A screen reader's words sit in a box of their own; one with none escapes the admin's
       # clipped layout, and the whole page scrolls past its top bar when a part is reached.
@@ -431,11 +455,100 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view = open(as(ctx.admin))
 
       view
-      |> form("#trust-requests form[phx-change=filter]")
-      |> render_change(%{"find" => "nightly"})
+      |> form("#trust-requests form[phx-change=requests_find]")
+      |> render_change(%{"find" => " nightly "})
 
+      assert_patch(view, @path <> "?find=nightly")
       render_async(view)
       assert texts(view, "#trust-requests [data-testid=trust-request-name]") == ["Nightly check"]
+    end
+
+    test "a picked group or move is marked, and comes off with a second press or with All",
+         ctx do
+      four_requests!(ctx)
+      view = open(as(ctx.admin))
+      assert names(view) == ["Few runs", "Nightly check", "Ready one", "Starter"]
+      assert pressed(view, "trust-status-all", "4")
+      assert has_element?(view, "[data-testid=trust-status-runs][aria-pressed=false]")
+      assert pressed(view, "trust-by-move-all", "4")
+      refute has_element?(view, "[data-testid=trust-request-clear-all]")
+
+      view |> element("[data-testid=trust-status-runs]") |> render_click()
+      assert_patch(view, @path <> "?status=runs")
+      drawn(view)
+      assert names(view) == ["Few runs", "Starter"]
+      assert pressed(view, "trust-status-runs", "2")
+      assert has_element?(view, "[data-testid=trust-status-all][aria-pressed=false]")
+      assert has_element?(view, "[data-testid=trust-request-clear-all]")
+
+      view |> element("[data-testid=trust-status-runs]") |> render_click()
+      assert_patch(view, @path)
+      drawn(view)
+      assert length(names(view)) == 4
+
+      view |> element("[data-testid=trust-by-move-1]") |> render_click()
+      assert_patch(view, @path <> "?move=1")
+      view |> element("[data-testid=trust-by-move-all]") |> render_click()
+      assert_patch(view, @path)
+      drawn(view)
+      assert length(names(view)) == 4
+      assert pressed(view, "trust-by-move-all", "4")
+    end
+
+    test "a group, a move and a search combine, each chip counting under the others, and Clear filters takes them all off",
+         ctx do
+      four_requests!(ctx)
+      view = open(as(ctx.admin), @path <> "?status=runs")
+      drawn(view)
+      assert has_element?(view, "[data-testid=trust-by-move-1][data-count='1']")
+      assert has_element?(view, "[data-testid=trust-by-move-2][data-count='1']")
+
+      view |> element("[data-testid=trust-by-move-2]") |> render_click()
+      assert_patch(view, @path <> "?move=2&status=runs")
+      drawn(view)
+      assert names(view) == ["Few runs"]
+      assert has_element?(view, "[data-testid=trust-status-all][data-count='3']")
+      assert has_element?(view, "[data-testid=trust-status-runs][data-count='1']")
+
+      view |> element("[data-testid=trust-status-ready]") |> render_click()
+      assert_patch(view, @path <> "?move=2&status=ready")
+
+      view
+      |> form("#trust-requests form[phx-change=requests_find]")
+      |> render_change(%{"find" => "ready"})
+
+      assert_patch(view, @path <> "?find=ready&move=2&status=ready")
+      drawn(view)
+      assert names(view) == ["Ready one"]
+
+      view |> element("[data-testid=trust-request-clear-all]") |> render_click()
+      assert_patch(view, @path)
+      drawn(view)
+      assert length(names(view)) == 4
+      refute has_element?(view, "[data-testid=trust-request-clear-all]")
+      assert pressed(view, "trust-status-all", "4")
+      assert pressed(view, "trust-by-move-all", "4")
+    end
+
+    test "the address keeps the filters: a reload opens them, and Back takes each off again",
+         ctx do
+      seed_card!(ctx.workflow, "From two")
+      seed_card!(another!(ctx, "Starter"), "From one", [], %{"from" => 1, "to" => 2})
+
+      view = open(as(ctx.admin), @path <> "?move=1&status=runs")
+      assert names(view) == ["Starter"]
+      assert has_element?(view, "[data-testid=trust-status-runs][aria-pressed=true]")
+      assert has_element?(view, "[data-testid=trust-by-move-1][aria-pressed=true]")
+
+      render_patch(view, @path <> "?status=runs")
+      drawn(view)
+      assert names(view) == ["Nightly check", "Starter"]
+      assert has_element?(view, "[data-testid=trust-by-move-1][aria-pressed=false]")
+
+      render_patch(view, @path)
+      drawn(view)
+      assert names(view) == ["Nightly check", "Starter"]
+      assert has_element?(view, "[data-testid=trust-status-all][aria-pressed=true]")
     end
 
     test "a request asked elsewhere arrives live, and the head counts it", ctx do
@@ -445,7 +558,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       ref = watch_telemetry([LivePage.settled_event()])
       ctx.workflow |> earned!() |> ask!(ctx.admin, "Arrived while you looked")
       assert_receive {_event, ^ref, _measurements, _metadata}
-      render_async(view)
+      drawn(view)
 
       assert has_element?(view, "#trust-requests", "Arrived while you looked")
       assert has_element?(view, "[data-testid=trust-asking]", "1 workflow asks to go up.")

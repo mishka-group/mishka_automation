@@ -14,6 +14,7 @@ defmodule MishkaAutomationWeb.Trust.PageTest do
   require Ash.Query
 
   alias MishkaAutomation.{LevelChange, Repo, Scope, Wait, Workflow}
+  alias MishkaAutomation.Resources.Fragments.LevelRequestTable
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Trust.Page
 
@@ -110,6 +111,23 @@ defmodule MishkaAutomationWeb.Trust.PageTest do
     |> Enum.sort()
   end
 
+  # The Requests table's counts of `filter` under the read `arguments` keep, as the table asks for
+  # them: its read query without that filter, and the reader.
+  defp counts(user, filter, arguments \\ %{}) do
+    query =
+      Ash.Query.for_read(Wait, Scope.action(user, :request_rows), arguments,
+        actor: user,
+        tenant: user.site_id
+      )
+
+    context = %{current_user: user, filter_values: %{}}
+
+    case filter do
+      :status -> LevelRequestTable.status_counts(query, context)
+      :move -> LevelRequestTable.move_counts(query, context)
+    end
+  end
+
   describe "where the requests stand" do
     setup ctx do
       checks = ctx.workflow |> earned!() |> ask!(ctx.admin)
@@ -122,13 +140,13 @@ defmodule MishkaAutomationWeb.Trust.PageTest do
     end
 
     test "is read from the evidence now, in three groups, and closing soon by its day", ctx do
-      assert {:ok, %{all: 3, ready: 1, checks: 1, runs: 1, closing: 1}} =
-               Page.standing(ctx.admin)
+      assert %{"" => 3, "ready" => 1, "checks" => 1, "runs" => 1, "closing" => 1} =
+               counts(ctx.admin, :status)
     end
 
     test "moves when the evidence moves, not when the request was asked", ctx do
       record_all!(ctx.checks, ctx.admin)
-      assert {:ok, %{ready: 2, checks: 0}} = Page.standing(ctx.admin)
+      assert %{"ready" => 2, "checks" => 0} = counts(ctx.admin, :status)
     end
 
     test "the Requests read keeps one group, one move or what a search finds", ctx do
@@ -143,15 +161,36 @@ defmodule MishkaAutomationWeb.Trust.PageTest do
       assert names(ctx.admin, %{find: "runs", status: :ready}) == []
     end
 
+    test "each filter counts under the others: a move under a group, a group under a move", ctx do
+      assert counts(ctx.admin, :move) == %{"" => 3, "1" => 0, "2" => 3, "3" => 0}
+
+      assert counts(ctx.admin, :move, %{status: :runs}) == %{
+               "" => 1,
+               "1" => 0,
+               "2" => 1,
+               "3" => 0
+             }
+
+      assert %{"" => 1, "ready" => 1, "runs" => 0} = counts(ctx.admin, :status, %{find: "ready"})
+      assert %{"" => 0} = counts(ctx.admin, :status, %{move: 1})
+    end
+
+    test "one workflow's Trust tab counts nothing", ctx do
+      context = %{current_user: ctx.admin, filter_values: %{workflow: ctx.workflow.id}}
+      assert LevelRequestTable.status_counts(Ash.Query.new(Wait), context) == %{}
+      assert LevelRequestTable.move_counts(Ash.Query.new(Wait), context) == %{}
+    end
+
     test "a master on All sites reads every site's; a site admin only their own", ctx do
       other = create_site!(name: "shop")
       %{admin: there_admin, workflow: there} = live_workflow(%{"type" => "manual"}, site: other)
       seed_card!(there)
       master = create_user_with_permissions!(["admin:dashboard:*"])
 
-      assert {:ok, %{all: 4, runs: 2}} = Page.standing(master)
-      assert {:ok, %{all: 3}} = Page.standing(ctx.admin)
-      assert {:ok, %{all: 1, runs: 1}} = Page.standing(there_admin)
+      assert %{"" => 4, "runs" => 2} = counts(master, :status)
+      assert %{"" => 3} = counts(ctx.admin, :status)
+      assert %{"" => 1, "runs" => 1} = counts(there_admin, :status)
+      assert %{"" => 4, "2" => 4} = counts(master, :move)
       assert length(names(master, %{status: :runs})) == 2
     end
   end

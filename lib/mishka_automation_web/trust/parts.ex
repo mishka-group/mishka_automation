@@ -6,16 +6,15 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   @moduledoc """
   The blocks of Autonomy levels (#168) that are not tables, on its one page: the ladder (the four
   levels, how many workflows stand on each, how many ask to climb each step, the share strip and
-  the site's rule), the jump bar, the head of Requests (where the requests stand and their moves),
-  the head of History (the last 30 days and each kind's count), How levels work (what each level
+  the site's rule), the jump bar, the head of History (the last 30 days and each kind's count), How levels work (what each level
   lets each kind of step do, this month's calls, and the risk classes that always need a person)
   and its drawer, and a rule's drawer. Requests, History and Never allowed are gervaz tables with
-  their own templates (`MishkaAutomationWeb.Templates.TrustRequestRows`, `TrustHistoryRows`,
-  `TrustRuleRows`); a request's panel is `MishkaAutomationWeb.Trust.Decide`'s; the graphs are
+  their own templates (`MishkaAutomationWeb.Templates.TrustRequestRows`, which draws Requests'
+  filter bar too, `TrustHistoryRows`, `TrustRuleRows`); a request's panel is `MishkaAutomationWeb.Trust.Decide`'s; the graphs are
   `MishkaAutomationWeb.Trust.Charts`.
 
-  Every number is a link to what it counts: a level to the Workflows kept to it, a move or a
-  status to Requests kept to it, a kind to History kept to it. While a part reads for the first
+  Every number is a link to what it counts: a level to the Workflows kept to it, a move to
+  Requests kept to it, a kind to History kept to it. While a part reads for the first
   time it shows one grey shape in place of its numbers, never a word.
 
   ## Test ids
@@ -26,9 +25,6 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       `trust-chip-raised`, `trust-chip-dropped`, `trust-levels-skeleton`
     * the jump bar: `trust-tabs`, `trust-tab-<tab>` (with `aria-current` on the one the address
       names); each part is `trust-tab-<tab>-panel`
-    * Requests: `trust-status` (with `trust-status-<all|ready|checks|runs|closing>`, each with
-      `data-count` and `aria-current` on the one kept to), `trust-status-skeleton`,
-      `trust-by-move-<n>`, `trust-by-move-all`
     * History: `trust-history-30` (`trust-history-30-<raised|dropped|refused>`), `trust-history-chips`
       (each `trust-history-chip-<kind>` with `data-count`), `trust-history-30-skeleton`
     * How levels work: `trust-matrix`, `trust-kind` (each kind's row, with `data-key`),
@@ -75,12 +71,6 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     3 => "min-[981px]:min-h-[244px]",
     4 => "min-[981px]:min-h-[268px]"
   }
-
-  @statuses [
-    {"ready", "bg-[#1f9d6b]"},
-    {"checks", "bg-[#e0a23a]"},
-    {"runs", "bg-[#b9b6ad]"}
-  ]
 
   @tabs ~w(requests history levels never)
 
@@ -461,156 +451,6 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   def tab_name("history"), do: gettext("History")
   def tab_name("levels"), do: gettext("How levels work")
   def tab_name("never"), do: gettext("Never allowed")
-
-  ## Requests
-
-  @doc """
-  The head of Requests: where the open requests stand now, as a split bar and a legend (ready,
-  needs checks, needs runs, and those that close by themselves soon), and the moves; each a patch
-  of the address that keeps the list to it, the one kept to marked. `standing` is the
-  `AsyncResult` of `MishkaAutomationWeb.Trust.Page.standing/2`, `moves` the head's, `status` and
-  `move` what the address keeps the list to.
-  """
-  attr(:standing, AsyncResult, required: true)
-  attr(:moves, :map, default: %{})
-  attr(:status, :string, default: nil)
-  attr(:move, :string, default: nil)
-
-  def requests_head(assigns) do
-    standing = assigns.standing.result
-
-    assigns =
-      assign(assigns,
-        counts: standing,
-        parts:
-          for(
-            {key, class} <- @statuses,
-            do: %{
-              key: key,
-              count: (standing && Map.get(standing, String.to_existing_atom(key))) || 0,
-              class: class,
-              title: status_name(key),
-              patch: requests_path(key, assigns.move)
-            }
-          )
-      )
-
-    ~H"""
-    <div class="flex flex-col gap-3 px-5" data-testid="trust-status">
-      <div :if={!@counts} class="flex flex-col gap-2" data-testid="trust-status-skeleton">
-        <span class="mk-skel block h-3.5 rounded-[7px]"></span>
-        <span class="mk-skel block h-4 w-3/5 rounded-[7px]"></span>
-      </div>
-      <div
-        :if={@standing.failed}
-        role="alert"
-        class="text-[12px] font-semibold text-[#a23a52]"
-      >
-        {gettext("Where the requests stand could not be read.")}
-        <button
-          type="button"
-          phx-click="panel_retry"
-          phx-value-key="standing"
-          class="ml-2 font-bold text-[#4f4bcc] underline"
-        >
-          {gettext("Try again")}
-        </button>
-      </div>
-      <div :if={@counts} class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-        <div class="flex min-w-0 flex-[1_1_380px] flex-col gap-2">
-          <Charts.split parts={@parts} label={status_label(@parts)} />
-          <div class="flex flex-wrap gap-x-1 gap-y-1">
-            <.link
-              patch={requests_path(nil, @move)}
-              aria-current={is_nil(@status) && "true"}
-              class={status_link(is_nil(@status))}
-              data-testid="trust-status-all"
-              data-count={@counts.all}
-            >
-              <b class="font-extrabold">{@counts.all}</b> {gettext("all")}
-            </.link>
-            <.link
-              :for={part <- @parts}
-              patch={part.patch}
-              aria-current={@status == part.key && "true"}
-              class={status_link(@status == part.key)}
-              data-testid={"trust-status-#{part.key}"}
-              data-count={part.count}
-            >
-              <span class={["inline-block h-2 w-2 rounded-full", part.class]}></span>
-              <b class="font-extrabold">{part.count}</b> {status_words(part.key)}
-            </.link>
-            <.link
-              patch={requests_path("closing", @move)}
-              aria-current={@status == "closing" && "true"}
-              class={status_link(@status == "closing")}
-              data-testid="trust-status-closing"
-              data-count={@counts.closing}
-            >
-              <span class="inline-block h-2 w-2 rounded-full border-2 border-[#c8546d]"></span>
-              <b class="font-extrabold">{@counts.closing}</b>
-              {ngettext(
-                "closes by itself within 7 days",
-                "close by themselves within 7 days",
-                @counts.closing
-              )}
-            </.link>
-          </div>
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          <span class="text-[11px] font-bold text-[#8a877f]">{gettext("By move")}</span>
-          <.link
-            :for={from <- 1..3}
-            patch={requests_path(@status, toggled(@move, from))}
-            aria-current={@move == to_string(from) && "true"}
-            class={[
-              chip(),
-              (@move == to_string(from) && "border-[#b9b6f5] bg-[#f2f1fc] text-[#3b37a8]") ||
-                "border-[#ecebe6] bg-white text-[#3a382f]"
-            ]}
-            title={gettext("Keep the list to the requests from level %{n}", n: from)}
-            data-testid={"trust-by-move-#{from}"}
-          >
-            <Cells.move_chips from={from} to={from + 1} />
-            <b class="font-extrabold">{Map.get(@moves, from, 0)}</b>
-          </.link>
-        </div>
-      </div>
-    </div>
-    """
-  end
-
-  defp toggled(move, from) do
-    case move == to_string(from) do
-      true -> nil
-      false -> from
-    end
-  end
-
-  defp requests_path(status, move) do
-    [move: move, status: status, tab: "requests"]
-    |> Enum.reject(fn {_key, value} -> is_nil(value) end)
-    |> Routes.trust_path()
-  end
-
-  defp status_link(true),
-    do:
-      "inline-flex items-center gap-1.5 rounded-[9px] bg-[#f2f1fc] px-2 py-1 text-[11.5px] font-semibold text-[#3b37a8] no-underline"
-
-  defp status_link(false),
-    do:
-      "inline-flex items-center gap-1.5 rounded-[9px] px-2 py-1 text-[11.5px] font-semibold text-[#5c5a54] no-underline hover:bg-[#f7f6f3]"
-
-  defp status_name("ready"), do: gettext("Ready to raise")
-  defp status_name("checks"), do: gettext("Needs checks")
-  defp status_name("runs"), do: gettext("Needs runs")
-
-  defp status_words("ready"), do: gettext("ready")
-  defp status_words("checks"), do: gettext("need checks")
-  defp status_words("runs"), do: gettext("need runs")
-
-  defp status_label(parts),
-    do: Enum.map_join(parts, ", ", &"#{&1.title}: #{&1.count}")
 
   ## History
 

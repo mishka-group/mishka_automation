@@ -292,8 +292,8 @@ defmodule MishkaAutomationWeb.Trust.Charts do
   defp ring_tone(false, false), do: "#e0a23a"
 
   @doc """
-  A bar split in parts, each `%{key:, count:, class:, title:}` as wide as its share, every part a
-  link when it has `patch`. Nothing to split draws an empty grey bar.
+  A bar split in parts, each `%{key:, count:, class:, title:}` as wide as its share. Nothing to
+  split draws an empty grey bar.
   """
   attr(:parts, :list, required: true)
   attr(:height, :string, default: "h-3.5")
@@ -309,15 +309,14 @@ defmodule MishkaAutomationWeb.Trust.Charts do
       class={["flex gap-0.5 overflow-hidden rounded-[7px] bg-[#efede7]", @height]}
       data-testid="trust-split"
     >
-      <.link
+      <span
         :for={part <- @shown}
-        patch={part[:patch]}
         title={part.title}
         class={["block h-full min-w-[3px]", part.class]}
         style={"flex: #{part.count} 0 0"}
         data-testid={"trust-split-#{part.key}"}
         data-count={part.count}
-      ></.link>
+      ></span>
     </div>
     """
   end

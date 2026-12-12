@@ -24,9 +24,15 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
   `:closing`, the requests that close by themselves within
   `MishkaAutomation.Trust.Checklist.closing_days/0` days.
 
-  The table draws Search (`find`) in its template (`MishkaAutomationWeb.Templates.TrustRequestRows`);
-  the page's status bar and moves patch its address with the hidden `status` and `move`
-  (`status/3`, `move/3`), which the table only reads (`url_sync` read-only, prefix `rq`).
+  The template (`MishkaAutomationWeb.Templates.TrustRequestRows`) draws the three filters as the
+  Trust page's filter bar: `status` (`status/3`) and `move` (`move/3`) as chips with their counts,
+  `find` as a search box. The page owns the address (`?status=`, `?move=`, `?find=`), which the
+  table only reads (`url_sync` read-only, prefix `rq`), so a reload or Back keeps what it shows.
+
+  Each chip says how many rows picking it shows: `status_counts/2` and `move_counts/2` are the
+  filters' `counts`, read by gervaz after each load and each burst of changes, each under the
+  other filters but not its own (`filter_counts`). One workflow's Trust tab (a fixed `workflow`)
+  counts nothing.
 
   The ready ones come first (`ready_rank`): a card whose needed checks are all on record
   (`MishkaAutomation.Trust.Checklist.by_level/1` of the reader's site, the All sites rule for a
@@ -52,7 +58,10 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Trust.Checklist
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -221,13 +230,13 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
         end
 
         filter :status, :text do
-          visible false
           apply &__MODULE__.status/3
+          counts &__MODULE__.status_counts/2
         end
 
         filter :move, :text do
-          visible false
           apply &__MODULE__.move/3
+          counts &__MODULE__.move_counts/2
         end
 
         filter :workflow, :text do
@@ -305,6 +314,72 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
     do: Ash.Query.set_argument(query, :move, String.to_integer(value))
 
   def move(query, _value, _assigns), do: query
+
+  @doc """
+  The counts of the `status` filter, read from `query` (the table's read without `status`):
+  `%{"" => all, "ready" => …, "checks" => …, "runs" => …, "closing" => …}`, the groups from the
+  workflows' evidence now (`MishkaAutomation.Trust.Checklist.request_group/1`). Two queries: the
+  cards, then their workflows with what the gate measures. A read that fails counts nothing.
+  """
+  @spec status_counts(Ash.Query.t(), map()) :: %{String.t() => non_neg_integer()}
+  def status_counts(_query, %{filter_values: %{workflow: workflow}}) when is_binary(workflow),
+    do: %{}
+
+  def status_counts(query, %{current_user: user}) do
+    soon = DateTime.add(DateTime.utc_now(), Checklist.closing_days(), :day)
+
+    case Ash.read(query, actor: user) do
+      {:ok, cards} ->
+        groups = Enum.frequencies_by(cards, &Checklist.request_group/1)
+
+        %{
+          "" => length(cards),
+          "ready" => Map.get(groups, :ready, 0),
+          "checks" => Map.get(groups, :checks, 0),
+          "runs" => Map.get(groups, :runs, 0),
+          "closing" => Enum.count(cards, &closing?(&1, soon))
+        }
+
+      {:error, _error} ->
+        %{}
+    end
+  end
+
+  defp closing?(%{until: %DateTime{} = until}, soon), do: DateTime.compare(until, soon) != :gt
+  defp closing?(_card, _soon), do: false
+
+  @doc """
+  The counts of the `move` filter, read from `query` (the table's read without `move`):
+  `%{"" => all, "1" => …, "2" => …, "3" => …}`, by the level each request moves from. One
+  aggregate read (and the read of the evidence while a `status` group is kept). A read that
+  fails counts nothing.
+  """
+  @spec move_counts(Ash.Query.t(), map()) :: %{String.t() => non_neg_integer()}
+  def move_counts(_query, %{filter_values: %{workflow: workflow}}) when is_binary(workflow),
+    do: %{}
+
+  def move_counts(query, %{current_user: user}) do
+    moves =
+      for from <- 1..3 do
+        {from, :count,
+         query:
+           Ash.Query.filter(
+             query.resource,
+             fragment("(? ->> 'from')::int", decision) == ^from
+           )}
+      end
+
+    query
+    |> Ash.Query.unset([:sort, :load, :select])
+    |> Ash.aggregate([{:all, :count} | moves], actor: user)
+    |> case do
+      {:ok, counts} ->
+        Map.new([{"", counts[:all] || 0} | Enum.map(1..3, &{to_string(&1), counts[&1] || 0})])
+
+      {:error, _error} ->
+        %{}
+    end
+  end
 
   @doc "Whether a wait's notification is a level card's: only those reach the Requests table's topics."
   @spec level_card?(Ash.Notifier.Notification.t()) :: boolean()
