@@ -183,7 +183,11 @@ defmodule MishkaAutomation.Script do
     * `:run_id`, `:step_id`: for the telemetry and the log;
     * `:instructions`: the VM's instruction budget, `:infinity` to leave only the clock (a test
       of the time limit); 20,000 a millisecond of the limit when not given;
-    * `:dry`: `true` rolls back whatever the script wrote (a Test run, `test_run/2`).
+    * `:dry`: `true` rolls back whatever the script wrote (a Test run, `test_run/2`);
+    * `:manifest` and `:apis`: the actions and the `Lua.API` modules the script may call, when a
+      caller hands it another surface than a script step's (`manifest/0`, `api_modules/1`), as
+      the MCP hub's code mode does (`MishkaAutomation.Hub.Lua`);
+    * `:given`: more data for the VM's private storage, read back with `given/1`.
   """
   @spec run(String.t(), keyword()) :: {:ok, done()} | {:error, failure()}
   def run(code, opts) when is_binary(code) do
@@ -217,7 +221,7 @@ defmodule MishkaAutomation.Script do
 
   defp answer(true, code, opts, limits) do
     :ok = warm()
-    apis = api_modules(opts[:site_id])
+    apis = Keyword.get_lazy(opts, :apis, fn -> api_modules(opts[:site_id]) end)
     task = Task.Supervisor.async_nolink(@tasks, fn -> evaluate(code, opts, limits, apis) end)
 
     answered = Task.yield(task, limits.ms) || Task.shutdown(task, :brutal_kill)
@@ -257,17 +261,20 @@ defmodule MishkaAutomation.Script do
         max_call_depth: @call_depth
       ]
       |> Lua.new()
-      |> Lua.put_private(@private, %{
-        input: opts[:input] || %{},
-        settings: opts[:settings] || %{},
-        try?: opts[:dry] == true
-      })
+      |> Lua.put_private(
+        @private,
+        Map.merge(opts[:given] || %{}, %{
+          input: opts[:input] || %{},
+          settings: opts[:settings] || %{},
+          try?: opts[:dry] == true
+        })
+      )
 
     lua = Enum.reduce(apis, lua, &Lua.load_api(&2, &1))
 
     eval = fn ->
       AshLua.Eval.run(code,
-        manifest: manifest(),
+        manifest: opts[:manifest] || manifest(),
         actor: opts[:actor],
         tenant: opts[:site_id],
         context: context(opts[:dry]),
@@ -743,9 +750,15 @@ defmodule MishkaAutomation.Script do
 
   @doc """
   What `input()` and `settings()` read inside a script: the data this module put in the VM's
-  private storage before the script ran, and `try?`, whether it is a Test run (`test_run/2`).
+  private storage before the script ran, and `try?`, whether it is a Test run (`test_run/2`), with
+  what `run/2`'s `:given` added.
   """
-  @spec given(Lua.t()) :: %{input: map(), settings: map(), try?: boolean()}
+  @spec given(Lua.t()) :: %{
+          :input => map(),
+          :settings => map(),
+          :try? => boolean(),
+          optional(atom()) => term()
+        }
   def given(lua) do
     case Lua.get_private(lua, @private) do
       {:ok, %{} = given} -> given
