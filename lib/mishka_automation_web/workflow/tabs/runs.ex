@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
   @results %{
     "all" => nil,
     "run" => "running",
-    "ok" => "well",
+    "ok" => "finished",
     "asked" => "asked",
     "fail" => "failed",
     "sandbox" => "sandbox"

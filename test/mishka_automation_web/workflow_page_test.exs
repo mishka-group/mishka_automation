@@ -789,6 +789,21 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       |> Enum.count()
     end
 
+    test "Finished well counts every run that finished well, a person asked or not", ctx do
+      workflow = live!(ctx)
+      run!(ctx, workflow, %{state: "succeeded"})
+      run!(ctx, workflow, %{state: "succeeded", asked: true})
+      view = open(ctx.conn, workflow, "?tab=runs")
+      assert rows(view) == 2
+
+      assert has_element?(view, "[data-testid=runs-result-ok]", "2")
+      assert has_element?(view, "[data-testid=runs-result-asked]", "1")
+      view |> element("[data-testid=runs-result-asked]") |> render_click()
+      assert rows(view) == 1
+      view |> element("[data-testid=runs-result-ok]") |> render_click()
+      assert rows(view) == 2
+    end
+
     test "the Runs page's table kept to this workflow, a count on each result, one result chosen",
          ctx do
       workflow = live!(ctx)
