@@ -24,10 +24,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     * the cards waiting, the lanes that need the reader first (the first rows of the Workflows
       list) and the trust ladder with its note (Trust and budgets).
 
-  The grouping of the floor and the span of the pulse are in the address, and so is the state the
-  floor lights when the page opens (`state=`). A state chip lights its squares in the browser
-  (`Phoenix.LiveView.JS`, `MishkaAutomationWeb.Overview.Parts.light/1`) with no call to the
-  server: every square is already on the page, so nothing is read again.
+  The grouping of the floor, the state it lights (`state=`) and the span of the pulse are in the
+  address. A state chip asks the page to light it (`"light"`, a patch): the floor then draws only
+  the squares of that state, and its groups and pages follow it, while the chips still count every
+  state.
+
+  The floor draws only what the reader opened (`MishkaAutomationWeb.Overview.Page.floor_view/4`):
+  two lines of squares in each group, "Show N more" (`"more_squares"`) for the next ten lines, six
+  groups, "Show more groups" (`"more_groups"`) for six more. What is open is kept across live reads
+  and starts again when the grouping or the lit state changes. The floor is not a mishka_gervaz
+  table: it is one derived shape of every workflow, grouped and counted in memory, not a paged
+  read of one resource, so the paging is here, over assigns.
 
   ## Each block on its own
 
@@ -85,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   @states ~w(healthy running waiting failing paused draft)
+  @lights ["all" | @states]
   @read_event [:mishka_cms, :automation_overview, :read]
   @failed_event [:mishka_cms, :automation_overview, :read_failed]
   @page MishkaAutomation.Events.overview_page()
@@ -113,7 +121,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("Automation"), params: %{})
-      |> assign(floor: "project", lit: :all, pulse: "24h")
+      |> assign(floor: "project", lit: :all, pulse: "24h", open: closed())
       |> assign(data: %{}, reads: Map.new(Page.reads(), &{&1, :loading}), pending: MapSet.new())
       |> assign(started?: false, view: nil)
       |> assign(context: context, blocks: PageParts.all(@page, :panel, context))
@@ -130,17 +138,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   def handle_params(params, _uri, socket) do
     floors = floors(socket.assigns)
     pulse = Helpers.pick(params["pulse"], Page.pulses(), "24h")
+    floor = Helpers.pick(params["floor"], floors, "project")
+    lit = lit(params["state"])
 
     new_socket =
       socket
       |> assign(params: Map.take(params, ~w(floor state pulse)))
-      |> assign(floor: Helpers.pick(params["floor"], floors, "project"))
-      |> assign(lit: lit(params["state"]))
+      |> assign(open: reopen(socket.assigns, floor, lit))
+      |> assign(floor: floor, lit: lit)
       |> read_first(pulse)
       |> put_view()
 
     {:noreply, new_socket}
   end
+
+  defp closed, do: %{groups: 1, lines: %{}}
+
+  defp reopen(%{floor: floor, lit: lit, open: open}, floor, lit), do: open
+  defp reopen(_assigns, _floor, _lit), do: closed()
 
   defp lit(state) when state in @states, do: String.to_existing_atom(state)
   defp lit(_state), do: :all
@@ -273,6 +288,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     end
   end
 
+  def handle_event("light", %{"state" => state}, socket) when state in @lights,
+    do: {:noreply, push_patch(socket, to: page_path(socket, %{"state" => state}), replace: true)}
+
+  def handle_event("more_squares", %{"group" => key}, socket) do
+    new_socket =
+      case Enum.any?(socket.assigns.view.floor.groups, &(to_string(&1.key) == key)) do
+        true -> socket |> update(:open, &open_lines(&1, key)) |> put_view()
+        false -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("more_groups", _params, socket) do
+    new_socket =
+      case socket.assigns.view.floor.hidden_groups > 0 do
+        true -> socket |> update(:open, &%{&1 | groups: &1.groups + 1}) |> put_view()
+        false -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("pulse", %{"pulse" => pulse}, socket) when pulse in ["24h", "7d"],
     do: {:noreply, push_patch(socket, to: page_path(socket, %{"pulse" => pulse}), replace: true)}
 
@@ -295,6 +333,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp open_lines(open, key), do: %{open | lines: Map.update(open.lines, key, 1, &(&1 + 1))}
 
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
@@ -330,7 +370,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       total: total,
       head: panels.floor == :ok && head(floor, total, assigns),
       band: panels.band == :ok && band(data, counts, total),
-      groups: Page.groups(floor, assigns.floor),
+      floor: Page.floor_view(floor, assigns.floor, assigns.lit, assigns.open),
       failing: assigns.reads.lanes == :ok && failing(data.lanes, counts),
       floors: floor_options(assigns),
       levels: Page.level_counts(floor),

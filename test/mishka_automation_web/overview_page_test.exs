@@ -247,18 +247,38 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
                "/admin/dashboard/automation/runs?state=failed&range=24h"
     end
 
-    test "a state chip lights its squares in the browser, with no call to the server", ctx do
+    test "a state chip lights its state: the floor draws only those squares, in the address",
+         ctx do
       view = open(ctx.admin)
 
-      ops = click_ops(view, "overview-floor-state-failing")
-      assert ["set_attr", %{"attr" => ["data-lit", "failing"], "to" => "#overview-floor"}] in ops
-      assert ["set_attr", %{"attr" => ["aria-pressed", "true"]}] in ops
-      refute Enum.any?(ops, &match?(["push", _args], &1))
-
-      assert ["set_attr", %{"attr" => ["data-lit", "all"], "to" => "#overview-floor"}] in click_ops(
+      assert ["push", %{"event" => "light", "value" => %{"state" => "failing"}}] in click_ops(
                view,
-               "overview-floor-state-all"
+               "overview-floor-state-failing"
              )
+
+      assert ["set_attr", %{"attr" => ["aria-pressed", "true"]}] in click_ops(
+               view,
+               "overview-floor-state-failing"
+             )
+
+      squares = all(view, "[data-testid=overview-floor-groups] [data-role=square]", "data-state")
+      assert Enum.sort(squares) == ~w(draft failing healthy waiting)
+
+      view |> element("[data-testid=overview-floor-state-failing]") |> render_click()
+      assert_patch(view, @path <> "?state=failing")
+
+      squares = all(view, "[data-testid=overview-floor-groups] [data-role=square]", "data-state")
+      assert squares == ["failing"]
+      assert all(view, "[data-testid=overview-floor]", "data-lit") == ["failing"]
+
+      assert has_element?(
+               view,
+               "[data-testid=overview-floor-state-healthy] [data-role=count]",
+               "1"
+             )
+
+      view |> element("[data-testid=overview-floor-state-all]") |> render_click()
+      assert_patch(view, @path)
 
       squares = all(view, "[data-testid=overview-floor-groups] [data-role=square]", "data-state")
       assert Enum.sort(squares) == ~w(draft failing healthy waiting)
@@ -274,7 +294,12 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       view |> element("[data-testid=overview-floor-by-level]") |> render_click()
       assert_patch(view, @path <> "?floor=level&state=failing")
-      assert has_element?(view, "[data-testid=overview-floor-group]", "Level 1")
+
+      assert all(view, "[data-testid=overview-floor-group]", "data-testid") == [
+               "overview-floor-group"
+             ]
+
+      assert has_element?(view, "[data-testid=overview-floor-group]", "1 failing")
 
       view |> element("[data-testid=overview-pulse-span-7d]") |> render_click()
       render_async(view)

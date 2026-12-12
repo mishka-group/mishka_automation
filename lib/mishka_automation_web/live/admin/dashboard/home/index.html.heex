@@ -89,7 +89,9 @@ SPDX-License-Identifier: Apache-2.0
         lit={@lit}
         counts={@view.counts}
         total={@view.total}
-        groups={@view.groups}
+        groups={@view.floor.groups}
+        hidden_groups={@view.floor.hidden_groups}
+        next_groups={@view.floor.next_groups}
         failing={@view.failing}
         loading?={@panels.floor == :loading}
       />

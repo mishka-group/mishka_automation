@@ -26,6 +26,8 @@ defmodule MishkaAutomationWeb.Overview.Page do
       chips as the Workflows list counts them (`MishkaAutomation.Workflow.Page.Lanes.state_counts/1`)
       and its levels the ladder as Trust and budgets does
       (`MishkaAutomationWeb.Trust.Page.ladder/1`), so neither is read again.
+    * the floor's paging (`floor_view/4`) cuts what the page draws to what the reader opened; it
+      reads nothing.
     * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate
       read for today (the band), and one for the last 7 days while the pulse shows them; over the
       last 24 hours the three numbers under the pulse are summed from its bars, no query.
@@ -59,6 +61,10 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @reads [:floor, :runs, :pulse, :waiting, :lanes, :trust]
   @lanes 6
   @waiting 3
+  @per_row %{"project" => 20, "level" => 32, "site" => 52}
+  @first_lines 2
+  @more_lines 10
+  @group_page 6
 
   @doc """
   The range of the Runs list (`MishkaAutomation.Run.List.ranges/0`) a span of the pulse covers:
@@ -229,6 +235,80 @@ defmodule MishkaAutomationWeb.Overview.Page do
     |> Enum.group_by(& &1.project_id)
     |> Enum.map(fn {id, [first | _rest] = members} -> group(id, first.project, members) end)
     |> Enum.sort_by(&{-length(&1.squares), &1.name})
+  end
+
+  @doc """
+  How many squares one line of a group holds on the floor `by` (`"project"`, `"level"` or
+  `"site"`): the columns of the grid its group draws (`MishkaAutomationWeb.Overview.Parts`).
+  """
+  @spec per_row(String.t()) :: pos_integer()
+  def per_row(by), do: Map.get(@per_row, by, @per_row["project"])
+
+  @doc "How many lines of squares each group shows before the reader asks for more: 2."
+  @spec first_lines() :: pos_integer()
+  def first_lines, do: @first_lines
+
+  @doc "How many lines of squares one press of a group's \"Show more\" adds: 10."
+  @spec more_lines() :: pos_integer()
+  def more_lines, do: @more_lines
+
+  @doc "How many groups the floor shows at first and one press of \"Show more groups\" adds: 6."
+  @spec group_page() :: pos_integer()
+  def group_page, do: @group_page
+
+  @doc """
+  The floor as the page draws it: only what the reader has opened, so a site with thousands of
+  workflows sends a few hundred squares.
+
+  `squares` are the floor's squares, `by` its grouping, `lit` the state the reader lit (`:all` or
+  a state: the floor then holds only the squares of that state and the groups that have one, so
+  the counts and the pages follow it) and `open` what the reader pressed: `%{groups:, lines:}`,
+  the pages of groups shown (1 at first) and, for each group key (`to_string/1`), the pages of
+  lines added to its first two.
+
+  Answers `%{groups:, hidden_groups:, next_groups:}`. Each group is `groups/2`'s with `squares`
+  cut to the lines shown and `total:` (its squares), `left:` (those not shown) and `next:` (those
+  the next press adds).
+  """
+  @spec floor_view([map()], String.t(), atom(), %{groups: pos_integer(), lines: map()}) :: %{
+          groups: [map()],
+          hidden_groups: non_neg_integer(),
+          next_groups: non_neg_integer()
+        }
+  def floor_view(squares, by, lit, open) do
+    groups = lit_groups(squares, by, lit)
+    shown = Enum.take(groups, @group_page * open.groups)
+    hidden = length(groups) - length(shown)
+    per_row = per_row(by)
+
+    %{
+      groups:
+        Enum.map(shown, &page_group(&1, per_row, Map.get(open.lines, to_string(&1.key), 0))),
+      hidden_groups: hidden,
+      next_groups: min(hidden, @group_page)
+    }
+  end
+
+  defp lit_groups(squares, by, :all), do: groups(squares, by)
+
+  defp lit_groups(squares, by, lit) do
+    squares
+    |> Enum.filter(&(&1.state == lit))
+    |> groups(by)
+    |> Enum.reject(&(&1.squares == []))
+  end
+
+  defp page_group(group, per_row, opened) do
+    total = length(group.squares)
+    lines = @first_lines + opened * @more_lines
+    shown = Enum.take(group.squares, lines * per_row)
+    left = total - length(shown)
+
+    group
+    |> Map.put(:squares, shown)
+    |> Map.put(:total, total)
+    |> Map.put(:left, left)
+    |> Map.put(:next, min(left, @more_lines * per_row))
   end
 
   defp group(key, name, squares) do

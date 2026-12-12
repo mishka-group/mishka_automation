@@ -55,9 +55,6 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     paused: "bg-[#a8a5a0]",
     draft: "bg-[#d6d3cb]"
   }
-  # A lit chip greys every square of another state, in the browser: the floor holds the lit state
-  # in `data-lit` (`light/1`), and each rule greys the squares that are not of it.
-  @dim "[&[data-lit=healthy]_[data-role=square]:not([data-state=healthy])]:bg-[#efeeea] [&[data-lit=running]_[data-role=square]:not([data-state=running])]:bg-[#efeeea] [&[data-lit=waiting]_[data-role=square]:not([data-state=waiting])]:bg-[#efeeea] [&[data-lit=failing]_[data-role=square]:not([data-state=failing])]:bg-[#efeeea] [&[data-lit=paused]_[data-role=square]:not([data-state=paused])]:bg-[#efeeea] [&[data-lit=draft]_[data-role=square]:not([data-state=draft])]:bg-[#efeeea] [&:not([data-lit=all])_[data-role=square]]:animate-none"
   @lane_dot %{
     failing: "bg-[#c8546d]",
     waiting: "bg-[#e0a23a]",
@@ -206,11 +203,16 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   ## The floor
 
   @doc """
-  The floor: one square for each workflow, grouped by project, level or site. A chip lights only
-  the squares of its state, in the browser with no call to the server (`light/1`); `lit` is the
-  state the address names when the page opens. A group opens its workflows (a site, for a master
-  on All sites, is picked). The first failing workflow is named under it, with a link to the
-  others.
+  The floor: one square for each workflow, grouped by project, level or site. A chip lights a
+  state (`light/1`): the floor then draws only the squares of that state, its groups and their
+  pages following it; `lit` is the state the address names. A group opens its workflows (a site,
+  for a master on All sites, is picked).
+
+  Only what the reader opened is drawn (`MishkaAutomationWeb.Overview.Page.floor_view/4`): each
+  group shows two lines of squares and a "Show N more" press adds the next ten lines; the floor
+  shows six groups and a "Show more groups" press adds six. The squares and the groups scroll
+  inside the card, so the first failing workflow, named under them with a link to the others,
+  stays right under the floor however much is open.
   """
   attr(:floor, :string, required: true)
   attr(:floors, :list, required: true)
@@ -218,6 +220,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   attr(:counts, :map, required: true)
   attr(:total, :integer, required: true)
   attr(:groups, :list, required: true)
+  attr(:hidden_groups, :integer, default: 0)
+  attr(:next_groups, :integer, default: 0)
   attr(:failing, :map, default: nil)
   attr(:loading?, :boolean, default: false)
 
@@ -227,13 +231,12 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       |> assign(:card, @card)
       |> assign(:title, @title)
       |> assign(:cols, cols(assigns.floor))
-      |> assign(:per_row, per_row(assigns.floor))
-      |> assign(:dim, @dim)
+      |> assign(:per_row, columns(assigns.floor))
 
     ~H"""
     <section
       id="overview-floor"
-      class={[@card, @dim, "flex flex-col p-5 max-[640px]:hidden"]}
+      class={[@card, "flex flex-col p-5 max-[640px]:hidden"]}
       data-lit={@lit}
       data-testid="overview-floor"
     >
@@ -304,23 +307,52 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
       <div
         :if={!@loading? and @groups != []}
-        class={["mt-4 grid items-start gap-x-4 gap-y-3.5", @cols]}
-        data-testid="overview-floor-groups"
+        class="mt-4 max-h-[560px] overflow-y-auto pr-1"
+        data-testid="overview-floor-scroll"
       >
-        <.floor_group
-          :for={group <- @groups}
-          group={group}
-          floor={@floor}
-          per_row={@per_row}
-        />
+        <div class={["grid items-start gap-x-4 gap-y-3.5", @cols]} data-testid="overview-floor-groups">
+          <.floor_group
+            :for={group <- @groups}
+            group={group}
+            floor={@floor}
+            per_row={@per_row}
+          />
+        </div>
+
+        <div :if={@hidden_groups > 0} class="mt-3.5 flex justify-center">
+          <button
+            type="button"
+            phx-click="more_groups"
+            class="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f]"
+            data-testid="overview-floor-more-groups"
+          >
+            {ngettext("Show 1 more group", "Show %{count} more groups", @next_groups,
+              count: number(@next_groups)
+            )}
+            <span
+              :if={@hidden_groups > @next_groups}
+              class={[Components.mono_font(), "text-[10.5px] font-medium text-[#6f6d68]"]}
+            >
+              {gettext("%{count} left", count: number(@hidden_groups))}
+            </span>
+          </button>
+        </div>
       </div>
 
       <div
-        :if={!@loading? and @groups == []}
+        :if={!@loading? and @groups == [] and @total == 0}
         class="mt-4 rounded-xl border border-dashed border-[#e4e2dc] px-4 py-6 text-center text-xs font-medium text-[#6f6d68]"
         data-testid="overview-floor-empty"
       >
         {gettext("No workflow yet. Each one you make gets its square here.")}
+      </div>
+
+      <div
+        :if={!@loading? and @groups == [] and @total > 0}
+        class="mt-4 rounded-xl border border-dashed border-[#e4e2dc] px-4 py-6 text-center text-xs font-medium text-[#6f6d68]"
+        data-testid="overview-floor-none"
+      >
+        {gettext("No workflow is in this state.")}
       </div>
 
       <div class="min-h-4 flex-[1_1_16px]"></div>
@@ -364,32 +396,50 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   defp floor_group(assigns) do
     ~H"""
-    <.group_link group={@group} floor={@floor}>
-      <span class="mb-[7px] flex items-baseline justify-between gap-1.5">
-        <span class="min-w-0 truncate text-xs font-extrabold text-[#17161a]">
-          {@group.name}
-          <span class={[Components.mono_font(), "text-[10.5px] font-medium text-[#6f6d68]"]}>
-            {number(length(@group.squares))}
+    <div data-testid="overview-floor-cell">
+      <.group_link group={@group} floor={@floor}>
+        <span class="mb-[7px] flex items-baseline justify-between gap-1.5">
+          <span class="min-w-0 truncate text-xs font-extrabold text-[#17161a]">
+            {@group.name}
+            <span class={[Components.mono_font(), "text-[10.5px] font-medium text-[#6f6d68]"]}>
+              {number(@group.total)}
+            </span>
+          </span>
+          <span class={["flex-none text-[10.5px] font-bold", flag_class(@group)]} data-role="flag">
+            {flag(@group)}
           </span>
         </span>
-        <span class={["flex-none text-[10.5px] font-bold", flag_class(@group)]} data-role="flag">
-          {flag(@group)}
+        <span class={["grid gap-0.5", @per_row]}>
+          <span
+            :for={square <- @group.squares}
+            title={square.name}
+            data-role="square"
+            data-state={square.state}
+            class={[
+              "h-[9px] rounded-[2px] transition-[background] duration-500",
+              square_class(square.state),
+              square.state == :running && "mk-blink"
+            ]}
+          ></span>
         </span>
-      </span>
-      <span class={["grid gap-0.5", @per_row]}>
+      </.group_link>
+      <button
+        :if={@group.left > 0}
+        type="button"
+        phx-click="more_squares"
+        phx-value-group={@group.key}
+        class="mt-1.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[7px] border border-[#ecebe6] bg-white px-2 text-[11px] font-bold text-[#3a382f]"
+        data-testid="overview-floor-more"
+      >
+        {gettext("Show %{count} more", count: number(@group.next))}
         <span
-          :for={square <- @group.squares}
-          title={square.name}
-          data-role="square"
-          data-state={square.state}
-          class={[
-            "h-[9px] rounded-[2px] transition-[background] duration-500",
-            square_class(square.state),
-            square.state == :running && "mk-blink"
-          ]}
-        ></span>
-      </span>
-    </.group_link>
+          :if={@group.left > @group.next}
+          class={[Components.mono_font(), "text-[10px] font-medium text-[#6f6d68]"]}
+        >
+          {gettext("%{count} left", count: number(@group.left))}
+        </span>
+      </button>
+    </div>
     """
   end
 
@@ -432,9 +482,11 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   defp cols("site"), do: "grid-cols-1"
   defp cols(_project), do: "grid-cols-3 max-[760px]:grid-cols-2"
 
-  defp per_row("level"), do: "grid-cols-[repeat(32,minmax(0,1fr))]"
-  defp per_row("site"), do: "grid-cols-[repeat(52,minmax(0,1fr))]"
-  defp per_row(_project), do: "grid-cols-[repeat(20,minmax(0,1fr))]"
+  @doc false
+  @spec columns(String.t()) :: String.t()
+  def columns("level"), do: "grid-cols-[repeat(32,minmax(0,1fr))]"
+  def columns("site"), do: "grid-cols-[repeat(52,minmax(0,1fr))]"
+  def columns(_project), do: "grid-cols-[repeat(20,minmax(0,1fr))]"
 
   defp skeleton("level"), do: [{"38%", "74px"}, {"52%", "58px"}, {"44%", "66px"}, {"36%", "50px"}]
   defp skeleton("site"), do: [{"38%", "74px"}, {"52%", "58px"}, {"44%", "66px"}]
@@ -450,13 +502,13 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     ]
 
   @doc """
-  What a state chip of the floor does, in the browser: the floor lights `state` (`data-lit`, which
-  greys the squares of every other state) and the chip is the one pressed. `:all` lights them all.
+  What a state chip of the floor does: it asks the page to light `state` (`"light"`, which puts
+  `state=` in the address), and the chip shows pressed at once. `:all` lights them all.
   """
   @spec light(atom()) :: JS.t()
   def light(state) do
-    {"data-lit", to_string(state)}
-    |> JS.set_attribute(to: "#overview-floor")
+    "light"
+    |> JS.push(value: %{state: to_string(state)})
     |> JS.set_attribute({"aria-pressed", "false"}, to: "#overview-floor [data-chip]")
     |> JS.set_attribute({"aria-pressed", "true"})
   end
@@ -466,12 +518,12 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   defp flag(%{failing: failing}) when failing > 0, do: gettext("%{n} failing", n: failing)
   defp flag(%{waiting: waiting}) when waiting > 0, do: gettext("%{n} waiting", n: waiting)
-  defp flag(%{squares: []}), do: gettext("none")
+  defp flag(%{total: 0}), do: gettext("none")
   defp flag(_group), do: gettext("all well")
 
   defp flag_class(%{failing: failing}) when failing > 0, do: "text-[#a23a52]"
   defp flag_class(%{waiting: waiting}) when waiting > 0, do: "text-[#8a5a00]"
-  defp flag_class(%{squares: []}), do: "text-[#6f6d68]"
+  defp flag_class(%{total: 0}), do: "text-[#6f6d68]"
   defp flag_class(_group), do: "text-[#177a53]"
 
   defp chips(counts, total) do
