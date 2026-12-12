@@ -144,7 +144,9 @@ defmodule MishkaAutomationWeb.Settings.Roles do
             >
               <span>
                 <span class="block text-[13px] font-bold text-[#17161a]">{role.name}</span>
-                <span class="block text-[11.5px] font-medium text-[#6f6d68]">{role.sub}</span>
+                <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+                  {role.sub}<MishkaAutomationWeb.People.Parts.permission_chip key={role[:permission]} />
+                </span>
               </span>
               <span :for={{key, _label} <- @abilities} class="flex justify-center">
                 <span
@@ -202,8 +204,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
               <Frame.tile tone={permission.tone} icon={permission.icon} size={30} />
               <span class="text-[13px] font-bold text-[#17161a]">{permission.name}</span>
             </div>
-            <div class={["mt-2 text-[10.5px] text-[#4f4bcc]", Components.mono_font()]}>
-              {permission.key}
+            <div class="mt-2 text-[11.5px] font-medium text-[#6f6d68]">
+              {permission.about}<MishkaAutomationWeb.People.Parts.permission_chip key={permission.key} />
             </div>
             <div class="mt-2 flex flex-wrap gap-[5px]">
               <Components.chip :for={who <- permission.who} class="bg-white">{who}</Components.chip>
@@ -322,6 +324,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
       key: key,
       name: role_name(key),
       sub: role_sub(key),
+      permission: key == "owner" && "admin:dashboard:automation:*",
       may: Roles.role_abilities(key, site_id),
       people: role_people(key, people || %{})
     }
@@ -341,13 +344,14 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   defp role_sub("publisher"), do: gettext("Puts a workflow live in its project")
 
   defp role_sub("owner"),
-    do: gettext("Everything on this site: admin:dashboard:automation:* in the CMS")
+    do: gettext("Every part of Automation on this site, given in the CMS")
 
   defp permissions(site_id) do
     [
       %{
         id: "open",
         name: gettext("Open Automation"),
+        about: gettext("Opens the Automation pages of the admin."),
         key: "admin:dashboard:automation",
         who: who(Roles.holders("admin:dashboard:automation", site_id, 2)),
         icon: "eye",
@@ -356,6 +360,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
       %{
         id: "api",
         name: gettext("Use the API and the hub"),
+        about: gettext("Calls Automation from other programs, through its API and the hub."),
         key: "admin:api:automation",
         # TODO: count the site's access keys once Automation issues them.
         who: who(Roles.holders("admin:api:automation", site_id, 2)) ++ [gettext("4 access keys")],
@@ -366,7 +371,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         id: "bots",
         name: gettext("Bots, as service accounts"),
         # TODO: count the site's bots once Automation keeps them.
-        key: gettext("12 accounts, each with its own role"),
+        about: gettext("12 accounts, each with its own role"),
+        key: nil,
         who: [gettext("Seen in the activity log"), gettext("Keys revoked when ended")],
         icon: "bot",
         tone: :g

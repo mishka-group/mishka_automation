@@ -598,6 +598,15 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       assert has_element?(
                view,
+               "[data-testid=settings-permission-api] [data-role=permission]",
+               "admin:api:automation"
+             )
+
+      assert has_element?(view, "[data-testid=settings-permission-api]", "through its API")
+      refute has_element?(view, "[data-testid=settings-role-owner]", "automation:* in the CMS")
+
+      assert has_element?(
+               view,
                ~s([data-testid=settings-permission-api-change][href="/admin/dashboard/account/users"])
              )
     end
