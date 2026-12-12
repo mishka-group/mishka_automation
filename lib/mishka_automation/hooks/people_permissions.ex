@@ -12,7 +12,7 @@ defmodule MishkaAutomation.Hooks.PeoplePermissions do
   which every create and update of an account fires after its transaction, `:add_permission`,
   `:remove_permission`, `:assign_permissions` and `:tenant_update` included.
 
-  It broadcasts `"changed"` with `%{user_id:}` on `MishkaAutomation.Topics.people/1` of the
+  It broadcasts `"changed"` with `%{user_id:}` (a `Phoenix.Socket.Broadcast` on `MishkaCmsCore.PubSub`) on `MishkaAutomation.Topics.people/1` of the
   account's site; a master's account (no site) is a master of every site whatever they hold, so
   its change moves nothing People shows and is not broadcast. Registered in
   `MishkaAutomation.Application`.
@@ -24,12 +24,12 @@ defmodule MishkaAutomation.Hooks.PeoplePermissions do
     event: PluginHook.save_event_name(MishkaCmsCore.Accounts.User),
     initial: %{priority: 60}
 
-  @endpoint Application.compile_env!(:mishka_cms_core, :endpoint)
-
   @impl true
   def call(%{site_id: site_id, id: id} = user, _meta) when is_binary(site_id) do
-    for topic <- MishkaAutomation.Topics.people(site_id),
-        do: @endpoint.broadcast(topic, "changed", %{user_id: id})
+    for topic <- MishkaAutomation.Topics.people(site_id) do
+      message = %Phoenix.Socket.Broadcast{topic: topic, event: "changed", payload: %{user_id: id}}
+      Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, topic, message)
+    end
 
     {:reply, user}
   end
