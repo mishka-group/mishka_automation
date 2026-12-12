@@ -382,6 +382,40 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-tools-none]", "zzzz-nothing")
     end
 
+    test "a key that acts as a master lists what the door lets it call, for a master and a site admin",
+         ctx do
+      key =
+        hub_key!(ctx, actor: ctx.master, name: "master-key", group: "all", read_only: false)
+
+      assert {:ok, %Caller{client_id: id} = caller} =
+               sign_in(ctx.site, key.__metadata__.token, "all")
+
+      assert id == key.id
+      expected = caller |> Catalog.for("all") |> Enum.map(& &1.name)
+      assert "hub_test:project:create" in expected
+
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, view, _html} = open_hub(conn, :client, key, tab: "tools")
+
+        listed =
+          view
+          |> element("[data-testid=hub-client-tools]")
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query("[data-testid=hub-client-tool] .truncate.font-bold")
+          |> Enum.map(&String.trim(LazyHTML.text(&1)))
+
+        assert has_element?(
+                 view,
+                 "[data-testid=hub-client-tools-count]",
+                 "#{length(expected)} tools"
+               )
+
+        refute listed == []
+        assert listed -- expected == []
+      end
+    end
+
     test "a revoked key may call nothing", ctx do
       {:ok, _revoked} =
         ctx.key

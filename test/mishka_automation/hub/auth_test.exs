@@ -75,6 +75,41 @@ defmodule MishkaAutomation.Hub.AuthTest do
              Ash.get!(HubClient, ctx.client.id, authorize?: false, tenant: ctx.site.id)
   end
 
+  describe "caller_of/1" do
+    test "a client read in its site's tenant finds its master person, as the door does", ctx do
+      master =
+        MishkaCmsCore.Test.Admin.create_admin(
+          "hub-auth-#{System.unique_integer([:positive])}@example.com"
+        )
+
+      key =
+        HubClient
+        |> Ash.Changeset.for_create(
+          :master_issue,
+          %{name: "master-key", group: "all", site_id: ctx.site.id, read_only: false},
+          actor: master
+        )
+        |> Ash.create!()
+
+      read = Ash.get!(HubClient, key.id, tenant: ctx.site.id, authorize?: false)
+
+      assert {:ok, %Caller{} = caller} = Auth.caller_of(read)
+      assert caller.user.id == master.id and caller.group == "all" and not caller.read_only
+
+      assert {:ok, door} = Auth.caller(conn(ctx.site, key.__metadata__.token), "all")
+      assert door.user.id == caller.user.id and door.client_id == caller.client_id
+    end
+
+    test "a client the door refuses is :unauthorized", ctx do
+      ctx.client
+      |> Ash.Changeset.for_update(:revoke, %{why: "lost"}, actor: ctx.user, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      revoked = Ash.get!(HubClient, ctx.client.id, tenant: ctx.site.id, authorize?: false)
+      assert {:error, :unauthorized} = Auth.caller_of(revoked)
+    end
+  end
+
   test "no key, a malformed key and an unknown key get the same refusal", ctx do
     malformed = String.slice(ctx.token, 0, 20)
     unknown = "mhub_" <> String.duplicate("A", 43)

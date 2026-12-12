@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Hub.Auth do
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Caller, Catalog, Group, Settings}
   alias MishkaAutomation.HubClient
+  alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaInstaller.Event.Hook
@@ -131,17 +132,15 @@ defmodule MishkaAutomation.Hub.Auth do
 
   defp signed_in(conn, site_id, group) do
     with {:ok, token} <- bearer(conn),
-         %Group{} = group <- Catalog.group(group),
-         %{client: %HubClient{} = client} <-
+         %Group{key: key} = group <- Catalog.group(group),
+         %{client: %HubClient{site_id: ^site_id, group: ^key} = client} <-
            Hook.call(Events.hub_sign_ins(), %{
              token: token,
              site_id: site_id,
              group: group,
              client: nil
            }),
-         true <- live?(client, site_id, group.key),
-         {:ok, caller} <- built(client, group),
-         true <- may_use?(caller, group) do
+         {:ok, caller} <- caller_of(client) do
       touch(client)
       {:ok, caller}
     else
@@ -159,9 +158,48 @@ defmodule MishkaAutomation.Hub.Auth do
     end
   end
 
-  defp live?(client, site_id, group) do
-    client.site_id == site_id and client.group == group and is_nil(client.revoked_at) and
-      DateTime.after?(client.ends_at, DateTime.utc_now()) and person_of?(client.user, site_id)
+  @doc """
+  The person `client` acts as, with their permissions' names, read as a sign-in reads them: by
+  id, with no tenant, so a master is found as well as a person of the client's site (a read in the
+  site's tenant finds no master). A client that already carries them (`loads/0`) reads nothing;
+  `{:ok, nil}` when the account is gone.
+  """
+  @spec person(HubClient.t()) :: {:ok, User.t() | nil} | {:error, term()}
+  def person(%HubClient{user: %User{permissions: permissions} = user}) when is_list(permissions),
+    do: {:ok, user}
+
+  def person(%HubClient{user_id: user_id}),
+    do:
+      Ash.get(User, user_id,
+        load: [permissions: [:name]],
+        authorize?: false,
+        not_found_error?: false
+      )
+
+  @doc """
+  The caller an agent with `client` is on the client's own site and tool group, as the hub signs
+  it in after a way of signing in found the client: live (not revoked, not ended), acting as a
+  person still of that site (or a master) who may still use the group (`may_use?/2`). Anything
+  else is `{:error, :unauthorized}`; a failed read of the person is its own error.
+
+  The one check behind both the door (`caller/2`) and every page that says what a client may
+  call (`MishkaAutomation.Hub.Catalog.for/2` on this caller), so the two never disagree. Reads
+  the person only when `client` does not carry them (`person/1`).
+  """
+  @spec caller_of(HubClient.t()) :: {:ok, Caller.t()} | {:error, :unauthorized | term()}
+  def caller_of(%HubClient{} = client) do
+    with %Group{} = group <- Catalog.group(client.group) || {:error, :unauthorized},
+         {:ok, user} <- person(client),
+         true <- live?(client, user) || {:error, :unauthorized},
+         {:ok, caller} <- built(%{client | user: user}, group),
+         true <- may_use?(caller, group) || {:error, :unauthorized} do
+      {:ok, caller}
+    end
+  end
+
+  defp live?(client, user) do
+    is_nil(client.revoked_at) and DateTime.after?(client.ends_at, DateTime.utc_now()) and
+      person_of?(user, client.site_id)
   end
 
   defp person_of?(%{site_id: nil}, _site_id), do: true

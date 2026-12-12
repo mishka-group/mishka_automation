@@ -6,23 +6,27 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   @moduledoc """
   One client's "What it may call" tab (#182, `automation.hub.client`, key `tools`): the tools an
   agent with this key finds at its group's address today, as the hub works it out on each call
-  (`MishkaAutomation.Hub.Catalog.for/2` for the client's person, site, group and read-only
-  mark), searchable by words and ten to a page, each a link to the tool's own page.
+  (`MishkaAutomation.Hub.Catalog.for/2` on the caller the door would sign it in as,
+  `MishkaAutomation.Hub.Auth.caller_of/1`), searchable by words and ten to a page, each a link to
+  the tool's own page.
 
-  The person's permissions are read once after the tab opens, in one query; the list is the
-  catalogue, which reads none. A revoked or ended client lists nothing: it finds nothing any more.
+  The person and their permissions are read once after the tab opens, in one query with no tenant,
+  as the sign-in reads them, so a key that acts as a master lists what it calls whether a master or
+  the site's admin opens it; the list is the catalogue, which reads none. A client the door would
+  refuse (revoked, ended, its person gone from the site or no longer allowed the group) lists
+  nothing; a read that fails says so (`hub-client-tools-failed`).
 
   ## Test ids
 
   `hub-client-tools`, `hub-client-tools-count`, `hub-client-tools-find`, `hub-client-tool`
-  (`data-risk`), `hub-client-tools-none`, `hub-client-tools-pages`, `hub-client-tools-next`,
+  (`data-risk`), `hub-client-tools-none`, `hub-client-tools-failed`, `hub-client-tools-pages`, `hub-client-tools-next`,
   `hub-client-tools-prev`.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group}
+  alias MishkaAutomation.Hub.{Auth, Catalog, Group}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Library.Page
 
@@ -44,38 +48,16 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   defp read_once(%{assigns: %{tools: _read}} = socket), do: socket
 
   defp read_once(%{assigns: %{record: client}} = socket) do
-    assign_async(socket, :tools, fn -> {:ok, %{tools: tools(client)}} end)
+    assign_async(socket, :tools, fn -> tools(client) end)
   end
-
-  defp tools(%{revoked_at: %DateTime{}}), do: []
 
   defp tools(client) do
-    with false <- ended?(client),
-         {:ok, %{user: %{} = user}} <-
-           Ash.load(client, [user: [permissions: [:name]]], authorize?: false),
-         {:ok, caller} <- caller(client, user) do
-      Catalog.for(caller, client.group)
-    else
-      _nothing -> []
+    case Auth.caller_of(client) do
+      {:ok, caller} -> {:ok, %{tools: Catalog.for(caller, caller.group)}}
+      {:error, :unauthorized} -> {:ok, %{tools: []}}
+      {:error, reason} -> {:error, reason}
     end
   end
-
-  defp ended?(%{ends_at: %DateTime{} = ends_at}),
-    do: DateTime.before?(ends_at, DateTime.utc_now())
-
-  defp ended?(_client), do: false
-
-  defp caller(client, user),
-    do:
-      Caller.builder(%{
-        user: user,
-        site_id: client.site_id,
-        client_id: client.id,
-        client_name: client.name,
-        group: client.group,
-        read_only: client.read_only,
-        calls_a_minute: client.calls_a_minute
-      })
 
   @impl true
   def handle_event("find", %{"q" => q}, socket),
@@ -138,7 +120,15 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
         </form>
       </div>
 
-      <div :if={!@tools.ok?} class="mt-3 grid gap-2">
+      <div
+        :if={@tools.failed}
+        class="mt-3 py-4 text-center text-[12.5px] font-medium text-[#b4233c]"
+        data-testid="hub-client-tools-failed"
+      >
+        {gettext("What it may call could not be read. Open the tab again in a moment.")}
+      </div>
+
+      <div :if={!@tools.ok? and !@tools.failed} class="mt-3 grid gap-2">
         <div :for={_row <- 1..3} class="h-9 animate-pulse rounded-lg bg-[#f2f1ec]"></div>
       </div>
 
@@ -218,6 +208,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
 
   defp blank(""), do: nil
   defp blank(q), do: q
+
+  defp count_text(%{failed: failed}, _count, _client) when not is_nil(failed),
+    do: gettext("Not read")
 
   defp count_text(%{ok?: false}, _count, _client), do: gettext("Reading what it may call…")
 
