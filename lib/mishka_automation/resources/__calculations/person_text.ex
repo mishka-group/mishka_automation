@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Resources.Calculations.PersonText do
   @moduledoc """
   The name of the person a record points at through the relationship `relationship` (an option),
-  as the reader may see it: their address, "a master" or "someone" (`MishkaAutomation.People`).
+  as the reader may see it: their address, "A master" or "someone" (`MishkaAutomation.People`).
   It finds a master's account, which the relationship alone does not in a site's tenant, with one
   query for every row of the read.
 

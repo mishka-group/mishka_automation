@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   The page is thin. Everything is read as the person on the page (`MishkaAutomationWeb.People.Page`,
   `MishkaAutomation.People.Roster`): a site admin reads their site, a master the site picked or
-  every site on All sites, each row with its site. A master is named "a master" to a site's
+  every site on All sites, each row with its site. A master is named "A master" to a site's
   people, and the reader's own row says "You".
 
     * The numbers at the top, the segment counts, "Waiting on people" and "What a role allows"

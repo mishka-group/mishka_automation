@@ -6,7 +6,7 @@ defmodule MishkaAutomation.PeopleTest do
   @moduledoc """
   A master's name on a site's records (#56's Owner, #29's and #57's Started by): a master holding
   the user area reads the master's name, on All sites and looking at the site; a site's admin
-  reads "a master" and never the name or the address; a site's own people keep their name. A name
+  reads "A master" and never the name or the address; a site's own people keep their name. A name
   is the one the account carries when it has one, else the one read from the address
   (`MishkaAutomation.People.display/1`), and reading it adds no query.
   """
@@ -69,9 +69,9 @@ defmodule MishkaAutomation.PeopleTest do
   test "a site's admin reads \"a master\" for the master's workflow, run and membership", ctx do
     email = to_string(ctx.master.email)
 
-    assert read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) == "a master"
-    assert read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site) == "a master, by hand"
-    assert member_text(ctx, ctx.admin) == ["a master"]
+    assert read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) == "A master"
+    assert read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site) == "A master, by hand"
+    assert member_text(ctx, ctx.admin) == ["A master"]
     refute read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) =~ email
 
     refute read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) =~
@@ -85,7 +85,7 @@ defmodule MishkaAutomation.PeopleTest do
       |> Enum.map(& &1.by_text)
     end
 
-    assert texts.(ctx.admin) == ["a master"]
+    assert texts.(ctx.admin) == ["A master"]
     assert texts.(ctx.master) == [People.display(ctx.master.email)]
   end
 
@@ -101,7 +101,7 @@ defmodule MishkaAutomation.PeopleTest do
       |> Enum.map(& &1.published_by_text)
     end
 
-    assert texts.(ctx.admin) == ["a master"]
+    assert texts.(ctx.admin) == ["A master"]
     assert texts.(AdminSite.acting(ctx.master, ctx.site.id)) == [People.display(ctx.master.email)]
   end
 
@@ -112,8 +112,8 @@ defmodule MishkaAutomation.PeopleTest do
     {:ok, _archived} =
       MishkaAutomation.Scope.update(paused, :archive, %{reason: "Done"}, ctx.master)
 
-    assert read(Workflow, ctx.workflow.id, :archived_by_text, ctx.admin, ctx.site) == "a master"
-    assert read(Workflow, ctx.workflow.id, :paused_by_text, ctx.admin, ctx.site) == "a master"
+    assert read(Workflow, ctx.workflow.id, :archived_by_text, ctx.admin, ctx.site) == "A master"
+    assert read(Workflow, ctx.workflow.id, :paused_by_text, ctx.admin, ctx.site) == "A master"
 
     assert read(Workflow, ctx.workflow.id, :archived_by_text, ctx.master, ctx.site) ==
              People.display(ctx.master.email)
@@ -127,7 +127,7 @@ defmodule MishkaAutomation.PeopleTest do
     end
 
     assert names.(ctx.admin) == %{
-             ctx.master.id => "a master",
+             ctx.master.id => "A master",
              ctx.admin.id => People.display(ctx.admin.email)
            }
 
@@ -180,7 +180,7 @@ defmodule MishkaAutomation.PeopleTest do
       |> Ash.Query.load(MishkaAutomation.Run.List.loads(ctx.admin))
       |> Ash.read!()
 
-    assert Enum.all?(rows, &(&1.started_by_text == "a master, by hand"))
+    assert Enum.all?(rows, &(&1.started_by_text == "A master, by hand"))
   end
 
   test "a person's name and initials are read from their address" do
@@ -244,15 +244,15 @@ defmodule MishkaAutomation.PeopleTest do
         assert People.by_id([owner.id], actor)[owner.id].name == "Zed Quill"
       end
 
-      assert People.by_id([ctx.master.id], ctx.admin)[ctx.master.id].name == "a master"
+      assert People.by_id([ctx.master.id], ctx.admin)[ctx.master.id].name == "A master"
       assert People.by_id([ctx.master.id], ctx.master)[ctx.master.id].name == "Maria Lund"
     end
 
     test "keeps a master's name from a site's admin, whichever way it is read", ctx do
       master = name!(ctx.master, "Maria Lund")
 
-      assert read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) == "a master"
-      assert read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site) == "a master, by hand"
+      assert read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) == "A master"
+      assert read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site) == "A master, by hand"
 
       other = AdminSite.acting(create_user_with_permissions!(["*"]), ctx.site.id)
       assert read(Workflow, ctx.workflow.id, :owner_text, other, ctx.site) == "Maria Lund"

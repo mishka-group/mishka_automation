@@ -171,7 +171,7 @@ defmodule MishkaAutomationWeb.People.Page do
   end
 
   # Who asked each level card, named as `MishkaAutomation.People.by_id/2` names them for the
-  # reader (a master as "a master" to a site's people): one query, none when no level card waits.
+  # reader (a master as "A master" to a site's people): one query, none when no level card waits.
   defp askers(cards, user) do
     cards
     |> Enum.map(&(&1.level? && &1[:asked_by_id]))
@@ -349,7 +349,7 @@ defmodule MishkaAutomationWeb.People.Page do
   @spec name(map(), map() | nil) :: String.t()
   def name(%{email: _email} = person, user) do
     case masked?(person, user) do
-      true -> gettext("a master")
+      true -> gettext("A master")
       false -> People.display(person)
     end
   end

@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   they made and what they did.
 
   The person is read as the reader reads People (`MishkaAutomationWeb.People.Page`): a person of
-  another site is "not here". A master is named "a master" to a site's people, and the reader's own
+  another site is "not here". A master is named "A master" to a site's people, and the reader's own
   page says "You".
 
     * **Has to answer** is the deck of Decisions read as the person, a page at a time.

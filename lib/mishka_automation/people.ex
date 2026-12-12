@@ -17,7 +17,7 @@ defmodule MishkaAutomation.People do
     * for a master holding the user area (`admin:dashboard:user` or `admin:api:user`), whether on
       All sites or looking at one site (`MishkaCmsCore.Accounts.AdminSite.master?/1`): the
       master's name;
-    * for anybody else, a site's admin included: "a master", so a site never reads a master's
+    * for anybody else, a site's admin included: "A master", so a site never reads a master's
       address but still knows the person was not one of its own.
 
   A person is shown by name (`display/1`, `display/2`): the name the account carries (the core's
@@ -44,7 +44,7 @@ defmodule MishkaAutomation.People do
   @doc """
   The name of the person each of `records` points at through `relationship` (loaded with its
   `email` and `name`, its id in `<relationship>_id`), for `actor`, in the order of `records`: their name,
-  "a master" (see the moduledoc) or "someone" when nobody can be named; nil for a record that points
+  "A master" (see the moduledoc) or "someone" when nobody can be named; nil for a record that points
   at nobody. At most one query, only when a record points at an account the load did not find.
   """
   @spec names([map()], atom(), map() | nil) :: [String.t() | nil]
@@ -76,7 +76,7 @@ defmodule MishkaAutomation.People do
 
   def name(_person, id, actor, masters) do
     case Map.fetch(masters, id) do
-      {:ok, master} -> if may_read_masters?(actor), do: display(master), else: gettext("a master")
+      {:ok, master} -> if may_read_masters?(actor), do: display(master), else: gettext("A master")
       :error -> gettext("someone")
     end
   end
@@ -127,7 +127,7 @@ defmodule MishkaAutomation.People do
   The people `ids` name (nils and repeats left out), by id, each as `%{id:, name:}`: one query
   with no tenant and no actor, for a page whose reader may not read the accounts themselves (a
   card's answerer). Each is named as `names/3` names them for `actor`: a site's person by name, a
-  master by name for the reader themselves or a master holding the user area, else "a master".
+  master by name for the reader themselves or a master holding the user area, else "A master".
   """
   @spec by_id([String.t() | nil], map() | nil) :: %{
           String.t() => %{id: String.t(), name: String.t()}
@@ -149,7 +149,7 @@ defmodule MishkaAutomation.People do
   defp shown(%{site_id: nil, id: id} = master, actor) do
     case actor do
       %{id: ^id} -> display(master)
-      _other -> if may_read_masters?(actor), do: display(master), else: gettext("a master")
+      _other -> if may_read_masters?(actor), do: display(master), else: gettext("A master")
     end
   end
 

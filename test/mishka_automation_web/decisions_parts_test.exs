@@ -17,7 +17,7 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
     card = %{
       answer_kind: :approved,
       answered_by_id: "master",
-      answered_by: %{name: "a master"},
+      answered_by: %{name: "A master"},
       answered_at: DateTime.utc_now(),
       answer: nil
     }

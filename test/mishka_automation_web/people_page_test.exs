@@ -7,7 +7,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
   People (#32) and one person (#62): the table lists the site's people with their roles, what
   they made and the cards waiting for them, a page at a time, kept by words, project and kind; a
   site admin reads only their site, a master the site picked or every site with its name, and a
-  master is "a master" to a site's people; the reader's own row says "You". Give access, a role's
+  master is "A master" to a site's people; the reader's own row says "You". Give access, a role's
   Edit and Remove from Automation each have Undo, and a person of another site is not here.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
@@ -267,7 +267,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=people-waits-empty]")
     end
 
-    test "says who asked a level card, a master as \"a master\" to a site's admin", ctx do
+    test "says who asked a level card, a master as \"A master\" to a site's admin", ctx do
       publisher = person!(ctx, :publisher, true)
       master = create_user_with_permissions!(["admin:dashboard:*"])
       level_card!(ctx, publisher)
@@ -276,7 +276,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       froms = ctx.admin |> as() |> open() |> texts("[data-testid=people-wait]")
 
       assert Enum.any?(froms, &(&1 =~ "asked by " <> name(publisher)))
-      assert Enum.any?(froms, &(&1 =~ "asked by a master"))
+      assert Enum.any?(froms, &(&1 =~ "asked by A master"))
       refute Enum.any?(froms, &(&1 =~ name(master)))
     end
 
@@ -383,7 +383,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
         )
 
       rows = ctx.admin |> as() |> open() |> texts("[data-testid=people-row]")
-      assert Enum.any?(rows, &(&1 =~ "a master" and &1 =~ "A master of every site"))
+      assert Enum.any?(rows, &(&1 =~ ~r/A master\s+A master of every site/))
       refute Enum.any?(rows, &(&1 =~ name(master)))
     end
 
