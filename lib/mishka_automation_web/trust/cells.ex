@@ -327,14 +327,18 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   @doc """
   When, in the site's time zone, with the year when it is not this one; under a raise or a
   refusal the reader gave less than `MishkaAutomation.Workflow.Trust.undo_seconds/0` ago, **Undo**
-  (`trust_undo_entry`, `MishkaAutomationWeb.Trust.Decide`), which takes the answer back.
+  (`trust_undo_entry`, `MishkaAutomationWeb.Trust.Decide`), which takes the answer back and hides
+  itself when that window closes (`mk-stale` of `MishkaAutomationWeb.Components.design_styles/1`).
   """
   @spec history_when(map(), map()) :: Phoenix.LiveView.Rendered.t()
   def history_when(entry, state) do
+    now = DateTime.utc_now()
+
     assigns = %{
       at: When.text(entry.inserted_at, entry.site_id),
       title: When.title(entry.inserted_at, entry.site_id),
-      undo?: undo?(entry, state |> Map.get(:current_user) |> id_of(), DateTime.utc_now()),
+      undo?: undo?(entry, state |> Map.get(:current_user) |> id_of(), now),
+      left: undo_left(entry, now),
       entry: entry
     }
 
@@ -350,6 +354,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
         phx-value-workflow={@entry.workflow_id}
         phx-value-site={@entry.site_id}
         class="cursor-pointer rounded-lg border border-[#ecebe6] bg-white px-2 py-0.5 text-[11.5px] font-bold text-[#3a382f]"
+        style={"animation: mk-stale 0s #{@left}s forwards"}
         data-testid="trust-history-undo"
       >
         {gettext("Undo")}
@@ -368,6 +373,13 @@ defmodule MishkaAutomationWeb.Trust.Cells do
       do: DateTime.diff(now, at, :second) < MishkaAutomation.Workflow.Trust.undo_seconds()
 
   def undo?(_entry, _me, _now), do: false
+
+  # The seconds an entry's Undo has left: its row is drawn once (a stream), so the button hides
+  # itself when the window closes, with no read and no timer on the page.
+  defp undo_left(%{inserted_at: %DateTime{} = at}, now),
+    do: max(MishkaAutomation.Workflow.Trust.undo_seconds() - DateTime.diff(now, at, :second), 1)
+
+  defp undo_left(_entry, _now), do: 1
 
   @doc "The choices of History's kind filter, in the ledger's order."
   @spec kind_options() :: [{String.t(), String.t()}]

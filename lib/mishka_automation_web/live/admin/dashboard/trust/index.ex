@@ -6,8 +6,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @moduledoc """
   Autonomy levels (#168) at `/admin/dashboard/automation/trust`: how much each workflow may do
   without asking you, on one page. A jump bar under the head reaches each part; `?tab=requests`,
-  `history`, `levels` or `never` scrolls to it (`JS.focus` of its section through the
-  `gervaz:exec-js` bridge), so the old tab links still land.
+  `history`, `levels` or `never` scrolls to it: the address gets the part's section as its
+  `#hash` (`MishkaAutomationWeb.Trust.Parts.part_id/1`), which LiveView scrolls to the top of
+  the page, so the old tab links still land with the part's head in view.
 
     * **The ladder** (`MishkaAutomationWeb.Trust.Parts.levels/1`): the workflows on each level,
       each a link to them, how many ask to climb each step (a link to Requests kept to that move),
@@ -16,7 +17,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       soon, read from their workflows' evidence, `MishkaAutomationWeb.Trust.Page.standing/2`) and
       their moves, each a patch of the address (`?status=`, `?move=`) the table reads; then the
       table on `MishkaAutomation.Wait` (`MishkaAutomation.Resources.Fragments.LevelRequestTable`,
-      drawn by `MishkaAutomationWeb.Templates.TrustRequestRows`), the ready ones first, 20 at a
+      drawn by `MishkaAutomationWeb.Templates.TrustRequestRows`), those with every check on record first, 20 at a
       time, live, with Search. Pressing a row opens its panel beside the list, a sheet below
       980px (`MishkaAutomationWeb.Trust.Decide.aside/1`): what we measured, your checklist, Raise
       and Refuse with Undo, and Show details.
@@ -89,7 +90,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
-  alias Phoenix.LiveView.JS
 
   @drawer "trust-drawer"
   @rule_drawer "trust-rule-drawer"
@@ -149,21 +149,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(history_filters: %{q: own["q"], kind: own["kind"], by_itself: own["by_itself"]})
       |> assign(history_state: UrlNames.decode(own, uri, LevelChange, @history_names))
       |> assign(request_state: UrlNames.decode(requests, uri, Wait, @request_names))
-      |> scrolled(tab)
+      |> scrolled(tab, uri)
 
     {:noreply, new_socket}
   end
 
-  # A part the address names (`?tab=history`) is scrolled to once the page is connected: the
-  # browser brings a section it focuses into view.
-  defp scrolled(socket, nil), do: socket
+  # A part the address names (`?tab=history`) is scrolled to once the page is connected: an
+  # address without the part's `#hash` (an old link, a chip of the page) is patched to carry it,
+  # and LiveView scrolls the section the hash names to the top, its head under the jump bar. A
+  # focus would bring a section taller than the screen to its middle, with its head out of view.
+  defp scrolled(socket, nil, _uri), do: socket
 
-  defp scrolled(socket, tab) do
-    case connected?(socket) do
+  defp scrolled(socket, tab, uri) do
+    url = URI.parse(uri)
+
+    case connected?(socket) and url.fragment in [nil, ""] do
       true ->
-        id = "trust-tab-#{tab}-panel"
-        js = JS.focus(to: "#" <> id)
-        push_event(socket, "gervaz:exec-js", %{target: id, js: Jason.encode!(js.ops)})
+        to = %URI{path: url.path, query: url.query, fragment: Parts.part_id(tab)}
+        push_patch(socket, to: URI.to_string(to), replace: true)
 
       false ->
         socket
@@ -591,7 +594,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
               </h2>
               <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
                 {gettext(
-                  "A person reads the evidence, then decides. The ready ones first, then the oldest."
+                  "A person reads the evidence, then decides. Those with every check on record come first, then the oldest."
                 )}
               </p>
             </div>

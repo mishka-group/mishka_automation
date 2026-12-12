@@ -236,10 +236,13 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
           <Cells.move_chips from={@request.from} to={@request.to} />
         </span>
       </span>
-      <span class={[
-        "pointer-events-none relative grid grid-cols-3 gap-2.5",
-        Components.card_mode(:cell)
-      ]}>
+      <span
+        class={[
+          "pointer-events-none relative grid min-w-0 grid-cols-3 gap-2.5",
+          Components.card_mode(:wide)
+        ]}
+        data-testid="trust-request-evidence"
+      >
         <Cells.meter
           label={gettext("Runs")}
           have={@request.runs.have}

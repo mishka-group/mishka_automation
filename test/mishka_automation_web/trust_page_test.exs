@@ -183,6 +183,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-level-2-count]", "1")
       assert has_element?(view, "[data-testid=trust-level-1-count]", "0")
 
+      # On a phone two tiles share a line; the count, its word and its share wrap inside the
+      # tile, never past its edge.
+      assert has_element?(view, "[data-testid=trust-level-1-figures].flex-wrap")
+
       assert has_element?(
                view,
                ~s([data-testid=trust-level-2][href="#{Routes.workflows_path(level: 2)}"])
@@ -208,21 +212,32 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-level-4]")
     end
 
-    test "every part is on one page; the jump bar patches ?tab=, which scrolls to its part",
+    test "every part is on one page; the jump bar patches ?tab= with its part's #hash, which the browser scrolls to the top",
          ctx do
       view = open(as(ctx.admin))
 
       for tab <- ~w(requests history levels never),
           do: assert(has_element?(view, "[data-testid=trust-tab-#{tab}-panel][tabindex='-1']"))
 
+      assert has_element?(
+               view,
+               "[data-testid=trust-tab-history][href='#{@path}?tab=history#trust-tab-history-panel']"
+             )
+
       view |> element("[data-testid=trust-tab-history]") |> render_click()
       assert_patch(view, @path <> "?tab=history")
-      assert_push_event(view, "gervaz:exec-js", %{target: "trust-tab-history-panel", js: js})
-      assert js =~ "focus"
+      :ok = refute_patched(view)
       assert has_element?(view, "[data-testid=trust-tab-history][aria-current=location]")
 
-      {:ok, old, _html} = live(as(ctx.admin), @path <> "?tab=never")
-      assert_push_event(old, "gervaz:exec-js", %{target: "trust-tab-never-panel"})
+      # An old link (no #hash) is patched once more, to carry its part's #hash; the test client
+      # drops the hash from the address it reports, so the second patch is the proof.
+      render_patch(view, @path <> "?tab=never")
+      assert_patch(view, @path <> "?tab=never")
+      assert_patch(view, @path <> "?tab=never")
+
+      view |> element("[data-testid=trust-status-runs]") |> render_click()
+      assert_patch(view, @path <> "?status=runs&tab=requests")
+      assert_patch(view, @path <> "?status=runs&tab=requests")
 
       view = open(as(ctx.admin), @path <> "?tab=nothing")
       assert has_element?(view, "[data-testid=trust-tab-requests-panel]")
@@ -308,12 +323,32 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       assert length(names) == 20
 
+      # The order is what the head says: every check on record first (what the runs measured is
+      # each row's status, never the order), then the oldest.
+      assert has_element?(
+               view,
+               "#trust-tab-requests-panel p",
+               "Those with every check on record come first, then the oldest."
+             )
+
       assert hd(texts(view, "#trust-requests [data-testid=trust-request-reason]")) ==
                "Every check on record"
 
       assert has_element?(view, "#trust-requests [data-testid=trust-request-move]", "Level 2 → 3")
       assert has_element?(view, "#trust-requests [data-testid=trust-request-runs]", "(needs ")
       assert has_element?(view, "#trust-requests [data-testid=trust-request-checks]", "(needs ")
+
+      # On a tablet the row is a card of two columns; the three meters take its whole width, in
+      # a row, never squeezed into one column.
+      assert has_element?(
+               view,
+               "#trust-requests [data-testid=trust-request-evidence].grid-cols-3[class*='col-span-full']"
+             )
+
+      refute has_element?(
+               view,
+               "#trust-requests [data-testid=trust-request-evidence][class*='flex-col']"
+             )
 
       assert has_element?(
                view,
@@ -529,6 +564,18 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       refute has_element?(other, "[data-testid=trust-history-undo]")
 
       history = open(as(ctx.admin), @path <> "?tab=history")
+
+      # The row is drawn once, so its Undo hides itself when the window closes, with no read.
+      [style] =
+        history
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=trust-history-undo]")
+        |> LazyHTML.attribute("style")
+
+      assert [_all, left] = Regex.run(~r/^animation: mk-stale 0s (\d+)s forwards$/, style)
+      assert String.to_integer(left) in 1..Trust.undo_seconds()
+
       history |> element("[data-testid=trust-history-undo]") |> render_click()
 
       assert render(history) =~ "is at level 2 again, and its request is open."

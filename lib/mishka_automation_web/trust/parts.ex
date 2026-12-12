@@ -100,6 +100,10 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   @spec tabs() :: [String.t()]
   def tabs, do: @tabs
 
+  @doc "The id of a part's section, the `#hash` its address carries so the browser scrolls to it."
+  @spec part_id(String.t()) :: String.t()
+  def part_id(tab), do: "trust-tab-#{tab}-panel"
+
   @doc "The words of one cell of How levels work, true to what the engine does today."
   @spec cell_word(:run | :wait | :unsure | :after) :: String.t()
   def cell_word(:run), do: gettext("Runs")
@@ -232,7 +236,10 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             <span class={["mt-1 text-xs leading-[1.5] font-medium max-[640px]:hidden", dim(level)]}>
               {Page.level_text(level)}
             </span>
-            <span class="mt-auto flex items-baseline gap-2 pt-3">
+            <span
+              class="mt-auto flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pt-3"
+              data-testid={"trust-level-#{level}-figures"}
+            >
               <span
                 :if={!@read?}
                 class="mk-skel inline-block h-7 w-16 rounded-[8px]"
@@ -412,7 +419,8 @@ defmodule MishkaAutomationWeb.Trust.Parts do
 
   @doc """
   The jump bar, sticky under the admin's top bar: each part of the page a patch of its address
-  (`?tab=`), which scrolls to it. `tab` is the part the address names, if any.
+  (`?tab=`) with the part's section as its `#hash`, which LiveView scrolls to the top of the
+  page. `tab` is the part the address names, if any.
   """
   attr(:tab, :string, default: nil)
   attr(:asking, :any, default: nil)
@@ -426,7 +434,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     >
       <.link
         :for={tab <- tabs()}
-        patch={Routes.trust_path(tab: tab)}
+        patch={Routes.trust_path(tab: tab) <> "#" <> part_id(tab)}
         aria-current={@tab == tab && "location"}
         class={[
           "flex-none whitespace-nowrap rounded-[10px] px-3 py-2 text-[12.5px] font-bold no-underline",
