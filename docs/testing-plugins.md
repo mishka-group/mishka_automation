@@ -329,6 +329,7 @@ the core's first, then the plugin's own, a core one replaced by key, or one drop
 | `"automation:step:before_run"` | `%{run:, step:, step_run:, item:, stop: nil}` | a sentence in `stop`, or new step settings | `engine/step_hooks_test.exs` |
 | `"automation:step:after_run"` | `%{run:, step:, step_run:, item:, outcome:, output:}` | the output, maybe changed | `engine/step_hooks_test.exs` |
 | `"automation:step:on_error"` | `%{run:, step:, step_run:, item:, error:}` | the data as handed (it only reads) | `engine/step_hooks_test.exs` |
+| `"automation:step:confidence"` | `%{step:, facts:, level:, site_id:, run_id:, workflow_id:, sure: false}` | `sure: true` when the step a level-3 gate holds (outside or permanent) is sure, so it runs alone; nothing plugged in, it waits for a person | `trust/level_gate_test.exs` |
 | `"automation:tool_risks"` | `%{risks: %{tool_name => key}}` | the map, a class named for its own tools | `trust/risk_class_test.exs` |
 | `"automation:script_api"` | `%{site_id:, modules: []}` | `Lua.API` modules a script may call | `script_test.exs` |
 | `"automation:script_languages"` | `%{modules: [...]}` | `MishkaAutomation.ScriptLanguage` modules, a language a workflow's code is written in | `script_languages_test.exs` |

@@ -2,6 +2,17 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
+defmodule MishkaAutomation.Test.Hooks.SureSteps do
+  @moduledoc false
+  # A confidence source: a step named "Do sure" is sure; it tells the test what it was handed.
+  def call(%{step: %{"name" => "Do sure"}} = data) do
+    send(:persistent_term.get({__MODULE__, :test}), {:asked_sure, Map.delete(data, :step)})
+    {:reply, %{data | sure: true}}
+  end
+
+  def call(data), do: {:reply, data}
+end
+
 defmodule MishkaAutomation.Trust.LevelGateTest do
   # The engine runs: its Jido processes share the sandbox.
   use MishkaAutomation.Test.Case, async: false
@@ -97,10 +108,54 @@ defmodule MishkaAutomation.Trust.LevelGateTest do
       payment = Gate.of(%{"type" => "http", "risk_class" => "payments"})
       steering = Gate.of(%{"type" => "condition"})
 
-      assert Enum.map(1..4, &Gate.decide(&1, outside, false)) == [:ask, :ask, :alone, :alone]
+      assert Enum.map(1..4, &Gate.decide(&1, outside, false)) == [:ask, :ask, :ask, :alone]
+      assert Gate.decide(3, outside, false, fn -> true end) == :alone
+
+      assert Gate.decide(3, outside, true, fn -> flunk("a covered step asks no source") end) ==
+               :covered
+
+      assert Gate.decide(2, outside, false, fn -> flunk("only an unsure cell asks") end) == :ask
       assert Enum.map(1..4, &Gate.decide(&1, payment, false)) == [:ask, :ask, :ask, :ask]
       assert Gate.decide(4, payment, true) == :covered
       assert Enum.map(1..4, &Gate.decide(&1, steering, false)) == [nil, nil, nil, nil]
+    end
+  end
+
+  describe "level 3 holds what it is unsure of" do
+    test "an outside step at level 3 waits for a person when no confidence source is plugged in",
+         ctx do
+      ref = watch_telemetry([@checked])
+      run = run!(ctx, [work("send", %{"effect" => "outside"})], 3)
+
+      assert run.state == :waiting
+      assert calls(run) == []
+      assert_received {@checked, ^ref, _m, %{way: :ask, kind: "outside", level: 3}}
+      assert [%{purpose: :level_gate}] = cards(ctx, run)
+    end
+
+    test "a confidence source that says a step is sure lets it run alone, and only that step",
+         ctx do
+      :persistent_term.put({MishkaAutomation.Test.Hooks.SureSteps, :test}, self())
+
+      :ok =
+        plug_in(MishkaAutomation.Events.step_confidence(), MishkaAutomation.Test.Hooks.SureSteps)
+
+      run = run!(ctx, [work("sure", %{"effect" => "outside"})], 3)
+
+      assert run.state == :succeeded
+      assert [{_key, 1}] = calls(run)
+      assert cards(ctx, run) == []
+      site_id = ctx.site.id
+      run_id = run.id
+
+      assert_received {:asked_sure,
+                       %{level: 3, site_id: ^site_id, run_id: ^run_id, sure: false, facts: facts}}
+
+      assert facts.effect == :outside
+
+      other = run!(ctx, [work("send", %{"effect" => "permanent"})], 3)
+      assert other.state == :waiting
+      assert calls(other) == []
     end
   end
 

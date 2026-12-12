@@ -303,7 +303,7 @@ defmodule MishkaAutomation.Engine.Walk do
   defp gate_answer(resume), do: {nil, resume}
 
   @doc """
-  What the level gate does before `step` of the cursor (`MishkaAutomation.Trust.Gate.decide/3`)
+  What the level gate does before `step` of the cursor (`MishkaAutomation.Trust.Gate.decide/4`)
   at the run's level, with no query: nil when it has nothing to say (a sandbox run, a step that
   only steers), `:alone`, `:covered`, `:asked` (a person already let it run at this visit) or
   `:ask`, or `:blocked` when the site's blocklist refuses it (`with_blocks/1`). The chunk lane of
@@ -376,8 +376,19 @@ defmodule MishkaAutomation.Engine.Walk do
   # "Before" asks a person whatever the level says; otherwise the level decides.
   defp before("before", _state, _step, _facts), do: :ask
 
-  defp before(_review, state, step, facts),
-    do: Gate.decide(level(state, step), facts, covered?(state, step))
+  defp before(_review, state, step, facts) do
+    level = level(state, step)
+    Gate.decide(level, facts, covered?(state, step), fn -> sure?(state, step, facts, level) end)
+  end
+
+  defp sure?(%{run: run}, step, facts, level),
+    do:
+      Gate.sure?(step, facts, %{
+        level: level,
+        site_id: run.site_id,
+        run_id: run.id,
+        workflow_id: run.workflow_id
+      })
 
   @doc """
   "When a person looks at this step" (`review` on the step, as data, `MishkaAutomation.Workflow.Step`):

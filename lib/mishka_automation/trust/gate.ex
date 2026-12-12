@@ -41,14 +41,35 @@ defmodule MishkaAutomation.Trust.Gate do
   | outside, permanent | waits | waits | waits if unsure | runs, reports after |
   | a risk class | waits | waits | waits | waits |
 
-  "Waits if unsure" runs: only a step that reports how sure it is (an AI step) can be unsure, and
-  none does yet. `decide/3` turns it into what the engine does before a step: nothing for a step
-  with no kind and no risk class, `:alone`, `:ask` (a Decisions card for that step), or
-  `:covered` when a person already approved the run on its way to the step (`covered?/4`): an
-  approval covers the steps after it up to the next step that asks a person, as its card listed
-  them.
+  "Waits if unsure" waits for a person, as "waits" does, unless a confidence source says the
+  step is sure (`sure?/3`): a plugin on the mishka_installer event `"automation:step:confidence"`
+  (`MishkaAutomation.Events.step_confidence/0`). With no plugin, nothing is sure, so an outside
+  or permanent step at level 3 waits. `decide/4` turns the cell into what the engine does before
+  a step: nothing for a step with no kind and no risk class, `:alone`, `:ask` (a Decisions card
+  for that step), or `:covered` when a person already approved the run on its way to the step
+  (`covered?/4`): an approval covers the steps after it up to the next step that asks a person,
+  as its card listed them. The confidence source is asked only for a cell that waits if unsure
+  and is not covered.
+
+  ## A confidence source
+
+  A plugin answers `"automation:step:confidence"`, handed
+  `%{step:, facts:, level:, site_id:, run_id:, workflow_id:, sure: false}` (the step as stored,
+  its `facts/2`), with `sure: true` when it knows the step is sure, for example an AI step that
+  reported a high score:
+
+      defmodule MyPlugin.Confidence do
+        use MishkaInstaller.Event.Hook, event: "automation:step:confidence"
+
+        @impl true
+        def call(%{step: %{"type" => "my_plugin.ai"}} = data), do: {:reply, %{data | sure: true}}
+        def call(data), do: {:reply, data}
+      end
+
+  Any other answer leaves the step unsure, and it waits.
   """
 
+  alias MishkaAutomation.Events
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Plugins
 
@@ -134,16 +155,33 @@ defmodule MishkaAutomation.Trust.Gate do
   @doc """
   What the engine does before a step of `facts` at `level`: nil when the gate has nothing to say
   (no kind, no risk class), `:alone`, `:covered` (it would wait, and `covered?` says a person
-  approved the run on its way), or `:ask`.
+  approved the run on its way), or `:ask`. A cell that waits if unsure runs alone only when
+  `sure` (called only then, `sure?/3` in the engine) answers true; with none it waits.
   """
-  @spec decide(1..4, facts(), boolean()) :: nil | :alone | :covered | :ask
-  def decide(level, facts, covered?) do
+  @spec decide(1..4, facts(), boolean(), (-> boolean())) :: nil | :alone | :covered | :ask
+  def decide(level, facts, covered?, sure \\ fn -> false end) do
     case {gated?(facts), cell(level, facts), covered?} do
       {false, _cell, _covered} -> nil
-      {true, :wait, true} -> :covered
+      {true, cell, true} when cell in [:wait, :unsure] -> :covered
       {true, :wait, false} -> :ask
+      {true, :unsure, false} -> if(sure.() == true, do: :alone, else: :ask)
       {true, _runs, _covered} -> :alone
     end
+  end
+
+  @doc """
+  Whether a confidence source says `step` (as stored, with its `facts`) is sure at a cell that
+  waits if unsure: the answer of `"automation:step:confidence"` (see the moduledoc), handed
+  `context` (`level`, `site_id`, `run_id`, `workflow_id`). False with no plugin.
+  """
+  @spec sure?(map(), facts(), map()) :: boolean()
+  def sure?(step, facts, context) do
+    data =
+      context
+      |> Map.take([:level, :site_id, :run_id, :workflow_id])
+      |> Map.merge(%{step: step, facts: facts, sure: false})
+
+    match?(%{sure: true}, MishkaInstaller.Event.Hook.call(Events.step_confidence(), data))
   end
 
   defp gated?(facts), do: is_binary(facts.risk_class) or kind(facts) != nil

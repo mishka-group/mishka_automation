@@ -45,6 +45,7 @@ defmodule MishkaAutomation.Events do
   | `step_before_run/0` | `"automation:step:before_run"` | `MishkaAutomation.Engine.Hooks` |
   | `step_after_run/0` | `"automation:step:after_run"` | `MishkaAutomation.Engine.Hooks` |
   | `step_on_error/0` | `"automation:step:on_error"` | `MishkaAutomation.Engine.Hooks` |
+  | `step_confidence/0` | `"automation:step:confidence"` | `MishkaAutomation.Trust.Gate` |
   | `tool_risks/0` | `"automation:tool_risks"` | `MishkaAutomation.Tools` |
   | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
@@ -182,6 +183,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(When a step failed: `"automation:step:on_error"`.)
   @spec step_on_error() :: String.t()
   def step_on_error, do: "automation:step:on_error"
+
+  @doc ~s(Whether a step the level gate holds at level 3 is sure enough to run alone: `"automation:step:confidence"`.)
+  @spec step_confidence() :: String.t()
+  def step_confidence, do: "automation:step:confidence"
 
   @doc ~s(The page key of the Overview: `"automation.overview"`.)
   @spec overview_page() :: String.t()
