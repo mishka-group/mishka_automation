@@ -17,6 +17,12 @@ defmodule MishkaAutomation.Resources.Changes.LevelRequestEnded do
 
   Either way the request is no longer open, so the workflow may ask again
   (`MishkaAutomation.Workflow.Trust.may_ask/1`).
+
+  ## Telemetry
+
+  `[:mishka_cms, :automation_level, :request_ended]` (`ended_event/0`) once its line is written,
+  with the measurement `:count` (`1`) and the metadata `:site_id`, `:workflow_id`, `:wait_id` and
+  `:how` (`:closed` or `:expired`).
   """
 
   use Ash.Resource.Change
@@ -25,6 +31,12 @@ defmodule MishkaAutomation.Resources.Changes.LevelRequestEnded do
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Signals
 
+  @ended [:mishka_cms, :automation_level, :request_ended]
+
+  @doc "Attach to it to hear a request to go up end by itself (see the moduledoc)."
+  @spec ended_event() :: [atom()]
+  def ended_event, do: @ended
+
   @impl true
   def change(changeset, opts, context) do
     how = Keyword.fetch!(opts, :how)
@@ -32,7 +44,16 @@ defmodule MishkaAutomation.Resources.Changes.LevelRequestEnded do
     Changeset.after_action(changeset, fn changeset, wait ->
       fields = Map.merge(base(wait), ended(how, changeset, wait, context.actor))
 
-      with :ok <- Ash.Signals.emit(changeset, Signals, :level_changed, fields), do: {:ok, wait}
+      with :ok <- Ash.Signals.emit(changeset, Signals, :level_changed, fields) do
+        :telemetry.execute(@ended, %{count: 1}, %{
+          site_id: wait.site_id,
+          workflow_id: wait.workflow_id,
+          wait_id: wait.id,
+          how: how
+        })
+
+        {:ok, wait}
+      end
     end)
   end
 

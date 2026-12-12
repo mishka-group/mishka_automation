@@ -545,6 +545,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
     test "closes in the same transaction when the level is raised another way, and a new ask may open",
          ctx do
+      ref = watch_telemetry([MishkaAutomation.Resources.Changes.LevelRequestEnded.ended_event()])
       earned(ctx)
       card = ask!(ctx)
       until = DateTime.add(DateTime.utc_now(), 10, :day)
@@ -553,6 +554,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
         Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.admin)
 
       assert request(ctx).state == :cancelled
+      card_id = card.id
+      assert_received {_event, ^ref, %{count: 1}, %{wait_id: ^card_id, how: :closed}}
 
       assert [%{kind: :closed, from: 2, level: 3} = entry] = closed(ctx)
       assert entry.reason == "Closed: the workflow moved to level 3."
@@ -605,6 +608,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     end
 
     test "ends when nobody answers it in the site's days, and the history says so", ctx do
+      ref = watch_telemetry([MishkaAutomation.Resources.Changes.LevelRequestEnded.ended_event()])
       earned(ctx)
       card = ask!(ctx)
       days = Trust.rule(ctx.site.id).request_days
@@ -623,6 +627,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert request(ctx).state == :expired
       assert [%{kind: :expired, from: 2, level: 3, by_id: nil} = entry] = closed(ctx)
       assert entry.reason =~ "Expired: nobody answered it in"
+      card_id = card.id
+      assert_received {_event, ^ref, %{count: 1}, %{wait_id: ^card_id, how: :expired}}
       assert entry.workflow_name == "Nightly check"
       assert fresh(ctx).level == 2
 
