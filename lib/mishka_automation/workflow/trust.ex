@@ -392,19 +392,42 @@ defmodule MishkaAutomation.Workflow.Trust do
   holding all of Automation (the site's owners), then the publishers of the project whose
   ceiling reaches `level`, then the masters. Each carries how far they may raise in its metadata
   (`:raise_to`, 4 for an owner and a master). With no project, the owners and the masters. Read
-  with no actor: who may raise is the rule, not the reader's. Two queries.
+  with no actor: who may raise is the rule, not the reader's. Two queries; the database keeps
+  only those people, so a site of thousands of users reads its few raisers.
   """
   @spec raisers(String.t(), String.t() | nil, pos_integer()) :: [map()]
   def raisers(site_id, project_id \\ nil, level \\ 4) do
     capped = capped(site_id, project_id, level)
+    capped_ids = Map.keys(capped)
+    covering = covering(@all)
 
     MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(site_id == ^site_id or is_nil(site_id))
+    |> Ash.Query.filter(
+      is_nil(site_id) or
+        (site_id == ^site_id and
+           (id in ^capped_ids or exists(permissions, name in ^covering)))
+    )
     |> Ash.Query.load(permissions: [:name])
     |> Ash.read!(authorize?: false, tenant: nil)
     |> Enum.flat_map(&raising(&1, capped))
     |> Enum.sort_by(&{order(&1), to_string(&1.email)})
   end
+
+  # The permission names that hold any of `names`: each one and every wildcard above it
+  # (`admin:dashboard:automation:*`, `admin:dashboard:*`, `admin:*`, `*`), as the CMS's checks
+  # read them (`MishkaCmsCore.Accounts.Checks.AccessPermissions.covers?/2`).
+  defp covering(names) do
+    for name <- names,
+        parts = String.split(name, ":"),
+        taken <- 0..(length(parts) - 1),
+        candidate = wildcard(Enum.take(parts, taken)),
+        Enum.any?(names, &AccessPermissions.covers?(candidate, &1)),
+        uniq: true,
+        do: candidate
+  end
+
+  defp wildcard([]), do: "*"
+  defp wildcard(parts), do: Enum.join(parts, ":") <> ":*"
 
   defp capped(_site_id, nil, _level), do: %{}
 

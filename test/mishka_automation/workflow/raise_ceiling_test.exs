@@ -183,6 +183,41 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
       assert {:ok, _asked} = ask(ctx, ctx.raiser)
     end
 
+    test "the people who may raise are found in the database, never every user of the site",
+         ctx do
+      cms_admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+      for _ <- 1..4, do: create_user_with_permissions!(@areas, site_id: ctx.site.id)
+
+      repo = Application.fetch_env!(:mishka_cms_core, :repo)
+      test = self()
+      handler = "raisers-rows-#{inspect(test)}"
+
+      :ok =
+        :telemetry.attach(
+          handler,
+          repo.config()[:telemetry_prefix] ++ [:query],
+          fn _event, _measurements, meta, _config ->
+            with "users" <- meta[:source],
+                 {:ok, %{num_rows: rows}} <- meta[:result],
+                 do: send(test, {:users_read, rows})
+          end,
+          nil
+        )
+
+      raisers =
+        try do
+          Trust.raisers(ctx.site.id, ctx.project.id, 3)
+        after
+          :telemetry.detach(handler)
+        end
+
+      ids = Enum.map(raisers, & &1.id)
+      assert Enum.sort(ids) == Enum.sort(Enum.uniq(ids))
+      assert cms_admin.id in ids and ctx.raiser.id in ids and ctx.master.id in ids
+      assert_received {:users_read, rows}
+      assert rows == length(raisers)
+    end
+
     test "a publisher raises up to their ceiling", ctx do
       {:ok, _asked} = ask(ctx, ctx.raiser)
       card = ctx |> card() |> recorded(ctx.raiser)
