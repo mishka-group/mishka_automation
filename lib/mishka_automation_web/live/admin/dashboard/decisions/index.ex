@@ -189,6 +189,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       chosen: chosen,
       people: people(chosen),
       streak: streak(chosen, opts),
+      missing: missing(chosen, opts),
       lately: Enum.map(lately, named),
       summary: summary(tab, chosen, opts),
       sites: sites(user, cards ++ lately ++ List.wrap(chosen))
@@ -240,13 +241,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   # The approvals in a row of the chosen card's workflow, for "Tired of this card?": one read of
   # its evidence (`MishkaAutomation.Workflow.Trust.numbers/1`), none for a level card.
-  defp streak(%{purpose: purpose, decision: %{"workflow_id" => id}}, opts)
+  defp streak(%{purpose: purpose, decision: %{"workflow_id" => id}} = card, opts)
        when purpose != :level and is_binary(id) do
     MishkaAutomation.Workflow
     |> Ash.Query.filter(id == ^id)
     |> Ash.Query.select([:id])
     |> Ash.Query.load(:evidence)
-    |> Ash.read_one(Keyword.take(opts, [:actor, :tenant]))
+    |> Ash.read_one(actor: opts[:actor], tenant: card.site_id)
     |> case do
       {:ok, %{evidence: evidence}} -> Trust.numbers(evidence).streak
       _not_read -> nil
@@ -254,6 +255,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   defp streak(_card, _opts), do: nil
+
+  # A level card's gate lines not on record yet, read before its Approve is drawn, so a request
+  # that cannot go up says so instead of being refused once pressed.
+  defp missing(
+         %{purpose: :level, state: :open, decision: %{"workflow_id" => id} = d} = card,
+         opts
+       )
+       when is_binary(id) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.filter(id == ^id)
+    |> Ash.Query.select([:id])
+    |> Ash.Query.load(:evidence)
+    |> Ash.read_one(actor: opts[:actor], tenant: card.site_id)
+    |> case do
+      {:ok, %{evidence: evidence}} ->
+        Trust.missing(evidence, d["evidence"], Trust.rule(card.site_id))
+
+      _not_read ->
+        []
+    end
+  end
+
+  defp missing(_card, _opts), do: []
 
   defp people(nil), do: []
 
@@ -1116,6 +1140,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   attr(:card, :map, required: true)
+  attr(:missing, :list, default: [], doc: "a level card's gate lines not on record yet")
   attr(:choice, :string, default: nil)
   attr(:card_actions, :list, default: [])
   attr(:next, :string, default: nil, doc: "the id of the next waiting card, nil when none")
@@ -1167,8 +1192,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           type="button"
           phx-click={if @question, do: "answer", else: "approve"}
           phx-value-card={@card.id}
+          disabled={@missing != []}
+          title={missing_title(@missing)}
           class={[
-            "h-[52px] flex-[1.6_1_0] cursor-pointer rounded-[15px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-1.5 text-[14px] leading-[normal] font-bold text-white shadow-[0_6px_16px_rgba(79,75,204,0.3)]",
+            "h-[52px] flex-[1.6_1_0] cursor-pointer rounded-[15px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-1.5 text-[14px] leading-[normal] font-bold text-white shadow-[0_6px_16px_rgba(79,75,204,0.3)] disabled:cursor-not-allowed disabled:opacity-55",
             @question && @options && !@choice && "opacity-55"
           ]}
           data-testid="phone-approve"
@@ -1223,6 +1250,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   attr(:site, :string, default: nil, doc: "the card's site's name, shown to a master")
   attr(:people, :list, default: [])
   attr(:streak, :integer, default: nil)
+
+  attr(:missing, :list,
+    default: [],
+    doc: "a level card's gate lines not on record yet; Approve waits for them"
+  )
+
   attr(:me, :string, required: true)
   attr(:choice, :string, default: nil)
   attr(:panels, :list, default: [])
@@ -1433,6 +1466,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           />
 
           <div :if={@open} id={"answer-" <> @card.id}>
+            <div
+              :if={@missing != []}
+              class="mt-5 rounded-xl border border-[#f1e2bf] bg-[#fdf8ec] px-[13px] py-[11px] text-[12.5px] font-medium text-[#3a382f]"
+              data-testid="chosen-missing"
+            >
+              {gettext(
+                "It cannot go up yet: a promotion needs every gate line on record. Not on record yet: %{lines}.",
+                lines: Enum.map_join(@missing, ", ", &Trust.name/1)
+              )}
+              <.link
+                :if={@workflow_id}
+                navigate={Routes.workflow_path(@workflow_id, "trust")}
+                class="font-extrabold text-[#4f4bcc] no-underline"
+                data-testid="chosen-missing-open"
+              >
+                {gettext("Put them on record")}
+              </.link>
+            </div>
             <div class="mt-5 flex flex-wrap gap-2.5 max-[900px]:hidden">
               <button
                 :if={@question && @fields != []}
@@ -1448,9 +1499,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
                 type="button"
                 phx-click={if @question, do: "answer", else: "approve"}
                 phx-value-card={@card.id}
+                disabled={@missing != []}
+                title={missing_title(@missing)}
                 data-testid="chosen-approve"
                 class={[
-                  "mk-btn inline-flex h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[11px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[17px] text-[13px] font-bold leading-[normal] text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)]",
+                  "mk-btn inline-flex h-10 cursor-pointer items-center justify-center gap-[7px] rounded-[11px] border-0 bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[17px] text-[13px] font-bold leading-[normal] text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] disabled:cursor-not-allowed disabled:opacity-55",
                   @question && @options && !@choice && "opacity-55"
                 ]}
               >
@@ -1665,6 +1718,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         rule
     end
   end
+
+  defp missing_title([]), do: nil
+
+  defp missing_title(missing),
+    do:
+      gettext("Not on record yet: %{lines}.", lines: Enum.map_join(missing, ", ", &Trust.name/1))
 
   defp proof_tone("warn"), do: :warn
   defp proof_tone("bad"), do: :bad

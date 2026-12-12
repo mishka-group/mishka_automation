@@ -254,10 +254,21 @@ defmodule MishkaAutomationWeb.TrustPageTest do
              "until its expiry date, which is not on record yet"
            )
 
+    assert has_element?(view, "[data-testid=chosen-missing]", "A tested undo")
+    assert has_element?(view, "[data-testid=chosen-approve][disabled]")
+    assert has_element?(view, "[data-testid=phone-approve][disabled]")
+
+    assert has_element?(
+             view,
+             ~s([data-testid=chosen-missing-open][href="/admin/dashboard/automation/workflows/#{ctx.workflow.id}?tab=trust"])
+           )
+
     card = record_all!(card, ctx.admin)
     day = MishkaAutomationWeb.Trust.Page.day(Trust.until(card.decision["evidence"]))
     view = open(as(ctx.admin), decisions)
     assert has_element?(view, "[data-testid=chosen-trust]", "raises it one level until #{day}.")
+    refute has_element?(view, "[data-testid=chosen-missing]")
+    refute has_element?(view, "[data-testid=chosen-approve][disabled]")
   end
 
   test "Refuse needs a reason, keeps it in the ledger, and the level stays", ctx do

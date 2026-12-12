@@ -231,6 +231,7 @@ SPDX-License-Identifier: Apache-2.0
             site={deck.sites[deck.chosen.site_id]}
             people={deck.people}
             streak={deck.streak}
+            missing={deck.missing}
             me={@current_user.id}
             choice={@choice}
             panels={@panels}
@@ -240,6 +241,7 @@ SPDX-License-Identifier: Apache-2.0
           <.phone_bar
             :if={deck.chosen.state == :open}
             card={deck.chosen}
+            missing={deck.missing}
             choice={@choice}
             card_actions={@card_actions}
             next={next_card(deck)}
