@@ -175,6 +175,133 @@ defmodule MishkaAutomation.PeopleAccessTest do
     end
   end
 
+  test "the roster agrees with the deck on a sandbox try's card and on level cards", ctx do
+    publishers =
+      for raise_to <- [nil, 2, 3] do
+        person = person!(ctx)
+
+        params =
+          %{user_id: person.id, project_id: ctx.project.id, role: :publisher, may_answer: true}
+          |> Map.merge(if(raise_to, do: %{raise_to: raise_to}, else: %{}))
+
+        {:ok, _saved} = save(ctx, params)
+        person
+      end
+
+    tried = List.last(publishers)
+
+    sandbox =
+      Wait
+      |> Ash.Changeset.for_create(
+        :open,
+        %{
+          run_id: ctx.run.id,
+          step_id: "ask",
+          kind: :decision,
+          decision: %{
+            "kind" => "approval",
+            "prompt" => "Go?",
+            "answered_by" => ["user:" <> tried.id],
+            "sandbox_for" => tried.id
+          }
+        },
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
+
+    level =
+      Wait
+      |> Ash.Changeset.for_create(
+        :open_level,
+        %{
+          workflow_id: ctx.workflow.id,
+          title: "Raise it to L3",
+          asked: ["user:" <> ctx.admin.id],
+          decision: %{"kind" => "approval", "to" => 3, "asked_by_id" => ctx.admin.id}
+        },
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
+
+    cards = MapSet.new([sandbox.id, level.id])
+    members = Roster.members(ctx.site.id)
+    waiting = Roster.waiting(ctx.site.id)
+    roster = Roster.everyone(ctx.site.id)
+
+    for user <- [ctx.admin | publishers] do
+      person = Enum.find(roster, &(&1.id == user.id))
+
+      shown =
+        waiting
+        |> Enum.filter(&Roster.waits_for?(&1, person, members))
+        |> MapSet.new(& &1.id)
+        |> MapSet.intersection(cards)
+
+      assert shown == MapSet.intersection(deck(ctx, user), cards), "for #{user.email}"
+    end
+
+    [none, two, three] = publishers
+    refute level.id in deck(ctx, none)
+    refute level.id in deck(ctx, two)
+    assert level.id in deck(ctx, three)
+    assert sandbox.id in deck(ctx, three)
+    refute sandbox.id in deck(ctx, ctx.admin)
+  end
+
+  test "a master acting in a picked site gives roles and removes people there", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    acting = MishkaCmsCore.Accounts.AdminSite.acting(master, ctx.site.id)
+    person = person!(ctx)
+
+    assert {:ok, _saved} =
+             save(ctx, %{user_id: person.id, project_id: ctx.project.id, role: :runner}, acting)
+
+    assert %{role: :runner} = member(ctx, person)
+  end
+
+  test "a CMS permission given or taken tells People of the person's site", ctx do
+    endpoint = Application.fetch_env!(:mishka_cms_core, :endpoint)
+    [topic] = MishkaAutomation.Topics.people(ctx.site.id)
+    :ok = endpoint.subscribe(topic)
+
+    granter =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:*", "admin:dashboard:permission"],
+        site_id: ctx.site.id
+      )
+
+    holder =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+    user = MishkaAutomation.People.CmsAccess.user(holder.id)
+    {:ok, [_taken]} = MishkaAutomation.People.CmsAccess.take_all(user, granter)
+
+    holder_id = holder.id
+
+    assert_receive %Phoenix.Socket.Broadcast{
+      topic: ^topic,
+      event: "changed",
+      payload: %{user_id: ^holder_id}
+    }
+  end
+
+  test "a full admin of the site and a master acting in it change Automation's settings", ctx do
+    key = "automation.workflows.delete_after_days"
+    master = create_user_with_permissions!(["admin:dashboard:*"])
+    acting = MishkaCmsCore.Accounts.AdminSite.acting(master, ctx.site.id)
+    cms_admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+    publisher = person!(ctx)
+
+    for {actor, days} <- [{ctx.admin, 30}, {acting, 40}, {master, 50}, {cms_admin, 60}] do
+      assert {:ok, ^days} = MishkaAutomation.Settings.Store.put(actor, ctx.site.id, key, days)
+    end
+
+    assert {:error, _refused} =
+             MishkaAutomation.Settings.Store.put(publisher, ctx.site.id, key, 1)
+  end
+
   describe "Remove from Automation" do
     setup ctx do
       leaver = person!(ctx)

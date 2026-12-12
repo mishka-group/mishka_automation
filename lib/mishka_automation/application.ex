@@ -78,6 +78,10 @@ defmodule MishkaAutomation.Application do
   # Track pf: the Projects page's own button and drawer card (`dashboard:page_parts`).
   @projects_page [MishkaAutomation.Hooks.ProjectsPage]
 
+  # People hear an account of their site written, its CMS permissions included
+  # (`cms_core:user:after_save`).
+  @people [MishkaAutomation.Hooks.PeoplePermissions]
+
   # What the admin top bar's search finds in Automation (`topbar:search`).
   @topbar_search [MishkaAutomation.Hooks.TopbarSearch]
 
@@ -119,6 +123,7 @@ defmodule MishkaAutomation.Application do
         @runs_page ++
         @templates_page ++
         @projects_page ++
+        @people ++
         @topbar_search ++
         @activity_sources ++
         @receipts ++

@@ -25,11 +25,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   What nothing records yet (spend, bots) comes from `MishkaAutomationWeb.People.Sample`.
 
-  Live: it follows the site's workflows, runs, cards, projects, roles and removals
-  (`MishkaAutomation.Topics`); a burst of changes reads the page once
-  (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), so "active now", the runs started and when a
-  person was last seen move as their runs do. A waiting card's time left counts down in the
-  browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`).
+    * **Give access** is offered to whoever may give a role: a master, a full admin of Automation,
+      or a publisher of a project (`manage?/2`).
+
+  Live: it follows the site's workflows (a version published and a level changed move the
+  workflow too), runs, cards, projects, roles, removals and the CMS permissions of its people
+  (`MishkaAutomation.Topics.people/1`); a burst of changes reads the page once
+  (`MishkaCmsCoreWeb.Live.Admin.LivePage.soon/2`), off the page's process and at most once every
+  two seconds (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers`), so "active now", the
+  runs started and when a person was last seen move as their runs do. A waiting card's time left
+  counts down in the browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`).
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -41,10 +46,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.People.AccessForm
+  alias MishkaAutomation.People.{AccessForm, Roster}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
   alias MishkaGervaz.Toast
@@ -61,6 +67,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       |> assign(params: %{}, q: nil, project: nil, kind: "all", key: nil)
       |> assign(top: nil, projects: [{gettext("All projects"), "all"}], max_runs: 1)
       |> assign(shown: 0, more?: false, loading?: true, failed?: false, form_round: 0)
+      |> assign(matched: nil)
       |> stream(:rows, [])
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -75,7 +82,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
       Topics.workflows(site_id) ++
         Topics.runs(site_id) ++
         Topics.cards(site_id) ++
-        Topics.projects(site_id) ++ Topics.members(site_id) ++ Topics.removals(site_id)
+        Topics.projects(site_id) ++
+        Topics.members(site_id) ++ Topics.removals(site_id) ++ Topics.people(site_id)
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -155,6 +163,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     {:noreply, new_socket}
   end
 
+  def handle_async(:refresh, {:ok, {top, projects, page}}, socket) do
+    new_socket =
+      socket
+      |> assign(top: top, max_runs: max_runs(top), projects: projects)
+      |> show(page, reset: true)
+      |> Refresh.refreshed(&read_again/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:refresh, {:exit, _reason}, socket),
+    do: {:noreply, Refresh.refreshed(socket, &read_again/1)}
+
   def handle_async(name, {:exit, _reason}, socket) when name in [:first, :rows],
     do: {:noreply, assign(socket, loading?: false, failed?: true, key: nil)}
 
@@ -165,6 +186,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     socket
     |> stream(:rows, rows(socket, page.rows), opts)
     |> assign(shown: length(page.rows), more?: page.more?, loading?: false)
+    |> assign(matched: page[:matched])
   end
 
   defp max_runs(%{everyone: everyone}),
@@ -178,26 +200,48 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     end)
   end
 
-  defp refresh(socket) do
-    %{current_user: user, shown: shown} = socket.assigns
-    top = Page.top(user)
-    socket = assign(socket, top: top, max_runs: max_runs(top), projects: Page.projects(user))
-    page = Page.table(user, args(socket.assigns), top, 0)
-    page = more_pages(user, socket, top, page, shown)
+  defp refresh(socket, opts \\ []), do: Refresh.refresh(socket, &read_again/1, opts)
 
-    show(socket, page, reset: true)
+  # What a change reads again, off the page's process: the top, the projects and as many rows of
+  # the table as were shown, a page at a time.
+  defp read_again(socket) do
+    %{current_user: user, shown: shown} = socket.assigns
+    args = args(socket.assigns)
+
+    fn ->
+      top = Page.top(user)
+      page = more_pages(user, args, top, Page.table(user, args, top, 0), shown)
+      {top, Page.projects(user), page}
+    end
   end
 
-  # A change read again shows as many rows as were shown, a page at a time.
-  defp more_pages(user, socket, top, page, shown) do
+  defp more_pages(user, args, top, page, shown) do
     case page.more? and length(page.rows) < shown do
       true ->
-        next = Page.table(user, args(socket.assigns), top, length(page.rows))
-        more_pages(user, socket, top, %{rows: page.rows ++ next.rows, more?: next.more?}, shown)
+        next = Page.table(user, args, top, length(page.rows))
+
+        more_pages(
+          user,
+          args,
+          top,
+          %{page | rows: page.rows ++ next.rows, more?: next.more?},
+          shown
+        )
 
       false ->
         page
     end
+  end
+
+  @doc """
+  Whether `user` may give a person a role here, as `top` (`MishkaAutomationWeb.People.Page.top/2`)
+  knows them: a master, a full admin of Automation, or a publisher of one of the site's projects.
+  The member's own policies decide each save.
+  """
+  @spec manage?(map(), map() | nil) :: boolean()
+  def manage?(user, top) do
+    Roster.owner?(user) or
+      Enum.any?((top && top.members) || [], &(&1.user_id == user.id and &1.role == :publisher))
   end
 
   ## What the person presses
@@ -219,20 +263,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
      MishkaGervaz.Messages.start_async(socket, :more, fn -> Page.table(user, args, top, shown) end)}
   end
 
-  def handle_event("give", _params, socket) do
+  def handle_event("give", _params, %{assigns: %{current_user: user, top: top}} = socket)
+      when not is_nil(top) do
     new_socket =
-      socket
-      |> update(:form_round, &(&1 + 1))
-      |> Windows.open(@window)
+      case manage?(user, top) do
+        true -> open_give(socket)
+        false -> Toast.push(socket, :warn, gettext("You may not give a role here."))
+      end
 
     {:noreply, new_socket}
   end
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
+  defp open_give(socket) do
+    socket
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(@window)
+  end
+
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+
+  def handle_info(:people_refresh, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
 
   def handle_info({:people_q, text}, socket) do
     new_socket =
@@ -272,7 +326,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
         navigate: Routes.person_path(saved.user_id),
         link_label: gettext("Open them")
       )
-      |> refresh()
+      |> refresh(now: true)
 
     {:noreply, new_socket}
   end
@@ -286,7 +340,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
         :ok ->
           socket
           |> Toast.push(:info, gettext("Taken back. They have no role from it."))
-          |> refresh()
+          |> refresh(now: true)
 
         {:error, _error} ->
           Toast.push(socket, :warn, gettext("It could not be taken back."))
@@ -351,6 +405,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
             {gettext("Open the decisions")}
           </Components.action_button>
           <Components.action_button
+            :if={manage?(@current_user, @top)}
             variant={:primary}
             icon="plus"
             icon_stroke="2.2"
@@ -376,6 +431,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
           rows={@streams.rows}
           shown={@shown}
           total={(@top && @top.kinds["all"]) || 0}
+          matched={@matched}
           kind={@kind}
           kinds={(@top && @top.kinds) || %{}}
           q={@q}

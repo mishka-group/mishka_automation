@@ -171,6 +171,13 @@ defmodule MishkaAutomationWeb.Routes do
   def workflow_runs_path(workflow_id),
     do: "/admin/dashboard/automation/runs?" <> URI.encode_query(%{"workflow" => workflow_id})
 
+  @doc """
+  The address of the CMS's Users page, where a person's CMS permissions are given and taken (all
+  of Automation, `admin:dashboard:automation:settings`, the permission area).
+  """
+  @spec cms_users_path() :: String.t()
+  def cms_users_path, do: "/admin/dashboard/account/users"
+
   @doc "The address of Automation's Settings page, on its part `section` when one is given."
   @spec settings_path(String.t() | nil) :: String.t()
   def settings_path(section \\ nil)

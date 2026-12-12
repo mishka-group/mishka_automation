@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Topics do
   | `projects` | `projects/1` | `automation:project:<site>:changed` |
   | `members` | `members/1` | `automation:project_member:<site>:changed` |
   | `removals` | `removals/1` | `automation:removal:<site>:changed` |
+  | `people` | `people/1` | `automation:people:<site>:changed` (an account of the site written, its CMS permissions included, `MishkaAutomation.Hooks.PeoplePermissions`) |
   | `triggers` | `triggers/1` | `automation:trigger:<workflow_id>` (written by the triggers) |
   | `alerts` | `alerts/1` | `automation:alert:<site>:changed` (made, muted, snoozed, deleted, or telling) |
   | `connections` | `connections/1` | `automation:connection:<site>:updated`, `…:destroyed` |
@@ -98,6 +99,10 @@ defmodule MishkaAutomation.Topics do
   @doc "The people of a site removed from Automation, and their roles given back."
   @spec removals(String.t()) :: [String.t()]
   def removals(site_id), do: ["automation:removal:#{site_id}:changed"]
+
+  @doc "The accounts of a site written, their CMS permissions included: who may open Automation."
+  @spec people(String.t()) :: [String.t()]
+  def people(site_id), do: ["automation:people:#{site_id}:changed"]
 
   @doc "The triggers of one workflow: switched on or off, fired, changed."
   @spec triggers(String.t()) :: [String.t()]

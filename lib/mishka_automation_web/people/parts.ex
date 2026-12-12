@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           key: "waiting",
           label: gettext("Cards waiting"),
           value: assigns.stats.waiting,
-          note: ngettext("on 1 person", "on %{count} people", assigns.stats.on),
+          note: waiting_note(assigns.stats),
           icon: "user",
           tone: :a
         },
@@ -156,6 +156,16 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   defp tile_class(tone), do: Map.get(@tiles, tone, @tiles.n)
 
+  # "Cards waiting" counts the people the cards name; a full admin of Automation answers every
+  # card, so they are said once, not counted.
+  defp waiting_note(%{waiting: 0}), do: gettext("nothing waits")
+  defp waiting_note(%{on: 0, full: full}) when full > 0, do: gettext("on every full admin")
+  defp waiting_note(%{on: on, full: 0}), do: ngettext("on 1 person", "on %{count} people", on)
+
+  defp waiting_note(%{on: on}),
+    do:
+      ngettext("on 1 person and every full admin", "on %{count} people and every full admin", on)
+
   ## People: the table
 
   @doc """
@@ -166,6 +176,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   attr(:rows, :any, required: true)
   attr(:shown, :integer, required: true)
   attr(:total, :integer, required: true)
+  attr(:matched, :integer, default: nil, doc: "how many people the words, project and kind keep")
   attr(:kind, :string, required: true)
   attr(:kinds, :map, required: true)
   attr(:q, :string, default: nil)
@@ -252,7 +263,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         ]}>
           <span>{gettext("Person")}</span>
           <span>{gettext("Made")}</span>
-          <span>{gettext("Runs started")}</span>
+          <span>{gettext("Runs this month")}</span>
           <span
             class="truncate underline decoration-[#e8c674] decoration-dashed underline-offset-4"
             title={Sample.why(:spend)}
@@ -333,7 +344,7 @@ defmodule MishkaAutomationWeb.People.Parts do
               </span>
             </span>
             <span class={["block", Components.card_mode(:cell)]}>
-              <Components.card_label>{gettext("Runs started")}</Components.card_label>
+              <Components.card_label>{gettext("Runs this month")}</Components.card_label>
               <span class={[
                 "block text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",
                 Components.space_font()
@@ -425,11 +436,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           data-testid="people-foot"
         >
           <Components.sample_chip title={Sample.why(:spend)} class="mr-1" />
-          {gettext(
-            "%{shown} of %{total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
-            shown: @shown,
-            total: @total
-          )}
+          {foot_text(@shown, @matched, @total)}
         </span>
         <button
           :if={@more?}
@@ -444,6 +451,23 @@ defmodule MishkaAutomationWeb.People.Parts do
     </section>
     """
   end
+
+  defp foot_text(shown, matched, total) when is_integer(matched) and matched != total,
+    do:
+      gettext(
+        "%{shown} of %{matched} match · %{total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
+        shown: shown,
+        matched: matched,
+        total: total
+      )
+
+  defp foot_text(shown, _matched, total),
+    do:
+      gettext(
+        "%{shown} of %{total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
+        shown: shown,
+        total: total
+      )
 
   # A person whose roles send them no card still answers a card that names them (`user:<id>`).
   defp answered_text(%{approver?: true, answered: answered}),
@@ -663,7 +687,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       </div>
       <div class="mt-2.5 text-[11.5px] font-medium text-[#6f6d68]">
         {gettext(
-          "Answering a card is given on top of a role, person by person. Raising a level is for the owner of the site."
+          "Answering a card is given on top of a role, person by person. Raising a level is for a full admin of Automation, and for a publisher given how far they may raise."
         )}
       </div>
     </section>
@@ -731,10 +755,23 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
-  @doc "What the person may do: their role in each project with Edit, and what they may do on top."
+  @doc """
+  What the person may do: their role in each project with Edit, and what they may do on top. A
+  person who holds all of Automation has a first row that says what gives it (`full`, from
+  `MishkaAutomationWeb.People.Page.full_words/1`): a master has every role on every site and no
+  Edit; a full admin of the site in the CMS is changed on the CMS's Users page; a holder of
+  Automation's own permission has Edit (`full_access`), turned off with why when the reader may
+  not change it (`full_edit`).
+  """
   attr(:person, :map, required: true)
   attr(:extras, :list, required: true)
   attr(:may_manage?, :boolean, required: true)
+  attr(:may_add?, :boolean, default: true, doc: "whether Add a role is offered")
+
+  attr(:full_edit, :any,
+    default: :ok,
+    doc: "`:ok`, or `{:error, sentence}` when the reader may not change the person's permissions"
+  )
 
   def roles_card(assigns) do
     assigns = assign(assigns, :first, first(assigns.person))
@@ -751,7 +788,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           </div>
         </div>
         <button
-          :if={@may_manage?}
+          :if={@may_manage? and @may_add?}
           type="button"
           phx-click="add_role"
           class={b2("h-8 text-xs")}
@@ -794,7 +831,7 @@ defmodule MishkaAutomationWeb.People.Parts do
             {gettext("Cards of this project reach them only when a card names them.")}
           </span>
         </span>
-        <span class="flex justify-end max-[640px]:col-start-2 max-[640px]:row-start-1">
+        <span class="flex flex-col items-end gap-1 max-[640px]:col-start-2 max-[640px]:row-start-1">
           <button
             :if={@may_manage? and role.key != :owner}
             type="button"
@@ -806,14 +843,34 @@ defmodule MishkaAutomationWeb.People.Parts do
             {gettext("Edit")}
           </button>
           <button
-            :if={role.key == :owner}
+            :if={role[:full] == :automation}
             type="button"
-            phx-click="owner_role"
-            class={b2("h-7 px-2.5 text-[11.5px]")}
-            data-testid="person-role-edit"
+            phx-click="full_access"
+            disabled={@full_edit != :ok}
+            title={full_reason(@full_edit)}
+            class={[
+              b2("h-7 px-2.5 text-[11.5px]"),
+              @full_edit != :ok && "cursor-not-allowed opacity-50"
+            ]}
+            data-testid="person-full-edit"
           >
             {gettext("Edit")}
           </button>
+          <.link
+            :if={role[:full] == :cms}
+            navigate={Routes.cms_users_path()}
+            class={b2("h-7 px-2.5 text-[11.5px]")}
+            data-testid="person-full-users"
+          >
+            {gettext("Open the CMS users")}
+          </.link>
+        </span>
+        <span
+          :if={role[:full] == :automation and @full_edit != :ok}
+          class="col-span-full text-[11px] font-medium text-[#6f6d68]"
+          data-testid="person-full-why"
+        >
+          {full_reason(@full_edit)}
         </span>
       </div>
       <div
@@ -840,21 +897,51 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   defp role_rows(%{removed?: true}), do: []
 
-  defp role_rows(%{owner?: true, master?: master?} = person) do
+  defp role_rows(%{owner?: true} = person) do
+    {key, name, text} = full_row(person.full)
+
     [
       %{
         id: "owner",
         project_id: nil,
         project: gettext("Every project"),
         key: :owner,
-        name: (master? && gettext("Master")) || gettext("Owner"),
-        text: gettext("Everything in every project, and may raise levels.")
+        full: key,
+        name: name,
+        text: text
       }
       | member_rows(person)
     ]
   end
 
   defp role_rows(person), do: member_rows(person)
+
+  defp full_row(:master),
+    do:
+      {:master, gettext("Master"),
+       gettext("A master has every role on every site. It is not changed here.")}
+
+  defp full_row({:cms, permission}),
+    do:
+      {:cms, gettext("Full admin"),
+       gettext(
+         "A full admin of the site in the CMS (holds %{permission}): every part of Automation in every project. It is changed on the CMS's Users page.",
+         permission: permission
+       )}
+
+  defp full_row({:automation, names}),
+    do:
+      {:automation, gettext("Full access"),
+       gettext(
+         "Holds %{permission} in the CMS: every part of Automation in every project, and may raise levels.",
+         permission: Enum.join(names, ", ")
+       )}
+
+  defp full_row(_other),
+    do: {nil, gettext("Full access"), gettext("Every part of Automation in every project.")}
+
+  defp full_reason({:error, reason}), do: reason
+  defp full_reason(_ok), do: nil
 
   defp member_rows(person) do
     for member <- person.roles do
@@ -865,7 +952,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         key: member.role,
         name: Page.role_name(member.role),
         text: Page.role_text(member.role),
-        quiet?: not member.may_answer
+        quiet?: not MishkaAutomation.People.Roster.answers?(member)
       }
     end
   end
@@ -894,8 +981,12 @@ defmodule MishkaAutomationWeb.People.Parts do
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Has to answer")}</h2>
           <div class={["mt-[3px]", muted()]}>{cards_sub(@person, @shown, @answer_time)}</div>
         </div>
-        <.link navigate="/admin/dashboard/automation/decisions" class={link_class()}>
-          {gettext("Open the deck")}
+        <.link
+          navigate={deck_path(@person)}
+          class={link_class()}
+          data-testid="person-open-deck"
+        >
+          {(@person.me? && gettext("Open your deck")) || gettext("Open the decisions")}
         </.link>
       </div>
       <div class="mt-3 flex flex-col gap-[7px]" id="person-card-list" phx-update="stream">
@@ -950,6 +1041,11 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
+  # The reader's own cards are their deck (`mine`); another person's deck is theirs alone to open,
+  # so the link opens the decisions and each card above opens itself.
+  defp deck_path(%{me?: true}), do: "/admin/dashboard/automation/decisions?mine=1"
+  defp deck_path(_person), do: "/admin/dashboard/automation/decisions"
+
   defp cards_sub(%{approver?: false}, 0, _time),
     do: gettext("No role sends them cards. Only a card that names them reaches them.")
 
@@ -964,9 +1060,11 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp cards_sub(_person, _shown, seconds),
     do: gettext("Usual answer time: %{time}.", time: Page.duration(seconds))
 
-  @doc "Usage this month (a sample until spend is recorded)."
+  @doc """
+  Usage this month (a sample until spend is recorded). It offers no Change until budgets are
+  stored.
+  """
   attr(:usage, :map, required: true)
-  attr(:may_manage?, :boolean, required: true)
 
   def usage(assigns) do
     ~H"""
@@ -976,9 +1074,6 @@ defmodule MishkaAutomationWeb.People.Parts do
           {gettext("Usage this month")}
           <Components.sample_chip title={Sample.why(:spend)} />
         </h2>
-        <button type="button" phx-click="budget" class={b2("h-8 text-xs")}>
-          {gettext("Change")}
-        </button>
       </div>
       <div class="mt-3 flex items-baseline gap-2">
         <span class={[
@@ -1110,6 +1205,11 @@ defmodule MishkaAutomationWeb.People.Parts do
     doc: "the read that failed (its `panel_retry` key), nil while it reads or once it is read"
   )
 
+  attr(:owned, :integer,
+    default: 0,
+    doc: "how many workflows they own, the ones the reader may not see included"
+  )
+
   attr(:person, :map, required: true)
 
   def made(assigns) do
@@ -1220,7 +1320,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       </div>
       <div class="flex flex-wrap items-center gap-2 px-5 py-3 max-[980px]:px-0">
         <span class={muted()} data-testid="person-made-foot">
-          {made_foot(@shown, @total)}
+          {made_foot(@shown, @total, @owned)}
         </span>
         <button
           :if={@more? and !@failed}
@@ -1236,12 +1336,20 @@ defmodule MishkaAutomationWeb.People.Parts do
     """
   end
 
-  defp made_foot(0, _total), do: ""
+  defp made_foot(0, _total, _owned), do: ""
 
-  defp made_foot(shown, total) when shown < total,
+  defp made_foot(shown, total, owned) when total < owned,
+    do:
+      gettext("%{shown} of the %{total} you may see. They own %{owned}.",
+        shown: shown,
+        total: total,
+        owned: owned
+      )
+
+  defp made_foot(shown, total, _owned) when shown < total,
     do: gettext("%{shown} of %{total} workflows are shown here.", shown: shown, total: total)
 
-  defp made_foot(_shown, _total), do: gettext("Everything they made is shown.")
+  defp made_foot(_shown, _total, _owned), do: gettext("Everything they made is shown.")
 
   @doc "What they did: cards answered, levels changed, versions published and runs started."
   attr(:entries, :any, required: true)
@@ -1269,7 +1377,7 @@ defmodule MishkaAutomationWeb.People.Parts do
             {gettext("What %{name} did", name: @first)}
           </h2>
           <div class={["mt-[3px]", muted()]}>
-            {gettext("Automation's own records of the last 30 days.")}
+            {gettext("Automation's own records of the last 30 days. The counts are of the same days.")}
           </div>
         </div>
         <Components.segmented

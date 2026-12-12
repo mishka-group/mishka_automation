@@ -18,11 +18,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       published and the runs they started, a page at a time; an entry opens its drawer.
     * **Add a role** and a role's **Edit** open `MishkaAutomation.People.AccessForm` (one role in
       one project and "May answer decision cards of this project", on for a new role), with
-      **Undo**; a role that replaces another in the same project says which it replaced.
+      **Undo**; a role that replaces another in the same project says which it replaced. Add a
+      role is not offered on a master's page (a master is no site's user and holds every role)
+      nor on the reader's own (a person never gives themselves a role).
+    * A person who holds all of Automation has a first row that says which CMS permission gives
+      it. When it is Automation's own (`admin:dashboard:automation:*`), its **Edit** opens "Access
+      of X in Automation", whose **Take all of Automation away** takes it through the core's
+      `:remove_permission` as the reader (`MishkaAutomation.People.CmsAccess`), with **Undo**
+      (`:add_permission`), then offers Add a role; it is turned off, with why, for a reader who
+      may not change permissions. A CMS wildcard (`*`, `admin:*`, `admin:dashboard:*`) is the
+      site's full admin, changed on the CMS's Users page; a master has no Edit.
     * **Remove from Automation** asks why, then keeps the person's roles and takes them away, and
       hands what they own to the first publisher of each project (`MishkaAutomation.Removal`);
       its toast's **Undo** and **Give the roles back** give it all back. It is not offered for
-      the owner of the site, a master or the reader themselves, whom Removal refuses.
+      a holder of all of Automation, a master or the reader themselves, whom Removal refuses.
+      The person's CMS permissions are not touched.
+    * The ⋯ menu is the core's `MishkaCmsCoreWeb.Live.Admin.RecordPage.more/1`, as on One
+      workflow.
 
   Spend, the own agent and the bots come from `MishkaAutomationWeb.People.Sample`.
 
@@ -32,10 +44,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   (`panel_retry`), which reads only that part again; the reason goes to the log, never to the
   page, and a panel never shows its empty text for a read that failed.
 
-  Live: it follows the site's workflows, runs, cards, roles and removals (`MishkaAutomation.Topics`)
-  and reads the person again once for a burst of changes, so "active now", the runs they started
-  and when they were last seen move as their runs do. Each card's time left counts down in the
-  browser (`MishkaAutomationWeb.Decisions.Parts.time_left/1`).
+  Live: it follows the site's workflows (a version published and a level changed move the
+  workflow too), runs, cards, projects, roles, removals and the CMS permissions of its people
+  (`MishkaAutomation.Topics`), and reads the person's head and numbers again once for a burst of
+  changes, off the page's process and at most once every two seconds
+  (`MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers`); the pages of its panels stay as
+  they are, and a panel reads its first page again only when its count moved. So "active now",
+  the runs they started and when they were last seen move as their runs do. A person who is no
+  longer one of the site's (the Undo of the only role they had) goes back to People with a note.
+  Each card's time left counts down in the browser
+  (`MishkaAutomationWeb.Decisions.Parts.time_left/1`).
 
   ## Telemetry
 
@@ -57,17 +75,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   require Ash.Query
   require Logger
 
-  alias MishkaAutomation.People.{AccessForm, Roster}
+  alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
   alias MishkaAutomation.{Removal, Scope, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
-  alias MishkaAutomationWeb.Trust.Sample, as: TrustSample
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
   @window "person-access-window"
+  @full_window "person-full-window"
   @drawer "person-drawer"
   @tabs ~w(overview made activity)
   @failed_event [:mishka_cms, :automation_person, :read_failed]
@@ -89,7 +108,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> assign(id: nil, found: nil, head: :loading, failed: %{})
       |> assign(tab: "overview", act: "all", form: nil, form_round: 0)
       |> assign(cards_shown: 0, cards_more?: false, cards_loading?: true)
-      |> assign(made_shown: 0, made_more?: false, made_loading?: true, made_total: 0)
+      |> assign(made_shown: 0, made_more?: false, made_loading?: true, made_total: nil)
       |> assign(acts_shown: 0, acts_more?: false, acts_loading?: true, acts: %{})
       |> assign(counts: %{"all" => 0, "card" => 0, "change" => 0, "run" => 0})
       |> assign(answer_time: nil, drawer: nil, act_key: nil)
@@ -112,7 +131,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     do:
       Topics.workflows(site_id) ++
         Topics.runs(site_id) ++
-        Topics.cards(site_id) ++ Topics.members(site_id) ++ Topics.removals(site_id)
+        Topics.cards(site_id) ++
+        Topics.projects(site_id) ++
+        Topics.members(site_id) ++ Topics.removals(site_id) ++ Topics.people(site_id)
 
   @impl true
   def handle_params(%{"id" => id} = params, _uri, socket) do
@@ -290,7 +311,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> assign(
         made_shown: length(page.workflows),
         made_more?: page.more?,
-        made_loading?: false
+        made_loading?: false,
+        made_total: page.count
       )
 
     {:noreply, new_socket}
@@ -338,6 +360,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   def handle_async(:numbers, {:ok, {answer_time, counts}}, socket),
     do: {:noreply, assign(socket, answer_time: answer_time, counts: counts)}
 
+  def handle_async(:refresh, {:ok, {found, numbers}}, socket) do
+    new_socket =
+      socket
+      |> again(found, numbers)
+      |> Refresh.refreshed(&read_again/1)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_async(:refresh, {:exit, reason}, socket) do
+    new_socket =
+      socket
+      |> failed(:person, reason)
+      |> Refresh.refreshed(&read_again/1)
+
+    {:noreply, new_socket}
+  end
+
   def handle_async(part, {:exit, reason}, socket) do
     panel = Map.fetch!(@panels, part)
 
@@ -355,14 +395,48 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp stopped(socket, :acts), do: assign(socket, acts_loading?: false)
   defp stopped(socket, :numbers), do: socket
 
-  # A change heard live reads the person and their first pages again, as the page shows them.
-  defp refresh(%{assigns: %{id: id, head: :ok, found: %{}}} = socket) do
-    socket
-    |> put_person(Page.person(socket.assigns.current_user, id))
-    |> read_acts()
+  defp refresh(socket, opts \\ []), do: Refresh.refresh(socket, &read_again/1, opts)
+
+  # What a change reads again, off the page's process: the person's head and their numbers.
+  defp read_again(%{assigns: %{id: id, current_user: user, found: %{} = found} = assigns}) do
+    kept? = Map.get(assigns, :kept?, false)
+
+    fn ->
+      case Page.person(user, id, DateTime.utc_now(), kept?) do
+        nil -> {nil, nil}
+        again -> {again, numbers(again.person, found.site_id)}
+      end
+    end
   end
 
-  defp refresh(socket), do: socket
+  defp read_again(_socket), do: fn -> {:none, nil} end
+
+  defp numbers(person, site_id),
+    do: {Page.answer_time(person, site_id), Page.activity_counts(person, site_id)}
+
+  # The person read again: their head and numbers change, their panels keep their pages, and a
+  # panel whose count moved reads its first page again. Gone from the site: back to People.
+  defp again(socket, :none, _numbers), do: socket
+
+  defp again(socket, nil, _numbers) do
+    name = (socket.assigns.found && socket.assigns.found.person.name) || gettext("They")
+
+    socket
+    |> put_flash(:info, gettext("%{name} has no part in Automation here any more.", name: name))
+    |> push_navigate(to: Routes.people_path())
+  end
+
+  defp again(%{assigns: %{found: was, act: act} = assigns} = socket, found, {answer_time, counts}) do
+    socket
+    |> assign(found: found, answer_time: answer_time, counts: counts)
+    |> assign(page_title: found.person.name)
+    |> moved(:cards, was.waiting != found.waiting)
+    |> moved(:made, was.person.made != found.person.made)
+    |> moved(:acts, counts[act] != assigns.counts[act])
+  end
+
+  defp moved(socket, part, true), do: start_part(socket, part)
+  defp moved(socket, _part, false), do: socket
 
   ## What the person presses
 
@@ -404,6 +478,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, new_socket}
   end
 
+  def handle_event("add_role", _params, %{assigns: %{found: %{person: person}}} = socket)
+      when person.master? or person.me? do
+    text =
+      case person.master? do
+        true -> gettext("A master has every role on every site. There is no role to add.")
+        false -> gettext("You cannot give yourself a role.")
+      end
+
+    {:noreply, Toast.push(socket, :info, text)}
+  end
+
   def handle_event(
         "add_role",
         _params,
@@ -415,16 +500,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, Toast.push(socket, :warn, text)}
   end
 
-  def handle_event("add_role", _params, %{assigns: %{found: %{} = found}} = socket) do
-    defaults = %{
-      site_id: found.site_id,
-      user_id: found.person.id,
-      role: "runner",
-      may_answer: true
-    }
-
-    {:noreply, open_form(socket, %{title: gettext("Add a role"), defaults: defaults})}
-  end
+  def handle_event("add_role", _params, %{assigns: %{found: %{}}} = socket),
+    do: {:noreply, open_add_role(socket)}
 
   def handle_event("edit_role", %{"id" => id}, %{assigns: %{found: %{} = found}} = socket) do
     new_socket =
@@ -455,19 +532,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     {:noreply, new_socket}
   end
 
-  def handle_event("owner_role", _params, %{assigns: %{found: %{person: person}}} = socket) do
-    text =
-      case person.master? do
-        true -> gettext("A master has every role on every site. It cannot be lowered here.")
-        false -> gettext("The owner of the site has every role. It cannot be lowered here.")
+  def handle_event("full_access", _params, %{assigns: %{found: %{person: person}}} = socket) do
+    new_socket =
+      case {person.full, CmsAccess.may_change(socket.assigns.current_user, person.user)} do
+        {{:automation, _names}, :ok} -> Windows.open(socket, @full_window)
+        {{:automation, _names}, {:error, reason}} -> Toast.push(socket, :warn, reason)
+        _other -> socket
       end
 
-    {:noreply, Toast.push(socket, :info, text)}
+    {:noreply, new_socket}
   end
 
-  def handle_event("budget", _params, socket) do
-    # TODO: open the person's budget form once the AI steps plugin stores budgets
-    {:noreply, TrustSample.budgets_later(socket)}
+  def handle_event("take_full", _params, %{assigns: %{found: %{person: person}}} = socket) do
+    reader = socket.assigns.current_user
+
+    new_socket =
+      with :ok <- CmsAccess.may_change(reader, person.user),
+           %{} = user <- CmsAccess.user(person.id),
+           {:ok, [_ | _] = ids} <- CmsAccess.take_all(user, reader) do
+        socket
+        |> assign(:kept?, true)
+        |> Windows.close(@full_window)
+        |> Toast.push(
+          :ok,
+          gettext("%{name} no longer holds all of Automation. Give them a role now.",
+            name: person.name
+          ),
+          undo: {:full_back, person.id, ids}
+        )
+        |> open_add_role()
+        |> refresh(now: true)
+      else
+        {:error, reason} when is_binary(reason) -> Toast.push(socket, :warn, reason)
+        {:ok, []} -> Toast.push(socket, :info, gettext("Nothing was there to take."))
+        {:error, error} -> Toast.push(socket, :error, refusal(error), ms: 8000)
+        nil -> Toast.push(socket, :warn, gettext("This person is not here any more."))
+      end
+
+    {:noreply, new_socket}
   end
 
   def handle_event("their_cards", _params, %{assigns: %{found: %{} = found}} = socket) do
@@ -509,7 +611,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             title: gettext("Remove %{name} from Automation?", name: person.name),
             body:
               gettext(
-                "They lose every role here and cannot open Automation. What they made stays and goes to the first publisher of each project. Their account of the CMS is not touched."
+                "They lose every role here. What they made stays and goes to the first publisher of each project. Their account and their permissions in the CMS are not changed: a permission that opens Automation stays until it is taken on the CMS's Users page."
               ),
             tone: :danger,
             confirm_label: gettext("Remove them"),
@@ -540,7 +642,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             gettext("%{name} has no role in Automation any more.", name: found.person.name),
             undo: {:give_back, removal.id}
           )
-          |> refresh()
+          |> refresh(now: true)
 
         {:error, error} ->
           Toast.push(socket, :error, refusal(error), ms: 8000)
@@ -553,6 +655,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     do: {:noreply, give_back(socket, open_removal(found))}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
+
+  defp open_add_role(%{assigns: %{found: found}} = socket) do
+    defaults = %{
+      site_id: found.site_id,
+      user_id: found.person.id,
+      role: "runner",
+      may_answer: true
+    }
+
+    open_form(socket, %{title: gettext("Add a role"), defaults: defaults})
+  end
 
   defp open_form(socket, form) do
     socket
@@ -581,7 +694,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
         socket
         |> Toast.push(:ok, gettext("%{name} has the roles back.", name: name))
-        |> refresh()
+        |> refresh(now: true)
 
       {:error, error} ->
         Toast.push(socket, :error, refusal(error), ms: 8000)
@@ -589,7 +702,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   end
 
   defp refusal(%Ash.Error.Forbidden{}),
-    do: gettext("You may not do this. It needs the owner of the site or a master.")
+    do: gettext("You may not do this. It needs a full admin of Automation or a master.")
 
   defp refusal(%{errors: [%{message: message} | _rest]}) when is_binary(message), do: message
 
@@ -599,6 +712,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
+
+  def handle_info(:people_refresh, socket), do: {:noreply, Refresh.due(socket, &read_again/1)}
+
+  def handle_info({:toast_undo, {:full_back, user_id, ids}}, socket) do
+    reader = socket.assigns.current_user
+
+    new_socket =
+      with %{} = user <- CmsAccess.user(user_id),
+           :ok <- CmsAccess.give(user, ids, reader) do
+        socket
+        |> Windows.close(@window)
+        |> assign(:form, nil)
+        |> Toast.push(:info, gettext("Given back. They hold all of Automation again."))
+        |> refresh(now: true)
+      else
+        _refused -> Toast.push(socket, :warn, gettext("It could not be given back."))
+      end
+
+    {:noreply, new_socket}
+  end
 
   def handle_info({:form_saved, :create, %AccessForm{} = saved}, socket) do
     text =
@@ -612,7 +745,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> Windows.close(@window)
       |> assign(:form, nil)
       |> Toast.push(:ok, text, undo: {:access, saved})
-      |> refresh()
+      |> refresh(now: true)
 
     {:noreply, new_socket}
   end
@@ -626,7 +759,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         :ok ->
           socket
           |> Toast.push(:info, gettext("Taken back. The role is as it was."))
-          |> refresh()
+          |> refresh(now: true)
 
         {:error, _error} ->
           Toast.push(socket, :warn, gettext("It could not be taken back."))
@@ -756,6 +889,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       assign(assigns,
         person: person,
         manage?: manage?(assigns.current_user, assigns.found),
+        full_edit: CmsAccess.may_change(assigns.current_user, person.user),
         tiles: tiles(person, assigns.found, assigns.answer_time),
         usage: Sample.usage(person),
         agent: Sample.agent(person),
@@ -799,11 +933,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           </span>
         </:sub>
         <:actions>
-          <Components.action_button icon="coin" phx-click="budget" class="h-10">
-            {gettext("Change the budget")}
-          </Components.action_button>
           <Components.action_button
-            :if={@manage? and !@person.removed?}
+            :if={@manage? and may_add?(@person)}
             variant={:primary}
             icon="plus"
             icon_stroke="2.2"
@@ -812,39 +943,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           >
             {gettext("Add a role")}
           </Components.action_button>
-          <div class="relative" phx-click-away={JS.hide(to: "#person-menu")}>
-            <button
-              type="button"
-              aria-label={gettext("More actions")}
-              class="mk-b2 flex h-10 w-10 cursor-pointer items-center justify-center rounded-[10px] border border-[#ecebe6] bg-white text-[#3a382f]"
-              phx-click={JS.toggle(to: "#person-menu", in: "mk-pop", display: "block")}
-              data-testid="person-more"
-            >
-              <Components.glyph name="more" size={16} />
-            </button>
-            <div
-              id="person-menu"
-              class="absolute top-[46px] right-0 z-[7] hidden w-[240px] rounded-[14px] border border-[#ecebe6] bg-white p-2 shadow-[0_14px_34px_rgba(30,28,24,0.14)]"
-              data-testid="person-menu"
-            >
+          <div data-testid="person-more">
+            <RecordPage.more id="person-more" icon_only>
               <button
                 type="button"
-                phx-click={JS.hide(to: "#person-menu") |> JS.push("their_cards")}
-                class="mk-row block w-full cursor-pointer rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left text-[12.5px] font-bold text-[#17161a]"
+                role="menuitem"
+                phx-click={
+                  JS.push("their_cards")
+                  |> JS.set_attribute({"hidden", "hidden"}, to: "#person-more-menu")
+                }
                 data-testid="person-their-cards"
               >
-                {gettext("Open their decisions")}
+                {gettext("Show the cards they have to answer")}
               </button>
               <button
                 :if={@manage? and not @person.removed? and not @person.owner? and not @person.me?}
                 type="button"
-                phx-click={JS.hide(to: "#person-menu") |> JS.push("remove")}
-                class="mk-row block w-full cursor-pointer rounded-[10px] border-0 bg-transparent px-2.5 py-2 text-left text-[12.5px] font-bold text-[#a23a52]"
+                role="menuitem"
+                phx-click={
+                  JS.push("remove") |> JS.set_attribute({"hidden", "hidden"}, to: "#person-more-menu")
+                }
+                class="text-[#a23a52]!"
                 data-testid="person-remove"
               >
                 {gettext("Remove from Automation")}
               </button>
-            </div>
+            </RecordPage.more>
           </div>
         </:actions>
       </Components.page_head>
@@ -856,8 +980,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       <Components.tabs
         options={[
           %{value: "overview", label: gettext("Overview")},
-          %{value: "made", label: gettext("Made by them"), count: count_or_nil(@person.made)},
-          %{value: "activity", label: gettext("Activity"), count: @counts["all"]}
+          %{value: "made", label: gettext("Made by them"), count: count_or_nil(@made_total)},
+          %{value: "activity", label: gettext("Activity · 30 days"), count: @counts["all"]}
         ]}
         value={@tab}
         event="tab"
@@ -877,6 +1001,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
             person={@person}
             extras={@extras}
             may_manage?={@manage? and !@person.removed?}
+            may_add?={may_add?(@person)}
+            full_edit={@full_edit}
           />
           <Parts.has_to_answer
             cards={@streams.cards}
@@ -889,7 +1015,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           />
         </div>
         <div class="flex min-w-0 flex-col gap-4">
-          <Parts.usage usage={@usage} may_manage?={@manage?} />
+          <Parts.usage usage={@usage} />
           <Parts.agent agent={@agent} />
           <Parts.bots_of bots={@bots} />
         </div>
@@ -899,7 +1025,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         <Parts.made
           workflows={@streams.made}
           shown={@made_shown}
-          total={@person.made}
+          total={@made_total || 0}
+          owned={@person.made}
           more?={@made_more?}
           loading?={@made_loading?}
           failed={@failed[:made]}
@@ -956,6 +1083,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       </Windows.drawer>
 
       <.access_window :if={@form} form={@form} round={@form_round} user={@current_user} />
+      <.full_window person={@person} />
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
@@ -985,11 +1113,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     end
   end
 
-  defp count_or_nil(0), do: nil
+  defp count_or_nil(count) when count in [nil, 0], do: nil
   defp count_or_nil(count), do: count
 
-  # Who may give roles and remove people here: a master, the owner of the site, or a publisher
-  # of one of its projects (the member's own policies decide each save).
+  # A master is no site's user and holds every role; a person never gives themselves one.
+  defp may_add?(person), do: not person.master? and not person.me?
+
+  # Who may give roles and remove people here: a master (on All sites or in a picked site), a full
+  # admin of Automation, or a publisher of one of its projects (the member's own policies decide
+  # each save).
   defp manage?(user, found) do
     Roster.owner?(user) or
       Enum.any?(found.members, &(&1.user_id == user.id and &1.role == :publisher))
@@ -1003,7 +1135,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         key: "runs",
         label: gettext("Runs started"),
         value: person.runs,
-        note: gettext("this month"),
+        note:
+          gettext("this month, since %{day}",
+            day: Calendar.strftime(Date.beginning_of_month(Date.utc_today()), "%-d %b")
+          ),
         class: "bg-[#f2f1fc] text-[#4f4bcc]"
       },
       %{
@@ -1081,6 +1216,73 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp entry_link(%{link: {:workflow, id}}) when is_binary(id), do: Routes.workflow_path(id)
   defp entry_link(%{link: {:run, id}}), do: Routes.run_path(id)
   defp entry_link(_entry), do: nil
+
+  attr(:person, :map, required: true)
+
+  # "Access of X in Automation": what gives them all of it, and Take all of Automation away.
+  defp full_window(assigns) do
+    assigns =
+      assign(assigns,
+        names: full_names(assigns.person.full),
+        keeps?: CmsAccess.keeps_a_part?(assigns.person.user)
+      )
+
+    ~H"""
+    <UIAdapter.window
+      id="person-full-window"
+      icon="shield"
+      title={gettext("Access of %{name} in Automation", name: @person.name)}
+      sub={gettext("It is a permission of the CMS. It changes at once.")}
+      request_close={Windows.ask_close("person-full-window")}
+      class="sm:w-[min(560px,calc(100vw-48px))]"
+    >
+      <div
+        class="flex flex-col gap-3 text-[12.5px] font-medium text-[#3a382f]"
+        data-testid="person-full"
+      >
+        <p class="m-0">
+          {gettext(
+            "%{name} holds %{permission} in the CMS: every part of Automation in every project, every card, and raising levels.",
+            name: @person.name,
+            permission: @names
+          )}
+        </p>
+        <p class="m-0">
+          {gettext(
+            "Taking it away leaves them with the roles they hold in projects. Give them a role after it, so they keep what they need."
+          )}
+        </p>
+        <p
+          :if={!@keeps?}
+          class="m-0 rounded-xl border border-[#f0e1b8] bg-[#fffaf0] px-3 py-2 font-semibold text-[#8a5a00]"
+          data-testid="person-full-warn"
+        >
+          {gettext(
+            "They would then hold no admin:dashboard:automation permission of a part, so they could not open Automation. A role given here also gives them the one that opens it."
+          )}
+        </p>
+      </div>
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("Undo is offered for 10 seconds.")}
+        </span>
+        <Components.action_button phx-click={Windows.ask_close("person-full-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:danger}
+          phx-click="take_full"
+          data-testid="person-full-take"
+        >
+          {gettext("Take all of Automation away")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  defp full_names({:automation, names}), do: Enum.join(names, ", ")
+  defp full_names(_other), do: ""
 
   attr(:form, :map, required: true)
   attr(:round, :integer, required: true)

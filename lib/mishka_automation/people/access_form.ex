@@ -9,7 +9,7 @@ defmodule MishkaAutomation.People.AccessForm do
   the project's decision cards reach them ("May answer decision cards of this project",
   `MishkaAutomation.ProjectMember`'s `may_answer`) and, for a publisher, how far they may raise a
   workflow of the project ("May raise a workflow up to", `raise_to`). Only the site's owner and the
-  masters see that last field (`MishkaAutomation.Workflow.Trust.raiser?/1`); for anyone else the
+  masters see that last field (`MishkaAutomation.Resources.Changes.RaiseCeiling.raiser?/1`); for anyone else the
   ceiling is kept as it is.
 
   It holds nothing of its own. Saving writes one role for one project through
@@ -17,8 +17,13 @@ defmodule MishkaAutomation.People.AccessForm do
   policies decide (`Save`): `:add` (`:master_add`) when the person holds no role in that project,
   `:change_role` (`:master_change_role`) when they do, since a new role for the same project
   replaces the old one. A person removed from Automation (`MishkaAutomation.Removal`) gets no role
-  until their roles are given back. The record it answers says what changed (`member_id`,
-  `created?`, `was_role`, `was_may_answer`, `was_raise_to`), so the page can take it back (Undo).
+  until their roles are given back. "May answer" is asked only for a role that holds `answer` on
+  the site (`offers_answer?/1`; a Viewer, as the roles ship, does not) and is saved off for any
+  other. A person given a role who holds no permission that opens Automation also gets the one
+  that does (`MishkaAutomation.People.CmsAccess.open/2`), when the person on the page may grant it;
+  otherwise the role is saved and People says they cannot open Automation yet. The record it
+  answers says what changed (`member_id`, `created?`, `was_role`, `was_may_answer`,
+  `was_raise_to`, `opened_permission_id`), so the page can take it back (Undo).
 
   The page opens it with `defaults`: `site_id`, and for one person `user_id` (the Person field is
   then not shown), and for a role's Edit `project_id`, `role`, `may_answer` and `raise_to` (`"0"`:
@@ -29,7 +34,10 @@ defmodule MishkaAutomation.People.AccessForm do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.SiteField
-  alias MishkaAutomationWeb.Pickers
+  alias MishkaAutomation.People.CmsAccess
+  alias MishkaAutomation.Resources.Changes.RaiseCeiling
+  alias MishkaAutomation.Settings.Roles
+  alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @roles [:viewer, :runner, :editor, :publisher]
@@ -144,6 +152,8 @@ defmodule MishkaAutomation.People.AccessForm do
         end
 
         field :may_answer, :toggle do
+          visible &__MODULE__.offers_answer?/1
+
           ui do
             label fn -> dgettext("mishka_gervaz", "May answer decision cards of this project") end
 
@@ -225,7 +235,23 @@ defmodule MishkaAutomation.People.AccessForm do
     attribute :was_role, :atom, public?: true
     attribute :was_may_answer, :boolean, public?: true
     attribute :was_raise_to, :integer, public?: true
+    attribute :opened_permission_id, :uuid, public?: true
   end
+
+  @doc """
+  Whether the form asks "May answer decision cards of this project": for a role that holds
+  `answer` on the form's site (`MishkaAutomation.Settings.Roles`).
+  """
+  @spec offers_answer?(map()) :: boolean()
+  def offers_answer?(state) do
+    role = FormState.value(state, :role, "runner")
+    site_id = Map.get(state.defaults || %{}, :site_id) || site(Map.get(state, :current_user))
+
+    role in Enum.map(Roles.holding("answer", site_id), &to_string/1)
+  end
+
+  defp site(%{site_id: site_id}), do: site_id
+  defp site(_nobody), do: nil
 
   @doc "Whether the form asks for the person: not when the page gave one (`defaults`, `user_id`)."
   @spec picks_person?(map()) :: boolean()
@@ -237,8 +263,8 @@ defmodule MishkaAutomation.People.AccessForm do
   """
   @spec offers_ceiling?(map()) :: boolean()
   def offers_ceiling?(state) do
-    MishkaAutomationWeb.FormState.value(state, :role, "runner") == "publisher" and
-      MishkaAutomation.Workflow.Trust.raiser?(Map.get(state, :current_user))
+    FormState.value(state, :role, "runner") == "publisher" and
+      RaiseCeiling.raiser?(Map.get(state, :current_user))
   end
 
   @doc "How far a publisher may raise a workflow, as the design offers it."
@@ -264,8 +290,14 @@ defmodule MishkaAutomation.People.AccessForm do
   Takes back what a save (`saved`, the record the form answered) did, as `actor`, through the
   member's own actions so its policies decide: a role given anew is taken away (`:remove`), a
   role changed gets its old role, its old "May answer" and its old ceiling back (`:change_role`).
+  The permission the save gave to open Automation (`opened_permission_id`) is taken back too.
   """
   @spec undo(struct(), map()) :: :ok | {:error, term()}
+  def undo(%__MODULE__{opened_permission_id: opened} = saved, actor) when is_binary(opened) do
+    with :ok <- undo(%{saved | opened_permission_id: nil}, actor),
+         do: CmsAccess.close(saved.user_id, opened, actor)
+  end
+
   def undo(%__MODULE__{member_id: id} = saved, actor) do
     site_id = saved.site_id || (actor && actor.site_id)
 
@@ -309,8 +341,10 @@ defmodule MishkaAutomation.People.AccessForm do
     require Ash.Query
 
     alias Ash.Changeset
+    alias MishkaAutomation.People.CmsAccess
     alias MishkaAutomation.{ProjectMember, Removal, Scope}
-    alias MishkaAutomation.Workflow.Trust
+    alias MishkaAutomation.Resources.Changes.RaiseCeiling
+    alias MishkaAutomation.Settings.Roles
 
     @impl true
     def create(changeset, _opts, context) do
@@ -348,6 +382,7 @@ defmodule MishkaAutomation.People.AccessForm do
     end
 
     defp save(values, site_id, actor) do
+      values = answering(values, site_id)
       user_id = values.user_id
       project_id = values.project_id
 
@@ -361,8 +396,9 @@ defmodule MishkaAutomation.People.AccessForm do
             |> Map.take([:project_id, :user_id, :role, :may_answer])
             |> ceiling(values, actor)
 
-          with {:ok, member} <- Scope.create(ProjectMember, :add, params, actor, site_id) do
-            {:ok, %{member_id: member.id, created?: true}}
+          with {:ok, member} <- Scope.create(ProjectMember, :add, params, actor, site_id),
+               {:ok, opened} <- CmsAccess.open(user_id, actor) do
+            {:ok, %{member_id: member.id, created?: true, opened_permission_id: opened}}
           end
 
         {:ok, member} ->
@@ -384,10 +420,17 @@ defmodule MishkaAutomation.People.AccessForm do
       end
     end
 
+    defp answering(%{role: role} = values, site_id) do
+      case role in Roles.holding("answer", site_id) do
+        true -> values
+        false -> %{values | may_answer: false}
+      end
+    end
+
     defp ceiling(params, %{raise_to: nil}, _actor), do: params
 
     defp ceiling(params, %{raise_to: 0}, actor) do
-      case Trust.raiser?(actor) do
+      case RaiseCeiling.raiser?(actor) do
         true -> Map.put(params, :raise_to, nil)
         false -> params
       end

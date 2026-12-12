@@ -20,18 +20,19 @@ defmodule MishkaAutomation.People.Roster do
   `query/3` is one read of the core's accounts, with no tenant and no policy check (a page's
   reader may not read accounts; the page itself is gated), whose filter and numbers are unrelated
   `exists` and aggregates over Automation's own tables, each held to the site: workflows owned
-  (`made`), runs started this month (`runs`), cards answered in the last 7 days (`answered`), the
-  average wait before their answer over the last 30 days (`answer_seconds`), the last thing they
-  did (`last_run`, `last_answer`, `last_version`, `last_level`) and whether they are removed now
+  (`made`, a template's try left out as the Workflows list leaves it out), runs started this month
+  (`runs`), cards answered in the last 7 days (`answered`), the last thing they did (`last_run`, `last_answer`, `last_version`, `last_level`) and whether they are removed now
   (`removed`). The database answers it in one query; their permissions are one more.
 
   ## Who a card waits for
 
   `waits_for?/3` is the rule of `MishkaAutomation.Resources.Preparations.MayAnswer` (the deck of
   Decisions) on rows already read, so a page counts the cards of many people with no query each: a
-  master and a holder of all of Automation answer every card of their site; a level card nobody
-  else; a card that names the person (`user:<id>`), a role they hold at least in the run's project
-  while that project's cards reach them (`role:<role>`, `may_answer`), or a permission they hold
+  card a sandbox try opened (`sandbox_for`) waits only for the person who tried; a master and a
+  holder of all of Automation answer every other card of their site; a level card besides them
+  only a publisher of its workflow's project who may raise that far (`raise_to`); a card that names
+  the person (`user:<id>`), a role they hold at least in the run's project while that project's
+  cards reach them (`role:<role>`, `may_answer`, a role holding `answer`), or a permission they hold
   (`permission:<name>`) is theirs.
   """
 
@@ -41,6 +42,8 @@ defmodule MishkaAutomation.People.Roster do
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.{LevelChange, ProjectMember, Removal, Run, Version, Wait, Workflow}
   alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Settings.Roles
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
 
@@ -52,7 +55,6 @@ defmodule MishkaAutomation.People.Roster do
     :made,
     :runs,
     :answered,
-    :answer_seconds,
     :last_run,
     :last_answer,
     :last_version,
@@ -87,12 +89,19 @@ defmodule MishkaAutomation.People.Roster do
     |> Ash.Query.select(@fields)
     |> Ash.Query.filter(^scope(site_id))
     |> then(&Enum.reduce(numbers, &1, fn name, query -> number(query, name, times, site_id) end))
-    |> Ash.Query.load(permissions: [:name])
+    |> Ash.Query.load(permissions: [:id, :name])
     |> Ash.Query.sort(email: :asc, id: :asc)
   end
 
   defp number(query, :made, _times, site_id),
-    do: count(query, :made, Workflow, expr(owner_id == parent(id)), site_id)
+    do:
+      count(
+        query,
+        :made,
+        Workflow,
+        expr(owner_id == parent(id) and template_try == false),
+        site_id
+      )
 
   defp number(query, :runs, %{month: month}, site_id),
     do:
@@ -112,13 +121,6 @@ defmodule MishkaAutomation.People.Roster do
         Wait,
         expr(answered_by_id == parent(id) and answered_at >= ^week),
         site_id
-      )
-
-  defp number(query, :answer_seconds, %{days30: days30}, site_id),
-    do:
-      aggregate(query, :answer_seconds, :avg, Wait, :waited_seconds,
-        filter: expr(answered_by_id == parent(id) and answered_at >= ^days30),
-        site_id: site_id
       )
 
   defp number(query, :last_run, _times, site_id),
@@ -160,9 +162,11 @@ defmodule MishkaAutomation.People.Roster do
       )
 
   @doc """
-  Keeps the people of `query/3` that `args` asks for: `q` (words of their name, or of a role they
-  hold), `project` (a role in that project) and `kind` (`"makers"`, who own a workflow;
-  `"approvers"`, who may answer a card, `approver/2`).
+  Keeps the people of `query/3` that `args` asks for: `q` (words of their name, of a role they
+  hold, of "full access" or "full admin" for who holds all of Automation, or of "master", four
+  letters at least),
+  `project` (a role in that project; who holds all of Automation holds every project) and `kind`
+  (`"makers"`, who own a workflow; `"approvers"`, who may answer a card, `approver/2`).
   """
   @spec narrow(Ash.Query.t(), String.t() | nil, map()) :: Ash.Query.t()
   def narrow(query, site_id, args) do
@@ -187,9 +191,26 @@ defmodule MishkaAutomation.People.Roster do
       ilike(type(email, :string), ^like) or
         ilike(type(name, :string), ^like) or
         ilike(fragment("replace(split_part(?, '@', 1), '.', ' ')", type(email, :string)), ^like) or
-        ^holds
+        ^holds or ^named_full(text) or ^named_master(text)
     )
   end
+
+  defp named_full(text) do
+    case String.length(text) >= 4 and
+           Enum.any?(["full access", "full admin"], &String.contains?(&1, text)) do
+      true -> full_expr()
+      false -> expr(false)
+    end
+  end
+
+  defp named_master(text) do
+    case String.length(text) >= 4 and String.contains?("master", text) do
+      true -> expr(is_nil(site_id))
+      false -> expr(false)
+    end
+  end
+
+  defp full_expr, do: expr(exists(permissions, name in ^@owners))
 
   defp project(query, nil), do: query
 
@@ -197,7 +218,8 @@ defmodule MishkaAutomation.People.Roster do
     do:
       Ash.Query.filter(
         query,
-        exists(ProjectMember, user_id == parent(id) and project_id == ^project_id)
+        exists(ProjectMember, user_id == parent(id) and project_id == ^project_id) or
+          ^full_expr() or is_nil(site_id)
       )
 
   defp kind(query, site_id, "makers"),
@@ -208,21 +230,39 @@ defmodule MishkaAutomation.People.Roster do
 
   @doc """
   Reads one page of the people of `site_id` that `args` keeps (`narrow/3`): `limit` from
-  `offset`, `%{people: [...], more?: boolean()}`. One query, and one for their permissions.
+  `offset`, `%{people: [...], more?: boolean(), matched:}`. One query, and one for their
+  permissions; on the first page of a narrowed read one more counts how many it keeps
+  (`matched`; `:page` when that page holds them all, so no count is needed; nil when nothing
+  narrows it or on a later page).
   """
   @spec page(String.t() | nil, map(), non_neg_integer(), pos_integer(), DateTime.t()) ::
-          %{people: [map()], more?: boolean()}
+          %{people: [map()], more?: boolean(), matched: non_neg_integer() | :page | nil}
   def page(site_id, args, offset, limit, now \\ DateTime.utc_now()) do
+    kept = site_id |> query(now) |> narrow(site_id, args)
+
     people =
-      site_id
-      |> query(now)
-      |> narrow(site_id, args)
+      kept
       |> Ash.Query.offset(offset)
       |> Ash.Query.limit(limit + 1)
       |> Ash.read!(authorize?: false, tenant: nil)
 
-    %{people: people |> Enum.take(limit) |> Enum.map(&person/1), more?: length(people) > limit}
+    %{
+      people: people |> Enum.take(limit) |> Enum.map(&person/1),
+      more?: length(people) > limit,
+      matched: matched(kept, offset, narrowed?(args), length(people) > limit)
+    }
   end
+
+  defp narrowed?(args),
+    do: args[:q] not in [nil, ""] or not is_nil(args[:project]) or args[:kind] not in [nil, "all"]
+
+  defp matched(_query, offset, true, _more?) when offset > 0, do: nil
+  defp matched(_query, _offset, false, _more?), do: nil
+
+  defp matched(query, _offset, true, true),
+    do: Ash.count!(Ash.Query.unset(query, [:load, :sort]), authorize?: false, tenant: nil)
+
+  defp matched(_query, _offset, true, false), do: :page
 
   @doc """
   Every person of `site_id`, each with the numbers the blocks of People count and name them by:
@@ -239,14 +279,17 @@ defmodule MishkaAutomation.People.Roster do
 
   @doc """
   The person `id` of `site_id` with their numbers, nil when they are not a person of it (another
-  site's, or nobody). One query, and one for their permissions.
+  site's, or nobody). With `kept?` a user of the site who has no part in Automation is read too:
+  a page that just took all of Automation from them keeps showing them, to give them a role. One
+  query, and one for their permissions.
   """
-  @spec one(String.t() | nil, String.t(), DateTime.t()) :: map() | nil
-  def one(site_id, id, now \\ DateTime.utc_now()) do
+  @spec one(String.t() | nil, String.t(), DateTime.t(), boolean()) :: map() | nil
+  def one(site_id, id, now \\ DateTime.utc_now(), kept? \\ false) do
     case Ecto.UUID.cast(id) do
       {:ok, id} ->
         site_id
         |> query(now)
+        |> kept(site_id, kept?)
         |> Ash.Query.filter(id == ^id)
         |> Ash.read_one!(authorize?: false, tenant: nil)
         |> then(&(&1 && person(&1)))
@@ -268,9 +311,10 @@ defmodule MishkaAutomation.People.Roster do
       made: numbers[:made] || 0,
       runs: numbers[:runs] || 0,
       answered: numbers[:answered] || 0,
-      answer_seconds: seconds(numbers[:answer_seconds]),
       removed?: numbers[:removed] == true,
       owner?: owner?(user),
+      full: full(user),
+      opens?: opens?(user),
       last_seen:
         [:last_run, :last_answer, :last_version, :last_level]
         |> Enum.map(&numbers[&1])
@@ -279,27 +323,95 @@ defmodule MishkaAutomation.People.Roster do
     }
   end
 
-  defp seconds(nil), do: nil
-  defp seconds(%Decimal{} = value), do: value |> Decimal.round() |> Decimal.to_integer()
-  defp seconds(value) when is_float(value), do: round(value)
-  defp seconds(value), do: value
-
-  @doc "Whether `user` holds all of Automation, as a site's owner does, or is a master."
+  @doc """
+  Whether `user` holds all of Automation, as a site's owner does, or is a master: one with no
+  site, or one a page hands as a picked site's admin (`MishkaCmsCore.Accounts.AdminSite.master?/1`).
+  """
   @spec owner?(map()) :: boolean()
   def owner?(%{site_id: nil}), do: true
-  def owner?(user), do: AccessPermissions.match?(user, %{}, permissions: @all)
+
+  def owner?(user),
+    do: AdminSite.master?(user) or AccessPermissions.match?(user, %{}, permissions: @all)
+
+  @doc """
+  What gives `user` all of Automation, from the permissions they hold (loaded): `:master` for a
+  master; `{:cms, name}` for a CMS wildcard that covers every part of the admin (`*`, `admin:*`,
+  `admin:dashboard:*`, `admin:api:*`), the full admin of a site; `{:automation, names}` for
+  Automation's own all-parts permissions (`admin:dashboard:automation:*`, `admin:api:automation:*`)
+  held as they are; nil when nothing does.
+  """
+  @spec full(map()) :: :master | {:cms, String.t()} | {:automation, [String.t()]} | nil
+  def full(%{site_id: nil}), do: :master
+
+  def full(user) do
+    names = names(user)
+
+    case Enum.find(@covering, &(&1 in names)) do
+      nil ->
+        case Enum.filter(@all, &(&1 in names)) do
+          [] -> nil
+          held -> {:automation, held}
+        end
+
+      wildcard ->
+        {:cms, wildcard}
+    end
+  end
+
+  @doc """
+  The permissions of `user` (loaded) that give them all of Automation as they are
+  (`admin:dashboard:automation:*`, `admin:api:automation:*`), each `%{id:, name:}`: what "Take all
+  of Automation away" takes.
+  """
+  @spec all_parts(map()) :: [%{id: String.t(), name: String.t()}]
+  def all_parts(user) do
+    for %{name: name} = permission <- held(user),
+        name in @all,
+        do: %{id: permission.id, name: name}
+  end
+
+  @doc """
+  Whether `user` may open Automation at all: a master, or a holder of anything under
+  `admin:dashboard:automation` (a wildcard above it included). A role in a project without it
+  opens nothing.
+  """
+  @spec opens?(map()) :: boolean()
+  def opens?(%{site_id: nil}), do: true
+  def opens?(user), do: AccessPermissions.holds_under?(user, "admin:dashboard:automation")
+
+  defp held(%{permissions: permissions}) when is_list(permissions), do: permissions
+  defp held(_user), do: []
+
+  defp names(user), do: user |> held() |> Enum.map(& &1.name)
 
   @doc """
   Whether `person` (`everyone/2`) may answer a card at all: a master, the owner of the site, or a
-  member of a project whose cards reach them (`may_answer`), as `members` (`members/1`) say.
+  member of a project whose cards reach them (`answers?/1`), as `members` (`members/1`) say.
   """
   @spec approver?(map(), [map()]) :: boolean()
   def approver?(%{owner?: true}, _members), do: true
+  def approver?(%{id: id}, members), do: Enum.any?(members, &(&1.user_id == id and answers?(&1)))
 
-  def approver?(%{id: id}, members),
-    do: Enum.any?(members, &(&1.user_id == id and &1.may_answer))
+  @doc """
+  Whether the project's cards reach the member `member` (`members/1`) through their role: "May
+  answer" is on and their role holds `answer` on its site (`MishkaAutomation.Settings.Roles`). A
+  Viewer, as the roles ship, answers none.
+  """
+  @spec answers?(map()) :: boolean()
+  def answers?(%{may_answer: true, role: role, site_id: site_id}),
+    do: role in Roles.holding("answer", site_id)
+
+  def answers?(_member), do: false
 
   ## Scope
+
+  defp kept(query, _site_id, false), do: query
+
+  defp kept(query, nil, true),
+    do: query |> Ash.Query.unset(:filter) |> Ash.Query.filter(not is_nil(site_id))
+
+  defp kept(query, site_id, true),
+    do: query |> Ash.Query.unset(:filter) |> Ash.Query.filter(site_id == ^site_id)
 
   defp scope(nil) do
     takes_part = in_records(nil)
@@ -346,8 +458,15 @@ defmodule MishkaAutomation.People.Roster do
   defp approver_expr(site_id) do
     owners = expr(exists(permissions, name in ^@owners))
 
+    roles = Roles.holding("answer", site_id)
+
     answers =
-      in_site(expr(exists(ProjectMember, user_id == parent(id) and may_answer == true)), site_id)
+      in_site(
+        expr(
+          exists(ProjectMember, user_id == parent(id) and may_answer == true and role in ^roles)
+        ),
+        site_id
+      )
 
     expr(is_nil(site_id) or ^owners or ^answers)
   end
@@ -438,22 +557,28 @@ defmodule MishkaAutomation.People.Roster do
     )
     |> Ash.Query.sort([{:until, :asc_nils_last}, inserted_at: :asc, id: :asc])
     |> Ash.read!(read_opts(site_id, :cards))
-    |> Enum.map(fn card ->
-      %{
-        id: card.id,
-        site_id: card.site_id,
-        title: card.title,
-        asked: card.asked || [],
-        level?: card.purpose == :level,
-        look: MishkaAutomation.Decisions.Card.look_name(card.decision),
-        until: card.until,
-        inserted_at: card.inserted_at,
-        asked_by: (card.decision || %{})["asked_by"],
-        asked_by_id: (card.decision || %{})["asked_by_id"],
-        project_id: card.calculations[:project_id],
-        workflow: card.calculations[:workflow_name]
-      }
-    end)
+    |> Enum.map(&card/1)
+  end
+
+  defp card(card) do
+    decision = card.decision || %{}
+
+    %{
+      id: card.id,
+      site_id: card.site_id,
+      title: card.title,
+      asked: card.asked || [],
+      level?: card.purpose == :level,
+      look: MishkaAutomation.Decisions.Card.look_name(card.decision),
+      until: card.until,
+      inserted_at: card.inserted_at,
+      asked_by: decision["asked_by"],
+      asked_by_id: decision["asked_by_id"],
+      sandbox_for: decision["sandbox_for"],
+      to: decision["to"] || 4,
+      project_id: card.calculations[:project_id],
+      workflow: card.calculations[:workflow_name]
+    }
   end
 
   defp read_opts(nil, action), do: [action: action, authorize?: false, tenant: nil]
@@ -468,8 +593,18 @@ defmodule MishkaAutomation.People.Roster do
       when not is_nil(other) and other != site_id,
       do: false
 
+  def waits_for?(%{sandbox_for: tried}, person, _members) when is_binary(tried),
+    do: person.id == tried
+
   def waits_for?(_card, %{owner?: true}, _members), do: true
-  def waits_for?(%{level?: true}, _person, _members), do: false
+
+  def waits_for?(%{level?: true} = card, %{id: id}, members),
+    do:
+      Enum.any?(
+        members,
+        &(&1.user_id == id and &1.project_id == card.project_id and is_integer(&1.raise_to) and
+            &1.raise_to >= card.to)
+      )
 
   def waits_for?(card, person, members),
     do: Enum.any?(card.asked, &names?(&1, card, person, members))

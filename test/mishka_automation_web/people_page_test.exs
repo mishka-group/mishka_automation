@@ -148,7 +148,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view = open(as(ctx.admin))
       rows = texts(view, "[data-testid=people-row]")
 
-      assert Enum.any?(rows, &(&1 =~ "You" and &1 =~ "Owner of the site"))
+      assert Enum.any?(rows, &(&1 =~ "You" and &1 =~ "Full access to Automation"))
       assert Enum.any?(rows, &(&1 =~ name(runner) and &1 =~ "1 waiting"))
       assert Enum.any?(rows, &(&1 =~ name(quiet) and &1 =~ "cannot answer"))
 
@@ -538,6 +538,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
       start_run!(%{workflow_id: ctx.workflow.id}, actor: ctx.admin, tenant: ctx.site.id)
       assert_receive {_event, ^ref, _measurements, _metadata}
+      render_async(view)
 
       assert runs_shown(view) == before + 1
     end
@@ -701,6 +702,231 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       assert %{entries: []} = Page.activity(person, ctx.site.id, "all", 0, later)
       assert Page.activity_counts(person, ctx.site.id, later)["all"] == 0
+    end
+  end
+
+  describe "who holds all of Automation, and who may open it" do
+    defp permissions(user) do
+      user.id
+      |> MishkaAutomation.People.CmsAccess.user()
+      |> Map.fetch!(:permissions)
+      |> Enum.map(& &1.name)
+    end
+
+    defp granter!(ctx),
+      do:
+        create_user_with_permissions!(
+          ["admin:dashboard:automation:*", "admin:dashboard:permission"],
+          site_id: ctx.site.id
+        )
+
+    defp give!(ctx, user, actor, role \\ :runner) do
+      AccessForm
+      |> Ash.Changeset.for_create(
+        :save,
+        %{user_id: user.id, project_id: ctx.project_id, role: role, may_answer: true},
+        actor: actor,
+        tenant: ctx.site.id
+      )
+      |> Ash.create!()
+    end
+
+    test "Give access also gives the permission that opens Automation, and Undo takes it back",
+         ctx do
+      named_permission!(@workflow)
+      granter = granter!(ctx)
+      newcomer = create_user_with_permissions!([], site_id: ctx.site.id)
+
+      saved = give!(ctx, newcomer, granter)
+      assert saved.opened_permission_id
+      assert @workflow in permissions(newcomer)
+
+      rows = granter |> as() |> open() |> texts("[data-testid=people-row]")
+      assert Enum.any?(rows, &(&1 =~ name(newcomer) and &1 =~ "Runner"))
+
+      assert :ok = AccessForm.undo(saved, granter)
+      refute @workflow in permissions(newcomer)
+      refute member(ctx, newcomer)
+    end
+
+    test "a role given by a reader who may not change permissions says it cannot open yet",
+         ctx do
+      newcomer = create_user_with_permissions!([], site_id: ctx.site.id)
+
+      saved = give!(ctx, newcomer, ctx.admin)
+      refute saved.opened_permission_id
+      refute @workflow in permissions(newcomer)
+
+      view = open(as(ctx.admin))
+      rows = texts(view, "[data-testid=people-row]")
+      assert Enum.any?(rows, &(&1 =~ name(newcomer) and &1 =~ "cannot open Automation yet"))
+    end
+
+    test "the row of a holder of all of Automation says which permission; Edit takes it, Undo gives it back",
+         ctx do
+      granter = granter!(ctx)
+
+      holder =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      [%{id: held}] =
+        holder.id |> MishkaAutomation.People.CmsAccess.user() |> People.Roster.all_parts()
+
+      view = open(as(granter), @path <> "/" <> holder.id)
+      assert has_element?(view, "[data-testid=person-roles]", "admin:dashboard:automation:*")
+      refute has_element?(view, "[data-testid=person-full-edit][disabled]")
+
+      view |> element("[data-testid=person-full-edit]") |> render_click()
+      assert has_element?(view, "[data-testid=person-full]")
+      view |> element("[data-testid=person-full-take]") |> render_click()
+      render_async(view)
+
+      refute "admin:dashboard:automation:*" in permissions(holder)
+      assert has_element?(view, "#person-access-window")
+
+      send(view.pid, {:toast_undo, {:full_back, holder.id, [held]}})
+      render_async(view)
+      assert "admin:dashboard:automation:*" in permissions(holder)
+    end
+
+    test "Edit of a holder is turned off, with why, for a reader who may not change permissions",
+         ctx do
+      holder =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      view = open(as(ctx.admin), @path <> "/" <> holder.id)
+      assert has_element?(view, "[data-testid=person-full-edit][disabled]")
+      assert has_element?(view, "[data-testid=person-full-why]")
+
+      render_click(view, "full_access", %{})
+      assert render(view) =~ "needs the permission area of the CMS"
+      assert "admin:dashboard:automation:*" in permissions(holder)
+    end
+
+    test "a full admin of the site in the CMS links to its Users page; a master has no Edit",
+         ctx do
+      cms_admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+      view = open(as(granter!(ctx)), @path <> "/" <> cms_admin.id)
+      assert has_element?(view, "[data-testid=person-full-users]")
+      refute has_element?(view, "[data-testid=person-full-edit]")
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(as(master), @path <> "/" <> master.id)
+      refute has_element?(view, "[data-testid=person-full-edit]")
+      refute has_element?(view, "[data-testid=person-add-role]")
+    end
+
+    test "Add a role is not offered on the reader's own page", ctx do
+      view = open(as(ctx.admin), @path <> "/" <> ctx.admin.id)
+      refute has_element?(view, "[data-testid=person-add-role]")
+      assert render_click(view, "add_role", %{}) =~ "You cannot give yourself a role."
+    end
+
+    test "Give access is not offered to a reader who may not give roles", ctx do
+      runner = person!(ctx, :runner, true)
+      view = open(as(runner))
+      refute has_element?(view, "[data-testid=people-give]")
+      assert render_click(view, "give", %{}) =~ "You may not give a role here."
+    end
+
+    test "a master acting in a picked site gives roles and removes people there", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      :ok = AdminSite.keep(master, ctx.site.id)
+      leaver = person!(ctx, :editor, true)
+
+      view = open(as(master), @path <> "/" <> leaver.id)
+      assert has_element?(view, "[data-testid=person-add-role]")
+      assert has_element?(view, "[data-testid=person-remove]")
+
+      view |> element("[data-testid=person-remove]") |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => "Left"})
+      render_async(view)
+      refute member(ctx, leaver)
+    end
+
+    test "May answer is asked only for a role that answers cards", ctx do
+      viewer = %{defaults: %{site_id: ctx.site.id}, field_values: %{role: "viewer"}}
+      runner = %{defaults: %{site_id: ctx.site.id}, field_values: %{role: "runner"}}
+
+      refute AccessForm.offers_answer?(viewer)
+      assert AccessForm.offers_answer?(runner)
+
+      quiet = person!(ctx, :viewer, true)
+      refute member(ctx, quiet).may_answer
+    end
+
+    test "the Undo of a person's only role goes back to People with a note", ctx do
+      granter = granter!(ctx)
+      newcomer = create_user_with_permissions!([], site_id: ctx.site.id)
+      saved = give!(ctx, newcomer, granter)
+
+      view = open(as(granter), @path <> "/" <> newcomer.id)
+      assert has_element?(view, "[data-testid=person-head]", name(newcomer))
+
+      send(view.pid, {:toast_undo, {:access, saved}})
+      assert_redirect(view, @path)
+    end
+
+    test "a CMS permission taken on the Users page moves the person's page live", ctx do
+      granter = granter!(ctx)
+
+      holder =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      give!(ctx, holder, granter)
+
+      view = open(as(granter), @path <> "/" <> holder.id)
+      assert has_element?(view, "[data-testid=person-full-edit]")
+
+      ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+      user = MishkaAutomation.People.CmsAccess.user(holder.id)
+      {:ok, _ids} = MishkaAutomation.People.CmsAccess.take_all(user, granter)
+      assert_receive {_event, ^ref, _measurements, _metadata}
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=person-full-edit]")
+      assert has_element?(view, "[data-testid=person-role]", "Runner")
+    end
+  end
+
+  describe "the cards and their counts" do
+    test "the list foot says how many match of how many people", ctx do
+      approver = person!(ctx, :runner, true)
+      _viewer = person!(ctx, :viewer)
+
+      view = open(as(ctx.admin), @path <> "?filter=approvers")
+      assert has_element?(view, "[data-testid=people-row]", name(approver))
+      assert has_element?(view, "[data-testid=people-foot]", "match")
+    end
+
+    test "words find who holds all of Automation, and a project keeps them", ctx do
+      holder =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      runner = person!(ctx, :runner, true)
+
+      rows =
+        ctx.admin |> as() |> open(@path <> "?q=full+access") |> texts("[data-testid=people-row]")
+
+      assert Enum.any?(rows, &(&1 =~ name(holder)))
+      refute Enum.any?(rows, &(&1 =~ name(runner)))
+
+      rows =
+        ctx.admin
+        |> as()
+        |> open(@path <> "?project=" <> ctx.project_id)
+        |> texts("[data-testid=people-row]")
+
+      assert Enum.any?(rows, &(&1 =~ name(holder)))
+      assert Enum.any?(rows, &(&1 =~ name(runner)))
+    end
+
+    test "a viewer's may answer counts nobody as an approver", ctx do
+      viewer = person!(ctx, :viewer)
+      card!(ctx, ["role:viewer"])
+
+      rows = ctx.admin |> as() |> open() |> texts("[data-testid=people-row]")
+      refute Enum.any?(rows, &(&1 =~ name(viewer) and &1 =~ "1 waiting"))
     end
   end
 end
