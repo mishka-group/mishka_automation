@@ -603,6 +603,36 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(view, card, "2 more")
     end
 
+    test "the full admins' row counts them and links to where the permission is changed", ctx do
+      _other =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      view = open(ctx.site_conn, @path <> "?section=who")
+      refute has_element?(view, "[data-testid=settings-role-owner-edit]")
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-role-owner]",
+               "admin:dashboard:automation:*"
+             )
+
+      assert has_element?(view, "[data-testid=settings-role-owner]", "2")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=settings-role-owner-users][href="/admin/dashboard/account/users"])
+             )
+
+      view |> element("[data-testid=settings-role-runner-edit]") |> render_click()
+      assert has_element?(view, "[data-testid=settings-role-window-elsewhere]", "May raise")
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-role-window-elsewhere]",
+               "admin:dashboard:automation:settings"
+             )
+    end
+
     test "a role's window saves what the policies read", ctx do
       view = open(ctx.site_conn, @path <> "?section=who")
       view |> element("[data-testid=settings-role-runner-edit]") |> render_click()

@@ -9,7 +9,12 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   read in one query), then the three permissions of the CMS that open Automation.
 
   Edit opens a window with a checkbox per ability (`MishkaAutomation.Settings.StandInForm`,
-  `role:<role>`); the site owner's row cannot change. What a role may do is the site's
+  `role:<role>`). The full admins' row has no Edit: it is a CMS permission
+  (`admin:dashboard:automation:*`, or a CMS wildcard above it), so it links to the CMS's Users page,
+  where it is given and taken, and to People, where a person's own row says what gives it. The
+  window says where the two abilities no role holds are given: raising a level, person by person
+  (a publisher's "May raise a workflow up to" on People), and changing these settings, a CMS
+  permission (`admin:dashboard:automation:settings`). What a role may do is the site's
   `MishkaAutomation.Settings.Roles` table, the one every project policy reads, so a save changes
   what its people may do at once. A permission card names the first two people of the site who
   hold it and how many more (`MishkaAutomation.Settings.Roles.holders/3`, one query each), so the
@@ -30,7 +35,6 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   alias MishkaGervaz.Toast
 
   @window "settings-role-window"
-  @users "/admin/dashboard/account/users"
   @roles ~w(viewer runner editor publisher owner)
 
   @impl true
@@ -58,7 +62,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   @doc """
   How many people hold each project role on `site_id` (every site's on All sites): a person with
-  the role in two projects counts once. One query.
+  the role in two projects counts once; `"owner"`, the full admins, is who holds
+  `admin:dashboard:automation:*` or a CMS wildcard above it. Two queries.
   """
   @spec people(String.t() | nil) :: %{String.t() => non_neg_integer()}
   def people(site_id) do
@@ -69,20 +74,14 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     |> Ash.read!(authorize?: false, page: false)
     |> Enum.uniq_by(&{&1.role, &1.user_id})
     |> Enum.frequencies_by(&to_string(&1.role))
+    |> Map.put("owner", Roles.holders("admin:dashboard:automation:*", site_id, 1).count)
   end
 
   defp scoped(query, nil), do: query
   defp scoped(query, site_id), do: Ash.Query.filter(query, site_id == ^site_id)
 
   @impl true
-  def handle_event("edit", %{"role" => "owner"}, socket) do
-    Toast.send_toast(
-      :info,
-      gettext("The site owner may do everything. This role cannot be changed.")
-    )
-
-    {:noreply, socket}
-  end
+  def handle_event("edit", %{"role" => "owner"}, socket), do: {:noreply, socket}
 
   def handle_event("edit", %{"role" => role}, socket) when role in @roles,
     do: {:noreply, open(socket, {:role, role})}
@@ -105,7 +104,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         abilities: abilities(),
         roles: Enum.map(@roles, &role_row(&1, site_id, assigns.people)),
         permissions: permissions(site_id),
-        users: @users
+        users: Routes.cms_users_path()
       )
 
     ~H"""
@@ -166,6 +165,20 @@ defmodule MishkaAutomationWeb.Settings.Roles do
               </span>
               <span class="flex justify-end">
                 <Components.action_button
+                  :if={role.key == "owner"}
+                  navigate={@users}
+                  title={
+                    gettext(
+                      "A full admin holds admin:dashboard:automation:* or a CMS wildcard above it. It is given and taken on the CMS's Users page."
+                    )
+                  }
+                  class="h-[30px]! px-2.5! text-[11.5px]!"
+                  data-testid="settings-role-owner-users"
+                >
+                  {gettext("Users")}
+                </Components.action_button>
+                <Components.action_button
+                  :if={role.key != "owner"}
                   phx-click="edit"
                   phx-value-role={role.key}
                   phx-target={@myself}
@@ -235,14 +248,28 @@ defmodule MishkaAutomationWeb.Settings.Roles do
           notify_dirty
           defaults={form_defaults(@editing, @context[:site_id])}
         />
-        <p
+        <div
           :if={match?({:role, _role}, @editing)}
-          class="mt-3 mb-0 text-[11.5px] font-medium text-[#6f6d68]"
+          class="mt-3 flex flex-col gap-1.5 text-[11.5px] font-medium text-[#6f6d68]"
+          data-testid="settings-role-window-elsewhere"
         >
-          {gettext(
-            "Raising a level or a budget and changing these settings stay with the site owner."
-          )}
-        </p>
+          <span>
+            {gettext(
+              "Raising a level is given person by person: a publisher's \"May raise a workflow up to\" in their role, on People."
+            )}
+            <.link navigate={Routes.people_path()} class="font-bold text-[#4f4bcc] no-underline">
+              {gettext("Open People")}
+            </.link>
+          </span>
+          <span>
+            {gettext(
+              "Changing these settings is a permission of the CMS, admin:dashboard:automation:settings, given on its Users page."
+            )}
+            <.link navigate={@users} class="font-bold text-[#4f4bcc] no-underline">
+              {gettext("Open the CMS users")}
+            </.link>
+          </span>
+        </div>
         <:footer>
           <p
             :if={match?({:role, _role}, @editing)}
@@ -300,21 +327,21 @@ defmodule MishkaAutomationWeb.Settings.Roles do
     }
   end
 
-  # TODO: count the site's owners once the core says who owns a site; one owner per site until then.
-  defp role_people("owner", _people), do: 1
   defp role_people(key, people), do: Map.get(people, key, 0)
 
   defp role_name("viewer"), do: gettext("Viewer")
   defp role_name("runner"), do: gettext("Runner")
   defp role_name("editor"), do: gettext("Editor")
   defp role_name("publisher"), do: gettext("Publisher")
-  defp role_name("owner"), do: gettext("Site owner")
+  defp role_name("owner"), do: gettext("Full admin")
 
   defp role_sub("viewer"), do: gettext("Looks, changes nothing")
   defp role_sub("runner"), do: gettext("Starts runs and answers cards")
   defp role_sub("editor"), do: gettext("Builds and changes drafts")
   defp role_sub("publisher"), do: gettext("Puts a workflow live in its project")
-  defp role_sub("owner"), do: gettext("Everything, on this site")
+
+  defp role_sub("owner"),
+    do: gettext("Everything on this site: admin:dashboard:automation:* in the CMS")
 
   defp permissions(site_id) do
     [
