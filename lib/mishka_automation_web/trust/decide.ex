@@ -652,7 +652,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       aria-label={gettext("The opened request")}
       class={[
         "flex flex-col rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
-        "min-[981px]:sticky min-[981px]:top-[64px] min-[981px]:max-h-[calc(100vh-84px)]",
+        "min-[981px]:sticky min-[981px]:top-[64px] min-[981px]:max-h-[calc(100vh-140px)]",
         "max-[980px]:fixed max-[980px]:inset-x-0 max-[980px]:bottom-0 max-[980px]:z-50 max-[980px]:max-h-[86vh] max-[980px]:rounded-b-none max-[980px]:shadow-[0_-12px_32px_rgba(23,22,26,0.18)]",
         !@open? && "max-[980px]:hidden",
         @class

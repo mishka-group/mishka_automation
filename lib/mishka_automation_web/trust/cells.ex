@@ -246,7 +246,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     ~H"""
     <span
       class={[
-        "inline-flex items-center whitespace-nowrap rounded-[20px] px-[11px] py-1 text-[10.5px] font-bold",
+        "inline-flex max-w-full items-center rounded-[12px] px-[11px] py-1 text-[10.5px] leading-snug font-bold",
         @class
       ]}
       data-testid="trust-request-status"

@@ -476,6 +476,16 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       open_panel(view)
       assert has_element?(view, "[data-testid=trust-request-aside][data-open=true]")
       assert has_element?(view, "#trust-request-aside [data-testid=trust-request-panel]")
+
+      # Beside the list it fits under the admin's top bar and the jump bar, its buttons in view;
+      # a long status wraps in its column instead of running past the list's edge.
+      assert has_element?(
+               view,
+               "[data-testid=trust-request-aside][class*='min-[981px]:max-h-[calc(100vh-140px)]']"
+             )
+
+      refute has_element?(view, "[data-testid=trust-request-status].whitespace-nowrap")
+      assert has_element?(view, "[data-testid=trust-request-status].max-w-full")
       assert has_element?(view, "#trust-request-aside [data-testid=trust-request-raise]")
       assert has_element?(view, "[data-testid=trust-measured-runs] [data-testid=trust-ring]")
       assert has_element?(view, "[data-testid=trust-request-ends]", "holds level 3 until")
