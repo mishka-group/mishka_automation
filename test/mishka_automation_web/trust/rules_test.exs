@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
   alias MishkaAutomation.BlockRule
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomationWeb.Trust.{Rules, When}
+  alias MishkaAutomationWeb.Trust.Rules
 
   setup :automation_site
 
@@ -49,7 +49,7 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
 
   defp kind(kinds, key), do: Enum.find(kinds, &(&1.key == key))
 
-  defp since(ctx), do: When.month_start(ctx.site.id)
+  defp since(ctx), do: MishkaAutomation.Workflow.Trust.month_start(ctx.site.id)
 
   test "each kind draws the engine's rule and its step types, reading nothing" do
     {kinds, tables} = queries(fn -> Rules.kinds() end)

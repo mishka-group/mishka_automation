@@ -51,13 +51,25 @@ defmodule MishkaAutomation.Trust.LedgerFile do
   @spec expires_at() :: DateTime.t()
   def expires_at, do: DateTime.add(DateTime.utc_now(), @kept_days, :day)
 
-  @doc "The arguments of History's read the export keeps: its kind, words and workflow."
+  @doc """
+  The arguments of History's read the export keeps: its kind, words and workflow, and the drops
+  nobody made since the start of its `by_itself` period, as the hidden filter of History keeps
+  them (`MishkaAutomation.Resources.Fragments.LevelChangeTable.by_itself/3`).
+  """
   @spec args(map()) :: map()
   def args(export) do
     %{of_kind: export.kind, q: export.q, workflow_id: export.workflow_id}
+    |> Map.merge(by_itself(export))
     |> Enum.reject(fn {_key, value} -> is_nil(value) end)
     |> Map.new()
   end
+
+  defp by_itself(%{by_itself: period} = export) when period in ["today", "this_month"] do
+    zone = MishkaAutomation.Run.List.zone(export.site_id)
+    %{alone: true, since: MishkaAutomation.Run.List.since(period, DateTime.utc_now(), zone)}
+  end
+
+  defp by_itself(_export), do: %{}
 
   @doc "How many entries History read with `args` (`args/1`) holds for `reader`. One query."
   @spec count(map(), map()) :: non_neg_integer()

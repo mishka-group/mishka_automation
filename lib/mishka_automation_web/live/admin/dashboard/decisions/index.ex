@@ -270,7 +270,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     |> Ash.read_one(actor: opts[:actor], tenant: card.site_id)
     |> case do
       {:ok, %{evidence: evidence}} ->
-        Trust.missing(evidence, d["evidence"], Trust.rule(card.site_id))
+        Trust.missing(evidence, d["evidence"], Trust.rule(card.site_id), d["to"] || 2)
 
       _not_read ->
         []
@@ -408,6 +408,40 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_event("do_approve", %{"id" => id}, socket),
     do: with_card(socket, id, &approve(socket, &1))
 
+  def handle_event("approve_anyway", %{"id" => id}, socket) do
+    with_card(socket, id, fn card ->
+      d = card.decision || %{}
+
+      confirm = [
+        title: gettext("Raise it without full evidence?"),
+        body:
+          gettext(
+            "Not on record yet: %{lines}. The history keeps your reason and these lines.",
+            lines: Enum.map_join(deck_missing(socket), ", ", &Trust.name/1)
+          ),
+        tone: :danger,
+        confirm_label: gettext("Raise anyway"),
+        reason: [
+          label: gettext("Why it goes up anyway (kept in the history)"),
+          placeholder: d["prompt"] || gettext("A person watches every run this week"),
+          required: true
+        ]
+      ]
+
+      Ask.ask(socket, confirm, card, "do_approve_anyway", %{"id" => card.id})
+    end)
+  end
+
+  def handle_event("do_approve_anyway", %{"id" => id} = params, socket) do
+    anyway = params |> Map.get("reason", "") |> String.trim() |> String.slice(0, 500)
+
+    with_card(socket, id, fn card ->
+      answered(socket, card, %{"answer" => "approved"}, %{anyway: anyway}, fn ->
+        Card.answered_text(card.decision, :approved)
+      end)
+    end)
+  end
+
   def handle_event("answer", %{"card" => id}, socket),
     do: with_card(socket, id, &answer(socket, &1, answer_of(&1, socket.assigns.choice)))
 
@@ -543,8 +577,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     end)
   end
 
-  defp answered(socket, card, answer, words) do
-    case Scope.update(card, :answer, %{answer: answer}, socket.assigns.current_user) do
+  defp deck_missing(%{assigns: %{deck: %{ok?: true, result: %{missing: missing}}}}), do: missing
+  defp deck_missing(_socket), do: []
+
+  defp answered(socket, card, answer, words), do: answered(socket, card, answer, %{}, words)
+
+  defp answered(socket, card, answer, extra, words) do
+    case Scope.update(card, :answer, Map.put(extra, :answer, answer), socket.assigns.current_user) do
       {:ok, done} ->
         after_answer(
           socket,
@@ -1483,6 +1522,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               >
                 {gettext("Put them on record")}
               </.link>
+              <div :if={Trust.may_raise_anyway?(@context.actor)} class="mt-2.5">
+                <Components.action_button
+                  variant={:danger}
+                  phx-click="approve_anyway"
+                  phx-value-id={@card.id}
+                  data-testid="chosen-approve-anyway"
+                >
+                  {gettext("Raise anyway, with a reason")}
+                </Components.action_button>
+              </div>
             </div>
             <div class="mt-5 flex flex-wrap gap-2.5 max-[900px]:hidden">
               <button

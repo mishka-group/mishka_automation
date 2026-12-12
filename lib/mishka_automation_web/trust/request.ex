@@ -12,15 +12,22 @@ defmodule MishkaAutomationWeb.Trust.Request do
   `evidence`, `MishkaAutomation.Resources.Fragments.WorkflowTrust`) and says:
 
     * what we measured, each with its target under the site's rule
-      (`MishkaAutomation.Workflow.Trust.rule/1`): `runs` ("24 of 30"), `in_a_row` ("18 of 20") and
-      `failed` (failed runs in the last 7 days, none allowed);
+      (`MishkaAutomation.Workflow.Trust.rule/1`): `runs` ("24 of 30", finished runs only), `days`
+      (the days they spread over, `spread_days`), `in_a_row` ("18 of 20") and `failed` (failed runs
+      in the last 7 days, none allowed);
     * the checklist: only the person lines this move needs (`MishkaAutomation.Trust.Checklist.required/2`),
-      each recorded or not, with what was recorded;
-    * its `status`: `:ready`, or the first thing it still needs, in the order the engine checks
-      them (`{:runs, n}`, `{:in_a_row, n}`, `{:failed, n}`, `{:checks, n}`).
+      each on record or not (`MishkaAutomation.Workflow.Trust.on_record/3`: an end date already
+      past is not), with what was recorded;
+    * `missing`, the lines of the gate still not on record (`MishkaAutomation.Workflow.Trust.missing/4`),
+      which the answer checks before it raises, `ends` (the day a raise approved now ends,
+      `MishkaAutomation.Workflow.Trust.raise_until/2`) and `expires_at`, when the request expires
+      unanswered;
+    * its `status`: `:ready`, or the first thing it still needs (`{:runs, n}`, `{:days, n}`,
+      `{:in_a_row, n}`, `{:failed, n}`, `{:checks, n}`).
 
-  A request is `ready?` when every measured line holds and every needed check is recorded, which
-  is what the answer asks before it raises (`MishkaAutomation.Resources.Changes.LevelAnswered`).
+  A request is `ready?` when nothing is `missing`, which is what the answer asks before it raises
+  (`MishkaAutomation.Resources.Changes.LevelAnswered`); a master or the site's owner may still
+  raise one that is not, with a reason (`MishkaAutomation.Workflow.Trust.raise_check/3`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -44,11 +51,15 @@ defmodule MishkaAutomationWeb.Trust.Request do
           numbers: map(),
           rule: map(),
           runs: %{have: non_neg_integer(), need: pos_integer()},
+          days: %{have: non_neg_integer(), need: pos_integer()},
           in_a_row: %{have: non_neg_integer(), need: pos_integer()},
           failed: non_neg_integer(),
           checks: [map()],
           checks_done: non_neg_integer(),
           until: DateTime.t() | nil,
+          ends: DateTime.t(),
+          expires_at: DateTime.t() | nil,
+          missing: [String.t()],
           status: :ready | {atom(), pos_integer()},
           ready?: boolean()
         }
@@ -59,12 +70,14 @@ defmodule MishkaAutomationWeb.Trust.Request do
     decision = card.decision || %{}
     workflow = Map.get(card, :workflow)
     rule = Trust.rule(card.site_id)
-    numbers = Trust.numbers(workflow && workflow.evidence)
+    evidence = evidence(workflow)
+    numbers = Trust.numbers(evidence)
     recorded = decision["evidence"] || %{}
-    from = decision["from"] || (workflow && workflow.level) || 1
-    to = decision["to"] || from + 1
-    checks = checks(Checklist.required(rule, to), recorded)
+    {from, to} = move(decision, workflow)
+    on = Trust.on_record(evidence, recorded, rule)
+    checks = checks(Checklist.required(rule, to), recorded, on)
     done = Enum.count(checks, & &1.done?)
+    missing = Trust.missing(evidence, recorded, rule, to)
 
     status = status(numbers, rule, length(checks) - done)
 
@@ -82,34 +95,60 @@ defmodule MishkaAutomationWeb.Trust.Request do
       numbers: numbers,
       rule: rule,
       runs: %{have: numbers.runs, need: rule.runs},
+      days: %{have: numbers.days, need: rule.spread_days},
       in_a_row: %{have: numbers.clean, need: rule.in_a_row},
       failed: numbers.failed_week,
       checks: checks,
       checks_done: done,
       until: Trust.until(recorded),
+      ends: Trust.raise_until(recorded),
+      expires_at: expires_at(card, decision),
+      missing: missing,
       status: status,
-      ready?: status == :ready
+      ready?: missing == []
     }
   end
+
+  defp evidence(%{evidence: evidence}), do: evidence
+  defp evidence(_no_workflow), do: nil
+
+  defp move(decision, workflow) do
+    from = decision["from"] || level(workflow)
+    {from, decision["to"] || from + 1}
+  end
+
+  defp level(%{level: level}) when is_integer(level), do: level
+  defp level(_no_workflow), do: 1
 
   defp name(%{name: name}, _decision) when is_binary(name), do: name
   defp name(_workflow, %{"workflow_name" => name}) when is_binary(name), do: name
   defp name(_workflow, _decision), do: gettext("A workflow")
 
-  defp checks(lines, recorded) do
-    for line <- lines do
-      entry = recorded[line]
+  defp checks(lines, recorded, on) do
+    for line <- lines,
+        do: %{
+          key: line,
+          name: Checklist.name(line),
+          done?: on[line] == true,
+          entry: recorded[line]
+        }
+  end
 
-      %{
-        key: line,
-        name: Checklist.name(line),
-        done?: match?(%{"text" => text} when text != "", entry),
-        entry: entry
-      }
+  defp expires_at(%{until: %DateTime{} = until}, _decision), do: until
+
+  defp expires_at(_card, %{"expires_at" => at}) when is_binary(at) do
+    case DateTime.from_iso8601(at) do
+      {:ok, at, _offset} -> at
+      _bad -> nil
     end
   end
 
+  defp expires_at(_card, _decision), do: nil
+
   defp status(%{runs: runs}, %{runs: need}, _missing) when runs < need, do: {:runs, need - runs}
+
+  defp status(%{days: days}, %{spread_days: need}, _missing) when days < need,
+    do: {:days, need - days}
 
   defp status(%{clean: clean}, %{in_a_row: need}, _missing) when clean < need,
     do: {:in_a_row, need - clean}
@@ -125,6 +164,9 @@ defmodule MishkaAutomationWeb.Trust.Request do
   def status_text({:runs, n}),
     do: ngettext("Needs 1 more run", "Needs %{count} more runs", n)
 
+  def status_text({:days, n}),
+    do: ngettext("Needs runs on 1 more day", "Needs runs on %{count} more days", n)
+
   def status_text({:in_a_row, n}),
     do: ngettext("Needs 1 more good run in a row", "Needs %{count} more good runs in a row", n)
 
@@ -133,6 +175,13 @@ defmodule MishkaAutomationWeb.Trust.Request do
 
   def status_text({:checks, n}),
     do: ngettext("Needs 1 more check", "Needs %{count} more checks", n)
+
+  @doc ~s(When a request expires unanswered, in the site's time zone: "Expires 4 Jan", or nil.)
+  @spec expires_text(t()) :: String.t() | nil
+  def expires_text(%{expires_at: %DateTime{} = at, site_id: site_id}),
+    do: gettext("Expires %{day}", day: MishkaAutomationWeb.Trust.When.text(at, site_id))
+
+  def expires_text(_request), do: nil
 
   @doc ~s(The move of a request: "Level 2 → 3".)
   @spec move_text(map()) :: String.t()

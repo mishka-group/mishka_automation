@@ -184,7 +184,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
 
         column :asked do
           static true
-          requires [:id, :site_id, :decision, :inserted_at]
+          requires [:id, :site_id, :decision, :until, :inserted_at]
           label fn -> dgettext("mishka_gervaz", "Asked by") end
           render &Cells.request_asked/1
 

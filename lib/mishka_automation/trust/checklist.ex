@@ -32,7 +32,8 @@ defmodule MishkaAutomation.Trust.Checklist do
   in the gate's order.
   """
   @spec required(map(), pos_integer()) :: [String.t()]
-  def required(rule, to), do: Trust.required_lines(rule, to)
+  def required(rule, to),
+    do: Enum.filter(Trust.required_lines(rule, to), &(&1 in Trust.person_lines()))
 
   @doc """
   The lines each move needs under `rule`, by the level it goes to: `%{two: [...], three: [...],

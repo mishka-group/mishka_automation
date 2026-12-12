@@ -7,7 +7,9 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
   The History tab of the Trust page (#168) of `MishkaAutomation.LevelChange` as a gervaz table:
   every raise, drop, refusal, answer taken back, request closed and request expired, the newest
   first, each with its workflow, its move, why and by whom, and when in the site's time zone. One
-  workflow's Trust tab draws the same table kept to it (the hidden `workflow` filter).
+  workflow's Trust tab draws the same table kept to it (the hidden `workflow` filter, fixed by the
+  mount's `fixed_filters`, so no "Clear filters" drops it) in its view `:one_workflow`, without the
+  Site column.
 
   ## The read
 
@@ -16,12 +18,13 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
   `dropped`, `refused`, `undone`, `closed`, `expired`; a kind the ledger does not keep reads
   nothing), `q` finds the words in the workflow's name, the reason or who
   (`MishkaAutomation.Resources.Preparations.LedgerSearch`, which also orders them) and
-  `workflow_id` keeps one workflow's. `MishkaAutomation.Resources.Preparations.HistoryRows`
-  selects what a row draws and loads the workflow's name and who (`by_text`).
+  `workflow_id` keeps one workflow's, and `alone` with `since` the drops nobody made since then.
+  `MishkaAutomation.Resources.Preparations.HistoryRows` loads the workflow's name and who.
 
-  The page owns its address (`?tab=history&q=…&kind=…`, `MishkaCmsCoreWeb.Live.Admin.UrlNames`)
-  and draws the Search and kind filters itself (`MishkaAutomationWeb.PageFilters`), so the table's
-  `url_sync` only reads it, and the export of the history takes the same filters.
+  The table draws Search and the kind filter; an address with `?q=`, `?kind=` or the hidden
+  `?by_itself=today` (the Overview's "dropped" number, `by_itself/3`) opens it with them
+  (`url_sync` only reads it), and each change is told to the page (`on_filter/2`), so the export
+  of the history takes the same filters.
 
   ## Live
 
@@ -49,6 +52,8 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
       argument :of_kind, :string, constraints: [max_length: 20]
       argument :q, :string, constraints: [max_length: 120]
       argument :workflow_id, :uuid
+      argument :alone, :boolean
+      argument :since, :utc_datetime_usec
       filter expr(kind != :created)
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.LedgerSearch
@@ -61,6 +66,8 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
       argument :of_kind, :string, constraints: [max_length: 20]
       argument :q, :string, constraints: [max_length: 120]
       argument :workflow_id, :uuid
+      argument :alone, :boolean
+      argument :since, :utc_datetime_usec
       validate {TenantContext, require_master: true}
       filter expr(kind != :created)
       pagination offset?: true, countable: true, default_limit: 20, required?: false
@@ -98,7 +105,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
       columns do
         column :what do
           static true
-          requires [:id, :kind, :from, :level, :workflow_id, :workflow]
+          requires [:id, :kind, :from, :level, :anyway, :workflow_id, :workflow, :workflow_name]
           label fn -> dgettext("mishka_gervaz", "What happened") end
           render &Cells.history_what/1
 
@@ -118,7 +125,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
 
         column :why do
           static true
-          requires [:id, :kind, :from, :level, :reason, :by_id, :by_text, :evidence]
+          requires [:id, :kind, :from, :level, :reason, :anyway, :by_id, :by_text, :by, :evidence]
           label fn -> dgettext("mishka_gervaz", "Why, and who") end
           render &Cells.history_why/2
 
@@ -135,6 +142,56 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
 
           ui do
             width "130px"
+          end
+        end
+      end
+
+      view :one_workflow do
+        columns do
+          column :what do
+            static true
+            requires [:id, :kind, :from, :level, :anyway, :workflow_id, :workflow, :workflow_name]
+            label fn -> dgettext("mishka_gervaz", "What happened") end
+            render &Cells.history_what/1
+
+            ui do
+              width "minmax(220px,2fr)"
+            end
+          end
+
+          column :why do
+            static true
+
+            requires [
+              :id,
+              :kind,
+              :from,
+              :level,
+              :reason,
+              :anyway,
+              :by_id,
+              :by_text,
+              :by,
+              :evidence
+            ]
+
+            label fn -> dgettext("mishka_gervaz", "Why, and who") end
+            render &Cells.history_why/2
+
+            ui do
+              width "minmax(220px,2fr)"
+            end
+          end
+
+          column :inserted_at do
+            static true
+            requires [:id, :site_id, :inserted_at]
+            label fn -> dgettext("mishka_gervaz", "When") end
+            render &Cells.history_when/1
+
+            ui do
+              width "130px"
+            end
           end
         end
       end
@@ -162,6 +219,11 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
           end
         end
 
+        filter :by_itself, :text do
+          visible false
+          apply &__MODULE__.by_itself/3
+        end
+
         filter :workflow, :text do
           visible false
 
@@ -173,6 +235,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
 
       hooks do
         on_realtime &MishkaAutomationWeb.Live.on_realtime/2
+        on_filter &__MODULE__.on_filter/2
       end
 
       realtime do
@@ -212,4 +275,29 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
   @doc "The kinds of entry the History tab keeps to, in its filter's order."
   @spec kinds() :: [String.t()]
   def kinds, do: @kinds
+
+  @doc """
+  Keeps History to the drops nobody made since the start of `period` in the reader's site zone
+  (`"today"`, `"this_month"`, as `MishkaAutomation.Run.List.since/3` reads them): the hidden
+  `by_itself` filter the Overview's "dropped" number opens History with, so the page shows exactly
+  what the number counts. Any other word keeps every entry.
+  """
+  @spec by_itself(Ash.Query.t(), String.t(), map()) :: Ash.Query.t()
+  def by_itself(query, period, assigns) when period in ["today", "this_month"] do
+    zone = MishkaAutomation.Run.List.zone(assigns.current_user.site_id)
+    since = MishkaAutomation.Run.List.since(period, DateTime.utc_now(), zone)
+    Ash.Query.set_arguments(query, %{alone: true, since: since})
+  end
+
+  def by_itself(query, _period, _assigns), do: query
+
+  @doc """
+  Tells the page the History's Search and kind as the reader set them,
+  `{:trust_history_filter, %{q:, kind:, by_itself:}}`, so Export writes what the table shows.
+  """
+  @spec on_filter(map(), Phoenix.LiveView.Socket.t()) :: {:cont, Phoenix.LiveView.Socket.t()}
+  def on_filter(values, socket) do
+    send(self(), {:trust_history_filter, Map.take(values, [:q, :kind, :by_itself])})
+    {:cont, socket}
+  end
 end

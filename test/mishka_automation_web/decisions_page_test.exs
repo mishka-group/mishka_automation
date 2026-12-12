@@ -1109,4 +1109,69 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     [_, id] = Regex.run(~r/id="answer-([0-9a-f-]{36})"/, render(view))
     id
   end
+
+  describe "a level card with checks not on record" do
+    setup ctx do
+      %{workflow: workflow} =
+        MishkaAutomation.Test.Factory.live_workflow(%{"type" => "manual"},
+          site: ctx.site,
+          admin: ctx.admin
+        )
+
+      for number <- 1..MishkaAutomation.Workflow.Trust.rule(nil).runs do
+        MishkaAutomation.Repo.query!(
+          """
+          INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
+          VALUES ($1, $2, 'succeeded', false, $3, clock_timestamp() AT TIME ZONE 'UTC', clock_timestamp() AT TIME ZONE 'UTC')
+          """,
+          [Ecto.UUID.dump!(ctx.site.id), Ecto.UUID.dump!(workflow.id), number]
+        )
+      end
+
+      %{workflow: workflow}
+    end
+
+    defp ask_level!(workflow, admin) do
+      fresh =
+        Ash.get!(MishkaAutomation.Workflow, workflow.id,
+          tenant: workflow.site_id,
+          authorize?: false
+        )
+
+      {:ok, _asked} =
+        MishkaAutomation.Scope.update(
+          fresh,
+          :ask_level,
+          %{to_id: admin.id, reason: "Calm weeks"},
+          admin
+        )
+    end
+
+    defp level_of(workflow),
+      do:
+        Ash.get!(MishkaAutomation.Workflow, workflow.id,
+          tenant: workflow.site_id,
+          authorize?: false
+        ).level
+
+    test "says what is missing, and Raise anyway raises it once a reason is given", ctx do
+      ask_level!(ctx.workflow, ctx.admin)
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=chosen-missing]", "Not on record yet")
+      view |> element("[data-testid=chosen-approve-anyway]") |> render_click()
+
+      render_submit(view, "question_confirm", %{"reason" => ""})
+      assert level_of(ctx.workflow) == 2
+
+      render_submit(view, "question_confirm", %{"reason" => "Watched by hand this week"})
+      assert level_of(ctx.workflow) == 3
+
+      assert [%{kind: :raised, anyway: "Watched by hand this week"}] =
+               MishkaAutomation.LevelChange
+               |> Ash.Query.filter(workflow_id == ^ctx.workflow.id and kind == :raised)
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    end
+  end
 end

@@ -8,8 +8,9 @@ defmodule MishkaAutomation.Resources.Preparations.HistoryRows do
   twin, `MishkaAutomation.Resources.Fragments.LevelChangeTable`): keeps the kind `of_kind` names
   (a kind the ledger does not keep yet reads nothing, so the filter is the same before and after
   the engine adds one) and one workflow's entries when `workflow_id` is given, and loads what a row
-  draws: the workflow's name (its id and name only, through `:read_any`, so a master on All sites
-  reads each entry's workflow on its own site) and who (`by_text`).
+  draws: the workflow's name (its id and name only) and who: `by_text` in one site, and on All
+  sites (a master, no tenant) the account itself (`by`, its email and name), since `by_text`
+  reads its entries again in the site's tenant, which All sites has not.
   """
 
   use Ash.Resource.Preparation
@@ -19,12 +20,15 @@ defmodule MishkaAutomation.Resources.Preparations.HistoryRows do
   alias MishkaAutomation.Workflow
 
   @impl true
-  def prepare(query, _opts, _context) do
+  def prepare(query, _opts, context) do
     query
     |> of_kind(Ash.Query.get_argument(query, :of_kind))
     |> of_workflow(Ash.Query.get_argument(query, :workflow_id))
-    |> Ash.Query.load(workflow: workflow(), by_text: [])
+    |> Ash.Query.load([workflow: workflow()] ++ who(query.tenant, context.actor))
   end
+
+  defp who(nil, %{site_id: nil}), do: [by: [:email, :name]]
+  defp who(_site, _reader), do: [:by_text]
 
   defp of_kind(query, nil), do: query
 
@@ -47,7 +51,6 @@ defmodule MishkaAutomation.Resources.Preparations.HistoryRows do
 
   defp workflow do
     Workflow
-    |> Ash.Query.for_read(:read_any)
     |> Ash.Query.select([:id, :site_id, :name])
   end
 end

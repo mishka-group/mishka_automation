@@ -116,9 +116,9 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   defp raiser!(site),
     do: create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
 
-  defp open_panel(view, text) do
+  defp open_panel(view) do
     view
-    |> element("#trust-requests [data-role=gervaz-row-button]", text)
+    |> element("#trust-requests [data-role=gervaz-row-button]")
     |> render_click()
 
     render_async(view)
@@ -162,8 +162,9 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-asking]", "Nobody asks to go up.")
       assert has_element?(view, "#trust-requests", "Nobody asks to go up")
       assert has_element?(view, "[data-testid=trust-tab-requests][aria-selected=true]")
-      refute render(view) =~ "budget"
-      refute render(view) =~ "bot"
+      [page] = texts(view, "[data-testid=automation-trust-page]")
+      refute page =~ "udget"
+      refute page =~ " bot"
 
       {:ok, _archived} = Scope.update(ctx.workflow, :archive, %{reason: "Old"}, ctx.admin)
       view = open(as(ctx.admin))
@@ -219,8 +220,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-asking]", "1 workflow asks to go up.")
 
       view = open(ctx.conn, @path <> "?tab=history")
-      assert [entry] = texts(view, "#trust-history [data-testid=trust-history-what]")
-      assert entry =~ "Lowered from level 2 to level 1"
+      assert [closed, lowered] = texts(view, "#trust-history [data-testid=trust-history-what]")
+      assert closed =~ "The request for level 3 was closed"
+      assert lowered =~ "Lowered from level 2 to level 1"
+      assert has_element?(view, "#trust-history", "Closed: the workflow moved to level 1.")
       assert has_element?(view, "#trust-history", "shop")
       assert has_element?(view, "#trust-history", People.display(ctx.other_admin.email))
     end
@@ -230,8 +233,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       :ok = MishkaCmsCore.Accounts.AdminSite.keep(picker, ctx.other.id)
 
       view = open(as(picker), @path <> "?tab=history")
-      assert [entry] = texts(view, "#trust-history [data-testid=trust-history-what]")
-      assert entry =~ "Lowered"
+      assert [_closed, lowered] = texts(view, "#trust-history [data-testid=trust-history-what]")
+      assert lowered =~ "Lowered"
 
       :ok = MishkaCmsCore.Accounts.AdminSite.keep(picker, ctx.site.id)
       view = open(as(picker))
@@ -250,7 +253,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       names = texts(view, "#trust-requests [data-testid=trust-request-name]")
 
       assert length(names) == 20
-      assert hd(names) =~ "Every check on record"
+
+      assert hd(texts(view, "#trust-requests [data-testid=trust-request-reason]")) ==
+               "Every check on record"
+
       assert has_element?(view, "#trust-requests [data-testid=trust-request-move]", "Level 2 → 3")
       assert has_element?(view, "#trust-requests [data-testid=trust-request-runs]", " of ")
       assert has_element?(view, "#trust-requests [data-testid=trust-request-checks]", " of ")
@@ -261,10 +267,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
                "Lena Fischer"
              )
 
-      view |> element("#trust-requests [data-role=gervaz-load-more]") |> render_click()
+      view |> element("#trust-requests button[phx-click=load_more]") |> render_click()
       render_async(view)
       assert length(texts(view, "#trust-requests [data-testid=trust-request-name]")) == 22
-      refute has_element?(view, "#trust-requests [data-role=gervaz-load-more]")
+      refute has_element?(view, "#trust-requests button[phx-click=load_more]")
     end
 
     test "a request asked elsewhere arrives live, and the head counts it", ctx do
@@ -300,9 +306,11 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   describe "the panel" do
     test "what we measured, the checklist in plain words, and Show details", ctx do
       ctx.workflow |> earned!() |> ask!(ctx.admin)
-      view = open(as(ctx.admin)) |> open_panel("Nightly check")
+      view = open(as(ctx.admin)) |> open_panel()
 
       assert has_element?(view, "[data-testid=trust-request-panel-name]", "Nightly check")
+      assert has_element?(view, "#trust-requests [data-testid=trust-request-expires]", "Expires")
+      assert has_element?(view, "[data-testid=trust-request-panel-expires]", "Expires")
       assert has_element?(view, "[data-testid=trust-measured-runs][data-ok=true]")
       assert has_element?(view, "[data-testid=trust-measured-in_a_row]")
       assert has_element?(view, "[data-testid=trust-measured-failed][data-ok=true]")
@@ -334,7 +342,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
     test "Raise with a check missing says what, and changes nothing", ctx do
       ctx.workflow |> earned!() |> ask!(ctx.admin)
-      view = open(as(ctx.admin)) |> open_panel("Nightly check")
+      view = open(as(ctx.admin)) |> open_panel()
 
       view |> element("[data-testid=trust-request-raise]") |> render_click()
 
@@ -344,7 +352,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
     test "Raise asks, raises it, and Undo puts the level back with its request open", ctx do
       ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
-      view = open(as(ctx.admin)) |> open_panel("Nightly check")
+      view = open(as(ctx.admin)) |> open_panel()
 
       assert has_element?(
                view,
@@ -370,7 +378,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     test "Refuse needs a reason, keeps it in the history, and Undo opens the request again",
          ctx do
       ctx.workflow |> earned!() |> ask!(ctx.admin)
-      view = open(as(ctx.admin)) |> open_panel("Nightly check")
+      view = open(as(ctx.admin)) |> open_panel()
 
       view |> element("[data-testid=trust-request-refuse]") |> render_click()
       render_submit(view, "question_confirm", %{"reason" => ""})
@@ -386,6 +394,34 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert level(ctx.workflow) == 2
     end
 
+    test "Raise anyway needs a reason, raises without full evidence, and History says what was missing",
+         ctx do
+      ctx.workflow |> earned!() |> ask!(ctx.admin)
+      view = open(as(ctx.admin)) |> open_panel()
+
+      view |> element("[data-testid=trust-request-raise-anyway]") |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => ""})
+      assert level(ctx.workflow) == 2
+
+      render_submit(view, "question_confirm", %{"reason" => "Launch week, watched by hand"})
+      assert level(ctx.workflow) == 3
+      assert [%{kind: :raised, anyway: "Launch week, watched by hand"}] = ledger(ctx.workflow)
+
+      view = open(as(ctx.admin), @path <> "?tab=history")
+
+      assert has_element?(
+               view,
+               "#trust-history [data-testid=trust-history-what]",
+               "without full evidence"
+             )
+
+      assert has_element?(
+               view,
+               "#trust-history [data-testid=trust-history-why]",
+               "Raised without full evidence: Launch week, watched by hand. Not on record:"
+             )
+    end
+
     test "a publisher who may not raise gets the refusal, and nothing changes", ctx do
       publisher =
         create_user_with_permissions!(["admin:dashboard:automation:workflow"],
@@ -399,7 +435,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
         )
 
       ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
-      view = open(as(publisher)) |> open_panel("Nightly check")
+      view = open(as(publisher)) |> open_panel()
+      refute has_element?(view, "[data-testid=trust-request-raise-anyway]")
       view |> element("[data-testid=trust-request-raise]") |> render_click()
       render_submit(view, "question_confirm", %{})
 
@@ -415,13 +452,18 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       view = open(as(ctx.admin), @path <> "?tab=history")
       assert length(texts(view, "#trust-history [data-testid=trust-history-what]")) == 2
-      assert has_element?(view, "[data-testid=trust-history-filter-kind] select[name=kind]")
+      assert has_element?(view, "#trust-history select[name=kind]")
 
-      view |> form("#trust-history-filters-form") |> render_change(%{"kind" => "dropped"})
-      assert_patch(view, @path <> "?kind=dropped&tab=history")
+      view
+      |> form("#trust-history form[phx-change=filter]")
+      |> render_change(%{"kind" => "dropped"})
+
       render_async(view)
       assert [lowered] = texts(view, "#trust-history [data-testid=trust-history-what]")
       assert lowered =~ "Lowered"
+
+      view = open(as(ctx.admin), @path <> "?tab=history&kind=dropped")
+      assert [_lowered] = texts(view, "#trust-history [data-testid=trust-history-what]")
 
       view = open(as(ctx.admin), @path <> "?tab=history&q=not+yet")
       assert [refused] = texts(view, "#trust-history [data-testid=trust-history-what]")
@@ -438,7 +480,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view = open(as(ctx.admin), @path <> "?tab=history")
       assert texts(view, "[data-testid=trust-history-why]") == ["By you: Not yet"]
 
-      view = open(as(raiser!(ctx.site)), @path <> "?tab=history")
+      reader = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+      view = open(as(reader), @path <> "?tab=history")
       assert texts(view, "[data-testid=trust-history-why]") == ["Refused by #{name}: Not yet"]
     end
 

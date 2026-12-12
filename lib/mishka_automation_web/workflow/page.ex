@@ -806,7 +806,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       :ok ->
         %{text: ready(workflow.level, numbers), tone: :ok, ask?: true, checks: []}
 
-      {:error, why} when why in [:runs, :in_a_row, :failed, :failing] ->
+      {:error, why} when why in [:runs, :spread, :in_a_row, :failed, :failing] ->
         %{
           text: held(why, workflow.level),
           tone: tone(why),
@@ -834,7 +834,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp tone(why) when why in [:failing, :failed], do: :bad
   defp tone(why) when why in [:top, :asked], do: :ok
-  defp tone(why) when why in [:runs, :in_a_row], do: :warn
+  defp tone(why) when why in [:runs, :spread, :in_a_row], do: :warn
   defp tone(_why), do: :mute
 
   defp held(:failing, _level),
@@ -844,15 +844,34 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     do: gettext("It can't ask for level %{next} yet.", next: level + 1)
 
   @doc """
-  Each part of the rule for the next level, `%{met?:, text:}`: the runs at this level, the runs
-  in a row that finished well, and no failed run in the last days; an unmet one says what is
-  missing.
+  Each part of the rule for the next level, `%{met?:, text:}`: the runs at this level, the days
+  they spread over (when the site asks for more than one), the runs in a row that finished well,
+  and no failed run in the last days; an unmet one says what is missing.
   """
   @spec checks(map(), map()) :: [%{met?: boolean(), text: String.t()}]
   def checks(workflow, numbers) do
     rule = Trust.rule(workflow.site_id)
-    [runs_check(numbers, rule), row_check(numbers, rule), failed_check(numbers, rule)]
+
+    [runs_check(numbers, rule)] ++
+      spread_check(numbers, rule) ++ [row_check(numbers, rule), failed_check(numbers, rule)]
   end
+
+  defp spread_check(_numbers, %{spread_days: need}) when need <= 1, do: []
+
+  defp spread_check(%{days: days}, %{spread_days: need}) when days >= need,
+    do: [%{met?: true, text: gettext("Its runs spread over %{days} days.", days: days)}]
+
+  defp spread_check(%{days: days}, %{spread_days: need}),
+    do: [
+      %{
+        met?: false,
+        text:
+          gettext("Its runs spread over %{days} of %{need} days: it needs runs on more days.",
+            days: days,
+            need: need
+          )
+      }
+    ]
 
   defp runs_check(%{runs: runs}, %{runs: need}) when runs >= need,
     do: %{

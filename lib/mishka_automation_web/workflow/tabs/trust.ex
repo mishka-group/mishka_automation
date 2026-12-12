@@ -203,7 +203,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
             id="workflow-trust-requests"
             resource={MishkaAutomation.Wait}
             current_user={@context.actor}
-            filters={%{workflow: @workflow.id}}
+            fixed_filters={%{workflow: @workflow.id}}
           />
         </section>
 
@@ -271,7 +271,8 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
             id="workflow-trust-history"
             resource={MishkaAutomation.LevelChange}
             current_user={@context.actor}
-            filters={%{workflow: @workflow.id}}
+            view={:one_workflow}
+            fixed_filters={%{workflow: @workflow.id}}
           />
         </section>
       </div>

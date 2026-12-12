@@ -8,8 +8,8 @@ defmodule MishkaAutomationWeb.Trust.When do
   site's `timezone` setting), never bare UTC: "today 14:05", "3 Nov", "3 Nov 2025" when the year
   is not this one, and the zone's name for a title, so a reader knows which clock it is.
 
-  `month_start/2` is the first moment of the site's month, the start of "this month" in the
-  counts of How levels work and Never allowed.
+  "This month" in the counts of How levels work and Never allowed starts at
+  `MishkaAutomation.Workflow.Trust.month_start/2`, the site's month in the same zone.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -46,24 +46,6 @@ defmodule MishkaAutomationWeb.Trust.When do
     zone = RunList.zone(site_id)
     local = shift(at, zone)
     Calendar.strftime(local, "%-d %b %Y, %H:%M") <> " (" <> zone <> ")"
-  end
-
-  @doc """
-  The first moment of this month on the site `site_id`'s clock, in UTC; a master on All sites
-  (`nil`) counts by the default zone.
-  """
-  # TODO: use the engine's site-month helper once it lands (#168)
-  @spec month_start(String.t() | nil, DateTime.t()) :: DateTime.t()
-  def month_start(site_id, now \\ DateTime.utc_now()) do
-    zone = RunList.zone(site_id)
-    first = now |> shift(zone) |> DateTime.to_date() |> Date.beginning_of_month()
-
-    with {:ok, local} <- DateTime.new(first, ~T[00:00:00], zone),
-         {:ok, start} <- DateTime.shift_zone(local, "Etc/UTC") do
-      %{start | microsecond: {0, 6}}
-    else
-      _unknown_zone -> DateTime.new!(first, ~T[00:00:00.000000])
-    end
   end
 
   defp shift(at, zone) do

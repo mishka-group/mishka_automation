@@ -72,9 +72,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
-  alias MishkaAutomationWeb.{Components, PageFilters, Routes, UIAdapter}
+  alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Trust.{Decide, Page, Parts, Rules, When}
+  alias MishkaAutomationWeb.Trust.{Decide, Page, Parts, Rules}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
@@ -83,8 +83,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @rule_drawer "trust-rule-drawer"
   @block "trust-block-window"
   @head_read [:mishka_cms, :automation_trust, :head_read]
-  @history_names [prefix: "lc", filters: [:q, :kind]]
-  @history_filters ~w(q kind)
+  @history_names [prefix: "lc", filters: [:q, :kind, :by_itself]]
+  @history_filters ~w(q kind by_itself)
 
   @doc "The telemetry event of a head read, see the moduledoc."
   @spec head_read_event() :: [atom()]
@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         page_title: gettext("Autonomy levels"),
         context: %{actor: socket.assigns.current_user}
       )
-      |> assign(tab: "requests", params: %{}, history_state: nil)
+      |> assign(tab: "requests", params: %{}, history_state: nil, history_filters: %{})
       |> assign(head: AsyncResult.loading(), head_at: nil, head_timer: nil)
       |> assign(month: AsyncResult.loading(), month_read?: false, kinds: [], risks: [])
       |> assign(drawer: nil, rule: AsyncResult.loading(), form_round: 0, blocking?: false)
@@ -124,6 +124,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     new_socket =
       socket
       |> assign(tab: tab, params: own)
+      |> assign(history_filters: %{q: own["q"], kind: own["kind"], by_itself: own["by_itself"]})
       |> assign(history_state: UrlNames.decode(own, uri, LevelChange, @history_names))
       |> opened(tab)
 
@@ -137,7 +138,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       true ->
         socket
         |> assign(kinds: Rules.kinds(), risks: Rules.risks(), month_read?: true)
-        |> Panel.read(:month, fn -> Rules.month(user, When.month_start(user.site_id)) end)
+        |> Panel.read(:month, fn ->
+          Rules.month(user, MishkaAutomation.Workflow.Trust.month_start(user.site_id))
+        end)
 
       false ->
         assign(socket, kinds: Rules.kinds(), risks: Rules.risks())
@@ -145,16 +148,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   defp opened(socket, _tab), do: socket
-
-  defp patch(socket, changes) do
-    query =
-      socket.assigns.params
-      |> Map.merge(changes)
-      |> Map.put("tab", socket.assigns.tab)
-      |> UrlNames.query()
-
-    push_patch(socket, to: Routes.trust_path() <> "?" <> query)
-  end
 
   ## The head
 
@@ -195,9 +188,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @impl true
   def handle_event("trust_" <> _name = event, params, socket),
     do: Decide.handle_event(event, params, socket)
-
-  def handle_event("filter", params, socket),
-    do: {:noreply, patch(socket, PageFilters.changes(params, @history_filters))}
 
   def handle_event("open", %{"what" => what, "key" => key}, socket) do
     new_socket =
@@ -263,7 +253,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     user = socket.assigns.current_user
 
     new_socket =
-      case MishkaAutomation.make_ledger_export(export_args(socket.assigns.params),
+      case MishkaAutomation.make_ledger_export(export_args(socket.assigns.history_filters),
              actor: user,
              tenant: user.site_id
            ) do
@@ -284,17 +274,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp export_args(params) do
-    kind = Helpers.pick(params["kind"], LevelChangeTable.kinds(), nil)
+  defp export_args(filters) do
+    kind = Helpers.pick(text(filters[:kind]), LevelChangeTable.kinds(), nil)
 
     q =
-      case String.trim(params["q"] || "") do
+      case String.trim(text(filters[:q])) do
         "" -> nil
         text -> String.slice(text, 0, 120)
       end
 
-    %{kind: kind, q: q}
+    by_itself = Helpers.pick(text(filters[:by_itself]), ~w(today this_month), nil)
+    %{kind: kind, q: q, by_itself: by_itself}
   end
+
+  defp by_itself_text("today"), do: gettext("Only the levels that dropped by themselves today.")
+
+  defp by_itself_text("this_month"),
+    do: gettext("Only the levels that dropped by themselves this month.")
+
+  defp by_itself_text(_every), do: nil
+
+  defp text(value) when is_binary(value), do: value
+  defp text(value) when is_atom(value) and not is_nil(value), do: Atom.to_string(value)
+  defp text(_value), do: ""
 
   defp refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]}) when is_binary(message),
     do: message
@@ -381,6 +383,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     do: {:noreply, socket |> Windows.close(@block) |> assign(:blocking?, false)}
 
   def handle_info(:trust_head, socket), do: {:noreply, read_head(socket)}
+
+  def handle_info({:trust_history_filter, values}, socket),
+    do: {:noreply, assign(socket, :history_filters, values)}
 
   def handle_info(
         %Phoenix.Socket.Broadcast{topic: "automation:ledger_export:" <> _id} = message,
@@ -526,6 +531,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         class="flex flex-col gap-3"
         data-testid="trust-tab-history-panel"
       >
+        <p
+          :if={by_itself_text(@params["by_itself"])}
+          class="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#5f5c55]"
+          data-testid="trust-history-kept"
+        >
+          {by_itself_text(@params["by_itself"])}
+          <.link
+            navigate={Routes.trust_path(tab: "history")}
+            class="text-[#4f4bcc] underline"
+            data-testid="trust-history-every"
+          >
+            {gettext("Show every entry")}
+          </.link>
+        </p>
         <MishkaAutomationWeb.Live.newer_line
           table="trust-history"
           count={@newer["trust-history"]}
@@ -539,21 +558,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
           current_user={@current_user}
           url_state={@history_state}
         >
-          <:filter_actions :let={table}>
-            <PageFilters.form id="trust-history-filters-form">
-              <div class="flex flex-wrap items-end gap-3" data-testid="trust-history-filters">
-                <PageFilters.filter table={table} name={:q} testid="trust-history-filter-q" />
-                <PageFilters.filter table={table} name={:kind} testid="trust-history-filter-kind" />
-                <Components.action_button
-                  icon="download"
-                  phx-click="export"
-                  disabled={@writing != nil}
-                  data-testid="trust-export"
-                >
-                  {gettext("Export")}
-                </Components.action_button>
-              </div>
-            </PageFilters.form>
+          <:filter_actions>
+            <Components.action_button
+              type="button"
+              icon="download"
+              phx-click="export"
+              disabled={@writing != nil}
+              data-testid="trust-export"
+            >
+              {gettext("Export")}
+            </Components.action_button>
           </:filter_actions>
         </.live_component>
         <div

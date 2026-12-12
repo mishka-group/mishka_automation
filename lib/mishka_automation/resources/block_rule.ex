@@ -368,6 +368,7 @@ defmodule MishkaAutomation.BlockRule do
   relationships do
     belongs_to :site, MishkaCmsCore.Runtime.Site do
       domain MishkaCmsCore.Runtime
+      read_action :read_any
       allow_nil? false
       public? true
     end

@@ -7,17 +7,17 @@ defmodule MishkaAutomation.Resources.Preparations.BlockRuleRows do
   The read of the Trust page's Never allowed (`MishkaAutomation.BlockRule :rows` and its master
   twin): the oldest rule first, each with how many steps it refused this month
   (`refused_since`, counted in the same query as the rules, from the first moment of the reader's
-  month, `MishkaAutomationWeb.Trust.When.month_start/2`). A master on All sites counts by the
+  month, `MishkaAutomation.Workflow.Trust.month_start/2`). A master on All sites counts by the
   default zone's month.
   """
 
   use Ash.Resource.Preparation
 
-  alias MishkaAutomationWeb.Trust.When
+  alias MishkaAutomation.Workflow.Trust
 
   @impl true
   def prepare(query, _opts, context) do
-    since = When.month_start(site_id(context.actor))
+    since = Trust.month_start(site_id(context.actor))
 
     query
     |> Ash.Query.load(refused_since: %{since: since})

@@ -1076,7 +1076,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   @doc """
   How many workflows stand on each level, each bar a link to the Workflows list of that level, and
-  a note with the requests to go up and the drops of today, a link to Trust and budgets.
+  a note with the requests to go up and the drops of today, a link to Autonomy levels.
   """
   attr(:levels, :map, required: true)
   attr(:trust, :map, default: nil)
@@ -1137,7 +1137,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         </.link>
         {ngettext("with its evidence.", "with their evidence.", @trust.asks)}
         <.link
-          navigate={Routes.trust_path(tab: "history", kind: "dropped")}
+          navigate={Routes.trust_path(tab: "history", kind: "dropped", by_itself: "today")}
           class="font-extrabold text-[#a23a52] no-underline"
           data-testid="overview-ladder-dropped"
         >

@@ -13,9 +13,10 @@ defmodule MishkaAutomationWeb.Trust.Cells do
 
   ## Test ids
 
-    * Requests: `trust-request-name`, `trust-request-move`, `trust-request-runs`,
+    * Requests: `trust-request-name` (with `trust-request-reason`), `trust-request-move`, `trust-request-runs`,
       `trust-request-in-a-row`, `trust-request-checks`, `trust-request-status` (with
-      `data-status`, `ready`, `runs`, `in_a_row`, `failed` or `checks`), `trust-request-asked`
+      `data-status`, `ready`, `runs`, `days`, `in_a_row`, `failed` or `checks`), `trust-request-asked`
+      (with `trust-request-expires`)
     * History: `trust-history-what` (with `data-kind`), `trust-history-why`, `trust-history-when`
     * Never allowed: `trust-rule-pattern`, `trust-rule-refused`, `trust-rule-added`
   """
@@ -32,6 +33,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   @status %{
     ready: "bg-[#edf7f1] text-[#177a53]",
     runs: "bg-[#f2f1ec] text-[#5c5a54]",
+    days: "bg-[#f2f1ec] text-[#5c5a54]",
     in_a_row: "bg-[#f2f1ec] text-[#5c5a54]",
     failed: "bg-[#fbeef1] text-[#a23a52]",
     checks: "bg-[#fdf3dc] text-[#8a5a00]"
@@ -56,7 +58,13 @@ defmodule MishkaAutomationWeb.Trust.Cells do
       <span class="truncate text-[13px] font-bold text-[#17161a]" data-testid="trust-request-name">
         {@name}
       </span>
-      <span :if={@reason not in [nil, ""]} class={["truncate", muted()]}>{@reason}</span>
+      <span
+        :if={@reason not in [nil, ""]}
+        class={["truncate", muted()]}
+        data-testid="trust-request-reason"
+      >
+        {@reason}
+      </span>
     </span>
     """
   end
@@ -165,13 +173,15 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     assigns = %{
       who: request.asked_by,
       at: When.text(request.asked_at, card.site_id),
-      title: When.title(request.asked_at, card.site_id)
+      title: When.title(request.asked_at, card.site_id),
+      expires: Request.expires_text(request)
     }
 
     ~H"""
     <span class="flex min-w-0 flex-col" data-testid="trust-request-asked">
       <span class={["truncate", value()]}>{@who}</span>
       <span class={muted()} title={@title}>{@at}</span>
+      <span :if={@expires} class={muted()} data-testid="trust-request-expires">{@expires}</span>
     </span>
     """
   end

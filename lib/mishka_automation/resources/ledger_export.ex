@@ -104,7 +104,7 @@ defmodule MishkaAutomation.LedgerExport do
     create :make do
       description "Asks for a CSV file of the level history as the person reads it; its `:build` job writes it."
       primary? true
-      accept [:kind, :q, :workflow_id]
+      accept [:kind, :q, :workflow_id, :by_itself]
       change relate_actor(:user)
       change set_attribute(:expires_at, &MishkaAutomation.Trust.LedgerFile.expires_at/0)
       change MishkaAutomation.Resources.Changes.MakeLedgerExport
@@ -162,6 +162,13 @@ defmodule MishkaAutomation.LedgerExport do
       public? true
       constraints max_length: 120
       description "The words the entries were found by."
+    end
+
+    attribute :by_itself, :string do
+      public? true
+      constraints max_length: 20
+
+      description "Only the drops nobody made since the start of this period (`today`, `this_month`); nil: every entry."
     end
 
     attribute :workflow_id, :uuid do

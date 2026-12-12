@@ -34,7 +34,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   `trust-request-panel`, `trust-measured` (each row `trust-measured-<key>` with `data-ok`),
   `trust-checklist` (each line `trust-check-<line>` with `data-done`, its buttons
   `trust-check-<line>-record` and `trust-check-<line>-off`), `trust-request-raise` (with
-  `data-ready`), `trust-request-refuse`, `trust-details-toggle`, `trust-details`, `trust-record-save`, and while it reads
+  `data-ready`), `trust-request-raise-anyway` (a master or the site's owner, when a check is
+  missing), `trust-request-refuse`, `trust-request-panel-expires`, `trust-details-toggle`, `trust-details`, `trust-record-save`, and while it reads
   or when it could not, `trust-request-loading`, `trust-request-error` and `trust-request-retry`.
 
   ## Telemetry
@@ -185,6 +186,17 @@ defmodule MishkaAutomationWeb.Trust.Decide do
     {:noreply, new_socket}
   end
 
+  def handle_event("trust_raise_anyway", _params, socket) do
+    new_socket =
+      case {shown(socket), Trust.may_raise_anyway?(socket.assigns.current_user)} do
+        {%{summary: %{ready?: false} = request}, true} -> ask_raise_anyway(socket, request)
+        {%{summary: request}, _may} -> Toast.push(socket, :warn, not_ready(request), ms: 7000)
+        {nil, _may} -> socket
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("trust_refuse", _params, socket) do
     new_socket =
       case shown(socket) do
@@ -195,13 +207,13 @@ defmodule MishkaAutomationWeb.Trust.Decide do
     {:noreply, new_socket}
   end
 
-  def handle_event("trust_do_raise", %{"id" => id}, socket) do
+  def handle_event("trust_do_raise", %{"id" => id} = params, socket) do
     new_socket =
-      answer(socket, id, %{"answer" => "approved"}, fn request ->
+      answer(socket, id, %{"answer" => "approved"}, anyway(params), fn request ->
         gettext(~s("%{name}" is at level %{n} until %{day}.),
           name: request.name,
           n: request.to,
-          day: Page.day(request.until)
+          day: Page.day(request.ends)
         )
       end)
 
@@ -212,7 +224,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
     answer = %{"answer" => "rejected", "note" => params["reason"] || "", "reason_kind" => "other"}
 
     new_socket =
-      answer(socket, id, answer, fn request ->
+      answer(socket, id, answer, %{}, fn request ->
         gettext(~s(Refused. "%{name}" stays at level %{n}.), name: request.name, n: request.from)
       end)
 
@@ -267,7 +279,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       body:
         gettext(
           "It is written to the history with your name and what was measured. The raise ends on %{day}; then it goes back to level %{from} until someone looks at it again.",
-          day: Page.day(request.until),
+          day: Page.day(request.ends),
           from: request.from
         ),
       tone: :info,
@@ -276,6 +288,40 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
     Ask.ask(socket, confirm, request, "trust_do_raise", %{"id" => request.id})
   end
+
+  defp ask_raise_anyway(socket, request) do
+    confirm = [
+      title:
+        gettext(~s(Raise "%{name}" to level %{n} without full evidence?),
+          name: request.name,
+          n: request.to
+        ),
+      body:
+        gettext(
+          "Not on record yet: %{lines}. The history keeps your reason and these lines. The raise ends on %{day}.",
+          lines: Enum.map_join(request.missing, ", ", &name/1),
+          day: Page.day(request.ends)
+        ),
+      tone: :danger,
+      confirm_label: gettext("Raise anyway"),
+      reason: [
+        label: gettext("Why it goes up anyway (kept in the history)"),
+        placeholder: gettext("A person watches every run this week"),
+        required: true
+      ]
+    ]
+
+    Ask.ask(socket, confirm, request, "trust_do_raise", %{"id" => request.id})
+  end
+
+  defp anyway(%{"reason" => reason}) when is_binary(reason) do
+    case String.trim(reason) do
+      "" -> %{}
+      text -> %{anyway: String.slice(text, 0, 500)}
+    end
+  end
+
+  defp anyway(_params), do: %{}
 
   defp ask_refuse(socket, request) do
     confirm = [
@@ -306,12 +352,12 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   defp not_ready(%{status: status}),
     do: gettext("It is not ready yet: %{status}.", status: Request.status_text(status))
 
-  defp answer(socket, id, answer, said) do
+  defp answer(socket, id, answer, extra, said) do
     user = socket.assigns.current_user
 
     with %{summary: request} <- shown(socket),
          {:ok, card} <- Trust.request(id, user),
-         {:ok, done} <- Scope.update(card, :answer, %{answer: answer}, user) do
+         {:ok, done} <- Scope.update(card, :answer, Map.put(extra, :answer, answer), user) do
       :telemetry.execute(@answered, %{count: 1}, %{
         wait_id: done.id,
         kind: answer["answer"],
@@ -477,7 +523,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         <.panel_body card={shown.card} request={shown.summary} user={@user} />
       </.async_result>
       <:actions>
-        <.actions request={@request} />
+        <.actions request={@request} user={@user} />
       </:actions>
     </Windows.drawer>
     <.record_window :if={@form} form={@form} round={@round} user={@user} />
@@ -485,13 +531,22 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   end
 
   attr(:request, :any, required: true)
+  attr(:user, :map, required: true)
 
   defp actions(%{request: %AsyncResult{ok?: true, result: %{summary: request}}} = assigns) do
-    assigns = assign(assigns, :shown, request)
+    assigns = assign(assigns, shown: request, anyway?: Trust.may_raise_anyway?(assigns.user))
 
     ~H"""
     <Components.action_button phx-click="trust_refuse" data-testid="trust-request-refuse">
       {gettext("Refuse")}
+    </Components.action_button>
+    <Components.action_button
+      :if={!@shown.ready? and @anyway?}
+      variant={:danger}
+      phx-click="trust_raise_anyway"
+      data-testid="trust-request-raise-anyway"
+    >
+      {gettext("Raise anyway, with a reason")}
     </Components.action_button>
     <Components.action_button
       variant={:primary}
@@ -547,6 +602,9 @@ defmodule MishkaAutomationWeb.Trust.Decide do
               when: When.text(@request.asked_at, @request.site_id)
             )}
             <span :if={@request.site}>· {@request.site}</span>
+            <span :if={Request.expires_text(@request)} data-testid="trust-request-panel-expires">
+              · {Request.expires_text(@request)}
+            </span>
           </div>
           <p :if={@request.reason not in [nil, ""]} class="m-0 mt-1.5 text-[12.5px] text-[#3a382f]">
             {@request.reason}
@@ -684,6 +742,13 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         ok?: request.runs.have >= request.runs.need
       },
       %{
+        key: "days",
+        name: gettext("Days with runs"),
+        text: gettext("The runs must spread over this many days, not one busy afternoon."),
+        value: Request.of_text(request.days),
+        ok?: request.days.have >= request.days.need
+      },
+      %{
         key: "in_a_row",
         name: gettext("Good runs in a row"),
         text: gettext("The last runs that finished well, one after another."),
@@ -717,7 +782,6 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       {gettext("Good runs in a row"), numbers.clean},
       {gettext("Days with runs"), numbers.days},
       {gettext("Failed runs, last 7 days"), numbers.failed_week},
-      {gettext("Failed steps, last 7 days"), numbers.failed_steps_week},
       {gettext("Cards approved as they were, 30 days"), numbers.approved},
       {gettext("Cards sent back, 30 days"), numbers.changes},
       {gettext("Cards rejected, 30 days"), numbers.rejected}

@@ -789,6 +789,14 @@ defmodule MishkaAutomation.CrossSiteTest do
            %{run_id: there.run.id, workflow_id: there.workflow.id, project_id: there.project.id},
            Scope.opts(actor, home.site.id)
          )
+       end, only: :site},
+      {MishkaAutomation.LedgerExport, [:make],
+       "exports the level history of a workflow of another site",
+       fn actor, home, there ->
+         MishkaAutomation.make_ledger_export(
+           %{workflow_id: there.workflow.id},
+           Scope.opts(actor, home.site.id)
+         )
        end, only: :site}
     ]
   end

@@ -574,6 +574,19 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       assert has_element?(view, "[data-testid=plugin-settings]", "The engine reads these")
       assert has_element?(view, "[data-testid=plugin-setting]", "failed runs in a row")
+      assert has_element?(view, "[data-testid=plugin-settings]", "spread over at least")
+      assert has_element?(view, "[data-testid=plugin-settings]", "nobody answers closes after")
+
+      for level <- 2..4,
+          do:
+            assert(
+              has_element?(
+                view,
+                "[data-testid=plugin-settings]",
+                "A person checks before level #{level}"
+              )
+            )
+
       view |> element("[data-testid=plugin-settings-edit]") |> render_click()
 
       view

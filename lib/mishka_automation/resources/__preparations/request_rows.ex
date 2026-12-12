@@ -7,8 +7,9 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
   The read of the Trust page's Requests (`MishkaAutomation.Wait :request_rows` and its master twin,
   `MishkaAutomation.Resources.Fragments.LevelRequestTable`): keeps one workflow's cards when
   `workflow_id` is given, selects only what a row draws, loads each card's workflow (its name,
-  level and `evidence`, never its draft) through the workflow's `:read_any`, so a master on All
-  sites reads each card's workflow on its own site, and, when the query has no sort of its own,
+  level and `evidence`, never its draft; the relationship's own read, which reads it with the
+  reader, since `:read_any` given here would read it with no reader and find none), and, when the
+  query has no sort of its own,
   puts the ready ones first (`ready_rank`), then the oldest.
   """
 
@@ -20,7 +21,7 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
   alias MishkaAutomation.Workflow
   alias MishkaAutomation.Workflow.Trust
 
-  @select [:id, :site_id, :workflow_id, :purpose, :state, :decision, :inserted_at]
+  @select [:id, :site_id, :workflow_id, :purpose, :state, :decision, :until, :inserted_at]
   @workflow [:id, :site_id, :project_id, :name, :level, :state]
 
   @impl true
@@ -37,7 +38,6 @@ defmodule MishkaAutomation.Resources.Preparations.RequestRows do
 
   defp workflow do
     Workflow
-    |> Ash.Query.for_read(:read_any)
     |> Ash.Query.select(@workflow)
     |> Ash.Query.load(:evidence)
   end

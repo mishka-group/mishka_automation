@@ -1411,7 +1411,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
   # Earns the site's rule for level 3 with finished runs, then asks for it with `reason`.
   defp level_card!(ctx, workflow, reason) do
-    for number <- 1..MishkaAutomation.Workflow.Trust.rule(nil).runs do
+    %{rows: [[last]]} =
+      Repo.query!(
+        "SELECT COALESCE(MAX(number), 0) FROM mishka_automation_runs WHERE site_id = $1",
+        [Ecto.UUID.dump!(workflow.site_id)]
+      )
+
+    for number <- (last + 1)..(last + MishkaAutomation.Workflow.Trust.rule(nil).runs) do
       Repo.query!(
         """
         INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
@@ -1463,6 +1469,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       refute render(view) =~ "Budget"
 
       assert has_element?(view, "#workflow-trust-history", "No level changed yet")
+      refute has_element?(view, "#workflow-trust-history", "Clear filters")
       assert has_element?(view, "#workflow-trust-requests", "Nobody asks to go up")
 
       rule = MishkaAutomation.Workflow.Trust.rule(nil)

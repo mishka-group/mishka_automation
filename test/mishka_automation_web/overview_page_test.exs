@@ -169,7 +169,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert [%{title: _title, from: from}] = read.waiting.cards
       assert from =~ "Publish a post"
 
-      assert read.trust.asks == length(TrustPage.requests(ctx.admin))
+      assert read.trust.asks == TrustPage.request_count(ctx.admin)
     end
 
     test "the page draws them, each a link to its page filtered as it counts", ctx do
@@ -522,10 +522,12 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
     end
 
     defp entries(view) do
+      render_async(view)
+
       view
       |> render()
       |> LazyHTML.from_fragment()
-      |> LazyHTML.query("[data-testid=trust-ledger-entry]")
+      |> LazyHTML.query("#trust-history [data-testid=trust-history-what]")
       |> Enum.count()
     end
 
@@ -540,21 +542,17 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       trust = open(ctx.admin, href(view, "overview-ladder-dropped"))
       assert entries(trust) == 1
-      assert has_element?(trust, "[data-testid=trust-ledger-kept]", "Dropped by itself today")
+      assert has_element?(trust, "#trust-history", "Its raise ended")
 
       assert has_element?(
                trust,
-               "[data-testid=trust-ledger-foot]",
-               "Showing 1 entry that matches"
+               "[data-testid=trust-history-kept]",
+               "Only the levels that dropped by themselves today."
              )
 
-      assert has_element?(trust, "[data-testid=trust-dropped]", "1 dropped by itself this month")
-
-      month = open(ctx.admin, href(trust, "trust-dropped"))
-      assert entries(month) == 1
-
-      every = open(ctx.admin, href(trust, "trust-ledger-every"))
+      every = open(ctx.admin, href(trust, "trust-history-every"))
       assert entries(every) == 3
+      refute has_element?(every, "[data-testid=trust-history-kept]")
     end
   end
 

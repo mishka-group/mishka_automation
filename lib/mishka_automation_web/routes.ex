@@ -232,8 +232,9 @@ defmodule MishkaAutomationWeb.Routes do
     do: with_tab("/admin/dashboard/automation/settings/plugins/#{URI.encode(id)}", tab)
 
   @doc """
-  The address of Trust and budgets: levels, the requests to go up, budgets and the ledger, on the
-  budgets' view `view` (`"month"`, `"today"` or `"model"`) or the ledger's `kind` when given.
+  The address of Autonomy levels (#168), with `query` as its address keeps it: `tab` (`requests`,
+  `history`, `levels`, `never`), and History's `q`, `kind` and `by_itself` (`today`,
+  `this_month`).
   """
   @spec trust_path(keyword()) :: String.t()
   def trust_path(query \\ [])

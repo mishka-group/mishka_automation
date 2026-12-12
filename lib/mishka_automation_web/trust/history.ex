@@ -9,10 +9,13 @@ defmodule MishkaAutomationWeb.Trust.History do
   (`MishkaAutomationWeb.Builder.RunLog.Level`) and the history file say it: its kind in a word
   (`kind_name/1`), what it did (`title/1`), why and by whom (`note/2`), and its dot.
 
-  The kinds are `raised`, `dropped`, `refused`, `undone`, `created`, and the engine's `closed`
-  (the workflow changed under an open request) and `expired` (nobody answered in time); a kind
-  this module does not know yet is said in general words, never as an error. An entry the reader
-  made says "By you", as Decisions says "You".
+  The kinds are `raised`, `dropped`, `refused`, `undone`, `created`, `closed` (the workflow was
+  archived, paused or moved under an open request; `from` and `level` are the move it asked for)
+  and `expired` (nobody answered it in the site's days); their reason says why ("Closed: the
+  workflow was archived."). A raise made without full evidence (`anyway`) says so, with its
+  reason and the lines that were missing (`evidence["missing"]`). A kind this module does not know
+  yet is said in general words, never as an error. An entry the reader made says "By you", as
+  Decisions says "You". An entry whose workflow was deleted keeps its name (`workflow_name`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -64,10 +67,18 @@ defmodule MishkaAutomationWeb.Trust.History do
     do: gettext("The raise to level %{n} was taken back", n: from)
 
   def title(%{kind: :closed, level: level}),
-    do: gettext("The request for level %{n} was closed: the workflow changed", n: level)
+    do: gettext("The request for level %{n} was closed", n: level)
 
   def title(%{kind: :expired, level: level}),
-    do: gettext("The request for level %{n} expired: nobody answered in time", n: level)
+    do: gettext("The request for level %{n} expired", n: level)
+
+  def title(%{kind: :raised, anyway: anyway, from: from, level: level})
+      when is_binary(anyway) and anyway != "",
+      do:
+        gettext("Raised from level %{from} to level %{to} without full evidence",
+          from: from,
+          to: level
+        )
 
   def title(%{kind: :created, level: level}), do: gettext("Created at level %{n}", n: level)
   def title(%{from: nil, level: level}), do: gettext("Created at level %{n}", n: level)
@@ -97,6 +108,15 @@ defmodule MishkaAutomationWeb.Trust.History do
       reason when reason in [nil, ""] -> gettext("By itself")
       reason -> reason
     end
+  end
+
+  def note(%{kind: :raised, anyway: anyway} = entry, me)
+      when is_binary(anyway) and anyway != "" do
+    gettext("Raised without full evidence: %{reason}. Not on record: %{lines}. By %{who}.",
+      reason: anyway,
+      lines: missing_text(Map.get(entry, :evidence)),
+      who: anyway_who(entry, me)
+    )
   end
 
   def note(%{by_id: id} = entry, id) when is_binary(id), do: your_note(entry)
@@ -165,12 +185,22 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   defp approved(entry, _evidence), do: gettext("Approved by %{who}", who: who(entry))
 
+  defp anyway_who(%{by_id: id}, id) when is_binary(id), do: gettext("you")
+  defp anyway_who(entry, _me), do: who(entry)
+
+  defp missing_text(%{"missing" => [_ | _] = lines}),
+    do: Enum.map_join(lines, ", ", &MishkaAutomation.Trust.Checklist.name/1)
+
+  defp missing_text(_evidence), do: gettext("not kept")
+
   defp who(%{by_text: text}) when is_binary(text), do: text
+  defp who(%{by: %{email: _email} = person}), do: MishkaAutomation.People.display(person)
   defp who(_entry), do: gettext("someone")
 
   @doc """
   The name of the workflow an entry is about: its workflow's name when the workflow is read, else
-  the name kept on the entry (`workflow_name`, once the engine keeps it), else "A workflow".
+  the name kept on the entry (`workflow_name`, kept when the workflow is deleted), else
+  "A workflow".
   """
   @spec workflow_name(map()) :: String.t()
   def workflow_name(%{workflow: %{name: name}}) when is_binary(name), do: name
