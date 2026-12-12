@@ -183,7 +183,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert names(view) == ["Publish a post"]
 
     view |> element("[data-testid=workflows-chip-draft]") |> render_click()
-    assert_patch(view, @path <> "?q=post&state=draft&view=lanes")
+    assert_patch(view, @path <> "?q=post&state=draft")
     render_async(view)
     assert names(view) == []
     assert has_element?(view, "[data-testid=workflows-empty]", "Nothing fits")
@@ -1374,7 +1374,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     end
   end
 
-  test "the Board shows its columns with live counts, and <n> more opens the lanes", ctx do
+  test "the Board shows its columns with live counts, each as tall as its own cards", ctx do
     for n <- 1..5, do: workflow(ctx, "Draft #{n}", false)
     workflow(ctx, "Live")
     view = open(ctx.conn, @path <> "?view=board")
@@ -1384,8 +1384,142 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert Enum.count(names_on_board(view), &String.starts_with?(&1, "Draft")) == 4
 
     refute has_element?(view, "[data-testid=board-more-healthy]")
-    view |> element("[data-testid=board-more-paused]", "1 more") |> render_click()
-    assert_patch(view, @path <> "?state=paused&view=lanes")
+    assert has_element?(view, "[data-testid=board-more-paused]", "1 more")
+    assert has_element?(view, "[data-testid=board-foot-failing]", "None")
+
+    # Each card and each column's foot is a cell of its own column, on the column's grey.
+    doc = view |> render() |> LazyHTML.from_fragment()
+
+    for cell <- LazyHTML.query(doc, "[data-testid=board-cell][data-column=paused]"),
+        do: assert(cell |> LazyHTML.attribute("class") |> hd() =~ "col-start-5")
+
+    [foot] =
+      doc |> LazyHTML.query("[data-testid=board-foot-paused]") |> LazyHTML.attribute("class")
+
+    assert foot =~ "col-start-5"
+    assert foot =~ "self-start"
+  end
+
+  test "<n> more adds the column's next cards under its own, keeps the Board, until none is left",
+       ctx do
+    for n <- 1..27, do: workflow(ctx, "Draft #{n}", false)
+    workflow(ctx, "Live")
+    view = open(ctx.conn, @path <> "?view=board")
+
+    assert drafts_on_board(view) == 4
+    assert has_element?(view, "[data-testid=board-more-paused]", "23 more")
+
+    more(view, :paused)
+
+    assert drafts_on_board(view) == 24
+    assert has_element?(view, "[data-testid=workflows-board]")
+    assert has_element?(view, "[data-testid=board-more-paused]", "3 more")
+    assert names_on_board(view) |> Enum.uniq() |> length() == 25
+    assert "Live" in names_on_board(view)
+
+    more(view, :paused)
+
+    assert drafts_on_board(view) == 27
+    refute has_element?(view, "[data-testid=board-more-paused]")
+    assert has_element?(view, "[data-testid=board-column-paused]", "27")
+    assert has_element?(view, "[data-testid=workflows-board]")
+  end
+
+  test "a card <n> more added stays on the Board when its workflow changes", ctx do
+    drafts = for n <- 1..6, do: workflow(ctx, "Draft #{n}", false)
+    view = open(ctx.conn, @path <> "?view=board")
+    more(view, :paused)
+    assert drafts_on_board(view) == 6
+
+    # The oldest draft is not among the newest four the first read drew: <n> more added it.
+    drafts
+    |> hd()
+    |> MishkaAutomation.update_workflow_settings!(%{name: "Draft 1, renamed"}, opts(ctx))
+
+    render_async(view)
+
+    assert drafts_on_board(view) == 6
+    assert has_element?(view, "[data-testid=board-cell][data-column=paused]", "Draft 1, renamed")
+  end
+
+  test "a filter, a search, a state chip and Clear keep the Board", ctx do
+    for n <- 1..2, do: workflow(ctx, "Digest #{n}")
+    workflow(ctx, "Idea", false)
+    view = open(ctx.conn, @path <> "?view=board")
+
+    view |> filter_form() |> render_change(%{"q" => "Digest"})
+    assert_patch(view, @path <> "?q=Digest&view=board")
+    render_async(view)
+    assert has_element?(view, "[data-testid=workflows-board]")
+    assert Enum.sort(names_on_board(view)) == ["Digest 1", "Digest 2"]
+
+    view |> element("[data-testid=workflows-chip-healthy]") |> render_click()
+    assert_patch(view, @path <> "?q=Digest&state=healthy&view=board")
+    render_async(view)
+    assert has_element?(view, "[data-testid=workflows-board]")
+    assert has_element?(view, "[data-testid=board-column-healthy]", "2")
+    assert has_element?(view, "[data-testid=board-column-paused]", "0")
+
+    view |> element("[data-testid=workflows-clear]") |> render_click()
+    assert_patch(view, @path <> "?view=board")
+    render_async(view)
+    assert has_element?(view, "[data-testid=workflows-board]")
+    assert Enum.sort(names_on_board(view)) == ["Digest 1", "Digest 2", "Idea"]
+  end
+
+  test "Lanes and Board switch through the table's own switcher, and the address keeps the view",
+       ctx do
+    workflow(ctx, "Digest")
+    view = open(ctx.conn)
+    assert has_element?(view, "[data-testid=workflows-lanes]")
+
+    view
+    |> element("[data-testid=workflows-view] button[phx-click=switch_template]", "Board")
+    |> render_click()
+
+    assert_patch(view, @path <> "?view=board")
+    render_async(view)
+    assert has_element?(view, "[data-testid=workflows-board]")
+    assert names_on_board(view) == ["Digest"]
+
+    assert open(ctx.conn, @path <> "?view=board") |> has_element?("[data-testid=workflows-board]")
+
+    view
+    |> element("[data-testid=workflows-view] button[phx-click=switch_template]", "Lanes")
+    |> render_click()
+
+    assert_patch(view, @path <> "?view=lanes")
+    render_async(view)
+    assert has_element?(view, "[data-testid=workflows-lanes]")
+  end
+
+  test "a site's admin sees only their site's cards on the Board, and <n> more reads only those",
+       ctx do
+    for n <- 1..6, do: workflow(ctx, "Mine #{n}", false)
+    other = create_site!(name: "shop")
+
+    other_admin =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
+
+    project = create_project!(%{name: "Ops"}, actor: other_admin, tenant: other.id)
+
+    for n <- 1..6,
+        do:
+          create_workflow!(%{project_id: project.id, name: "Theirs #{n}"},
+            actor: other_admin,
+            tenant: other.id
+          )
+
+    view = open(log_in(build_conn_for_host(), ctx.admin), @path <> "?view=board")
+    assert has_element?(view, "[data-testid=board-column-paused]", "6")
+    assert has_element?(view, "[data-testid=board-more-paused]", "2 more")
+
+    more(view, :paused)
+
+    names = names_on_board(view)
+    assert length(names) == 6
+    assert Enum.all?(names, &String.starts_with?(&1, "Mine"))
+    refute has_element?(view, "[data-testid=board-more-paused]")
   end
 
   test "the Board's head, columns, <n> more and chips count only what the search finds", ctx do
@@ -1471,6 +1605,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert html =~ "is back in the list, as a draft."
     refute html =~ "paused."
   end
+
+  defp more(view, column) do
+    view |> element("[data-testid=board-more-#{column}]") |> render_click()
+    render_async(view)
+  end
+
+  defp drafts_on_board(view),
+    do: Enum.count(names_on_board(view), &String.starts_with?(&1, "Draft"))
 
   defp names_on_board(view) do
     view

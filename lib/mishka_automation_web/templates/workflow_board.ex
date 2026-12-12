@@ -6,13 +6,20 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
   @moduledoc """
   The Board of the Workflows page (#28), the second template of `MishkaAutomation.Workflow`'s
   table: five columns on a grey ground (Failing, Waiting for you, Running, Healthy, Paused and
-  drafts), each with its colour square, its name and its live count, up to four cards, and
-  "<n> more", which opens the Lanes with that state.
+  drafts), each with its colour square, its name and its live count, its newest four cards, and
+  "<n> more", which loads the column's next cards under them, in place, until none is left.
 
   It reads with the table's own read: the table asks for the newest four of each column
-  (`per_state`), so its rows are a stream like the Lanes', and a column shows its count less the
-  four it draws as "<n> more". Each card is placed in its column by the
-  grid (`col-start-*`, dense), over the five grey columns drawn behind them.
+  (`per_state`, `first/0`), so its rows are a stream like the Lanes'. "<n> more" is gervaz's
+  `"load_more_group"` with the column's key: the table reads the next page of that column's
+  cards (`column_query/2`, the resource's `on_load_group` hook), one read a press, and adds them
+  to the stream; `state.groups` says how many each column added and whether it has more. A card
+  it added stays when its workflow changes: the table reads a changed row by its id, and the
+  first-of-each-column read keeps the ids it is asked for.
+
+  Each card sits in its column's cell of one grid (`col-start-*`, dense), on its column's grey,
+  and each column's foot, with "<n> more", is the cell under its last card: a column is as tall
+  as its cards. A state chip keeps the Board and leaves only the columns it names counting.
 
   On a phone (below 640px) the columns give way to one list of cards, each with its state's pill,
   under the page's search and its state chips, which scroll sideways
@@ -25,10 +32,14 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
     features [:filter, :paginate]
   end
 
+  require Ash.Query
+
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Templates.WorkflowChrome, as: Chrome
   alias MishkaAutomationWeb.Templates.WorkflowParts, as: Parts
   alias MishkaGervaz.Table.Templates.Shared
+
+  @first 4
 
   @columns [
     {:failing, [:failing], "col-start-1"},
@@ -50,6 +61,27 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
   @impl true
   def description, do: gettext("Five columns, by state")
 
+  @doc "How many cards of each column the Board's first read draws."
+  @spec first() :: pos_integer()
+  def first, do: @first
+
+  @doc """
+  The table's read narrowed to the column `column` (its key as text), for its "<n> more": every
+  workflow of the column's states, not only the newest few. A key the Board has no column of
+  reads nothing.
+  """
+  @spec column_query(Ash.Query.t(), String.t()) :: Ash.Query.t()
+  def column_query(query, column) do
+    states =
+      Enum.find_value(@columns, [], fn {key, states, _place} ->
+        to_string(key) == column && states
+      end)
+
+    query
+    |> Ash.Query.set_argument(:per_state, nil)
+    |> Ash.Query.filter(shown_state in ^states)
+  end
+
   @impl true
   def render(assigns) do
     assigns =
@@ -60,23 +92,20 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
     ~H"""
     <div id={@static.id} class="flex flex-col gap-4" data-testid="workflows-board">
       {render_slot(@filter_actions, %{state: @state, static: @static, myself: @myself})}
-      <Chrome.view_row state={@state} view={:board} />
+      <Chrome.view_row state={@state} static={@static} myself={@myself} view={:board} />
 
       <div :if={@failed?}>{render_error(assigns)}</div>
 
-      <div class="mk-in relative overflow-x-auto">
-        <div class="relative min-w-[900px] max-[640px]:min-w-0">
-          <div class="absolute inset-0 grid grid-cols-5 gap-3 max-[640px]:hidden" aria-hidden="true">
-            <div :for={_column <- @columns} class="rounded-[14px] bg-[#eceae4]"></div>
-          </div>
-          <div class="relative grid grid-cols-5 gap-x-3 px-2.5 pt-2.5 max-[640px]:hidden">
+      <div class="mk-in overflow-x-auto max-[640px]:overflow-visible">
+        <div class="min-w-[900px] max-[640px]:min-w-0">
+          <div class="grid grid-cols-5 gap-x-3 max-[640px]:hidden">
             <div
               :for={column <- @columns}
-              class="mb-2 flex items-center justify-between"
+              class="flex items-center justify-between gap-2 rounded-t-[14px] bg-[#eceae4] px-3 pt-3 pb-2.5"
               data-testid={"board-column-#{column.key}"}
             >
-              <span class="flex items-center gap-[7px] text-xs font-extrabold text-[#17161a]">
-                <span class={["h-2 w-2 rounded-[2px]", column.dot]}></span>
+              <span class="flex min-w-0 items-center gap-[7px] truncate text-xs font-extrabold text-[#17161a]">
+                <span class={["h-2 w-2 flex-none rounded-[2px]", column.dot]}></span>
                 {column.name}
               </span>
               <span class={[MishkaAutomationWeb.Components.mono_font(), "text-[11px] text-[#5c5a54]"]}>
@@ -88,7 +117,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
             id={"#{@static.id}-cards"}
             phx-update="stream"
             class={[
-              "relative grid grid-flow-row-dense grid-cols-5 gap-x-3 gap-y-[7px] px-2.5 max-[640px]:grid-cols-1 max-[640px]:px-0",
+              "grid grid-flow-row-dense grid-cols-5 gap-x-3 max-[640px]:grid-cols-1 max-[640px]:gap-y-2",
               @state.loading == :loading && "opacity-60"
             ]}
           >
@@ -99,27 +128,47 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
               static={@static}
               state={@state}
             />
-          </div>
-          <div class="relative grid grid-cols-5 gap-x-3 px-2.5 pb-2.5 max-[640px]:grid-cols-1 max-[640px]:px-0 max-[640px]:pb-0">
-            <div :for={column <- @columns}>
+            <div
+              :for={column <- @columns}
+              id={"#{@static.id}-foot-#{column.key}"}
+              data-testid={"board-foot-#{column.key}"}
+              class={[
+                "self-start rounded-b-[14px] bg-[#eceae4] px-2.5 pb-2.5 max-[640px]:col-start-1 max-[640px]:bg-transparent max-[640px]:p-0",
+                column.place,
+                column.left == 0 && "max-[640px]:hidden"
+              ]}
+            >
               <button
                 :if={column.left > 0}
                 type="button"
-                phx-click="more"
-                phx-value-state={column.more}
+                phx-click="load_more_group"
+                phx-value-group={column.key}
+                phx-target={@myself}
+                disabled={column.reading?}
                 data-testid={"board-more-#{column.key}"}
-                class="mt-2 block w-full cursor-pointer border-0 bg-transparent text-center text-xs font-bold text-[#4f4bcc]"
+                class="block min-h-8 w-full cursor-pointer rounded-[10px] border-0 bg-white/60 px-2 py-1.5 text-center text-xs font-bold text-[#4f4bcc] hover:bg-white disabled:cursor-default disabled:opacity-60 max-[640px]:border max-[640px]:border-[#ecebe6] max-[640px]:bg-white max-[640px]:py-2.5"
               >
-                <span class="max-[640px]:hidden">
+                <span :if={column.reading?}>{gettext("Loading…")}</span>
+                <span :if={!column.reading?} class="max-[640px]:hidden">
                   {gettext("%{count} more", count: Chrome.number(column.left))}
                 </span>
-                <span class="hidden max-[640px]:inline" data-testid={"board-more-phone-#{column.key}"}>
+                <span
+                  :if={!column.reading?}
+                  class="hidden max-[640px]:inline"
+                  data-testid={"board-more-phone-#{column.key}"}
+                >
                   {gettext("%{count} more: %{column}",
                     count: Chrome.number(column.left),
                     column: column.name
                   )}
                 </span>
               </button>
+              <span
+                :if={column.left == 0 and column.count == 0}
+                class="block py-1.5 text-center text-[11.5px] font-semibold text-[#8a877f]"
+              >
+                {gettext("None")}
+              </span>
             </div>
           </div>
         </div>
@@ -131,16 +180,26 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
   end
 
   defp columns(state) do
-    for {key, states, _place} <- @columns do
-      count = Enum.reduce(states, 0, &(Chrome.count(state, &1) + &2))
+    picked = Chrome.filter(state, :state)
+    groups = state.groups || %{}
+
+    for {key, states, place} <- @columns do
+      count =
+        states
+        |> Enum.filter(&(picked in [nil, to_string(&1)]))
+        |> Enum.reduce(0, &(Chrome.count(state, &1) + &2))
+
+      group = Map.get(groups, to_string(key), %{rows: 0, more?: true, reading: nil})
+      left = if group.more?, do: max(count - min(count, @first) - group.rows, 0), else: 0
 
       %{
         key: key,
         name: column_name(key),
         dot: (key == :paused && "bg-[#a8a5a0]") || Design.workflow_state(key).dot,
+        place: place,
         count: count,
-        left: max(count - 4, 0),
-        more: key
+        left: left,
+        reading?: group.reading != nil
       }
     end
   end
@@ -177,43 +236,52 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
       |> assign(:pill, Parts.state(record))
 
     ~H"""
-    <.link
+    <div
       id={@id}
-      navigate={"/admin/dashboard/automation/workflows/#{@record.id}"}
-      data-testid="board-card"
-      data-state={@record.shown_state}
+      data-testid="board-cell"
+      data-column={column_of(@record)}
       class={[
-        "mk-card block rounded-xl border border-[#ecebe6] bg-white px-[11px] py-2.5 text-inherit no-underline shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[640px]:col-start-1 max-[640px]:px-3.5 max-[640px]:py-3",
+        "min-w-0 bg-[#eceae4] px-2.5 pb-2 max-[640px]:col-start-1 max-[640px]:bg-transparent max-[640px]:p-0",
         @place
       ]}
     >
-      <span class="flex items-center gap-2">
-        <span
-          class="min-w-0 flex-auto truncate text-[12.5px] font-bold text-[#17161a] max-[640px]:text-[13.5px]"
-          data-testid="board-card-name"
-        >
-          {@record.name}
+      <.link
+        navigate={"/admin/dashboard/automation/workflows/#{@record.id}"}
+        data-testid="board-card"
+        data-state={@record.shown_state}
+        class="mk-card block rounded-xl border border-[#ecebe6] bg-white px-3 py-2.5 text-inherit no-underline shadow-[0_1px_2px_rgba(30,28,24,0.04)] max-[640px]:px-3.5 max-[640px]:py-3"
+      >
+        <span class="flex items-center gap-2">
+          <span
+            class="min-w-0 flex-auto truncate text-[12.5px] font-bold text-[#17161a] max-[640px]:text-[13.5px]"
+            data-testid="board-card-name"
+          >
+            {@record.name}
+          </span>
+          <span
+            class={[
+              "hidden flex-none items-center gap-1 rounded-[20px] px-2 py-px text-[10.5px] font-bold max-[640px]:inline-flex",
+              @pill.bg,
+              @pill.fg
+            ]}
+            data-testid="board-card-state"
+          >
+            <span class={["h-1.5 w-1.5 rounded-full", @pill.dot]}></span>
+            {@pill.label}
+          </span>
         </span>
-        <span
-          class={[
-            "hidden flex-none items-center gap-1 rounded-[20px] px-2 py-px text-[10.5px] font-bold max-[640px]:inline-flex",
-            @pill.bg,
-            @pill.fg
-          ]}
-          data-testid="board-card-state"
-        >
-          <span class={["h-1.5 w-1.5 rounded-full", @pill.dot]}></span>
-          {@pill.label}
+        <span class="mt-0.5 block truncate text-[11px] font-medium text-[#6f6d68]">{@sub}</span>
+        <span class="mt-2 block">
+          <Chrome.segments segments={Parts.segments(@record)} height="h-[5px]" />
         </span>
-      </span>
-      <span class="mt-0.5 block truncate text-[11px] font-medium text-[#6f6d68]">{@sub}</span>
-      <span class="mt-2 block">
-        <Chrome.segments segments={Parts.segments(@record)} height="h-[5px]" />
-      </span>
-      <span class={["mt-[5px] block truncate text-[10.5px] font-semibold", Parts.line_class(@record)]}>
-        {Parts.latest_line(@record, @state.current_user)}
-      </span>
-    </.link>
+        <span class={[
+          "mt-[5px] block truncate text-[10.5px] font-semibold",
+          Parts.line_class(@record)
+        ]}>
+          {Parts.latest_line(@record, @state.current_user)}
+        </span>
+      </.link>
+    </div>
     """
   end
 end

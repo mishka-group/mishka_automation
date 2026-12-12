@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     ~H"""
     <div id={@static.id} class="flex flex-col gap-4" data-testid="workflows-lanes">
       {render_slot(@filter_actions, %{state: @state, static: @static, myself: @myself})}
-      <Chrome.view_row state={@state} view={:lanes} />
+      <Chrome.view_row state={@state} static={@static} myself={@myself} view={:lanes} />
       <Chrome.selection_bar :if={!@archived?} state={@state} static={@static} myself={@myself} />
 
       <section

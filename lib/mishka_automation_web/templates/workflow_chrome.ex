@@ -5,13 +5,15 @@
 defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
   @moduledoc """
   The parts of the Workflows page (#28) both of its table templates draw around the rows, from
-  the table's state: the view row (Lanes or Board, Active or Archived with its count, the six state
+  the table's state: the view row (Lanes or Board, through the table's own template switcher, Active or Archived with its count, the six state
   chips with their live counts, "Clear the filters", the result text and "All runs"), the dark
   selection bar, the pages under the lanes, and the step segments and results bars a row and a
   card share.
 
   A control that changes what the list shows sends its event to the page, which writes it into
-  the address (#28's parameters); the table reads the address back. A tick and a bulk action go to
+  the address (#28's parameters); the table reads the address back. The template switcher's press
+  goes to the table, whose `on_template_switch` hook hands it to the page the same way
+  (`MishkaAutomationWeb.Templates.WorkflowParts.view_picked/2`). A tick and a bulk action go to
   the table itself (`target`).
   """
 
@@ -60,8 +62,15 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     |> String.reverse()
   end
 
-  @doc "The view row: the two switches, the six chips, Clear, the result text and All runs."
+  @doc """
+  The view row: the Lanes or Board switch (the table's own template switcher,
+  `MishkaGervaz.Table.Templates.Shared.render_template_switcher/1`, drawn by
+  `MishkaAutomationWeb.UIAdapter.template_switcher/1`), Active or Archived, the six chips, Clear,
+  the result text and All runs.
+  """
   attr(:state, :map, required: true)
+  attr(:static, :map, required: true)
+  attr(:myself, :any, required: true)
   attr(:view, :atom, required: true, values: [:lanes, :board])
 
   def view_row(assigns) do
@@ -77,16 +86,11 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
 
     ~H"""
     <div class="flex flex-wrap items-center gap-2.5" data-testid="workflows-view-row">
-      <Components.segmented
-        label={gettext("View")}
-        event="view"
-        param="view"
-        value={@view}
-        testid="workflows-view"
-        options={[
-          %{value: :lanes, label: gettext("Lanes")},
-          %{value: :board, label: gettext("Board")}
-        ]}
+      <Shared.render_template_switcher
+        switchable_templates={@static.switchable_templates}
+        current_template={@state.template}
+        ui_adapter={@static.ui_adapter}
+        myself={@myself}
       />
       <Components.segmented
         label={gettext("Active or archived")}

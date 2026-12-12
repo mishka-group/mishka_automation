@@ -49,6 +49,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
       permission): the code as text in the code box, with no editor; the stock code box starts an
       editor that still takes typing. A Lua box naming its place in `completions` is handed what
       that place may call, which a field's compile-time `extra` cannot hold.
+    * `template_switcher/1`: the design switches a list's views with a segmented control of
+      their names (Lanes, Board); the stock one is a tray of icons. The press is the stock one.
     * `empty_state/1` with a design icon: the stock piece draws heroicons only, so its tile was
       empty; the same markup with the design's icon.
     * `alert/1` with `type: :neutral`: the design's grey info box, without the stock icon, title
@@ -581,6 +583,33 @@ defmodule MishkaAutomationWeb.UIAdapter do
   end
 
   def empty_state(assigns), do: super(assigns)
+
+  @doc """
+  The table's template switcher in the design's look: a segmented control of the templates'
+  labels (Lanes, Board), the current one white and raised, instead of the stock tray of icons.
+  Each press is the stock one, gervaz's `"switch_template"` to the table with the template's name.
+  """
+  def template_switcher(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :options,
+        Enum.map(assigns.switchable_templates, &%{value: &1.name(), label: &1.label()})
+      )
+
+    ~H"""
+    <Components.segmented
+      :if={length(@options) > 1}
+      label={gettext("View")}
+      event="switch_template"
+      param="template"
+      target={@myself}
+      value={@current_template.name()}
+      testid="workflows-view"
+      options={@options}
+    />
+    """
+  end
 
   defp design_empty_state(assigns) do
     assigns =

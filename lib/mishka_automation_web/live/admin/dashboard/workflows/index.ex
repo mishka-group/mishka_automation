@@ -18,7 +18,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   The page is thin. The list is `MishkaAutomation.Workflow`'s gervaz table (its templates draw
   the design); the page owns the address, in #28's own parameters (`q`, `project`, `owner`,
   `level`, `trigger`, `state`, `view`, `scope`, `page`, `per`), which every control of the list
-  changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`). It asks before it
+  changes and the table reads back (`MishkaCmsCoreWeb.Live.Admin.UrlNames`). `view` is the
+  table's template: the table's own switcher hands its press to the page
+  (`{:view_picked, name}`, `MishkaAutomationWeb.Templates.WorkflowParts.view_picked/2`), and a
+  filter, a search, a state chip or Clear keep it. A Board column's "<n> more" is the table's own
+  (`"load_more_group"`): it adds the column's next cards in place and leaves the address as it is. It asks before it
   acts (`MishkaCmsCoreWeb.Live.Admin.Ask`, with a reason where #28 asks why), opens the forms in
   windows (`MishkaCmsCoreWeb.Live.Admin.Windows`; the bulk "Lower the level" and "Move" are the
   gervaz forms `MishkaAutomation.Workflow.Page.LowerManyForm` and `MoveForm`, whose answer the page
@@ -79,8 +83,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     template: {"view", %{"lanes" => :workflow_lanes, "board" => :workflow_board}},
     page: "page",
     page_size: "per",
-    defaults: %{"scope" => "active"}
+    defaults: %{"scope" => "active", "view" => "lanes"}
   ]
+  @views %{workflow_lanes: "lanes", workflow_board: "board"}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -138,19 +143,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   def handle_event("filter", params, socket),
     do: {:noreply, patch(socket, PageFilters.changes(params, @form_filters))}
 
-  def handle_event("view", %{"view" => view}, socket) when view in ["lanes", "board"],
-    do: {:noreply, patch(socket, %{"view" => view, "scope" => nil})}
-
   def handle_event("scope", %{"scope" => scope}, socket) when scope in ["active", "archived"],
     do: {:noreply, patch(socket, %{"scope" => scope})}
 
   def handle_event("chip", %{"state" => state}, socket) do
     picked = if socket.assigns.params["state"] == state, do: nil, else: state
-    {:noreply, patch(socket, %{"state" => picked, "view" => "lanes"})}
+    {:noreply, patch(socket, %{"state" => picked})}
   end
-
-  def handle_event("more", %{"state" => state}, socket),
-    do: {:noreply, patch(socket, %{"state" => state, "view" => "lanes", "scope" => nil})}
 
   def handle_event("clear", _params, socket),
     do: {:noreply, patch(socket, Map.new(@filters, &{&1, nil}))}
@@ -275,6 +274,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   def handle_info({:form_cancelled, _resource}, socket),
     do: {:noreply, Windows.close(socket, @new_window)}
+
+  def handle_info({:view_picked, name}, socket) when is_map_key(@views, name),
+    do: {:noreply, patch(socket, %{"view" => @views[name], "scope" => nil})}
 
   def handle_info({:page_filter, name, value}, socket) when name in @filters,
     do: {:noreply, patch(socket, %{name => value})}

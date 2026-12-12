@@ -87,6 +87,20 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     end
   end
 
+  ## The view
+
+  @doc """
+  The table's `on_template_switch` hook: hands the template the switcher asks for to the page as
+  `{:view_picked, name}`, which writes it into the address (`view=lanes` or `view=board`), and skips
+  the table's own switch, so the table reads once, from the address, and a filter, a search or a
+  reload keeps the view.
+  """
+  @spec view_picked(atom(), Phoenix.LiveView.Socket.t()) :: {:halt, Phoenix.LiveView.Socket.t()}
+  def view_picked(name, socket) do
+    send(self(), {:view_picked, name})
+    {:halt, socket}
+  end
+
   ## A row
 
   @doc "The design's entry of the shown state of `workflow` (`MishkaAutomationWeb.Design`)."

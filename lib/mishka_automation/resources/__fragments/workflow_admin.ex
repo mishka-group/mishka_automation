@@ -13,7 +13,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   load what a row draws (`MishkaAutomation.Workflow.Page.Lanes.loads/0`). Its two templates are the
   design's Lanes (`MishkaAutomationWeb.Templates.WorkflowLanes`) and Board
   (`MishkaAutomationWeb.Templates.WorkflowBoard`); the Board reads the newest four of each column
-  (`per_state`).
+  (`per_state`), and a column's "<n> more" reads its next cards in place (`on_load_group`). The
+  template switcher's press is handed to the page (`on_template_switch`), which writes the view
+  into its address.
 
   The page owns its address (`MishkaCmsCoreWeb.Live.Admin.UrlNames`): the filters are named as #28
   names its parameters (`q`, `project`, `owner`, `level`, `trigger`, `state`, `scope`), and
@@ -357,10 +359,23 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         on_load fn query, state ->
           case state.template.name() do
-            :workflow_board -> Ash.Query.set_argument(query, :per_state, 4)
-            _lanes -> query
+            :workflow_board ->
+              Ash.Query.set_argument(
+                query,
+                :per_state,
+                MishkaAutomationWeb.Templates.WorkflowBoard.first()
+              )
+
+            _lanes ->
+              query
           end
         end
+
+        on_load_group fn query, column, _state ->
+          MishkaAutomationWeb.Templates.WorkflowBoard.column_query(query, column)
+        end
+
+        on_template_switch &WorkflowParts.view_picked/2
 
         on_realtime &MishkaAutomationWeb.Live.on_realtime/2
       end
