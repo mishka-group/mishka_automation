@@ -53,6 +53,13 @@ _Avoid_: plugin (for a hook), callback, listener (unless it is a trigger's)
 A versioned graph stored as data: steps, branches, capped loops, waits, fan-out and human steps.
 _Avoid_: flow, pipeline, automation, scenario
 
+**Delete wait**:
+The days an archived workflow with runs waits before a site's admin may delete it for good, its
+site's "Days an archived workflow with runs waits before it can be deleted" (90 by default,
+`MishkaAutomation.Resources.Validations.MayDelete`). One that never ran is deleted at once; a
+master deletes an archived one at once, and its runs go with it.
+_Avoid_: retention, grace period, cooling-off
+
 **Workflow input**:
 A named value a run starts with ("What a run starts with" on the builder's Workflow tab: name,
 label, type, required, default), kept in the draft's `inputs` and checked when a run starts
