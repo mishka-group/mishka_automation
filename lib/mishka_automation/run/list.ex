@@ -121,7 +121,8 @@ defmodule MishkaAutomation.Run.List do
   When `range` starts, in UTC: for `today` the midnight that began `now`'s day in `zone` (the
   site's, `zone/1`); for `24h` the start of the clock hour 23 hours before `now`'s in `zone`, the
   first of the 24 hourly bars of the Overview's pulse; seven and thirty days before `now` for
-  `week` and `month`.
+  `week` and `month`; for `this_month` the midnight that began the first day of `now`'s calendar
+  month in `zone`.
   """
   @spec since(String.t(), DateTime.t(), String.t()) :: DateTime.t()
   def since(range, now \\ DateTime.utc_now(), zone \\ "Etc/UTC")
@@ -139,6 +140,17 @@ defmodule MishkaAutomation.Run.List do
 
   def since("week", now, _zone), do: DateTime.add(now, -7, :day)
   def since("month", now, _zone), do: DateTime.add(now, -30, :day)
+
+  def since("this_month", now, zone) do
+    with {:ok, local} <- DateTime.shift_zone(now, zone),
+         {:ok, midnight} <- midnight(Date.beginning_of_month(DateTime.to_date(local)), zone),
+         {:ok, start} <- DateTime.shift_zone(midnight, "Etc/UTC") do
+      %{start | microsecond: {0, 6}}
+    else
+      _unknown_zone ->
+        DateTime.new!(Date.beginning_of_month(DateTime.to_date(now)), ~T[00:00:00.000000])
+    end
+  end
 
   def since(_today, now, zone) do
     with {:ok, local} <- DateTime.shift_zone(now, zone),

@@ -538,6 +538,21 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     end
   end
 
+  describe "this month" do
+    test "begins at midnight of the first day of the site's calendar month, in its time zone",
+         ctx do
+      now = ~U[2026-12-31 20:00:00Z]
+
+      # The site's zone is its triggers' (`Run.List.zone/1`, tested in run_list_test.exs): UTC here.
+      assert Trust.month_start(ctx.site.id, now) == ~U[2026-12-01 00:00:00.000000Z]
+
+      since = &MishkaAutomation.Run.List.since("this_month", &1, &2)
+      assert since.(now, "Asia/Kolkata") == ~U[2026-12-31 18:30:00.000000Z]
+      assert since.(~U[2026-12-02 20:00:00Z], "Asia/Kolkata") == ~U[2026-11-30 18:30:00.000000Z]
+      assert since.(now, "America/New_York") == ~U[2026-12-01 05:00:00.000000Z]
+    end
+  end
+
   describe "a request that no longer fits" do
     defp closed(ctx) do
       Enum.filter(ledger(ctx), &(&1.kind in [:closed, :expired]))
