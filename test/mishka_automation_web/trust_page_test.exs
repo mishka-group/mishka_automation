@@ -245,12 +245,18 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       # An old link opened afresh lands once the list above is drawn: scrolled sooner, the rows
       # that arrive above would push the part far down.
+      # The rows and the page's own reads (the ladder, How levels work) must be in first.
       {:ok, fresh, _html} = live(as(ctx.admin), @path <> "?tab=history")
       :ok = refute_patched(fresh)
+      refute has_element?(fresh, "#trust-land")
       render_hook(fresh, "requests_drawn", %{})
-      assert_patch(fresh, @path <> "?tab=history")
-      render_hook(fresh, "requests_drawn", %{})
+      render_async(fresh)
       :ok = refute_patched(fresh)
+
+      assert has_element?(
+               fresh,
+               "#trust-land[phx-mounted*='?tab=history#trust-tab-history-panel']"
+             )
 
       view = open(as(ctx.admin), @path <> "?tab=nothing")
       assert has_element?(view, "[data-testid=trust-tab-requests-panel]")

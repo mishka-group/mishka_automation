@@ -9,7 +9,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   `history`, `levels` or `never` scrolls to it: the address gets the part's section as its
   `#hash` (`MishkaAutomationWeb.Trust.Parts.part_id/1`), which LiveView scrolls to the top of
   the page, so the old tab links still land with the part's head in view; on a fresh page once
-  the Requests list is drawn (`requests_drawn`), so the rows arriving above it move nothing.
+  the Requests rows (`requests_drawn`), the ladder and How levels work are in, so nothing that
+  arrives above the part moves it.
 
     * **The ladder** (`MishkaAutomationWeb.Trust.Parts.levels/1`): the workflows on each level,
       each a link to them, how many ask to climb each step (a link to Requests kept to that move),
@@ -91,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
+  alias Phoenix.LiveView.JS
 
   @drawer "trust-drawer"
   @rule_drawer "trust-rule-drawer"
@@ -159,26 +161,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   # address without the part's `#hash` (an old link, a chip of the page) is patched to carry it,
   # and LiveView scrolls the section the hash names to the top, its head under the jump bar. A
   # focus would bring a section taller than the screen to its middle, with its head out of view.
-  # On a fresh page the patch waits for the Requests list to be drawn (`requests_drawn`, sent by
-  # its template once its rows are in): scrolled sooner, the rows arriving above would push the
-  # part far down.
+  # Until the page is drawn (`drawn?/1`) the patch waits in `land`, which the render turns into a
+  # patch the browser makes (`#trust-land`) once it is: scrolled sooner, what arrives above would
+  # push the part far down.
   defp scrolled(socket, nil, _uri), do: assign(socket, :land, nil)
 
   defp scrolled(socket, tab, uri) do
     url = URI.parse(uri)
     land = URI.to_string(%URI{path: url.path, query: url.query, fragment: Parts.part_id(tab)})
 
-    case {connected?(socket) and url.fragment in [nil, ""], socket.assigns.drawn?} do
+    case {connected?(socket) and url.fragment in [nil, ""], drawn?(socket.assigns)} do
       {true, true} -> socket |> assign(:land, nil) |> push_patch(to: land, replace: true)
       {true, false} -> assign(socket, :land, land)
-      {false, _drawn?} -> socket
+      {false, _drawn?} -> assign(socket, :land, nil)
     end
   end
 
-  defp landed(%{assigns: %{land: nil}} = socket), do: socket
+  # Whether every part above another is in: the Requests rows (`requests_drawn`), the ladder and
+  # How levels work.
+  defp drawn?(%{drawn?: true, head: %AsyncResult{ok?: true}, month: %AsyncResult{ok?: true}}),
+    do: true
 
-  defp landed(%{assigns: %{land: land}} = socket),
-    do: socket |> assign(:land, nil) |> push_patch(to: land, replace: true)
+  defp drawn?(_assigns), do: false
 
   defp read_month(socket) do
     user = socket.assigns.current_user
@@ -233,14 +237,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   def handle_event("trust_" <> _name = event, params, socket),
     do: Decide.handle_event(event, params, socket)
 
-  def handle_event("requests_drawn", _params, socket) do
-    new_socket =
-      socket
-      |> assign(:drawn?, true)
-      |> landed()
-
-    {:noreply, new_socket}
-  end
+  def handle_event("requests_drawn", _params, socket),
+    do: {:noreply, assign(socket, :drawn?, true)}
 
   def handle_event("open", %{"what" => what, "key" => key}, socket) do
     new_socket =
@@ -555,7 +553,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       assign(assigns,
         head_words: Parts.head(assigns.drawer),
         asking: assigns.head.result && assigns.head.result.asking,
-        moves: (assigns.head.result && assigns.head.result.moves) || %{}
+        moves: (assigns.head.result && assigns.head.result.moves) || %{},
+        landing?: is_binary(assigns.land) and drawn?(assigns)
       )
 
     ~H"""
@@ -583,6 +582,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       </Components.page_head>
 
       <Parts.tab_bar tab={@tab} asking={@asking} />
+      <span
+        :if={@landing?}
+        id="trust-land"
+        hidden
+        phx-mounted={JS.patch(@land, replace: true)}
+      ></span>
 
       <Parts.levels head={@head} rule={@rule} />
 
