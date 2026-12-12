@@ -1161,11 +1161,17 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert has_element?(view, "[data-testid=chosen-missing]", "Still missing: ")
       view |> element("[data-testid=chosen-approve-anyway]") |> render_click()
+      assert has_element?(view, "[data-role=admin-question-reason]")
+      assert render(view) =~ "The history keeps your reason and these lines."
 
-      render_submit(view, "question_confirm", %{"reason" => ""})
+      view |> form("[data-role=admin-question] form", %{"reason" => ""}) |> render_submit()
+      assert has_element?(view, "[data-role=admin-question-reason]")
       assert level_of(ctx.workflow) == 2
 
-      render_submit(view, "question_confirm", %{"reason" => "Watched by hand this week"})
+      view
+      |> form("[data-role=admin-question] form", %{"reason" => "Watched by hand this week"})
+      |> render_submit()
+
       assert level_of(ctx.workflow) == 3
 
       assert [%{kind: :raised, anyway: "Watched by hand this week"}] =
