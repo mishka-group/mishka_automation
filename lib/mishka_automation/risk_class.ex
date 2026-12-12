@@ -48,10 +48,13 @@ defmodule MishkaAutomation.RiskClass do
       doc: "Whether a tool of these facts is of this class, when no plugin names its class."
   end
 
-  @doc "The key of the first class that claims `facts`, an extension's before the core's, or nil."
-  @spec classify(facts()) :: String.t() | nil
-  def classify(facts) do
-    case Enum.find(ordered(), & &1.claims?(facts)) do
+  @doc """
+  The key of the first class that claims `facts`, an extension's before the core's, or nil.
+  `classes` are the classes to ask (`ordered/0`), asked of the plugins once for many tools.
+  """
+  @spec classify(facts(), [module()]) :: String.t() | nil
+  def classify(facts, classes \\ ordered()) do
+    case Enum.find(classes, & &1.claims?(facts)) do
       nil -> nil
       module -> Plugins.key(module)
     end
@@ -61,7 +64,9 @@ defmodule MishkaAutomation.RiskClass do
   @spec known() :: [String.t()]
   def known, do: Enum.map(Plugins.all(:risk_classes), &Plugins.key/1)
 
-  defp ordered do
+  @doc "Every risk class, an extension's before the core's: what `classify/2` asks, in order."
+  @spec ordered() :: [module()]
+  def ordered do
     core = Plugins.core(:risk_classes)
     {_core, added} = :risk_classes |> Plugins.all() |> Enum.split_with(&(&1 in core))
     added ++ core

@@ -125,14 +125,15 @@ defmodule MishkaAutomation.Tools do
     action = action(operation.resource, operation.action)
     undo = undo(operation, names)
     risk = action |> risk(operation.action) |> undoable(undo)
+    app = app(operation.resource)
 
     %__MODULE__{
       name: operation.name,
       resource: operation.resource,
       action: operation.action,
       summary: operation.description || sentence(operation),
-      app: app(operation.resource),
-      source: source(operation.resource),
+      app: app,
+      source: source(app),
       risk: risk,
       locked?: risk == :person,
       default: default(risk),
@@ -146,8 +147,9 @@ defmodule MishkaAutomation.Tools do
 
   # Each tool's risk class: the class that claims it, then what the plugins answer, in one call.
   defp classed(tools) do
-    defaults = Map.new(tools, &{&1.name, RiskClass.classify(%{tool: &1})})
-    known = MapSet.new(RiskClass.known())
+    classes = RiskClass.ordered()
+    defaults = Map.new(tools, &{&1.name, RiskClass.classify(%{tool: &1}, classes)})
+    known = MapSet.new(classes, &MishkaAutomation.Plugins.key/1)
 
     risks =
       case MishkaInstaller.Event.Hook.call(Events.tool_risks(), %{risks: defaults}) do
@@ -195,17 +197,17 @@ defmodule MishkaAutomation.Tools do
   defp default(:person), do: :never
 
   defp app(nil), do: nil
-  defp app(resource), do: Application.get_application(resource)
+
+  defp app(resource),
+    do:
+      Spark.Dsl.Extension.get_persisted(resource, :otp_app) ||
+        Application.get_application(resource)
 
   defp source(nil), do: gettext("Mishka CMS")
+  defp source(:mishka_cms_core), do: gettext("Mishka CMS")
 
-  defp source(resource) do
-    case app(resource) do
-      nil -> gettext("Mishka CMS")
-      :mishka_cms_core -> gettext("Mishka CMS")
-      app -> app |> Atom.to_string() |> String.split("_") |> Enum.map_join(" ", &title/1)
-    end
-  end
+  defp source(app),
+    do: app |> Atom.to_string() |> String.split("_") |> Enum.map_join(" ", &title/1)
 
   defp title("cms"), do: "CMS"
   defp title(word), do: String.capitalize(word)
