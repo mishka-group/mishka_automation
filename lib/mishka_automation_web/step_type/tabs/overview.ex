@@ -72,10 +72,14 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
             {gettext("Open the full form")}
           </.link>
         </:tools>
-        <Parts.field_table
+        <.live_component
           :if={@record.fields != []}
-          rows={Enum.take(@record.fields, 4)}
-          needed={false}
+          module={MishkaGervaz.Table.Web.Live}
+          id={"step-type-fields-short-" <> @record.key}
+          resource={MishkaAutomation.StepTypeField}
+          view={:short}
+          current_user={@context[:actor]}
+          filters={%{step_type: @record.key, first: "4"}}
         />
         <Components.list_state
           :if={@record.fields == []}

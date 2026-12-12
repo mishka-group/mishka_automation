@@ -4,19 +4,23 @@
 
 defmodule MishkaAutomationWeb.StepType.Tabs.Form do
   @moduledoc """
-  The Its form tab of One step type (#63): every field of its settings form (field, kind, needed,
-  rule or help, `MishkaAutomation.StepType.Page.Fields`), "Try the form" and the line on the three
-  things every step has. A missing step type has no form yet.
+  The Its form tab of One step type (#63): every field of its settings form as a gervaz table
+  (`MishkaAutomation.StepTypeField`: field and its name in the settings, kind, needed, the value it
+  starts with, rule or help), "Try the form" and the line on the three things every step has. A
+  missing step type has no form yet.
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.StepTypeField
   alias MishkaAutomationWeb.Components
-  alias MishkaAutomationWeb.StepType.Parts
 
   @impl true
-  def update(assigns, socket), do: {:ok, assign(socket, record: assigns.record)}
+  def update(assigns, socket) do
+    new_socket = assign(socket, record: assigns.record, actor: assigns.context[:actor])
+    {:ok, new_socket}
+  end
 
   @impl true
   def render(%{record: %{missing?: true}} = assigns) do
@@ -62,12 +66,12 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Form do
             {gettext("Try the form")}
           </Components.action_button>
         </:tools>
-        <Parts.field_table :if={@record.fields != []} rows={@record.fields} />
-        <Components.list_state
-          :if={@record.fields == []}
-          status={:empty}
-          title={gettext("No settings")}
-          text={gettext("A step of this type has nothing to set up.")}
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={"step-type-fields-" <> @record.key}
+          resource={StepTypeField}
+          current_user={@actor}
+          filters={%{step_type: @record.key}}
         />
         <p class="m-0 border-t border-[#f0efea] px-5 py-3 text-xs font-medium text-[#6f6d68]">
           {gettext(

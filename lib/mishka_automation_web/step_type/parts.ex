@@ -267,44 +267,54 @@ defmodule MishkaAutomationWeb.StepType.Parts do
     """
   end
 
-  @doc "The table of a settings form's fields, `rows` from `MishkaAutomation.StepType.Page.Fields`."
-  attr(:rows, :list, required: true)
-  attr(:needed, :boolean, default: true, doc: "whether to show the column \"Needed\"")
-
-  def field_table(assigns) do
-    assigns =
-      assign(
-        assigns,
-        :cols,
-        if(assigns.needed,
-          do: "grid-cols-[minmax(0,1fr)_130px_70px_minmax(0,1.6fr)]",
-          else: "grid-cols-[minmax(0,1fr)_130px_minmax(0,1.6fr)]"
-        )
-      )
+  @doc "A settings field's cell (`MishkaAutomation.StepTypeField`): its label, a star when needed, and its name in the settings."
+  def field_cell(record) do
+    assigns = %{record: record}
 
     ~H"""
-    <div class="overflow-x-auto">
-      <div class="min-w-[560px]" role="table">
-        <Components.list_head cols={@cols}>
-          <span>{gettext("Field")}</span>
-          <span>{gettext("Kind")}</span>
-          <span :if={@needed}>{gettext("Needed")}</span>
-          <span>{gettext("Rule or help")}</span>
-        </Components.list_head>
-        <Components.list_row :for={row <- @rows} cols={@cols} data-testid="step-type-field">
-          <span class="truncate text-[12.5px] font-semibold text-[#17161a]">
-            {row.label}{if !@needed and row.required, do: " *"}
-          </span>
-          <span class="text-xs font-medium text-[#6f6d68]">{row.kind}</span>
-          <span :if={@needed}>
-            <Components.chip>
-              {if row.required, do: gettext("Yes"), else: gettext("No")}
-            </Components.chip>
-          </span>
-          <span class="text-xs font-medium text-[#6f6d68]">{row.rule}</span>
-        </Components.list_row>
-      </div>
-    </div>
+    <span class="flex min-w-0 flex-col gap-0.5" data-testid="step-type-field">
+      <span class="truncate text-[12.5px] font-semibold text-[#17161a]">
+        {@record.label}<span :if={@record.required} class="ms-0.5 text-[#c8546d]">*</span>
+      </span>
+      <code class="truncate font-mono text-[11px] text-[#8a877f]">{@record.name}</code>
+    </span>
+    """
+  end
+
+  @doc "A settings field's kind, in words."
+  def kind_cell(record) do
+    assigns = %{record: record}
+
+    ~H"""
+    <span class="text-xs font-medium text-[#6f6d68]">{@record.kind}</span>
+    """
+  end
+
+  @doc "Whether a settings field is needed."
+  def needed_cell(record) do
+    assigns = %{record: record}
+
+    ~H"""
+    <Components.chip>{if @record.required, do: gettext("Yes"), else: gettext("No")}</Components.chip>
+    """
+  end
+
+  @doc "The value a settings field starts with, or a dash when it starts empty."
+  def default_cell(record) do
+    assigns = %{record: record}
+
+    ~H"""
+    <code :if={@record.default} class="font-mono text-[11.5px] text-[#3a382f]">{@record.default}</code>
+    <span :if={!@record.default} class="text-xs font-medium text-[#a8a5a0]">{gettext("Empty")}</span>
+    """
+  end
+
+  @doc "A settings field's rule or help."
+  def rule_cell(record) do
+    assigns = %{record: record}
+
+    ~H"""
+    <span class="text-xs font-medium text-[#6f6d68]">{@record.rule}</span>
     """
   end
 end

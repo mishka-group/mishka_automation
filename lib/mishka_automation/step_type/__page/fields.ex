@@ -7,7 +7,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   The fields of a step type's settings form as the One step type page lists them (#63, "Its
   form"): one row per key the builder's Setup draws (`MishkaAutomation.Builder.Typed.setup_keys/1`,
   from the settings' guarded_struct or the type's own `setup_keys/0`), each with its kind in words,
-  whether it is needed, and its rule or help: its own words, else its choices (a field the builder
+  whether it is needed, the value it starts with, and its rule or help: its own words, else its choices (a field the builder
   draws as a pick), else a range or longest text read from the field's derives, else its default.
   A step type with no settings has no rows.
   """
@@ -23,6 +23,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
           label: String.t(),
           kind: String.t(),
           required: boolean(),
+          default: String.t() | nil,
           rule: String.t()
         }
 
@@ -51,6 +52,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
         label: to_string(Keyword.get(key, :label) || name),
         kind: kind(Keyword.get(key, :type), Keyword.get(key, :options, [])),
         required: Keyword.get(key, :required, false) == true,
+        default: shown_default(Keyword.get(key, :placeholder)),
         rule: rule(Map.get(ops, name, %{}), key)
       }
     end)
@@ -224,6 +226,9 @@ defmodule MishkaAutomation.StepType.Page.Fields do
 
   defp option({label, _value}), do: to_string(label)
   defp option(value), do: to_string(value)
+
+  defp shown_default(value) when value in [nil, "", "%{}", "[]"], do: nil
+  defp shown_default(value), do: to_string(value)
 
   defp default(value) when value in [nil, "", "%{}", "[]"], do: nil
   defp default(value), do: gettext("By default %{value}", value: value)

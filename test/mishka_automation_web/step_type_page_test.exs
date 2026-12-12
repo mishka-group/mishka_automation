@@ -219,7 +219,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=form")
 
-    assert has_element?(view, "[data-testid=step-type-field]", "Warehouse API")
+    assert has_element?(view, "[id^=step-type-fields-]", "Warehouse API")
   end
 
   test "its form lists every field of its shape; Used by and Hooks read theirs", ctx do
@@ -232,8 +232,8 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert fields != []
     assert view |> render() |> count("data-testid=\"step-type-field\"") == length(fields)
     assert has_element?(view, "[data-testid=record-tabs-form-count]", "#{length(fields)}")
-    assert has_element?(view, "[data-testid=step-type-field]", "From 100 to 60000")
-    assert has_element?(view, "[data-testid=step-type-field]", "At most 20 items")
+    assert has_element?(view, "[id^=step-type-fields-]", "From 100 to 60000")
+    assert has_element?(view, "[id^=step-type-fields-]", "At most 20 items")
     refute render(view) =~ "By default %{}"
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=used")
