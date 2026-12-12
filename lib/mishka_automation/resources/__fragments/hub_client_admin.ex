@@ -82,6 +82,12 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       validate {TenantContext, require_master: true}
       prepare MishkaAutomation.Resources.Preparations.HubClientRows
     end
+
+    read :master_of_calls do
+      description "The clients of calls on any site, by the calls' rows: a master's call log on All sites."
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+    end
   end
 
   validations do

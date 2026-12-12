@@ -28,8 +28,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     * New access key (the hub's keys area) opens a window with the key form; once saved, a drawer
       shows the clear key once, with Copy and "I saved it". Closing it drops the key from the page:
       it is never shown again, anywhere.
-    * Add a server, OAuth clients and Per-user sign-ins open a drawer saying what they will be and
-      the issue they are planned in (#183, #175); nothing made up stands in for them.
+    * Add a server and Per-user sign-ins open a drawer saying what they will be and the issue they
+      are planned in (#183); nothing made up stands in for them. OAuth clients says how an agent
+      signs in (#175).
     * A tool group opens its drawer: its address with Copy, what it is for and what its list costs.
     * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
     * Connected now / All and the servers' All / Inside / Outside are in the address
@@ -633,10 +634,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp more("oauth"),
     do: %{
       key: "oauth",
-      issue: 175,
       text:
         gettext(
-          "An agent signs in as a person in a browser on their machine, and no key is stored. None has signed in here yet: the sign-in is not open yet."
+          "An agent signs in as a person in a browser on their machine, and no key is stored. The person approves it on the site's consent page each time; it then shows under Clients as an agent, and Revoke ends its sign-in at once."
         )
     }
 
@@ -693,7 +693,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     do: %{title: gettext("A call through the hub"), sub: nil, icon: "data"}
 
   defp drawer_words({:more, "oauth"}, _hub, _origin),
-    do: %{title: gettext("OAuth clients"), sub: gettext("Not open yet"), icon: "lock"}
+    do: %{title: gettext("OAuth clients"), sub: nil, icon: "lock"}
 
   defp drawer_words({:more, "sign_ins"}, _hub, _origin),
     do: %{title: gettext("Per-user sign-ins"), sub: gettext("Not open yet"), icon: "users"}

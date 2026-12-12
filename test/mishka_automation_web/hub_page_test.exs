@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {{:ok, %{clients: %{all: 6}}}, many} = queries(read)
 
       assert length(many) == length(few)
-      assert length(few) <= 4
+      assert Enum.drop(few, 4) == [], "more than 4 queries: #{inspect(few)}"
     end
 
     test "Clients keeps to the site: another site's key is never listed", ctx do
@@ -219,6 +219,16 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-call-line]", "ci-read")
     end
 
+    test "a master on All sites reads every site's calls with their clients", ctx do
+      Call.run(caller(ctx.key, ctx.site_admin), "nothing:here:at_all", %{})
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+
+      assert has_element?(view, "[data-testid=hub-call-row]", "nothing:here:at_all")
+      assert has_element?(view, "[data-testid=hub-call-line]", "ci-read")
+    end
+
     test "a call opens its drawer with what it kept", ctx do
       Call.run(caller(ctx.key, ctx.site_admin), "nothing:here:at_all", %{})
       [call] = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
@@ -237,13 +247,15 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-drawer-group]", "http://localhost/mcp/read")
     end
 
-    test "Outside servers and OAuth clients say where they are planned, nothing made up", ctx do
+    test "Outside servers say where they are planned, and OAuth clients how an agent signs in",
+         ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, servers: "out")
       assert has_element?(view, "[data-testid=hub-servers-outside-empty]", "#183")
       refute has_element?(view, "[data-testid=hub-server-row]")
 
       view |> element("[data-testid=hub-more-oauth]") |> render_click()
-      assert has_element?(view, "[data-testid=hub-drawer-oauth]", "#175")
+      assert has_element?(view, "[data-testid=hub-drawer-oauth]", "consent page")
+      refute has_element?(view, "[data-testid=hub-drawer-oauth]", "Planned in issue")
     end
 
     test "Find, describe, call runs a tool through the door as the person, read only", ctx do

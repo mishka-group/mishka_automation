@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
   newest first, kept to one client (`client_id`), one tool (`tool`) or one outcome (`outcome`,
   one of `MishkaAutomation.HubCall.outcomes/0`; another word reads nothing) when given, and what a
   line draws: its client's name and whom it acted as, in one site as the reader may see them
-  (`user_text`), on All sites the account itself.
+  (`user_text`), on All sites the account itself and the client by `HubClient :master_of_calls`.
   """
 
   use Ash.Resource.Preparation
@@ -24,7 +24,9 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
     |> tool(Ash.Query.get_argument(query, :tool))
     |> outcome(Ash.Query.get_argument(query, :outcome))
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
-    |> Ash.Query.load([client: client_fields()] ++ who(query.tenant, context.actor))
+    |> Ash.Query.load(
+      [client: client_fields(query.tenant, context.actor)] ++ who(query.tenant, context.actor)
+    )
   end
 
   defp client(query, nil), do: query
@@ -43,7 +45,16 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
     end
   end
 
-  defp client_fields, do: HubClient |> Ash.Query.select([:id, :site_id, :name, :kind])
+  # On All sites (no tenant) a client of any site is read by the master's own read, as its call is.
+  defp client_fields(nil, actor),
+    do:
+      HubClient
+      |> Ash.Query.for_read(:master_of_calls, %{}, actor: actor)
+      |> Ash.Query.select(fields())
+
+  defp client_fields(_site, _actor), do: Ash.Query.select(HubClient, fields())
+
+  defp fields, do: [:id, :site_id, :name, :kind]
 
   defp who(nil, %{site_id: nil}), do: [user: [:email, :name]]
   defp who(_site, _reader), do: [:user_text]
