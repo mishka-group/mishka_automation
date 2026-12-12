@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @event [:mishka_cms, :automation_hub, :catalog]
   @facts [:group, :open_to, :summary, :needs]
+  @own [:get_by, :fixed, :default]
   @found 20
 
   @doc "The telemetry event of the catalogue, see the moduledoc."
@@ -62,7 +63,12 @@ defmodule MishkaAutomation.Hub.Catalog do
     names = MapSet.new(operations, & &1.name)
     declared = declared()
     {facts, added} = Enum.split_with(declared, &MapSet.member?(names, &1.name))
-    by_name = Map.new(facts ++ added, &{&1.name, &1})
+
+    by_name =
+      Map.new(
+        Enum.map(facts, &{&1.name, Map.take(&1, @facts)}) ++
+          Enum.map(added, &{&1.name, Map.take(&1, @facts ++ @own)})
+      )
 
     (operations ++ Enum.flat_map(added, &operation/1))
     |> Enum.filter(&callable?(&1.resource, &1.action))
@@ -279,7 +285,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp callable?(_resource, _action), do: false
 
   defp build(tool, facts) do
-    case tool |> Tool.fields() |> Map.merge(Map.take(facts, @facts)) |> Tool.builder() do
+    case tool |> Tool.fields() |> Map.merge(facts) |> Tool.builder() do
       {:ok, built} ->
         [built]
 

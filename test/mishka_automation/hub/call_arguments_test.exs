@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.Hub.CallArgumentsTest do
   @moduledoc """
   What `describe_tool` tells a client to send is what `call_tool` takes: every read tool's schema
-  names `filter`, `sort`, `limit`, `offset` and `result_type`, and a call with each of them
-  answers; an action's inputs travel under `"input"` and a record to change by its `"id"`. A
+  names `filter`, `sort`, `limit`, `offset` and `result_type` (a read of one record, its `get_by`
+  fields instead), and a call with each of them answers; an action's inputs travel under `"input"` and a record to change by its `"id"`. A
   failed call answers a short sentence, never the error's text with its stack.
   """
   # The test's tools are plugins on global events, and the settings cache is the node's.
@@ -36,7 +36,11 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     do: tool |> Tool.ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
 
   defp reads(caller),
-    do: Enum.filter(Catalog.for(caller, "all"), &(&1.risk == :read and read_action?(&1)))
+    do:
+      Enum.filter(
+        Catalog.for(caller, "all"),
+        &(&1.risk == :read and &1.get_by == [] and read_action?(&1))
+      )
 
   defp read_action?(tool),
     do: Ash.Resource.Info.action(tool.resource, tool.action).type == :read

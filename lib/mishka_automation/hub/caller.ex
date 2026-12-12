@@ -14,7 +14,11 @@ defmodule MishkaAutomation.Hub.Caller do
       which a tool's action reads as `context.shared.hub.client_name` (the builder's History);
     * `group`: the key of the group the client may use;
     * `read_only`: a read-only client finds and calls only tools that read;
-    * `calls_a_minute`: the client's limit (`MishkaAutomation.Hub.Call`).
+    * `calls_a_minute`: the client's limit (`MishkaAutomation.Hub.Call`);
+    * `origin`: the run a call comes from, when a workflow's own step calls the hub
+      (`MishkaAutomation.Engine.Origin`); nil for an agent outside. Every call carries it as
+      `context.shared.automation_origin`, so a run it starts keeps its place in the chain and
+      the loop guard holds (`MishkaAutomation.Resources.Changes.HubStart`).
   """
 
   use GuardedStruct
@@ -29,6 +33,7 @@ defmodule MishkaAutomation.Hub.Caller do
     field :group, String.t(), enforce: true, derives: "validate(string, max_len=40)"
     field :read_only, boolean(), default: true, derives: "validate(boolean)"
     field :calls_a_minute, integer(), default: 60, derives: "validate(integer, min_len=1)"
+    field :origin, map(), derives: "validate(optional=[map])"
   end
 
   @doc """

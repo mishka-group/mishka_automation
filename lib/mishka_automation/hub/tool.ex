@@ -42,7 +42,16 @@ defmodule MishkaAutomation.Hub.Tool do
       needs the whole dashboard (`admin:dashboard:*`) and a `:site_user` tool nothing more than a
       signed-in user of the site;
     * `source` and `app`: the title and the OTP application of its resource; a tool of an
-      application that is off on the site is not offered there.
+      application that is off on the site is not offered there;
+    * `get_by`: for a read of one record, the fields a caller names it by (`[:id]`): the call
+      takes them beside `input` and answers that one record, or not found;
+    * `fixed`: inputs the tool always sends and a caller cannot change, left out of what
+      `describe_tool` shows (`%{"sandbox" => true}` makes a start a try in the sandbox).
+
+  `get_by`, `fixed` and `default` are a new tool's own; a map that names an operation adds only
+  `group`, `open_to`, `summary` and `needs`, and keeps the Library's `default`. A new tool is not
+  in the Library, so its `default` is what a site gets until it sets the tool's policy
+  (`MishkaAutomation.Settings.StandIns.set_tool_policy/4`); Never still hides it.
   """
 
   use GuardedStruct
@@ -69,6 +78,8 @@ defmodule MishkaAutomation.Hub.Tool do
     field :needs, list(String.t()), default: [], derives: "validate(list)"
     field :source, String.t(), derives: "validate(optional=[string, max_len=120])"
     field :app, atom(), derives: "validate(optional=[atom])"
+    field :get_by, list(atom()), default: [], derives: "validate(list)"
+    field :fixed, map(), default: %{}, derives: "validate(map)"
   end
 
   @doc """
@@ -76,7 +87,7 @@ defmodule MishkaAutomation.Hub.Tool do
   (`AshAi.Tools.parameter_schema/2`) and the door runs it (`AshAi.Tools.execute/4`), so what a
   client is told to send is exactly what a call takes: an action's inputs under `"input"`, a
   record to change by its `"id"`, and a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and
-  `"result_type"`.
+  `"result_type"`; a tool with `get_by` takes those fields beside `"input"` instead.
   """
   @spec ash_tool(t()) :: struct()
   def ash_tool(%__MODULE__{} = tool),
@@ -89,9 +100,51 @@ defmodule MishkaAutomation.Hub.Tool do
       load: [],
       arguments: [],
       identity: nil,
-      get_by: nil,
+      get_by: if(tool.get_by == [], do: nil, else: tool.get_by),
       read_action: nil
     }
+
+  @doc """
+  The input schema `describe_tool` answers for `tool`: the Ash AI tool's
+  (`AshAi.Tools.parameter_schema/2`) without the inputs the tool fixes.
+  """
+  @spec schema(t()) :: map()
+  def schema(%__MODULE__{} = tool) do
+    schema = tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
+
+    case tool |> fixed() |> Map.keys() do
+      [] ->
+        schema
+
+      keys ->
+        update_in(schema, ["properties", "input"], fn input ->
+          input
+          |> Map.update("properties", %{}, &Map.drop(&1, keys))
+          |> Map.update("required", [], &(&1 -- keys))
+        end)
+    end
+  end
+
+  @doc "The arguments a call of `tool` runs with: the caller's `args`, the tool's fixed inputs over them."
+  @spec args(t(), map()) :: map()
+  def args(%__MODULE__{fixed: fixed}, args) when map_size(fixed) == 0, do: args
+
+  def args(%__MODULE__{} = tool, args) do
+    fixed = fixed(tool)
+
+    input =
+      case args["input"] do
+        %{} = given -> Map.merge(given, fixed)
+        _none -> fixed
+      end
+
+    Map.put(args, "input", input)
+  end
+
+  @doc "The inputs `tool` fixes, by their names as a call sends them."
+  @spec fixed(t()) :: %{String.t() => term()}
+  def fixed(%__MODULE__{fixed: fixed}),
+    do: Map.new(fixed, fn {key, value} -> {to_string(key), value} end)
 
   @doc "The fields of a tool of the Library (`MishkaAutomation.Tools`), to build a hub tool from."
   @spec fields(MishkaAutomation.Tools.t()) :: map()

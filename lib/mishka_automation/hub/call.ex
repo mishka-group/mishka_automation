@@ -249,25 +249,30 @@ defmodule MishkaAutomation.Hub.Call do
     context = %{
       actor: caller.user,
       tenant: caller.site_id,
-      context: %{
-        shared: %{
-          hub: %{
-            client_id: caller.client_id,
-            client_name: caller.client_name || gettext("Agent"),
-            group: caller.group,
-            read_only: caller.read_only
-          }
-        }
-      }
+      context: %{shared: shared(caller)}
     }
 
     action = Ash.Resource.Info.action(tool.resource, tool.action)
 
     tool
     |> Tool.ash_tool()
-    |> AshAi.Tools.execute(bounded(action, args), context)
+    |> AshAi.Tools.execute(bounded(action, Tool.args(tool, args)), context)
     |> decoded()
     |> shaped(action, tool, args)
+  end
+
+  defp shared(caller) do
+    hub = %{
+      client_id: caller.client_id,
+      client_name: caller.client_name || gettext("Agent"),
+      group: caller.group,
+      read_only: caller.read_only
+    }
+
+    case caller.origin do
+      nil -> %{hub: hub}
+      origin -> %{hub: hub, automation_origin: origin}
+    end
   end
 
   defp decoded({:ok, json, raw}) when is_binary(json), do: {:ok, Jason.decode!(json), raw}
@@ -281,6 +286,9 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp limit(asked) when is_integer(asked) and asked >= 0, do: min(asked, @limit)
   defp limit(_asked), do: @limit
+
+  defp shaped({:ok, %{} = record, _raw}, %{type: :read}, %Tool{get_by: [_ | _]}, _args),
+    do: {:ok, {:ok, %{"record" => record}}, %{count: 1}}
 
   defp shaped({:ok, records, _raw}, %{type: :read}, _tool, args) when is_list(records) do
     shown = Enum.take(records, limit(args["limit"]))

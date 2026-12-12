@@ -67,7 +67,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp listed(tool),
     do: %{"name" => tool.name, "summary" => tool.summary, "risk" => to_string(tool.risk)}
 
-  defp described(tool), do: tool |> listed() |> Map.put("arguments", schema(tool))
+  defp described(tool), do: tool |> listed() |> Map.put("arguments", Tool.schema(tool))
 
   defp ran({:ok, %{result: result, log: log, calls: calls}}),
     do: %{"status" => "ok", "result" => result, "log" => log, "calls" => calls}
@@ -101,9 +101,6 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     }
 
   defp ran({:refused, reason}), do: refused(reason)
-
-  defp schema(%Tool{} = tool),
-    do: tool |> Tool.ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
 
   defp said({:ok, result}), do: %{"status" => "ok", "result" => result}
 
