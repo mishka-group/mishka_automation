@@ -11,6 +11,7 @@ on. Every snippet below ran as a test before it was written here.
 | `MishkaAutomation.Test.Case` | `use` it: a sandboxed database per test, the rows and the helpers below |
 | `MishkaAutomation.Test.StepTypeCase` | one `use` line checks a step type's contract |
 | `MishkaAutomation.Test.PluginCase` | one `use` line checks a plugin of any other kind |
+| `MishkaAutomation.Test.HubPageCase` | draws a section of the MCP hub's pages for a master and a site admin |
 | `MishkaAutomation.Test.Factory` | `create_project!/2`, `create_workflow!/2`, `published_workflow!/2`, `start_run!/2`, `live_workflow/2` |
 | `MishkaAutomation.Test.Engine` | `drain/1` runs the engine's queued jobs, `step_runs/2` reads what a run did, `crash_after_step/2` kills a run's job once its first step answered (a step run again) |
 | helpers of `Test.Case` | `automation_site/1`, `opts/1,2`, `plug_in/2,3`, `stub_net/1`, `watch_telemetry/1`, `queries/1` |
@@ -411,6 +412,41 @@ workflows with no listener: Automation taps it while an active trigger names it
 (`MishkaAutomation.Triggers.Taps`). `taps_test.exs` shows the test: a module in `test/support`
 that fires its events (`MishkaAutomation.Test.ProbeShop`), a workflow listening on one, and the
 tap's telemetry (`Taps.heard_event/0`) waited on before the jobs are drained.
+
+## A section of the MCP hub's pages
+
+The MCP hub (`automation.hub`), one client of it (`automation.hub.client`) and one tool of the
+Library (`automation.tool`) are built of parts on the core's `"dashboard:page_parts"` event, the
+hub's own included (`MishkaAutomation.Hooks.HubPage`). An extension adds a `:panel` section, a
+client `:tab` or a `:header_action` with a hook, and checks it with `MishkaAutomation.Test.HubPageCase`:
+
+```elixir
+defmodule MyExtension.HubSectionTest do
+  use MishkaAutomation.Test.HubPageCase,
+    endpoint: MyExtension.TestEndpoint,
+    plugin: MyExtension.HubSection
+
+  test "my section is on the hub for both", ctx do
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_hub(conn)
+      assert has_element?(view, "[data-testid=my-orders]")
+    end
+  end
+
+  test "my tab is on one client", ctx do
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "orders")
+    assert has_element?(view, "[data-testid=my-orders-tab]")
+  end
+end
+```
+
+The setup serves the CMS on `localhost`, marks Automation installed, registers the plugin, and
+hands the test the `site`, a `master` (`master_conn`, the site picked) and a `site_admin`
+(`site_admin_conn`, the hub's areas), and an access key of the site, `key`, made through
+`:issue` (`MishkaAutomation.Dev.Generator.hub_key/1`; `hub_key!/2` makes more). `open_hub/1..4`
+waits for the page's reads and the gervaz tables inside them, so the test sees what a person
+sees. A page test serves `localhost`, which the node caches: the module runs on its own
+(`async: false`). The hub's own tests use it: `test/mishka_automation_web/hub_page_plugin_test.exs`.
 
 ## Rules the kit keeps
 

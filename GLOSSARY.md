@@ -557,6 +557,22 @@ the site's policy, the checks, Ask first, the action as the caller's person, and
 (`MishkaAutomation.HubCall`).
 _Avoid_: gateway, proxy, dispatcher
 
+**Hub page**:
+The MCP hub's admin page (`/admin/dashboard/automation/hub`, `MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index`):
+its address card, Clients, tool groups, servers, workflow tools, the live call log and Try it,
+each a `:panel` part of `automation.hub` that a plugin adds to, hides or moves.
+_Avoid_: MCP settings, hub dashboard
+
+**Section**:
+One `:panel` part of a hub page on `"dashboard:page_parts"`, the hub's own and an extension's
+alike; `"hub:sections"` decides which are drawn and in what order.
+_Avoid_: widget, card (a card is how a section may look)
+
+**Try it**:
+The hub page's Find, describe, call (`MishkaAutomationWeb.Hub.Tryout`): the three fixed tools run
+as the person on the page, read only, logged like an agent's call under the client "Try it".
+_Avoid_: playground, sandbox (a sandbox is a run's dry run)
+
 **Fixed tools**:
 The six MCP tools an agent sees at `/mcp/<group>` in search mode (`MishkaAutomation.HubDoor`):
 `find_tools`, `describe_tool`, `call_tool`, `decision_status`, `lua_docs`, `lua_eval` (the last
