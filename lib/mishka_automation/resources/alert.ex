@@ -172,7 +172,7 @@ defmodule MishkaAutomation.Alert do
           collapsed true
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Quiet hours") end
+            class ~S"m-0 border-0 p-0 [form:has(input[data-customizes=quiet\_window]:not(:checked))_&]:hidden"
             columns 2
           end
         end
@@ -695,11 +695,13 @@ defmodule MishkaAutomation.Alert do
   @doc """
   The quiet window the alert's form holds now, in words, for its toggle ("Quiet between 22:00
   and 07:00, on weekdays"): `MishkaAutomation.Alert.Watch.quiet_words/1` of the form's values, the
-  defaults for those it does not hold or holds in a shape that is not yet a time or a day.
+  defaults for those it does not hold or holds in a shape that is not yet a time or a day. While
+  the toggle is off it says the alert tells at any hour.
   """
   @spec quiet_label(map()) :: String.t()
   def quiet_label(state) do
     Watch.quiet_words(%{
+      quiet: form_value(state, :quiet, &on?/1),
       quiet_from: form_value(state, :quiet_from, &time/1),
       quiet_to: form_value(state, :quiet_to, &time/1),
       quiet_days: form_value(state, :quiet_days, &days/1),
@@ -711,6 +713,9 @@ defmodule MishkaAutomation.Alert do
     do: form |> Phoenix.HTML.Form.input_value(field) |> cast.()
 
   defp form_value(_state, _field, _cast), do: nil
+
+  defp on?(value) when value in [false, "false"], do: false
+  defp on?(_value), do: true
 
   defp time(%Time{} = time), do: time
 

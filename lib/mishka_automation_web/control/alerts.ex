@@ -470,7 +470,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     """
   end
 
-  defp quiet_hours(%{quiet: false}), do: gettext("Off")
+  defp quiet_hours(%{quiet: false} = alert), do: Watch.quiet_words(alert)
 
   defp quiet_hours(alert),
     do: gettext("%{window}; sent in one message after", window: Watch.quiet_words(alert))

@@ -360,5 +360,16 @@ defmodule MishkaAutomation.AlertTest do
              }) ==
                "Quiet all day, on Mon, Sun"
     end
+
+    test "says it tells at any hour when quiet hours are off, whatever window it holds" do
+      for alert <- [
+            %{quiet: false},
+            %{quiet: false, quiet_from: ~T[23:00:00], quiet_to: ~T[06:00:00]}
+          ] do
+        assert Watch.quiet_words(alert) == "No quiet hours: it tells at any hour"
+      end
+
+      assert Watch.quiet_words(%{quiet: true}) == "Quiet between 22:00 and 07:00"
+    end
   end
 end

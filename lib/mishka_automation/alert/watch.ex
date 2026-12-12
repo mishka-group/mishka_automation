@@ -169,8 +169,11 @@ defmodule MishkaAutomation.Alert.Watch do
   The alert's quiet window in words, as its form's toggle and its drawer say it: "Quiet between
   22:00 and 07:00", with its days when they are not every day ("on weekdays", "on Mon, Wed") and
   its last day when it has one ("until 31 Dec 2026"); "Quiet all day" when it starts as it ends.
+  An alert with `quiet: false` has no window to read: it says it tells at any hour.
   """
   @spec quiet_words(map()) :: String.t()
+  def quiet_words(%{quiet: false}), do: gettext("No quiet hours: it tells at any hour")
+
   def quiet_words(alert) do
     window = window(alert)
 

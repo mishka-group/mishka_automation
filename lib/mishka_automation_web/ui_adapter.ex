@@ -442,7 +442,11 @@ defmodule MishkaAutomationWeb.UIAdapter do
       window as the form holds it now ("Quiet between 23:00 and 06:00, on weekdays");
     * `customize`: the name of a collapsed group of the same form; the card then ends in a
       "Customize" press that opens and closes that group (`Phoenix.LiveView.JS`), above the
-      switch, so pressing it never flips the toggle.
+      switch, so pressing it never flips the toggle. The group has no label of its own (a
+      collapsible group without one draws no summary), so this press is the only way to open it.
+      While the switch is off the press is hidden, and the group names the switch it hangs on
+      (`input[data-customizes=<group>]`) in its `ui` `class` to hide itself with it, its fields
+      still in the form so what was picked is kept.
   """
   def toggle_input(%{label: label} = assigns) when is_binary(label) and label != "" do
     extra = Map.get(assigns, :extra) || %{}
@@ -472,6 +476,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
         disabled={@disabled}
         role="switch"
         aria-checked={to_string(@checked)}
+        data-customizes={@customize && @customize.group}
         class="peer absolute inset-0 z-[1] m-0 size-full cursor-pointer appearance-none rounded-[12px] opacity-0 disabled:cursor-not-allowed"
       />
       <span
@@ -500,7 +505,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
         type="button"
         data-role="automation-toggle-customize"
         data-testid="automation-toggle-customize"
-        class="relative z-[2] flex-none cursor-pointer rounded-[9px] border border-[#e2e0d9] bg-white px-[11px] py-1.5 text-[12px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc] focus-visible:ring-2 focus-visible:ring-[#c3c1f0] focus-visible:outline-none"
+        class="relative z-[2] hidden flex-none cursor-pointer rounded-[9px] border border-[#e2e0d9] bg-white px-[11px] py-1.5 text-[12px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc] focus-visible:ring-2 focus-visible:ring-[#c3c1f0] focus-visible:outline-none peer-checked:block"
         phx-click={JS.toggle_attribute({"open", ""}, to: @customize.to)}
       >
         {gettext("Customize")}
@@ -517,7 +522,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
   defp toggle_label(_extra, field_label), do: field_label
 
   defp customize(%{customize: group}, form_id) when is_atom(group) and is_binary(form_id),
-    do: %{to: "##{form_id}-form [data-group=#{group}] details"}
+    do: %{group: group, to: "##{form_id}-form [data-group=#{group}] details"}
 
   defp customize(_extra, _form_id), do: nil
 

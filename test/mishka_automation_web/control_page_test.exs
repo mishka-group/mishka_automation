@@ -1315,6 +1315,73 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert render(view) =~ "Quiet between 23:30 and 06:00, on weekdays, until #{until}"
     end
 
+    for role <- [:site_admin, :master] do
+      test "Quiet hours as #{role}: Customize is the one press that opens the window, and the label follows the switch",
+           ctx do
+        user =
+          case unquote(role) do
+            :site_admin -> ctx.admin
+            :master -> create_user_with_permissions!(["admin:dashboard:*"])
+          end
+
+        view = open(user)
+        view |> element("[data-testid=control-new-alert]") |> render_click()
+
+        group = "#control-alert-form-1-form [data-group=quiet_window]"
+        switch = "#control-alert-window input[role=switch][data-customizes=quiet_window]"
+
+        # One press: the group draws no heading to open it, only the hidden summary.
+        assert has_element?(view, "#{group} summary[data-role=gervaz-group-headless]")
+        assert text(view, "#{group} summary") == ""
+        refute text(view, group) =~ "Quiet hours"
+        assert [_one] = all(view, "[data-testid=automation-toggle-customize]", "phx-click")
+
+        # While the switch is off the press and the group go with it (CSS on the switch), and the
+        # label says it tells at any hour; the window the person picked stays in the form.
+        assert all(view, group <> " > fieldset", "class") |> hd() =~
+                 "data-customizes=quiet\\_window"
+
+        assert all(view, "[data-testid=automation-toggle-customize]", "class") |> hd() =~
+                 "peer-checked:block"
+
+        assert has_element?(view, switch)
+        assert text(view, @quiet_label) == "Quiet between 22:00 and 07:00"
+
+        window = %{"quiet_from" => "23:30", "quiet_to" => "06:00"}
+        view |> form("#control-alert-form-1-form") |> render_change(%{"form" => window})
+
+        view
+        |> form("#control-alert-form-1-form")
+        |> render_change(%{"form" => %{"quiet" => "false"}})
+
+        assert text(view, @quiet_label) == "No quiet hours: it tells at any hour"
+        assert all(view, "#control-alert-window input[type=time]", "value") == ["23:30", "06:00"]
+
+        view
+        |> form("#control-alert-form-1-form")
+        |> render_change(%{"form" => %{"quiet" => "true"}})
+
+        assert text(view, @quiet_label) == "Quiet between 23:30 and 06:00"
+      end
+    end
+
+    test "An alert with Quiet hours off says it tells at any hour, in its drawer too", ctx do
+      view = open(ctx.admin)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+
+      view
+      |> form("#control-alert-form-1-form")
+      |> render_submit(%{"form" => alert_values(%{"quiet" => "false"})})
+
+      assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      refute alert.quiet
+
+      render_async(view)
+      view |> element(chip(view, alert)) |> render_click()
+      assert render(view) =~ "No quiet hours: it tells at any hour"
+      refute render(view) =~ "sent in one message after"
+    end
+
     test "Tell offers a site admin only their site's people, each as name, email and site", ctx do
       create_user!(site_id: ctx.site.id, email: "lena.fischer@site.test")
       create_user_with_permissions!(["admin:dashboard:*"], email: "boss@master.test")
