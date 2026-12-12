@@ -74,8 +74,8 @@ defmodule MishkaAutomation.Hub.LuaTest do
       lua_eval(writer(ctx), ~S"""
       local all = hub.call("hub_test:project:read", {})
       local mine = hub.call("hub_test.my_projects")
-      print("read " .. all.count)
-      return { all = all.count, mine = mine.records[1].name }
+      print("read " .. #all.records)
+      return { all = #all.records, mine = mine.records[1].name }
       """)
 
     assert %{"status" => "ok", "result" => %{"all" => 1, "mine" => "First"}, "log" => [_line]} =
@@ -103,8 +103,8 @@ defmodule MishkaAutomation.Hub.LuaTest do
     project = project!(ctx, "Kept")
 
     script = ~s"""
-    local _, a = hub.call("hub_test:project:create", {name = "Outside"})
-    local _, b = hub.call("hub_test:project:update", {id = "#{project.id}", name = "Changed"})
+    local _, a = hub.call("hub_test:project:create", {input = {name = "Outside"}})
+    local _, b = hub.call("hub_test:project:update", {id = "#{project.id}", input = {name = "Changed"}})
     return { a = a and a.reason, b = b and b.reason }
     """
 
@@ -134,7 +134,7 @@ defmodule MishkaAutomation.Hub.LuaTest do
       answer =
         lua_eval(writer(ctx), ~S"""
         hub.call("hub_test:project:read", {})
-        local ok = pcall(hub.call, "hub_test:project:create", {name = "Asked"})
+        local ok = pcall(hub.call, "hub_test:project:create", {input = {name = "Asked"}})
         hub.call("hub_test:project:read", {})
         return "carried on"
         """)
@@ -180,8 +180,8 @@ defmodule MishkaAutomation.Hub.LuaTest do
     answer =
       lua_eval(writer(ctx), ~s"""
       local read = hub.call("hub_test:project:read", {})
-      local _, err = hub.call("hub_test:project:update", {id = "#{theirs.id}", name = "Mine now"})
-      return { count = read.count, err = err.status }
+      local _, err = hub.call("hub_test:project:update", {id = "#{theirs.id}", input = {name = "Mine now"}})
+      return { count = #read.records, err = err.status }
       """)
 
     assert %{"status" => "ok", "result" => %{"count" => 0, "err" => "failed"}} = answer
@@ -246,7 +246,10 @@ defmodule MishkaAutomation.Hub.LuaTest do
     {:ok, _} = Settings.put(Script.enabled_key(), false, site_id: ctx.site.id)
 
     assert %{"status" => "refused", "reason" => "off"} =
-             lua_eval(writer(ctx), ~S"return hub.call('hub_test:project:create', {name = 'x'})")
+             lua_eval(
+               writer(ctx),
+               ~S"return hub.call('hub_test:project:create', {input = {name = 'x'}})"
+             )
 
     assert projects(ctx) == []
   end

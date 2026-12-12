@@ -77,7 +77,7 @@ defmodule MishkaAutomationWeb.HubLuaServerTest do
     script = ~S"""
     local a = hub.call("hub_test:project:read", {})
     local b = hub.call("hub_test.my_projects", {})
-    return a.count + b.count
+    return #a.records + #b.records
     """
 
     %{"content" => [%{"text" => text} | _rest]} =

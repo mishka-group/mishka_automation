@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Test.HubLua do
         test "a buyer counts their orders in one script", %{caller: caller} do
           answer = lua_eval(caller, ~S'''
           local orders = hub.call("shop.my_orders", {})
-          return orders.count
+          return #orders.records
           ''')
 
           assert_ran(answer, "shop.my_orders")

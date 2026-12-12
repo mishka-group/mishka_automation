@@ -9,7 +9,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
 
       local posts, err = hub.call("blog:blog_post:read", {})
       if err then return nil, err end
-      return { drafts = posts.count }
+      return { drafts = #posts.records }
 
   `hub.call(name, arguments)` passes the door (`MishkaAutomation.Hub.Call.run/3`) as the script's
   caller, so each call is counted, checked and logged as one `call_tool` would be. It answers

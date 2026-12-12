@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hub.Lua do
       Hub.Lua.eval(caller, ~S'''
       local a = hub.call("blog:blog_post:read", {})
       local b = hub.call("document:page:read", {})
-      return { posts = a.count, pages = b.count }
+      return { posts = #a.records, pages = #b.records }
       ''')
       #=> {:ok, %{result: %{"posts" => 3, "pages" => 8}, log: [], calls: [%{"tool" => …, "status" => "ok"}, …]}}
 
@@ -185,7 +185,7 @@ defmodule MishkaAutomation.Hub.Lua do
       Write one Lua script; it runs as you, on this site, within the site's time and memory limits.
       Call a tool with hub.call(name, arguments): arguments is a table, as call_tool takes them.
       It answers the tool's result as a table, or nil and an error table (status refused or failed, reason, message).
-      A read answers records, count and more.
+      A read answers records and more (true when there are more); limit and offset page it, filter and sort narrow it, result_type "count" counts.
       A tool that asks a person first stops the script there: the answer is asked, with the call id for decision_status, and the calls before it.
       print(...) lines come back in log. Return a value to answer it.
       There is no os, io, load or require. lua_docs with a name gives one tool's arguments.
