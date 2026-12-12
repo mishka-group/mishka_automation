@@ -27,6 +27,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   A master on All sites sees the step type without a site's numbers, workflows or switch, and a
   line asking to pick a site; one site picked in the top bar, it is that site's.
 
+  ## Try its form
+
+  The window draws the step type's form (`MishkaAutomation.StepType.Page.TryForm`) with two
+  buttons that both submit it. "Check the form" only checks it. "Run it once in the sandbox"
+  checks it and, once it passes, runs that one step in the sandbox on the site
+  (`MishkaAutomation.StepType.Page.TryRun.start/3`); a refused form says why under its fields and
+  never runs. The window then shows the run's state, what the step found, its error, and "Open the
+  run and its log" (the run's page on that step). The page follows the try's run
+  (`MishkaAutomation.Topics.run/1`) and reads it again once for each burst of its broadcasts
+  (`LivePage.soon/2`), so the panel moves from running to its end with no polling. What was typed
+  stays in the form after a press. A master on All sites has no site to run it on: the button is
+  off, with the reason. A refusal (no project, no permission) is said in the window as a sentence.
+
   ## Parts
 
   Everything another extension may add comes through `MishkaCmsCoreWeb.Live.Admin.PageParts`
@@ -51,11 +64,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hooks.StepTypePage
-  alias MishkaAutomation.StepType.Page.{Numbers, Record, TryForm}
+  alias MishkaAutomation.StepType.Page.{Numbers, Record, TryForm, TryRun}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.StepType.{Actions, Parts}
   alias MishkaAutomationWeb.StepType.Tabs.Hooks
+  alias MishkaAutomationWeb.Template.Parts, as: TemplateParts
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -78,7 +92,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         params: %{},
         form_round: 0,
         may_switch: false,
-        hook: nil
+        hook: nil,
+        try_values: %{},
+        try_workflow: nil,
+        try_result: nil,
+        try_error: nil,
+        try_topics: []
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -190,13 +209,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   defp hook(_record, _place, _index), do: nil
 
   @impl true
-  def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
-    do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_numbers/1)}
+  def handle_info(%Phoenix.Socket.Broadcast{topic: topic} = message, socket) do
+    case topic in socket.assigns.try_topics do
+      true -> {:noreply, LivePage.soon(socket, &read_try/1)}
+      false -> {:noreply, LivePage.heard_row(socket, message, %{}, &read_numbers/1)}
+    end
+  end
 
-  def handle_info({:form_saved, :create, %TryForm{}}, socket) do
+  def handle_info({:form_saved, :create, %TryForm{run: true} = form}, socket),
+    do: {:noreply, socket |> kept(form) |> run_try(form)}
+
+  def handle_info({:form_saved, :create, %TryForm{} = form}, socket) do
     new_socket =
-      Toast.push(
-        socket,
+      socket
+      |> kept(form)
+      |> Toast.push(
         :info,
         gettext("The form is complete. In the builder this would be saved on the step.")
       )
@@ -211,6 +238,64 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
     do: {:noreply, socket |> Actions.turn_on(%{}) |> reload()}
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  ## Run it once in the sandbox
+
+  # What was typed is the form's start after it saves, so a second press tries it again.
+  defp kept(socket, form) do
+    values = %{
+      name: form.name,
+      output: form.output,
+      on_fail: to_string(form.on_fail),
+      settings: form.settings || %{}
+    }
+
+    assign(socket, :try_values, values)
+  end
+
+  defp run_try(%{assigns: %{record: %Record{site_id: nil}}} = socket, _form),
+    do: assign(socket, :try_error, gettext("Pick a site in the top bar to run it."))
+
+  defp run_try(socket, form) do
+    started = TryRun.start(form, socket.assigns.try_workflow, try_opts(socket))
+
+    socket
+    |> follow_try(nil)
+    |> tried(started)
+  end
+
+  defp tried(socket, {:ok, workflow, run}) do
+    socket
+    |> assign(try_workflow: workflow, try_error: nil)
+    |> follow_try(run.id)
+    |> assign(:try_result, TryRun.result(run.id, try_opts(socket)))
+  end
+
+  defp tried(socket, {:error, workflow, error}) do
+    resource = if workflow, do: MishkaAutomation.Run, else: MishkaAutomation.Workflow
+
+    assign(socket,
+      try_workflow: workflow,
+      try_result: nil,
+      try_error: MishkaGervaz.Errors.extract_error_message(error, resource)
+    )
+  end
+
+  # The page hears only the try it shows: the one before is let go.
+  defp follow_try(socket, run_id) do
+    Enum.each(socket.assigns.try_topics, &Phoenix.PubSub.unsubscribe(MishkaCmsCore.PubSub, &1))
+    topics = if run_id, do: Topics.run(run_id), else: []
+    Enum.each(topics, &Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, &1))
+    assign(socket, :try_topics, topics)
+  end
+
+  defp read_try(%{assigns: %{try_result: %{run_id: run_id}}} = socket),
+    do: assign(socket, :try_result, TryRun.result(run_id, try_opts(socket)))
+
+  defp read_try(socket), do: socket
+
+  defp try_opts(socket),
+    do: [actor: socket.assigns.current_user, tenant: socket.assigns.record.site_id]
 
   ## Drawing
 
@@ -317,6 +402,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         record={@record}
         round={@form_round}
         user={@current_user}
+        values={@try_values}
+        result={@try_result}
+        error={@try_error}
       />
       <.hook_drawer hook={@hook} />
       <Ask.window question={@question} />
@@ -328,6 +416,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   attr(:record, Record, required: true)
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)
+  attr(:values, :map, default: %{})
+  attr(:result, :map, default: nil)
+  attr(:error, :string, default: nil)
 
   defp try_window(assigns) do
     assigns =
@@ -352,19 +443,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         current_user={@user}
         submit={:external}
         defaults={
-          %{
-            key: @record.key,
-            site_id: @record.site_id,
-            actor: @user,
-            name: @record.label,
-            output: @record.key |> String.split(".") |> List.last(),
-            on_fail: "retry"
-          }
+          Map.merge(
+            %{
+              key: @record.key,
+              site_id: @record.site_id,
+              actor: @user,
+              name: @record.label,
+              output: @record.key |> String.split(".") |> List.last(),
+              on_fail: "retry"
+            },
+            @values
+          )
         }
       />
+      <.try_result result={@result} error={@error} />
       <:footer>
-        <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
-          {gettext("A try only. Nothing is saved, and no workflow changes.")}
+        <p
+          class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]"
+          data-testid="step-type-try-note"
+        >
+          {try_note(@record)}
         </p>
         <span class="flex-auto"></span>
         <button
@@ -378,9 +476,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
         <button
           type="submit"
           form={@form_id <> "-form"}
+          name="form[run]"
+          value="false"
           data-testid="step-type-try-check"
           class={[
-            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95",
+            "inline-flex h-10 items-center gap-2 rounded-[11px] border border-[#ecebe6] bg-white px-3.5 text-[12.5px] font-bold text-[#3a382f] hover:bg-[#faf9f6]",
             Tailwind.working_class()
           ]}
         >
@@ -388,10 +488,107 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
             {gettext("Check the form")}
           </Tailwind.working>
         </button>
+        <button
+          type="submit"
+          form={@form_id <> "-form"}
+          name="form[run]"
+          value="true"
+          disabled={is_nil(@record.site_id)}
+          title={if is_nil(@record.site_id), do: gettext("Pick a site in the top bar to run it")}
+          data-testid="step-type-try-run"
+          class={[
+            "inline-flex h-10 items-center gap-2 rounded-[11px] bg-[linear-gradient(140deg,#625ee0,#4f4bcc)] px-[18px] text-[13px] font-bold text-white shadow-[0_5px_14px_rgba(79,75,204,0.28)] hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-50",
+            Tailwind.working_class()
+          ]}
+        >
+          <Tailwind.working label={gettext("Starting…")}>
+            {gettext("Run it once in the sandbox")}
+          </Tailwind.working>
+        </button>
       </:footer>
     </UIAdapter.window>
     """
   end
+
+  defp try_note(%Record{site_id: nil}),
+    do:
+      gettext(
+        "Pick a site in the top bar to run it. Checking the form saves nothing, and no workflow changes."
+      )
+
+  defp try_note(_record),
+    do:
+      gettext(
+        "A run in the sandbox reads for real; every outside action is only written down, not done. Nothing is saved, and no workflow changes."
+      )
+
+  attr(:result, :map, default: nil)
+  attr(:error, :string, default: nil)
+
+  defp try_result(assigns) do
+    ~H"""
+    <p
+      :if={@error}
+      class="mt-3 mb-0 rounded-xl border border-[#f0c9d2] bg-[#fbeef1] px-3 py-2.5 text-[12.5px] font-semibold text-[#a23a52]"
+      role="alert"
+      data-testid="step-type-try-refused"
+    >
+      {@error}
+    </p>
+    <section
+      :if={@result}
+      class="mk-in mt-3 flex flex-col gap-2 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3.5 py-3"
+      data-testid="step-type-try-result"
+      data-state={@result.state}
+    >
+      <div class="flex flex-wrap items-center gap-2">
+        <Components.run_pill
+          state={run_state(@result.state)}
+          sandbox={true}
+          testid="step-type-try-state"
+        />
+        <span class="flex-auto text-[12.5px] font-bold text-[#3a382f]">
+          {result_text(@result.state)}
+        </span>
+      </div>
+      <p class="m-0 text-[12px] font-semibold text-[#3a382f]" data-testid="step-type-try-step">
+        {TemplateParts.word(@result.status)}
+        <span :if={@result.outcome}>
+          · <span class={Components.mono_font()}>{@result.outcome}</span>
+        </span>
+      </p>
+      <p
+        :if={@result.detail && @result.status != :failed}
+        class="m-0 text-[12px] font-medium text-[#5c5a54]"
+        data-testid="step-type-try-detail"
+      >
+        {@result.detail}
+      </p>
+      <p
+        :if={@result.status == :failed}
+        class="m-0 text-[12px] font-semibold text-[#a23a52]"
+        data-testid="step-type-try-error"
+      >
+        {@result.error}
+      </p>
+      <.link
+        navigate={@result.path}
+        class="text-[12px] font-extrabold text-[#4f4bcc] no-underline"
+        data-testid="step-type-try-open-run"
+      >
+        {gettext("Open the run and its log")}
+      </.link>
+    </section>
+    """
+  end
+
+  defp run_state(:running), do: :run
+  defp run_state(:ok), do: :ok
+  defp run_state(_failed), do: :fail
+
+  defp result_text(:running), do: gettext("Running once in the sandbox…")
+  defp result_text(:ok), do: gettext("The sandbox run is done.")
+  defp result_text(_failed), do: gettext("The sandbox run failed.")
 
   attr(:hook, :map, default: nil)
 

@@ -152,25 +152,47 @@ defmodule MishkaAutomation.Template.Page.Try do
     do: Enum.map(entry.steps, &Map.merge(&1, %{status: :waits, error: nil}))
 
   def steps(entry, run, opts) do
-    runs =
-      StepRun
-      |> Ash.Query.filter(run_id == ^run.id)
-      |> Ash.Query.sort(inserted_at: :asc)
-      |> Ash.Query.select([:step_id, :state, :recorded, :outcome, :output, :error, :type])
-      |> Ash.read!(opts)
-      |> Enum.group_by(& &1.step_id)
-
-    ended? = run.state in [:succeeded, :failed, :cancelled, :skipped]
+    runs = step_runs(run, opts)
+    ended? = ended?(run)
     settings = Map.new((run.definition || %{})["steps"] || [], &{&1["id"], &1["settings"] || %{}})
 
     Enum.map(entry.steps, fn step ->
       latest = runs |> Map.get(step.id, []) |> List.last()
-      found = status(latest, step, ended?)
-
-      step
-      |> Map.merge(found)
-      |> Map.put(:detail, detail(found.status, latest, Map.get(settings, step.id, %{})))
+      Map.merge(step, found(latest, Map.get(settings, step.id, %{}), ended?))
     end)
+  end
+
+  @doc """
+  The step runs of `run`, in the order they began, by step id: one query, read with `opts`
+  (`actor`, `tenant`).
+  """
+  @spec step_runs(Run.t(), keyword()) :: %{String.t() => [StepRun.t()]}
+  def step_runs(run, opts) do
+    StepRun
+    |> Ash.Query.filter(run_id == ^run.id)
+    |> Ash.Query.sort(inserted_at: :asc)
+    |> Ash.Query.select([:step_id, :state, :recorded, :outcome, :output, :error, :type])
+    |> Ash.read!(opts)
+    |> Enum.group_by(& &1.step_id)
+  end
+
+  @doc "Whether `run` has ended, however it ended."
+  @spec ended?(Run.t()) :: boolean()
+  def ended?(run), do: run.state in [:succeeded, :failed, :cancelled, :skipped]
+
+  @doc """
+  What one step did in a try, from its latest step run (nil when it has none yet), its settings
+  in the run's definition and whether the run has ended: `%{status:, error:, detail:}`, the words
+  of the panel (see the moduledoc).
+  """
+  @spec found(StepRun.t() | nil, map(), boolean()) :: %{
+          status: atom(),
+          error: String.t() | nil,
+          detail: String.t() | nil
+        }
+  def found(step_run, settings, ended?) do
+    found = status(step_run, ended?)
+    Map.put(found, :detail, detail(found.status, step_run, settings))
   end
 
   defp detail(_status, %{output: %{"stand_in" => true}, outcome: outcome}, _settings),
@@ -230,23 +252,23 @@ defmodule MishkaAutomation.Template.Page.Try do
 
   def next_start(_workflow, _now), do: nil
 
-  defp status(nil, _step, true), do: %{status: :skipped, error: nil}
-  defp status(nil, _step, false), do: %{status: :waits, error: nil}
+  defp status(nil, true), do: %{status: :skipped, error: nil}
+  defp status(nil, false), do: %{status: :waits, error: nil}
 
-  defp status(%{state: state}, _step, _ended) when state in [:running, :waiting],
+  defp status(%{state: state}, _ended) when state in [:running, :waiting],
     do: %{status: :running, error: nil}
 
-  defp status(%{state: :failed, error: error}, _step, _ended),
+  defp status(%{state: :failed, error: error}, _ended),
     do: %{status: :failed, error: error || gettext("The step failed.")}
 
-  defp status(%{output: %{"stand_in" => true}}, _step, _ended), do: %{status: :done, error: nil}
+  defp status(%{output: %{"stand_in" => true}}, _ended), do: %{status: :done, error: nil}
 
-  defp status(%{output: %{"answered_by" => "sandbox"}}, _step, _ended),
+  defp status(%{output: %{"answered_by" => "sandbox"}}, _ended),
     do: %{status: :answered, error: nil}
 
-  defp status(%{recorded: true}, _step, _ended), do: %{status: :written, error: nil}
-  defp status(%{state: :skipped}, _step, _ended), do: %{status: :skipped, error: nil}
-  defp status(_step_run, _step, _ended), do: %{status: :done, error: nil}
+  defp status(%{recorded: true}, _ended), do: %{status: :written, error: nil}
+  defp status(%{state: :skipped}, _ended), do: %{status: :skipped, error: nil}
+  defp status(_step_run, _ended), do: %{status: :done, error: nil}
 
   @doc """
   The stand-ins that send the try `workflow` down its not-well path ("Try the not-well path"):

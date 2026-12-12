@@ -13,6 +13,11 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
   are one `:key_map` field, its keys from `MishkaAutomation.Builder.Typed.setup_keys/1`, as the
   builder's Setup draws them; `:check` builds them with the step type's settings module, so a value
   the builder would refuse is refused here with the same sentence.
+
+  The window's two buttons both submit the form, each naming itself in `run` (the submitter's
+  `form[run]`): "Check the form" only checks; "Run it once in the sandbox" checks, and a form
+  that passes is run once by the page (`MishkaAutomation.StepType.Page.TryRun`), so a refused
+  form never runs.
   """
   use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
   alias MishkaAutomation.Plugins
@@ -112,7 +117,7 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
 
     create :check do
       description "Checks a try of a step type's form; nothing is saved."
-      accept [:key, :name, :settings, :output, :on_fail]
+      accept [:key, :name, :settings, :output, :on_fail, :run]
 
       validate match(:output, @output),
         message: dgettext_noop("errors", ~s(Small letters, digits and _ only, like "draft".))
@@ -139,6 +144,12 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
       allow_nil? false
       public? true
       constraints max_length: 40
+    end
+
+    attribute :run, :boolean do
+      public? true
+      default false
+      description "True when the window's \"Run it once in the sandbox\" sent the form."
     end
 
     attribute :on_fail, :atom do

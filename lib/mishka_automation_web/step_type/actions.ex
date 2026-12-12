@@ -19,7 +19,7 @@ defmodule MishkaAutomationWeb.StepType.Actions do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  import Phoenix.Component, only: [update: 3]
+  import Phoenix.Component, only: [assign: 2, update: 3]
 
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
@@ -30,11 +30,15 @@ defmodule MishkaAutomationWeb.StepType.Actions do
   @spec try_window_id() :: String.t()
   def try_window_id, do: @try_window
 
-  @doc "Opens \"Try its form\", a new form each time."
+  @doc """
+  Opens "Try its form", a new form each time, with no result of a try before it (the try made
+  before is dropped when the window runs the next one).
+  """
   @spec open_try(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def open_try(socket, _params) do
     socket
     |> update(:form_round, &(&1 + 1))
+    |> assign(try_values: %{}, try_result: nil, try_error: nil)
     |> Windows.open(@try_window)
   end
 

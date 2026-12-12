@@ -791,10 +791,13 @@ defmodule MishkaAutomation.Builder.Typed do
 end
 
 defmodule MishkaAutomation.Builder.Typed.Kept do
-  @moduledoc "The create of a typed form, which is never submitted: it keeps nothing."
+  @moduledoc """
+  The create of a form that keeps nothing: a typed form, which is never submitted, or a check
+  such as "Try its form". It answers what was checked, the changeset's attributes as a record no
+  table holds.
+  """
   use Ash.Resource.ManualCreate
 
   @impl true
-  def create(changeset, _opts, _context),
-    do: {:ok, struct(changeset.resource, %{id: Ash.UUID.generate()})}
+  def create(changeset, _opts, _context), do: Ash.Changeset.apply_attributes(changeset)
 end

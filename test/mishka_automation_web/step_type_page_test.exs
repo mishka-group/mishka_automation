@@ -31,25 +31,28 @@ end
 defmodule MishkaAutomationWeb.StepTypePageTest do
   @moduledoc """
   One step type (#63): its head, four numbers and four tabs in the address; its form's fields as
-  its shape says; "Try its form" checks and saves nothing; turning it off asks why, hides it and
-  is undone; a missing step type opens as one, with no buttons; another extension adds a fact and
-  a tab.
+  its shape says; "Try its form" checks and saves nothing, and "Run it once in the sandbox" runs
+  its step once and shows what it found; turning it off asks why, hides it and is undone; a
+  missing step type opens as one, with no buttons; another extension adds a fact and a tab.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node; one
-  # test registers a page parts plugin.
+  # test registers a page parts plugin, and Req.Test's stub is shared with the engine's job process.
   use MishkaAutomation.ConnCase, async: false
 
   import MishkaCmsCore.Test.Admin
+  import Req.Test, only: [set_req_test_to_shared: 1]
 
   alias MishkaAutomation.StepType
-  alias MishkaAutomation.StepType.Page.Fields
+  alias MishkaAutomation.StepType.Page.{Fields, TryRun}
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
   @root "/admin/dashboard/automation/library/steps"
+  @public "http://93.184.215.14"
 
   setup :serve_localhost!
+  setup :set_req_test_to_shared
 
   setup :automation_site
 
@@ -419,6 +422,167 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert under.("url") == []
     assert under.("max_latency_ms") == ["Slowest answer allowed (ms) must be from 10 to 60000"]
     refute render(view) =~ "you have sent"
+  end
+
+  describe "Run it once in the sandbox" do
+    setup do
+      stub_net(&Plug.Conn.send_resp(&1, 200, "ok"))
+      :ok
+    end
+
+    defp open_try(conn, key) do
+      {:ok, view, _html} = live(conn, "#{@root}/#{key}")
+      view |> element("[data-testid=step-type-header-try]") |> render_click()
+      view
+    end
+
+    defp run_it(view, values) do
+      view
+      |> form("#step-type-try-form-1-form", %{"form" => values})
+      |> put_submitter("[data-testid=step-type-try-run]")
+      |> render_submit()
+
+      settled(view)
+    end
+
+    @ping %{"name" => "Ping", "output" => "ping", "settings" => %{"url" => @public}}
+
+    test "a site admin runs the step on the site and sees what it found, with its run", ctx do
+      ref = watch_telemetry([TryRun.events().tried])
+      view = open_try(ctx.site_conn, "health_check")
+
+      assert has_element?(view, "[data-testid=step-type-try-note]", "only written down")
+      run_it(view, @ping)
+
+      assert_receive {[:mishka_cms, :automation_step_type, :tried], ^ref, _measurements,
+                      %{step_type: "health_check", workflow_id: workflow_id, run_id: run_id}}
+
+      assert has_element?(view, "[data-testid=step-type-try-result][data-state=running]")
+      drain()
+
+      assert has_element?(view, "[data-testid=step-type-try-result][data-state=ok]")
+      assert has_element?(view, "[data-testid=step-type-try-state]", "Finished well")
+      assert has_element?(view, "[data-testid=step-type-try-step]", "healthy")
+      assert has_element?(view, "[data-testid=step-type-try-detail]", "Status 200 in")
+
+      path = MishkaAutomationWeb.Routes.run_path(run_id, step: "ping")
+      assert has_element?(view, ~s([data-testid=step-type-try-open-run][href="#{path}"]))
+      assert has_element?(view, ~s(input[name="form[settings][url]"][value="#{@public}"]))
+
+      run = MishkaAutomation.get_run!(run_id, ctx.opts)
+      assert run.sandbox
+
+      workflow = MishkaAutomation.get_workflow!(workflow_id, ctx.opts)
+      assert workflow.template_try
+      assert [%{"id" => "ping", "type" => "health_check"}] = workflow.draft["steps"]
+
+      listed = Ash.read!(MishkaAutomation.Workflow, Keyword.put(ctx.opts, :action, :lanes))
+      refute Enum.any?(listed, &(&1.id == workflow_id))
+
+      {:ok, run_view, _html} = live(ctx.site_conn, path)
+      assert has_element?(run_view, "[data-testid=run-record-head]", "Ping")
+      assert has_element?(run_view, "[data-testid=run-log]")
+    end
+
+    test "a step with an outside effect is only written down, not done", ctx do
+      test_pid = self()
+
+      stub_net(fn conn ->
+        send(test_pid, :called)
+        Plug.Conn.send_resp(conn, 200, "ok")
+      end)
+
+      view = open_try(ctx.site_conn, "http")
+
+      run_it(view, %{
+        "name" => "Tell",
+        "output" => "tell",
+        "settings" => %{"url" => @public, "method" => "POST"}
+      })
+
+      drain()
+
+      assert has_element?(view, "[data-testid=step-type-try-step]", "written down, not done")
+      assert has_element?(view, "[data-testid=step-type-try-detail]", "It would send POST")
+      refute_received :called
+    end
+
+    test "a second run drops the try before it", ctx do
+      ref = watch_telemetry([TryRun.events().tried])
+      view = open_try(ctx.site_conn, "health_check")
+
+      run_it(view, @ping)
+      assert_receive {_event, ^ref, _measurements, %{workflow_id: first}}
+      run_it(view, @ping)
+      assert_receive {_event, ^ref, _measurements, %{workflow_id: second}}
+
+      assert first != second
+      assert {:error, _gone} = MishkaAutomation.get_workflow(first, ctx.opts)
+      assert {:ok, _kept} = MishkaAutomation.get_workflow(second, ctx.opts)
+    end
+
+    test "a refused form says why under its fields and never runs", ctx do
+      ref = watch_telemetry([TryRun.events().tried])
+      view = open_try(ctx.site_conn, "health_check")
+
+      html = run_it(view, %{"name" => "Ping", "output" => "Bad Name", "settings" => %{}})
+
+      assert html =~ "Small letters, digits and _ only"
+      refute has_element?(view, "[data-testid=step-type-try-result]")
+      refute_received {_event, ^ref, _measurements, _metadata}
+
+      assert [ctx.workflow.id] ==
+               Enum.map(MishkaAutomation.list_workflows!(ctx.opts), & &1.id)
+    end
+
+    test "a person who may not make workflows is told so in a sentence", ctx do
+      conn = narrow_conn(ctx.site, ["admin:dashboard:automation:library"])
+      view = open_try(conn, "health_check")
+
+      run_it(view, @ping)
+
+      assert has_element?(
+               view,
+               "[data-testid=step-type-try-refused]",
+               "You may not make workflows on this site, so it cannot run here."
+             )
+
+      refute has_element?(view, "[data-testid=step-type-try-result]")
+    end
+
+    test "a person with no project to add a workflow to is told to make one, and nothing runs",
+         ctx do
+      conn =
+        narrow_conn(ctx.site, [
+          "admin:dashboard:automation:library",
+          "admin:dashboard:automation:workflow"
+        ])
+
+      view = open_try(conn, "health_check")
+
+      run_it(view, @ping)
+
+      assert has_element?(
+               view,
+               "[data-testid=step-type-try-refused]",
+               "Make a project first: a workflow belongs to one."
+             )
+
+      refute has_element?(view, "[data-testid=step-type-try-result]")
+    end
+
+    test "a master on All sites sees the button off, with its reason", ctx do
+      view = open_try(ctx.conn, "health_check")
+
+      assert has_element?(view, "[data-testid=step-type-try-run][disabled]")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=step-type-try-run][title="Pick a site in the top bar to run it"])
+             )
+
+      assert has_element?(view, "[data-testid=step-type-try-note]", "Pick a site in the top bar")
+    end
   end
 
   test "turning it off asks why, hides it, and Undo brings it back", ctx do

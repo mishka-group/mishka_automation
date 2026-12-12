@@ -17,6 +17,11 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       its try is a sandbox run of it (so "Try it once in the sandbox" is already done), and
       "Create the workflow" keeps it (`:keep_template`). A try the person leaves for another
       template is dropped with its runs (`:drop_template_try`); only the person who made it may.
+    * The One step type page runs one step type once in the sandbox the same way:
+      `:create_step_type_try` (a site's) and `:master_create_step_type_try` (a master's, on the
+      site `site_id`) make a try whose draft is that one step with the settings its window holds
+      (`MishkaAutomation.Resources.Changes.FromStepType`), dropped by `:drop_template_try` when
+      the window runs it again (`MishkaAutomation.StepType.Page.TryRun`).
     * A try left behind (the tab closed, the page left) is never kept: the AshOban trigger
       `:sweep_template_tries` removes every try older than a day, with its runs, each hour
       (`:sweep_template_try`), and the Workflows list never shows one.
@@ -161,6 +166,92 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
       change Changes.PutOwner
     end
 
+    create :create_step_type_try do
+      description "Makes a try of one step type on the person's own site: a draft of that one step, run once in the sandbox."
+      accept []
+
+      argument :step_type, :string do
+        allow_nil? false
+        constraints max_length: 120
+      end
+
+      argument :step_name, :string do
+        allow_nil? false
+        constraints max_length: 60
+      end
+
+      argument :output, :string do
+        allow_nil? false
+        constraints max_length: 40, match: ~r/^[a-z][a-z0-9_]*$/
+      end
+
+      argument :settings, :map, default: %{}
+
+      argument :draft, :map do
+        public? false
+        description "The one step's draft, put by `FromStepType`."
+      end
+
+      validate {TenantContext, require_master: false}
+      change Changes.FromStepType
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
+      change Changes.StartDraft
+      validate MishkaAutomation.Resources.Validations.MemoryOn
+      change relate_actor(:created_by, allow_nil?: true)
+      change relate_actor(:owner, allow_nil?: true)
+      change Changes.PutOwner
+    end
+
+    create :master_create_step_type_try do
+      description "Makes a try of one step type on the site `site_id` a master picks: a draft of that one step, run once in the sandbox."
+      accept [:site_id]
+
+      argument :step_type, :string do
+        allow_nil? false
+        constraints max_length: 120
+      end
+
+      argument :step_name, :string do
+        allow_nil? false
+        constraints max_length: 60
+      end
+
+      argument :output, :string do
+        allow_nil? false
+        constraints max_length: 40, match: ~r/^[a-z][a-z0-9_]*$/
+      end
+
+      argument :settings, :map, default: %{}
+
+      argument :draft, :map do
+        public? false
+        description "The one step's draft, put by `FromStepType`."
+      end
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      change Changes.FromStepType
+
+      validate {TenantIsolation,
+                field: :project_id,
+                resource: MishkaAutomation.Project,
+                message: dgettext_noop("errors", "Project not found or not of your site.")}
+
+      validate MishkaAutomation.Resources.Validations.ScriptWriter
+      change Changes.StartDraft
+      validate MishkaAutomation.Resources.Validations.MemoryOn
+      change relate_actor(:created_by, allow_nil?: true)
+      change relate_actor(:owner, allow_nil?: true)
+      change Changes.PutOwner
+    end
+
     update :keep_template do
       description "Keeps a draft made to try a template: \"Create the workflow\"."
       require_atomic? false
@@ -202,6 +293,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
     policy action([
              :create_from_template,
              :master_create_from_template,
+             :create_step_type_try,
+             :master_create_step_type_try,
              :keep_template,
              :master_keep_template
            ]) do

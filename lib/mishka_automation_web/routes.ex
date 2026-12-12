@@ -251,9 +251,19 @@ defmodule MishkaAutomationWeb.Routes do
       "/admin/dashboard/automation/templates?" <>
         URI.encode_query(%{"template" => key, "use" => "1"})
 
-  @doc "The address of one run's page."
-  @spec run_path(String.t()) :: String.t()
-  def run_path(run_id), do: "/admin/dashboard/automation/runs/#{run_id}"
+  @doc """
+  The address of one run's page, opened on a step's record (and its log) when `step:` names one
+  (`?step=fetch`).
+  """
+  @spec run_path(String.t(), keyword()) :: String.t()
+  def run_path(run_id, opts \\ []) do
+    path = "/admin/dashboard/automation/runs/#{run_id}"
+
+    case opts[:step] do
+      step when is_binary(step) -> path <> "?" <> URI.encode_query(%{"step" => step})
+      _none -> path
+    end
+  end
 
   @doc "The address of the file of a runs export (`MishkaAutomation.RunExport`)."
   @spec export_path(String.t()) :: String.t()
