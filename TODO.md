@@ -10,6 +10,22 @@ Find the placeholders in code with:
 grep -rn "# TODO" lib
 ```
 
+## Live everywhere (owner, 2026-12-12)
+
+Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
+
+- [ ] **Control room:** connection health, people count and step type count; project names on the map. Follow `Topics.connections`, `Topics.members`, `Topics.projects` and a step type switch topic. `live/admin/dashboard/control/index.ex`
+- [ ] **Overview, One run, One workflow, People show:** project renames (`Topics.projects`); One run also a workflow rename (`Topics.workflows`); Workflows list `also Project` in `__fragments/workflow_admin.ex`.
+- [ ] **Workflows list:** "Create your first workflow" banner and the New form's projects are read once (`choices`). Follow workflows and projects, read them again.
+- [ ] **One workflow › Settings:** site limits and card hours (follow `Store.topics`); "Last failures" (MemoryFailure) never refreshes.
+- [ ] **Templates:** the setup panel's "needs" does not follow connections.
+- [ ] **Decisions:** names of who may answer and workflow names (members, workflows topics).
+- [ ] **Trust:** request evidence does not follow runs; month counts, risk asks and refusals do not follow step runs (`automation:step_run:<site>:created|updated`, now published).
+- [ ] **Projects:** the opened project's People drawer.
+- [ ] **Library and One step type:** a step type turned on or off (`automation:step_type_switch:<site>:changed` has no `Topics` function and no follower); Used by count and table (follow workflows); Hooks table (settings and plugin changes).
+- [ ] **One tool:** "Blocked by a rule" (follow `Topics.block_rules`).
+- [ ] **Settings:** side menu counts beyond `automation.*` keys; Roles part; Triggers part kind tiles; Channels part; Plugins, Pipeline and one plugin's Used by (mishka_installer sends no signal on install/stop); Connection page's Used by.
+
 ## Workflows list
 
 - [ ] **Cost column:** the cost of a run, priced from the live version's steps. Real once runs record what their models and tools cost. `templates/workflow_parts.ex` `cost/1`
