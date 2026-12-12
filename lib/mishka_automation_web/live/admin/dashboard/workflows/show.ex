@@ -735,8 +735,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     |> Windows.open(Parts.ask_window_id())
   end
 
-  defp open_ask(socket, _workflow, %{text: text}),
-    do: Toast.push(socket, :warn, text, ms: 6000)
+  defp open_ask(socket, _workflow, %{text: text, checks: checks}) do
+    missing = for %{met?: false, text: line} <- checks, do: line
+    Toast.push(socket, :warn, Enum.join([text | missing], " "), ms: 8000)
+  end
 
   defp label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)
 

@@ -138,16 +138,49 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
               </div>
             </div>
           </div>
-          <p
+          <div
             class={[
-              "mt-3.5 mb-0 rounded-xl border px-3 py-2.5 text-[12.5px] font-semibold leading-[1.55]",
+              "mt-3.5 rounded-xl border px-3 py-2.5 text-[12.5px] font-semibold leading-[1.55]",
               evidence_class(@evidence.tone)
             ]}
             data-testid="trust-evidence"
             data-tone={@evidence.tone}
           >
-            {@evidence.text}
-          </p>
+            <p class="m-0 flex items-start gap-2">
+              <Components.glyph
+                :if={@evidence.checks != []}
+                name={if @evidence.tone == :bad, do: "warn", else: "info"}
+                size={15}
+                class="mt-[3px] flex-none"
+              />
+              <span>{@evidence.text}</span>
+            </p>
+            <ul
+              :if={@evidence.checks != []}
+              class="m-0 mt-2 flex list-none flex-col gap-1.5 p-0 pl-[23px]"
+              data-testid="trust-checks"
+            >
+              <li
+                :for={check <- @evidence.checks}
+                class="flex items-start gap-2 font-medium text-[#3a382f]"
+                data-testid="trust-check"
+                data-met={to_string(check.met?)}
+              >
+                <span class={[
+                  "mt-[3px] flex h-4 w-4 flex-none items-center justify-center rounded-full",
+                  check.met? && "bg-[#e9f6ef] text-[#177a53]",
+                  !check.met? && "bg-[#fbeef1] text-[#a23a52]"
+                ]}>
+                  <Components.glyph
+                    name={if check.met?, do: "check", else: "x"}
+                    size={11}
+                    stroke="2.4"
+                  />
+                </span>
+                <span>{check.text}</span>
+              </li>
+            </ul>
+          </div>
           <div :if={@group_levels != []} class="mt-3.5" data-testid="trust-group-levels">
             <div class="text-[11px] font-bold text-[#6f6d68]">
               {gettext("Groups with their own level")}
@@ -320,6 +353,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
 
   defp evidence_class(:bad), do: "border-[#f0d5dc] bg-[#fdf4f6] text-[#a23a52]"
   defp evidence_class(:ok), do: "border-[#cfe9dc] bg-[#f3f8f4] text-[#177a53]"
+  defp evidence_class(:warn), do: "border-[#f1dfb5] bg-[#fdf8ec] text-[#8a5a00]"
   defp evidence_class(_mute), do: "border-[#ecebe6] bg-[#f7f6f3] text-[#5c5a54]"
 
   defp budget_of(nil), do: gettext("It calls no model.")

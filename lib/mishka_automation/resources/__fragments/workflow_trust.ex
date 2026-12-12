@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
   change (its newest ledger entry that is not a refusal, an undo, or a raise taken back,
   `MishkaAutomation.LevelChange`): `runs`
   at this level (sandbox runs never count), `clean` (the succeeded runs newer than its newest
-  failed or cancelled one: the runs in a row that finished well), `days`, `people` and `sources`
+  failed or cancelled one: the runs in a row that finished well), that newest failed or cancelled
+  run itself (`bad_number`, `bad_state`, `bad_at`, none when it has none), `days`, `people` and `sources`
   (the kinds of start) they came from, `failed_week` and `failed_steps_week` (failed runs and
   failed step records of the last 7 days), and its cards of the last 30 days: `approved`,
   `changes`, `rejected`, and `streak`, the approvals in a row since the last card sent back or
@@ -295,18 +296,21 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
                                            WHERE sx.workflow_id = ? AND NOT sx.sandbox AND sr.state = 'failed'
                                              AND sr.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '7 days'),
                      'approved', max(c.approved), 'changes', max(c.changes),
-                     'rejected', max(c.rejected), 'streak', max(c.streak))
-                   FROM (SELECT s.since,
-                                COALESCE((SELECT max(b.inserted_at) FROM mishka_automation_runs AS b
-                                          WHERE b.workflow_id = ? AND NOT b.sandbox
-                                            AND b.state IN ('failed', 'cancelled') AND b.inserted_at >= s.since),
-                                         '-infinity'::timestamp) AS bad_at
+                     'rejected', max(c.rejected), 'streak', max(c.streak),
+                     'bad_number', max(l.bad_number), 'bad_state', max(l.bad_state::text),
+                     'bad_at', max(l.bad_when))
+                   FROM (SELECT s.since, COALESCE(bad.inserted_at, '-infinity'::timestamp) AS bad_at,
+                                bad.number AS bad_number, bad.state AS bad_state, bad.inserted_at AS bad_when
                          FROM (SELECT COALESCE((SELECT max(lc.inserted_at) FROM mishka_automation_level_changes AS lc
                                                 WHERE lc.workflow_id = ? AND lc.kind NOT IN ('refused', 'undone')
                                                   AND NOT EXISTS (SELECT 1 FROM mishka_automation_level_changes AS u
                                                                   WHERE u.workflow_id = lc.workflow_id AND u.kind = 'undone'
                                                                     AND u.evidence->>'undoes' = lc.id::text)),
-                                               '-infinity'::timestamp) AS since) AS s) AS l
+                                               '-infinity'::timestamp) AS since) AS s
+                         LEFT JOIN LATERAL (SELECT b.inserted_at, b.number, b.state FROM mishka_automation_runs AS b
+                                            WHERE b.workflow_id = ? AND NOT b.sandbox
+                                              AND b.state IN ('failed', 'cancelled') AND b.inserted_at >= s.since
+                                            ORDER BY b.inserted_at DESC LIMIT 1) AS bad ON true) AS l
                    CROSS JOIN (SELECT
                        count(*) FILTER (WHERE w.answer_kind = 'approved' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS approved,
                        count(*) FILTER (WHERE w.answer_kind = 'changes' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS changes,

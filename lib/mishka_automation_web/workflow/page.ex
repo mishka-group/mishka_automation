@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaAutomationWeb.Run.Words
-  alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Templates.{RunRows, WorkflowChrome, WorkflowParts}
 
   @doc """
   The workflow `id` as `actor` reads it, with everything the head, the banner and the lane draw,
@@ -795,24 +795,133 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   ## The evidence for the next level
 
   @doc """
-  The evidence for its next level (#56, the Trust tab), `%{text:, tone:, ask?:}`: what its runs
-  at this level show against the rule (`MishkaAutomation.Workflow.Trust`), in `tone` `:ok`,
-  `:mute` or `:bad`, and whether it may ask to go up now. `workflow` carries `evidence`,
-  `shown_state` and `open_request_id` (`read/2` loads them).
+  The evidence for its next level (#56, the Trust tab), `%{text:, tone:, ask?:, checks:}`: what
+  its runs at this level show against the rule (`MishkaAutomation.Workflow.Trust`), in `tone`
+  `:ok`, `:mute`, `:warn` or `:bad`, and whether it may ask to go up now. When the rule is what
+  holds it back, `text` is one short line and `checks` says each part of the rule, met or not,
+  with what is missing (`checks/2`): a streak broken names the run that broke it. `workflow`
+  carries `evidence`, `shown_state` and `open_request_id` (`read/2` loads them).
   """
-  @spec evidence(map()) :: %{text: String.t(), tone: :ok | :mute | :bad, ask?: boolean()}
+  @spec evidence(map()) :: %{
+          text: String.t(),
+          tone: :ok | :mute | :warn | :bad,
+          ask?: boolean(),
+          checks: [%{met?: boolean(), text: String.t()}]
+        }
   def evidence(workflow) do
     numbers = Trust.numbers(workflow.evidence)
 
     case Trust.may_ask(workflow) do
-      :ok -> %{text: ready(workflow.level, numbers), tone: :ok, ask?: true}
-      {:error, why} -> %{text: not_ready(why, workflow, numbers), tone: tone(why), ask?: false}
+      :ok ->
+        %{text: ready(workflow.level, numbers), tone: :ok, ask?: true, checks: []}
+
+      {:error, why} when why in [:runs, :in_a_row, :failed, :failing] ->
+        %{
+          text: held(why, workflow.level),
+          tone: tone(why),
+          ask?: false,
+          checks: checks(workflow, numbers)
+        }
+
+      {:error, why} ->
+        %{text: not_ready(why, workflow, numbers), tone: tone(why), ask?: false, checks: []}
     end
   end
 
   defp tone(why) when why in [:failing, :failed], do: :bad
   defp tone(why) when why in [:top, :asked], do: :ok
+  defp tone(why) when why in [:runs, :in_a_row], do: :warn
   defp tone(_why), do: :mute
+
+  defp held(:failing, _level),
+    do: gettext("It can't ask to go up while its latest run failed. Fix it, then run it again.")
+
+  defp held(_why, level),
+    do: gettext("It can't ask for level %{next} yet.", next: level + 1)
+
+  @doc """
+  Each part of the rule for the next level, `%{met?:, text:}`: the runs at this level, the runs
+  in a row that finished well, and no failed run in the last days; an unmet one says what is
+  missing.
+  """
+  @spec checks(map(), map()) :: [%{met?: boolean(), text: String.t()}]
+  def checks(workflow, numbers) do
+    rule = Trust.rule(workflow.site_id)
+    [runs_check(numbers, rule), row_check(numbers, rule), failed_check(numbers, rule)]
+  end
+
+  defp runs_check(%{runs: runs}, %{runs: need}) when runs >= need,
+    do: %{
+      met?: true,
+      text: gettext("%{runs} runs at this level, of %{need}.", runs: runs, need: need)
+    }
+
+  defp runs_check(%{runs: runs}, %{runs: need}),
+    do: %{
+      met?: false,
+      text:
+        gettext(
+          "%{runs} of %{need} runs at this level: %{left} more to go. Sandbox runs and runs still going do not count.",
+          runs: runs,
+          need: need,
+          left: need - runs
+        )
+    }
+
+  defp row_check(%{clean: clean}, %{in_a_row: need}) when clean >= need,
+    do: %{
+      met?: true,
+      text: gettext("The last %{clean} runs in a row finished well.", clean: clean)
+    }
+
+  defp row_check(%{clean: clean} = numbers, %{in_a_row: need}) do
+    %{
+      met?: false,
+      text:
+        gettext("%{clean} of %{need} runs in a row finished well.", clean: clean, need: need) <>
+          " " <> broken(numbers)
+    }
+  end
+
+  defp broken(%{bad_number: number, bad_state: state, bad_at: at}) when is_integer(number) do
+    gettext("Run #%{number} %{ended} %{ago}, so the count starts again after it.",
+      number: WorkflowChrome.number(number),
+      ended: ended(state),
+      ago: ago(at)
+    )
+  end
+
+  defp broken(_numbers), do: gettext("More runs need to finish well.")
+
+  defp ended("failed"), do: gettext("failed")
+  defp ended(_cancelled), do: gettext("was stopped")
+
+  defp ago(at) when is_binary(at) do
+    case NaiveDateTime.from_iso8601(at) do
+      {:ok, naive} -> RunRows.ago(DateTime.from_naive!(naive, "Etc/UTC"))
+      _not_a_time -> ""
+    end
+  end
+
+  defp ago(_at), do: ""
+
+  defp failed_check(%{failed_week: 0}, %{days: days}),
+    do: %{
+      met?: true,
+      text: gettext("No run failed in the last %{days} days.", days: days)
+    }
+
+  defp failed_check(%{failed_week: failed}, %{days: days}),
+    do: %{
+      met?: false,
+      text:
+        ngettext(
+          "1 run failed in the last %{days} days. It waits until %{days} days pass with none.",
+          "%{count} runs failed in the last %{days} days. It waits until %{days} days pass with none.",
+          failed,
+          days: days
+        )
+    }
 
   defp ready(level, numbers),
     do:
@@ -840,27 +949,4 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp not_ready(why, workflow, _numbers) when why in [:draft, :paused, :archived],
     do: AskLevel.refusal(why, workflow.site_id)
-
-  defp not_ready(:failing, workflow, numbers),
-    do:
-      gettext("It cannot ask to go up now.") <>
-        " " <>
-        AskLevel.refusal(:runs, workflow.site_id) <> " " <> so_far(numbers, workflow.site_id)
-
-  defp not_ready(why, workflow, numbers),
-    do: AskLevel.refusal(why, workflow.site_id) <> " " <> so_far(numbers, workflow.site_id)
-
-  defp so_far(numbers, site_id) do
-    rule = Trust.rule(site_id)
-
-    gettext(
-      "So far: %{runs} of %{need} runs, %{clean} of %{in_a_row} in a row, %{failed} failed in %{days} days.",
-      runs: numbers.runs,
-      need: rule.runs,
-      clean: numbers.clean,
-      in_a_row: rule.in_a_row,
-      failed: numbers.failed_week,
-      days: rule.days
-    )
-  end
 end

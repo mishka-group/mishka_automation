@@ -166,17 +166,24 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   @doc """
   The numbers of `evidence` with every key there, `0` for none: `runs`, `clean`, `days`, `people`,
-  `sources`, `failed_week`, `failed_steps_week`, `approved`, `changes`, `rejected`, `streak`.
+  `sources`, `failed_week`, `failed_steps_week`, `approved`, `changes`, `rejected`, `streak`; and
+  the newest failed or cancelled run at this level, `nil` for none: `bad_number`, `bad_state`,
+  `bad_at`.
   """
-  @spec numbers(map() | nil) :: %{atom() => non_neg_integer()}
+  @spec numbers(map() | nil) :: %{atom() => non_neg_integer() | String.t() | nil}
   def numbers(evidence) do
     evidence = evidence || %{}
 
-    for key <-
-          ~w(runs clean days people sources failed_week failed_steps_week approved changes rejected streak)a,
-        into: %{},
-        do: {key, evidence[Atom.to_string(key)] || evidence[key] || 0}
+    counts =
+      for key <-
+            ~w(runs clean days people sources failed_week failed_steps_week approved changes rejected streak)a,
+          into: %{},
+          do: {key, value(evidence, key) || 0}
+
+    for key <- ~w(bad_number bad_state bad_at)a, into: counts, do: {key, value(evidence, key)}
   end
+
+  defp value(evidence, key), do: evidence[Atom.to_string(key)] || evidence[key]
 
   @doc """
   The measured lines of the gate, on record or not, from the workflow's `evidence` and its

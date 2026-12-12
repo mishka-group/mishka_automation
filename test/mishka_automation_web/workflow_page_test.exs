@@ -1411,8 +1411,20 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
-               "[data-testid=trust-evidence][data-tone=mute]",
-               "So far: 0 of #{rule.runs} runs"
+               "[data-testid=trust-evidence][data-tone=warn]",
+               "It can't ask for level 3 yet."
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-check][data-met=false]",
+               "0 of #{rule.runs} runs at this level: #{rule.runs} more to go."
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-check][data-met=true]",
+               "No run failed in the last 7 days."
              )
 
       assert has_element?(view, "[data-testid=trust-budget]", "It calls no model.")
@@ -1422,7 +1434,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-role=gervaz-toast][data-tone=warn]",
-               "To ask for the next level it needs #{rule.runs} runs at this level"
+               "It can't ask for level 3 yet. 0 of #{rule.runs} runs at this level"
              )
 
       refute has_element?(view, "[data-testid=ask-evidence]")
@@ -1446,6 +1458,40 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       view |> element("[data-testid=trust-lower]") |> render_click()
       assert render(view) =~ "It is already at level 1, the lowest."
+    end
+
+    test "a stopped run names itself as the one that broke the runs in a row", ctx do
+      workflow = live!(ctx)
+      rule = MishkaAutomation.Workflow.Trust.rule(nil)
+
+      Repo.query!(
+        "UPDATE mishka_automation_level_changes SET inserted_at = inserted_at - interval '1 day' WHERE workflow_id = $1",
+        [Ecto.UUID.dump!(workflow.id)]
+      )
+
+      for {number, state, ago} <- [{1, "succeeded", 3}, {2, "cancelled", 2}, {3, "succeeded", 1}] do
+        Repo.query!(
+          """
+          INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
+          VALUES ($1, $2, $3, false, $4, (now() AT TIME ZONE 'UTC') - make_interval(hours => $5), now() AT TIME ZONE 'UTC')
+          """,
+          [Ecto.UUID.dump!(workflow.site_id), Ecto.UUID.dump!(workflow.id), state, number, ago]
+        )
+      end
+
+      view = open(ctx.conn, workflow, "?tab=trust")
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-check][data-met=false]",
+               "1 of #{rule.in_a_row} runs in a row finished well. Run #2 was stopped 2 h ago, so the count starts again after it."
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=trust-check][data-met=false]",
+               "3 of #{rule.runs} runs at this level"
+             )
     end
 
     test "Ask to go up sends the request with its evidence to the person chosen, once", ctx do
