@@ -1680,14 +1680,28 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   end
 
   describe "Delete on an archived row" do
-    test "a site's admin deletes one that never ran, and waits on one with runs, told why",
+    test "a site user deletes one that never ran, and waits on one with runs, told why",
          ctx do
       never = archived!(ctx, "Never ran", 0)
       waits = archived!(ctx, "Ran twice", 2, 3)
       until = waits.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
       reason = "It has 2 runs. It can be deleted on #{until}."
+      editor = create_user_with_permissions!([@area], site_id: ctx.site.id)
 
-      view = open(log_in(build_conn_for_host(), ctx.admin), @path <> "?scope=archived")
+      MishkaAutomation.add_member!(
+        %{project_id: ctx.project.id, user_id: editor.id, role: :publisher},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+
+      admin_view = open(log_in(build_conn_for_host(), ctx.admin), @path <> "?scope=archived")
+
+      assert has_element?(
+               admin_view,
+               "[data-testid=workflow-delete][phx-value-id='#{waits.id}'][data-may=now]"
+             )
+
+      view = open(log_in(build_conn_for_host(), editor), @path <> "?scope=archived")
       assert has_element?(view, "[data-testid=archived-sub]", "deleted 90 days later")
 
       assert has_element?(
