@@ -386,7 +386,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     view
     |> form("[id^=new-workflow-form] form")
-    |> render_submit(%{"form" => %{"name" => "On the shop"}})
+    |> render_submit(%{"form" => %{"start_with" => "empty", "name" => "On the shop"}})
 
     assert [%{site_id: site_id, project_id: project_id}] =
              Workflow
@@ -438,7 +438,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view
       |> form("[id^=new-workflow-form] form")
-      |> render_submit(%{"form" => %{"name" => "First one", "new_project" => "Shop"}})
+      |> render_submit(%{
+        "form" => %{"start_with" => "empty", "name" => "First one", "new_project" => "Shop"}
+      })
 
       assert [%{name: "Shop"} = shop] = Ash.read!(MishkaAutomation.Project, opts(ctx))
 
@@ -471,7 +473,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view
       |> form("[id^=new-workflow-form] form")
-      |> render_submit(%{"form" => %{"name" => "Second one"}})
+      |> render_submit(%{"form" => %{"start_with" => "empty", "name" => "Second one"}})
 
       assert [%{project_id: project_id}] =
                Workflow
@@ -669,7 +671,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     view
     |> form("[id^=new-workflow-form] form")
-    |> render_submit(%{"form" => %{"name" => "Answer late parcels"}})
+    |> render_submit(%{"form" => %{"start_with" => "empty", "name" => "Answer late parcels"}})
 
     assert [%{name: "Answer late parcels", state: :draft} = made] =
              Workflow
@@ -684,6 +686,14 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   describe "the ways into the Templates page" do
     @templates "/admin/dashboard/automation/templates"
     @picker "[id^=search-select-new-workflow-form][id$=-template]"
+
+    defp start_empty(view) do
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"start_with" => "empty"}})
+
+      view
+    end
 
     defp start_from_template(view) do
       view
@@ -713,17 +723,32 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert has_element?(gallery, "[data-testid=templates-page]")
     end
 
-    test "New workflow offers Start empty and From a template, and the picker shows only for the second",
+    test "New workflow offers From a template first, picked, then Start empty, and the picker shows only for templates",
          ctx do
       view = new_window(ctx.conn)
 
-      assert has_element?(view, "input[name='form[start_with]'][value=empty]")
-      assert has_element?(view, "input[name='form[start_with]'][value=template]")
-      refute has_element?(view, @picker)
+      assert view
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.query("input[name='form[start_with]']")
+             |> LazyHTML.attribute("value") == ["template", "empty"]
 
-      start_from_template(view)
+      assert has_element?(view, "input[name='form[start_with]'][value=template][checked]")
       assert has_element?(view, @picker)
       refute has_element?(view, "[data-role=automation-info]", "You get an empty canvas")
+
+      start_empty(view)
+      refute has_element?(view, @picker)
+      assert has_element?(view, "[data-role=automation-info]", "You get an empty canvas")
+    end
+
+    test "?new=empty opens New workflow on Start empty, as the Templates page's Start empty asks",
+         ctx do
+      {:ok, view, _html} = live(ctx.conn, "/admin/dashboard/automation/workflows?new=empty")
+      render_async(view)
+
+      assert has_element?(view, "input[name='form[start_with]'][value=empty][checked]")
+      refute has_element?(view, @picker)
     end
 
     test "the picker searches by name and group, and picking one opens its one-click window",
@@ -927,7 +952,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view
       |> form("[id^=new-workflow-form] form")
-      |> render_submit(%{"form" => %{"name" => "From the last tab"}})
+      |> render_submit(%{"form" => %{"start_with" => "empty", "name" => "From the last tab"}})
 
       assert [%{state: :draft}] =
                Workflow
@@ -942,7 +967,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view
       |> form("[id^=new-workflow-form] form")
-      |> render_submit(%{"form" => Map.put(answers, "name", name)})
+      |> render_submit(%{
+        "form" => Map.merge(%{"start_with" => "empty", "name" => name}, answers)
+      })
 
       [workflow] =
         Workflow
@@ -1203,6 +1230,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     test "starting empty and starting by hand each explain themselves in an info box", ctx do
       view = new_window(ctx.conn)
+      refute has_element?(view, "[data-role=automation-info]", "You get an empty canvas")
+
+      view
+      |> form("[id^=new-workflow-form] form")
+      |> render_change(%{"form" => %{"start_with" => "empty"}})
+
       assert has_element?(view, "[data-role=automation-info]", "You get an empty canvas")
 
       go_to(view, "trigger")
@@ -1259,7 +1292,12 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       view
       |> form("[id^=new-workflow-form] form")
       |> render_submit(%{
-        "form" => %{"name" => "On deploy", "trigger_type" => "signal", "signal" => "deploy.done"}
+        "form" => %{
+          "start_with" => "empty",
+          "name" => "On deploy",
+          "trigger_type" => "signal",
+          "signal" => "deploy.done"
+        }
       })
 
       assert [%{draft: %{"triggers" => [%{"settings" => %{"name" => "deploy.done"}}]}}] =
@@ -1283,7 +1321,9 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       view
       |> form("[id^=new-workflow-form] form")
-      |> render_submit(%{"form" => %{"name" => "Level two", "level" => "2"}})
+      |> render_submit(%{
+        "form" => %{"start_with" => "empty", "name" => "Level two", "level" => "2"}
+      })
 
       assert [%{level: 2}] =
                Workflow

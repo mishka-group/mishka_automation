@@ -42,7 +42,8 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   `:neutral` notice under its group, the design's grey info box. The answers that are not the workflow's own fields are arguments of `:create`, which
   writes them into the first draft (`MishkaAutomation.Resources.Changes.StartDraft`).
 
-  The Start tab offers "Start empty" and "From a template". The second shows a template picker, a
+  The Start tab offers "From a template", picked when the form opens, then "Start empty" (a page
+  that opens the form to start empty hands it `start_with: "empty"`). "From a template" shows a template picker, a
   `:select` in `:search` mode over `MishkaAutomationWeb.Pickers.templates/1`, which searches and
   reads a page at a time; picking one is handed to the page (`Pickers.template_picked/2`), which opens
   that template's one-click window on the Templates page. `:create` refuses `start_with` `template`,
@@ -493,14 +494,14 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
             )
           end
 
-          show_when fn state -> FormState.value(state, :start_with, "empty") == "empty" end
+          show_when fn state -> FormState.value(state, :start_with, "template") == "empty" end
         end
 
         notice :every_template do
           position {:after_group, :start}
           type :neutral
           render &WorkflowParts.every_template/1
-          show_when fn state -> FormState.value(state, :start_with, "empty") == "template" end
+          show_when fn state -> FormState.value(state, :start_with, "template") == "template" end
         end
 
         notice :no_project do
@@ -573,19 +574,19 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
       fields do
         field :start_with, :choice_cards do
           virtual true
-          default "empty"
+          default "template"
 
           options fn ->
             [
               [
-                label: dgettext("mishka_gervaz", "Start empty"),
-                value: "empty",
-                description: dgettext("mishka_gervaz", "An empty canvas with one trigger.")
-              ],
-              [
                 label: dgettext("mishka_gervaz", "From a template"),
                 value: "template",
                 description: dgettext("mishka_gervaz", "A ready workflow, made in one click.")
+              ],
+              [
+                label: dgettext("mishka_gervaz", "Start empty"),
+                value: "empty",
+                description: dgettext("mishka_gervaz", "An empty canvas with one trigger.")
               ]
             ]
           end
@@ -600,7 +601,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
           mode :search
           page_size 15
           options &Pickers.templates/1
-          visible fn state -> FormState.value(state, :start_with, "empty") == "template" end
+          visible fn state -> FormState.value(state, :start_with, "template") == "template" end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Template") end
@@ -618,7 +619,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
 
         field :recent_template, MishkaAutomationWeb.FieldTypes.TemplateCards do
           virtual true
-          visible fn state -> FormState.value(state, :start_with, "empty") == "template" end
+          visible fn state -> FormState.value(state, :start_with, "template") == "template" end
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Templates") end
