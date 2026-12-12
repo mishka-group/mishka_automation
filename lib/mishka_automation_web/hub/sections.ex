@@ -1,0 +1,660 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Hub.Sections do
+  @moduledoc """
+  The MCP hub page's own sections (#181, design board Hub), each a `:panel` part of
+  `automation.hub` (`MishkaAutomation.Hooks.HubPage`) drawn with the page's facts as `record` (an
+  `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Page.Facts.read/2`) and its `context`
+  (`%{actor:, site_id:, origin:, clients:, servers:, live_held:}`). A press sends the page an event
+  (`hub_clients_view`, `hub_group_open`, `hub_servers_view`, `hub_call_open`, `hub_more`), so a
+  section draws and the page decides.
+
+  Every number is counted: the tools and servers from the catalogue, the calls from the call log
+  (`MishkaAutomation.Hub.Numbers`), the clients from their rows. What is not built yet (outside
+  servers, #183) shows a real empty state with its issue, never a made-up row.
+
+  ## Test ids
+
+  `hub-address` (with `hub-address-url`, `hub-address-copy`, `hub-command`, `hub-command-copy`,
+  `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-view`),
+  `hub-groups` (each `hub-group-<key>`), `hub-servers` (with `hub-servers-view`, each
+  `hub-server-row`, `hub-servers-outside-empty`), `hub-workflows` (each `hub-workflow-tool`),
+  `hub-calls` (with `hub-calls-state`, `hub-calls-asked`).
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+
+  @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+  @dark "rounded-2xl bg-[#17161a] text-white"
+  @issues "https://github.com/mishka-group/mishka_automation/issues/"
+  @works ["Claude Code", "Codex", "OpenCode", "Cursor"]
+
+  @doc "The address of an issue of this repository, by its number."
+  @spec issue(pos_integer()) :: String.t()
+  def issue(number), do: @issues <> Integer.to_string(number)
+
+  ## The address card
+
+  @doc "The dark card with the hub's address, the command, three steps and four numbers."
+  def address(assigns) do
+    facts = (assigns.record.ok? && assigns.record.result) || nil
+    origin = assigns.context[:origin] || ""
+    url = Facts.address(origin)
+
+    assigns =
+      assigns
+      |> assign(:facts, facts)
+      |> assign(:url, url)
+      |> assign(:command, Facts.command(url))
+      |> assign(:works, @works)
+      |> assign(:steps, steps())
+      |> assign(:one_site?, is_binary(assigns.context[:site_id]))
+
+    ~H"""
+    <section
+      class={[dark(), "flex flex-col p-[22px]"]}
+      aria-labelledby="hub-address-title"
+      data-testid="hub-address"
+    >
+      <div
+        id="hub-address-title"
+        class="text-[10px] font-bold uppercase tracking-[0.12em] text-[#a8a5a0]"
+      >
+        {gettext("Your hub address")}
+      </div>
+      <div class="mt-2 flex flex-wrap items-center gap-2.5">
+        <span
+          class={[
+            Components.mono_font(),
+            "text-[18px] font-semibold text-white [overflow-wrap:anywhere]"
+          ]}
+          data-testid="hub-address-url"
+        >
+          {@url}
+        </span>
+        <span class="inline-flex items-center gap-1.5 rounded-full bg-[rgba(79,211,159,0.16)] px-2.5 py-1 text-[11px] font-bold text-[#4fd39f]">
+          <span class="mk-blink h-1.5 w-1.5 rounded-full bg-[#4fd39f]"></span>
+          {gettext("Open on this site")}
+        </span>
+        <button
+          type="button"
+          phx-click={LivePage.copy(@url)}
+          class="mk-btn inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11.5px] font-bold text-white"
+          data-testid="hub-address-copy"
+        >
+          <Components.glyph name="copy" size={12} />
+          {gettext("Copy")}
+        </button>
+      </div>
+      <div class="mt-3.5 flex items-center gap-2.5 rounded-xl border border-[#2c2a31] bg-[#1f1e24] py-2.5 pr-3 pl-3.5">
+        <span
+          class={[
+            Components.mono_font(),
+            "min-w-0 flex-auto text-xs leading-[1.6] text-[#c9c7d1] [overflow-wrap:anywhere]"
+          ]}
+          data-testid="hub-command"
+        >
+          {@command}
+        </span>
+        <button
+          type="button"
+          phx-click={LivePage.copy(@command)}
+          aria-label={gettext("Copy the command")}
+          class="mk-btn inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11.5px] font-bold text-white"
+          data-testid="hub-command-copy"
+        >
+          <Components.glyph name="copy" size={12} />
+          {gettext("Copy")}
+        </button>
+      </div>
+      <div class="mt-3 flex flex-wrap items-center gap-1.5">
+        <span class="mr-0.5 text-[11px] font-semibold text-[#a8a5a0]">{gettext("Works with")}</span>
+        <span
+          :for={name <- @works}
+          class="rounded-[7px] border border-[#3a3842] bg-[#26252c] px-[9px] py-[3px] text-[11px] font-semibold text-[#e8e6ef]"
+        >
+          {name}
+        </span>
+        <span class="rounded-[7px] border border-[#3a3842] bg-[#26252c] px-[9px] py-[3px] text-[11px] font-semibold text-[#e8e6ef]">
+          {gettext("any MCP client")}
+        </span>
+      </div>
+      <div class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
+        <div
+          :for={step <- @steps}
+          class="rounded-xl border border-[#2c2a31] bg-[#1f1e24] px-3 py-[11px]"
+        >
+          <div class="flex items-center gap-2">
+            <span class="flex h-5 w-5 flex-none items-center justify-center rounded-full bg-[#34323b] text-[10.5px] font-extrabold text-[#a5a1ff]">
+              {step.n}
+            </span>
+            <span class="text-[12.5px] font-bold text-white">{step.title}</span>
+          </div>
+          <div class="mt-[5px] text-[11.5px] font-medium leading-[1.5] text-[#b3b0a8]">
+            {step.text}
+          </div>
+        </div>
+      </div>
+      <div class="mt-auto grid grid-cols-4 pt-[18px] max-[640px]:grid-cols-2 max-[640px]:gap-y-3">
+        <.number
+          key="tools"
+          label={gettext("Tools")}
+          value={@facts && @facts.tools}
+          note={@facts && ngettext("from 1 server", "from %{count} servers", @facts.servers)}
+          tone="text-[#a5a1ff]"
+        />
+        <.number
+          key="calls"
+          label={gettext("Calls today")}
+          value={@facts && @one_site? && @facts.numbers.calls}
+          note={@facts && calls_note(@facts, @one_site?)}
+          tone="text-[#4fd39f]"
+        />
+        <.number
+          key="clients"
+          label={gettext("Clients")}
+          value={@facts && @one_site? && @facts.connected}
+          note={(@one_site? && gettext("connected now")) || gettext("pick a site")}
+          tone="text-[#a5a1ff]"
+        />
+        <.number
+          key="asked"
+          label={gettext("Asked a person")}
+          value={@facts && @one_site? && @facts.numbers.asked}
+          note={gettext("today, before a tool ran")}
+          tone="text-[#f0b453]"
+        />
+      </div>
+    </section>
+    """
+  end
+
+  attr(:key, :string, required: true)
+  attr(:label, :string, required: true)
+  attr(:value, :any, required: true)
+  attr(:note, :string, default: nil)
+  attr(:tone, :string, required: true)
+
+  defp number(assigns) do
+    ~H"""
+    <div class="pr-3" data-testid={"hub-number-" <> @key}>
+      <div class="text-[10px] font-bold uppercase tracking-[0.1em] text-[#a8a5a0]">{@label}</div>
+      <div class={[
+        "mt-[5px] h-[27px] overflow-hidden text-2xl font-semibold text-white",
+        Components.space_font()
+      ]}>
+        <span :if={is_integer(@value)} class="mk-tick inline-block">{@value}</span>
+        <span :if={!is_integer(@value)} class="text-[#6f6d68]">—</span>
+      </div>
+      <div :if={@note} class={["mt-[3px] text-[11px] font-semibold", @tone]}>{@note}</div>
+    </div>
+    """
+  end
+
+  defp calls_note(_facts, false), do: gettext("per site")
+  defp calls_note(%{numbers: %{calls: 0}}, true), do: gettext("none yet")
+
+  defp calls_note(%{numbers: %{calls: calls, answered: answered}}, true),
+    do: gettext("%{share}% answered", share: div(answered * 100, calls))
+
+  defp steps do
+    [
+      %{
+        n: "1",
+        title: gettext("Add the address"),
+        text: gettext("Run the command on your machine, or paste the address into your agent.")
+      },
+      %{
+        n: "2",
+        title: gettext("Give it a key"),
+        text:
+          gettext(
+            "Make an access key here and give it to the agent. It acts as you, read only unless a master says otherwise."
+          )
+      },
+      %{
+        n: "3",
+        title: gettext("Ask it something"),
+        text: gettext("Try: list my workflows. It sees only what you may see.")
+      }
+    ]
+  end
+
+  ## Clients
+
+  @doc "The Clients card: Connected now or All, each client opening One client."
+  def clients(assigns) do
+    facts = (assigns.record.ok? && assigns.record.result) || nil
+    view = assigns.context[:clients] || "on"
+
+    assigns =
+      assigns
+      |> assign(:view, view)
+      |> assign(:options, client_options(facts, view))
+      |> assign(:fixed, (view == "on" && %{connected: "true"}) || %{})
+      |> assign(:resource, HubClient)
+
+    ~H"""
+    <section
+      class={[card(), "flex min-w-0 flex-col p-5"]}
+      aria-labelledby="hub-clients-title"
+      data-testid="hub-clients"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="min-w-0">
+          <h2
+            id="hub-clients-title"
+            class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+          >
+            {gettext("Clients")}
+          </h2>
+          <p class="m-0 text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "Each client acts as a person, with at most that person's permissions. Press one to open it."
+            )}
+          </p>
+        </div>
+        <Components.segmented
+          options={@options}
+          value={@view}
+          event="hub_clients_view"
+          param="view"
+          label={gettext("Which clients")}
+          testid="hub-clients-view"
+        />
+      </div>
+      <div class="mt-3">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={"hub-clients-" <> @view}
+          resource={@resource}
+          current_user={@context.actor}
+          fixed_filters={@fixed}
+        />
+      </div>
+    </section>
+    """
+  end
+
+  defp client_options(facts, _view) do
+    [
+      %{value: "on", label: gettext("Connected now"), count: facts && facts.clients.connected},
+      %{value: "all", label: gettext("All"), count: facts && facts.clients.all}
+    ]
+  end
+
+  ## Tool groups
+
+  @doc "One card a tool group: its address, its tools and what its list costs a model."
+  def groups(assigns) do
+    groups = (assigns.record.ok? && assigns.record.result.groups) || []
+    assigns = assign(assigns, :groups, groups)
+
+    ~H"""
+    <section
+      class="grid grid-cols-4 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
+      aria-label={gettext("Tool groups")}
+      data-testid="hub-groups"
+    >
+      <button
+        :for={group <- @groups}
+        type="button"
+        phx-click="hub_group_open"
+        phx-value-key={group.key}
+        class={[card(), "mk-card cursor-pointer p-4 text-left text-[#1b1a18]"]}
+        data-testid={"hub-group-" <> group.key}
+      >
+        <span class="flex items-center justify-between gap-2">
+          <span class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+            {group.label}
+          </span>
+          <span class="rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]">
+            {ngettext("1 tool", "%{count} tools", group.tools)}
+          </span>
+        </span>
+        <span class={[Components.mono_font(), "mt-1 block text-[11.5px] text-[#6f6d68]"]}>
+          /mcp/{group.path}
+        </span>
+        <span class="mt-3 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+          {gettext("What the tool list costs a model")}
+        </span>
+        <span class="mt-1.5 flex h-2.5 gap-0.5 overflow-hidden rounded-[5px] bg-[#f0efea]">
+          <span
+            class={[(group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"]}
+            style={"flex: #{max(group.share, 1)} 1 0"}
+          ></span>
+          <span class="bg-[#f0efea]" style={"flex: #{100 - max(group.share, 1)} 1 0"}></span>
+        </span>
+        <span class={[
+          Components.mono_font(),
+          "mt-[5px] flex justify-between text-[11px] text-[#6f6d68]"
+        ]}>
+          <span>{gettext("about %{count} tokens", count: group.tokens)}</span>
+          <span>{mode_text(group.mode)}</span>
+        </span>
+        <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
+          {group.summary}
+        </span>
+      </button>
+    </section>
+    """
+  end
+
+  @doc "How a group hands its tools to a model."
+  @spec mode_text(atom()) :: String.t()
+  def mode_text(:search), do: gettext("searched")
+  def mode_text(:full), do: gettext("listed in full")
+
+  ## Servers behind the hub
+
+  @doc "The servers behind the hub: inside (the CMS and its extensions) and outside (#183)."
+  def servers(assigns) do
+    servers = (assigns.record.ok? && assigns.record.result.server_rows) || []
+    tools = (assigns.record.ok? && assigns.record.result.tools) || nil
+    view = assigns.context[:servers] || "all"
+
+    assigns =
+      assigns
+      |> assign(:rows, (view == "out" && []) || servers)
+      |> assign(:view, view)
+      |> assign(:tools, tools)
+      |> assign(:options, [
+        %{value: "all", label: gettext("All"), count: length(servers)},
+        %{value: "in", label: gettext("Inside"), count: length(servers)},
+        %{value: "out", label: gettext("Outside"), count: 0}
+      ])
+      |> assign(:issue, issue(183))
+
+    ~H"""
+    <section
+      class={[card(), "overflow-hidden"]}
+      aria-labelledby="hub-servers-title"
+      data-testid="hub-servers"
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">
+        <div class="min-w-0">
+          <h2
+            id="hub-servers-title"
+            class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+          >
+            {gettext("Servers behind the hub")}
+          </h2>
+          <p class="m-0 text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "The CMS itself and every extension with tools. Each tool runs as the person who calls it, on this site. Press a name to see its tools."
+            )}
+          </p>
+        </div>
+        <div class="flex items-center gap-3">
+          <.link
+            :if={@tools}
+            navigate={Routes.library_path()}
+            class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
+            data-testid="hub-servers-all-tools"
+          >
+            {ngettext("The 1 tool", "All %{count} tools", @tools)}
+          </.link>
+          <Components.segmented
+            options={@options}
+            value={@view}
+            event="hub_servers_view"
+            param="view"
+            label={gettext("Which servers")}
+            testid="hub-servers-view"
+          />
+        </div>
+      </div>
+      <div
+        :if={@rows != []}
+        class="grid grid-cols-[minmax(0,1.8fr)_110px_160px_70px_90px_150px] gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden"
+      >
+        <span>{gettext("Server")}</span>
+        <span>{gettext("Kind")}</span>
+        <span>{gettext("Sign-in")}</span>
+        <span class="text-right">{gettext("Tools")}</span>
+        <span class="text-right">{gettext("Only read")}</span>
+        <span>{gettext("Health")}</span>
+      </div>
+      <div
+        :for={server <- @rows}
+        class="mk-row grid grid-cols-[minmax(0,1.8fr)_110px_160px_70px_90px_150px] items-center gap-3 border-b border-[#f0efea] px-5 py-3 max-[980px]:grid-cols-2"
+        data-testid="hub-server-row"
+      >
+        <span class="min-w-0">
+          <.link
+            navigate={Routes.library_path(source: server.name)}
+            class="block text-[13px] font-bold text-[#17161a] no-underline"
+          >
+            {server.name}
+          </.link>
+          <span class={[Components.mono_font(), "block truncate text-[11.5px] text-[#6f6d68]"]}>
+            {server.app}
+          </span>
+        </span>
+        <span>
+          <span class="rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]">
+            {gettext("Inside")}
+          </span>
+        </span>
+        <span class="text-xs font-semibold text-[#5c5a54]">{gettext("As the person")}</span>
+        <span class={["text-right text-[13.5px] font-semibold", Components.space_font()]}>
+          {server.tools}
+        </span>
+        <span class={["text-right text-[13.5px] font-semibold", Components.space_font()]}>
+          {server.reads}
+        </span>
+        <span>
+          <span class="inline-flex items-center gap-1.5 rounded-full bg-[#edf7f1] px-[9px] py-[3px] text-[11px] font-bold text-[#177a53]">
+            <span class="h-1.5 w-1.5 rounded-full bg-[#2fa36b]"></span>
+            {gettext("Inside the CMS")}
+          </span>
+        </span>
+      </div>
+      <div
+        :if={@view == "out"}
+        class="mx-5 my-4 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-6 text-center"
+        data-testid="hub-servers-outside-empty"
+      >
+        <div class={["text-[14px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {gettext("No outside server yet")}
+        </div>
+        <div class="mx-auto mt-1 max-w-[520px] text-xs font-medium text-[#6f6d68]">
+          {gettext(
+            "An outside MCP server (GitHub, Linear, a local program behind a bridge) joins the hub in a later stage. Its tools then sit beside the CMS's, under the same checks and log."
+          )}
+        </div>
+        <a
+          href={@issue}
+          target="_blank"
+          rel="noopener"
+          class="mt-2 inline-block text-xs font-extrabold text-[#4f4bcc] no-underline"
+        >
+          {gettext("Follow it on issue #183")}
+        </a>
+      </div>
+      <div class="px-5 py-[11px] text-[11.5px] font-medium text-[#6f6d68]">
+        {gettext(
+          "A tool of an extension turned off on a site is not offered there. Each call still passes the site's choices, its checks and the action's own permissions."
+        )}
+      </div>
+    </section>
+    """
+  end
+
+  ## Automation's own tools
+
+  @doc "Automation's own tools an agent may use, by what they may do, and what only a person does."
+  def workflows(assigns) do
+    lists = (assigns.record.ok? && assigns.record.result.workflow_tools) || []
+
+    assigns =
+      assigns
+      |> assign(:lists, lists)
+      |> assign(:only_person, only_person())
+
+    ~H"""
+    <section
+      class={[card(), "p-5"]}
+      aria-labelledby="hub-workflows-title"
+      data-testid="hub-workflows"
+    >
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2
+            id="hub-workflows-title"
+            class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+          >
+            {gettext("Your workflows, from your own agent")}
+          </h2>
+          <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "Automation is one of the servers behind the hub. Add the address once and your agent works with every workflow you may see, as you. Press a tool to open it."
+            )}
+          </p>
+        </div>
+      </div>
+      <div class="mt-3.5 grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.1fr)] items-stretch gap-3 max-[980px]:grid-cols-1">
+        <div
+          :for={list <- @lists}
+          class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3"
+          data-testid={"hub-workflows-" <> list.key}
+        >
+          <div class="flex items-center gap-2">
+            <span class={[
+              "flex h-7 w-7 items-center justify-center rounded-lg",
+              (list.key == "see" && "bg-[#e9f6ef] text-[#177a53]") || "bg-[#eef1fb] text-[#3d55b8]"
+            ]}>
+              <Components.glyph name={(list.key == "see" && "eye") || "edit"} size={14} />
+            </span>
+            <span class="text-[12.5px] font-bold text-[#17161a]">
+              {(list.key == "see" && gettext("See")) || gettext("Change and run")}
+            </span>
+            <span class="text-[11px] font-bold text-[#8a877f]">{length(list.tools)}</span>
+          </div>
+          <div class="mt-2 flex max-h-[220px] flex-col gap-0.5 overflow-y-auto">
+            <.link
+              :for={tool <- list.tools}
+              navigate={Routes.tool_path(tool.name)}
+              class="mk-row block rounded-lg px-1.5 py-[5px] no-underline"
+              data-testid="hub-workflow-tool"
+            >
+              <span class={[
+                Components.mono_font(),
+                "block text-[11.5px] font-semibold text-[#4f4bcc]"
+              ]}>
+                {tool.name}
+              </span>
+              <span :if={tool.summary} class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+                {tool.summary}
+              </span>
+            </.link>
+            <span
+              :if={list.tools == []}
+              class="px-1.5 py-1 text-[11.5px] font-medium text-[#8a877f]"
+            >
+              {gettext("None on this server")}
+            </span>
+          </div>
+        </div>
+        <div class="rounded-xl border border-[#f0d5dc] bg-[#fdf8f8] p-3">
+          <div class="flex items-center gap-2">
+            <span class="flex h-7 w-7 items-center justify-center rounded-lg bg-[#fbeef1] text-[#a23a52]">
+              <Components.glyph name="user" size={14} />
+            </span>
+            <span class="text-[12.5px] font-bold text-[#17161a]">{gettext("Only a person")}</span>
+          </div>
+          <div class="mt-2.5 flex flex-col gap-[7px] text-xs font-semibold text-[#3a382f]">
+            <span :for={line <- @only_person}>{line}</span>
+          </div>
+          <div class="mt-2.5 text-[11.5px] font-medium text-[#6f6d68]">
+            {gettext("Your agent can prepare each of these and ask you. It cannot do them.")}
+          </div>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp only_person do
+    [
+      gettext("Publish a version of a workflow"),
+      gettext("Answer a decision card"),
+      gettext("Raise a level or a budget"),
+      gettext("Let a tool run alone")
+    ]
+  end
+
+  ## Every call
+
+  @doc "The dark call log: every call through the hub, newest first, as it happens."
+  def calls(assigns) do
+    facts = (assigns.record.ok? && assigns.record.result) || nil
+    held? = assigns.context[:live_held] not in [nil, :off]
+
+    assigns =
+      assigns
+      |> assign(:asked, facts && is_binary(assigns.context[:site_id]) && facts.numbers.asked)
+      |> assign(:held?, held?)
+      |> assign(:resource, HubCall)
+
+    ~H"""
+    <section
+      class={[dark(), "min-w-0 px-5 py-[18px]"]}
+      aria-labelledby="hub-calls-title"
+      data-testid="hub-calls"
+    >
+      <div class="flex items-center gap-2 text-[13px] font-bold">
+        <span class={[Components.mono_font(), "text-[#b3b0a8]"]}>&gt;_</span>
+        <h2 id="hub-calls-title" class="m-0 text-[13px] font-bold text-white">
+          {gettext("Every call, as it happens")}
+        </h2>
+        <span class="flex-auto"></span>
+        <span
+          class={[
+            "inline-flex items-center gap-1.5 text-[11px] font-bold",
+            (@held? && "text-[#f0b453]") || "text-[#4fd39f]"
+          ]}
+          data-testid="hub-calls-state"
+        >
+          <span class={[
+            "h-1.5 w-1.5 rounded-full",
+            (@held? && "bg-[#f0b453]") || "mk-blink bg-[#4fd39f]"
+          ]}></span>
+          {(@held? && gettext("paused")) || gettext("live")}
+        </span>
+      </div>
+      <div class="mt-2.5">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id="hub-calls"
+          resource={@resource}
+          current_user={@context.actor}
+        />
+      </div>
+      <.link
+        :if={is_integer(@asked) and @asked > 0}
+        navigate={Routes.decisions_path()}
+        class="mt-3 inline-block text-[11.5px] font-bold text-[#f0b453] no-underline"
+        data-testid="hub-calls-asked"
+      >
+        {ngettext(
+          "1 call asked a person today",
+          "%{count} calls asked a person today",
+          @asked
+        )}
+      </.link>
+    </section>
+    """
+  end
+
+  defp card, do: @card
+  defp dark, do: @dark
+end

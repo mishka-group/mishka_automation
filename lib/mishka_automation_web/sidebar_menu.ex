@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   room under it (`automation.control_room`, gated by the run area), Workflows
   (`automation.workflows`, with the number of the site's workflows that are not archived,
   `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
-  and budgets, People, Projects and Settings, last. Each is gated by its own area and, but for Settings,
+  and budgets, People, Projects and Settings, last. The MCP hub (`automation.hub`, gated by the hub
+  area) sits under the Library, and One client of the hub (`automation.hub.client`) keeps it marked. Each is gated by its own area and, but for Settings,
   the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
   keep Workflows, Runs, Workflows and People marked, and a Connection, a Model provider and a Plugin keep
   Settings marked. The core never names this extension, so removing it removes the entry and
@@ -46,6 +47,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   @settings_area ["admin:dashboard:automation:settings"]
   @project_area ["admin:dashboard:automation:project"]
   @people_area ["admin:dashboard:automation:project" | @workflow_area]
+  @hub_area [{:under, "admin:dashboard:automation:hub"}]
 
   @items Sidebar.items!([
            %{
@@ -162,6 +164,28 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              parent: "automation",
              order: 35,
              permissions: @library_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.hub",
+             label: gettext_noop("MCP hub"),
+             icon: "hero-server-stack",
+             path: "/admin/dashboard/automation/hub",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index,
+             parent: "automation.library",
+             order: 10,
+             permissions: @hub_area
+           },
+           %{
+             extension: :mishka_automation,
+             key: "automation.hub.client",
+             label: gettext_noop("Hub client"),
+             icon: "hero-key",
+             path: "/admin/dashboard/automation/hub",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client,
+             nav: false,
+             mark: "automation.hub",
+             permissions: @hub_area
            },
            %{
              extension: :mishka_automation,

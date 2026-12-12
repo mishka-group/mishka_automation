@@ -1,0 +1,353 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
+  @moduledoc """
+  The MCP hub page's (#181) half of `MishkaAutomation.HubClient`: the Clients table, the "New
+  access key" form, and the reads One client (#67) opens a client with.
+
+  ## The reads
+
+  `:hub_list` reads one site's clients, `:master_hub_list` every site's (a master on All sites),
+  the newest first, a page at a time. `connected: true` keeps those connected now: not revoked,
+  and used in the last 5 minutes (`connected_minutes/0`; the sign-in notes a client's use at
+  most once a minute). `:master_get` reads one client of any site, for a master.
+
+  Each row loads whom it acts as as the reader may see them (`user_text`,
+  `MishkaAutomation.Resources.Calculations.PersonText`; on All sites the account itself) and
+  whether it is connected now (`connected_now`), in the read's own queries.
+
+  ## The form
+
+  "New access key" runs `:master_issue` for a master on All sites (who picks the site and may let
+  the key change things) and `:issue` for everyone else (`MishkaAutomation.HubClient`). Its name
+  is small letters, digits and `-`, starting with a letter. The clear key comes back once, in the
+  saved record's `token` metadata, and the page shows it in a drawer.
+
+  ## Live
+
+  A client made or changed publishes `automation:hub_clients:created` and
+  `automation:hub_clients:<site_id>:created` (`…:updated`), which the table follows: a new key
+  slides in, a revoked one turns rose, a used one turns green.
+  """
+
+  use Spark.Dsl.Fragment,
+    of: Ash.Resource,
+    extensions: [MishkaGervaz.Resource],
+    notifiers: [Ash.Notifier.PubSub]
+
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Resources.Calculations.PersonText
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @connected 5
+  @name ~r/^[a-z][a-z0-9-]*$/
+
+  actions do
+    read :hub_list do
+      description "One site's clients of the MCP hub, the newest first, a page at a time; `connected` keeps those connected now."
+      argument :connected, :boolean
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+
+      prepare MishkaAutomation.Resources.Preparations.HubClientRows
+    end
+
+    read :master_hub_list do
+      description "Every site's clients of the MCP hub, the newest first, a page at a time: a master on All sites."
+      multitenancy :bypass
+      argument :connected, :boolean
+      validate {TenantContext, require_master: true}
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+
+      prepare MishkaAutomation.Resources.Preparations.HubClientRows
+    end
+
+    read :master_get do
+      description "One client of any site: a master's One client page on All sites."
+      get? true
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      prepare MishkaAutomation.Resources.Preparations.HubClientRows
+    end
+  end
+
+  validations do
+    validate match(:name, @name),
+      on: [:create],
+      where: [action_is([:issue, :master_issue])],
+      message: "Small letters, digits and \"-\" only, starting with a letter."
+  end
+
+  pub_sub do
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
+  end
+
+  calculations do
+    calculate :user_text, :string, {PersonText, relationship: :user} do
+      public? true
+      description "Whom it acts as, as the reader may see them."
+    end
+
+    calculate :made_by_text, :string, {PersonText, relationship: :made_by} do
+      public? true
+      description "Who made it, as the reader may see them."
+    end
+
+    calculate :connected_now,
+              :boolean,
+              expr(is_nil(revoked_at) and last_used_at >= ago(^@connected, :minute)) do
+      public? true
+
+      description "Whether it called the hub in the last #{@connected} minutes and is not revoked."
+    end
+  end
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :hub_key
+      end
+
+      source do
+        actions do
+          create {:master_issue, :issue}
+          read {:master_get, :read}
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :key do
+          fields [:site_id, :name, :user_id, :group, :read_only, :ends_in_days, :calls_a_minute]
+        end
+      end
+
+      fields do
+        field :site_id, :relation do
+          display_field :name
+          search_field :name
+          mode :search
+          restricted true
+          required true
+          show_on :create
+
+          ui do
+            label &SiteField.label/0
+          end
+        end
+
+        field :name, :text do
+          required true
+          max_length 30
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Name") end
+            placeholder fn -> dgettext("mishka_gervaz", "nightly-report") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Small letters, digits and \"-\", starting with a letter. Shown in the call log."
+              )
+            end
+          end
+        end
+
+        field :user_id, :relation do
+          virtual true
+          resource MishkaCmsCore.Accounts.User
+          display_field :email
+          search_field :email
+          mode :search
+          load_action :picker_read
+          load &MishkaAutomationWeb.Pickers.people/2
+          depends_on :site_id
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "It acts as") end
+            placeholder fn -> dgettext("mishka_gervaz", "You") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A key cannot do more than this person. Only a holder of the hub's manage area names another person of the site."
+              )
+            end
+          end
+        end
+
+        field :group, :choice_cards do
+          required true
+          default "read"
+          options &MishkaAutomation.Hub.Page.Facts.group_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Tool group") end
+          end
+        end
+
+        field :read_only, :toggle do
+          restricted true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Read only") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Tools that change something are not in its list. Only a master turns this off."
+              )
+            end
+          end
+        end
+
+        field :ends_in_days, :select do
+          virtual true
+          default "90"
+          options &MishkaAutomation.Hub.Page.Facts.end_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "It ends after") end
+          end
+        end
+
+        field :calls_a_minute, :number do
+          required true
+          default 60
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Calls a minute, at most") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "1 to 600. Over it a call is refused and told when to try again."
+              )
+            end
+          end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+
+    table do
+      identity do
+        name :hub_clients
+        route "/admin/dashboard/automation/hub"
+        stream_name :hub_clients
+      end
+
+      source do
+        actions do
+          read {:master_hub_list, :hub_list}
+          get {:master_get, :read}
+        end
+
+        preload do
+          master [:site]
+        end
+      end
+
+      columns do
+        column :name do
+          static true
+
+          requires [
+            :id,
+            :site_id,
+            :name,
+            :kind,
+            :group,
+            :read_only,
+            :revoked_at,
+            :last_used_at,
+            :connected_now,
+            :prefix,
+            :ends_at,
+            :inserted_at
+          ]
+
+          label fn -> dgettext("mishka_gervaz", "Client") end
+          render &MishkaAutomationWeb.Hub.Cells.client_cell/1
+        end
+
+        column :site do
+          source {:site, :name}
+          label fn -> dgettext("mishka_gervaz", "Site") end
+
+          ui do
+            type :site
+          end
+        end
+      end
+
+      filters do
+        filter :connected, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :connected, value == "true")
+          end
+        end
+      end
+
+      hooks do
+        on_realtime &MishkaAutomationWeb.Live.on_realtime/2
+      end
+
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:hub_clients"
+        events ["created", "updated"]
+
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+      end
+
+      pagination do
+        type :load_more
+        page_size 20
+        max_page_size 50
+      end
+
+      url_sync do
+        mode :read_only
+        params [:filters]
+        prefix "hc"
+      end
+
+      empty_state message: dgettext_noop("mishka_gervaz", "No client yet"),
+                  filtered_message: dgettext_noop("mishka_gervaz", "No client is connected now"),
+                  icon: "key"
+
+      error_state message: dgettext_noop("mishka_gervaz", "The clients could not be read."),
+                  retry_label: dgettext_noop("mishka_gervaz", "Try again")
+
+      presentation do
+        template MishkaAutomationWeb.Templates.HubClientRows
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  @doc "How many minutes after its last call a client counts as connected now."
+  @spec connected_minutes() :: pos_integer()
+  def connected_minutes, do: @connected
+end

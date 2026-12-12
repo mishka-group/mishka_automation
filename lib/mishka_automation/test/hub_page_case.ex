@@ -1,0 +1,169 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.HubPageCase do
+  @moduledoc """
+  The test kit of a section on the MCP hub's pages (#181, #182): an extension that adds a part to
+  `automation.hub`, `automation.hub.client` or `automation.tool` on `"dashboard:page_parts"`
+  (`MishkaCmsCoreWeb.Live.Admin.PageParts`) draws it in a LiveView test, as a master and as a site
+  admin, in a couple of lines:
+
+      defmodule MyExtension.HubSectionTest do
+        use MishkaAutomation.Test.HubPageCase,
+          endpoint: MyExtension.TestEndpoint,
+          plugin: MyExtension.HubSection
+
+        test "my section is on the hub for both", ctx do
+          for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+            {:ok, _view, html} = open_hub(conn)
+            assert html =~ "Orders the agent placed"
+          end
+        end
+
+        test "my tab is on one client", ctx do
+          {:ok, _view, html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "orders")
+          assert html =~ "Orders"
+        end
+      end
+
+  ## What each test gets
+
+  `use` takes `endpoint:` (the project's test endpoint, `MishkaAutomation.TestEndpoint` in
+  Automation's own suite) and `plugin:` (the hook to register for each test, or none). The setup
+  serves the CMS on `localhost` (`MishkaCmsCore.Test.Admin.serve_localhost!/1`), marks Automation
+  installed on that site, registers the plugin, and hands the test:
+
+    * `site`, the site, and `master` with `master_conn`, a master signed in with that site picked;
+    * `site_admin` with `site_admin_conn`, an admin of the site who holds the hub's manage area;
+    * `key`, an access key of the site made by the site admin through `:issue`
+      (`MishkaAutomation.Dev.Generator.hub_key/1`), read only, in the group `read`.
+
+  `hub_key!/2` makes more, through the same generator.
+
+  ## Opening a page
+
+  `open_hub/2,3,4` opens a hub page and waits for what it reads off its first paint
+  (`render_async/1` twice: the page's own reads, then the gervaz tables inside them), so the test
+  asserts on what a person sees, never on a skeleton:
+
+    * `open_hub(conn)` or `open_hub(conn, :hub)`: the MCP hub;
+    * `open_hub(conn, :client, client)`: one client (a `MishkaAutomation.HubClient` or its id);
+    * `open_hub(conn, :tool, name)`: one tool of the Library (`"blog:blog_post:read"`).
+
+  `opts` add to the address (`tab: "calls"`, `clients: "all"`). `automation.hub.server`, one
+  server behind the hub, has no page yet (#183); `open_hub(conn, :server, _)` fails saying so.
+
+  Assert on what the section says and does (its words, a link's address, an event's answer), not
+  on its exact markup: the hub's own sections change their look without changing their words.
+
+  ## Speed
+
+  A page test serves `localhost`, which the node caches, so a module that uses this case runs on
+  its own (`async: false`); every test makes its own rows inside its sandbox, and nothing sleeps.
+  """
+
+  use ExUnit.CaseTemplate
+
+  import ExUnit.Assertions
+
+  alias MishkaAutomation.Dev.Generator
+  alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Test.{Admin, Factory}
+
+  @admin [
+    "admin:dashboard:automation:hub",
+    "admin:dashboard:automation:hub:keys",
+    "admin:dashboard:automation:hub:manage",
+    "admin:dashboard:automation:project",
+    "admin:dashboard:automation:library"
+  ]
+
+  using opts do
+    quote do
+      use MishkaAutomation.Test.Case, async: false
+
+      import Phoenix.ConnTest
+      import Phoenix.LiveViewTest
+      import MishkaCmsCore.Test.Admin
+      import MishkaAutomation.Test.HubPageCase, only: [hub_key!: 1, hub_key!: 2]
+
+      @endpoint Keyword.get(unquote(opts), :endpoint, MishkaAutomation.TestEndpoint)
+      @hub_page_plugin Keyword.get(unquote(opts), :plugin)
+
+      setup :serve_localhost!
+
+      setup context do
+        MishkaAutomation.Test.HubPageCase.setup_hub(context, @hub_page_plugin)
+      end
+
+      defp open_hub(conn, page \\ :hub, subject \\ nil, opts \\ []) do
+        {:ok, view, _html} =
+          live(conn, MishkaAutomation.Test.HubPageCase.path(page, subject, opts))
+
+        _first = render_async(view)
+        {:ok, view, render_async(view)}
+      end
+    end
+  end
+
+  @doc false
+  @spec setup_hub(map(), module() | nil) :: map()
+  def setup_hub(%{site: site}, plugin) do
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    plugged(plugin)
+
+    master = Admin.create_admin("hub-master-#{System.unique_integer([:positive])}@example.com")
+    AdminSite.keep(master, site.id)
+    master_conn = Admin.log_in(Admin.build_conn_for_host(), master)
+
+    site_admin = Factory.create_user_with_permissions!(@admin, site_id: site.id)
+    site_admin_conn = Admin.log_in(Admin.build_conn_for_host(), site_admin)
+
+    key =
+      Generator.generate(Generator.hub_key(name: "ci-read", actor: site_admin, tenant: site.id))
+
+    %{
+      master: master,
+      master_conn: master_conn,
+      site_admin: site_admin,
+      site_admin_conn: site_admin_conn,
+      key: key
+    }
+  end
+
+  defp plugged(nil), do: :ok
+
+  defp plugged(plugin),
+    do: :ok = MishkaAutomation.Test.Case.plug_in("dashboard:page_parts", plugin)
+
+  @doc """
+  One more access key of the context's site, made by the site admin (or `actor:`) through `:issue`
+  (a master's `:master_issue`): `attrs` are its input (`name:`, `group:`, `user_id:`, and
+  `read_only:` for a master).
+  """
+  @spec hub_key!(map(), keyword()) :: struct()
+  def hub_key!(%{site: site, site_admin: site_admin}, attrs \\ []) do
+    {actor, input} = Keyword.pop(attrs, :actor, site_admin)
+    Generator.generate(Generator.hub_key(input ++ [actor: actor, tenant: site.id]))
+  end
+
+  @doc """
+  The address of the hub page `page` (`:hub`, `:client` with a client or its id, `:tool` with a
+  tool's name), with `opts` in its query; see the moduledoc.
+  """
+  @spec path(atom(), term(), keyword()) :: String.t()
+  def path(page, subject \\ nil, opts \\ [])
+  def path(:hub, _subject, opts), do: Routes.hub_path(opts)
+  def path(:client, %{id: id}, opts), do: path(:client, id, opts)
+  def path(:client, id, opts) when is_binary(id), do: query(Routes.hub_client_path(id), opts)
+  def path(:tool, name, opts) when is_binary(name), do: query(Routes.tool_path(name), opts)
+
+  def path(:server, _subject, _opts),
+    do: flunk("automation.hub.server has no page yet: one server behind the hub comes in #183")
+
+  defp query(path, []), do: path
+  defp query(path, opts), do: path <> "?" <> URI.encode_query(opts)
+end

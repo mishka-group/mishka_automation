@@ -128,6 +128,12 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              %{key: "automation.templates", parent: "automation.workflows"},
              %{key: "automation.decisions", parent: "automation"},
              %{key: "automation.library", parent: "automation"},
+             %{
+               key: "automation.hub",
+               parent: "automation.library",
+               path: "/admin/dashboard/automation/hub"
+             },
+             %{key: "automation.hub.client", nav: false, mark: "automation.hub"},
              %{key: "automation.trust", parent: "automation"},
              %{key: "automation.people", parent: "automation"},
              %{key: "automation.people.person", nav: false, mark: "automation.people"},

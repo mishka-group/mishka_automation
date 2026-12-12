@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
+  @moduledoc """
+  The reads of the hub's call log (`MishkaAutomation.Resources.Fragments.HubCallAdmin`): the
+  newest first, kept to one client (`client_id`), one tool (`tool`) or one outcome (`outcome`,
+  one of `MishkaAutomation.HubCall.outcomes/0`; another word reads nothing) when given, and what a
+  line draws: its client's name and whom it acted as, in one site as the reader may see them
+  (`user_text`), on All sites the account itself.
+  """
+
+  use Ash.Resource.Preparation
+
+  require Ash.Query
+
+  alias MishkaAutomation.{HubCall, HubClient}
+
+  @impl true
+  def prepare(query, _opts, context) do
+    query
+    |> client(Ash.Query.get_argument(query, :client_id))
+    |> tool(Ash.Query.get_argument(query, :tool))
+    |> outcome(Ash.Query.get_argument(query, :outcome))
+    |> Ash.Query.sort(inserted_at: :desc, id: :desc)
+    |> Ash.Query.load([client: client_fields()] ++ who(query.tenant, context.actor))
+  end
+
+  defp client(query, nil), do: query
+  defp client(query, id), do: Ash.Query.filter(query, client_id == ^id)
+
+  defp tool(query, nil), do: query
+  defp tool(query, ""), do: query
+  defp tool(query, name), do: Ash.Query.filter(query, tool == ^name)
+
+  defp outcome(query, nil), do: query
+
+  defp outcome(query, word) do
+    case Enum.find(HubCall.outcomes(), &(Atom.to_string(&1) == word)) do
+      nil -> Ash.Query.filter(query, false)
+      outcome -> Ash.Query.filter(query, outcome == ^outcome)
+    end
+  end
+
+  defp client_fields, do: HubClient |> Ash.Query.select([:id, :site_id, :name, :kind])
+
+  defp who(nil, %{site_id: nil}), do: [user: [:email, :name]]
+  defp who(_site, _reader), do: [:user_text]
+end

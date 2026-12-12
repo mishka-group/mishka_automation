@@ -30,9 +30,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   changed call of this tool reads them again in place, once for a burst
   (`MishkaAutomation.Topics.tool_calls/1`).
 
-  Try it, how many AI steps and bots may call it and its place on the MCP hub need AI steps, bots
-  and the hub, which Automation does not have yet: they come from
-  `MishkaAutomationWeb.Library.Sample` under a "Sample" chip, each with its `# TODO:`.
+  Its place on the MCP hub is real: the third way names the addresses of the hub's groups that
+  hold it (`MishkaAutomation.Hub.Page.Facts.groups_of/1`, no query) and opens the hub, and Try it
+  opens the hub's Try it with the tool described, ready to call as the person, read only. Under
+  the Overview come the `:panel` parts of `automation.tool` (`MishkaCmsCoreWeb.Live.Admin.PageParts`):
+  the hub's own "On the MCP hub" (`MishkaAutomationWeb.Hub.ToolHub`) and any extension's, each
+  given the tool as `record` and `%{actor:, site_id:, origin:}`.
+
+  How many AI steps and bots may call it needs AI steps and bots, which Automation does not have
+  yet: it comes from `MishkaAutomationWeb.Library.Sample` under a "Sample" chip, with its `# TODO:`.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -44,14 +50,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.{BlockRule, Tools, Topics}
+  alias MishkaAutomation.{BlockRule, Events, Tools, Topics}
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
   alias MishkaAutomationWeb.Settings.Frame
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
   @tabs ~w(overview calls used policy)
@@ -80,9 +87,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp site(_user), do: gettext("this site")
 
   @impl true
-  def handle_params(%{"name" => name} = params, _uri, socket) do
+  def handle_params(%{"name" => name} = params, uri, socket) do
     new_socket =
       socket
+      |> assign(origin: origin(URI.parse(uri)))
       |> assign(params: Map.take(params, ["tab"]))
       |> assign(tab: if(params["tab"] in @tabs, do: params["tab"], else: "overview"))
       |> read(String.slice(name, 0, 200))
@@ -98,13 +106,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     off? = MapSet.member?(StandIns.tools_off(site_id), tool.name)
     blocked = blocked_by(tool, site_id, socket.assigns.current_user)
 
+    context = %{
+      actor: socket.assigns.current_user,
+      site_id: site_id,
+      origin: socket.assigns.origin
+    }
+
     assign(socket,
       page_title: tool.name,
       tool: tool,
       policy: policy,
       off?: off?,
-      blocked: blocked
+      blocked: blocked,
+      context: context,
+      parts: PageParts.all(Events.tool_page(), :panel, context),
+      hub_groups: Facts.groups_of(tool.name)
     )
+  end
+
+  defp origin(%URI{scheme: scheme, host: host, port: port}) do
+    case {scheme, port} do
+      {"http", 80} -> "http://#{host}"
+      {"https", 443} -> "https://#{host}"
+      {scheme, nil} -> "#{scheme}://#{host}"
+      {scheme, port} -> "#{scheme}://#{host}:#{port}"
+    end
   end
 
   # The pattern of the site's first block rule that refuses every call of `tool`, or nil: on All
@@ -178,18 +204,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   ## What the person presses
 
   @impl true
-  # TODO: call the tool once, as a dry run or for real, through the MCP hub once it exists
   def handle_event("try", _params, socket),
-    do:
-      {:noreply,
-       Toast.push(
-         socket,
-         :info,
-         gettext(
-           "Trying a tool comes with the AI steps and the MCP hub. Until then a tool is called only by them."
-         ),
-         ms: 5000
-       )}
+    do: {:noreply, push_navigate(socket, to: Routes.hub_path(try: socket.assigns.tool.name))}
 
   def handle_event("change_policy", _params, %{assigns: %{tab: "policy"}} = socket),
     do: {:noreply, Toast.push(socket, :info, gettext("Pick one of the three cards below."))}
@@ -257,19 +273,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   def handle_event("read_retry", %{"key" => "use"}, socket),
     do: {:noreply, socket |> assign(:use_of, nil) |> start_use()}
-
-  # TODO: open the tool's group on the MCP hub once the hub exists
-  def handle_event("hub", _params, socket),
-    do:
-      {:noreply,
-       Toast.push(
-         socket,
-         :info,
-         gettext(
-           "The MCP hub comes with the AI steps. Until then no outside agent can call this tool."
-         ),
-         ms: 5000
-       )}
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
@@ -544,6 +547,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         used={@used}
         off?={@off?}
         read={@use_read}
+        hub_groups={@hub_groups}
+        origin={@origin}
+        parts={@parts}
+        context={@context}
       />
       <Components.read_state
         :if={@tab in ["calls", "used"]}
@@ -727,14 +734,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:used, :map, required: true)
   attr(:off?, :boolean, required: true)
   attr(:read, Phoenix.LiveView.AsyncResult, required: true)
+  attr(:hub_groups, :list, required: true)
+  attr(:origin, :string, required: true)
+  attr(:parts, :list, required: true)
+  attr(:context, :map, required: true)
 
   defp overview(assigns) do
-    {path, group} = Sample.hub_group(assigns.tool.name)
-
     assigns =
       assign(assigns,
-        path: path,
-        group: group,
+        hub_where: hub_where(assigns.hub_groups, assigns.origin),
         ai: Sample.ai_callers(assigns.tool.name),
         peak: max(Enum.max(assigns.use.bars), 1),
         way_cols: @way_cols,
@@ -804,7 +812,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         }
         sample={
           gettext(
-            "How many AI steps and bots may call it, and its address on the MCP hub, are samples until AI steps, bots and the hub exist. Its workflows are real."
+            "How many AI steps and bots may call it is a sample until AI steps and bots exist. Its workflows and its addresses on the MCP hub are real."
           )
         }
         flush
@@ -840,15 +848,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         />
         <.way
           name={gettext("An MCP tool on the hub")}
-          where={"#{@path} · #{@group}"}
+          where={@hub_where}
           mono
           link={gettext("Open the hub")}
-          click="hub"
+          navigate={Routes.hub_path([])}
         />
       </Frame.part>
+
+      <div
+        :for={part <- @parts}
+        class="col-span-12 min-w-0 max-[980px]:col-span-1"
+        data-testid={"tool-part-" <> part.key}
+      >
+        <PageParts.part
+          part={part}
+          id={"tool-part-" <> String.replace(part.key, ".", "-")}
+          record={@tool}
+          context={@context}
+        />
+      </div>
     </div>
     """
   end
+
+  defp hub_where([], _origin), do: gettext("On no group of the hub: no extension declares it")
+
+  defp hub_where(groups, origin),
+    do: Enum.map_join(groups, " · ", &Facts.address(origin, &1.path))
 
   defp bars_text(true, %{bars: @no_bars}), do: gettext("It is off, so nothing calls it.")
   defp bars_text(false, %{bars: @no_bars}), do: gettext("Nobody called it in the last day.")

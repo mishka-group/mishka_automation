@@ -1,0 +1,163 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Page.ScopeForm do
+  @moduledoc """
+  One client's "Change its access" (#67): its tool group, read only and calls a minute, with a
+  reason, saved through `MishkaAutomation.HubClient`'s `:change_scope` as the person on the page,
+  so its policies decide (the hub's manage area; only a master lets a client change things). The
+  next call of the client uses what was saved.
+
+  The page opens it with the client's `client_id` and what it holds now in its `defaults`; the
+  answer is the client after the change, its `client`.
+  """
+
+  use Ash.Resource, domain: MishkaAutomation, extensions: [MishkaGervaz.Resource]
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  mishka_gervaz do
+    form do
+      identity do
+        name :hub_scope
+      end
+
+      source do
+        actions do
+          create :save
+          read :read
+        end
+
+        access :update, false
+      end
+
+      groups do
+        group :scope do
+          fields [:group, :read_only, :calls_a_minute, :why]
+        end
+      end
+
+      fields do
+        field :group, :choice_cards do
+          required true
+          options &MishkaAutomation.Hub.Page.Facts.group_options/0
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Tool group") end
+          end
+        end
+
+        field :read_only, :toggle do
+          restricted true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Read only") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Tools that change something are not in its list. Only a master turns this off."
+              )
+            end
+          end
+        end
+
+        field :calls_a_minute, :number do
+          required true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Calls a minute, at most") end
+          end
+        end
+
+        field :why, :textarea do
+          required true
+          max_length 300
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Why") end
+            placeholder fn -> dgettext("mishka_gervaz", "The report now reads posts too") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Kept with the client, beside your name.")
+            end
+          end
+        end
+      end
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    create :save do
+      accept [:client_id, :group, :read_only, :calls_a_minute, :why]
+      manual MishkaAutomation.Hub.Page.ScopeForm.Save
+    end
+  end
+
+  attributes do
+    uuid_primary_key :id
+    attribute :client_id, :uuid, allow_nil?: false, public?: true
+    attribute :group, :string, allow_nil?: false, public?: true, constraints: [max_length: 40]
+    attribute :read_only, :boolean, default: true, public?: true
+
+    attribute :calls_a_minute, :integer,
+      allow_nil?: false,
+      public?: true,
+      constraints: [min: 1, max: 600]
+
+    attribute :why, :string,
+      allow_nil?: false,
+      public?: true,
+      constraints: [min_length: 1, max_length: 300]
+
+    attribute :client, :struct,
+      public?: true,
+      constraints: [instance_of: MishkaAutomation.HubClient]
+  end
+end
+
+defmodule MishkaAutomation.Hub.Page.ScopeForm.Save do
+  @moduledoc """
+  Saves `MishkaAutomation.Hub.Page.ScopeForm`: reads the client as the person on the page (in its
+  site, or on All sites for a master) and runs `:change_scope` on it with them as the actor.
+  """
+
+  use Ash.Resource.ManualCreate
+
+  alias MishkaAutomation.HubClient
+
+  @impl true
+  def create(changeset, _opts, %{actor: actor}) do
+    id = Ash.Changeset.get_attribute(changeset, :client_id)
+
+    with {:ok, client} <- client(id, actor),
+         {:ok, changed} <- change(client, changeset, actor) do
+      {:ok,
+       struct(changeset.resource, %{id: Ash.UUID.generate(), client_id: id, client: changed})}
+    end
+  end
+
+  defp client(id, %{site_id: nil} = actor),
+    do: Ash.get(HubClient, id, action: :master_get, actor: actor)
+
+  defp client(id, actor), do: Ash.get(HubClient, id, actor: actor, tenant: actor.site_id)
+
+  defp change(client, changeset, actor) do
+    params = %{
+      group: Ash.Changeset.get_attribute(changeset, :group),
+      read_only: Ash.Changeset.get_attribute(changeset, :read_only),
+      calls_a_minute: Ash.Changeset.get_attribute(changeset, :calls_a_minute),
+      why: Ash.Changeset.get_attribute(changeset, :why)
+    }
+
+    client
+    |> Ash.Changeset.for_update(:change_scope, params, actor: actor, tenant: client.site_id)
+    |> Ash.update()
+  end
+end

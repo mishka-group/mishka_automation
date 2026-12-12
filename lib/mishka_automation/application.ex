@@ -25,8 +25,8 @@ defmodule MishkaAutomation.Application do
   # Setting Automation up on a site: its permission names (`installer:extension:install`).
   @provision [MishkaAutomation.Provision]
 
-  # The MCP hub's own tool groups (`hub:groups`, #171).
-  @hub [MishkaAutomation.Hooks.HubGroups]
+  # The MCP hub's own tool groups (`hub:groups`, #171) and its pages' parts (`dashboard:page_parts`, #181).
+  @hub [MishkaAutomation.Hooks.HubGroups, MishkaAutomation.Hooks.HubPage]
 
   # The role accounts of a development site's seed (`installer:seed`).
   @seed [MishkaAutomation.Hooks.Seed]

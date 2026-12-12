@@ -1,0 +1,133 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Hub.Cells do
+  @moduledoc """
+  The words of the MCP hub pages' rows (#181, #67): a client's state and whom it acts as, a call's
+  line and its outcome, as the Clients table, the call log and One client draw them.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Fragments.HubClientAdmin
+  alias MishkaAutomationWeb.Decisions.Parts
+
+  @doc """
+  A client's state: `:revoked`, `:ended` (past `ends_at`), `:connected` (used in the last few
+  minutes) or `:idle`.
+  """
+  @spec state(map(), DateTime.t()) :: :revoked | :ended | :connected | :idle
+  def state(client, now \\ DateTime.utc_now())
+  def state(%{revoked_at: %DateTime{}}, _now), do: :revoked
+
+  def state(%{ends_at: %DateTime{} = ends_at} = client, now) do
+    case DateTime.compare(ends_at, now) do
+      :gt -> live_state(client, now)
+      _ended -> :ended
+    end
+  end
+
+  def state(client, now), do: live_state(client, now)
+
+  defp live_state(%{last_used_at: %DateTime{} = at}, now) do
+    case DateTime.diff(now, at) <= HubClientAdmin.connected_minutes() * 60 do
+      true -> :connected
+      false -> :idle
+    end
+  end
+
+  defp live_state(_client, _now), do: :idle
+
+  @doc "The words of a client's state."
+  @spec state_text(atom()) :: String.t()
+  def state_text(:revoked), do: gettext("Revoked")
+  def state_text(:ended), do: gettext("Ended")
+  def state_text(:connected), do: gettext("Connected now")
+  def state_text(:idle), do: gettext("Not connected")
+
+  @doc "A client's kind and what it may do: \"access key · read only\"."
+  @spec kind_text(map()) :: String.t()
+  def kind_text(%{kind: :agent} = client),
+    do: gettext("agent sign-in") <> " · " <> may_text(client)
+
+  def kind_text(client), do: gettext("access key") <> " · " <> may_text(client)
+
+  defp may_text(%{read_only: false}), do: gettext("may change things")
+  defp may_text(_client), do: gettext("read only")
+
+  @doc "Whom a row acts as: its `user_text`, else the account's name or address, else someone."
+  @spec who(map()) :: String.t()
+  def who(%{user_text: text}) when is_binary(text) and text != "", do: text
+  def who(%{user: %{name: name}}) when is_binary(name) and name != "", do: name
+  def who(%{user: %{email: email}}) when not is_nil(email), do: to_string(email)
+  def who(_row), do: gettext("someone")
+
+  @doc ~s(When a client was last used: "used 3 min ago", or "not used yet".)
+  @spec used_text(map()) :: String.t()
+  def used_text(%{last_used_at: %DateTime{} = at}), do: gettext("used %{ago}", ago: Parts.ago(at))
+  def used_text(_client), do: gettext("not used yet")
+
+  @doc ~s(A call's outcome in words: "answered", "waits for a person", "refused: never".)
+  @spec outcome_text(map()) :: String.t()
+  def outcome_text(%{outcome: :ok}), do: gettext("answered")
+  def outcome_text(%{outcome: :asked}), do: gettext("waits for a person")
+  def outcome_text(%{outcome: :failed}), do: gettext("failed")
+  def outcome_text(%{outcome: :refused, reason: reason}), do: refused_text(reason)
+
+  @doc "Why a call was refused, in words."
+  @spec refused_text(String.t() | nil) :: String.t()
+  def refused_text("not_found"), do: gettext("refused: not a tool it may use")
+  def refused_text("never"), do: gettext("refused: Never on this site")
+  def refused_text("check"), do: gettext("refused by a check")
+  def refused_text("slow_down"), do: gettext("refused: too many calls a minute")
+  def refused_text("rejected"), do: gettext("refused: a person said no")
+  def refused_text("expired"), do: gettext("refused: nobody answered in time")
+  def refused_text(_reason), do: gettext("refused")
+
+  @doc "A call's time on its line: \"14:05:09\" (UTC)."
+  @spec time_text(map()) :: String.t()
+  def time_text(%{inserted_at: %DateTime{} = at}), do: Calendar.strftime(at, "%H:%M:%S")
+  def time_text(_call), do: ""
+
+  @doc "How long a call took, or that it waits."
+  @spec ms_text(map()) :: String.t()
+  def ms_text(%{outcome: :asked, ran_at: nil}), do: gettext("waiting")
+  def ms_text(%{ms: ms}) when is_integer(ms), do: gettext("%{ms} ms", ms: ms)
+  def ms_text(_call), do: ""
+
+  @doc "The name of a call's client, or \"This page\" for a call made with Try it."
+  @spec client_name(map()) :: String.t()
+  def client_name(%{client: %{name: name}}) when is_binary(name), do: name
+  def client_name(%{client_id: nil}), do: gettext("Try it")
+  def client_name(_call), do: gettext("a client")
+
+  @doc "A call's line: \"ci-read · blog:blog_post:read · answered\"."
+  @spec line_text(map()) :: String.t()
+  def line_text(call), do: Enum.join([client_name(call), call.tool, outcome_text(call)], " · ")
+
+  @doc "The colour class of a call's line by its outcome."
+  @spec line_tone(map()) :: String.t()
+  def line_tone(%{outcome: :ok}), do: "text-[#e8e6f0]"
+  def line_tone(%{outcome: :asked}), do: "text-[#f0b453]"
+  def line_tone(_call), do: "text-[#f08aa0]"
+
+  @doc "The Clients column of a table with no template of its own: the client's name."
+  @spec client_cell(map()) :: Phoenix.LiveView.Rendered.t()
+  def client_cell(assigns) do
+    ~H"""
+    <span>{@record.name}</span>
+    """
+  end
+
+  @doc "The Call column of a table with no template of its own: the call's line."
+  @spec call_cell(map()) :: Phoenix.LiveView.Rendered.t()
+  def call_cell(assigns) do
+    assigns = assign(assigns, :line, line_text(assigns.record))
+
+    ~H"""
+    <span>{@line}</span>
+    """
+  end
+end

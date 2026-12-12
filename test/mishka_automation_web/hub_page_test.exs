@@ -1,0 +1,421 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubPageTest do
+  @moduledoc """
+  The MCP hub page (#181) and One client (#67), through the kit an extension tests its own
+  sections with (`MishkaAutomation.Test.HubPageCase`): the address card counts its numbers, the
+  Clients list keeps to the reader's site and to what the reader may see, a new key is shown once
+  and never again, a call through the hub slides into the log live, and on One client a revoke
+  needs a reason, a rotate stops the old key, and a change of access is what the next call gets.
+  """
+  use MishkaAutomation.Test.HubPageCase
+
+  require Ash.Query
+
+  alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key}
+  alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+
+  defp settled(view, fun) do
+    ref = watch_telemetry([LivePage.settled_event()])
+    result = fun.()
+    assert_receive {_event, ^ref, _measurements, _metadata}
+    render_async(view)
+    render_async(view)
+    result
+  end
+
+  defp sign_in(site, token, group) do
+    build_conn()
+    |> Plug.Conn.assign(:current_site, site)
+    |> Plug.Conn.put_req_header("authorization", "Bearer " <> token)
+    |> Auth.caller(group)
+  end
+
+  defp caller(client, user) do
+    {:ok, caller} =
+      Caller.builder(%{
+        user: user,
+        site_id: client.site_id,
+        client_id: client.id,
+        client_name: client.name,
+        group: client.group,
+        read_only: client.read_only
+      })
+
+    caller
+  end
+
+  describe "the hub page" do
+    test "a master and a site admin both see the address and its counted numbers", ctx do
+      tools = length(Catalog.tools())
+
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, view, html} = open_hub(conn)
+
+        assert html =~ "http://localhost/mcp/all"
+        assert html =~ "claude mcp add --transport http mishka http://localhost/mcp/all"
+        assert has_element?(view, "[data-testid=hub-number-tools]", to_string(tools))
+        assert has_element?(view, "[data-testid=hub-number-calls]", "0")
+        assert has_element?(view, "[data-testid=hub-group-read]")
+        assert has_element?(view, "[data-testid=hub-section-automation\\.hub\\.tryout]")
+      end
+    end
+
+    test "Clients keeps to the site: another site's key is never listed", ctx do
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      hub_key!(ctx, actor: ctx.master, name: "elsewhere", site_id: other.id)
+
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, view, _html} = open_hub(conn, :hub, nil, clients: "all")
+
+        assert has_element?(view, "[data-testid=hub-client-name]", "ci-read")
+        refute has_element?(view, "[data-testid=hub-client-name]", "elsewhere")
+      end
+    end
+
+    test "a person who holds only the keys area sees only their own keys", ctx do
+      maker =
+        create_user_with_permissions!(["admin:dashboard:automation:hub:keys"],
+          site_id: ctx.site.id
+        )
+
+      hub_key!(ctx, actor: maker, name: "mine")
+
+      {:ok, view, _html} =
+        open_hub(log_in(build_conn_for_host(), maker), :hub, nil, clients: "all")
+
+      assert has_element?(view, "[data-testid=hub-client-name]", "mine")
+      refute has_element?(view, "[data-testid=hub-client-name]", "ci-read")
+    end
+
+    test "without the hub's area the page is refused", ctx do
+      outsider =
+        create_user_with_permissions!(["admin:dashboard:automation:project"],
+          site_id: ctx.site.id
+        )
+
+      assert {:error, {_kind, _to}} =
+               live(log_in(build_conn_for_host(), outsider), "/admin/dashboard/automation/hub")
+    end
+
+    test "Connected now lists a key only while it calls; All lists every one", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      refute has_element?(view, "[data-testid=hub-client-name]", "ci-read")
+      assert has_element?(view, "[data-testid=hub-client-empty]", "No client is connected now")
+
+      view |> element("[data-testid=hub-clients-view-all]") |> render_click()
+      assert_patch(view, "/admin/dashboard/automation/hub?clients=all")
+      render_async(view)
+      render_async(view)
+      assert has_element?(view, "[data-testid=hub-client-row][data-state=idle]", "ci-read")
+    end
+
+    test "making a key shows the clear key once, then never again", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      render_async(view)
+
+      view
+      |> form("[id^=hub-key-form] form")
+      |> render_submit(%{
+        "form" => %{
+          "name" => "nightly-report",
+          "group" => "read",
+          "calls_a_minute" => "30",
+          "ends_in_days" => "30"
+        }
+      })
+
+      token = view |> element("[data-testid=hub-key-token]") |> render() |> clear_key()
+      assert "mhub_" <> _rest = token
+
+      client =
+        HubClient
+        |> Ash.Query.for_read(:read, %{}, tenant: ctx.site.id, authorize?: false)
+        |> Ash.Query.filter(name == "nightly-report")
+        |> Ash.read_one!()
+
+      assert client.key_hash == Key.digest(token)
+      assert client.calls_a_minute == 30
+
+      view |> element("[data-testid=hub-key-done]") |> render_click()
+      refute render(view) =~ token
+
+      {:ok, _view, html} = open_hub(ctx.site_admin_conn, :client, client, tab: "key")
+      refute html =~ token
+      assert html =~ client.prefix
+    end
+
+    test "a name that is not small letters, digits and - is refused", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      render_async(view)
+
+      html =
+        view
+        |> form("[id^=hub-key-form] form")
+        |> render_submit(%{
+          "form" => %{"name" => "Nightly Report", "group" => "read", "calls_a_minute" => "60"}
+        })
+
+      assert html =~ "Small letters, digits"
+      refute has_element?(view, "[data-testid=hub-key-token]")
+    end
+
+    test "a call through the hub slides into the log live", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      assert has_element?(view, "[data-testid=hub-call-empty]")
+
+      settled(view, fn ->
+        Call.run(caller(ctx.key, ctx.site_admin), "nothing:here:at_all", %{})
+      end)
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-call-row][data-outcome=refused]",
+               "nothing:here:at_all"
+             )
+
+      assert has_element?(view, "[data-testid=hub-call-line]", "ci-read")
+    end
+
+    test "a call opens its drawer with what it kept", ctx do
+      Call.run(caller(ctx.key, ctx.site_admin), "nothing:here:at_all", %{})
+      [call] = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      render_click(view, "hub_call_open", %{"id" => call.id})
+
+      assert has_element?(view, "[data-testid=hub-drawer-call]", "nothing:here:at_all")
+      assert has_element?(view, "[data-testid=hub-drawer-call]", "refused")
+    end
+
+    test "a tool group opens its drawer with its address", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-group-read]") |> render_click()
+
+      assert has_element?(view, "[data-testid=hub-drawer-group]", "http://localhost/mcp/read")
+    end
+
+    test "Outside servers and OAuth clients say where they are planned, nothing made up", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, servers: "out")
+      assert has_element?(view, "[data-testid=hub-servers-outside-empty]", "#183")
+      refute has_element?(view, "[data-testid=hub-server-row]")
+
+      view |> element("[data-testid=hub-more-oauth]") |> render_click()
+      assert has_element?(view, "[data-testid=hub-drawer-oauth]", "#175")
+    end
+
+    test "Find, describe, call runs a tool through the door as the person, read only", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      view |> form("[data-testid=hub-tryout] form") |> render_change(%{"q" => "zzzz-nothing"})
+      assert has_element?(view, "[data-testid=hub-tryout-none]", "zzzz-nothing")
+    end
+  end
+
+  describe "one client" do
+    test "a site admin opens their site's client; another site's is not here", ctx do
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      elsewhere = hub_key!(ctx, actor: ctx.master, name: "elsewhere", site_id: other.id)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
+      assert has_element?(view, "h1", "ci-read")
+      assert has_element?(view, "[data-testid=hub-client-facts]", "http://localhost/mcp/read")
+      assert has_element?(view, "[data-testid=hub-client-number-calls]")
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, elsewhere)
+      assert has_element?(view, "[data-testid=hub-client-not-here]")
+    end
+
+    test "revoke needs a reason, and then the key is refused", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
+
+      view |> element("[data-testid=hub-client-head-revoke]") |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => ""})
+
+      assert is_nil(
+               Ash.get!(HubClient, ctx.key.id, tenant: ctx.site.id, authorize?: false).revoked_at
+             )
+
+      render_submit(view, "question_confirm", %{"reason" => "The script is gone"})
+      revoked = Ash.get!(HubClient, ctx.key.id, tenant: ctx.site.id, authorize?: false)
+      assert revoked.revoked_why == "The script is gone"
+      assert has_element?(view, "[data-testid=hub-client-state]", "Revoked")
+      refute has_element?(view, "[data-testid=hub-client-head-revoke]")
+
+      assert {:error, :unauthorized} = sign_in(ctx.site, ctx.key.__metadata__.token, "read")
+    end
+
+    test "rotate shows the new key once and the old one stops", ctx do
+      old = ctx.key.__metadata__.token
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
+
+      view |> element("[data-testid=hub-client-head-rotate]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+
+      new = view |> element("[data-testid=hub-key-token]") |> render() |> clear_key()
+      assert "mhub_" <> _rest = new
+      refute new == old
+
+      assert {:error, :unauthorized} = sign_in(ctx.site, old, "read")
+      assert {:ok, %Caller{client_id: id}} = sign_in(ctx.site, new, "read")
+      assert id == ctx.key.id
+
+      view |> element("[data-testid=hub-key-done]") |> render_click()
+      refute render(view) =~ new
+    end
+
+    test "a change of access is what the next call gets", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
+
+      view |> element("[data-testid=hub-client-head-change_scope]") |> render_click()
+      render_async(view)
+
+      view
+      |> form("[id^=hub-scope-form] form")
+      |> render_submit(%{
+        "form" => %{"group" => "dev", "calls_a_minute" => "12", "why" => "It reads runs now"}
+      })
+
+      changed = Ash.get!(HubClient, ctx.key.id, tenant: ctx.site.id, authorize?: false)
+      assert changed.group == "dev"
+      assert changed.calls_a_minute == 12
+      assert changed.scope_why == "It reads runs now"
+
+      assert {:ok, %Caller{group: "dev", calls_a_minute: 12}} =
+               sign_in(ctx.site, ctx.key.__metadata__.token, "dev")
+    end
+  end
+
+  describe "what one client may call" do
+    setup do
+      :ok =
+        plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
+
+      :ok
+    end
+
+    test "a read-only key lists only what reads; a key that may change things lists more", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "tools")
+
+      assert has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
+      refute has_element?(view, "[data-testid=hub-client-tool][data-risk=change]")
+      assert has_element?(view, "[data-testid=hub-client-tools-count]", "read only")
+
+      writer =
+        hub_key!(ctx,
+          actor: ctx.master,
+          name: "writer",
+          group: "all",
+          read_only: false,
+          user_id: ctx.site_admin.id
+        )
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, writer, tab: "tools")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-client-tool][data-risk=change]",
+               "hub_test:project:create"
+             )
+
+      view
+      |> form("[data-testid=hub-client-tools] form")
+      |> render_change(%{"q" => "zzzz-nothing"})
+
+      assert has_element?(view, "[data-testid=hub-client-tools-none]", "zzzz-nothing")
+    end
+
+    test "a revoked key may call nothing", ctx do
+      {:ok, _revoked} =
+        ctx.key
+        |> Ash.Changeset.for_update(:revoke, %{why: "gone"},
+          actor: ctx.site_admin,
+          tenant: ctx.site.id
+        )
+        |> Ash.update()
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "tools")
+      assert has_element?(view, "[data-testid=hub-client-tools-none]")
+      refute has_element?(view, "[data-testid=hub-client-tool]")
+    end
+  end
+
+  describe "one tool" do
+    setup do
+      :ok =
+        plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
+
+      :ok
+    end
+
+    test "its third way and On the MCP hub name the groups that hold it, and count its calls",
+         ctx do
+      Call.run(caller(ctx.key, ctx.site_admin), "hub_test:project:read", %{})
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "hub_test:project:read")
+
+      assert has_element?(view, "[data-testid=tool-ways]", "http://localhost/mcp/all")
+      assert has_element?(view, "[data-testid=tool-ways]", "http://localhost/mcp/read")
+      assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
+      refute has_element?(view, "[data-testid=tool-hub-group][data-key=account]")
+      assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=tool-hub-open][href="/admin/dashboard/automation/hub"])
+             )
+    end
+
+    test "a change tool is not in the read group; a master on All sites sees no numbers", ctx do
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+
+      {:ok, view, _html} = open_hub(ctx.master_conn, :tool, "hub_test:project:update")
+
+      assert has_element?(view, "[data-testid=tool-hub-group][data-key=all]")
+      refute has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
+      assert has_element?(view, "[data-testid=tool-hub-number-calls]", "—")
+    end
+
+    test "a name no extension declares is on no group", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "nothing:here:at_all")
+      assert has_element?(view, "[data-testid=tool-hub-none]")
+      refute has_element?(view, "[data-testid=tool-hub-try]")
+    end
+
+    test "the hub opened from a tool's Try it has it described, and calls it read only", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, try: "hub_test:project:read")
+      assert has_element?(view, "[data-testid=hub-tryout-picked]", "hub_test:project:read")
+
+      view |> element("[data-testid=hub-tryout-call]") |> render_click()
+      assert has_element?(view, "[data-testid=hub-tryout-result]", "answered")
+
+      {:ok, view, _html} =
+        open_hub(ctx.site_admin_conn, :hub, nil, try: "hub_test:project:update")
+
+      refute has_element?(view, "[data-testid=hub-tryout-picked]")
+    end
+  end
+
+  defp clear_key(html) do
+    html
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> String.trim()
+  end
+end

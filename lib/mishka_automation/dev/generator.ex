@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Dev.Generator do
     BlockRule,
     Connection,
     ConnectionCall,
+    HubClient,
     Project,
     ProjectMember,
     Removal,
@@ -524,6 +525,31 @@ defmodule MishkaAutomation.Dev.Generator do
       options(opts,
         pattern: sequence(:automation_block_rule, &"blocked_#{&1}.*"),
         why: "A person does this, never a workflow.",
+        site_id: nil
+      )
+    )
+  end
+
+  ## The MCP hub
+
+  @doc """
+  An access key of the MCP hub (`MishkaAutomation.HubClient`, `:issue`; a master's
+  `:master_issue` names the site and may let it change things): read only, in the group `read`,
+  60 calls a minute, ending in 90 days, acting as its maker unless `user_id` names another. The
+  clear key is in the record's metadata, `token`, once.
+  """
+  @spec hub_key(keyword()) :: Ash.Generator.stream_data()
+  def hub_key(opts \\ []) do
+    changeset_generator(
+      HubClient,
+      twin(HubClient, :issue, opts),
+      options(opts,
+        name: sequence(:automation_hub_key, &"key-#{&1}"),
+        group: "read",
+        calls_a_minute: 60,
+        user_id: nil,
+        ends_in_days: 90,
+        read_only: true,
         site_id: nil
       )
     )

@@ -1,0 +1,370 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Hub.Tryout do
+  @moduledoc """
+  "Find, describe, call" (#181), a `:panel` part of the MCP hub page
+  (`MishkaAutomation.Hooks.HubPage`): the three tools an agent gets on `/mcp/all`, tried here as an
+  agent would, as the person on the page, read only.
+
+    * `find_tools` searches the tools the person may use by words (`MishkaAutomation.Hub.Catalog.find/3`
+      in the group `all`), the best first, at most three shown;
+    * pressing one describes it (`MishkaAutomation.Hub.Catalog.describe/3`): what it takes, its
+      risk and what this site lets it do alone;
+    * `call_tool` runs it through the hub's door (`MishkaAutomation.Hub.Call.run/3`) with no
+      arguments, as a read-only caller named "Try it": only a tool that reads can be found, and
+      the call is a line of the call log like an agent's. A tool that needs arguments answers
+      what it misses; its own page's Try it takes them.
+
+  A tool's own page opens the hub with `?try=<name>` (its Try it): the tool comes described, ready
+  to call. A tool the person may not call read only is not found, as in a search.
+
+  A master on All sites picks a site first: a call is always one site's. Under it, the ways in
+  besides a key: OAuth clients (#175), per-user sign-ins of outside servers (#183) and how long
+  answers are kept short, each a drawer of the page (`hub_more`).
+
+  ## Test ids
+
+  `hub-tryout`, `hub-tryout-query`, `hub-tryout-found` (each `hub-tryout-tool`),
+  `hub-tryout-none`, `hub-tryout-picked`, `hub-tryout-call`, `hub-tryout-result`,
+  `hub-tryout-site`, `hub-more-<keys|oauth|sign_ins|long>`.
+  """
+
+  use Phoenix.LiveComponent
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog}
+  alias MishkaAutomation.StepType.ToolCall
+  alias MishkaAutomationWeb.{Components, Routes}
+
+  @shown 3
+  @group "all"
+
+  @impl true
+  def mount(socket) do
+    {:ok,
+     assign(socket, q: "", found: [], picked: nil, result: nil, searched?: false, tried: nil)}
+  end
+
+  @impl true
+  def update(assigns, socket) do
+    new_socket =
+      socket
+      |> assign(Map.take(assigns, [:id, :part, :record, :context]))
+      |> try_named()
+
+    {:ok, new_socket}
+  end
+
+  # The page's `try` (a tool's own page sends its name): described once, as a press on it would.
+  defp try_named(%{assigns: %{context: %{try: name}, tried: tried}} = socket)
+       when is_binary(name) and name != tried do
+    picked = described(socket, name)
+    found = (picked && [picked]) || []
+    assign(socket, tried: name, q: name, searched?: true, found: found, picked: picked)
+  end
+
+  defp try_named(socket), do: socket
+
+  @impl true
+  def handle_event("find", %{"q" => q}, socket) do
+    q = String.slice(String.trim(q), 0, 120)
+
+    {:noreply,
+     assign(socket, q: q, found: found(socket, q), picked: nil, result: nil, searched?: q != "")}
+  end
+
+  def handle_event("pick", %{"name" => name}, socket),
+    do: {:noreply, assign(socket, picked: described(socket, name), result: nil)}
+
+  def handle_event("call", _params, %{assigns: %{picked: %{name: name}}} = socket) do
+    result =
+      case caller(socket) do
+        {:ok, caller} -> caller |> Call.run(name, %{}) |> shown()
+        _no_site -> nil
+      end
+
+    {:noreply, assign(socket, result: result)}
+  end
+
+  def handle_event("call", _params, socket), do: {:noreply, socket}
+
+  defp found(socket, q) do
+    case caller(socket) do
+      {:ok, caller} -> caller |> Catalog.find(@group, q) |> Enum.take(@shown)
+      _no_site -> []
+    end
+  end
+
+  defp described(socket, name) do
+    with {:ok, caller} <- caller(socket),
+         {:ok, tool} <- Catalog.describe(caller, @group, name) do
+      tool
+    else
+      _not_found -> nil
+    end
+  end
+
+  defp caller(%{assigns: %{context: %{actor: actor, site_id: site_id}}}) when is_binary(site_id),
+    do:
+      Caller.builder(%{
+        user: actor,
+        site_id: site_id,
+        client_name: gettext("Try it"),
+        group: @group,
+        read_only: true
+      })
+
+  defp caller(_socket), do: :no_site
+
+  defp shown({:ok, answer}),
+    do: %{tone: :ok, title: gettext("call_tool · answered"), body: pretty(answer)}
+
+  defp shown({:asked, %{call: call}}),
+    do: %{
+      tone: :asked,
+      title: gettext("call_tool · it waits for a person"),
+      body:
+        gettext(
+          "A decision card went to you in Decisions. The call %{id} goes on when it is approved.",
+          id: call
+        )
+    }
+
+  defp shown({:refused, reason}),
+    do: %{tone: :refused, title: gettext("call_tool · refused"), body: refused(reason)}
+
+  defp shown({:failed, message}),
+    do: %{tone: :refused, title: gettext("call_tool · failed"), body: to_string(message)}
+
+  defp refused(:never), do: gettext("This tool is set to Never on this site. Nobody can call it.")
+  defp refused(:not_found), do: gettext("It is not a tool you may use here.")
+  defp refused({:check, sentence}), do: sentence
+
+  defp refused({:slow_down, ms}),
+    do: gettext("Too many calls a minute. Try again in %{s} s.", s: div(ms, 1000) + 1)
+
+  defp refused(other), do: inspect(other)
+
+  defp pretty(answer) do
+    answer
+    |> JSON.encode!()
+    |> String.slice(0, 1200)
+  end
+
+  @doc "What a tool takes: the names of its action's arguments and accepted fields."
+  @spec takes(MishkaAutomation.Hub.Tool.t()) :: String.t()
+  def takes(%{resource: resource, action: name}) do
+    case Ash.Resource.Info.action(resource, name) do
+      nil ->
+        "—"
+
+      action ->
+        names =
+          Enum.map(Map.get(action, :arguments, []), & &1.name) ++ Map.get(action, :accept, [])
+
+        case names do
+          [] -> gettext("nothing")
+          names -> Enum.map_join(names, ", ", &to_string/1)
+        end
+    end
+  end
+
+  @doc "The words of what the site lets a tool do alone."
+  @spec policy_text(atom()) :: String.t()
+  def policy_text(:alone), do: gettext("Runs alone")
+  def policy_text(:ask), do: gettext("Asks a person first")
+  def policy_text(:never), do: gettext("Never")
+
+  @impl true
+  def render(assigns) do
+    assigns =
+      assigns
+      |> assign(:site?, is_binary(assigns.context[:site_id]))
+      |> assign(:tools, (assigns.record.ok? && assigns.record.result.tools) || nil)
+      |> assign(
+        :policy,
+        assigns.picked && ToolCall.policy(assigns.picked, assigns.context[:site_id])
+      )
+
+    ~H"""
+    <section
+      id={@id}
+      class="min-w-0 rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      aria-labelledby={@id <> "-title"}
+      data-testid="hub-tryout"
+    >
+      <h2
+        id={@id <> "-title"}
+        class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+      >
+        {gettext("Find, describe, call")}
+      </h2>
+      <p class="m-0 text-xs font-medium text-[#6f6d68]">
+        {gettext(
+          "An agent on /mcp/all does not get every tool. It gets a few and searches by words. Try it as an agent would, as you, read only."
+        )}
+        <span :if={@tools}>{ngettext("1 tool here.", "%{count} tools here.", @tools)}</span>
+      </p>
+
+      <div
+        :if={!@site?}
+        class="mt-3 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-5 text-center text-xs font-medium text-[#6f6d68]"
+        data-testid="hub-tryout-site"
+      >
+        {gettext("Pick a site first: a call always runs on one site, as you.")}
+      </div>
+
+      <form
+        :if={@site?}
+        id={@id <> "-find"}
+        phx-change="find"
+        phx-submit="find"
+        phx-target={@myself}
+        class="mt-3"
+      >
+        <label class="flex items-center gap-2">
+          <span class={[Components.mono_font(), "flex-none text-xs font-semibold text-[#4f4bcc]"]}>
+            find_tools
+          </span>
+          <input
+            type="text"
+            name="q"
+            value={@q}
+            phx-debounce="250"
+            aria-label={gettext("What the agent wants to do")}
+            placeholder={gettext("what you want to do, like: list workflows")}
+            autocomplete="off"
+            class="mk-in h-[38px] w-full rounded-[10px] border border-[#e3e1da] bg-white px-3 text-[13px] font-medium text-[#17161a]"
+            data-testid="hub-tryout-query"
+          />
+        </label>
+      </form>
+
+      <div :if={@site?} class="mt-2 flex flex-col gap-1.5" data-testid="hub-tryout-found">
+        <button
+          :for={tool <- @found}
+          type="button"
+          phx-click="pick"
+          phx-value-name={tool.name}
+          phx-target={@myself}
+          aria-pressed={to_string(@picked != nil and @picked.name == tool.name)}
+          class={[
+            "mk-card flex w-full cursor-pointer items-center gap-2.5 rounded-[11px] border px-[11px] py-2 text-left",
+            ((@picked != nil and @picked.name == tool.name) && "border-[#5b57d6] bg-[#faf9ff]") ||
+              "border-[#ecebe6] bg-[#faf9f6]"
+          ]}
+          data-testid="hub-tryout-tool"
+        >
+          <span class={[Components.mono_font(), "flex-none text-xs font-semibold text-[#17161a]"]}>
+            {tool.name}
+          </span>
+          <span class="min-w-0 flex-auto truncate text-xs font-medium text-[#5c5a54]">
+            {tool.summary}
+          </span>
+        </button>
+        <div
+          :if={@found == []}
+          class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3 text-center"
+          data-testid="hub-tryout-none"
+        >
+          <div class="text-[12.5px] font-bold text-[#17161a]">
+            {(@searched? && gettext(~s(No tool fits "%{q}"), q: @q)) ||
+              gettext("Say what you want to do")}
+          </div>
+          <div class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">
+            {(@searched? && gettext("An agent would try other words, or ask you.")) ||
+              gettext("For example: list workflows, read a run, find a post.")}
+          </div>
+        </div>
+      </div>
+
+      <div
+        :if={@picked}
+        class="mk-in mt-3 rounded-xl border border-[#ecebe6] p-3"
+        data-testid="hub-tryout-picked"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <span class={[Components.mono_font(), "text-xs font-semibold text-[#4f4bcc]"]}>
+            describe_tool
+          </span>
+          <span class={[Components.mono_font(), "text-xs font-semibold text-[#17161a]"]}>
+            {@picked.name}
+          </span>
+          <span class="flex-auto"></span>
+          <span class="rounded-full bg-[#f2f1ec] px-[9px] py-0.5 text-[11px] font-bold text-[#5c5a54]">
+            {policy_text(@policy)}
+          </span>
+        </div>
+        <div class="mt-2 grid grid-cols-[70px_minmax(0,1fr)] gap-x-2.5 gap-y-1 text-xs">
+          <span class="font-medium text-[#6f6d68]">{gettext("Does")}</span>
+          <span class="font-semibold text-[#3a382f]">{@picked.summary || "—"}</span>
+          <span class="font-medium text-[#6f6d68]">{gettext("Takes")}</span>
+          <span class="font-semibold text-[#3a382f]">{takes(@picked)}</span>
+          <span class="font-medium text-[#6f6d68]">{gettext("From")}</span>
+          <span class="font-semibold text-[#3a382f]">{@picked.source || "—"}</span>
+        </div>
+        <div class="mt-2.5 flex flex-wrap items-center gap-2">
+          <Components.action_button
+            variant={:primary}
+            phx-click="call"
+            phx-target={@myself}
+            data-testid="hub-tryout-call"
+          >
+            call_tool
+          </Components.action_button>
+          <.link
+            navigate={Routes.tool_path(@picked.name)}
+            class="text-xs font-extrabold text-[#4f4bcc] no-underline"
+          >
+            {gettext("Open the tool")}
+          </.link>
+        </div>
+        <div
+          :if={@result}
+          class="mk-in mt-2.5 rounded-[10px] bg-[#17161a] px-3 py-2.5"
+          data-testid="hub-tryout-result"
+          data-tone={@result.tone}
+        >
+          <div class={[
+            "text-[10.5px] font-bold",
+            (@result.tone == :ok && "text-[#4fd39f]") ||
+              (@result.tone == :asked && "text-[#f0b453]") || "text-[#f08aa0]"
+          ]}>
+            {@result.title}
+          </div>
+          <div class={[
+            Components.mono_font(),
+            "mt-[5px] whitespace-pre-wrap text-[11px] leading-[1.55] text-[#e8e6f0] [overflow-wrap:anywhere]"
+          ]}>
+            {@result.body}
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-3 flex flex-wrap gap-1.5">
+        <button
+          :for={{key, label} <- more()}
+          type="button"
+          phx-click="hub_more"
+          phx-value-what={key}
+          class="mk-b2 cursor-pointer rounded-[7px] border-0 bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+          data-testid={"hub-more-" <> key}
+        >
+          {label}
+        </button>
+      </div>
+    </section>
+    """
+  end
+
+  defp more do
+    [
+      {"keys", gettext("Access keys")},
+      {"oauth", gettext("OAuth clients")},
+      {"sign_ins", gettext("Per-user sign-ins")},
+      {"long", gettext("Long results")}
+    ]
+  end
+end

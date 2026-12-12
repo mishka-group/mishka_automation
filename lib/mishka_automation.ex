@@ -340,6 +340,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubClient
     resource MishkaAutomation.HubCall
     resource MishkaAutomation.HubDoor
+    resource MishkaAutomation.Hub.Page.ScopeForm
   end
 
   @doc """

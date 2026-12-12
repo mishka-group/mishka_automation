@@ -251,12 +251,4 @@ defmodule MishkaAutomationWeb.Library.Sample do
     seed = :erlang.phash2(name, 997)
     %{steps: rem(seed, 90) + 2, bots: rem(seed, 4)}
   end
-
-  @doc "The MCP address a tool's group has on the hub: `{path, group}`."
-  # TODO: read the tool's group from the MCP hub once it exists
-  @spec hub_group(String.t()) :: {String.t(), String.t()}
-  def hub_group(name) do
-    group = name |> String.split(":") |> hd()
-    {"/mcp/#{group}", gettext("%{group} tools", group: String.capitalize(group))}
-  end
 end

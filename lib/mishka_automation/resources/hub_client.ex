@@ -57,7 +57,9 @@ defmodule MishkaAutomation.HubClient do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshOban]
+    extensions: [AshOban],
+    # The MCP hub page: its Clients table, key form and reads (#181).
+    fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
 
   alias MishkaAutomation.Resources.Changes.{HubIssue, HubKey, HubRemind}
   alias MishkaAutomation.Resources.Validations.{HubActsAs, HubGroup, HubOnSite, HubWrites}

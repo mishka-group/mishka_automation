@@ -454,11 +454,11 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert StandIns.tool_policies(ctx.site.id) == %{}
   end
 
-  test "Try it says what it waits on", ctx do
+  test "Try it opens the hub's Try it with the tool picked", ctx do
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
 
     view |> element("[data-testid=tool-try]") |> render_click()
-    assert render(view) =~ "Trying a tool comes with the AI steps and the MCP hub."
+    assert_redirect(view, Routes.hub_path(try: @create))
   end
 
   defp activity(site_id),

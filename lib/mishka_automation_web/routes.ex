@@ -61,6 +61,9 @@ defmodule MishkaAutomationWeb.Routes do
        :show},
       {:live, "/automation/projects", MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index,
        :index},
+      {:live, "/automation/hub", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index, :index},
+      {:live, "/automation/hub/clients/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client,
+       :show},
       # Track A: the file of a runs export, for the person who asked for it (the core's
       # DownloadController, under RunExport's read policy)
       MishkaCmsCoreWeb.DownloadController.route(
@@ -253,6 +256,17 @@ defmodule MishkaAutomationWeb.Routes do
   def trust_path(query \\ [])
   def trust_path([]), do: "/admin/dashboard/automation/trust"
   def trust_path(query), do: "/admin/dashboard/automation/trust?" <> URI.encode_query(query)
+
+  @doc "The address of the MCP hub's page (#36), with `query` as its address keeps it (`clients`, `kind`)."
+  @spec hub_path(keyword()) :: String.t()
+  def hub_path(query \\ [])
+  def hub_path([]), do: "/admin/dashboard/automation/hub"
+  def hub_path(query), do: "/admin/dashboard/automation/hub?" <> URI.encode_query(query)
+
+  @doc "The address of one client of the MCP hub (#67), on its tab `tab` when one is given."
+  @spec hub_client_path(String.t(), String.t() | nil) :: String.t()
+  def hub_client_path(client_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/hub/clients/#{URI.encode(client_id)}", tab)
 
   @doc "The address of the Projects page."
   @spec projects_path() :: String.t()

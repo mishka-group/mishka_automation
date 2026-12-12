@@ -30,7 +30,9 @@ defmodule MishkaAutomation.HubCall do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshOban]
+    extensions: [AshOban],
+    # The MCP hub pages: the call log table and its reads (#181, #67).
+    fragments: [MishkaAutomation.Resources.Fragments.HubCallAdmin]
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 

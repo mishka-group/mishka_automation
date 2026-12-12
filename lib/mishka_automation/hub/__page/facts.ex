@@ -1,0 +1,235 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Page.Facts do
+  @moduledoc """
+  What the MCP hub page (#181) shows that is not a table: the facts of its address card, its tool
+  groups, the servers behind it and Automation's own tools, each counted from the catalogue
+  (`MishkaAutomation.Hub.Catalog`) and the call log, never typed.
+
+      Facts.read(user, site_id, "https://example.com")
+      #=> {:ok, %{address: "https://example.com/mcp/all", tools: 64, servers: 5, numbers: %{…}, …}}
+
+  `read/3` is three queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`)
+  and two counts of the clients the reader may see; the catalogue is in memory, from the installed
+  extensions. A master on All sites (`site_id` nil) has no day's numbers: they are per site.
+
+  ## What the tool list costs a model
+
+  A group's cost is an estimate, about a quarter of the bytes of what the hub hands a model for it:
+  in `:search` mode the fixed tools of the door (`MishkaAutomation.HubDoor`), which never grow; in
+  `:full` mode every tool it holds, by name and summary. The page says it is an estimate.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Hub.{Catalog, Group, Numbers}
+  alias MishkaAutomation.HubClient
+
+  @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
+  @context 32_000
+
+  @typedoc "One tool group as the page draws it."
+  @type group :: %{
+          key: String.t(),
+          label: String.t(),
+          summary: String.t() | nil,
+          path: String.t(),
+          mode: :search | :full,
+          open_to: :staff | :site_user,
+          tools: non_neg_integer(),
+          tokens: pos_integer(),
+          share: non_neg_integer()
+        }
+
+  @typedoc "One server behind the hub: an installed application and its tools."
+  @type server :: %{
+          app: atom() | nil,
+          name: String.t(),
+          tools: non_neg_integer(),
+          reads: non_neg_integer()
+        }
+
+  @doc """
+  The facts of the page for `actor` on `site_id` (nil on All sites) at `origin`, the address the
+  page is on (`"https://example.com"`): the catalogue's counts, groups, servers and Automation's
+  tools, the site's numbers of the day, and the clients `actor` may see (`all`, and `connected`
+  now).
+  """
+  @spec read(map(), String.t() | nil, String.t()) :: {:ok, map()} | {:error, term()}
+  def read(actor, site_id, origin) do
+    tools = Catalog.tools()
+    server_rows = servers(tools)
+
+    with {:ok, numbers} <- Numbers.of(site_id),
+         {:ok, clients} <- clients(actor, site_id) do
+      {:ok,
+       %{
+         address: address(origin),
+         tools: length(tools),
+         servers: length(server_rows),
+         server_rows: server_rows,
+         groups: groups(tools),
+         workflow_tools: workflow_tools(tools),
+         numbers: numbers,
+         connected: clients.connected,
+         clients: clients,
+         site_id: site_id
+       }}
+    end
+  end
+
+  @doc """
+  How many clients `actor` may see on `site_id` (every site's for a master on All sites): `all`,
+  and those `connected` now. Two counts through the Clients table's own read, so each matches its
+  list.
+  """
+  @spec clients(map(), String.t() | nil) ::
+          {:ok, %{all: non_neg_integer(), connected: non_neg_integer()}} | {:error, term()}
+  def clients(actor, site_id) do
+    action = (is_nil(site_id) && :master_hub_list) || :hub_list
+
+    with {:ok, all} <- count(action, %{}, actor, site_id),
+         {:ok, connected} <- count(action, %{connected: true}, actor, site_id) do
+      {:ok, %{all: all, connected: connected}}
+    end
+  end
+
+  defp count(action, args, actor, site_id) do
+    HubClient
+    |> Ash.Query.for_read(action, args, actor: actor, tenant: site_id)
+    |> Ash.count()
+  end
+
+  @doc "The address of the group `path` at `origin`; `all`, the group that holds every tool, unless given."
+  @spec address(String.t(), String.t()) :: String.t()
+  def address(origin, path \\ "all"), do: String.trim_trailing(origin, "/") <> "/mcp/" <> path
+
+  @doc "The command that adds the hub to Claude Code."
+  @spec command(String.t()) :: String.t()
+  def command(address), do: "claude mcp add --transport http mishka " <> address
+
+  @doc "Every tool group with its tools and the estimated cost of its list (see the moduledoc)."
+  @spec groups([MishkaAutomation.Hub.Tool.t()]) :: [group()]
+  def groups(tools \\ Catalog.tools()) do
+    door = door_bytes()
+
+    for %Group{} = group <- Catalog.groups() do
+      held = Enum.filter(tools, &Group.holds?(group, &1))
+      tokens = tokens(group.mode, held, door)
+
+      %{
+        key: group.key,
+        label: words(group.label),
+        summary: group.summary && words(group.summary),
+        path: Group.address(group),
+        mode: group.mode,
+        open_to: group.open_to,
+        tools: length(held),
+        tokens: tokens,
+        share: min(100, div(tokens * 100, @context))
+      }
+    end
+  end
+
+  @doc """
+  The groups of the hub that hold the tool `name`, each `%{key, label, path, open_to}`, in the
+  catalogue's order: `[]` when no installed extension declares it. No query.
+  """
+  @spec groups_of(String.t()) :: [map()]
+  def groups_of(name) when is_binary(name) do
+    case Enum.find(Catalog.tools(), &(&1.name == name)) do
+      nil ->
+        []
+
+      tool ->
+        for %Group{} = group <- Catalog.groups(), Group.holds?(group, tool) do
+          %{
+            key: group.key,
+            label: words(group.label),
+            path: Group.address(group),
+            open_to: group.open_to
+          }
+        end
+    end
+  end
+
+  defp words(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
+
+  defp tokens(:search, _held, door), do: max(div(door, 4), 1)
+
+  defp tokens(:full, held, _door) do
+    held
+    |> Enum.map(&%{name: &1.name, description: &1.summary || ""})
+    |> JSON.encode!()
+    |> byte_size()
+    |> div(4)
+    |> max(1)
+  end
+
+  defp door_bytes do
+    @door
+    |> Enum.map(fn name ->
+      action = Ash.Resource.Info.action(MishkaAutomation.HubDoor, name)
+      %{name: name, description: (action && action.description) || ""}
+    end)
+    |> JSON.encode!()
+    |> byte_size()
+  end
+
+  @doc "The share of a small model's context window (#{@context} tokens) a list takes."
+  @spec context() :: pos_integer()
+  def context, do: @context
+
+  @doc "The servers behind the hub: each installed application with tools, the most tools first."
+  @spec servers([MishkaAutomation.Hub.Tool.t()]) :: [server()]
+  def servers(tools \\ Catalog.tools()) do
+    tools
+    |> Enum.group_by(&{&1.app, &1.source})
+    |> Enum.map(fn {{app, source}, held} ->
+      %{
+        app: app,
+        name: source || gettext("Other"),
+        tools: length(held),
+        reads: Enum.count(held, &(&1.risk == :read))
+      }
+    end)
+    |> Enum.sort_by(&{-&1.tools, &1.name})
+  end
+
+  @doc """
+  Automation's own tools by what they may do: "See" (they only read) and "Change and run" (the
+  rest), each by name.
+  """
+  @spec workflow_tools([MishkaAutomation.Hub.Tool.t()]) :: [
+          %{key: String.t(), tools: [MishkaAutomation.Hub.Tool.t()]}
+        ]
+  def workflow_tools(tools \\ Catalog.tools()) do
+    own = Enum.filter(tools, &(&1.app == :mishka_automation))
+    {reads, changes} = Enum.split_with(own, &(&1.risk == :read))
+    [%{key: "see", tools: reads}, %{key: "change", tools: changes}]
+  end
+
+  @doc "The tool groups as a key form's choice cards."
+  @spec group_options() :: [keyword()]
+  def group_options do
+    for group <- groups() do
+      [
+        label: gettext("%{group} · %{count} tools", group: group.label, count: group.tools),
+        value: group.key,
+        description: group.summary
+      ]
+    end
+  end
+
+  @doc "How long a key lasts, as a key form's choices."
+  @spec end_options() :: [{String.t(), String.t()}]
+  def end_options do
+    [
+      {gettext("30 days"), "30"},
+      {gettext("90 days"), "90"},
+      {gettext("6 months, the longest"), "180"}
+    ]
+  end
+end

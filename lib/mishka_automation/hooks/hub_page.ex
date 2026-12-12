@@ -1,0 +1,220 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hooks.HubPage do
+  @moduledoc """
+  The MCP hub pages' own parts (#181, #182), registered on `"dashboard:page_parts"`
+  (`MishkaCmsCoreWeb.Live.Admin.PageParts`) like any other extension's, so an extension adds a
+  section, a tab or a button to them the same way, and hides or reorders the hub's own on
+  `"hub:sections"` (`MishkaAutomation.Events.hub_sections/0`).
+
+  The MCP hub (`automation.hub`, `MishkaAutomation.Events.hub_page/0`):
+
+    * `:panel`, each a section of the page, given the page's facts as `record` (an
+      `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Page.Facts.read/2`) and its
+      context `%{actor:, site_id:, origin:}`; `area` is `"wide"` for a section across the page,
+      else it takes one of two columns:
+      `automation.hub.address` (10), `automation.hub.clients` (20), `automation.hub.groups` (30,
+      wide), `automation.hub.servers` (40, wide), `automation.hub.workflows` (50, wide),
+      `automation.hub.calls` (60), `automation.hub.tryout` (70);
+    * `:header_action`: `automation.hub.new_key` (10, for a holder of the hub's keys area) and
+      `automation.hub.add_server` (20).
+
+  One client of the hub (`automation.hub.client`, `MishkaAutomation.Events.hub_client_page/0`):
+
+    * `:tab`: `overview` (10), `tools` (15, "What it may call", `MishkaAutomationWeb.Hub.ClientTools`),
+      `calls` (20) and `key` (30), each given the client as `record`
+      and `%{actor:, site_id:, record:}` as its context;
+    * `:header_action`: `change_scope` (10, the hub's manage area), `rotate` (20, a live key) and
+      `revoke` (30, a live client), each shown only when it can run.
+
+  One tool of the Library (`automation.tool`, `MishkaAutomation.Events.tool_page/0`):
+
+    * `:panel`: `automation.tool.hub` (10, `MishkaAutomationWeb.Hub.ToolHub`), under the
+      Overview, given the tool as `record` and `%{actor:, site_id:, origin:}` as its context. An
+      extension's own part of a tool's page is a `:panel` part of this page too.
+  """
+
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Hub.{Actions, ClientTabs, ClientTools, Sections, ToolHub, Tryout}
+
+  @hub MishkaAutomation.Events.hub_page()
+  @client MishkaAutomation.Events.hub_client_page()
+  @tool MishkaAutomation.Events.tool_page()
+  @keys [
+    "admin:dashboard:automation:hub:keys",
+    "admin:dashboard:automation:hub:manage",
+    "admin:api:automation:hub:keys",
+    "admin:api:automation:hub:manage"
+  ]
+  @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+
+  @impl true
+  def call(%{page: @hub, kind: :panel, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ sections()}}
+
+  def call(%{page: @hub, kind: :header_action, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ hub_actions()}}
+
+  def call(%{page: @client, kind: :tab, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ client_tabs()}}
+
+  def call(%{page: @client, kind: :header_action, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ client_actions()}}
+
+  def call(%{page: @tool, kind: :panel, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ [tool_part()]}}
+
+  def call(data), do: {:reply, data}
+
+  @doc "The hub's part of one tool's page: its groups, its calls through the hub, Try it."
+  @spec tool_part() :: map()
+  def tool_part,
+    do: %{
+      key: "automation.tool.hub",
+      label: gettext_noop("On the MCP hub"),
+      order: 10,
+      component: ToolHub
+    }
+
+  @doc "The hub page's own sections, in the shape `PageParts.Part` takes."
+  @spec sections() :: [map()]
+  def sections do
+    [
+      %{
+        key: "automation.hub.address",
+        label: gettext_noop("Your hub address"),
+        order: 10,
+        render: {Sections, :address}
+      },
+      %{
+        key: "automation.hub.clients",
+        label: gettext_noop("Clients"),
+        order: 20,
+        render: {Sections, :clients}
+      },
+      %{
+        key: "automation.hub.groups",
+        label: gettext_noop("Tool groups"),
+        order: 30,
+        area: "wide",
+        render: {Sections, :groups}
+      },
+      %{
+        key: "automation.hub.servers",
+        label: gettext_noop("Servers behind the hub"),
+        order: 40,
+        area: "wide",
+        render: {Sections, :servers}
+      },
+      %{
+        key: "automation.hub.workflows",
+        label: gettext_noop("Your workflows, from your own agent"),
+        order: 50,
+        area: "wide",
+        render: {Sections, :workflows}
+      },
+      %{
+        key: "automation.hub.calls",
+        label: gettext_noop("Every call, as it happens"),
+        order: 60,
+        render: {Sections, :calls}
+      },
+      %{
+        key: "automation.hub.tryout",
+        label: gettext_noop("Find, describe, call"),
+        order: 70,
+        component: Tryout
+      }
+    ]
+  end
+
+  @doc "The hub page's own buttons in its head."
+  @spec hub_actions() :: [map()]
+  def hub_actions do
+    [
+      %{
+        key: "automation.hub.new_key",
+        label: gettext_noop("New access key"),
+        order: 10,
+        icon: "key",
+        permissions: @keys,
+        handle: {Actions, :new_key}
+      },
+      %{
+        key: "automation.hub.add_server",
+        label: gettext_noop("Add a server"),
+        order: 20,
+        icon: "plus",
+        handle: {Actions, :add_server}
+      }
+    ]
+  end
+
+  @doc "One client's own tabs."
+  @spec client_tabs() :: [map()]
+  def client_tabs do
+    [
+      %{
+        key: "overview",
+        label: gettext_noop("Overview"),
+        order: 10,
+        render: {ClientTabs, :overview}
+      },
+      %{
+        key: "tools",
+        label: gettext_noop("What it may call"),
+        order: 15,
+        component: ClientTools
+      },
+      %{key: "calls", label: gettext_noop("Calls"), order: 20, render: {ClientTabs, :calls}},
+      %{key: "key", label: gettext_noop("Key and access"), order: 30, render: {ClientTabs, :key}}
+    ]
+  end
+
+  @doc "One client's own buttons in its head."
+  @spec client_actions() :: [map()]
+  def client_actions do
+    [
+      %{
+        key: "change_scope",
+        label: gettext_noop("Change its access"),
+        order: 10,
+        icon: "sliders",
+        permissions: @manage,
+        shown?: {__MODULE__, :live?},
+        handle: {Actions, :change_scope}
+      },
+      %{
+        key: "rotate",
+        label: gettext_noop("Rotate the key"),
+        order: 20,
+        icon: "refresh",
+        shown?: {__MODULE__, :live_key?},
+        handle: {Actions, :ask_rotate}
+      },
+      %{
+        key: "revoke",
+        label: gettext_noop("Revoke"),
+        order: 30,
+        icon: "stop",
+        tone: :danger,
+        shown?: {__MODULE__, :live?},
+        handle: {Actions, :ask_revoke}
+      }
+    ]
+  end
+
+  @doc "Whether the page's client is not revoked: it can be changed or revoked."
+  @spec live?(map()) :: boolean()
+  def live?(%{record: %{revoked_at: nil}}), do: true
+  def live?(_context), do: false
+
+  @doc "Whether the page's client is a key that is not revoked: it can be rotated."
+  @spec live_key?(map()) :: boolean()
+  def live_key?(%{record: %{kind: :key, revoked_at: nil}}), do: true
+  def live_key?(_context), do: false
+end
