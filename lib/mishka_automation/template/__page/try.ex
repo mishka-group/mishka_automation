@@ -221,6 +221,9 @@ defmodule MishkaAutomation.Template.Page.Try do
       %{"status" => code} when is_integer(code) ->
         gettext("Status %{code} in %{ms} ms.", code: code, ms: ms)
 
+      %{"reason" => reason} when is_binary(reason) and reason != "" ->
+        gettext("No answer after %{ms} ms: %{reason}", ms: ms, reason: reason)
+
       _no_status ->
         gettext("No answer after %{ms} ms.", ms: ms)
     end

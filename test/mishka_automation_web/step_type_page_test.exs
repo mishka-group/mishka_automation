@@ -447,6 +447,15 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
     @ping %{"name" => "Ping", "output" => "ping", "settings" => %{"url" => @public}}
 
+    test "a check of an address inside the network says why it got no answer", ctx do
+      view = open_try(ctx.site_conn, "health_check")
+      run_it(view, put_in(@ping, ["settings", "url"], "http://localhost:4030/"))
+      drain()
+
+      assert has_element?(view, "[data-testid=step-type-try-step]", "unhealthy")
+      assert has_element?(view, "[data-testid=step-type-try-detail]", "inside this network")
+    end
+
     test "a site admin runs the step on the site and sees what it found, with its run", ctx do
       ref = watch_telemetry([TryRun.events().tried])
       view = open_try(ctx.site_conn, "health_check")
