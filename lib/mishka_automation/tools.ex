@@ -83,14 +83,20 @@ defmodule MishkaAutomation.Tools do
 
   @doc "Every tool the installed extensions declare, by source then name."
   @spec all() :: [t()]
-  def all do
-    operations = Operation.all()
+  def all, do: Operation.all() |> from() |> Enum.sort_by(&{&1.source, &1.name})
+
+  @doc """
+  The tools of `operations`, in their order: what each is follows from its operation and its
+  action as for `all/0`, and an undo is looked for among `operations`. The MCP hub builds the
+  tools a `"hub:tools"` plugin declares this way (`MishkaAutomation.Hub.Catalog`).
+  """
+  @spec from([Operation.t()]) :: [t()]
+  def from(operations) do
     names = MapSet.new(operations, & &1.name)
 
     operations
     |> Enum.map(&tool(&1, names))
     |> classed()
-    |> Enum.sort_by(&{&1.source, &1.name})
   end
 
   @doc "The tool named `name`, or a missing one built from the name."

@@ -521,3 +521,26 @@ A tool that changes something no declared operation takes back (`MishkaAutomatio
 `:permanent`): its page says "Can be undone: No", it asks first by default and Trust counts it
 with the permanent steps. A change one operation undoes stays "Change it can undo".
 _Avoid_: irreversible tool, one-way change
+
+## The MCP hub
+
+**Hub tool**:
+A tool an outside agent may find and call through the MCP hub (`MishkaAutomation.Hub.Tool`): a
+Library tool, or one a `"hub:tools"` plugin declares as a plain map, with the group it belongs
+to and whether it is open to staff or to every signed-in user of a site.
+_Avoid_: MCP tool (the hub's fixed tools are the MCP tools), endpoint
+
+**Tool group**:
+A set of hub tools with its own address, `/mcp/<group>` (`MishkaAutomation.Hub.Group`): a key or
+a sign-in is given one group, so it sees only what its work needs.
+_Avoid_: scope (an OAuth word), toolset, namespace
+
+**Hub caller**:
+One user on one site as one request to the hub names them (`MishkaAutomation.Hub.Caller`): never
+more than the user's own permissions, on that site only.
+_Avoid_: client (the client is the key or sign-in row), agent
+
+**Catalogue**:
+What one caller may find in one group, read again on every call (`MishkaAutomation.Hub.Catalog`):
+a convenience, never the wall; the action's own policy is.
+_Avoid_: registry, tool list

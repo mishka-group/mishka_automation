@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Caller do
+  @moduledoc """
+  Who calls the MCP hub, as `MishkaAutomation.Hub.Auth` read it from one request: one user on
+  one site (#169). A caller is never more than its user: every tool it finds and calls is
+  limited by the user's permissions, on `site_id` only.
+
+    * `user`: the user the client acts as, read fresh on each request, with its permissions;
+    * `site_id`: the site of the request's host, the same as the client's;
+    * `client_id`: the `MishkaAutomation.HubClient` it signed in with;
+    * `group`: the key of the group the client may use;
+    * `read_only`: a read-only client finds and calls only tools that read;
+    * `calls_a_minute`: the client's limit (`MishkaAutomation.Hub.Call`).
+  """
+
+  use GuardedStruct
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+
+  guardedstruct authorized_fields: true do
+    field :user, struct(), enforce: true
+    field :site_id, String.t(), enforce: true, derives: "validate(string, uuid)"
+    field :client_id, String.t(), derives: "validate(optional=[string, uuid])"
+    field :group, String.t(), enforce: true, derives: "validate(string, max_len=40)"
+    field :read_only, boolean(), default: true, derives: "validate(boolean)"
+    field :calls_a_minute, integer(), default: 60, derives: "validate(integer, min_len=1)"
+  end
+
+  @doc """
+  Whether the caller is staff: a master, or a user who holds anything under `admin:dashboard`.
+  Everyone else is a site user, who gets only the tools open to site users.
+  """
+  @spec staff?(t()) :: boolean()
+  def staff?(%__MODULE__{user: %{site_id: nil}}), do: true
+  def staff?(%__MODULE__{user: user}), do: AccessPermissions.holds_under?(user, "admin:dashboard")
+end

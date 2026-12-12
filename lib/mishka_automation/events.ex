@@ -50,6 +50,20 @@ defmodule MishkaAutomation.Events do
   | `script_api/0` | `"automation:script_api"` | `MishkaAutomation.Script` |
   | `receipt_links/0` | `"automation:receipt:links"` | `MishkaAutomation.Receipts.Links` |
 
+  ## The MCP hub's events
+
+  The hub SDK (#169): every part of the hub another extension adds is a plugin on one of these.
+
+  | Function | Event | Fired by |
+  |---|---|---|
+  | `hub_tools/0` | `"hub:tools"` | `MishkaAutomation.Hub.Catalog` |
+  | `hub_groups/0` | `"hub:groups"` | `MishkaAutomation.Hub.Catalog` |
+  | `hub_checks/0` | `"hub:checks"` | `MishkaAutomation.Hub.Call` |
+  | `hub_sign_ins/0` | `"hub:sign_ins"` | `MishkaAutomation.Hub.Auth` (stage 5, #175) |
+  | `hub_server_kinds/0` | `"hub:server_kinds"` | the outside servers (stage 13, #183) |
+  | `hub_call_sinks/0` | `"hub:call_sinks"` | `MishkaAutomation.Hub.Call` |
+  | `hub_sections/0` | `"hub:sections"` | the hub's pages (stages 11 and 12, #181, #182) |
+
   ## Page keys
 
   The keys Automation's admin pages ask `"dashboard:page_parts"` with
@@ -67,6 +81,10 @@ defmodule MishkaAutomation.Events do
   | `templates_page/0` | `"automation.templates"` | Templates |
   | `projects_page/0` | `"automation.projects"` | Projects |
   | `step_type_page/0` | `"automation.step_type"` | One step type |
+  | `hub_page/0` | `"automation.hub"` | The MCP hub |
+  | `hub_server_page/0` | `"automation.hub.server"` | One server behind the hub |
+  | `hub_client_page/0` | `"automation.hub.client"` | One client of the hub |
+  | `tool_page/0` | `"automation.tool"` | One tool of the Library |
 
   A function here is read where the name is needed, and in a module attribute where a pattern
   matches on it (`@page Events.workflow_page()`, then `%{page: @page}`).
@@ -227,4 +245,48 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The page key of One step type: `"automation.step_type"`.)
   @spec step_type_page() :: String.t()
   def step_type_page, do: "automation.step_type"
+
+  @doc ~s(The hub's tools that are not an operation, or more facts about one that is: `"hub:tools"`.)
+  @spec hub_tools() :: String.t()
+  def hub_tools, do: "hub:tools"
+
+  @doc ~s(The hub's tool groups, each with its address: `"hub:groups"`.)
+  @spec hub_groups() :: String.t()
+  def hub_groups, do: "hub:groups"
+
+  @doc ~s(A check before or after every hub call: `"hub:checks"`.)
+  @spec hub_checks() :: String.t()
+  def hub_checks, do: "hub:checks"
+
+  @doc ~s(A way to sign in to the hub: `"hub:sign_ins"`.)
+  @spec hub_sign_ins() :: String.t()
+  def hub_sign_ins, do: "hub:sign_ins"
+
+  @doc ~s(A kind of server behind the hub: `"hub:server_kinds"`.)
+  @spec hub_server_kinds() :: String.t()
+  def hub_server_kinds, do: "hub:server_kinds"
+
+  @doc ~s(Where a finished hub call is written: `"hub:call_sinks"`.)
+  @spec hub_call_sinks() :: String.t()
+  def hub_call_sinks, do: "hub:call_sinks"
+
+  @doc ~s(The sections of the hub's pages to hide or reorder: `"hub:sections"`.)
+  @spec hub_sections() :: String.t()
+  def hub_sections, do: "hub:sections"
+
+  @doc ~s(The page key of the MCP hub: `"automation.hub"`.)
+  @spec hub_page() :: String.t()
+  def hub_page, do: "automation.hub"
+
+  @doc ~s(The page key of one server behind the hub: `"automation.hub.server"`.)
+  @spec hub_server_page() :: String.t()
+  def hub_server_page, do: "automation.hub.server"
+
+  @doc ~s(The page key of one client of the hub: `"automation.hub.client"`.)
+  @spec hub_client_page() :: String.t()
+  def hub_client_page, do: "automation.hub.client"
+
+  @doc ~s(The page key of one tool of the Library: `"automation.tool"`.)
+  @spec tool_page() :: String.t()
+  def tool_page, do: "automation.tool"
 end

@@ -1,0 +1,68 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Group do
+  @moduledoc """
+  A tool group of the MCP hub (#171): a set of tools with its own address,
+  `https://<site host>/mcp/<path>`, so a key or a sign-in is given only what its work needs. A
+  plugin of `"hub:groups"` adds one as a plain map; Automation's own
+  (`MishkaAutomation.Hooks.HubGroups`) are on the same event:
+
+      defmodule MyShop.Hub.Groups do
+        use MishkaInstaller.Event.Hook, event: "hub:groups", initial: %{priority: 50}
+
+        @impl true
+        def call(%{groups: groups} = data),
+          do: {:reply, %{data | groups: groups ++ [%{key: "shop", label: "The shop", apps: [:my_shop]}]}}
+      end
+
+    * `key`: lower-case words, the group's name in a key and in a tool's `group`;
+    * `path`: the last part of its address, the key unless set;
+    * `open_to`: `:staff`, or `:site_user` for a group a site may open to its users (#176);
+    * `mode`: `:search` (the hub lists its fixed tools and the caller finds the rest) or `:full`
+      (every tool listed, #185);
+    * `holds`: `:all` (every tool), `:reads` (every tool that only reads) or `:listed` (only
+      the tools that name this group, and those of the applications in `apps` that name no
+      group).
+
+  A group of the same key as one before it is dropped; a map that does not build is dropped with
+  one warning (`MishkaAutomation.Hub.Catalog.groups/0`).
+  """
+
+  use GuardedStruct
+
+  guardedstruct authorized_fields: true do
+    field :key, String.t(),
+      enforce: true,
+      derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z0-9_]+$)"
+
+    field :label, String.t(),
+      enforce: true,
+      derives: "sanitize(trim) validate(string, max_len=80)"
+
+    field :summary, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=300])"
+
+    field :path, String.t(),
+      derives:
+        "sanitize(trim, downcase) validate(optional=[string, max_len=40, regex=^[a-z0-9_-]+$])"
+
+    field :open_to, atom(), default: :staff, derives: "validate(enum=Atom[staff::site_user])"
+    field :mode, atom(), default: :search, derives: "validate(enum=Atom[search::full])"
+    field :holds, atom(), default: :listed, derives: "validate(enum=Atom[all::reads::listed])"
+    field :apps, list(atom()), default: [], derives: "validate(list)"
+  end
+
+  @doc "The last part of the group's address: its `path`, else its key."
+  @spec address(t()) :: String.t()
+  def address(%__MODULE__{path: path}) when is_binary(path) and path != "", do: path
+  def address(%__MODULE__{key: key}), do: key
+
+  @doc "Whether `group` holds `tool` (a `MishkaAutomation.Hub.Tool`)."
+  @spec holds?(t(), MishkaAutomation.Hub.Tool.t()) :: boolean()
+  def holds?(%__MODULE__{holds: :all}, _tool), do: true
+  def holds?(%__MODULE__{holds: :reads}, %{risk: :read}), do: true
+  def holds?(%__MODULE__{key: key}, %{group: key}), do: true
+  def holds?(%__MODULE__{holds: :listed, apps: apps}, %{app: app, group: nil}), do: app in apps
+  def holds?(_group, _tool), do: false
+end

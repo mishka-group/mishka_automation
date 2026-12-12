@@ -1,0 +1,303 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Catalog do
+  @moduledoc """
+  What a caller of the MCP hub may find in one group (#171): the one read of the hub SDK. Every
+  call asks the events again, so installing or stopping an extension changes the hub at once;
+  nothing is cached, and no query is made: the site's tool choices come from the settings cache
+  (`MishkaAutomation.Settings.StandIns`).
+
+  The tools are those of the Library (`MishkaAutomation.Tools`, the core's `"agent:operations"`)
+  and those the plugins of `"hub:tools"` declare (`MishkaAutomation.Hub.Tool`); the groups are
+  what the plugins of `"hub:groups"` declare (`MishkaAutomation.Hub.Group`). A caller
+  (`MishkaAutomation.Hub.Caller`) gets a tool of a group only when:
+
+    * the group holds it (`MishkaAutomation.Hub.Group.holds?/2`), and a site user is only ever
+      given a group open to site users;
+    * it only reads, when the caller is read only;
+    * it is open to site users, when the caller is not staff (`Caller.staff?/1`);
+    * its application is installed and switched on for the caller's site (the core's is always);
+    * the site has not turned it off nor set it to Never;
+    * the user holds one of its `needs` (see `MishkaAutomation.Hub.Tool`).
+
+  The list is a convenience: the wall is the action's own policy, run with the user and the site
+  on every call (`MishkaAutomation.Hub.Call`).
+
+      Catalog.for(%Caller{user: buyer, site_id: site.id, group: "account", read_only: true}, "account")
+      #=> [%Hub.Tool{name: "shop.my_orders", open_to: :site_user, risk: :read}, ...]
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_hub, :catalog]` after each `for/2`, `find/3` and `describe/3`,
+      with the measurement `:count` (the tools it answered) and the metadata `:op` (`:for`,
+      `:find`, `:describe`), `:group`, `:site_id`, `:client_id` and `:user_id`.
+  """
+
+  require Logger
+
+  alias MishkaAutomation.{Events, Tools}
+  alias MishkaAutomation.Hub.{Caller, Group, Tool}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
+  alias MishkaInstaller.Event.Hook
+
+  @event [:mishka_cms, :automation_hub, :catalog]
+  @facts [:group, :open_to, :summary, :needs]
+  @found 20
+
+  @doc "The telemetry event of the catalogue, see the moduledoc."
+  @spec event() :: [atom()]
+  def event, do: @event
+
+  @doc "Every tool of the hub, built, before any caller is asked about: by name."
+  @spec tools() :: [Tool.t()]
+  def tools do
+    operations = Operation.all()
+    names = MapSet.new(operations, & &1.name)
+    declared = declared()
+    {facts, added} = Enum.split_with(declared, &MapSet.member?(names, &1.name))
+    by_name = Map.new(facts ++ added, &{&1.name, &1})
+
+    (operations ++ Enum.flat_map(added, &operation/1))
+    |> Enum.filter(&callable?(&1.resource, &1.action))
+    |> Tools.from()
+    |> Enum.flat_map(&build(&1, Map.get(by_name, &1.name, %{})))
+    |> Enum.uniq_by(& &1.name)
+    |> Enum.sort_by(& &1.name)
+  end
+
+  @doc "Every group of the hub, in the order the plugins gave them; a repeated key is dropped."
+  @spec groups() :: [Group.t()]
+  def groups do
+    Events.hub_groups()
+    |> Hook.call(%{groups: []})
+    |> listed(:groups)
+    |> Enum.flat_map(&group_of/1)
+    |> Enum.uniq_by(& &1.key)
+  end
+
+  @doc "The group whose key is `key`, or nil."
+  @spec group(String.t()) :: Group.t() | nil
+  def group(key) when is_binary(key), do: Enum.find(groups(), &(&1.key == key))
+  def group(_key), do: nil
+
+  @doc "The group whose address ends in `path` (`/mcp/<path>`), or nil."
+  @spec at(String.t()) :: Group.t() | nil
+  def at(path) when is_binary(path), do: Enum.find(groups(), &(Group.address(&1) == path))
+  def at(_path), do: nil
+
+  @doc "The tools of the group `key` that `caller` may find, by name (see the moduledoc)."
+  @spec for(Caller.t(), String.t()) :: [Tool.t()]
+  def for(%Caller{} = caller, key) do
+    caller
+    |> offered(key)
+    |> told(:for, caller, key)
+  end
+
+  @doc """
+  The tools of the group `key` that `caller` may find whose words match `text`, the best first, at
+  most #{@found}: a word of the name counts twice a word of the summary. An empty `text` finds the
+  first #{@found} by name.
+  """
+  @spec find(Caller.t(), String.t(), String.t() | nil) :: [Tool.t()]
+  def find(%Caller{} = caller, key, text) do
+    words = words(text || "")
+
+    caller
+    |> offered(key)
+    |> scored(words)
+    |> Enum.take(@found)
+    |> told(:find, caller, key)
+  end
+
+  @doc "The tool `name` of the group `key`, when `caller` may find it."
+  @spec describe(Caller.t(), String.t(), String.t()) :: {:ok, Tool.t()} | {:error, :not_found}
+  def describe(%Caller{} = caller, key, name) when is_binary(name) do
+    found = caller |> offered(key) |> Enum.filter(&(&1.name == name))
+    told(found, :describe, caller, key)
+
+    case found do
+      [tool] -> {:ok, tool}
+      _none -> {:error, :not_found}
+    end
+  end
+
+  def describe(caller, key, _name) do
+    told([], :describe, caller, key)
+    {:error, :not_found}
+  end
+
+  defp offered(caller, key) do
+    with %Group{} = group <- group(key),
+         true <- group.open_to == :site_user or Caller.staff?(caller) do
+      choices = %{
+        policies: StandIns.tool_policies(caller.site_id),
+        off: StandIns.tools_off(caller.site_id),
+        staff?: Caller.staff?(caller)
+      }
+
+      Enum.filter(tools(), &offered?(&1, group, caller, choices))
+    else
+      _not_here -> []
+    end
+  end
+
+  defp offered?(tool, group, caller, choices) do
+    Group.holds?(group, tool) and
+      (not caller.read_only or tool.risk == :read) and
+      (choices.staff? or tool.open_to == :site_user) and
+      on_site?(tool.app, caller.site_id) and
+      not MapSet.member?(choices.off, tool.name) and
+      Map.get(choices.policies, tool.name, tool.default) != :never and
+      permitted?(tool, caller.user)
+  end
+
+  defp on_site?(nil, _site_id), do: true
+  defp on_site?(:mishka_cms_core, _site_id), do: true
+
+  defp on_site?(app, site_id),
+    do: Extensions.installed?(site_id, app) and Extensions.active?(site_id, app)
+
+  defp permitted?(%Tool{needs: [], open_to: :site_user}, _user), do: true
+
+  defp permitted?(%Tool{needs: []}, user),
+    do: AccessPermissions.match?(user, %{}, permissions: ["admin:dashboard:*"])
+
+  defp permitted?(%Tool{needs: needs}, user),
+    do: AccessPermissions.match?(user, %{}, permissions: needs)
+
+  defp scored(tools, []), do: tools
+
+  defp scored(tools, words) do
+    tools
+    |> Enum.map(&{score(&1, words), &1})
+    |> Enum.filter(fn {score, _tool} -> score > 0 end)
+    |> Enum.sort_by(fn {score, tool} -> {-score, tool.name} end)
+    |> Enum.map(&elem(&1, 1))
+  end
+
+  defp score(tool, words) do
+    named = MapSet.new(words(tool.name))
+    told = MapSet.new(words(tool.summary || ""))
+
+    Enum.reduce(words, 0, fn word, score ->
+      score + 2 * matches(named, word) + matches(told, word)
+    end)
+  end
+
+  defp matches(set, word),
+    do: if(Enum.any?(set, &String.starts_with?(&1, word)), do: 1, else: 0)
+
+  defp words(text) do
+    text
+    |> String.downcase()
+    |> String.split(~r/[^a-z0-9]+/u, trim: true)
+    |> Enum.map(&singular/1)
+  end
+
+  defp singular(word) when byte_size(word) > 3,
+    do: if(String.ends_with?(word, "s"), do: String.slice(word, 0..-2//1), else: word)
+
+  defp singular(word), do: word
+
+  defp told(tools, op, caller, key) do
+    :telemetry.execute(@event, %{count: length(tools)}, %{
+      op: op,
+      group: key,
+      site_id: caller.site_id,
+      client_id: caller.client_id,
+      user_id: caller.user && caller.user.id
+    })
+
+    tools
+  end
+
+  defp declared do
+    Events.hub_tools()
+    |> Hook.call(%{tools: []})
+    |> listed(:tools)
+    |> Enum.filter(&named?/1)
+  end
+
+  defp named?(%{name: name}) when is_binary(name), do: true
+
+  defp named?(other) do
+    Logger.warning(
+      "[MishkaAutomation.Hub] a hub:tools entry without a name was dropped: #{inspect(other)}"
+    )
+
+    false
+  end
+
+  defp listed(%{} = data, key) do
+    case Map.get(data, key) do
+      list when is_list(list) -> Enum.filter(list, &is_map/1)
+      _other -> []
+    end
+  end
+
+  defp listed(_data, _key), do: []
+
+  defp operation(%{name: name, resource: resource, action: action} = map)
+       when is_atom(resource) and is_atom(action) do
+    [
+      %Operation{
+        name: name,
+        resource: resource,
+        action: action,
+        visibility: List.wrap(map[:needs]),
+        description: map[:summary],
+        stages: [],
+        required: []
+      }
+    ]
+  end
+
+  defp operation(map) do
+    Logger.warning(
+      "[MishkaAutomation.Hub] the hub:tools entry #{inspect(map[:name])} names no resource and action, so it was dropped"
+    )
+
+    []
+  end
+
+  defp callable?(resource, action)
+       when is_atom(resource) and is_atom(action) and not is_nil(action),
+       do:
+         Ash.Resource.Info.resource?(resource) and
+           not is_nil(Ash.Resource.Info.action(resource, action))
+
+  defp callable?(_resource, _action), do: false
+
+  defp build(tool, facts) do
+    case tool |> Tool.fields() |> Map.merge(Map.take(facts, @facts)) |> Tool.builder() do
+      {:ok, built} ->
+        [built]
+
+      {:error, errors} ->
+        Logger.warning(
+          "[MishkaAutomation.Hub] the tool #{inspect(tool.name)} was dropped: #{inspect(errors)}"
+        )
+
+        []
+    end
+  end
+
+  defp group_of(map) do
+    case Group.builder(map) do
+      {:ok, group} ->
+        [group]
+
+      {:error, errors} ->
+        Logger.warning(
+          "[MishkaAutomation.Hub] the group #{inspect(map[:key])} was dropped: #{inspect(errors)}"
+        )
+
+        []
+    end
+  end
+end

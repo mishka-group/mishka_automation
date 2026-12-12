@@ -25,6 +25,9 @@ defmodule MishkaAutomation.Application do
   # Setting Automation up on a site: its permission names (`installer:extension:install`).
   @provision [MishkaAutomation.Provision]
 
+  # The MCP hub's own tool groups (`hub:groups`, #171).
+  @hub [MishkaAutomation.Hooks.HubGroups]
+
   # The role accounts of a development site's seed (`installer:seed`).
   @seed [MishkaAutomation.Hooks.Seed]
 
@@ -127,6 +130,7 @@ defmodule MishkaAutomation.Application do
         @topbar_search ++
         @activity_sources ++
         @receipts ++
+        @hub ++
         builder(builder?())
 
   @doc "Whether mishka_cms_builder is installed, so the workflow builder can open."
