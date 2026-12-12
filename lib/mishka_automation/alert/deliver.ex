@@ -38,9 +38,13 @@ defmodule MishkaAutomation.Alert.Deliver do
         def call(state), do: {:reply, state}
       end
 
-  A target no plugin delivers is skipped with one log line, and the form names it "Needs a
-  plugin". The design's chat targets (`"slack"`, `"telegram"`) are offered that way until a plugin
-  adds them.
+  The form offers the bell, a decision card and the targets the installed plugins add, read from
+  mishka_installer's registry of the event's hooks each time (`targets/0`), the same registry
+  every Automation plugin is read from (`MishkaAutomation.Plugins`), so a plugin removed is no
+  longer offered; nothing else is offered. A new alert names only targets offered now
+  (`MishkaAutomation.Resources.Validations.DeliverTargets`). A stored alert whose target lost its
+  plugin still loads and is still checked: that target is skipped with one log line, and its
+  drawer names it "Needs a plugin" (`needs_plugin/1`).
 
   ## Telemetry
 
@@ -59,7 +63,6 @@ defmodule MishkaAutomation.Alert.Deliver do
   @event MishkaAutomation.Events.alert_deliver()
   @delivered [:mishka_cms, :automation_alert, :delivered]
   @own ["bell", "card"]
-  @chats ["slack", "telegram"]
 
   @doc "The installer event a plugin adds a target on."
   @spec event() :: String.t()
@@ -74,23 +77,15 @@ defmodule MishkaAutomation.Alert.Deliver do
   def own, do: @own
 
   @doc """
-  Every target the form offers, each `%{key:, label:, plugin?:, needs_plugin?:}`: the bell, a
-  decision card, the ones installed plugins add, and the design's chats no plugin adds yet.
+  Every target the form offers, each `%{key:, label:, plugin?:}`: the bell, a decision card, then
+  the ones installed plugins add, in the order of their hooks.
   """
   @spec targets() :: [map()]
   def targets do
-    added = added()
-    keys = MapSet.new(added, & &1.key)
-
-    chats =
-      for key <- @chats,
-          not MapSet.member?(keys, key),
-          do: %{key: key, label: chat_label(key), plugin?: true, needs_plugin?: true}
-
     [
-      %{key: "bell", label: gettext("In their bell"), plugin?: false, needs_plugin?: false},
-      %{key: "card", label: gettext("A decision card"), plugin?: false, needs_plugin?: false}
-    ] ++ added ++ chats
+      %{key: "bell", label: gettext("In their bell"), plugin?: false},
+      %{key: "card", label: gettext("A decision card"), plugin?: false}
+    ] ++ added()
   end
 
   defp added do
@@ -103,12 +98,7 @@ defmodule MishkaAutomation.Alert.Deliver do
          }) do
       %{targets: targets} when is_list(targets) ->
         for %{key: key} = target <- targets, is_binary(key), key not in @own do
-          %{
-            key: key,
-            label: to_string(Map.get(target, :label, key)),
-            plugin?: true,
-            needs_plugin?: false
-          }
+          %{key: key, label: to_string(Map.get(target, :label, key)), plugin?: true}
         end
         |> Enum.uniq_by(& &1.key)
 
@@ -117,10 +107,7 @@ defmodule MishkaAutomation.Alert.Deliver do
     end
   end
 
-  defp chat_label("slack"), do: gettext("Slack")
-  defp chat_label("telegram"), do: gettext("Telegram")
-
-  @doc "The targets of `keys` no installed plugin delivers: the ones the form says need a plugin."
+  @doc "The targets of `keys` no installed plugin delivers: the ones the drawer says need a plugin."
   @spec needs_plugin([String.t()]) :: [String.t()]
   def needs_plugin(keys) do
     known = MapSet.new(added(), & &1.key)

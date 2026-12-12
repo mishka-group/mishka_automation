@@ -28,7 +28,21 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
-  @kept [:name, :source, :level, :contains, :more_than, :within, :people, :deliver, :quiet]
+  @kept [
+    :name,
+    :source,
+    :level,
+    :contains,
+    :more_than,
+    :within,
+    :people,
+    :deliver,
+    :quiet,
+    :quiet_from,
+    :quiet_to,
+    :quiet_days,
+    :quiet_until
+  ]
   @quiet [:muted, :snoozed_until]
 
   @window "control-alert-window"
@@ -163,7 +177,8 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
   @doc """
   Makes again, for `user`, the alert a toast's Undo carries (`{:alert_back, attrs, site_id}`), as
-  it was: muted or snoozed when it was deleted so (`attrs`' `muted` and `snoozed_until`).
+  it was: muted or snoozed when it was deleted so (`attrs`' `muted` and `snoozed_until`). When it
+  cannot be made again, such as when a way it told in lost its plugin since, the toast says why.
   """
   @spec restore(Phoenix.LiveView.Socket.t(), map(), String.t()) ::
           {:ok | :same, Phoenix.LiveView.Socket.t()}
@@ -175,8 +190,13 @@ defmodule MishkaAutomationWeb.Control.Alerts do
          {:ok, alert} <- quiet_again(alert, quiet, user) do
       {:ok, Toast.push(socket, :ok, gettext(~s(The alert "%{name}" is back.), name: alert.name))}
     else
-      {:error, _refused} ->
-        {:same, Toast.push(socket, :error, gettext("The alert could not be made again."))}
+      {:error, refused} ->
+        words =
+          gettext("The alert could not be made again: %{why}",
+            why: MishkaGervaz.Errors.extract_error_message(refused, Alert)
+          )
+
+        {:same, Toast.push(socket, :error, words)}
     end
   end
 
@@ -381,8 +401,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
            )},
           {gettext("Tells"), ngettext("1 person", "%{count} people", length(@alert.people))},
           {gettext("How"), ways(@alert)},
-          {gettext("Quiet hours"),
-           (@alert.quiet && gettext("22:00 to 07:00, sent in one message after")) || gettext("Off")}
+          {gettext("Quiet hours"), quiet_hours(@alert)}
         ]} />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("Right now")}>
@@ -450,6 +469,11 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     </div>
     """
   end
+
+  defp quiet_hours(%{quiet: false}), do: gettext("Off")
+
+  defp quiet_hours(alert),
+    do: gettext("%{window}; sent in one message after", window: Watch.quiet_words(alert))
 
   defp told(nil, _zone), do: gettext("Never")
   defp told(at, zone), do: clock(at, zone)

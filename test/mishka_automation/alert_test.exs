@@ -152,6 +152,95 @@ defmodule MishkaAutomation.AlertTest do
     assert Ash.get!(Alert, alert.id, opts(ctx)).updated_at == alert.updated_at
   end
 
+  test "a site's admin names only people of their site, never a master, a forged id too", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:automation:*"])
+    colleague = create_user!(site_id: ctx.site.id)
+
+    assert {:error, %Ash.Error.Invalid{} = error} =
+             MishkaAutomation.create_alert(%{name: "Up", people: [master.id]}, opts(ctx))
+
+    assert Exception.message(error) =~ "Pick people of this site."
+
+    assert %{people: people} =
+             MishkaAutomation.create_alert!(
+               %{name: "Mine", people: [ctx.admin.id, colleague.id]},
+               opts(ctx)
+             )
+
+    assert Enum.sort(people) == Enum.sort([ctx.admin.id, colleague.id])
+  end
+
+  test "a master names the picked site's people and masters, never another site's", ctx do
+    master = create_user_with_permissions!(["admin:dashboard:automation:*"])
+    other = create_site!()
+    stranger = create_user!(site_id: other.id)
+    attrs = %{site_id: ctx.site.id, name: "Watch"}
+
+    assert {:ok, %{site_id: site_id}} =
+             MishkaAutomation.Scope.create(
+               Alert,
+               :create,
+               Map.put(attrs, :people, [master.id, ctx.admin.id]),
+               master,
+               ctx.site.id
+             )
+
+    assert site_id == ctx.site.id
+
+    assert {:error, _refused} =
+             MishkaAutomation.Scope.create(
+               Alert,
+               :create,
+               Map.put(attrs, :people, [master.id, stranger.id]),
+               master,
+               ctx.site.id
+             )
+  end
+
+  test "a way no installed plugin delivers is refused in words; the bell and a card are taken",
+       ctx do
+    assert {:error, %Ash.Error.Invalid{} = error} =
+             MishkaAutomation.create_alert(
+               %{name: "Chat", people: [ctx.admin.id], deliver: ["bell", "slack"]},
+               opts(ctx)
+             )
+
+    assert Exception.message(error) =~ "Nothing delivers slack now"
+
+    assert %{deliver: ["bell", "card"]} =
+             MishkaAutomation.create_alert!(
+               %{name: "Both", people: [ctx.admin.id], deliver: ["bell", "card"]},
+               opts(ctx)
+             )
+  end
+
+  test "windows kept in many quiet hours go out as one message once the quiet hours end", ctx do
+    alert = alert!(ctx, %{quiet: true, quiet_from: ~T[00:00:00], quiet_to: ~T[00:00:00]})
+    lines!(ctx, 3)
+
+    check!()
+    assert %{held: 1} = Ash.get!(Alert, alert.id, opts(ctx))
+
+    Ash.Seed.update!(Ash.get!(Alert, alert.id, opts(ctx)), %{
+      held_at: DateTime.add(DateTime.utc_now(), -10, :minute)
+    })
+
+    check!()
+    assert %{held: 2} = kept = Ash.get!(Alert, alert.id, opts(ctx))
+    assert told(ctx) == []
+
+    Ash.Seed.update!(kept, %{
+      more_than: 100,
+      quiet_until: Date.add(Date.utc_today(), -2)
+    })
+
+    check!()
+
+    assert [notice] = told(ctx)
+    assert notice.body =~ "It went over its line 2 times in the quiet hours"
+    assert %{held: 0} = Ash.get!(Alert, alert.id, opts(ctx))
+  end
+
   test "it tells only people of its own site or masters", ctx do
     other = create_site!()
     stranger = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: other.id)
@@ -193,6 +282,83 @@ defmodule MishkaAutomation.AlertTest do
       kept = %{ctx.alert | held: 1, held_at: DateTime.add(ctx.night, -1, :minute)}
       assert Watch.decide(kept, 3, ctx.night, "Etc/UTC") == :none
       assert Watch.decide(kept, 0, ctx.noon, "Etc/UTC") == :morning
+    end
+  end
+
+  describe "a quiet window of its own" do
+    setup do
+      %{alert: %{more_than: 2, within: 5, quiet: true, told_at: nil, held: 0, held_at: nil}}
+    end
+
+    defp quiet?(alert, at), do: Watch.quiet_hour?(alert, at, "Etc/UTC")
+
+    test "a window that crosses midnight holds from its start into the next morning", ctx do
+      alert = Map.merge(ctx.alert, %{quiet_from: ~T[23:00:00], quiet_to: ~T[06:00:00]})
+
+      assert quiet?(alert, ~U[2026-12-08 23:00:00Z])
+      assert quiet?(alert, ~U[2026-12-09 05:59:00Z])
+      refute quiet?(alert, ~U[2026-12-09 06:00:00Z])
+      refute quiet?(alert, ~U[2026-12-08 22:59:00Z])
+
+      assert Watch.decide(alert, 3, ~U[2026-12-09 02:00:00Z], "Etc/UTC") == :hold
+      assert Watch.decide(alert, 3, ~U[2026-12-08 22:30:00Z], "Etc/UTC") == :tell
+    end
+
+    test "a window within one day, and a start equal to its end is the whole day", ctx do
+      lunch = Map.merge(ctx.alert, %{quiet_from: ~T[12:00:00], quiet_to: ~T[14:00:00]})
+      assert quiet?(lunch, ~U[2026-12-08 13:00:00Z])
+      refute quiet?(lunch, ~U[2026-12-08 14:00:00Z])
+      refute quiet?(lunch, ~U[2026-12-08 02:00:00Z])
+
+      all_day = Map.merge(ctx.alert, %{quiet_from: ~T[09:00:00], quiet_to: ~T[09:00:00]})
+      assert quiet?(all_day, ~U[2026-12-08 08:59:00Z])
+      assert quiet?(all_day, ~U[2026-12-08 09:00:00Z])
+    end
+
+    test "a day not picked is not quiet; a window belongs to the day it starts on", ctx do
+      fridays = Map.put(ctx.alert, :quiet_days, ["fri"])
+
+      assert quiet?(fridays, ~U[2026-12-11 23:30:00Z])
+      assert quiet?(fridays, ~U[2026-12-12 02:00:00Z])
+      refute quiet?(fridays, ~U[2026-12-12 23:30:00Z])
+      refute quiet?(fridays, ~U[2026-12-11 02:00:00Z])
+      assert Watch.decide(fridays, 3, ~U[2026-12-10 23:30:00Z], "Etc/UTC") == :tell
+    end
+
+    test "after its until day no window starts; the one that started on it ends as usual", ctx do
+      alert = Map.put(ctx.alert, :quiet_until, ~D[2026-12-10])
+
+      assert quiet?(alert, ~U[2026-12-10 23:30:00Z])
+      assert quiet?(alert, ~U[2026-12-11 02:00:00Z])
+      refute quiet?(alert, ~U[2026-12-11 23:30:00Z])
+
+      kept = %{alert | held: 3, held_at: ~U[2026-12-11 02:00:00Z]}
+      assert Watch.decide(kept, 0, ~U[2026-12-11 23:30:00Z], "Etc/UTC") == :morning
+    end
+
+    test "is read in the site's zone" do
+      alert = %{quiet_from: ~T[22:00:00], quiet_to: ~T[07:00:00], quiet_days: ["sat"]}
+
+      assert Watch.quiet_hour?(alert, ~U[2026-12-12 13:30:00Z], "Asia/Tokyo")
+      refute Watch.quiet_hour?(alert, ~U[2026-12-12 13:30:00Z], "Etc/UTC")
+    end
+
+    test "says its window in words" do
+      assert Watch.quiet_words(%{}) == "Quiet between 22:00 and 07:00"
+
+      assert Watch.quiet_words(%{
+               quiet_from: ~T[23:00:00],
+               quiet_to: ~T[06:30:00],
+               quiet_days: ~w(mon tue wed thu fri),
+               quiet_until: ~D[2026-12-31]
+             }) == "Quiet between 23:00 and 06:30, on weekdays, until 31 Dec 2026"
+
+      assert Watch.quiet_words(%{
+               quiet_from: ~T[08:00:00],
+               quiet_to: ~T[08:00:00],
+               quiet_days: ["sun", "mon"]
+             }) ==
+               "Quiet all day, on Mon, Sun"
     end
   end
 end

@@ -6,8 +6,9 @@ defmodule MishkaAutomation.AlertDeliverTest do
   @moduledoc """
   Where an alert goes (`MishkaAutomation.Alert.Deliver`): a decision card for its people with
   the alert's words, which an answer closes; the bell alone opens no card; a plugin on
-  `"automation:alert:deliver"` gets the alert only for its own target, and a target no plugin
-  delivers is skipped with one log line.
+  `"automation:alert:deliver"` gets the alert only for its own target, the form offers only the
+  bell, a card and the targets plugins add, and a stored target that lost its plugin is skipped
+  with one log line.
   """
 
   use MishkaAutomation.Test.Case, async: false
@@ -148,18 +149,21 @@ defmodule MishkaAutomation.AlertDeliverTest do
   end
 
   @tag :capture_log
-  test "a plugin gets the alert for its own target only; a target nobody delivers is skipped",
+  test "a plugin gets the alert for its own target only; a stored target nobody delivers is skipped",
        ctx do
     :ok = plug_in(Deliver.event(), ChatTarget, %{extension: :test})
     ref = watch_telemetry([[:test, :alert_target], Deliver.delivered_event()])
 
-    assert %{key: "test_chat", needs_plugin?: false} =
-             Enum.find(Deliver.targets(), &(&1.key == "test_chat"))
+    assert Enum.map(Deliver.targets(), & &1.key) == ["bell", "card", "test_chat"]
 
-    assert %{needs_plugin?: true} = Enum.find(Deliver.targets(), &(&1.key == "slack"))
-    assert {"Slack (Needs a plugin)", "slack"} in Alert.deliver_options()
+    assert Alert.deliver_options() == [
+             {"In their bell", "bell"},
+             {"A decision card", "card"},
+             {"Test chat", "test_chat"}
+           ]
 
-    alert = alert!(ctx, ["test_chat", "slack"])
+    made = alert!(ctx, ["test_chat"])
+    alert = Ash.Seed.update!(made, %{deliver: ["test_chat", "slack"]})
 
     log = capture_log(fn -> check!() end)
 
@@ -171,5 +175,12 @@ defmodule MishkaAutomation.AlertDeliverTest do
     assert log =~ ~s(was not sent to "slack": no installed plugin delivers it.)
     assert cards(ctx) == []
     assert Deliver.needs_plugin(alert.deliver) == ["slack"]
+  end
+
+  test "with no plugin the form offers the bell and a card only, and the drawer names a lost one" do
+    assert Alert.deliver_options() == [{"In their bell", "bell"}, {"A decision card", "card"}]
+
+    assert MishkaAutomationWeb.Control.Alerts.ways(%{deliver: ["bell", "slack"]}) ==
+             "In their bell, slack (Needs a plugin)"
   end
 end

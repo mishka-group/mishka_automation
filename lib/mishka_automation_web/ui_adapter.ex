@@ -67,6 +67,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design.Icons
+  alias Phoenix.LiveView.JS
 
   def icon(%{name: name} = assigns) when is_binary(name) do
     if Icons.path(name) do
@@ -433,14 +434,28 @@ defmodule MishkaAutomationWeb.UIAdapter do
   A toggle field as the design's card: its switch, then the field's label over its `ui` note, on
   the warm grey. The whole card turns it on and off. A toggle without a label (a key of a
   `:key_map`) is the stock one.
+
+  The field's `ui` `extra` (a map, or `fn state -> map end` so it follows what the form holds)
+  may carry:
+
+    * `label`: the words the card reads in place of the field's label, such as an alert's quiet
+      window as the form holds it now ("Quiet between 23:00 and 06:00, on weekdays");
+    * `customize`: the name of a collapsed group of the same form; the card then ends in a
+      "Customize" press that opens and closes that group (`Phoenix.LiveView.JS`), above the
+      switch, so pressing it never flips the toggle.
   """
   def toggle_input(%{label: label} = assigns) when is_binary(label) and label != "" do
+    extra = Map.get(assigns, :extra) || %{}
+
     assigns =
       assigns
       |> assign_new(:checked, fn -> false end)
       |> assign_new(:disabled, fn -> false end)
       |> assign_new(:id, fn -> nil end)
       |> assign_new(:note, fn -> nil end)
+      |> assign_new(:table_id, fn -> nil end)
+      |> assign(:label, toggle_label(extra, label))
+      |> assign(:customize, customize(extra, assigns[:table_id]))
 
     ~H"""
     <label class={[
@@ -466,7 +481,12 @@ defmodule MishkaAutomationWeb.UIAdapter do
         <span class="absolute top-0.5 left-0.5 size-[18px] rounded-full bg-white shadow-[0_1px_3px_rgba(30,28,24,0.25)] transition-[left]" />
       </span>
       <span class="min-w-0 flex-auto">
-        <span class="block text-[12.5px] leading-[1.4] font-bold text-[#17161a]">{@label}</span>
+        <span
+          class="block text-[12.5px] leading-[1.4] font-bold text-[#17161a]"
+          data-role="automation-toggle-label"
+        >
+          {@label}
+        </span>
         <span
           :if={@note}
           data-role="gervaz-toggle-note"
@@ -475,11 +495,40 @@ defmodule MishkaAutomationWeb.UIAdapter do
           {@note}
         </span>
       </span>
+      <button
+        :if={@customize}
+        type="button"
+        data-role="automation-toggle-customize"
+        data-testid="automation-toggle-customize"
+        class="relative z-[2] flex-none cursor-pointer rounded-[9px] border border-[#e2e0d9] bg-white px-[11px] py-1.5 text-[12px] font-bold text-[#4f4bcc] hover:bg-[#f2f1fc] focus-visible:ring-2 focus-visible:ring-[#c3c1f0] focus-visible:outline-none"
+        phx-click={JS.toggle_attribute({"open", ""}, to: @customize.to)}
+      >
+        {gettext("Customize")}
+      </button>
     </label>
     """
   end
 
   def toggle_input(assigns), do: super(assigns)
+
+  defp toggle_label(%{label: label}, _field_label) when is_binary(label) and label != "",
+    do: label
+
+  defp toggle_label(_extra, field_label), do: field_label
+
+  defp customize(%{customize: group}, form_id) when is_atom(group) and is_binary(form_id),
+    do: %{to: "##{form_id}-form [data-group=#{group}] details"}
+
+  defp customize(_extra, _form_id), do: nil
+
+  @doc "A time of day in the design's field: 42px high on white, its digits in the mono type."
+  def time_input(%{search: true} = assigns), do: super(assigns)
+
+  def time_input(assigns) do
+    assigns
+    |> assign_new(:class, fn -> [@field, "h-[42px] px-[13px]", Components.mono_font()] end)
+    |> super()
+  end
 
   @doc """
   A `:neutral` notice as the design's info box: one line of help on the warm grey in a thin

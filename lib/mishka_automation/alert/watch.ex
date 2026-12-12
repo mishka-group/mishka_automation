@@ -14,6 +14,17 @@ defmodule MishkaAutomation.Alert.Watch do
     * `:morning` - quiet hours are over and windows were kept: tell them in one message;
     * `:none` - nothing to do.
 
+  ## Quiet hours
+
+  With `quiet` off an alert tells at any hour. With it on, it is quiet in its own window
+  (`window/1`), read in the site's time zone: from `quiet_from` to `quiet_to` (22:00 to 07:00
+  when not set), on the days of `quiet_days` (every day when not set), until `quiet_until` (no
+  end when nil). A window whose end is earlier than its start crosses midnight and belongs to the
+  day it starts on, so Friday's 22:00 to 07:00 runs into Saturday morning and only Friday has to be
+  picked. A start equal to its end is quiet the whole day. After the `quiet_until` day no window
+  starts. What goes over its line in a window is kept (`:hold`), and the first check after it
+  sends one message for every window kept (`:morning`).
+
   `tell/3` sends its message, with a link to the Control room's log kept to the alert's rule
   (`log_params/1`), to each of its targets (`MishkaAutomation.Alert.Deliver`): its people's bell,
   a decision card for them, or a target a plugin adds.
@@ -25,8 +36,9 @@ defmodule MishkaAutomation.Alert.Watch do
 
   alias MishkaAutomation.Run.Log
 
-  @quiet_from 22
-  @quiet_to 7
+  @quiet_from ~T[22:00:00]
+  @quiet_to ~T[07:00:00]
+  @days ~w(mon tue wed thu fri sat sun)
 
   @doc "How many lines of the alert's site match its rule within its window up to `now`."
   @spec count(map(), DateTime.t()) :: non_neg_integer()
@@ -73,7 +85,7 @@ defmodule MishkaAutomation.Alert.Watch do
   def decide(alert, count, now, zone) do
     over? = count > alert.more_than
 
-    if alert.quiet and quiet_hour?(now, zone),
+    if alert.quiet and quiet_hour?(alert, now, zone),
       do: in_quiet(alert, over?, now),
       else: awake(alert, over?, now)
   end
@@ -90,17 +102,122 @@ defmodule MishkaAutomation.Alert.Watch do
     end
   end
 
-  @doc "Whether `now` is between 22:00 and 07:00 in `zone`."
-  @spec quiet_hour?(DateTime.t(), String.t()) :: boolean()
-  def quiet_hour?(now, zone) do
-    hour =
+  @doc "The days a quiet window may repeat on, Monday first, as `quiet_days` holds them."
+  @spec days() :: [String.t()]
+  def days, do: @days
+
+  @doc """
+  The alert's quiet window: `%{from:, to:, days:, until:}`, its own values or the defaults
+  (22:00 to 07:00, every day, no end) for those it does not hold.
+  """
+  @spec window(map()) :: %{
+          from: Time.t(),
+          to: Time.t(),
+          days: [String.t()],
+          until: Date.t() | nil
+        }
+  def window(alert) do
+    %{
+      from: Map.get(alert, :quiet_from) || @quiet_from,
+      to: Map.get(alert, :quiet_to) || @quiet_to,
+      days: Map.get(alert, :quiet_days) || @days,
+      until: Map.get(alert, :quiet_until)
+    }
+  end
+
+  @doc """
+  Whether `now` is in one of the alert's quiet windows, in `zone` (UTC when the zone is unknown),
+  as the moduledoc says: within its hours, on a picked day the window started on, and not after
+  its `quiet_until` day.
+  """
+  @spec quiet_hour?(map(), DateTime.t(), String.t()) :: boolean()
+  def quiet_hour?(alert, now, zone) do
+    window = window(alert)
+
+    local =
       case DateTime.shift_zone(now, zone) do
-        {:ok, local} -> local.hour
-        {:error, _zone} -> now.hour
+        {:ok, local} -> local
+        {:error, _zone} -> now
       end
 
-    hour >= @quiet_from or hour < @quiet_to
+    case started(window, DateTime.to_date(local), DateTime.to_time(local)) do
+      nil -> false
+      day -> day_key(day) in window.days and not ended?(day, window.until)
+    end
   end
+
+  defp started(%{from: from, to: to}, date, time) do
+    from_passed? = Time.compare(time, from) != :lt
+    before_end? = Time.compare(time, to) == :lt
+
+    case Time.compare(from, to) do
+      :eq -> date
+      :lt when from_passed? and before_end? -> date
+      :lt -> nil
+      :gt when from_passed? -> date
+      :gt when before_end? -> Date.add(date, -1)
+      :gt -> nil
+    end
+  end
+
+  defp day_key(date), do: Enum.at(@days, Date.day_of_week(date) - 1)
+
+  defp ended?(_day, nil), do: false
+  defp ended?(day, until), do: Date.after?(day, until)
+
+  @doc """
+  The alert's quiet window in words, as its form's toggle and its drawer say it: "Quiet between
+  22:00 and 07:00", with its days when they are not every day ("on weekdays", "on Mon, Wed") and
+  its last day when it has one ("until 31 Dec 2026"); "Quiet all day" when it starts as it ends.
+  """
+  @spec quiet_words(map()) :: String.t()
+  def quiet_words(alert) do
+    window = window(alert)
+
+    hours =
+      case Time.compare(window.from, window.to) do
+        :eq ->
+          gettext("Quiet all day")
+
+        _apart ->
+          gettext("Quiet between %{from} and %{to}",
+            from: clock(window.from),
+            to: clock(window.to)
+          )
+      end
+
+    [hours, days_words(window.days), until_words(window.until)]
+    |> Enum.reject(&is_nil/1)
+    |> Enum.join(", ")
+  end
+
+  defp clock(time), do: Calendar.strftime(time, "%H:%M")
+
+  defp days_words(days) do
+    picked = Enum.filter(@days, &(&1 in days))
+
+    cond do
+      picked == @days -> nil
+      picked == ~w(mon tue wed thu fri) -> gettext("on weekdays")
+      picked == ~w(sat sun) -> gettext("on weekends")
+      true -> gettext("on %{days}", days: Enum.map_join(picked, ", ", &day_label/1))
+    end
+  end
+
+  defp until_words(nil), do: nil
+
+  defp until_words(until),
+    do: gettext("until %{day}", day: Calendar.strftime(until, "%d %b %Y"))
+
+  @doc "A day of `days/0` in words, as the form's day picks and `quiet_words/1` say it."
+  @spec day_label(String.t()) :: String.t()
+  def day_label("mon"), do: gettext("Mon")
+  def day_label("tue"), do: gettext("Tue")
+  def day_label("wed"), do: gettext("Wed")
+  def day_label("thu"), do: gettext("Thu")
+  def day_label("fri"), do: gettext("Fri")
+  def day_label("sat"), do: gettext("Sat")
+  def day_label("sun"), do: gettext("Sun")
 
   defp within?(nil, _alert, _now), do: false
   defp within?(at, alert, now), do: DateTime.diff(now, at, :second) < alert.within * 60

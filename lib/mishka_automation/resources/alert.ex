@@ -16,8 +16,16 @@ defmodule MishkaAutomation.Alert do
   Every minute the `:check` trigger reads every alert that is neither `muted` nor snoozed
   (`snoozed_until` still ahead) and counts its matching lines (`MishkaAutomation.Alert.Watch`, one
   count each). Over its line, it tells its people once for each window (`told_at`). With `quiet`,
-  between 22:00 and 07:00 in the site's time zone it tells nobody and keeps how many windows went
-  over (`held`), and the first check after 07:00 sends one message with them.
+  in its quiet window it tells nobody and keeps how many windows went over (`held`), and the first
+  check after it sends one message with them. The window is the alert's own: `quiet_from` to
+  `quiet_to` (22:00 to 07:00 by default, one crossing midnight belonging to the day it starts on),
+  on the days of `quiet_days` (every day by default), until `quiet_until` (no end by default), in
+  the site's time zone (`MishkaAutomation.Alert.Watch`). Its form's "Customize" opens it.
+
+  `people` are people of the alert's site; a master may also name masters
+  (`MishkaAutomation.Resources.Validations.SitePeople`, `masters: :to_masters`), and the form
+  offers no one else (`MishkaAutomationWeb.Pickers.people/2`). `deliver` names only targets
+  delivered now (`MishkaAutomation.Resources.Validations.DeliverTargets`).
 
   ## One site each
 
@@ -51,8 +59,10 @@ defmodule MishkaAutomation.Alert do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Alert.Watch
+
   alias MishkaAutomation.Helpers.SiteField
-  alias MishkaAutomation.Resources.Validations.SitePeople
+  alias MishkaAutomation.Resources.Validations.{DeliverTargets, SitePeople}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -63,13 +73,29 @@ defmodule MishkaAutomation.Alert do
     "admin:dashboard:automation:workflow",
     "admin:api:automation:workflow"
   ]
-  @fields [:name, :source, :level, :contains, :more_than, :within, :people, :deliver, :quiet]
+  @fields [
+    :name,
+    :source,
+    :level,
+    :contains,
+    :more_than,
+    :within,
+    :people,
+    :deliver,
+    :quiet,
+    :quiet_from,
+    :quiet_to,
+    :quiet_days,
+    :quiet_until
+  ]
   @sources ~w(run step model tool check decision channel agent system)
 
   postgres do
     table "mishka_automation_alerts"
     repo Application.compile_env!(:mishka_cms_core, :repo)
-    migration_defaults deliver: ~S|["bell"]|
+
+    migration_defaults deliver: ~S|["bell"]|,
+                       quiet_days: ~S|["mon", "tue", "wed", "thu", "fri", "sat", "sun"]|
 
     references do
       reference :site, on_delete: :delete
@@ -137,6 +163,16 @@ defmodule MishkaAutomation.Alert do
           fields [:people, :deliver, :quiet]
 
           ui do
+            columns 2
+          end
+        end
+
+        group :quiet_window do
+          fields [:quiet_from, :quiet_to, :quiet_days, :quiet_until]
+          collapsed true
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Quiet hours") end
             columns 2
           end
         end
@@ -231,10 +267,11 @@ defmodule MishkaAutomation.Alert do
         field :people, :relation do
           required true
           resource MishkaCmsCore.Accounts.User
-          display_field &MishkaAutomationWeb.Templates.WorkflowParts.person_name/1
+          display_field &MishkaAutomationWeb.Pickers.person_label/2
           search_field :email
           mode :search_multi
           load_action :picker_read
+          depends_on :site_id
           load &MishkaAutomationWeb.Pickers.people/2
 
           ui do
@@ -242,12 +279,14 @@ defmodule MishkaAutomation.Alert do
             label fn -> dgettext("mishka_gervaz", "Tell") end
             placeholder fn -> dgettext("mishka_gervaz", "Search people of this site by email") end
             empty_text fn -> dgettext("mishka_gervaz", "Nobody of this site matches") end
+            disabled_prompt fn -> dgettext("mishka_gervaz", "Pick a site first") end
           end
         end
 
         field :deliver, :multi_select do
           required true
           default ["bell"]
+          page_size 5
           options &MishkaAutomation.Alert.deliver_options/0
 
           ui do
@@ -268,13 +307,75 @@ defmodule MishkaAutomation.Alert do
 
           ui do
             span 2
-            label fn -> dgettext("mishka_gervaz", "Quiet between 22:00 and 07:00") end
+            label fn -> dgettext("mishka_gervaz", "Quiet hours") end
 
             note fn ->
               dgettext(
                 "mishka_gervaz",
                 "What it finds then is kept and sent as one message in the morning."
               )
+            end
+
+            extra fn state ->
+              %{label: MishkaAutomation.Alert.quiet_label(state), customize: :quiet_window}
+            end
+          end
+        end
+
+        field :quiet_from, :time do
+          required true
+          default ~T[22:00:00]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Quiet from") end
+            step 15
+          end
+        end
+
+        field :quiet_to, :time do
+          required true
+          default ~T[07:00:00]
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Until the time") end
+            step 15
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Earlier than the start runs into the next morning; the same time is the whole day."
+              )
+            end
+          end
+        end
+
+        field :quiet_days, :multi_select do
+          required true
+          default ~w(mon tue wed thu fri sat sun)
+          options &MishkaAutomation.Alert.day_options/0
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "On the days") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "A window that runs past midnight counts on the day it starts."
+              )
+            end
+          end
+        end
+
+        field :quiet_until, :date do
+          min fn -> Date.utc_today() end
+
+          ui do
+            span 2
+            label fn -> dgettext("mishka_gervaz", "Stop the quiet hours after") end
+
+            description fn ->
+              dgettext("mishka_gervaz", "Leave empty to keep them with no end.")
             end
           end
         end
@@ -324,7 +425,8 @@ defmodule MishkaAutomation.Alert do
       validate present(:people),
         message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
 
-      validate SitePeople
+      validate {SitePeople, masters: :to_masters}
+      validate DeliverTargets
       change relate_actor(:user, allow_nil?: true)
     end
 
@@ -338,7 +440,8 @@ defmodule MishkaAutomation.Alert do
         message: dgettext_noop("mishka_gervaz", "Pick at least one person.")
 
       change TenantFromSite
-      validate SitePeople
+      validate {SitePeople, masters: :to_masters}
+      validate DeliverTargets
       change relate_actor(:user, allow_nil?: true)
     end
 
@@ -486,7 +589,39 @@ defmodule MishkaAutomation.Alert do
       allow_nil? false
       default true
 
-      description "Tells nobody between 22:00 and 07:00 in the site's zone, and sends it in the morning."
+      description "Tells nobody in its quiet window (`quiet_from`, `quiet_to`, `quiet_days`, `quiet_until`) and sends it after."
+    end
+
+    attribute :quiet_from, :time do
+      public? true
+      allow_nil? false
+      default ~T[22:00:00]
+      description "When its quiet window starts each day, in the site's zone."
+    end
+
+    attribute :quiet_to, :time do
+      public? true
+      allow_nil? false
+      default ~T[07:00:00]
+
+      description "When its quiet window ends; earlier than `quiet_from` runs into the next morning, the same time is the whole day."
+    end
+
+    attribute :quiet_days, {:array, :string} do
+      public? true
+      allow_nil? false
+      default ~w(mon tue wed thu fri sat sun)
+
+      constraints min_length: 1,
+                  max_length: 7,
+                  items: [match: ~r/\A(mon|tue|wed|thu|fri|sat|sun)\z/]
+
+      description "The days a quiet window starts on (`MishkaAutomation.Alert.Watch.days/0`)."
+    end
+
+    attribute :quiet_until, :date do
+      public? true
+      description "The last day a quiet window starts on, in the site's zone; nil: no end."
     end
 
     attribute :muted, :boolean do
@@ -541,24 +676,74 @@ defmodule MishkaAutomation.Alert do
   @spec source_options() :: [{String.t(), String.t()}]
   def source_options do
     [{dgettext("mishka_gervaz", "Any source"), ""}] ++
-      Enum.map(@sources, &{MishkaAutomation.Alert.Watch.source_label(&1), &1})
+      Enum.map(@sources, &{Watch.source_label(&1), &1})
   end
 
   @doc """
-  Where an alert may go, for its form: the bell, a decision card, the targets plugins add, and
-  the ones no plugin adds yet, named "Needs a plugin" (`MishkaAutomation.Alert.Deliver.targets/0`).
+  Where an alert may go, for its form: the bell, a decision card and the targets installed
+  plugins add (`MishkaAutomation.Alert.Deliver.targets/0`), nothing else.
   """
   @spec deliver_options() :: [{String.t(), String.t()}]
-  def deliver_options do
-    for target <- MishkaAutomation.Alert.Deliver.targets() do
-      label =
-        if target.needs_plugin?,
-          do: dgettext("mishka_gervaz", "%{target} (Needs a plugin)", target: target.label),
-          else: target.label
+  def deliver_options,
+    do: for(target <- MishkaAutomation.Alert.Deliver.targets(), do: {target.label, target.key})
 
-      {label, target.key}
+  @doc "The days a quiet window may repeat on, Monday first, for its form."
+  @spec day_options() :: [{String.t(), String.t()}]
+  def day_options,
+    do: for(day <- Watch.days(), do: {Watch.day_label(day), day})
+
+  @doc """
+  The quiet window the alert's form holds now, in words, for its toggle ("Quiet between 22:00
+  and 07:00, on weekdays"): `MishkaAutomation.Alert.Watch.quiet_words/1` of the form's values, the
+  defaults for those it does not hold or holds in a shape that is not yet a time or a day.
+  """
+  @spec quiet_label(map()) :: String.t()
+  def quiet_label(state) do
+    Watch.quiet_words(%{
+      quiet_from: form_value(state, :quiet_from, &time/1),
+      quiet_to: form_value(state, :quiet_to, &time/1),
+      quiet_days: form_value(state, :quiet_days, &days/1),
+      quiet_until: form_value(state, :quiet_until, &date/1)
+    })
+  end
+
+  defp form_value(%{form: %Phoenix.HTML.Form{} = form}, field, cast),
+    do: form |> Phoenix.HTML.Form.input_value(field) |> cast.()
+
+  defp form_value(_state, _field, _cast), do: nil
+
+  defp time(%Time{} = time), do: time
+
+  defp time(value) when is_binary(value) do
+    case value |> MishkaGervaz.Form.Types.Field.Time.with_seconds() |> Time.from_iso8601() do
+      {:ok, time} -> time
+      {:error, _not_a_time} -> nil
     end
   end
+
+  defp time(_none), do: nil
+
+  defp days(values) when is_list(values) do
+    picked = Enum.map(values, &to_string/1)
+
+    case Enum.filter(Watch.days(), &(&1 in picked)) do
+      [] -> nil
+      days -> days
+    end
+  end
+
+  defp days(_none), do: nil
+
+  defp date(%Date{} = date), do: date
+
+  defp date(value) when is_binary(value) do
+    case Date.from_iso8601(value) do
+      {:ok, date} -> date
+      {:error, _not_a_date} -> nil
+    end
+  end
+
+  defp date(_none), do: nil
 
   @doc "The two levels an alert may watch, for its form."
   @spec level_options() :: [{String.t(), String.t()}]

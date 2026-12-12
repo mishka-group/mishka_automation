@@ -1129,6 +1129,65 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
     defp alert_names(view), do: all(view, "[data-testid=control-alert-chip]", "data-id")
 
+    @deliver "#control-alert-window [data-role=gervaz-multi-select][id$=_deliver]"
+    @quiet_label "#control-alert-window [data-role=automation-toggle-label]"
+
+    defmodule SixChats do
+      @moduledoc false
+      use MishkaInstaller.Event.Hook, event: "automation:alert:deliver", initial: %{priority: 50}
+
+      @impl true
+      def call(%{alert: nil, targets: targets} = state) do
+        chats = for n <- 1..6, do: %{key: "chat#{n}", label: "Chat #{n}"}
+        {:reply, %{state | targets: targets ++ chats}}
+      end
+
+      def call(%{target: "chat" <> _n} = state), do: {:reply, %{state | delivered: true}}
+      def call(state), do: {:reply, state}
+    end
+
+    defp alert_values(extra) do
+      Map.merge(
+        %{
+          "name" => "Shop 401",
+          "source" => "step",
+          "level" => "error",
+          "more_than" => "1",
+          "within" => "10"
+        },
+        extra
+      )
+    end
+
+    # The deliver choices the form shows now, `{value, hidden?}`; `:all` counts the hidden too.
+    defp boxes(view, field, which \\ :shown) do
+      doc = view |> render() |> LazyHTML.from_fragment()
+      boxes = "#control-alert-window [data-role=gervaz-multi-select][id$=_#{field}]"
+      shown = doc |> LazyHTML.query("#{boxes} > div:not([hidden]) input[type=checkbox]")
+      all = doc |> LazyHTML.query("#{boxes} input[type=checkbox]")
+
+      case which do
+        :shown -> shown |> LazyHTML.attribute("value") |> Enum.map(&{&1, false})
+        :all -> LazyHTML.attribute(all, "value")
+      end
+    end
+
+    defp tell_options(view, text) do
+      picker = "#control-alert-window [id^=multi-select-][id$=-people]"
+
+      view
+      |> element("#control-alert-form-1-form")
+      |> render_change(%{"_search_people" => text, "_target" => ["_search_people"]})
+
+      render_async(view)
+
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("#{picker} [role=option]")
+      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    end
+
     test "New alert makes an alert of the site, shows its chip under the log, and Undo takes it away",
          ctx do
       view = open(ctx.admin)
@@ -1173,36 +1232,144 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert alert_names(view) == []
     end
 
-    test "New alert offers the bell, a decision card and the chats that need a plugin; the drawer names its ways",
+    test "New alert offers the bell, a card and what plugins add, five at most then +N more; a way no plugin delivers is refused in words",
          ctx do
       view = open(ctx.admin)
       view |> element("[data-testid=control-new-alert]") |> render_click()
-      html = render(view)
-      assert html =~ "In their bell"
-      assert html =~ "A decision card"
-      assert html =~ "Slack (Needs a plugin)"
+      assert boxes(view, "deliver") == [{"bell", false}, {"card", false}]
+      refute render(view) =~ "Needs a plugin"
+
+      html =
+        view
+        |> form("#control-alert-form-1-form")
+        |> render_submit(%{"form" => alert_values(%{"deliver" => ["bell", "slack"]})})
+
+      assert html =~ "Nothing delivers slack now"
+      assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
+
+      :ok = plug_in(MishkaAutomation.Alert.Deliver.event(), __MODULE__.SixChats)
+      view = open(ctx.admin)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+
+      assert [
+               {"bell", false},
+               {"card", false},
+               {"chat1", false},
+               {"chat2", false},
+               {"chat3", false}
+             ] ++
+               _rest = boxes(view, "deliver")
+
+      assert length(boxes(view, "deliver", :all)) == 8
+      assert has_element?(view, "#{@deliver} [data-role=gervaz-more-options]", "+3 more")
+
+      view
+      |> form("#control-alert-form-1-form")
+      |> render_submit(%{"form" => alert_values(%{"deliver" => ["bell", "card", "chat6"]})})
+
+      assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert alert.deliver == ["bell", "card", "chat6"]
+
+      render_async(view)
+      view |> element(chip(view, alert)) |> render_click()
+      assert render(view) =~ "In their bell, A decision card, Chat 6"
+    end
+
+    test "Quiet hours read the window the form holds; Customize opens it and the alert keeps it",
+         ctx do
+      view = open(ctx.admin)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+
+      assert text(view, @quiet_label) == "Quiet between 22:00 and 07:00"
+
+      [press] = all(view, "[data-testid=automation-toggle-customize]", "phx-click")
+      assert press =~ "#control-alert-form-1-form [data-group=quiet_window] details"
+      assert has_element?(view, "#control-alert-form-1-form [data-group=quiet_window] details")
+      assert all(view, "#control-alert-window input[type=time]", "value") == ["22:00", "07:00"]
+
+      window = %{
+        "quiet_from" => "23:30",
+        "quiet_to" => "06:00",
+        "quiet_days" => ["", "mon", "tue", "wed", "thu", "fri"],
+        "quiet_until" => Date.to_iso8601(Date.add(Date.utc_today(), 30))
+      }
+
+      view |> form("#control-alert-form-1-form") |> render_change(%{"form" => window})
+
+      until = Calendar.strftime(Date.add(Date.utc_today(), 30), "%d %b %Y")
+
+      assert text(view, @quiet_label) ==
+               "Quiet between 23:30 and 06:00, on weekdays, until #{until}"
+
+      view
+      |> form("#control-alert-form-1-form")
+      |> render_submit(%{"form" => alert_values(window)})
+
+      assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
+      assert {alert.quiet_from, alert.quiet_to} == {~T[23:30:00], ~T[06:00:00]}
+      assert alert.quiet_days == ~w(mon tue wed thu fri)
+      assert alert.quiet_until == Date.add(Date.utc_today(), 30)
+
+      render_async(view)
+      view |> element(chip(view, alert)) |> render_click()
+      assert render(view) =~ "Quiet between 23:30 and 06:00, on weekdays, until #{until}"
+    end
+
+    test "Tell offers a site admin only their site's people, each as name, email and site", ctx do
+      create_user!(site_id: ctx.site.id, email: "lena.fischer@site.test")
+      create_user_with_permissions!(["admin:dashboard:*"], email: "boss@master.test")
+      other = create_site!()
+      create_user!(site_id: other.id, email: "lena.other@other.test")
+
+      view = open(ctx.admin)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+      options = tell_options(view, "e")
+
+      assert "Lena Fischer - lena.fischer@site.test - #{ctx.site.name}" in options
+      assert Enum.all?(options, &String.ends_with?(&1, " - " <> ctx.site.name))
+      refute Enum.any?(options, &(&1 =~ "boss@master.test" or &1 =~ "other.test"))
+    end
+
+    test "Tell asks a master for a site first, then offers its people and the masters", ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"], email: "boss@master.test")
+      create_user!(site_id: ctx.site.id, email: "lena.fischer@site.test")
+      other = create_site!()
+      create_user!(site_id: other.id, email: "lena.other@other.test")
+
+      view = open(master)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+      render_async(view)
+      assert render(view) =~ "Pick a site first"
+
+      site = "#control-alert-window [id^=search-select-][id$=-site_id]"
+      view |> element(site) |> render_hook("relation_focus", %{"filter" => "site_id"})
+      render_async(view)
+
+      view
+      |> element(site)
+      |> render_hook("relation_select", %{
+        "filter" => "site_id",
+        "id" => ctx.site.id,
+        "label" => ctx.site.name
+      })
+
+      render_async(view)
+      refute render(view) =~ "Pick a site first"
+      options = tell_options(view, "e")
+
+      assert "Lena Fischer - lena.fischer@site.test - #{ctx.site.name}" in options
+      assert "Boss - boss@master.test - master" in options
+      refute Enum.any?(options, &(&1 =~ "other.test"))
 
       view
       |> form("#control-alert-form-1-form")
       |> render_submit(%{
-        "form" => %{
-          "name" => "Shop 401",
-          "source" => "step",
-          "level" => "error",
-          "more_than" => "1",
-          "within" => "10",
-          "deliver" => ["bell", "card", "slack"]
-        }
+        "form" => alert_values(%{"site_id" => ctx.site.id, "people" => [master.id]})
       })
 
       assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
-      assert alert.deliver == ["bell", "card", "slack"]
-
-      render_async(view)
-      view |> element(chip(view, alert)) |> render_click()
-
-      assert render(view) =~
-               "In their bell, A decision card, Slack (Needs a plugin)"
+      assert alert.people == [master.id]
+      assert render(view) =~ "watches the log now"
     end
 
     test "New alert refuses a line or window that is not a whole number of 1 or more", ctx do
@@ -1337,13 +1504,13 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert alert_names(view) == [back.id]
     end
 
-    test "New alert's Tell chip names the person on the page: a site admin, a master on All sites and a master in one site",
+    test "New alert's Tell chip names the person on the page, with their address and site: a site admin and a master in one site; a master on All sites picks a site first",
          ctx do
       master = create_user_with_permissions!(["admin:dashboard:*"])
       in_one_site = create_user_with_permissions!(["admin:dashboard:*"])
       :ok = MishkaCmsCore.Accounts.AdminSite.keep(in_one_site, ctx.site.id)
 
-      for user <- [ctx.admin, master, in_one_site] do
+      for user <- [ctx.admin, in_one_site] do
         view = open(user)
         view |> element("[data-testid=control-new-alert]") |> render_click()
 
@@ -1356,9 +1523,13 @@ defmodule MishkaAutomationWeb.ControlPageTest do
                  )
                  |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
-        assert chip == MishkaAutomationWeb.Templates.WorkflowParts.person_name(user)
-        refute chip == user.id
+        assert chip == MishkaAutomationWeb.Pickers.person_label(user, %{}), inspect(user.email)
+        assert chip =~ " - #{user.email} - "
       end
+
+      view = open(master)
+      view |> element("[data-testid=control-new-alert]") |> render_click()
+      assert render(view) =~ "Pick a site first"
     end
 
     test "a site admin sees only their site's alerts; a master on All sites sees every site's",

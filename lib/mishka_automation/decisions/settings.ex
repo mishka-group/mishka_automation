@@ -116,12 +116,12 @@ defmodule MishkaAutomation.Decisions.Settings do
 
   @doc """
   Whether `at` falls in the quiet hours of `defaults`: 22:00 to 07:00 in `zone`, the site's time
-  zone (`MishkaAutomation.Run.List.zone/1`), as an alert's quiet hours
-  (`MishkaAutomation.Alert.Watch.quiet_hour?/2`).
+  zone (`MishkaAutomation.Run.List.zone/1`), as an alert's quiet hours are when it keeps the
+  default window (`MishkaAutomation.Alert.Watch.quiet_hour?/3`).
   """
   @spec quiet?(DateTime.t(), t(), String.t()) :: boolean()
   def quiet?(_at, %{quiet_hours: false}, _zone), do: false
-  def quiet?(at, _defaults, zone), do: Watch.quiet_hour?(at, zone)
+  def quiet?(at, _defaults, zone), do: Watch.quiet_hour?(%{}, at, zone)
 
   # NarratorDoc matches words inside others ("server" and "hold"), not a doc that restates the name.
   # credo:disable-for-next-line ExSlop.Check.Readability.NarratorDoc
