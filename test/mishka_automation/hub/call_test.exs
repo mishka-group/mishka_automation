@@ -273,7 +273,7 @@ defmodule MishkaAutomation.Hub.CallTest do
 
     assert {:ok, _read} = answer
     assert Enum.count(queries, &(&1 == "mishka_automation_hub_calls")) == 1
-    assert length(queries) <= 4
+    assert Enum.drop(queries, 4) == [], "more than 4 queries: #{inspect(queries)}"
   end
 
   test "the numbers count today's calls, answered, asked and refused, in 24 bars", ctx do

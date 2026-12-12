@@ -209,24 +209,21 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     sealed =
       Plug.Crypto.sign(OAuth.signing_secret(), @salt, Map.take(params_of(validated), @sealed))
 
-    new_conn =
-      conn
-      |> put_view(html: MishkaAutomationWeb.Hub.ConsentHTML)
-      |> put_layout(false)
-      |> assign(:admin_css, true)
-      |> assign(:page_title, gettext("Allow an agent"))
-      |> render(:show,
-        client: validated.client,
-        back_to: URI.parse(validated.redirect_uri).host || validated.redirect_uri,
-        site: conn.assigns.current_site,
-        group: group,
-        given: given,
-        user: user,
-        sealed: sealed,
-        action: conn.request_path
-      )
-
-    new_conn
+    conn
+    |> put_view(html: MishkaAutomationWeb.Hub.ConsentHTML)
+    |> put_layout(false)
+    |> assign(:admin_css, true)
+    |> assign(:page_title, gettext("Allow an agent"))
+    |> render(:show,
+      client: validated.client,
+      back_to: URI.parse(validated.redirect_uri).host || validated.redirect_uri,
+      site: conn.assigns.current_site,
+      group: group,
+      given: given,
+      user: user,
+      sealed: sealed,
+      action: conn.request_path
+    )
   end
 
   defp params_of(validated) do

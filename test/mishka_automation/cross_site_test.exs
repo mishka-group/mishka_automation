@@ -38,6 +38,12 @@ defmodule MishkaAutomation.CrossSiteTest do
     Connection,
     ConnectionCall,
     ConnectionChange,
+    HubCall,
+    HubClient,
+    HubOAuthClient,
+    HubOAuthCode,
+    HubOAuthConsent,
+    HubOAuthToken,
     LevelChange,
     LogExport,
     ProjectMember,
@@ -67,6 +73,10 @@ defmodule MishkaAutomation.CrossSiteTest do
 
   # Rows only the engine reads, on its own path: a person, a master too, reads none.
   @engine_read [MishkaAutomation.RefusedStreak]
+
+  # Rows only the OAuth server (ash_authentication_oauth2_server) reads and writes, on its own
+  # path: a person, a master too, is refused every read of them.
+  @library_read [HubOAuthClient, HubOAuthCode, HubOAuthToken, HubOAuthConsent]
 
   @draft %{
     "meta" => %{"name" => "Every row"},
@@ -261,6 +271,43 @@ defmodule MishkaAutomation.CrossSiteTest do
     )
 
     MishkaAutomation.Test.Receipts.install!(site.id)
+    :ok = MishkaCmsCore.Install.Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+
+    key = opts |> Generator.hub_key() |> Generator.generate()
+
+    MishkaAutomation.Hub.Call.log(
+      %MishkaAutomation.Hub.Caller{
+        user: admin,
+        site_id: site.id,
+        client_id: key.id,
+        client_name: key.name,
+        group: key.group
+      },
+      "automation:workflows:list",
+      :ok,
+      %{}
+    )
+
+    %{client: oauth_client} =
+      MishkaAutomation.Test.Hub.oauth_sign_in!(admin, site.id, "dev")
+
+    agent =
+      HubClient
+      |> Ash.Changeset.for_create(
+        :sign_in,
+        %{
+          name: "Agent",
+          group: "dev",
+          read_only: true,
+          sign_in: Ash.UUIDv7.generate(),
+          oauth_client: oauth_client.id,
+          user_id: admin.id,
+          made_by_id: admin.id
+        },
+        tenant: site.id,
+        authorize?: false
+      )
+      |> Ash.create!()
 
     {:ok, _site_id, receipt} =
       site.id |> MishkaAutomation.Test.Receipts.public() |> MishkaAutomation.Receipts.input()
@@ -292,7 +339,9 @@ defmodule MishkaAutomation.CrossSiteTest do
       member: member,
       removal: removal,
       workflow: workflow,
-      run: run
+      run: run,
+      digest: MishkaAutomation.Hub.Key.digest(key.__metadata__.token),
+      sign_in: agent.sign_in
     }
     |> with_rows()
   end
@@ -314,7 +363,9 @@ defmodule MishkaAutomation.CrossSiteTest do
       slug: hd(rows[MishkaAutomation.Connection]).slug,
       draft_id: hd(rows[MishkaAutomation.WorkflowDraft]).id,
       version_id: hd(rows[MishkaAutomation.Version]).id,
-      receipt_id: hd(rows[MishkaAutomation.Receipt]).receipt_id
+      receipt_id: hd(rows[MishkaAutomation.Receipt]).receipt_id,
+      digest: world.digest,
+      sign_in: world.sign_in
     }
 
     Map.merge(world, %{rows: rows, ids: ids})
@@ -429,8 +480,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     opts = [actor: ctx.empty.admin, tenant: ctx.empty.site.id]
 
     for resource <- tenant_resources() do
-      assert {:ok, []} = Ash.read(resource, opts)
-      assert {:ok, 0} = Ash.count(resource, opts)
+      assert_reads_none(resource, opts)
 
       for action <- reads(resource), missing(resource, action, ctx.a) == [] do
         given = args(resource, action, ctx.a, :all)
@@ -445,6 +495,14 @@ defmodule MishkaAutomation.CrossSiteTest do
         end
       end
     end
+  end
+
+  defp assert_reads_none(resource, opts) when resource in @library_read,
+    do: assert({:error, %Ash.Error.Forbidden{}} = Ash.read(resource, opts))
+
+  defp assert_reads_none(resource, opts) do
+    assert {:ok, []} = Ash.read(resource, opts)
+    assert {:ok, 0} = Ash.count(resource, opts)
   end
 
   test "a site given another site's ids reads, searches and counts none of its rows", ctx do
@@ -470,7 +528,13 @@ defmodule MishkaAutomation.CrossSiteTest do
   end
 
   test "a site reads its own rows; a master reads them on every site, and all at once", ctx do
-    for resource <- tenant_resources(), world <- [ctx.a, ctx.b] do
+    for resource <- @library_read, world <- [ctx.a, ctx.b], actor <- [world.admin, ctx.master] do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Ash.read(resource, actor: actor, tenant: world.site.id),
+             "#{inspect(resource)}: only the OAuth server reads its rows"
+    end
+
+    for resource <- tenant_resources() -- @library_read, world <- [ctx.a, ctx.b] do
       {mine, masters} = readers(resource, keys(world.rows[resource]))
 
       assert {:ok, found} = Ash.read(resource, world.opts)
@@ -790,6 +854,16 @@ defmodule MishkaAutomation.CrossSiteTest do
            Scope.opts(actor, home.site.id)
          )
        end, only: :site},
+      {HubClient, [:issue, :master_issue], "makes a hub key acting as a person of another site",
+       fn actor, home, there ->
+         Scope.create(
+           HubClient,
+           :issue,
+           %{name: "theirs", group: "read", user_id: there.newcomer.id, ends_in_days: 30},
+           actor,
+           home.site.id
+         )
+       end},
       {MishkaAutomation.LedgerExport, [:make],
        "exports the level history of a workflow of another site",
        fn actor, home, there ->
@@ -839,7 +913,14 @@ defmodule MishkaAutomation.CrossSiteTest do
     {Signal, :refused},
     {LogExport, :build},
     {LogExport, :fail},
-    {MishkaAutomation.Receipt, :save}
+    {MishkaAutomation.Receipt, :save},
+    # An agent's row and a call's log row are the hub's own; the OAuth rows the OAuth server's.
+    {HubClient, :sign_in},
+    {HubCall, :log},
+    {HubOAuthCode, :create},
+    {HubOAuthToken, :issue},
+    {HubOAuthToken, :rotate},
+    {HubOAuthConsent, :grant}
   ]
 
   defp fresh(world, resource, id),
