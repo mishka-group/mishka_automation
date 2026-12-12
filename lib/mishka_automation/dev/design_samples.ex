@@ -471,7 +471,7 @@ defmodule MishkaAutomation.Dev.DesignSamples do
         |> Generator.raise_level(
           level: to,
           until: DateTime.add(DateTime.utc_now(), 45 + rem(entry.index * 7, 40), :day),
-          reason: "Its record held at level #{to - 1}: every run ended well.",
+          reason: "Every run at level #{to - 1} ended well, so it may do more.",
           anyway: "Sample data: raised by its owner while its record builds up.",
           actor: alex
         )

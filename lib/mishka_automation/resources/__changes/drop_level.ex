@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Changes.DropLevel do
   @moduledoc """
   Drops a workflow one level by itself once its raise ended (`level_until`): the draft's level
-  follows, the raise is cleared, and the level's why says the day it ended, which the ledger keeps.
+  follows, the raise is cleared, and the level's why says the day it ended in the site's time zone,
+  which the ledger keeps.
   A workflow whose raise was lowered or that is already at level 1 stays as it is.
 
   With `why: :failures` (`MishkaAutomation.Workflow :drop_for_failures`) it drops one level because
@@ -35,12 +36,20 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
         drop(
           changeset,
           gettext("By itself: the raise ended on %{day}.",
-            day: Calendar.strftime(until, "%-d %b")
+            day: until |> in_zone(changeset.data.site_id) |> Calendar.strftime("%-d %b")
           )
         )
 
   def change(changeset, _opts, _context),
     do: Changeset.force_change_attribute(changeset, :level_until, nil)
+
+  # The day the raise ended as the site's people read it, in the site's time zone.
+  defp in_zone(until, site_id) do
+    case DateTime.shift_zone(until, MishkaAutomation.Run.List.zone(site_id)) do
+      {:ok, shifted} -> shifted
+      {:error, _zone} -> until
+    end
+  end
 
   defp drop(%{data: %{level: level}} = changeset, why) do
     draft = put_in(changeset.data.draft, [Access.key("limits", %{}), "level"], level - 1)

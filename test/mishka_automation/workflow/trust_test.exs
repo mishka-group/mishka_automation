@@ -582,6 +582,34 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     end
   end
 
+  describe "a raise that ends" do
+    test "drops a level by itself, its why naming the day in the site's time zone", ctx do
+      {:ok, _values} =
+        MishkaAutomation.Triggers.Defaults.save(ctx.admin, ctx.site.id, %{
+          "timezone" => "America/Los_Angeles"
+        })
+
+      until = ~U[2026-12-12 03:00:00Z]
+
+      Ecto.Adapters.SQL.query!(
+        AshPostgres.DataLayer.Info.repo(Workflow, :mutate),
+        "UPDATE mishka_automation_workflows SET level = 3, level_until = $2 WHERE id = $1",
+        [Ecto.UUID.dump!(ctx.workflow.id), until]
+      )
+
+      fresh(ctx)
+      |> Ash.Changeset.for_update(:drop_level, %{},
+        tenant: ctx.site.id,
+        authorize?: false
+      )
+      |> Ash.update!()
+
+      dropped = fresh(ctx)
+      assert dropped.level == 2
+      assert dropped.level_reason == "By itself: the raise ended on 11 Dec."
+    end
+  end
+
   describe "raise anyway" do
     defp approve_anyway(card, person, anyway),
       do:
