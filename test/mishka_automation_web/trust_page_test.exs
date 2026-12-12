@@ -417,6 +417,11 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert texts(view, "#trust-requests [data-testid=trust-request-name]") == ["Starter"]
       assert has_element?(view, "[data-testid=trust-by-move-1][aria-current=true]")
 
+      # A screen reader's words sit in a box of their own; one with none escapes the admin's
+      # clipped layout, and the whole page scrolls past its top bar when a part is reached.
+      assert has_element?(view, "[data-testid=trust-by-move-1] .relative > .sr-only")
+      assert has_element?(view, "[data-testid=trust-request-runs].relative > .sr-only")
+
       view = open(as(ctx.admin))
 
       view

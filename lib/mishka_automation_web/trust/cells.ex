@@ -79,7 +79,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
 
   def move_chips(assigns) do
     ~H"""
-    <span class="inline-flex items-center gap-1 text-[#8a877f]">
+    <span class="relative inline-flex items-center gap-1 text-[#8a877f]">
       <.level_chip level={@from} size={@size} />
       <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true">
         <path
@@ -117,7 +117,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
 
     ~H"""
     <span
-      class="flex min-w-0 flex-col gap-1"
+      class="relative flex min-w-0 flex-col gap-1"
       title={@text}
       data-testid={@testid}
       data-have={@have}
