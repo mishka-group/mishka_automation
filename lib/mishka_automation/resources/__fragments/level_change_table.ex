@@ -279,6 +279,7 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
 
       presentation do
+        template MishkaAutomationWeb.Templates.TrustHistoryRows
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end

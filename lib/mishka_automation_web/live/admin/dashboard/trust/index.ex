@@ -4,30 +4,36 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @moduledoc """
-  The Trust page (#168, layout C) at `/admin/dashboard/automation/trust?tab=&q=&kind=`:
-  "Autonomy levels", how much each workflow may do without asking you. Its head counts the
-  workflows on each level (each tile a link to them) and the requests to go up; under it four
-  tabs, kept in the address as `?tab=`:
+  Autonomy levels (#168) at `/admin/dashboard/automation/trust`: how much each workflow may do
+  without asking you, on one page. A jump bar under the head reaches each part; `?tab=requests`,
+  `history`, `levels` or `never` scrolls to it (`JS.focus` of its section through the
+  `gervaz:exec-js` bridge), so the old tab links still land.
 
-    * **Requests** (the first): the open requests to go up, a gervaz table on
-      `MishkaAutomation.Wait` (`MishkaAutomation.Resources.Fragments.LevelRequestTable`), the
-      ready ones first, 20 at a time, live. Pressing a row opens its panel
-      (`MishkaAutomationWeb.Trust.Decide`): what we measured, your checklist, Raise and Refuse
-      with Undo, and Show details.
-    * **History**: every raise, drop, refusal, answer taken back, request closed and request
-      expired, a gervaz table on `MishkaAutomation.LevelChange`
-      (`MishkaAutomation.Resources.Fragments.LevelChangeTable`), newest first, live, with Search
-      and a kind filter in the address (`q`, `kind`). **Export** asks for a CSV file of what it
-      shows; its job writes it in the background (`MishkaAutomation.LedgerExport`), the page shows
-      how far it got, then downloads it, and the bell keeps its link for 7 days.
-    * **How levels work**: what each level lets each kind of step do, and the risk classes that
-      always need a person (`MishkaAutomationWeb.Trust.Rules`). This month's numbers are read only
-      when the tab opens, off the page's paint.
-    * **Never allowed**: the site's blocklist, a gervaz table on `MishkaAutomation.BlockRule`
-      (`:trust_rules`), each rule with its refusals this month, live. **Add a rule** opens its
-      gervaz form (pick an installed step type or tool, or type a pattern; a master picks the
-      site); pressing a rule opens its drawer, which reads its last refusals then, with **Lift
-      this rule**.
+    * **The ladder** (`MishkaAutomationWeb.Trust.Parts.levels/1`): the workflows on each level,
+      each a link to them, how many ask to climb each step (a link to Requests kept to that move),
+      this month's raises and drops by themselves, and the site's rule to go up.
+    * **Requests**: where the open requests stand now (ready, needs checks, needs runs, closing
+      soon, read from their workflows' evidence, `MishkaAutomationWeb.Trust.Page.standing/2`) and
+      their moves, each a patch of the address (`?status=`, `?move=`) the table reads; then the
+      table on `MishkaAutomation.Wait` (`MishkaAutomation.Resources.Fragments.LevelRequestTable`,
+      drawn by `MishkaAutomationWeb.Templates.TrustRequestRows`), the ready ones first, 20 at a
+      time, live, with Search. Pressing a row opens its panel beside the list, a sheet below
+      980px (`MishkaAutomationWeb.Trust.Decide.aside/1`): what we measured, your checklist, Raise
+      and Refuse with Undo, and Show details.
+    * **History**: the last 30 days (raises, drops and refusals by day) and each kind's count,
+      each a link that keeps History to it, then every entry newest first, a gervaz table on
+      `MishkaAutomation.LevelChange` (`MishkaAutomation.Resources.Fragments.LevelChangeTable`,
+      `MishkaAutomationWeb.Templates.TrustHistoryRows`), live, with Search and a kind filter in
+      the address (`q`, `kind`). **Export** asks for a CSV file of what it shows; its job writes it
+      in the background (`MishkaAutomation.LedgerExport`), the page shows how far it got, then
+      downloads it, and the bell keeps its link for 7 days.
+    * **How levels work**: what each level lets each kind of step do, this month's calls of each
+      kind, and the risk classes that always need a person (`MishkaAutomationWeb.Trust.Rules`).
+    * **Never allowed**: the site's blocklist on a dark box, a gervaz table on
+      `MishkaAutomation.BlockRule` (`:trust_rules`, `MishkaAutomationWeb.Templates.TrustRuleRows`),
+      each rule with its refusals this month, live. **Add a rule** opens its gervaz form (pick an
+      installed step type or tool, or type a pattern; a master picks the site); pressing a rule
+      opens its drawer, which reads its last refusals then, with **Lift this rule**.
 
   A site admin reads and decides for their site; a master on All sites reads every site, each
   row with its site, and a master with one site picked reads that site.
@@ -35,11 +41,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   ## Live and reads
 
   The page itself follows only what its head shows: the workflows of its sites (a workflow made,
-  deleted, or whose level or state changed) and the level cards (`MishkaAutomation.Topics`).
-  Everything else is its tables' own (gervaz `realtime`). A burst of changes reads the head once,
-  in the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
+  deleted, or whose level or state changed), the level cards and the level history
+  (`MishkaAutomation.Topics`). Everything else is its tables' own (gervaz `realtime`). A burst of
+  changes reads the head (three aggregate reads) and where the requests stand (two reads) once, in
+  the background (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`), at most once every 2 s
   (`head_every`, in milliseconds, in this module's config); a read that fails shows Try again in
-  the head, never a crash. When the opened request changes elsewhere, its panel reads it again.
+  its part, never a crash. This month's numbers of How levels work are read once, after the page
+  connects. While a part reads for the first time it shows one grey shape. When the opened
+  request changes elsewhere, its panel reads it again.
 
   ## Telemetry
 
@@ -50,11 +59,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   ## Test ids
 
-  The page: `automation-trust-page`, `trust-requests` (the Requests table's id), `trust-history`,
+  The page: `automation-trust-page`, `trust-tab-<tab>-panel` (each part's section, focusable),
+  `trust-requests` (the Requests table's id), `trust-history`,
   `trust-rules`, `trust-export` (with `trust-export-writing` while its job writes),
-  `trust-history-filter-q`, `trust-history-filter-kind`, `trust-add-rule`, `trust-block-save`,
-  `trust-ledger-download`; the blocks' own in `MishkaAutomationWeb.Trust.Parts`,
-  `MishkaAutomationWeb.Trust.Cells` and `MishkaAutomationWeb.Trust.Decide`.
+  `trust-history-kept`, `trust-add-rule`, `trust-block-save`, `trust-ledger-download`; the blocks'
+  own in `MishkaAutomationWeb.Trust.Parts`, `MishkaAutomationWeb.Trust.Charts`,
+  `MishkaAutomationWeb.Trust.Cells`, `MishkaAutomationWeb.Trust.Decide` and the three templates.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -68,16 +78,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   require Ash.Query
 
-  alias MishkaAutomation.{BlockRule, LevelChange, Scope, Topics}
+  alias MishkaAutomation.{BlockRule, LevelChange, Scope, Topics, Wait}
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Resources.Fragments.LevelChangeTable
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Trust.{Decide, Page, Parts, Rules}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, Panel, UrlNames, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
+  alias Phoenix.LiveView.JS
 
   @drawer "trust-drawer"
   @rule_drawer "trust-rule-drawer"
@@ -85,6 +97,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   @head_read [:mishka_cms, :automation_trust, :head_read]
   @history_names [prefix: "lc", filters: [:q, :kind, :by_itself]]
   @history_filters ~w(q kind by_itself)
+  @request_names [prefix: "rq", filters: [:status, :move, :find]]
+  @request_filters ~w(status move find)
+
+  @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+
+  defp card, do: @card
 
   @doc "The telemetry event of a head read, see the moduledoc."
   @spec head_read_event() :: [atom()]
@@ -92,62 +110,77 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   @impl true
   def mount(_params, _session, socket) do
+    user = socket.assigns.current_user
+
     new_socket =
       socket
-      |> assign(
-        page_title: gettext("Autonomy levels"),
-        context: %{actor: socket.assigns.current_user}
-      )
-      |> assign(tab: "requests", params: %{}, history_state: nil, history_filters: %{})
-      |> assign(head: AsyncResult.loading(), head_at: nil, head_timer: nil)
-      |> assign(month: AsyncResult.loading(), month_read?: false, kinds: [], risks: [])
-      |> assign(drawer: nil, rule: AsyncResult.loading(), form_round: 0, blocking?: false)
+      |> assign(page_title: gettext("Autonomy levels"), context: %{actor: user})
+      |> assign(tab: nil, params: %{}, history_state: nil, history_filters: %{})
+      |> assign(request_state: nil, rule: Trust.rule(user.site_id))
+      |> assign(head: AsyncResult.loading(), standing: AsyncResult.loading())
+      |> assign(head_at: nil, head_timer: nil)
+      |> assign(month: AsyncResult.loading(), kinds: Rules.kinds(), risks: Rules.risks())
+      |> assign(drawer: nil, rule_read: AsyncResult.loading(), form_round: 0, blocking?: false)
       |> assign(writing: nil, download: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> Decide.attach(after: &head_soon/1)
+      |> Decide.attach(after: &head_soon/1, place: :aside)
       |> MishkaAutomationWeb.Live.tables(&head_topics/1, &head_soon/1, halt: false)
       |> MishkaAutomationWeb.Live.newer(["trust-history"])
       |> read_head()
+      |> read_month()
 
     {:ok, new_socket}
   end
 
-  defp head_topics(site_id), do: Topics.workflows(site_id) ++ Topics.level_cards(site_id)
+  defp head_topics(site_id),
+    do: Topics.workflows(site_id) ++ Topics.level_cards(site_id) ++ Topics.level_changes(site_id)
 
   @impl true
   def handle_params(params, uri, socket) do
-    tab = Helpers.pick(params["tab"], Parts.tabs(), "requests")
-    own = Map.take(params, @history_filters)
+    tab = Helpers.pick(params["tab"], Parts.tabs(), nil)
+    own = Map.take(params, @history_filters ++ @request_filters)
+    requests = Map.take(own, @request_filters)
 
     new_socket =
       socket
       |> assign(tab: tab, params: own)
       |> assign(history_filters: %{q: own["q"], kind: own["kind"], by_itself: own["by_itself"]})
       |> assign(history_state: UrlNames.decode(own, uri, LevelChange, @history_names))
-      |> opened(tab)
+      |> assign(request_state: UrlNames.decode(requests, uri, Wait, @request_names))
+      |> scrolled(tab)
 
     {:noreply, new_socket}
   end
 
-  defp opened(%{assigns: %{month_read?: false}} = socket, "levels") do
+  # A part the address names (`?tab=history`) is scrolled to once the page is connected: the
+  # browser brings a section it focuses into view.
+  defp scrolled(socket, nil), do: socket
+
+  defp scrolled(socket, tab) do
+    case connected?(socket) do
+      true ->
+        id = "trust-tab-#{tab}-panel"
+        js = JS.focus(to: "#" <> id)
+        push_event(socket, "gervaz:exec-js", %{target: id, js: Jason.encode!(js.ops)})
+
+      false ->
+        socket
+    end
+  end
+
+  defp read_month(socket) do
     user = socket.assigns.current_user
 
     case connected?(socket) do
       true ->
-        socket
-        |> assign(kinds: Rules.kinds(), risks: Rules.risks(), month_read?: true)
-        |> Panel.read(:month, fn ->
-          Rules.month(user, MishkaAutomation.Workflow.Trust.month_start(user.site_id))
-        end)
+        Panel.read(socket, :month, fn -> Rules.month(user, Trust.month_start(user.site_id)) end)
 
       false ->
-        assign(socket, kinds: Rules.kinds(), risks: Rules.risks())
+        socket
     end
   end
-
-  defp opened(socket, _tab), do: socket
 
   ## The head
 
@@ -160,6 +193,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         socket
         |> assign(head_at: System.monotonic_time(:millisecond), head_timer: nil)
         |> Panel.read(:head, fn -> Page.head(user) end)
+        |> Panel.read(:standing, fn -> Page.standing(user) end)
 
       false ->
         socket
@@ -204,14 +238,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
     new_socket =
       socket
-      |> assign(:rule, AsyncResult.loading())
-      |> Panel.read(:rule, fn -> read_rule(user, id) end)
+      |> assign(:rule_read, AsyncResult.loading())
+      |> Panel.read(:rule_read, fn -> read_rule(user, id) end)
       |> Windows.open(@rule_drawer, :drawer)
 
     {:noreply, new_socket}
   end
 
-  def handle_event("unblock", _params, %{assigns: %{rule: %{ok?: true, result: rule}}} = socket) do
+  def handle_event(
+        "unblock",
+        _params,
+        %{assigns: %{rule_read: %{ok?: true, result: rule}}} = socket
+      ) do
     confirm = [
       title: gettext(~s(Lift "%{rule}"?), rule: rule.pattern),
       body:
@@ -413,6 +451,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
   end
 
   def handle_info(
+        %Phoenix.Socket.Broadcast{topic: "automation:level_change:" <> _rest} = message,
+        socket
+      ),
+      do: {:noreply, LivePage.heard_row(socket, message, %{}, &head_soon/1)}
+
+  def handle_info(
         %Phoenix.Socket.Broadcast{topic: "automation:workflow:" <> _rest} = message,
         socket
       ) do
@@ -488,7 +532,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :head_words, Parts.head(assigns.drawer))
+    assigns =
+      assign(assigns,
+        head_words: Parts.head(assigns.drawer),
+        asking: assigns.head.result && assigns.head.result.asking,
+        moves: (assigns.head.result && assigns.head.result.moves) || %{}
+      )
 
     ~H"""
     <div class={["flex flex-col gap-4", Components.design_text()]} data-testid="automation-trust-page">
@@ -509,126 +558,212 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       >
         <:sub>
           {gettext(
-            "How much each workflow may do without asking you. A level goes up only when you raise it, from what its runs show."
+            "How much each workflow may do without asking you. A level goes up only when you raise it, from what its runs show, and it drops by itself when runs start to fail."
           )}
         </:sub>
       </Components.page_head>
 
-      <Parts.levels head={@head} />
+      <Parts.tab_bar tab={@tab} asking={@asking} />
 
-      <Parts.tab_bar
-        tab={@tab}
-        asking={@head.result && @head.result.asking}
-        query={Map.take(@params, ["q", "kind"])}
-      />
+      <Parts.levels head={@head} rule={@rule} />
 
-      <section :if={@tab == "requests"} role="tabpanel" data-testid="trust-tab-requests-panel">
-        <.live_component
-          module={MishkaGervaz.Table.Web.Live}
-          id="trust-requests"
-          resource={MishkaAutomation.Wait}
-          current_user={@current_user}
-        />
-      </section>
-
-      <section
-        :if={@tab == "history"}
-        role="tabpanel"
-        class="flex flex-col gap-3"
-        data-testid="trust-tab-history-panel"
-      >
-        <p
-          :if={by_itself_text(@params["by_itself"])}
-          class="flex flex-wrap items-center gap-2 text-[12.5px] font-semibold text-[#5f5c55]"
-          data-testid="trust-history-kept"
+      <div class="grid grid-cols-[minmax(0,1fr)_minmax(320px,380px)] items-start gap-4 max-[980px]:grid-cols-1">
+        <section
+          id="trust-tab-requests-panel"
+          tabindex="-1"
+          aria-labelledby="trust-requests-title"
+          class={[card(), "flex min-w-0 flex-col gap-3 pt-[18px] pb-4 outline-none scroll-mt-16"]}
+          data-testid="trust-tab-requests-panel"
         >
-          {by_itself_text(@params["by_itself"])}
-          <.link
-            navigate={Routes.trust_path(tab: "history")}
-            class="text-[#4f4bcc] underline"
-            data-testid="trust-history-every"
-          >
-            {gettext("Show every entry")}
-          </.link>
-        </p>
-        <MishkaAutomationWeb.Live.newer_line
-          table="trust-history"
-          count={@newer["trust-history"]}
-          noun={:entries}
-        />
-        <.live_component
-          :if={@history_state}
-          module={MishkaGervaz.Table.Web.Live}
-          id="trust-history"
-          resource={LevelChange}
-          current_user={@current_user}
-          url_state={@history_state}
+          <div class="flex flex-wrap items-start justify-between gap-3 px-5">
+            <div class="min-w-0">
+              <h2
+                id="trust-requests-title"
+                class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+              >
+                {gettext("Asking to go up")}
+                <span
+                  :if={is_integer(@asking)}
+                  class="ml-1 rounded-[10px] bg-[#fdf3dc] px-2 py-px align-middle text-[12px] font-bold text-[#8a5a00]"
+                >
+                  {@asking}
+                </span>
+              </h2>
+              <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
+                {gettext(
+                  "A person reads the evidence, then decides. The ready ones first, then the oldest."
+                )}
+              </p>
+            </div>
+          </div>
+          <Parts.requests_head
+            standing={@standing}
+            moves={@moves}
+            status={@params["status"]}
+            move={@params["move"]}
+          />
+          <.live_component
+            :if={@request_state}
+            module={MishkaGervaz.Table.Web.Live}
+            id="trust-requests"
+            resource={Wait}
+            current_user={@current_user}
+            url_state={@request_state}
+          />
+        </section>
+
+        <Decide.aside request={@trust_request} open_id={@trust_open_id} user={@current_user} />
+      </div>
+
+      <div class="grid grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-1">
+        <section
+          id="trust-tab-history-panel"
+          tabindex="-1"
+          aria-labelledby="trust-history-title"
+          class={[card(), "flex min-w-0 flex-col gap-3 pt-[18px] pb-4 outline-none scroll-mt-16"]}
+          data-testid="trust-tab-history-panel"
         >
-          <:filter_actions>
+          <div class="flex flex-wrap items-start justify-between gap-3 px-5">
+            <div class="min-w-0">
+              <h2
+                id="trust-history-title"
+                class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+              >
+                {gettext("History")}
+              </h2>
+              <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
+                {gettext(
+                  "Every raise, drop, refusal and answer taken back, newest first. Times in each site's zone."
+                )}
+              </p>
+            </div>
             <Components.action_button
               type="button"
               icon="download"
               phx-click="export"
               disabled={@writing != nil}
+              title={gettext("Writes what History shows as a CSV file, in the background")}
               data-testid="trust-export"
             >
               {gettext("Export")}
             </Components.action_button>
-          </:filter_actions>
-        </.live_component>
-        <div
-          :if={@writing}
-          role="status"
-          class="text-[12px] font-semibold text-[#3b37a8]"
-          data-testid="trust-export-writing"
-        >
-          {gettext("Writing the file: %{written} of %{count} entries…",
-            written: @writing.written,
-            count: @writing.count
-          )}
-        </div>
-      </section>
-
-      <section :if={@tab == "levels"} role="tabpanel" data-testid="trust-tab-levels-panel">
-        <Parts.matrix kinds={@kinds} risks={@risks} month={@month} />
-      </section>
-
-      <section
-        :if={@tab == "never"}
-        role="tabpanel"
-        class="flex flex-col gap-3"
-        data-testid="trust-tab-never-panel"
-      >
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <p class="m-0 text-xs font-medium text-[#6f6d68]">
-            {gettext(
-              "No workflow may run these, at any level, whatever a person, a budget or a prompt says."
-            )}
-          </p>
-          <Components.action_button
-            variant={:primary}
-            icon="plus"
-            icon_stroke="2.2"
-            phx-click="block"
-            data-testid="trust-add-rule"
+          </div>
+          <div
+            :if={@writing}
+            role="status"
+            class="px-5 text-[12px] font-semibold text-[#3b37a8]"
+            data-testid="trust-export-writing"
           >
-            {gettext("Add a rule")}
-          </Components.action_button>
-        </div>
-        <.live_component
-          module={MishkaGervaz.Table.Web.Live}
-          id="trust-rules"
-          resource={BlockRule}
-          current_user={@current_user}
-        />
-      </section>
+            {gettext("Writing the file: %{written} of %{count} entries…",
+              written: @writing.written,
+              count: @writing.count
+            )}
+          </div>
+          <Parts.history_head head={@head} kind={@params["kind"]} />
+          <p
+            :if={by_itself_text(@params["by_itself"])}
+            class="m-0 flex flex-wrap items-center gap-2 px-5 text-[12.5px] font-semibold text-[#5f5c55]"
+            data-testid="trust-history-kept"
+          >
+            {by_itself_text(@params["by_itself"])}
+            <.link
+              patch={Routes.trust_path(tab: "history")}
+              class="text-[#4f4bcc] underline"
+              data-testid="trust-history-every"
+            >
+              {gettext("Show every entry")}
+            </.link>
+          </p>
+          <div class="px-5">
+            <MishkaAutomationWeb.Live.newer_line
+              table="trust-history"
+              count={@newer["trust-history"]}
+              noun={:entries}
+            />
+          </div>
+          <.live_component
+            :if={@history_state}
+            module={MishkaGervaz.Table.Web.Live}
+            id="trust-history"
+            resource={LevelChange}
+            current_user={@current_user}
+            url_state={@history_state}
+          />
+        </section>
 
-      <Decide.windows
-        request={@trust_request}
-        form={@trust_form}
-        round={@trust_round}
-        user={@current_user}
-      />
+        <div class="flex min-w-0 flex-col gap-4">
+          <section
+            id="trust-tab-levels-panel"
+            tabindex="-1"
+            aria-labelledby="trust-how-title"
+            class={[card(), "flex flex-col gap-3 px-5 py-[18px] outline-none scroll-mt-16"]}
+            data-testid="trust-tab-levels-panel"
+          >
+            <div>
+              <h2
+                id="trust-how-title"
+                class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+              >
+                {gettext("How levels work")}
+              </h2>
+              <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
+                {gettext(
+                  "The engine decides at run time from what a step does. A prompt cannot change it. Press a row to see which steps count."
+                )}
+              </p>
+            </div>
+            <Parts.matrix kinds={@kinds} risks={@risks} month={@month} />
+            <p class="m-0 text-[11px] font-medium text-[#8a877f]">
+              {gettext(
+                "\"Waits, for now\": at level 3 an outside or permanent step would run when the step is sure of itself. Nothing can say how sure a step is yet, so it waits for a person until a confidence plugin answers."
+              )}
+            </p>
+          </section>
+
+          <section
+            id="trust-tab-never-panel"
+            tabindex="-1"
+            aria-labelledby="trust-never-title"
+            class="flex flex-col gap-3 rounded-2xl bg-[#17161a] px-5 py-[18px] text-white outline-none scroll-mt-16"
+            data-testid="trust-tab-never-panel"
+          >
+            <div class="flex flex-wrap items-center justify-between gap-3">
+              <h2
+                id="trust-never-title"
+                class={[
+                  "m-0 flex items-center gap-2 text-base font-semibold text-white",
+                  Components.space_font()
+                ]}
+              >
+                <Components.glyph name="shield" size={16} />
+                {gettext("Never allowed, at any level")}
+              </h2>
+              <button
+                type="button"
+                phx-click="block"
+                class="mk-btn inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-[10px] border-0 bg-white px-3 text-xs font-bold text-[#17161a]"
+                data-testid="trust-add-rule"
+              >
+                <Components.glyph name="plus" size={13} stroke="2.2" />
+                {gettext("Add a rule")}
+              </button>
+            </div>
+            <p class="m-0 text-xs font-medium text-[#b3b0a8]">
+              {gettext(
+                "No workflow may run these, whatever a person or a prompt says. The engine checks them before every step."
+              )}
+            </p>
+            <.live_component
+              module={MishkaGervaz.Table.Web.Live}
+              id="trust-rules"
+              resource={BlockRule}
+              current_user={@current_user}
+            />
+          </section>
+        </div>
+      </div>
+
+      <Decide.record_windows form={@trust_form} round={@trust_round} user={@current_user} />
 
       <Windows.drawer
         id="trust-drawer"
@@ -649,7 +784,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
 
       <Windows.drawer
         id="trust-rule-drawer"
-        title={(@rule.ok? && @rule.result.pattern) || gettext("A rule")}
+        title={(@rule_read.ok? && @rule_read.result.pattern) || gettext("A rule")}
         sub={gettext("Never allowed, at any level")}
         icon="shield"
         tone={:danger}
@@ -657,8 +792,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       >
         <Panel.panel
           :let={rule}
-          async={@rule}
-          key={:rule}
+          async={@rule_read}
+          key={:rule_read}
           error={gettext("This rule could not be read. It may be lifted already.")}
         >
           <Parts.rule_body rule={rule} />
@@ -668,7 +803,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
             {gettext("Close")}
           </Components.action_button>
           <Components.action_button
-            :if={@rule.ok?}
+            :if={@rule_read.ok?}
             variant={:danger}
             phx-click="unblock"
             data-testid="trust-rule-lift"

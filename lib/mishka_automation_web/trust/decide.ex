@@ -7,8 +7,11 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   One request to go up, opened and answered (#168): the panel the Trust page's Requests and One
   workflow's Trust tab open when a request is pressed, and what its buttons do. Both pages attach
   it (`attach/2`), hand it their `"trust_*"` events (`handle_event/3`) and its messages
-  (`handle_info/2`), and draw its drawer and windows (`windows/1`). The page's own work after an
-  answer (its head read again) is the `after` function given to `attach/2`.
+  (`handle_info/2`). One workflow's Trust tab opens it in a drawer (`windows/1`); Autonomy levels
+  attaches it with `place: :aside` and draws it beside its list (`aside/1`, a sheet from the
+  bottom below 980px) with its check windows (`record_windows/1`), and **Close** (`trust_close`)
+  puts it away. The page's own work after an answer (its head read again) is the `after` function
+  given to `attach/2`.
 
   The panel reads only the opened request, when it opens: the card and its workflow with what the
   gate measures (`MishkaAutomation.Wait :request_rows` kept to its id, two queries). It says:
@@ -35,7 +38,9 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   ## Test ids
 
-  `trust-request-panel`, `trust-measured` (each row `trust-measured-<key>` with `data-ok`),
+  `trust-request-panel`, `trust-request-aside` (with `data-open`), `trust-request-pick` (the aside
+  before a request is pressed), `trust-request-close`, `trust-measured` (each row
+  `trust-measured-<key>` with `data-ok`, its ring `trust-ring`), `trust-checklist-bar`,
   `trust-checklist` (each line `trust-check-<line>` with `data-done`, its buttons
   `trust-check-<line>-record` and `trust-check-<line>-off`), `trust-request-raise` (with
   `data-ready`), `trust-request-raise-anyway` (a master or the site's owner, when a check is
@@ -64,7 +69,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Trust.{Page, Request, When}
+  alias MishkaAutomationWeb.Trust.{Charts, Page, Request, When}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
@@ -90,7 +95,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   @doc """
   Readies the socket for a request's panel: `after` (`fn socket -> socket end`) runs after an
-  answer, an undo or a check put on record, for the page's own reads.
+  answer, an undo or a check put on record, for the page's own reads. `place` is where it opens:
+  `:drawer` (the default) or `:aside`, beside the page's list.
   """
   @spec attach(Phoenix.LiveView.Socket.t(), keyword()) :: Phoenix.LiveView.Socket.t()
   def attach(socket, opts \\ []) do
@@ -100,7 +106,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       trust_form: nil,
       trust_round: 0,
       trust_answered: %{},
-      trust_after: Keyword.get(opts, :after, & &1)
+      trust_after: Keyword.get(opts, :after, & &1),
+      trust_place: Keyword.get(opts, :place, :drawer)
     )
   end
 
@@ -112,8 +119,14 @@ defmodule MishkaAutomationWeb.Trust.Decide do
     socket
     |> assign(trust_open_id: id, trust_request: AsyncResult.loading())
     |> read_panel()
-    |> Windows.open(@drawer, :drawer)
+    |> shown_in_place()
   end
+
+  defp shown_in_place(%{assigns: %{trust_place: :aside}} = socket), do: socket
+  defp shown_in_place(socket), do: Windows.open(socket, @drawer, :drawer)
+
+  defp put_away(%{assigns: %{trust_place: :aside}} = socket), do: socket
+  defp put_away(socket), do: Windows.close(socket, @drawer)
 
   defp read_panel(%{assigns: %{trust_open_id: id, current_user: user}} = socket)
        when is_binary(id) do
@@ -175,6 +188,9 @@ defmodule MishkaAutomationWeb.Trust.Decide do
           {:noreply, Phoenix.LiveView.Socket.t()}
   def handle_event("trust_open", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, open(socket, id)}
+
+  def handle_event("trust_close", _params, socket),
+    do: {:noreply, assign(socket, trust_open_id: nil, trust_request: AsyncResult.loading())}
 
   def handle_event("trust_retry", _params, socket) do
     new_socket =
@@ -390,7 +406,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       socket
       |> update(:trust_answered, &keep_answered(&1, done, request))
       |> assign(:trust_open_id, nil)
-      |> Windows.close(@drawer)
+      |> put_away()
       |> Toast.push(:ok, said.(request),
         undo: {:trust_undo, done.id},
         ms: Trust.undo_toast_ms()
@@ -595,7 +611,125 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         <.actions request={@request} user={@user} />
       </:actions>
     </Windows.drawer>
+    <.record_windows form={@form} round={@round} user={@user} />
+    """
+  end
+
+  @doc "The windows a check is put on record in, drawn once by a page that draws `aside/1`."
+  attr(:form, :map, default: nil)
+  attr(:round, :integer, default: 0)
+  attr(:user, :map, required: true)
+
+  def record_windows(assigns) do
+    ~H"""
     <.record_window :if={@form} form={@form} round={@round} user={@user} />
+    """
+  end
+
+  @doc """
+  The request's panel beside the page's list: what it says before a request is pressed, then the
+  opened request with its buttons and **Close**. Below 980px it is a sheet over the page's bottom,
+  shown only while a request is open.
+  """
+  attr(:request, :any, required: true, doc: "the `AsyncResult` of the opened request")
+  attr(:open_id, :string, default: nil)
+  attr(:user, :map, required: true)
+  attr(:class, :any, default: nil)
+
+  def aside(assigns) do
+    assigns = assign(assigns, :open?, is_binary(assigns.open_id))
+
+    ~H"""
+    <div
+      :if={@open?}
+      class="fixed inset-0 z-40 bg-[rgba(23,22,26,0.32)] min-[981px]:hidden"
+      phx-click="trust_close"
+      aria-hidden="true"
+    >
+    </div>
+    <aside
+      id="trust-request-aside"
+      aria-label={gettext("The opened request")}
+      class={[
+        "flex flex-col rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+        "min-[981px]:sticky min-[981px]:top-[64px] min-[981px]:max-h-[calc(100vh-84px)]",
+        "max-[980px]:fixed max-[980px]:inset-x-0 max-[980px]:bottom-0 max-[980px]:z-50 max-[980px]:max-h-[86vh] max-[980px]:rounded-b-none max-[980px]:shadow-[0_-12px_32px_rgba(23,22,26,0.18)]",
+        !@open? && "max-[980px]:hidden",
+        @class
+      ]}
+      data-testid="trust-request-aside"
+      data-open={to_string(@open?)}
+    >
+      <div
+        :if={!@open?}
+        class="flex flex-col items-center gap-2 px-6 py-10 text-center"
+        data-testid="trust-request-pick"
+      >
+        <span class="flex h-11 w-11 items-center justify-center rounded-[13px] bg-[#f2f1fc] text-[#4f4bcc]">
+          <Components.glyph name="trend" size={20} />
+        </span>
+        <div class={["text-base font-semibold text-[#17161a]", Components.space_font()]}>
+          {gettext("Pick a request")}
+        </div>
+        <p class="m-0 max-w-[300px] text-xs font-medium text-[#6f6d68]">
+          {gettext(
+            "Press a row to read what its runs show and what is on record, then raise it or refuse it here."
+          )}
+        </p>
+      </div>
+      <div :if={@open?} class="flex min-h-0 flex-col">
+        <div class="flex items-center justify-between gap-2 border-b border-[#f0efea] px-5 py-3">
+          <span class={[Components.mono_font(), "text-[10.5px] font-bold text-[#8a5a00]"]}>
+            {gettext("ASKS TO GO UP")}
+          </span>
+          <Components.action_button
+            variant={:icon}
+            icon="x"
+            label={gettext("Close")}
+            phx-click={
+              Phoenix.LiveView.JS.remove_class("mk-cur", to: "[data-role=trust-request-row].mk-cur")
+              |> Phoenix.LiveView.JS.push("trust_close")
+            }
+            data-testid="trust-request-close"
+          />
+        </div>
+        <div class="min-h-0 flex-auto overflow-y-auto px-5 py-4">
+          <.async_result :let={shown} assign={@request}>
+            <:loading>
+              <div class="flex flex-col gap-2" aria-busy="true" data-testid="trust-request-loading">
+                <div :for={_ <- 1..5} class="mk-skel h-[38px] rounded-[10px]"></div>
+              </div>
+            </:loading>
+            <:failed :let={_reason}>
+              <div
+                role="alert"
+                class="flex flex-col items-center gap-3 px-2 py-6 text-center"
+                data-testid="trust-request-error"
+              >
+                <p class="m-0 text-[13px] font-semibold text-[#a23a52]">
+                  {gettext("This request could not be read. It may be answered already.")}
+                </p>
+                <button
+                  type="button"
+                  phx-click="trust_retry"
+                  class="h-9 rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-[12.5px] font-bold text-[#3a382f]"
+                  data-testid="trust-request-retry"
+                >
+                  {gettext("Try again")}
+                </button>
+              </div>
+            </:failed>
+            <.panel_body card={shown.card} request={shown.summary} user={@user} />
+          </.async_result>
+        </div>
+        <div
+          :if={@request.ok?}
+          class="flex flex-wrap items-center justify-end gap-2 border-t border-[#f0efea] bg-[#faf9f6] px-5 py-3 max-[980px]:pb-[max(12px,env(safe-area-inset-bottom))]"
+        >
+          <.actions request={@request} user={@user} />
+        </div>
+      </div>
+    </aside>
     """
   end
 
@@ -692,29 +826,59 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       </div>
 
       <Components.drawer_section title={gettext("What we measured")} testid="trust-measured">
-        <div class="flex flex-col gap-1.5">
+        <div class="grid grid-cols-2 gap-2">
           <div
             :for={row <- @measured}
-            class="flex items-start gap-2.5 rounded-[11px] border border-[#ecebe6] px-[11px] py-2"
+            class={[
+              "flex items-center gap-2.5 rounded-[12px] border px-2.5 py-2",
+              (row.ok? && "border-[#d6eadf] bg-[#f7fbf8]") || "border-[#f2e3c4] bg-[#fffaf0]"
+            ]}
+            title={row.text}
             data-testid={"trust-measured-#{row.key}"}
             data-ok={to_string(row.ok?)}
           >
-            <span class={[
-              "mt-px flex h-[18px] w-[18px] flex-none items-center justify-center rounded-full text-white",
-              (row.ok? && "bg-[#1f9d6b]") || "bg-[#e0a23a]"
-            ]}>
-              <Components.glyph name={(row.ok? && "check") || "x"} size={11} stroke="2.6" />
+            <Charts.ring
+              have={row.have}
+              need={row.need}
+              invert={row.key == "failed"}
+              size={44}
+            />
+            <span class="min-w-0">
+              <span class="block text-[12px] font-bold text-[#17161a]">{row.value}</span>
+              <span class="block text-[11px] leading-[1.35] font-medium text-[#6f6d68]">
+                {row.name}
+              </span>
             </span>
-            <span class="min-w-0 flex-auto">
-              <span class="block text-[12.5px] font-bold text-[#17161a]">{row.name}</span>
-              <span class="block text-[11.5px] font-medium text-[#6f6d68]">{row.text}</span>
-            </span>
-            <span class="flex-none text-[12.5px] font-bold text-[#17161a]">{row.value}</span>
           </div>
         </div>
       </Components.drawer_section>
 
-      <Components.drawer_section title={gettext("Your checklist")} testid="trust-checklist">
+      <Components.drawer_section
+        title={gettext("Your checklist for level %{n}", n: @request.to)}
+        testid="trust-checklist"
+      >
+        <div
+          :if={@request.checks != []}
+          class="mb-2 flex items-center gap-2.5"
+          data-testid="trust-checklist-bar"
+        >
+          <span class="block h-1.5 flex-auto overflow-hidden rounded-full bg-[#efede7]">
+            <span
+              class={[
+                "block h-full rounded-full",
+                (@request.checks_done == length(@request.checks) && "bg-[#1f9d6b]") ||
+                  "bg-[#e0a23a]"
+              ]}
+              style={"width: #{round(@request.checks_done * 100 / length(@request.checks))}%"}
+            ></span>
+          </span>
+          <span class="flex-none text-[11px] font-bold text-[#5c5a54]">
+            {gettext("%{done} of %{all} on record",
+              done: @request.checks_done,
+              all: length(@request.checks)
+            )}
+          </span>
+        </div>
         <p :if={@request.checks == []} class="m-0 text-[12.5px] text-[#3a382f]">
           {gettext("This move needs no check by a person.")}
         </p>
@@ -765,6 +929,21 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         </div>
       </Components.drawer_section>
 
+      <p
+        class="m-0 rounded-[11px] bg-[#faf9f6] px-3 py-2.5 text-[11.5px] leading-[1.5] font-medium text-[#5c5a54]"
+        data-testid="trust-request-ends"
+      >
+        {gettext("Raised now, it holds level %{n} until %{day}.",
+          n: @request.to,
+          day: When.text(@request.ends, @request.site_id)
+        )}
+        <span :if={@request.expires_at}>
+          {gettext("Unanswered, this request closes by itself on %{day}.",
+            day: When.text(@request.expires_at, @request.site_id)
+          )}
+        </span>
+      </p>
+
       <div>
         <button
           type="button"
@@ -809,6 +988,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         name: gettext("Runs at this level"),
         text: gettext("Runs that finished, well or failed, since its last level change."),
         value: Request.of_text(request.runs, :runs),
+        have: request.runs.have,
+        need: request.runs.need,
         ok?: request.runs.have >= request.runs.need
       },
       %{
@@ -816,6 +997,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         name: gettext("Days with runs"),
         text: gettext("The runs must spread over this many days, not one busy afternoon."),
         value: Request.of_text(request.days, :days),
+        have: request.days.have,
+        need: request.days.need,
         ok?: request.days.have >= request.days.need
       },
       %{
@@ -823,13 +1006,17 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         name: gettext("Good runs in a row"),
         text: gettext("The last runs that finished well, one after another."),
         value: Request.of_text(request.in_a_row, :in_a_row),
+        have: request.in_a_row.have,
+        need: request.in_a_row.need,
         ok?: request.in_a_row.have >= request.in_a_row.need
       },
       %{
         key: "failed",
         name: gettext("Failed runs, last 7 days"),
         text: gettext("None may fail before it goes up."),
-        value: ngettext("1 run", "%{count} runs", request.failed),
+        value: ngettext("1 failed run", "%{count} failed runs", request.failed),
+        have: request.failed,
+        need: 0,
         ok?: request.failed == 0
       }
     ]

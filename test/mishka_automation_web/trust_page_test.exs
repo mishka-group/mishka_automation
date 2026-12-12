@@ -4,13 +4,15 @@
 
 defmodule MishkaAutomationWeb.TrustPageTest do
   @moduledoc """
-  Autonomy levels (#168, layout C): the head counts the workflows on each level and the requests
-  to go up; the Requests tab lists them 20 at a time, the ready ones first, live; a row opens one
-  panel (what we measured, your checklist, Raise and Refuse with Undo, Show details); History is
-  kept by kind and found by words, live, and exported in the background; How levels work reads
-  this month's numbers only when it opens; Never allowed adds a rule from installed step types and
-  lifts it from its drawer. A site admin reads their site, a master on All sites every site with
-  its name, a master with one site picked that site.
+  Autonomy levels (#168), one page: the ladder counts the workflows on each level and the requests
+  to climb each step; Requests says where they stand now (ready, needs checks, needs runs, closing
+  soon), each a link that keeps the list to it, lists them 20 at a time, the ready ones first,
+  live, and a row opens its panel beside the list (what we measured, your checklist, Raise and
+  Refuse with Undo, Show details); History counts the last 30 days live, is kept by kind and found
+  by words, and exported in the background; How levels work shows this month's calls of each kind;
+  Never allowed adds a rule from installed step types and lifts it from its drawer. `?tab=`
+  scrolls to its part, so old links still land. A site admin reads their site, a master on All
+  sites every site with its name, a master with one site picked that site.
   """
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
@@ -137,8 +139,19 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     view
   end
 
-  # A level card seeded with no notice, for paging: `evidence` names the lines on record.
-  defp seed_card!(workflow, reason, evidence \\ %{}) do
+  defp another!(ctx, name) do
+    published_workflow!(
+      name: name,
+      project_id: ctx.workflow.project_id,
+      draft: trigger_draft(%{"type" => "manual"}),
+      actor: ctx.admin,
+      tenant: ctx.site.id
+    )
+  end
+
+  # A level card seeded with no notice, for paging: `evidence` names the lines on record, `move`
+  # replaces its move from level 2 to 3.
+  defp seed_card!(workflow, reason, evidence \\ %{}, move \\ %{}) do
     Ash.Seed.seed!(Wait, %{
       site_id: workflow.site_id,
       workflow_id: workflow.id,
@@ -147,13 +160,17 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       purpose: :level,
       state: :open,
       card_class: "level",
-      decision: %{
-        "from" => 2,
-        "to" => 3,
-        "asked_by" => "Lena Fischer",
-        "prompt" => reason,
-        "evidence" => Map.new(evidence, &{&1, %{"text" => "On record."}})
-      }
+      decision:
+        Map.merge(
+          %{
+            "from" => 2,
+            "to" => 3,
+            "asked_by" => "Lena Fischer",
+            "prompt" => reason,
+            "evidence" => Map.new(evidence, &{&1, %{"text" => "On record."}})
+          },
+          move
+        )
     })
   end
 
@@ -173,7 +190,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       assert has_element?(view, "[data-testid=trust-asking]", "Nobody asks to go up.")
       assert has_element?(view, "#trust-requests", "Nobody asks to go up")
-      assert has_element?(view, "[data-testid=trust-tab-requests][aria-selected=true]")
+      refute has_element?(view, "[data-testid=trust-tabs] [aria-current]")
       [page] = texts(view, "[data-testid=automation-trust-page]")
       refute page =~ "udget"
       refute page =~ " bot"
@@ -191,16 +208,41 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-level-4]")
     end
 
-    test "the tabs live in the address, and an unknown one opens Requests", ctx do
+    test "every part is on one page; the jump bar patches ?tab=, which scrolls to its part",
+         ctx do
       view = open(as(ctx.admin))
+
+      for tab <- ~w(requests history levels never),
+          do: assert(has_element?(view, "[data-testid=trust-tab-#{tab}-panel][tabindex='-1']"))
 
       view |> element("[data-testid=trust-tab-history]") |> render_click()
       assert_patch(view, @path <> "?tab=history")
-      assert has_element?(view, "[data-testid=trust-tab-history-panel]")
-      assert has_element?(view, "[data-testid=trust-tab-history][aria-selected=true]")
+      assert_push_event(view, "gervaz:exec-js", %{target: "trust-tab-history-panel", js: js})
+      assert js =~ "focus"
+      assert has_element?(view, "[data-testid=trust-tab-history][aria-current=location]")
+
+      {:ok, old, _html} = live(as(ctx.admin), @path <> "?tab=never")
+      assert_push_event(old, "gervaz:exec-js", %{target: "trust-tab-never-panel"})
 
       view = open(as(ctx.admin), @path <> "?tab=nothing")
       assert has_element?(view, "[data-testid=trust-tab-requests-panel]")
+      refute has_element?(view, "[data-testid=trust-tabs] [aria-current]")
+    end
+
+    test "before its reads arrive each part shows one grey shape, never a loading word", ctx do
+      html = as(ctx.admin) |> get(@path) |> html_response(200) |> LazyHTML.from_document()
+      page = LazyHTML.query(html, "[data-testid=automation-trust-page]")
+
+      refute LazyHTML.text(page) =~ "Loading"
+
+      for part <- ~w(trust-levels-skeleton trust-status-skeleton trust-history-30-skeleton),
+          do: refute(Enum.empty?(LazyHTML.query(page, "[data-testid=#{part}]")))
+
+      view = open(as(ctx.admin))
+      refute has_element?(view, "[data-testid=trust-levels-skeleton]")
+      refute has_element?(view, "[data-testid=trust-status-skeleton]")
+      assert has_element?(view, "[data-testid=trust-rule-line]", "runs at the level")
+      assert has_element?(view, "[data-testid=trust-request-pick]")
     end
   end
 
@@ -285,6 +327,58 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       refute has_element?(view, "#trust-requests button[phx-click=load_more]")
     end
 
+    test "the head says where the requests stand now, each a link that keeps the list to it",
+         ctx do
+      card = ctx.workflow |> earned!() |> ask!(ctx.admin)
+      seed_card!(another!(ctx, "Few runs"), "Not enough yet")
+
+      view = open(as(ctx.admin))
+      assert has_element?(view, "[data-testid=trust-status-all][data-count='2']")
+      assert has_element?(view, "[data-testid=trust-status-checks][data-count='1']")
+      assert has_element?(view, "[data-testid=trust-status-runs][data-count='1']")
+      assert has_element?(view, "[data-testid=trust-status-ready][data-count='0']")
+      assert has_element?(view, "[data-testid=trust-split-runs][data-count='1']")
+
+      view |> element("[data-testid=trust-status-runs]") |> render_click()
+      assert_patch(view, @path <> "?status=runs&tab=requests")
+      render_async(view)
+      assert texts(view, "#trust-requests [data-testid=trust-request-name]") == ["Few runs"]
+      assert has_element?(view, "[data-testid=trust-status-runs][aria-current=true]")
+
+      view |> element("[data-testid=trust-status-all]") |> render_click()
+      render_async(view)
+      assert length(texts(view, "#trust-requests [data-testid=trust-request-name]")) == 2
+
+      record_all!(card, ctx.admin)
+      settle(view)
+      assert has_element?(view, "[data-testid=trust-status-ready][data-count='1']")
+      assert has_element?(view, "[data-testid=trust-status-checks][data-count='0']")
+    end
+
+    test "a move on the ladder keeps Requests to it; the search finds a workflow by name", ctx do
+      seed_card!(ctx.workflow, "From two")
+      seed_card!(another!(ctx, "Starter"), "From one", [], %{"from" => 1, "to" => 2})
+
+      view = open(as(ctx.admin))
+      assert has_element?(view, "[data-testid=trust-move-1][data-count='1']")
+      assert has_element?(view, "[data-testid=trust-move-2][data-count='1']")
+
+      view |> element("[data-testid=trust-move-1]") |> render_click()
+      assert_patch(view, @path <> "?move=1&tab=requests")
+      render_async(view)
+      assert texts(view, "#trust-requests [data-testid=trust-request-name]") == ["Starter"]
+      assert has_element?(view, "[data-testid=trust-by-move-1][aria-current=true]")
+
+      view = open(as(ctx.admin))
+
+      view
+      |> form("#trust-requests form[phx-change=filter]")
+      |> render_change(%{"find" => "nightly"})
+
+      render_async(view)
+      assert texts(view, "#trust-requests [data-testid=trust-request-name]") == ["Nightly check"]
+    end
+
     test "a request asked elsewhere arrives live, and the head counts it", ctx do
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=trust-asking]", "Nobody asks to go up.")
@@ -313,6 +407,26 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   end
 
   describe "the panel" do
+    test "opens beside the list, the row marked, and Close puts it away", ctx do
+      ctx.workflow |> earned!() |> ask!(ctx.admin)
+      view = open(as(ctx.admin))
+
+      assert has_element?(view, "[data-testid=trust-request-aside][data-open=false]")
+      assert has_element?(view, "[data-testid=trust-request-pick]")
+
+      open_panel(view)
+      assert has_element?(view, "[data-testid=trust-request-aside][data-open=true]")
+      assert has_element?(view, "#trust-request-aside [data-testid=trust-request-panel]")
+      assert has_element?(view, "#trust-request-aside [data-testid=trust-request-raise]")
+      assert has_element?(view, "[data-testid=trust-measured-runs] [data-testid=trust-ring]")
+      assert has_element?(view, "[data-testid=trust-request-ends]", "holds level 3 until")
+      refute has_element?(view, "#trust-request-drawer [data-testid=trust-request-panel]")
+
+      view |> element("[data-testid=trust-request-close]") |> render_click()
+      assert has_element?(view, "[data-testid=trust-request-aside][data-open=false]")
+      assert has_element?(view, "[data-testid=trust-request-pick]")
+    end
+
     test "what we measured, the checklist in plain words, and Show details", ctx do
       ctx.workflow |> earned!() |> ask!(ctx.admin)
       view = open(as(ctx.admin)) |> open_panel()
@@ -518,6 +632,29 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   end
 
   describe "History" do
+    test "the last 30 days and each kind's count move live, each a link to History kept to it",
+         ctx do
+      view = open(as(ctx.admin))
+      assert has_element?(view, "[data-testid=trust-history-chip-dropped][data-count='0']")
+      assert has_element?(view, "[data-testid=trust-history-30-dropped]", "0")
+      assert length(texts(view, "[data-testid=trust-day]")) == 30
+
+      lower!(ctx.workflow, ctx.admin)
+      settle(view)
+
+      assert has_element?(view, "[data-testid=trust-history-chip-dropped][data-count='1']")
+      assert has_element?(view, "[data-testid=trust-history-30-dropped]", "1")
+      assert has_element?(view, "[data-testid=trust-day][data-dropped='1']")
+      assert has_element?(view, "[data-testid=trust-chip-dropped]", "0")
+
+      view |> element("[data-testid=trust-history-30-dropped]") |> render_click()
+      assert_patch(view, @path <> "?kind=dropped&tab=history")
+      render_async(view)
+      assert [lowered] = texts(view, "#trust-history [data-testid=trust-history-what]")
+      assert lowered =~ "Lowered"
+      assert has_element?(view, "[data-testid=trust-history-chip-dropped][aria-current=true]")
+    end
+
     test "kept by kind and found by words, both in the address", ctx do
       ctx.workflow |> earned!() |> ask!(ctx.admin) |> refuse!(ctx.admin)
       lower!(ctx.workflow, ctx.admin)
@@ -679,14 +816,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   end
 
   describe "How levels work" do
-    test "reads this month's numbers only when it opens; a kind's drawer names its steps", ctx do
+    test "shows this month's calls of each kind; a kind's drawer names its steps", ctx do
       ref = watch_telemetry([[:mishka_cms, :automation_trust, :head_read]])
       view = open(as(ctx.admin))
       assert_receive {_event, ^ref, %{count: 1}, _metadata}
-      refute has_element?(view, "[data-testid=trust-kind-month]")
-
-      view |> element("[data-testid=trust-tab-levels]") |> render_click()
-      assert_patch(view, @path <> "?tab=levels")
       render_async(view)
 
       assert length(texts(view, "[data-testid=trust-kind]")) ==

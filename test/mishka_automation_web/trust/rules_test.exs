@@ -79,6 +79,8 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
     assert month.kinds["outside"] == "3 calls this month, 1 asked a person first, 1 refused"
     assert month.kinds["undo"] == "1 call this month, none asked a person"
     assert month.kinds["read"] == "No calls this month yet"
+    assert month.numbers["outside"] == %{calls: 3, asked: 1, refused: 1}
+    assert month.numbers["read"] == %{calls: 0, asked: 0, refused: 0}
 
     other = automation_site(%{})
     step_runs!(other, run!(other), [{"outside", :asked}, {"outside", :alone}])

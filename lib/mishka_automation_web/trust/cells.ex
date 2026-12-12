@@ -46,6 +46,100 @@ defmodule MishkaAutomationWeb.Trust.Cells do
     mute: "bg-[#f2f1ec] text-[#5c5a54]"
   }
 
+  ## Small parts
+
+  @doc "A level as a small square on its colour (`MishkaAutomationWeb.Design.level/1`): `2`."
+  attr(:level, :integer, required: true)
+  attr(:size, :atom, default: :small, values: [:small, :big])
+
+  def level_chip(assigns) do
+    assigns =
+      assign(assigns, :entry, MishkaAutomationWeb.Design.level(min(max(assigns.level, 1), 4)))
+
+    ~H"""
+    <span
+      class={[
+        "inline-flex flex-none items-center justify-center rounded-[7px] border font-extrabold",
+        (@size == :big && "h-9 w-9 text-[15px]") || "h-[22px] w-[22px] text-[11px]",
+        @entry.bg,
+        @entry.fg,
+        @entry.border
+      ]}
+      title={@entry.label}
+    >
+      {@level}
+    </span>
+    """
+  end
+
+  @doc ~s(A move as two level squares and an arrow, its words for a screen reader: "Level 2 → 3".)
+  attr(:from, :integer, required: true)
+  attr(:to, :integer, required: true)
+  attr(:size, :atom, default: :small)
+
+  def move_chips(assigns) do
+    ~H"""
+    <span class="inline-flex items-center gap-1 text-[#8a877f]">
+      <.level_chip level={@from} size={@size} />
+      <svg width="14" height="10" viewBox="0 0 14 10" aria-hidden="true">
+        <path
+          d="M1 5h11M8 1l4 4-4 4"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.6"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+        />
+      </svg>
+      <.level_chip level={@to} size={@size} />
+      <span class="sr-only">{gettext("Level %{from} → %{to}", from: @from, to: @to)}</span>
+    </span>
+    """
+  end
+
+  @doc """
+  A meter: a short name, what was measured over what the rule needs ("24/30") and a bar, green
+  once it holds, amber while not. Its whole sentence ("24 runs (needs 30)") is its title and is
+  read by a screen reader.
+  """
+  attr(:label, :string, required: true)
+  attr(:have, :integer, required: true)
+  attr(:need, :integer, required: true)
+  attr(:text, :string, required: true)
+  attr(:testid, :string, required: true)
+
+  def meter(assigns) do
+    assigns =
+      assign(assigns,
+        done?: assigns.have >= assigns.need,
+        width: (assigns.need > 0 && min(round(assigns.have * 100 / assigns.need), 100)) || 100
+      )
+
+    ~H"""
+    <span
+      class="flex min-w-0 flex-col gap-1"
+      title={@text}
+      data-testid={@testid}
+      data-have={@have}
+      data-need={@need}
+    >
+      <span class="flex items-baseline justify-between gap-1.5" aria-hidden="true">
+        <span class="truncate text-[10.5px] font-bold text-[#6f6d68]">{@label}</span>
+        <span class="text-[11.5px] font-bold whitespace-nowrap text-[#17161a]">
+          {@have}<span class="text-[10px] font-semibold text-[#8a877f]">/{@need}</span>
+        </span>
+      </span>
+      <span class="block h-[5px] overflow-hidden rounded-full bg-[#efede7]" aria-hidden="true">
+        <span
+          class={["block h-full rounded-full", (@done? && "bg-[#1f9d6b]") || "bg-[#e0a23a]"]}
+          style={"width: #{@width}%"}
+        ></span>
+      </span>
+      <span class="sr-only">{@text}</span>
+    </span>
+    """
+  end
+
   ## Requests
 
   @doc "The workflow a request is for, and the project it is in."

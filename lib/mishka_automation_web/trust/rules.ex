@@ -78,17 +78,33 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
   @doc """
   This month's numbers of How levels work, for `user`, since `since`: `kinds`, each kind's calls
-  in words ("3 calls this month, 1 asked a person first"), and `risks`, how many cards asked a
-  person about a step of each risk class. Two queries; `{:error, error}` when one fails.
+  in words ("3 calls this month, 1 asked a person first"), `numbers`, the same as `%{calls:,
+  asked:, refused:}` for its bar, and `risks`, how many cards asked a person about a step of each
+  risk class. Two queries; `{:error, error}` when one fails.
   """
   @spec month(map(), DateTime.t()) ::
-          {:ok, %{kinds: %{String.t() => String.t()}, risks: %{String.t() => non_neg_integer()}}}
+          {:ok,
+           %{
+             kinds: %{String.t() => String.t()},
+             numbers: %{String.t() => %{atom() => non_neg_integer()}},
+             risks: %{String.t() => non_neg_integer()}
+           }}
           | {:error, term()}
   def month(user, since) do
     with {:ok, counts} <- month_counts(user, since),
          {:ok, asked} <- asked(user, since, Enum.map(risks(), & &1.key)) do
-      {:ok, %{kinds: Map.new(Gate.kinds(), &{&1, month_text(counts, &1)}), risks: asked}}
+      {:ok,
+       %{
+         kinds: Map.new(Gate.kinds(), &{&1, month_text(counts, &1)}),
+         numbers: Map.new(Gate.kinds(), &{&1, month_numbers(counts, &1)}),
+         risks: asked
+       }}
     end
+  end
+
+  defp month_numbers(counts, kind) do
+    {calls, asked, refused} = @counts[kind]
+    %{calls: counts[calls] || 0, asked: counts[asked] || 0, refused: counts[refused] || 0}
   end
 
   @doc """

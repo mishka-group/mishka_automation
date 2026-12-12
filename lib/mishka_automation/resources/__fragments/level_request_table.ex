@@ -24,6 +24,10 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
   `:closing`, the requests that close by themselves within
   `MishkaAutomation.Trust.Checklist.closing_days/0` days.
 
+  The table draws Search (`find`) in its template (`MishkaAutomationWeb.Templates.TrustRequestRows`);
+  the page's status bar and moves patch its address with the hidden `status` and `move`
+  (`status/3`, `move/3`), which the table only reads (`url_sync` read-only, prefix `rq`).
+
   The ready ones come first (`ready_rank`): a card whose needed checks are all on record
   (`MishkaAutomation.Trust.Checklist.by_level/1` of the reader's site, the All sites rule for a
   master on All sites), then the oldest. What the runs measured is not part of the order (it
@@ -207,6 +211,25 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
       end
 
       filters do
+        filter :find, :text do
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :find, value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Search") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search a workflow…") end
+          end
+        end
+
+        filter :status, :text do
+          visible false
+          apply &__MODULE__.status/3
+        end
+
+        filter :move, :text do
+          visible false
+          apply &__MODULE__.move/3
+        end
+
         filter :workflow, :text do
           visible false
 
@@ -240,20 +263,48 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
       end
 
       url_sync do
-        enabled false
+        mode :read_only
+        params [:filters]
+        prefix "rq"
       end
 
       empty_state message: dgettext_noop("mishka_gervaz", "Nobody asks to go up"),
+                  filtered_message: dgettext_noop("mishka_gervaz", "No request matches"),
                   icon: "check"
 
       error_state message: dgettext_noop("mishka_gervaz", "The requests could not be read."),
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
 
       presentation do
+        template MishkaAutomationWeb.Templates.TrustRequestRows
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
   end
+
+  @statuses ~w(ready checks runs closing)
+  @moves ~w(1 2 3)
+
+  @doc """
+  The Requests' hidden `status` filter, from the page's address (`?status=ready`): keeps one
+  group (`ready`, `checks`, `runs`) or the requests that close soon (`closing`). Any other word
+  keeps every request.
+  """
+  @spec status(Ash.Query.t(), String.t(), map()) :: Ash.Query.t()
+  def status(query, value, _assigns) when value in @statuses,
+    do: Ash.Query.set_argument(query, :status, String.to_existing_atom(value))
+
+  def status(query, _value, _assigns), do: query
+
+  @doc """
+  The Requests' hidden `move` filter, from the page's address (`?move=2`): keeps the requests from
+  that level. Any other value keeps every request.
+  """
+  @spec move(Ash.Query.t(), String.t(), map()) :: Ash.Query.t()
+  def move(query, value, _assigns) when value in @moves,
+    do: Ash.Query.set_argument(query, :move, String.to_integer(value))
+
+  def move(query, _value, _assigns), do: query
 
   @doc "Whether a wait's notification is a level card's: only those reach the Requests table's topics."
   @spec level_card?(Ash.Notifier.Notification.t()) :: boolean()

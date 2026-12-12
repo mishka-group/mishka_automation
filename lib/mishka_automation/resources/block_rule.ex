@@ -238,6 +238,7 @@ defmodule MishkaAutomation.BlockRule do
                   retry_label: dgettext_noop("mishka_gervaz", "Try again")
 
       presentation do
+        template MishkaAutomationWeb.Templates.TrustRuleRows
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
