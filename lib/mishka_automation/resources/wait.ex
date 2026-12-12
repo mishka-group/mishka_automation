@@ -86,7 +86,6 @@ defmodule MishkaAutomation.Wait do
         where: "state = 'open' AND until IS NOT NULL",
         all_tenants?: true
 
-      # the month's decision counts of Trust and budgets
       index [:site_id, :inserted_at],
         name: "mishka_automation_waits_decision_index",
         where: "kind = 'decision'"

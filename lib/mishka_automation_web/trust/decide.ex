@@ -211,7 +211,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   def handle_event("trust_raise_anyway", _params, socket) do
     new_socket =
-      case {shown(socket), Trust.may_raise_anyway?(socket.assigns.current_user)} do
+      case {shown(socket), Trust.raiser?(socket.assigns.current_user)} do
         {%{summary: %{ready?: false} = request}, true} -> ask_raise_anyway(socket, request)
         {%{summary: request}, _may} -> Toast.push(socket, :warn, not_ready(request), ms: 7000)
         {nil, _may} -> socket
@@ -603,7 +603,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   attr(:user, :map, required: true)
 
   defp actions(%{request: %AsyncResult{ok?: true, result: %{summary: request}}} = assigns) do
-    assigns = assign(assigns, shown: request, anyway?: Trust.may_raise_anyway?(assigns.user))
+    assigns = assign(assigns, shown: request, anyway?: Trust.raiser?(assigns.user))
 
     ~H"""
     <Components.action_button phx-click="trust_refuse" data-testid="trust-request-refuse">

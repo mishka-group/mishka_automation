@@ -25,19 +25,11 @@ defmodule MishkaAutomation.Resources.Changes.RaiseCeiling do
     end
   end
 
-  @doc """
-  Whether `actor` gives or changes a ceiling: a master, on All sites or in a site they picked
-  (`MishkaCmsCore.Accounts.AdminSite.master?/1`), or a raiser of the site
-  (`MishkaAutomation.Workflow.Trust.raiser?/1`).
-  """
-  @spec raiser?(map() | nil) :: boolean()
-  def raiser?(actor), do: MishkaCmsCore.Accounts.AdminSite.master?(actor) or Trust.raiser?(actor)
-
   defp given(changeset, actor) do
     ceiling = Changeset.get_attribute(changeset, :raise_to)
     given? = not is_nil(ceiling) and ceiling != Map.get(changeset.data, :raise_to)
 
-    case given? and not raiser?(actor) do
+    case given? and not Trust.raiser?(actor) do
       true ->
         Changeset.add_error(changeset,
           field: :raise_to,

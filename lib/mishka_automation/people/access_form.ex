@@ -9,7 +9,7 @@ defmodule MishkaAutomation.People.AccessForm do
   the project's decision cards reach them ("May answer decision cards of this project",
   `MishkaAutomation.ProjectMember`'s `may_answer`) and, for a publisher, how far they may raise a
   workflow of the project ("May raise a workflow up to", `raise_to`). Only the site's owner and the
-  masters see that last field (`MishkaAutomation.Resources.Changes.RaiseCeiling.raiser?/1`); for anyone else the
+  masters see that last field (`MishkaAutomation.Workflow.Trust.raiser?/1`); for anyone else the
   ceiling is kept as it is.
 
   It holds nothing of its own. Saving writes one role for one project through
@@ -35,8 +35,8 @@ defmodule MishkaAutomation.People.AccessForm do
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.People.CmsAccess
-  alias MishkaAutomation.Resources.Changes.RaiseCeiling
   alias MishkaAutomation.Settings.Roles
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.{FormState, Pickers}
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -264,7 +264,7 @@ defmodule MishkaAutomation.People.AccessForm do
   @spec offers_ceiling?(map()) :: boolean()
   def offers_ceiling?(state) do
     FormState.value(state, :role, "runner") == "publisher" and
-      RaiseCeiling.raiser?(Map.get(state, :current_user))
+      Trust.raiser?(Map.get(state, :current_user))
   end
 
   @doc "How far a publisher may raise a workflow, as the design offers it."
@@ -343,8 +343,8 @@ defmodule MishkaAutomation.People.AccessForm do
     alias Ash.Changeset
     alias MishkaAutomation.People.CmsAccess
     alias MishkaAutomation.{ProjectMember, Removal, Scope}
-    alias MishkaAutomation.Resources.Changes.RaiseCeiling
     alias MishkaAutomation.Settings.Roles
+    alias MishkaAutomation.Workflow.Trust
 
     @impl true
     def create(changeset, _opts, context) do
@@ -430,7 +430,7 @@ defmodule MishkaAutomation.People.AccessForm do
     defp ceiling(params, %{raise_to: nil}, _actor), do: params
 
     defp ceiling(params, %{raise_to: 0}, actor) do
-      case RaiseCeiling.raiser?(actor) do
+      case Trust.raiser?(actor) do
         true -> Map.put(params, :raise_to, nil)
         false -> params
       end

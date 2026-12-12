@@ -379,8 +379,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     {:noreply, new_socket}
   end
 
-  def handle_info({:form_cancelled, BlockRule}, socket),
-    do: {:noreply, socket |> Windows.close(@block) |> assign(:blocking?, false)}
+  def handle_info({:form_cancelled, BlockRule}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@block)
+      |> assign(:blocking?, false)
+
+    {:noreply, new_socket}
+  end
 
   def handle_info(:trust_head, socket), do: {:noreply, read_head(socket)}
 

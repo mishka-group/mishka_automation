@@ -36,8 +36,8 @@ defmodule MishkaAutomationWeb.People.Page do
   alias MishkaAutomation.Decisions.Card
   alias MishkaAutomation.{LevelChange, People, Run, Version, Wait, Workflow}
   alias MishkaAutomation.People.Roster
-  alias MishkaAutomation.Resources.Changes.RaiseCeiling
   alias MishkaAutomation.Resources.Preparations.MayAnswer
+  alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Templates.WorkflowParts
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -458,7 +458,7 @@ defmodule MishkaAutomationWeb.People.Page do
   policies read, the projects whose cards reach them and how far they may raise the workflows of a
   project (`raise_to`, "Raises Content up to level 3"). For a master or a holder of all of
   Automation each chip is asked of the rule that decides it: every part of Automation, raising
-  levels (`MishkaAutomation.Resources.Changes.RaiseCeiling.raiser?/1`), answering every card
+  levels (`MishkaAutomation.Workflow.Trust.raiser?/1`), answering every card
   (`MishkaAutomation.Resources.Preparations.MayAnswer.reads_all?/1`).
   """
   @spec extras(map()) :: [String.t()]
@@ -467,7 +467,7 @@ defmodule MishkaAutomationWeb.People.Page do
   def extras(%{owner?: true, user: user}) do
     [
       {true, gettext("Every part of Automation")},
-      {RaiseCeiling.raiser?(user), gettext("Raises levels")},
+      {Trust.raiser?(user), gettext("Raises levels")},
       {MayAnswer.reads_all?(user), gettext("Answers every card")}
     ]
     |> Enum.filter(&elem(&1, 0))

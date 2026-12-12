@@ -1522,7 +1522,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               >
                 {gettext("Put them on record")}
               </.link>
-              <div :if={Trust.may_raise_anyway?(@context.actor)} class="mt-2.5">
+              <div :if={Trust.raiser?(@context.actor)} class="mt-2.5">
                 <Components.action_button
                   variant={:danger}
                   phx-click="approve_anyway"

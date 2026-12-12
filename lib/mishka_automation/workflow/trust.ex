@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   A master (`MishkaCmsCore.Accounts.AdminSite.master?/1`, an acting master too) and the site's
   owner (all of Automation) may raise a workflow even when a line the move needs is not on
-  record, by giving why (`anyway`, `may_raise_anyway?/1`, `raise_check/3`). The ledger keeps the
+  record, by giving why (`anyway`, `raiser?/1`, `raise_check/3`). The ledger keeps the
   raise with that reason (`MishkaAutomation.LevelChange`'s `anyway`) and the missing lines
   (`evidence["missing"]`). Everyone else, a publisher with a ceiling among them, needs every line.
 
@@ -520,16 +520,6 @@ defmodule MishkaAutomation.Workflow.Trust do
     do: {:error, %{message: gettext("This request is answered already.")}}
 
   @doc """
-  Whether `person` may raise a workflow without full evidence, with a reason: a master (an acting
-  master too) or the site's owner (all of Automation).
-  """
-  @spec may_raise_anyway?(map() | nil) :: boolean()
-  def may_raise_anyway?(%{} = person),
-    do: MishkaCmsCore.Accounts.AdminSite.master?(person) or raiser?(person)
-
-  def may_raise_anyway?(_person), do: false
-
-  @doc """
   Whether a raise with the lines `missing` (`missing/4`) goes ahead for `person`, who gave the
   reason `anyway` (nil or blank: none): `:ok` with nothing missing, `{:anyway, reason}` when a
   person who may raise anyway gave a reason, else `{:error, sentence}`.
@@ -542,7 +532,7 @@ defmodule MishkaAutomation.Workflow.Trust do
     reason = if is_binary(anyway), do: String.trim(anyway), else: ""
 
     cond do
-      reason != "" and may_raise_anyway?(person) ->
+      reason != "" and raiser?(person) ->
         {:anyway, reason}
 
       reason != "" ->
