@@ -1,0 +1,238 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.AutomationToolsTest do
+  @moduledoc """
+  Automation's own hub tools (#177, `MishkaAutomation.Hooks.HubTools`): an agent lists and reads
+  the workflows its person may see, keeps a draft, tries it in the sandbox, starts a run and
+  reads it, each as that person on the key's site; a person's own decisions have no tool, and a
+  call from a run holds to the loop guard of triggers.
+  """
+  # The hub's tools are plugins on global events, and the settings cache is the node's.
+  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.HubToolCase, module: MishkaAutomation.Hooks.HubTools
+
+  alias MishkaAutomation.Dev.Generator
+  alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.{Catalog, Tool}
+  alias MishkaAutomation.{Run, Workflow}
+  alias MishkaAutomation.Settings.StandIns
+
+  @owner "admin:dashboard:automation:*"
+  @area "admin:dashboard:automation:workflow"
+
+  setup do
+    people = people!([@owner])
+    %{site: site, other: other, admin: admin} = people
+
+    mine = create_project!(name: "Mine", actor: admin, tenant: site.id)
+    theirs = create_project!(name: "Theirs", actor: admin, tenant: site.id)
+    draft = trigger_draft(%{"type" => "manual"})
+
+    runnable = workflow!(mine, draft, admin, site)
+    closed = workflow!(theirs, draft, admin, site)
+
+    away = create_project!(name: "Away", actor: people.stranger, tenant: other.id)
+    elsewhere = workflow!(away, draft, people.stranger, other)
+
+    runner = create_user_with_permissions!([@area], site_id: site.id)
+
+    [project_id: mine.id, user_id: runner.id, role: :runner, actor: admin, tenant: site.id]
+    |> Generator.project_member()
+    |> Generator.generate()
+
+    Map.merge(people, %{runnable: runnable, closed: closed, elsewhere: elsewhere, runner: runner})
+  end
+
+  defp workflow!(project, draft, actor, site),
+    do:
+      published_workflow!(
+        project_id: project.id,
+        draft: draft,
+        actor: actor,
+        tenant: site.id
+      )
+
+  defp alone!(ctx, name) do
+    tool = %{name: name, missing?: false, locked?: false}
+    {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, tool, :alone)
+  end
+
+  defp hub(user, site_id, opts \\ []),
+    do: caller(user, site_id, Keyword.merge([read_only: false, client_name: "Claude Code"], opts))
+
+  defp start(caller, workflow),
+    do: call_tool(caller, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
+
+  describe "the catalogue" do
+    test "only reads, a draft and a start: no publish, answer, level or policy tool" do
+      ours = for tool <- Catalog.tools(), tool.app == :mishka_automation, do: tool
+
+      assert Enum.map(ours, & &1.name) |> Enum.sort() ==
+               ~w(runs.read runs.start workflows.draft workflows.dry_run workflows.list workflows.read)
+
+      for %Tool{resource: resource, action: action} <- ours,
+          do:
+            assert(
+              {resource, action} in [
+                {Workflow, :read},
+                {Workflow, :save_draft},
+                {Run, :read},
+                {Run, :start}
+              ]
+            )
+    end
+
+    test "they are in dev and all, the reads also in read", %{admin: admin, site: site} do
+      in_group = fn key -> admin |> hub(site.id) |> Catalog.for(key) |> Enum.map(& &1.name) end
+
+      for name <-
+            ~w(workflows.list workflows.read runs.read workflows.draft workflows.dry_run runs.start) do
+        assert name in in_group.("dev")
+        assert name in in_group.("all")
+        refute name in in_group.("content")
+      end
+
+      assert ~w(runs.read workflows.list workflows.read) ==
+               "read"
+               |> in_group.()
+               |> Enum.filter(&(&1 =~ ~r/^(workflows|runs)\./))
+               |> Enum.sort()
+    end
+
+    test "a try fixes the sandbox and the draft: a caller is not shown them", ctx do
+      {:ok, tool} = ctx.admin |> hub(ctx.site.id) |> Catalog.describe("dev", "workflows.dry_run")
+      takes = Tool.schema(tool)["properties"]["input"]["properties"]
+
+      assert Map.has_key?(takes, "workflow_id")
+      refute Map.has_key?(takes, "sandbox") or Map.has_key?(takes, "draft")
+    end
+  end
+
+  describe "the reads" do
+    test "a site admin and a master read the key site's workflows, never another site's", ctx do
+      for user <- [ctx.admin, ctx.master] do
+        listed = user |> hub(ctx.site.id) |> call_tool("workflows.list") |> assert_allowed()
+
+        assert ctx.runnable.id in record_ids(listed)
+        refute ctx.elsewhere.id in record_ids(listed)
+
+        one =
+          user
+          |> hub(ctx.site.id)
+          |> call_tool("workflows.read", %{"id" => ctx.runnable.id})
+          |> assert_allowed()
+
+        assert %{"record" => %{"id" => id, "draft" => %{"steps" => [_ | _]}}} = one
+        assert id == ctx.runnable.id
+
+        user
+        |> hub(ctx.site.id)
+        |> call_tool("workflows.read", %{"id" => ctx.elsewhere.id})
+        |> assert_denied()
+      end
+    end
+
+    test "another site's admin reads none of this site's workflows, on its key or this one",
+         ctx do
+      listed =
+        ctx.stranger |> hub(ctx.other.id) |> call_tool("workflows.list") |> assert_allowed()
+
+      refute ctx.runnable.id in record_ids(listed)
+
+      for site_id <- [ctx.other.id, ctx.site.id] do
+        ctx.stranger
+        |> hub(site_id)
+        |> call_tool("workflows.read", %{"id" => ctx.runnable.id})
+        |> assert_denied()
+      end
+    end
+  end
+
+  describe "a draft and a try" do
+    test "workflows.draft keeps a draft and never changes what runs", ctx do
+      live = ctx.runnable.live_version_id
+      draft = put_in(trigger_draft(%{"type" => "manual"}), ["meta", "name"], "Agent's change")
+
+      ctx.admin
+      |> hub(ctx.site.id)
+      |> call_tool("workflows.draft", %{"id" => ctx.runnable.id, "input" => %{"draft" => draft}})
+      |> assert_allowed()
+
+      saved = Ash.get!(Workflow, ctx.runnable.id, tenant: ctx.site.id, authorize?: false)
+      assert saved.draft["meta"]["name"] == "Agent's change"
+      assert saved.live_version_id == live
+    end
+
+    test "workflows.dry_run tries the draft in the sandbox, even when told otherwise", ctx do
+      args = %{"input" => %{"workflow_id" => ctx.runnable.id, "sandbox" => false}}
+
+      %{"id" => id} =
+        ctx.admin |> hub(ctx.site.id) |> call_tool("workflows.dry_run", args) |> assert_allowed()
+
+      assert %{sandbox: true, started_by_kind: :bot} =
+               Ash.get!(Run, id, tenant: ctx.site.id, authorize?: false)
+    end
+  end
+
+  describe "runs.start" do
+    setup ctx do
+      alone!(ctx, "runs.start")
+      :ok
+    end
+
+    test "a real start asks a person first until the site lets it run alone", ctx do
+      {:ok, _} =
+        StandIns.set_tool_policy(
+          ctx.admin,
+          ctx.site.id,
+          %{name: "runs.start", missing?: false, locked?: false},
+          nil
+        )
+
+      assert {:asked, %{call: _call}} = ctx.admin |> hub(ctx.site.id) |> start(ctx.runnable)
+    end
+
+    test "a runner starts a workflow they may run and is refused one they may not", ctx do
+      %{"id" => id} = ctx.runner |> hub(ctx.site.id) |> start(ctx.runnable) |> assert_allowed()
+
+      run = Ash.get!(Run, id, tenant: ctx.site.id, authorize?: false, load: [:started_by])
+      assert {run.started_by_kind, run.started_by_label} == {:bot, "Claude Code"}
+      assert run.started_by.id == ctx.runner.id
+
+      ctx.runner |> hub(ctx.site.id) |> start(ctx.closed) |> assert_denied()
+
+      read =
+        ctx.runner
+        |> hub(ctx.site.id)
+        |> call_tool("runs.read", %{"id" => id})
+        |> assert_allowed()
+
+      assert %{"record" => %{"id" => ^id, "state" => _state}} = read
+    end
+
+    test "a master's key for this site starts its runs and none of another site's", ctx do
+      ctx.master |> hub(ctx.site.id) |> start(ctx.runnable) |> assert_allowed()
+      ctx.master |> hub(ctx.site.id) |> start(ctx.elsewhere) |> assert_denied()
+    end
+
+    test "a call from a run never starts its own workflow, nor one past the site's depth", ctx do
+      run = start_run!(%{workflow_id: ctx.runnable.id}, actor: ctx.admin, tenant: ctx.site.id)
+      origin = Origin.of_run(run)
+      ref = watch_telemetry([Origin.stopped_event()])
+
+      ctx.admin |> hub(ctx.site.id, origin: origin) |> start(ctx.runnable) |> assert_denied()
+      assert_receive {_event, ^ref, _measures, %{reason: :same_workflow}}
+
+      %{"id" => id} =
+        ctx.admin |> hub(ctx.site.id, origin: origin) |> start(ctx.closed) |> assert_allowed()
+
+      assert Ash.get!(Run, id, tenant: ctx.site.id, authorize?: false).signal_depth == 1
+
+      deep = %{origin | depth: Origin.limit(ctx.site.id)}
+      ctx.admin |> hub(ctx.site.id, origin: deep) |> start(ctx.closed) |> assert_denied()
+      assert_receive {_event, ^ref, _measures, %{reason: :too_deep}}
+    end
+  end
+end

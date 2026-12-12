@@ -1,0 +1,102 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hooks.HubTools do
+  @moduledoc """
+  Automation's own tools of the MCP hub, on `"hub:tools"` like any extension's
+  (`MishkaAutomation.Hub.Tool`, #177): an agent works with the workflows and runs its person may
+  see, each tool one existing action of `MishkaAutomation.Workflow` or `MishkaAutomation.Run`,
+  run as that person on the key's site, so the actions' own policies and project roles decide.
+
+  See:
+
+    * `workflows.list`: the workflows (`Workflow :read`);
+    * `workflows.read`: one workflow by its `id`, with its draft;
+    * `runs.read`: one run by its `id`: its state, step and answer.
+
+  Change and run:
+
+    * `workflows.draft`: keeps a new draft of a workflow (`Workflow :save_draft`), never what
+      runs: the live version changes only when a person publishes it;
+    * `workflows.dry_run`: tries a workflow's draft in the sandbox (`Run :start` with `sandbox`
+      and `draft` fixed), which reaches nothing outside;
+    * `runs.start`: starts a run (`Run :start`), as a bot named after the agent's client and in
+      the chain of the run a call comes from (`MishkaAutomation.Resources.Changes.HubStart`).
+
+  They are Automation's, so they are in `dev` and `all`, the reads also in `read`. A draft and a
+  try in the sandbox run alone, a real start asks a person first, until the site sets the tool's
+  policy (alone, ask first, never). Publishing a version,
+  answering a card, raising a level and changing a tool's policy are a person's, and have no tool.
+  """
+
+  use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 10}
+
+  alias MishkaAutomation.{Run, Workflow}
+
+  @workflows ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+  @runs @workflows ++ ["admin:dashboard:automation:run", "admin:api:automation:run"]
+
+  @impl true
+  def call(%{tools: tools} = data) when is_list(tools),
+    do: {:reply, %{data | tools: tools ++ tools()}}
+
+  def call(data), do: {:reply, data}
+
+  @doc "The tools this plugin adds."
+  @spec tools() :: [map()]
+  def tools,
+    do: [
+      %{
+        name: "workflows.list",
+        resource: Workflow,
+        action: :read,
+        needs: @workflows,
+        summary: "The workflows you may see: their name, state, level and project."
+      },
+      %{
+        name: "workflows.read",
+        resource: Workflow,
+        action: :read,
+        get_by: [:id],
+        needs: @workflows,
+        summary:
+          "One workflow by its id, with its draft: the steps a workflows.draft call changes."
+      },
+      %{
+        name: "runs.read",
+        resource: Run,
+        action: :read,
+        get_by: [:id],
+        needs: @runs,
+        summary: "One run by its id: its state, the step it is at, its input and its answer."
+      },
+      %{
+        name: "workflows.draft",
+        resource: Workflow,
+        action: :save_draft,
+        default: :alone,
+        needs: @workflows,
+        summary:
+          "Keeps a new draft of a workflow by its id. It never changes what runs: a person publishes it."
+      },
+      %{
+        name: "workflows.dry_run",
+        resource: Run,
+        action: :start,
+        fixed: %{"sandbox" => true, "draft" => true},
+        default: :alone,
+        needs: @workflows,
+        summary:
+          "Tries a workflow's draft in the sandbox, which reaches nothing outside; read the run with runs.read."
+      },
+      %{
+        name: "runs.start",
+        resource: Run,
+        action: :start,
+        default: :ask,
+        needs: @workflows,
+        summary: "Starts a run of a workflow by its id, with its input; read it with runs.read."
+      }
+    ]
+end
