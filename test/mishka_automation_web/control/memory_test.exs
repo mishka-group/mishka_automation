@@ -315,6 +315,35 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
       assert has_element?(view, "[data-testid='memory-node-close-#{name}']")
     end
 
+    test "the Workflows and Servers switch is the Automation underlined tabs, switching in the browser",
+         _ctx do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      view = open(master)
+
+      assert has_element?(
+               view,
+               "#control-memory-tabs[role=tablist] [role=tab][aria-selected=true]",
+               "Workflows"
+             )
+
+      assert has_element?(
+               view,
+               "#control-memory-tabs [role=tab][aria-selected=false]",
+               "Servers"
+             )
+
+      [click] =
+        view
+        |> element("[data-testid=control-memory-tab-nodes]")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("button")
+        |> LazyHTML.attribute("phx-click")
+
+      assert click =~ "#control-memory-pane-nodes"
+      assert click =~ "aria-selected"
+    end
+
     test "the Servers table sits inside the card's padding, its presses as wide as their words",
          _ctx do
       master = create_user_with_permissions!(["admin:dashboard:*"])

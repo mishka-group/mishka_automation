@@ -707,25 +707,22 @@ defmodule MishkaAutomationWeb.Control.Memory do
         />
       </div>
 
-      <div
-        :if={@memory.nodes?}
-        id="control-memory-tabs"
-        role="tablist"
-        class="flex gap-1 border-t border-[#f0efea] px-5 pt-3"
-      >
-        <button
-          :for={{key, label} <- [{"workflows", gettext("Workflows")}, {"nodes", gettext("Servers")}]}
-          type="button"
-          role="tab"
-          aria-selected={to_string(key == "workflows")}
-          phx-click={tab(key)}
-          data-testid={"control-memory-tab-#{key}"}
-          class="rounded-[9px] px-3 py-1.5 text-[12px] font-bold text-[#6f6d68] aria-selected:bg-[#f2f1fc] aria-selected:text-[#4f4bcc]"
-        >
-          {label}
-        </button>
+      <div :if={@memory.nodes?} class="border-t border-[#f0efea] px-5">
+        <Components.tabs
+          id="control-memory-tabs"
+          options={[
+            %{value: "workflows", label: gettext("Workflows")},
+            %{value: "nodes", label: gettext("Servers")}
+          ]}
+          value="workflows"
+          js={&tab/1}
+          testid="control-memory-tab"
+        />
       </div>
-      <div id="control-memory-pane-workflows" class="border-t border-[#f0efea] pt-3">
+      <div
+        id="control-memory-pane-workflows"
+        class={["pt-3", !@memory.nodes? && "border-t border-[#f0efea]"]}
+      >
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
           id={table()}

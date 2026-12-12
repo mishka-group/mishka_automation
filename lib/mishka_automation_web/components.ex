@@ -789,31 +789,39 @@ defmodule MishkaAutomationWeb.Components do
 
   @doc """
   Underlined tabs: the parts of one thing (a workflow's Runs, Versions, Trust). Same options and
-  event as `segmented/1`.
+  event as `segmented/1`. The shown tab follows its `aria-selected`, so a page that switches its
+  panes in the browser gives `js` (a function from an option's value to a `Phoenix.LiveView.JS`
+  that shows that pane and moves `aria-selected`) instead of `event`, and nothing goes to the server.
   """
   attr(:options, :list, required: true)
   attr(:value, :any, required: true)
-  attr(:event, :string, required: true)
+  attr(:event, :string, default: nil)
+  attr(:js, :any, default: nil)
   attr(:param, :string, default: "tab")
   attr(:target, :any, default: nil)
+  attr(:id, :string, default: nil)
   attr(:testid, :string, default: "tabs")
 
   def tabs(assigns) do
     ~H"""
-    <div role="tablist" class="flex flex-wrap gap-0.5 border-b border-[#ecebe6]" data-testid={@testid}>
+    <div
+      id={@id}
+      role="tablist"
+      class="flex flex-wrap gap-0.5 border-b border-[#ecebe6]"
+      data-testid={@testid}
+    >
       <button
         :for={option <- @options}
         type="button"
         role="tab"
         aria-selected={to_string(on?(option, @value))}
-        phx-click={@event}
-        phx-target={@target}
-        {%{"phx-value-#{@param}" => option.value}}
+        phx-click={(@js && @js.(option.value)) || @event}
+        phx-target={!@js && @target}
+        {(@js && %{}) || %{"phx-value-#{@param}" => option.value}}
         data-testid={"#{@testid}-#{option.value}"}
         class={[
-          "-mb-px inline-flex cursor-pointer items-center gap-[7px] border-0 border-b-2 bg-transparent px-[13px] pt-2.5 pb-[11px] text-[13px]",
-          on?(option, @value) && "border-[#5b57d6] font-extrabold text-[#17161a]",
-          !on?(option, @value) && "border-transparent font-semibold text-[#6f6d68]"
+          "-mb-px inline-flex cursor-pointer items-center gap-[7px] border-0 border-b-2 bg-transparent px-[13px] pt-2.5 pb-[11px] text-[13px] outline-none focus-visible:rounded-t-[7px] focus-visible:bg-[#f6f5f1]",
+          "border-transparent font-semibold text-[#6f6d68] aria-selected:border-[#5b57d6] aria-selected:font-extrabold aria-selected:text-[#17161a]"
         ]}
       >
         {option.label}
