@@ -78,8 +78,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
     checks = checks(Checklist.required(rule, to), recorded, on)
     done = Enum.count(checks, & &1.done?)
     missing = Trust.missing(evidence, recorded, rule, to)
-
-    status = status(numbers, rule, length(checks) - done)
+    status = Checklist.standing(evidence, recorded, rule, to)
 
     %{
       id: card.id,
@@ -144,18 +143,6 @@ defmodule MishkaAutomationWeb.Trust.Request do
   end
 
   defp expires_at(_card, _decision), do: nil
-
-  defp status(%{runs: runs}, %{runs: need}, _missing) when runs < need, do: {:runs, need - runs}
-
-  defp status(%{days: days}, %{spread_days: need}, _missing) when days < need,
-    do: {:days, need - days}
-
-  defp status(%{clean: clean}, %{in_a_row: need}, _missing) when clean < need,
-    do: {:in_a_row, need - clean}
-
-  defp status(%{failed_week: failed}, _rule, _missing) when failed > 0, do: {:failed, failed}
-  defp status(_numbers, _rule, missing) when missing > 0, do: {:checks, missing}
-  defp status(_numbers, _rule, _missing), do: :ready
 
   @doc ~s(The badge of a status: "Ready", "Needs 6 more runs", "Needs 2 more in a row"…)
   @spec status_text(:ready | {atom(), pos_integer()}) :: String.t()

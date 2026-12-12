@@ -12,6 +12,10 @@ defmodule MishkaAutomation.Trust.Checklist do
   Which of them a move needs is the site's rule for that level (`required/2`): Settings, Autonomy
   levels sets them per level. The Requests table orders its rows by them (`by_level/1`), and a
   request's panel lists only those.
+
+  Where a request stands (`standing/4`) reads its workflow's evidence and its lines on record: ready
+  to raise, or the first thing it still needs. The Trust page counts its requests by it
+  (`group/1`: ready, needs checks, needs runs) and keeps its Requests to one of them.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -42,4 +46,59 @@ defmodule MishkaAutomation.Trust.Checklist do
   @spec by_level(map()) :: %{two: [String.t()], three: [String.t()], four: [String.t()]}
   def by_level(rule),
     do: %{two: required(rule, 2), three: required(rule, 3), four: required(rule, 4)}
+
+  @doc """
+  Where a request to go up to `to` stands, from its workflow's `evidence`, the card's `recorded`
+  lines and the site's `rule`: `:ready`, or the first thing it still needs, `{:runs, n}`,
+  `{:days, n}`, `{:in_a_row, n}`, `{:failed, n}` (failed runs in the last 7 days) or
+  `{:checks, n}` (person lines not on record), in that order.
+  """
+  @spec standing(map() | nil, map() | nil, map(), pos_integer()) ::
+          :ready | {:runs | :days | :in_a_row | :failed | :checks, pos_integer()}
+  def standing(evidence, recorded, rule, to) do
+    on = Trust.on_record(evidence, recorded, rule)
+    missing = Enum.count(required(rule, to), &(on[&1] != true))
+    evidence |> Trust.numbers() |> standing(rule, missing)
+  end
+
+  defp standing(%{runs: runs}, %{runs: need}, _missing) when runs < need, do: {:runs, need - runs}
+
+  defp standing(%{days: days}, %{spread_days: need}, _missing) when days < need,
+    do: {:days, need - days}
+
+  defp standing(%{clean: clean}, %{in_a_row: need}, _missing) when clean < need,
+    do: {:in_a_row, need - clean}
+
+  defp standing(%{failed_week: failed}, _rule, _missing) when failed > 0, do: {:failed, failed}
+  defp standing(_numbers, _rule, missing) when missing > 0, do: {:checks, missing}
+  defp standing(_numbers, _rule, _missing), do: :ready
+
+  @doc """
+  The group a request's standing (`standing/4`) is counted in: `:ready`, `:checks` (only person
+  lines are missing) or `:runs` (its runs do not hold the rule yet: too few, too few days or in a
+  row, or one failed this week).
+  """
+  @spec group(:ready | {atom(), pos_integer()}) :: :ready | :checks | :runs
+  def group(:ready), do: :ready
+  def group({:checks, _n}), do: :checks
+  def group({_runs, _n}), do: :runs
+
+  @doc """
+  The group (`group/1`) of a level card read with its workflow's `level` and `evidence`, under its
+  site's rule: what the Trust page counts and keeps its Requests to.
+  """
+  @spec request_group(map()) :: :ready | :checks | :runs
+  def request_group(card) do
+    decision = card.decision || %{}
+    workflow = card.workflow
+    to = decision["to"] || ((workflow && workflow.level) || 1) + 1
+
+    (workflow && workflow.evidence)
+    |> standing(decision["evidence"], Trust.rule(card.site_id), to)
+    |> group()
+  end
+
+  @doc "The days before a request closes by itself that the Trust page calls it closing soon."
+  @spec closing_days() :: pos_integer()
+  def closing_days, do: 7
 end

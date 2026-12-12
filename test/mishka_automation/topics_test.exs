@@ -24,6 +24,11 @@ defmodule MishkaAutomation.TopicsTest do
     assert Topics.templates("s1") == ["automation:template:s1:changed"]
   end
 
+  test "a site's level history, and every site's for nil" do
+    assert Topics.level_changes("s1") == ["automation:level_change:s1:created"]
+    assert Topics.level_changes(nil) == ["automation:level_change:created"]
+  end
+
   test "one run's page follows the run, its step runs, its branches and its lines" do
     assert Topics.run("r1") == [
              "automation:run:r1",
@@ -41,6 +46,7 @@ defmodule MishkaAutomation.TopicsTest do
           {MishkaAutomation.RunEvent, "automation:run_event"},
           {MishkaAutomation.Wait, "automation:wait"},
           {MishkaAutomation.Workflow, "automation:workflow"},
+          {MishkaAutomation.LevelChange, "automation:level_change"},
           {MishkaAutomation.SavedTemplate, "automation:template"}
         ] do
       assert Ash.Notifier.PubSub.Info.prefix(resource) == prefix

@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Topics do
   | one log export | `log_export/1` | `automation:log_export:<id>` (its file's progress and its end, for its maker's page) |
   | one ledger export | `ledger_export/1` | `automation:ledger_export:<id>` (the level history file's progress and its end) |
   | level cards | `level_cards/1` | `automation:wait:level:<site>:changed` (only the requests to go up, `MishkaAutomation.Resources.Fragments.LevelRequestTable`) |
+  | level changes | `level_changes/1` | `automation:level_change:<site>:created` (each entry of the level history, `MishkaAutomation.Resources.Fragments.LevelChangeTable`) |
 
   A master on All sites follows every active site's topics (`LivePage.follow/3` calls the
   function once per site), so no topic here spans every site but `runs(nil)` and `workflows(nil)`,
@@ -134,6 +135,10 @@ defmodule MishkaAutomation.Topics do
   @spec level_cards(String.t() | nil) :: [String.t()]
   def level_cards(nil), do: ["automation:wait:level:changed"]
   def level_cards(site_id), do: ["automation:wait:level:#{site_id}:changed"]
+
+  @doc "The level history of a site: each raise, drop, refusal, answer taken back, request closed or expired."
+  @spec level_changes(String.t() | nil) :: [String.t()]
+  def level_changes(site_id), do: site(site_id, "automation:level_change", ["created"])
 
   @doc "The alerts on a site's log: one made, muted, snoozed or deleted, or one telling its people."
   @spec alerts(String.t()) :: [String.t()]

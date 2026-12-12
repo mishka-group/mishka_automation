@@ -17,9 +17,17 @@ defmodule MishkaAutomationWeb.Trust.Page do
 
   ## Queries
 
-    * `head/1`: `ladder/1` (one aggregate read of the workflows, four counts by level, archived
-      ones left out) and `request_count/1` (one count of the open requests). A failed read is
-      answered as an error, never raised, so the page's head shows Try again.
+    * `head/2`: three aggregate reads, whatever the sites hold: `ladder/1` (the workflows, four
+      counts by level, archived ones left out), the open requests (all of them, and by the level
+      each moves from) and the history (`history_counts/3`: each kind, this month's raises, drops
+      by themselves and refusals, and the raises, drops and refusals of each of the last 30 days
+      in the reader's site zone). A failed read is answered as an error, never raised, so the
+      page's head shows Try again.
+    * `standing/2`: where the open requests stand, read from their workflows' evidence, not the
+      numbers kept when they were asked: ready, needs checks, needs runs
+      (`MishkaAutomation.Trust.Checklist.group/1`), and those that close by themselves within
+      `MishkaAutomation.Trust.Checklist.closing_days/0` days. Two queries: the cards, then their
+      workflows with what the gate measures.
     * `ledger_counts/2`: one aggregate read of the history (each kind, and the raises and the
       drops by themselves since `since`), for the Overview's note.
   """
@@ -31,6 +39,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
+  alias MishkaAutomation.Trust.Checklist
   alias MishkaAutomation.Workflow.Trust
   alias MishkaAutomationWeb.Design
 
@@ -68,16 +77,16 @@ defmodule MishkaAutomationWeb.Trust.Page do
   ## Reads
 
   @doc """
-  The page's head for `user`: `%{ladder: %{1 => 212, …}, asking: 3}`. Two queries; `{:error,
-  error}` when one fails.
+  The page's head for `user` at `now`: `%{ladder: %{1 => 212, …}, asking: 349, moves: %{1 => 73,
+  2 => 197, 3 => 79}, history: history_counts/3}`. Three queries; `{:error, error}` when one
+  fails.
   """
-  @spec head(map()) ::
-          {:ok, %{ladder: %{pos_integer() => non_neg_integer()}, asking: non_neg_integer()}}
-          | {:error, term()}
-  def head(user) do
+  @spec head(map(), DateTime.t()) :: {:ok, map()} | {:error, term()}
+  def head(user, now \\ DateTime.utc_now()) do
     with {:ok, ladder} <- read_ladder(user),
-         {:ok, asking} <- read_request_count(user) do
-      {:ok, %{ladder: ladder, asking: asking}}
+         {:ok, requests} <- read_requests(user),
+         {:ok, history} <- history_counts(user, now) do
+      {:ok, %{ladder: ladder, asking: requests.all, moves: requests.moves, history: history}}
     end
   end
 
@@ -116,6 +125,159 @@ defmodule MishkaAutomationWeb.Trust.Page do
     case read_request_count(user) do
       {:ok, count} -> count
       {:error, _error} -> 0
+    end
+  end
+
+  defp read_requests(user) do
+    opts = Reads.reader(user)
+
+    moves =
+      for from <- 1..3,
+          do:
+            {from, :count,
+             query: Ash.Query.filter(Wait, fragment("(? ->> 'from')::int", decision) == ^from)}
+
+    Wait
+    |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, opts)
+    |> Ash.Query.unset([:sort])
+    |> Ash.aggregate([{:all, :count, query: Ash.Query.new(Wait)} | moves], opts)
+    |> case do
+      {:ok, counts} ->
+        {:ok, %{all: counts[:all] || 0, moves: Map.new(1..3, &{&1, counts[&1] || 0})}}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  @doc """
+  Where the open requests `user` reads stand at `now`: `%{all:, ready:, checks:, runs:,
+  closing:}`, from their workflows' evidence (see the moduledoc). Two queries.
+  """
+  @spec standing(map(), DateTime.t()) :: {:ok, map()} | {:error, term()}
+  def standing(user, now \\ DateTime.utc_now()) do
+    opts = Reads.reader(user)
+    soon = DateTime.add(now, Checklist.closing_days(), :day)
+
+    Wait
+    |> Ash.Query.for_read(Scope.action(user, :request_rows), %{}, opts)
+    |> Ash.read(opts)
+    |> case do
+      {:ok, cards} ->
+        groups = Enum.frequencies_by(cards, &Checklist.request_group/1)
+
+        {:ok,
+         %{
+           all: length(cards),
+           ready: Map.get(groups, :ready, 0),
+           checks: Map.get(groups, :checks, 0),
+           runs: Map.get(groups, :runs, 0),
+           closing: Enum.count(cards, &closing?(&1, soon))
+         }}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp closing?(%{until: %DateTime{} = until}, soon), do: DateTime.compare(until, soon) != :gt
+  defp closing?(_card, _soon), do: false
+
+  @doc """
+  The history `user` reads, counted at `now` in one aggregate read: `counts` (`all`, every entry
+  but the level a workflow was made at; each kind: `raised`, `dropped`, `refused`, `undone`,
+  `closed`, `expired`; and since the month began in the reader's site zone: `raised_month`,
+  `dropped_alone_month`, the drops nobody made, and `refused_month`), and `days`, the last 30 days
+  of the site's zone, the oldest first, each `%{day: ~D[…], raised:, dropped:, refused:}`.
+  """
+  @spec history_counts(map(), DateTime.t()) :: {:ok, map()} | {:error, term()}
+  def history_counts(user, now \\ DateTime.utc_now()) do
+    opts = Reads.reader(user)
+    zone = RunList.zone(user.site_id)
+    month = Trust.month_start(user.site_id, now)
+    days = days(now, zone)
+
+    LevelChange
+    |> Ash.Query.for_read(Scope.action(user, :ledger), %{}, opts)
+    |> Ash.aggregate(kind_counts(month) ++ day_counts(days), opts)
+    |> case do
+      {:ok, counts} -> {:ok, history(counts, days)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @kinds ~w(raised dropped refused undone closed expired)a
+  @day_kinds ~w(raised dropped refused)a
+  @day_names Map.new(
+               for(day <- 0..29, kind <- @day_kinds, do: {{day, kind}, :"day_#{day}_#{kind}"})
+             )
+
+  defp kind_counts(month) do
+    [
+      {:all, :count, query: Ash.Query.filter(LevelChange, kind != :created)},
+      {:raised_month, :count,
+       query: Ash.Query.filter(LevelChange, kind == :raised and inserted_at >= ^month)},
+      {:dropped_alone_month, :count,
+       query:
+         Ash.Query.filter(
+           LevelChange,
+           kind == :dropped and is_nil(by_id) and inserted_at >= ^month
+         )},
+      {:refused_month, :count,
+       query: Ash.Query.filter(LevelChange, kind == :refused and inserted_at >= ^month)}
+    ] ++
+      for kind <- @kinds,
+          do: {kind, :count, query: Ash.Query.filter(LevelChange, kind == ^kind)}
+  end
+
+  defp day_counts(days) do
+    for {%{from: from, to: to}, index} <- Enum.with_index(days), kind <- @day_kinds do
+      query =
+        Ash.Query.filter(
+          LevelChange,
+          kind == ^kind and inserted_at >= ^from and inserted_at < ^to
+        )
+
+      {day_name(index, kind), :count, query: query}
+    end
+  end
+
+  defp day_name(index, kind), do: Map.fetch!(@day_names, {index, kind})
+
+  defp history(counts, days) do
+    keys = [:all, :raised_month, :dropped_alone_month, :refused_month | @kinds]
+
+    %{
+      counts: Map.new(keys, &{&1, counts[&1] || 0}),
+      days: for({day, index} <- Enum.with_index(days), do: day(counts, day, index))
+    }
+  end
+
+  defp day(counts, day, index) do
+    for kind <- @day_kinds,
+        into: %{day: day.day},
+        do: {kind, counts[day_name(index, kind)] || 0}
+  end
+
+  # The last 30 days of `zone`, the oldest first: each its date and its start and end in UTC.
+  defp days(now, zone) do
+    today = RunList.since("today", now, zone)
+
+    starts =
+      for back <- 29..-1//-1 do
+        noon = DateTime.add(today, 43_200 - back * 86_400)
+        RunList.since("today", noon, zone)
+      end
+
+    starts
+    |> Enum.chunk_every(2, 1, :discard)
+    |> Enum.map(fn [from, to] -> %{day: local_day(from, zone), from: from, to: to} end)
+  end
+
+  defp local_day(at, zone) do
+    case DateTime.shift_zone(at, zone) do
+      {:ok, local} -> DateTime.to_date(local)
+      {:error, _unknown_zone} -> DateTime.to_date(at)
     end
   end
 

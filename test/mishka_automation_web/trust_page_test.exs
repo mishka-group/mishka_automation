@@ -105,6 +105,18 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
   defp as(user), do: log_in(build_conn_for_host(), user)
 
+  # Every change a write broadcast is in the page's mailbox once the write returns. The first
+  # render is answered after the page heard them all, the second after it ran the reads they held
+  # (`LivePage.soon/2` sends itself one message for them), and `render_async/1` waits for those
+  # reads. A write's broadcasts can reach the page in more than one batch, so waiting for the
+  # first settled event is not enough.
+  defp settle(view) do
+    render(view)
+    render(view)
+    render_async(view)
+    view
+  end
+
   defp texts(view, selector) do
     view
     |> render()
@@ -290,13 +302,10 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       card = ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
       view = open(as(ctx.admin))
 
-      ref = watch_telemetry([LivePage.settled_event()])
-
       {:ok, _answered} =
         Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
 
-      assert_receive {_event, ^ref, _measurements, _metadata}
-      render_async(view)
+      settle(view)
 
       assert has_element?(view, "[data-testid=trust-level-3-count]", "1")
       assert has_element?(view, "[data-testid=trust-asking]", "Nobody asks to go up.")

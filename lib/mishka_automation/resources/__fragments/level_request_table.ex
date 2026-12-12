@@ -18,6 +18,12 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
   `evidence`, so a page of rows is two queries whatever the site holds: the cards, then their
   workflows with what the gate measures, one grouped read each, for the rows of the page only.
 
+  `move` keeps the requests from one level (1, 2 or 3) and `find` those whose workflow's name has
+  every word. `status` keeps one group of `MishkaAutomation.Trust.Checklist.group/1`: `:ready`,
+  `:checks` or `:runs`, which reads every open request's evidence first (two queries more), or
+  `:closing`, the requests that close by themselves within
+  `MishkaAutomation.Trust.Checklist.closing_days/0` days.
+
   The ready ones come first (`ready_rank`): a card whose needed checks are all on record
   (`MishkaAutomation.Trust.Checklist.by_level/1` of the reader's site, the All sites rule for a
   master on All sites), then the oldest. What the runs measured is not part of the order (it
@@ -53,6 +59,9 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
     read :request_rows do
       description "One site's open requests to go up, the ready ones first, a page at a time: the Trust page's Requests."
       argument :workflow_id, :uuid
+      argument :status, :atom, constraints: [one_of: [:ready, :checks, :runs, :closing]]
+      argument :move, :integer, constraints: [min: 1, max: 3]
+      argument :find, :string, constraints: [max_length: 120]
       filter expr(purpose == :level and state == :open)
       pagination offset?: true, countable: true, default_limit: 20, required?: false
       prepare MishkaAutomation.Resources.Preparations.RequestRows
@@ -62,6 +71,9 @@ defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
       description "Every site's open requests to go up, the ready ones first, a page at a time: a master on All sites."
       multitenancy :bypass
       argument :workflow_id, :uuid
+      argument :status, :atom, constraints: [one_of: [:ready, :checks, :runs, :closing]]
+      argument :move, :integer, constraints: [min: 1, max: 3]
+      argument :find, :string, constraints: [max_length: 120]
       validate {TenantContext, require_master: true}
       filter expr(purpose == :level and state == :open)
       pagination offset?: true, countable: true, default_limit: 20, required?: false
