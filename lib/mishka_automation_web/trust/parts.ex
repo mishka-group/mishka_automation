@@ -271,7 +271,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         </h2>
         <div class={["mt-[3px]", muted()]}>
           {gettext(
-            "Decided by the engine at run time from the risk class of the step. A prompt cannot change it. Press a row to see what counts."
+            "Decided by the engine at run time from what the step does, and its risk class. A prompt cannot change it. Press a row to see what counts."
           )}
         </div>
       </div>
@@ -301,7 +301,18 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                   <Components.glyph name={kind.icon} size={14} />
                 </span>
                 <span class="min-w-0">
-                  <span class="block text-[12.5px] font-bold text-[#17161a]">{kind.name}</span>
+                  <span class="flex items-center gap-1.5 text-[12.5px] font-bold text-[#17161a]">
+                    {kind.name}
+                    <Components.sample_chip
+                      :if={kind.sample?}
+                      title={
+                        gettext(
+                          "The engine does not hold these steps yet: checks do not record their verdicts."
+                        )
+                      }
+                      testid="trust-kind-sample"
+                    />
+                  </span>
                   <span class="block text-[11px] font-medium text-[#6f6d68]">{kind.eg}</span>
                 </span>
               </span>
@@ -1336,7 +1347,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       </Components.drawer_section>
       <Components.drawer_note tone={:info}>
         {gettext(
-          "The engine decides this when the step runs, from the risk class of its tool. A prompt cannot change it. A step can be set stricter in the builder, never looser."
+          "The engine decides this when the step runs, from what its step type or tool does. A prompt cannot change it. A step can be set stricter in the builder, never looser."
         )}
       </Components.drawer_note>
     </div>

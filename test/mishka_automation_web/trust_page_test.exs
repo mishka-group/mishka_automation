@@ -380,6 +380,17 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     view = open(as(ctx.admin))
 
     assert length(texts(view, "[data-testid=trust-kind]")) == 5
+
+    assert has_element?(
+             view,
+             "[data-testid=trust-kind][phx-value-key=failed] [data-testid=trust-kind-sample]"
+           )
+
+    refute has_element?(
+             view,
+             "[data-testid=trust-kind][phx-value-key=read] [data-testid=trust-kind-sample]"
+           )
+
     view |> element("[data-testid=trust-kind][phx-value-key=outside]") |> render_click()
 
     assert has_element?(view, "[data-testid=trust-drawer-kind-steps]", "http")
