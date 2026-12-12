@@ -117,7 +117,7 @@ defmodule MishkaAutomation.Hub.CatalogTest do
     assert ctx.staff |> caller(ctx.site) |> Catalog.for("dev") |> names() == []
   end
 
-  test "a tool of an extension not installed on the site is gone", ctx do
+  test "a tool of an extension not installed on the site is gone" do
     elsewhere = create_site!()
     staff = create_user_with_permissions!([@area], site_id: elsewhere.id)
 
