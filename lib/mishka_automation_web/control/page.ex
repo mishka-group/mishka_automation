@@ -26,7 +26,7 @@ defmodule MishkaAutomationWeb.Control.Page do
       queries; never one row per workflow, so a site of a thousand reads as fast as one of six.
     * the connections (`connections/1`): one aggregate read of their health; nil when the reader
       may not read them.
-    * the requests to go up a level: one count, as Trust and budgets lists them.
+    * the requests to go up a level: one count, as Autonomy levels lists them.
     * the step types the site may use (`MishkaAutomation.StepType.usable/1`): one query.
     * the people of the projects: one count.
     * the alerts on the log (`alerts/2`): their read with who made them (and, on All sites,

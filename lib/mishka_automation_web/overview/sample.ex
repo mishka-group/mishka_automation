@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Overview.Sample do
   @moduledoc """
   What the Overview (#27, board 2) draws from samples, because it needs AI steps, coding agents or
   bots, none of which Automation has yet: the spend of this month (the band's last number and
-  "Fuel"), its parts, and the bots on duty. The month's spend is Trust and budgets' own sample
+  "Fuel"), its parts, and the bots on duty. The month's spend is Autonomy levels' own sample
   (`MishkaAutomationWeb.Trust.Sample.month/1`), so both pages say the same. Each value is shaped
   as the real one will be; each function carries the `# TODO:` that says what makes it real, and
   `TODO.md` lists them under "Overview". The page marks every block drawn from here with the

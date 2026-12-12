@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       days, and the share that finished well, the runs that asked a person and those that failed
       in the same span, as the Runs list counts them;
     * the cards waiting, the lanes that need the reader first (the first rows of the Workflows
-      list) and the trust ladder with its note (Trust and budgets).
+      list) and the trust ladder with its note (Autonomy levels).
 
   The grouping of the floor, the state it lights (`state=`) and the span of the pulse are in the
   address. A state chip asks the page to light it (`"light"`, a patch): the floor then draws only

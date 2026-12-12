@@ -46,10 +46,6 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
   - [ ] **Knowledge:** linked to the Projects page until a Knowledge page exists. `workflow/sample.ex` `knowledge`
 - [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks`
 
-### Trust and budget tab
-
-- [ ] **Budget rows** and its **Change** button. Needs stored budgets and their form. `workflow/sample.ex` `budget_rows`, `budget_path`
-
 ### Checks and evals tab
 
 - [ ] **Checks on each step**, what happens when one fails, and the pass rate. Needs recorded checks. `workflow/sample.ex` `step_checks`
@@ -93,19 +89,14 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2`
 - [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex`
 
-## Trust and budgets
+## Autonomy levels
 
-The ladder's workflow counts, the requests to go up with their gate, Raise, Refuse (each with Undo) and the ledger read real data. The rest of the page is drawn from samples, each block marked with the "Sample" chip and its days counted from today:
+The page of #168: the level tiles, Requests with their panel (what was measured, the checklist, Raise, Raise anyway, Refuse, each with Undo), History with Search, its kind filter and Export, How levels work with this month's numbers, and Never allowed read real data. Hidden until their parts exist (#168):
 
-- [ ] **Bots on each level** (the ladder's second count): sample counts. Real once Automation has bots. `trust/sample.ex` `bots/0`
-- [ ] **The row after a failed check** (What each level may do): a sample that counts and holds nothing. Real once checks record their verdicts. `trust/rules.ex` `failed/0`
-- [ ] **This month** (the site's spend, cap, forecast and the 30 days): sample numbers. Real once the AI steps plugin keeps usage rows and the site budget lives in its settings. `trust/sample.ex` `month/0`
-- [ ] **Budgets** (the rows per workflow, person, team and model, and their drawers): sample rows. Real once budgets are stored and checked before every model call. `trust/sample.ex` `budgets/0`
-- [ ] **Today** (spend by the hour and who spent it): sample numbers. Real with the usage rows. `trust/sample.ex` `today/0`
-- [ ] **By model** (spend by model and its drawer): sample numbers. Real with the usage rows and the providers' prices. `trust/sample.ex` `models/0`
-- [ ] **New budget**: a toast that opens the site's limits. Real once the budget form exists. `live/admin/dashboard/trust/index.ex` `handle_event("budget", ...)`
-- [ ] **Coding agents** (the link under By model): opens Settings, Models and providers. Real once Automation has a Coding agents page. `trust/parts.ex`
-- [ ] **The raise's confirm** leaves out the design's "It also drops by itself when a check fails three times in a row.": checks run on the AI side and are not recorded, so nothing drops a level for them yet. Say it once failed checks are recorded and drop the level. `live/admin/dashboard/trust/index.ex` `handle_event("raise", ...)`
+- [ ] **Budgets** (the site's spend, cap and forecast, the rows per workflow, person, team and model, Today, By model and **New budget**): not drawn on the page or the workflow's Trust tab. Real once the AI steps plugin keeps usage rows and budgets are stored and checked before every model call. The Overview, Control and People still draw the sample month. `trust/sample.ex` `month/0`
+- [ ] **Bots on each level** (the tiles' second count): not drawn. Real once Automation has bots (#168).
+- [ ] **The row after a failed check** (How levels work): not drawn. Real once checks record their verdicts and drop a level for them (#168).
+- [ ] **The ready ones first** (Requests' order) counts only the checks put on record, not what the runs measured or a past expiry; the row's status says the rest. Real if the order should read every card's runs (#168). `resources/__fragments/level_request_table.ex` `ready_rank`
 
 ## Settings
 

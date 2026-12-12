@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
     * the floor (`squares/1`): one read of every workflow that is not archived, its name, level,
       project, site and shown state only, and one of their projects' names. Its states count the
       chips as the Workflows list counts them (`MishkaAutomation.Workflow.Page.Lanes.state_counts/1`)
-      and its levels the ladder as Trust and budgets does
+      and its levels the ladder as Autonomy levels does
       (`MishkaAutomationWeb.Trust.Page.ladder/1`), so neither is read again.
     * the floor's paging (`floor_view/4`) cuts what the page draws to what the reader opened; it
       reads nothing.
@@ -524,7 +524,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   @doc """
   The drop the ledger records for the first lane when it is failing: the newest level that
   workflow dropped by itself (nobody made it) since its failing began, or nil. One read of the
-  ledger (`MishkaAutomation.LevelChange`'s `:ledger`, as Trust and budgets reads it), none when no
+  ledger (`MishkaAutomation.LevelChange`'s `:ledger`, as Autonomy levels reads it), none when no
   lane fails.
   """
   @spec drop(map(), [map()]) :: {:ok, struct() | nil} | {:error, term()}
@@ -601,7 +601,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
   ## Trust
 
   @doc """
-  The trust ladder's note: how many workflows ask to go up (Trust and budgets' requests) and how
+  The trust ladder's note: how many workflows ask to go up (Autonomy levels' requests) and how
   many dropped a level by themselves today. Two queries.
   """
   @spec trust(map(), DateTime.t()) ::

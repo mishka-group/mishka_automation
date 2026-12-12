@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            %{
              extension: :mishka_automation,
              key: "automation.trust",
-             label: gettext_noop("Trust and budgets"),
+             label: gettext_noop("Autonomy levels"),
              icon: "hero-shield-check",
              path: "/admin/dashboard/automation/trust",
              module: MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index,

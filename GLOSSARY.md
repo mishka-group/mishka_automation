@@ -493,6 +493,23 @@ at it (3 unless the Autonomy levels plugin says another); a cancelled run counts
 and the ledger keeps it as a drop made by nobody.
 _Avoid_: breaks, demotion, auto-lower
 
+**Level request**:
+A workflow's open ask to go up one level: a Decisions card of purpose `:level`, listed on the
+Autonomy levels page's Requests (#168) and its workflow's Trust tab, answered by Raise or Refuse,
+closed when the workflow is archived, paused or moves, and expired when nobody answers it in the
+site's `request_days`.
+_Avoid_: promotion request, trust request
+
+**Raise anyway**:
+A raise of a level request with checks not on record, with a reason the History keeps beside the
+missing lines; only a master or the site's owner may (`MishkaAutomation.Workflow.Trust.may_raise_anyway?/1`).
+_Avoid_: force raise, override
+
+**Level history**:
+Every raise, drop, refusal, Undo, closed and expired request of a site, as `MishkaAutomation.LevelChange`
+keeps them; the History tab of Autonomy levels and of a workflow's Trust tab.
+_Avoid_: trust log, audit (the ledger is the entity's older name in code)
+
 **Trust rule**:
 What a workflow must show to ask for the next level (runs at its level, the last ones in a row
 finished well, no failed run in 7 days) and when it drops one, as its site sets them in the
