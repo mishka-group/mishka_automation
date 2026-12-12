@@ -18,6 +18,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
       `data-status`, `ready`, `runs`, `days`, `in_a_row`, `failed` or `checks`), `trust-request-asked`
       (with `trust-request-expires`)
     * History: `trust-history-what` (with `data-kind`), `trust-history-why`, `trust-history-when`
+      (with `trust-history-undo`)
     * Never allowed: `trust-rule-pattern`, `trust-rule-refused`, `trust-rule-added`
   """
 
@@ -229,20 +230,50 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   defp id_of(%{id: id}), do: id
   defp id_of(_nobody), do: nil
 
-  @doc "When, in the site's time zone, with the year when it is not this one."
-  @spec history_when(map()) :: Phoenix.LiveView.Rendered.t()
-  def history_when(entry) do
+  @doc """
+  When, in the site's time zone, with the year when it is not this one; under a raise or a
+  refusal the reader gave less than `MishkaAutomation.Workflow.Trust.undo_seconds/0` ago, **Undo**
+  (`trust_undo_entry`, `MishkaAutomationWeb.Trust.Decide`), which takes the answer back.
+  """
+  @spec history_when(map(), map()) :: Phoenix.LiveView.Rendered.t()
+  def history_when(entry, state) do
     assigns = %{
       at: When.text(entry.inserted_at, entry.site_id),
-      title: When.title(entry.inserted_at, entry.site_id)
+      title: When.title(entry.inserted_at, entry.site_id),
+      undo?: undo?(entry, state |> Map.get(:current_user) |> id_of(), DateTime.utc_now()),
+      entry: entry
     }
 
     ~H"""
-    <span class={["whitespace-nowrap", muted()]} title={@title} data-testid="trust-history-when">
-      {@at}
+    <span class="flex flex-col items-start gap-1">
+      <span class={["whitespace-nowrap", muted()]} title={@title} data-testid="trust-history-when">
+        {@at}
+      </span>
+      <button
+        :if={@undo?}
+        type="button"
+        phx-click="trust_undo_entry"
+        phx-value-workflow={@entry.workflow_id}
+        phx-value-site={@entry.site_id}
+        class="cursor-pointer rounded-lg border border-[#ecebe6] bg-white px-2 py-0.5 text-[11.5px] font-bold text-[#3a382f]"
+        data-testid="trust-history-undo"
+      >
+        {gettext("Undo")}
+      </button>
     </span>
     """
   end
+
+  @doc """
+  Whether History offers Undo on `entry` to the reader `me` at `now`: a raise or a refusal they
+  gave less than `MishkaAutomation.Workflow.Trust.undo_seconds/0` ago.
+  """
+  @spec undo?(map(), String.t() | nil, DateTime.t()) :: boolean()
+  def undo?(%{kind: kind, by_id: me, inserted_at: %DateTime{} = at}, me, now)
+      when kind in [:raised, :refused] and is_binary(me),
+      do: DateTime.diff(now, at, :second) < MishkaAutomation.Workflow.Trust.undo_seconds()
+
+  def undo?(_entry, _me, _now), do: false
 
   @doc "The choices of History's kind filter, in the ledger's order."
   @spec kind_options() :: [{String.t(), String.t()}]

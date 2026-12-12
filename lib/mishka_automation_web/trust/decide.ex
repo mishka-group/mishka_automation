@@ -21,8 +21,12 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       `:put_evidence`);
     * **Raise** (asks first, then the card's `:answer`, which raises the workflow until its end
       date, `MishkaAutomation.Resources.Changes.LevelAnswered`) and **Refuse** (asks why), each
-      with **Undo** in its toast for `MishkaAutomation.Workflow.Trust.undo_seconds/0`, only for
-      the person who answered (the card's `:undo_level_answer`);
+      with **Undo** in its toast, which stays `MishkaAutomation.Workflow.Trust.undo_toast_ms/0`,
+      only for the person who answered (the card's `:undo_level_answer`). Each answer of the page
+      is kept by its card's id while it may be taken back, so every toast's Undo takes back its own
+      answer, and History's Undo (`trust_undo_entry`) takes back the reader's newest answer on a
+      workflow. Raise is turned off, with what is missing, until the request is ready; Raise
+      anyway is the only raise then, for who may;
     * **Show details**, for experts: every number the gate measured, the site's exact rule and the
       text of every line of the gate (`MishkaAutomationWeb.Trust.Page.gate_lines/1`).
 
@@ -95,7 +99,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       trust_open_id: nil,
       trust_form: nil,
       trust_round: 0,
-      trust_answered: nil,
+      trust_answered: %{},
       trust_after: Keyword.get(opts, :after, & &1)
     )
   end
@@ -172,8 +176,27 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   def handle_event("trust_open", %{"id" => id}, socket) when is_binary(id),
     do: {:noreply, open(socket, id)}
 
-  def handle_event("trust_retry", _params, socket),
-    do: {:noreply, socket |> assign(:trust_request, AsyncResult.loading()) |> read_panel()}
+  def handle_event("trust_retry", _params, socket) do
+    new_socket =
+      socket
+      |> assign(:trust_request, AsyncResult.loading())
+      |> read_panel()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("trust_undo_entry", %{"workflow" => workflow_id} = params, socket)
+      when is_binary(workflow_id) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      case answered_card(user, workflow_id, params["site"]) do
+        %Wait{} = card -> take_back(socket, card, %{name: card.workflow.name, from: from(card)})
+        nil -> Toast.push(socket, :warn, gettext("It is too late to take this back."))
+      end
+
+    {:noreply, new_socket}
+  end
 
   def handle_event("trust_raise", _params, socket) do
     new_socket =
@@ -365,9 +388,13 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       })
 
       socket
-      |> assign(trust_answered: %{card: done, request: request}, trust_open_id: nil)
+      |> update(:trust_answered, &keep_answered(&1, done, request))
+      |> assign(:trust_open_id, nil)
       |> Windows.close(@drawer)
-      |> Toast.push(:ok, said.(request), undo: {:trust_undo, done.id})
+      |> Toast.push(:ok, said.(request),
+        undo: {:trust_undo, done.id},
+        ms: Trust.undo_toast_ms()
+      )
       |> socket.assigns.trust_after.()
     else
       nil -> Toast.push(socket, :warn, gettext("This request is answered already."))
@@ -383,35 +410,15 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   """
   @spec handle_info(term(), Phoenix.LiveView.Socket.t()) ::
           {:halt, Phoenix.LiveView.Socket.t()} | {:cont, Phoenix.LiveView.Socket.t()}
-  def handle_info(
-        {:toast_undo, {:trust_undo, id}},
-        %{assigns: %{trust_answered: %{card: %{id: id} = card, request: request}}} = socket
-      ) do
-    user = socket.assigns.current_user
-
+  def handle_info({:toast_undo, {:trust_undo, id}}, socket) do
     new_socket =
-      case Scope.update(card, :undo_level_answer, %{}, user) do
-        {:ok, _open} ->
-          :telemetry.execute(@undone, %{count: 1}, %{
-            wait_id: card.id,
-            kind: to_string(card.answer_kind),
-            user_id: user.id
-          })
-
-          socket
-          |> assign(:trust_answered, nil)
-          |> Toast.push(:info, undone(card.answer_kind, request))
-          |> socket.assigns.trust_after.()
-
-        {:error, error} ->
-          Toast.push(socket, :error, refusal(error), ms: 8000)
+      case Map.get(socket.assigns.trust_answered, id) do
+        %{card: card, request: request} -> take_back(socket, card, request)
+        nil -> Toast.push(socket, :warn, gettext("It is too late to take this back."))
       end
 
     {:halt, new_socket}
   end
-
-  def handle_info({:toast_undo, {:trust_undo, _id}}, socket),
-    do: {:halt, Toast.push(socket, :warn, gettext("It is too late to take this back."))}
 
   def handle_info({:form_saved, :create, %form{}}, %{assigns: %{trust_form: %{} = open}} = socket)
       when form in [RecordForm, ExpiryForm] do
@@ -428,10 +435,72 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   def handle_info({:form_cancelled, form}, socket) when form in [RecordForm, ExpiryForm] do
     id = (socket.assigns.trust_form && socket.assigns.trust_form.id) || @record
-    {:halt, socket |> Windows.close(id) |> assign(:trust_form, nil)}
+
+    new_socket =
+      socket
+      |> Windows.close(id)
+      |> assign(:trust_form, nil)
+
+    {:halt, new_socket}
   end
 
   def handle_info(_message, socket), do: {:cont, socket}
+
+  defp take_back(socket, card, request) do
+    user = socket.assigns.current_user
+
+    case Scope.update(card, :undo_level_answer, %{}, user) do
+      {:ok, _open} ->
+        :telemetry.execute(@undone, %{count: 1}, %{
+          wait_id: card.id,
+          kind: to_string(card.answer_kind),
+          user_id: user.id
+        })
+
+        socket
+        |> update(:trust_answered, &Map.delete(&1, card.id))
+        |> Toast.push(:info, undone(card.answer_kind, request))
+        |> socket.assigns.trust_after.()
+
+      {:error, error} ->
+        Toast.push(socket, :error, refusal(error), ms: 8000)
+    end
+  end
+
+  # The answers of this page's person, by card id, while their Undo may still land: each toast's
+  # Undo takes back its own answer, not only the latest.
+  defp keep_answered(answered, card, request) do
+    now = DateTime.utc_now()
+
+    answered
+    |> Map.reject(fn {_id, kept} ->
+      DateTime.diff(now, kept.at, :second) > Trust.undo_seconds()
+    end)
+    |> Map.put(card.id, %{card: card, request: request, at: now})
+  end
+
+  # The newest answer `user` gave on a request of `workflow_id` while it may still be taken back,
+  # for History's Undo: only their own, so the read needs no policy of its own.
+  defp answered_card(user, workflow_id, site_id) do
+    since = DateTime.add(DateTime.utc_now(), -Trust.undo_seconds(), :second)
+
+    Wait
+    |> Ash.Query.filter(
+      workflow_id == ^workflow_id and purpose == :level and state == :answered and
+        answered_by_id == ^user.id and answered_at >= ^since
+    )
+    |> Ash.Query.sort(answered_at: :desc)
+    |> Ash.Query.limit(1)
+    |> Ash.Query.load(:workflow)
+    |> Ash.read_one(tenant: user.site_id || site_id, authorize?: false)
+    |> case do
+      {:ok, card} -> card
+      {:error, _error} -> nil
+    end
+  end
+
+  defp from(%{decision: %{"from" => from}}), do: from
+  defp from(card), do: card.workflow && card.workflow.level
 
   defp undone(:approved, request),
     do:
@@ -551,7 +620,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
     <Components.action_button
       variant={:primary}
       phx-click="trust_raise"
-      class={!@shown.ready? && "opacity-60"}
+      disabled={!@shown.ready?}
+      title={!@shown.ready? && not_ready(@shown)}
       data-testid="trust-request-raise"
       data-ready={to_string(@shown.ready?)}
     >

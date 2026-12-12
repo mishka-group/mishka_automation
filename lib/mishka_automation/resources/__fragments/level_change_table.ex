@@ -148,9 +148,9 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
 
         column :inserted_at do
           static true
-          requires [:id, :site_id, :inserted_at]
+          requires [:id, :site_id, :inserted_at, :kind, :by_id, :workflow_id]
           label fn -> dgettext("mishka_gervaz", "When") end
-          render &Cells.history_when/1
+          render &Cells.history_when/2
 
           ui do
             width "130px"
@@ -197,9 +197,9 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
 
           column :inserted_at do
             static true
-            requires [:id, :site_id, :inserted_at]
+            requires [:id, :site_id, :inserted_at, :kind, :by_id, :workflow_id]
             label fn -> dgettext("mishka_gervaz", "When") end
-            render &Cells.history_when/1
+            render &Cells.history_when/2
 
             ui do
               width "130px"

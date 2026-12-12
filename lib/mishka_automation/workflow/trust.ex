@@ -216,6 +216,13 @@ defmodule MishkaAutomation.Workflow.Trust do
   @spec undo_seconds() :: pos_integer()
   def undo_seconds, do: 30
 
+  @doc """
+  How long, in milliseconds, the toast of an answer to a request to go up stays with its Undo:
+  the whole of `undo_seconds/0` but its last two seconds, so a press near its end still lands.
+  """
+  @spec undo_toast_ms() :: pos_integer()
+  def undo_toast_ms, do: (undo_seconds() - 2) * 1000
+
   @doc "The eight lines of the gate, in their order."
   @spec lines() :: [String.t()]
   def lines, do: @lines

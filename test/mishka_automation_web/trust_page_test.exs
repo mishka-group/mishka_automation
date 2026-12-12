@@ -33,8 +33,8 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     %{admin: admin, workflow: workflow, opts: [actor: admin, tenant: site.id]}
   end
 
-  defp earned!(workflow) do
-    for number <- 1..Trust.rule(nil).runs do
+  defp earned!(workflow, first \\ 1) do
+    for number <- first..(first + Trust.rule(nil).runs - 1) do
       Repo.query!(
         """
         INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
@@ -340,14 +340,66 @@ defmodule MishkaAutomationWeb.TrustPageTest do
                "Only the blog of this site."
     end
 
-    test "Raise with a check missing says what, and changes nothing", ctx do
+    test "Raise with a check missing is turned off with what is missing, and changes nothing",
+         ctx do
       ctx.workflow |> earned!() |> ask!(ctx.admin)
       view = open(as(ctx.admin)) |> open_panel()
 
-      view |> element("[data-testid=trust-request-raise]") |> render_click()
+      assert has_element?(
+               view,
+               "[data-testid=trust-request-raise][data-ready=false][disabled][title^='Check these first']"
+             )
+
+      assert has_element?(view, "[data-testid=trust-request-raise-anyway]:not([disabled])")
+      render_click(view, "trust_raise", %{})
 
       assert has_element?(view, "[data-role=gervaz-toast][data-tone=warn]")
       assert level(ctx.workflow) == 2
+    end
+
+    test "each answer's Undo takes back that answer while its window is open, not only the latest",
+         ctx do
+      %{workflow: second} =
+        live_workflow(%{"type" => "manual"}, site: ctx.site, admin: ctx.admin)
+
+      ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
+      second |> earned!(100) |> ask!(ctx.admin) |> record_all!(ctx.admin)
+      first_card = request(ctx.workflow)
+
+      view = open(as(ctx.admin))
+
+      for workflow <- [ctx.workflow, second] do
+        render_click(view, "trust_open", %{"id" => request(workflow).id})
+        render_async(view)
+        view |> element("[data-testid=trust-request-raise][data-ready=true]") |> render_click()
+        render_submit(view, "question_confirm", %{})
+      end
+
+      assert level(ctx.workflow) == 3 and level(second) == 3
+
+      send(view.pid, {:toast_undo, {:trust_undo, first_card.id}})
+      assert render(view) =~ "is at level 2 again, and its request is open."
+      assert level(ctx.workflow) == 2
+      assert level(second) == 3
+      assert Trust.undo_toast_ms() == (Trust.undo_seconds() - 2) * 1000
+    end
+
+    test "History offers Undo on the reader's own raise while its window is open", ctx do
+      ctx.workflow |> earned!() |> ask!(ctx.admin) |> record_all!(ctx.admin)
+      view = open(as(ctx.admin)) |> open_panel()
+      view |> element("[data-testid=trust-request-raise][data-ready=true]") |> render_click()
+      render_submit(view, "question_confirm", %{})
+      assert level(ctx.workflow) == 3
+
+      other = open(as(raiser!(ctx.site)), @path <> "?tab=history")
+      refute has_element?(other, "[data-testid=trust-history-undo]")
+
+      history = open(as(ctx.admin), @path <> "?tab=history")
+      history |> element("[data-testid=trust-history-undo]") |> render_click()
+
+      assert render(history) =~ "is at level 2 again, and its request is open."
+      assert level(ctx.workflow) == 2
+      assert request(ctx.workflow).state == :open
     end
 
     test "Raise asks, raises it, and Undo puts the level back with its request open", ctx do
