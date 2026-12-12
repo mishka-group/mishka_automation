@@ -174,6 +174,30 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
     end
   end
 
+  test "every runtime read runs for a site admin and a master on the key's site, and shows another site's user nothing of it",
+       ctx do
+    reads =
+      for %{name: "runtime:" <> _, risk: :read} = tool <- Catalog.tools(),
+          do: {tool.name, hd(tool.needs)}
+
+    assert length(reads) >= 6
+    admin = create_user_with_permissions!(Enum.map(reads, &elem(&1, 1)), site_id: ctx.site.id)
+    stranger = create_user_with_permissions!(Enum.map(reads, &elem(&1, 1)), site_id: ctx.other.id)
+
+    for {name, _need} <- reads, user <- [admin, ctx.master] do
+      assert {:ok, %{"records" => _rows, "more" => _more}} =
+               Call.run(caller(user, ctx.site.id), name, %{}),
+             "#{name} did not run for #{user.email}"
+    end
+
+    assert {:ok, read} = Call.run(caller(stranger, ctx.other.id), "runtime:page:read", %{})
+    assert ctx.theirs.id in ids(read)
+    refute ctx.page.id in ids(read)
+
+    for {name, _need} <- reads,
+        do: assert({:refused, :not_found} = Call.run(caller(stranger, ctx.site.id), name, %{}))
+  end
+
   describe "the builder" do
     defp read!(caller, page, more \\ %{}) do
       assert {:ok, document} =
