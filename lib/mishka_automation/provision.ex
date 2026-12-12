@@ -69,6 +69,12 @@ defmodule MishkaAutomation.Provision do
     {"admin:dashboard:automation:settings", "Automation's settings of a site, on the dashboard."},
     {"admin:dashboard:automation:script",
      "Writing or changing a Lua script in a workflow, on the dashboard, on top of editing it."},
+    {"admin:dashboard:automation:hub",
+     "The MCP hub's pages on the dashboard: its tool groups and one's own keys."},
+    {"admin:dashboard:automation:hub:keys",
+     "Making read-only MCP access keys that act as oneself, on the dashboard."},
+    {"admin:dashboard:automation:hub:manage",
+     "Every MCP client of the site on the dashboard: read, change, rotate, revoke, and keys that act as another person."},
     {"admin:api:automation:*", "All of Automation over the admin API."},
     {"admin:api:automation:workflow", "Workflows and their versions over the admin API."},
     {"admin:api:automation:project", "Projects and their members over the admin API."},
@@ -78,7 +84,13 @@ defmodule MishkaAutomation.Provision do
     {"admin:api:automation:library", "The step types and what they hold, over the admin API."},
     {"admin:api:automation:settings", "Automation's settings of a site, over the admin API."},
     {"admin:api:automation:script",
-     "Writing or changing a Lua script in a workflow over the admin API, on top of editing it."}
+     "Writing or changing a Lua script in a workflow over the admin API, on top of editing it."},
+    {"admin:api:automation:hub",
+     "The MCP hub's tool groups and one's own keys, over the admin API."},
+    {"admin:api:automation:hub:keys",
+     "Making read-only MCP access keys that act as oneself, over the admin API."},
+    {"admin:api:automation:hub:manage",
+     "Every MCP client of the site over the admin API: read, change, rotate, revoke, and keys that act as another person."}
   ]
 
   @required ["admin:dashboard:runtime:site"]

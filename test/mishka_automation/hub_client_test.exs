@@ -1,0 +1,264 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.HubClientTest do
+  @moduledoc """
+  The MCP hub's access keys (#172): a key is shown once and kept only as a digest, ends within six
+  months, is one user on one site, and only a master lets one change things. Who may make, read,
+  rotate, revoke and rescope a key, and as whom it may act.
+  """
+  # The remind trigger drains the shared automation queue.
+  use MishkaAutomation.Test.Case, async: false
+
+  require Ash.Query
+
+  alias MishkaAutomation.Hub.Key
+  alias MishkaAutomation.HubClient
+  alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Notify.Notification
+
+  @keys "admin:dashboard:automation:hub:keys"
+  @manage "admin:dashboard:automation:hub:manage"
+
+  setup do
+    site = create_site!()
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    other = create_site!()
+    :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+    %{
+      site: site,
+      other: other,
+      maker:
+        create_user_with_permissions!([@keys, "admin:dashboard:automation:run"], site_id: site.id),
+      manager:
+        create_user_with_permissions!([@manage, "admin:dashboard:automation:*"], site_id: site.id),
+      master: create_user_with_permissions!(["*"])
+    }
+  end
+
+  defp issue(actor, site, attrs \\ %{}) do
+    HubClient
+    |> Ash.Changeset.for_create(:issue, Map.merge(%{name: "ci", group: "read"}, attrs),
+      actor: actor,
+      tenant: site.id
+    )
+    |> Ash.create()
+  end
+
+  defp issue!(actor, site, attrs \\ %{}) do
+    {:ok, client} = issue(actor, site, attrs)
+    client
+  end
+
+  defp read(actor, site), do: Ash.read!(HubClient, actor: actor, tenant: site.id)
+
+  defp update(client, action, attrs, actor),
+    do:
+      client
+      |> Ash.Changeset.for_update(action, attrs, actor: actor, tenant: client.site_id)
+      |> Ash.update()
+
+  describe "a new key" do
+    test "comes back once in clear; the row keeps its digest and its first 12 letters", ctx do
+      client = issue!(ctx.maker, ctx.site)
+      token = client.__metadata__.token
+
+      assert Key.key?(token)
+      assert client.key_hash == Key.digest(token)
+      assert client.prefix == String.slice(token, 0, 12)
+      assert client.read_only and client.kind == :key
+      assert client.user_id == ctx.maker.id and client.made_by_id == ctx.maker.id
+      assert DateTime.diff(client.ends_at, DateTime.utc_now(), :day) in 89..90
+
+      [stored] = Ash.read!(HubClient, authorize?: false, tenant: ctx.site.id)
+      refute Map.has_key?(stored.__metadata__, :token)
+      refute stored |> Map.from_struct() |> Map.values() |> Enum.member?(token)
+    end
+
+    test "ends within six months at most", ctx do
+      assert {:error, %Ash.Error.Invalid{}} = issue(ctx.maker, ctx.site, %{ends_in_days: 181})
+
+      assert DateTime.diff(
+               issue!(ctx.maker, ctx.site, %{ends_in_days: 180}).ends_at,
+               DateTime.utc_now(),
+               :day
+             ) in 179..180
+    end
+
+    test "is refused to a person without the keys area, and on another site", ctx do
+      nobody =
+        create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Forbidden{}} = issue(nobody, ctx.site)
+      assert {:error, _refused} = issue(ctx.maker, ctx.other)
+      assert Ash.read!(HubClient, authorize?: false, tenant: ctx.other.id) == []
+    end
+
+    test "names a group the hub has, on a site with Automation installed", ctx do
+      assert {:error, %Ash.Error.Invalid{}} = issue(ctx.maker, ctx.site, %{group: "nowhere"})
+
+      bare = create_site!()
+      person = create_user_with_permissions!([@keys], site_id: bare.id)
+      assert {:error, %Ash.Error.Invalid{}} = issue(person, bare)
+    end
+
+    test "made by a site user is read only; only a master makes one that changes things", ctx do
+      assert {:error, %Ash.Error.Invalid{}} = issue(ctx.manager, ctx.site, %{read_only: false})
+
+      {:ok, writer} =
+        HubClient
+        |> Ash.Changeset.for_create(
+          :master_issue,
+          %{site_id: ctx.site.id, name: "deploy", group: "dev", read_only: false},
+          actor: ctx.master
+        )
+        |> Ash.create()
+
+      refute writer.read_only
+      assert writer.site_id == ctx.site.id and writer.user_id == ctx.master.id
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               HubClient
+               |> Ash.Changeset.for_create(
+                 :master_issue,
+                 %{site_id: ctx.site.id, name: "x", group: "dev"},
+                 actor: ctx.manager
+               )
+               |> Ash.create()
+    end
+  end
+
+  describe "acting as another person" do
+    test "takes the manage area; a keys holder acts only as themself", ctx do
+      runner =
+        create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Invalid{}} = issue(ctx.maker, ctx.site, %{user_id: runner.id})
+      assert issue!(ctx.manager, ctx.site, %{user_id: runner.id}).user_id == runner.id
+    end
+
+    test "never as someone who holds more, of another site, or a master", ctx do
+      wider = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+
+      elsewhere =
+        create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.other.id)
+
+      for person <- [wider, elsewhere, ctx.master] do
+        assert {:error, %Ash.Error.Invalid{}} =
+                 issue(ctx.manager, ctx.site, %{user_id: person.id})
+      end
+    end
+  end
+
+  describe "reading keys" do
+    test "a person sees their own; the manage area sees the site's; no one sees another site's",
+         ctx do
+      mine = issue!(ctx.maker, ctx.site)
+      theirs = issue!(ctx.manager, ctx.site)
+      other_manager = create_user_with_permissions!([@manage], site_id: ctx.other.id)
+
+      assert [mine.id] == Enum.map(read(ctx.maker, ctx.site), & &1.id)
+
+      assert Enum.sort([mine.id, theirs.id]) ==
+               ctx.manager |> read(ctx.site) |> Enum.map(& &1.id) |> Enum.sort()
+
+      assert read(other_manager, ctx.other) == []
+      assert {:ok, []} = Ash.read(HubClient, actor: other_manager, tenant: ctx.site.id)
+      assert length(read(ctx.master, ctx.site)) == 2
+    end
+
+    test "the sign-in's own read finds nothing and its touch is refused for every actor", ctx do
+      client = issue!(ctx.maker, ctx.site)
+
+      assert {:ok, nil} =
+               HubClient
+               |> Ash.Query.for_read(:by_digest, %{digest: client.key_hash}, actor: ctx.master)
+               |> Ash.read_one()
+
+      assert {:error, %Ash.Error.Forbidden{}} = update(client, :touch, %{}, ctx.master)
+    end
+  end
+
+  describe "rotate, revoke and rescope" do
+    test "rotate gives a new key and keeps none of the old", ctx do
+      client = issue!(ctx.maker, ctx.site)
+      {:ok, rotated} = update(client, :rotate, %{}, ctx.maker)
+
+      assert rotated.__metadata__.token != client.__metadata__.token
+      assert rotated.key_hash == Key.digest(rotated.__metadata__.token)
+      refute rotated.key_hash == client.key_hash
+    end
+
+    test "revoke needs a reason, is for good, and a revoked key is not rotated", ctx do
+      client = issue!(ctx.maker, ctx.site)
+
+      assert {:error, %Ash.Error.Invalid{}} = update(client, :revoke, %{}, ctx.maker)
+      {:ok, revoked} = update(client, :revoke, %{why: "laptop lost"}, ctx.maker)
+
+      assert revoked.revoked_at && revoked.revoked_why == "laptop lost"
+      assert {:error, %Ash.Error.Invalid{}} = update(revoked, :revoke, %{why: "again"}, ctx.maker)
+      assert {:error, %Ash.Error.Invalid{}} = update(revoked, :rotate, %{}, ctx.maker)
+    end
+
+    test "another person of the site rotates or revokes it only with the manage area", ctx do
+      client = issue!(ctx.maker, ctx.site)
+      peer = create_user_with_permissions!([@keys], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Forbidden{}} = update(client, :revoke, %{why: "x"}, peer)
+      assert {:error, %Ash.Error.Forbidden{}} = update(client, :rotate, %{}, peer)
+      assert {:ok, _revoked} = update(client, :revoke, %{why: "left the team"}, ctx.manager)
+    end
+
+    test "a site's manager never touches another site's key; a master does", ctx do
+      elsewhere = create_user_with_permissions!([@keys], site_id: ctx.other.id)
+      client = issue!(elsewhere, ctx.other)
+
+      assert {:error, _refused} = update(client, :revoke, %{why: "x"}, ctx.manager)
+
+      assert {:error, _refused} =
+               update(client, :change_scope, %{group: "dev", why: "x"}, ctx.manager)
+
+      assert {:ok, %{revoked_at: %DateTime{}}} =
+               update(client, :revoke, %{why: "audit"}, ctx.master)
+    end
+
+    test "rescoping takes the manage area and a reason, and only a master opens writes", ctx do
+      client = issue!(ctx.maker, ctx.site)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               update(client, :change_scope, %{group: "dev", why: "x"}, ctx.maker)
+
+      {:ok, moved} =
+        update(client, :change_scope, %{group: "content", why: "docs work"}, ctx.manager)
+
+      assert moved.group == "content" and moved.scope_why == "docs work"
+
+      assert {:error, %Ash.Error.Invalid{}} =
+               update(moved, :change_scope, %{read_only: false, why: "x"}, ctx.manager)
+
+      assert {:ok, %{read_only: false}} =
+               update(moved, :change_scope, %{read_only: false, why: "deploys"}, ctx.master)
+    end
+  end
+
+  describe "the end" do
+    test "a key that ends within 14 days tells its maker once; a later one tells nobody", ctx do
+      soon = issue!(ctx.maker, ctx.site, %{name: "soon", ends_in_days: 10})
+      _later = issue!(ctx.maker, ctx.site, %{name: "later", ends_in_days: 60})
+
+      AshOban.Test.schedule_and_run_triggers({HubClient, :remind_end})
+      AshOban.Test.schedule_and_run_triggers({HubClient, :remind_end})
+
+      assert [%{metadata: %{"hub_client_id" => id}}] =
+               Notification
+               |> Ash.Query.filter(
+                 user_id == ^ctx.maker.id and type == "automation:hub:key_ending"
+               )
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+      assert id == soon.id
+    end
+  end
+end

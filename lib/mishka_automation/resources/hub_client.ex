@@ -1,0 +1,372 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.HubClient do
+  @moduledoc """
+  One thing that may connect to the MCP hub (#172): an access key (`kind: :key`), later an agent's
+  OAuth sign-in (`:agent`, #175). Every client is **one user on one site**: `user_id` is whom it
+  acts as, `site_id` the only site it may reach, `group` the only tool group
+  (`MishkaAutomation.Hub.Group`) it may use, at `calls_a_minute` at most.
+
+  ## An access key
+
+  `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`), shown once: `:issue` and
+  `:master_issue` answer it in the record's metadata, `token`. The row keeps only its SHA-256
+  digest (`key_hash`, private, unique over every site) and its first 12 letters (`prefix`), so no
+  key can be rebuilt from a stolen row. It ends `ends_in_days` days after it is made (90 unless
+  given, never more than 180), and 14 days before that its maker is told in the bell (the
+  `:remind_end` trigger). `:rotate` gives it a new key and the old one stops at once; `:revoke`
+  ends it for good, with a reason, and is never undone.
+
+      {:ok, client} =
+        MishkaAutomation.HubClient
+        |> Ash.Changeset.for_create(:issue, %{name: "ci-read", group: "read", ends_in_days: 90},
+          actor: user, tenant: site.id)
+        |> Ash.create()
+
+      client.__metadata__.token  #=> "mhub_…" once; the row keeps its digest and "mhub_AbCdEfG"
+
+  ## Who may do what
+
+    * `…:automation:hub:keys` makes keys; `…:automation:hub:manage` reads, changes, rotates and
+      revokes every client of its own site. A person reads, rotates and revokes their own (the
+      user it acts as, or its maker), whatever they still hold.
+    * A key acts as its maker, unless the maker holds manage and names another person of the same
+      site (`user_id`) who holds no permission the maker lacks
+      (`MishkaAutomation.Resources.Validations.HubActsAs`).
+    * Only a master makes a key that may change something (`read_only: false`); every other key is
+      read only (`MishkaAutomation.Resources.Validations.HubWrites`).
+    * A master works on any site: `:master_issue` names it; the other actions take the record's site
+      as the tenant (`MishkaCmsCore.Runtime.Resources.Validations.TenantContext` lets a master
+      give any).
+    * A key is made only on a site that has Automation installed (owner, 2026-12-12).
+    * A key never makes, rotates or revokes a key: the hub has no such tool.
+
+  `:by_digest` and `:touch` are the sign-in's own (`MishkaAutomation.Hub.Auth`), run by the system
+  before an actor exists; no actor may run them.
+
+  ## Live
+
+  Every change but `:touch` is announced on `automation:hub_clients:<site_id>`.
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    extensions: [AshOban]
+
+  alias MishkaAutomation.Resources.Changes.{HubIssue, HubKey, HubRemind}
+  alias MishkaAutomation.Resources.Validations.{HubActsAs, HubGroup, HubOnSite, HubWrites}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+  @keys ["admin:dashboard:automation:hub:keys", "admin:api:automation:hub:keys"] ++ @manage
+  @system [:by_digest, :touch, :engine_read, :remind]
+  @fields [:name, :group, :calls_a_minute]
+
+  postgres do
+    table "mishka_automation_hub_clients"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :user, on_delete: :delete
+      reference :made_by, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:user_id], all_tenants?: true
+      index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
+
+      index [:ends_at],
+        name: "mishka_automation_hub_clients_live_ends_index",
+        where: "revoked_at IS NULL AND reminded_at IS NULL",
+        all_tenants?: true
+    end
+  end
+
+  oban do
+    triggers do
+      trigger :remind_end do
+        action :remind
+        read_action :engine_read
+        use_tenant_from_record?(true)
+
+        where expr(
+                kind == :key and is_nil(revoked_at) and is_nil(reminded_at) and
+                  ends_at > now() and ends_at <= from_now(14, :day)
+              )
+
+        queue(:automation)
+        scheduler_cron("17 * * * *")
+        lock_for_update?(false)
+        max_attempts(3)
+
+        worker_opts(
+          unique: [
+            period: :infinity,
+            states: [:available, :executing, :retryable],
+            keys: [:primary_key]
+          ]
+        )
+
+        worker_module_name(MishkaAutomation.HubClient.Workers.RemindEnd)
+        scheduler_module_name(MishkaAutomation.HubClient.Schedulers.RemindEnd)
+      end
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    read :by_digest do
+      description "The sign-in's read: the client of a key's digest, on any site (`MishkaAutomation.Hub.Auth`)."
+      get? true
+      multitenancy :bypass
+      argument :digest, :string, allow_nil?: false, sensitive?: true
+      filter expr(key_hash == ^arg(:digest))
+    end
+
+    read :engine_read do
+      description "The `:remind_end` trigger's read: every site's clients when no tenant is given, one site's when it is."
+      multitenancy :allow_global
+      pagination keyset?: true, required?: false
+    end
+
+    create :issue do
+      description "Makes an access key on the person's own site, read only; the clear key comes back once in `token`."
+      accept @fields
+      argument :user_id, :uuid, description: "Whom it acts as; the maker unless given."
+
+      argument :ends_in_days, :integer,
+        default: 90,
+        constraints: [min: 1, max: 180],
+        description: "Days until the key ends: 90 unless given, at most 180 (6 months)."
+
+      validate {TenantContext, require_master: false}
+      validate HubOnSite
+      validate HubGroup
+      change set_attribute(:kind, :key)
+      change set_attribute(:read_only, true)
+      change HubIssue
+      validate HubActsAs
+      change HubKey
+    end
+
+    create :master_issue do
+      description "Makes an access key on the site `site_id`: a master, who may let it change things."
+      accept [:site_id, :read_only | @fields]
+      argument :user_id, :uuid, description: "Whom it acts as; the maker unless given."
+
+      argument :ends_in_days, :integer,
+        default: 90,
+        constraints: [min: 1, max: 180],
+        description: "Days until the key ends: 90 unless given, at most 180 (6 months)."
+
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate HubOnSite
+      validate HubGroup
+      change set_attribute(:kind, :key)
+      change HubIssue
+      validate HubActsAs
+      change HubKey
+    end
+
+    update :rotate do
+      description "Gives a key a new key; the old one stops at once. The new key comes back once in `token`."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:kind, :key)
+      validate attribute_equals(:revoked_at, nil), message: "A revoked key cannot be rotated."
+      change HubKey
+    end
+
+    update :revoke do
+      description "Ends a client for good, with a reason. Never undone."
+      require_atomic? false
+      accept []
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:revoked_at, nil), message: "This client is already revoked."
+      change set_attribute(:revoked_at, &DateTime.utc_now/0)
+      change set_attribute(:revoked_why, arg(:why))
+    end
+
+    update :change_scope do
+      description "Changes a client's group, read only and calls a minute, with a reason."
+      require_atomic? false
+      accept [:group, :read_only, :calls_a_minute]
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 300]
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:revoked_at, nil), message: "A revoked client cannot be changed."
+      validate HubGroup
+      validate HubWrites
+      change set_attribute(:scope_why, arg(:why))
+    end
+
+    update :touch do
+      description "Notes the time a client was last used; the sign-in calls it at most once a minute."
+      accept []
+      change set_attribute(:last_used_at, &DateTime.utc_now/0)
+    end
+
+    update :remind do
+      description "Tells the key's maker in the bell that it ends within 14 days, once (`:remind_end`)."
+      require_atomic? false
+      accept []
+      change set_attribute(:reminded_at, &DateTime.utc_now/0)
+      change HubRemind
+    end
+  end
+
+  policies do
+    bypass [action(:remind), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    bypass [action(:engine_read), AshOban.Checks.AshObanInteraction] do
+      authorize_if always()
+    end
+
+    policy action(@system) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if expr(user_id == ^actor(:id) or made_by_id == ^actor(:id))
+      authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action([:issue, :master_issue]) do
+      authorize_if {AccessPermissions, permissions: @keys}
+    end
+
+    policy action([:rotate, :revoke]) do
+      authorize_if expr(user_id == ^actor(:id) or made_by_id == ^actor(:id))
+      authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action(:change_scope) do
+      authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action_type([:read, :update]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:hub_clients"
+
+    publish_all :create, [:site_id]
+    publish :rotate, [:site_id]
+    publish :revoke, [:site_id]
+    publish :change_scope, [:site_id]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :kind, :atom do
+      allow_nil? false
+      public? true
+      default :key
+      constraints one_of: [:key, :agent]
+      description "`key`: an access key; `agent`: an agent's OAuth sign-in (#175)."
+    end
+
+    attribute :name, :string do
+      allow_nil? false
+      public? true
+      constraints min_length: 1, max_length: 80
+    end
+
+    attribute :group, :string do
+      allow_nil? false
+      public? true
+      constraints max_length: 40
+      description "The key of the only tool group it may use."
+    end
+
+    attribute :read_only, :boolean do
+      allow_nil? false
+      public? true
+      default true
+    end
+
+    attribute :calls_a_minute, :integer do
+      allow_nil? false
+      public? true
+      default 60
+      constraints min: 1, max: 600
+    end
+
+    attribute :key_hash, :string do
+      sensitive? true
+      constraints max_length: 64
+      description "The SHA-256 digest of the key, in hex; the key itself is never kept."
+    end
+
+    attribute :prefix, :string do
+      public? true
+      constraints max_length: 16
+      description "The key's first 12 letters, to tell keys apart."
+    end
+
+    attribute :ends_at, :utc_datetime_usec, allow_nil?: false, public?: true
+    attribute :revoked_at, :utc_datetime_usec, public?: true
+    attribute :revoked_why, :string, public?: true, constraints: [max_length: 300]
+    attribute :scope_why, :string, public?: true, constraints: [max_length: 300]
+    attribute :last_used_at, :utc_datetime_usec, public?: true
+    attribute :reminded_at, :utc_datetime_usec, public?: true
+
+    create_timestamp :inserted_at
+    update_timestamp :updated_at
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :user, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      allow_nil? false
+      public? true
+      description "Whom it acts as."
+    end
+
+    belongs_to :made_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+      description "Who made it."
+    end
+  end
+
+  identities do
+    identity :unique_key_hash, [:key_hash], all_tenants?: true
+  end
+
+  @doc "The permission names of the hub's manage area, on both surfaces."
+  @spec manage() :: [String.t()]
+  def manage, do: @manage
+end

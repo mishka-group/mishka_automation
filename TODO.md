@@ -167,6 +167,11 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 - [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
 
+## MCP hub
+
+- [ ] **The key-ending notice links to a page that is not there yet.** `HubRemind` links the bell's notice to `/admin/dashboard/automation/hub`, the hub's page. Real once the hub page is built. Issue: [#181](https://github.com/mishka-group/mishka_automation/issues/181). `resources/__changes/hub_remind.ex`
+- [ ] **A client of kind `agent` has no way in yet.** `HubClient` keeps the `:agent` kind for an agent's browser sign-in; only access keys are made and checked today. Issue: [#175](https://github.com/mishka-group/mishka_automation/issues/175). `resources/hub_client.ex`
+
 ## Later version
 
 - [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, a master lock of a tool for all sites, the Jizoku engine, Python and C++ script steps (#129, #130), bulk processing with Broadway (#143). The design boards show them; the pages show them as Sample rows or leave them out. (#157)

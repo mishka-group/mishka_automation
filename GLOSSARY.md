@@ -544,3 +544,14 @@ _Avoid_: client (the client is the key or sign-in row), agent
 What one caller may find in one group, read again on every call (`MishkaAutomation.Hub.Catalog`):
 a convenience, never the wall; the action's own policy is.
 _Avoid_: registry, tool list
+
+**Hub client**:
+One thing that may connect to the hub (`MishkaAutomation.HubClient`): an access key or, later, an
+agent's sign-in. It is one user on one site, for one tool group, read only unless a master made
+it otherwise, and it ends.
+_Avoid_: token (the key is the secret, the client is the row), app, integration
+
+**Access key**:
+A hub client's secret, `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`): shown once when
+it is made or rotated, kept only as its digest and its first 12 letters.
+_Avoid_: API key (the admin API has none), password, token

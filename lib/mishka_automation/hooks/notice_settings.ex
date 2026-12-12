@@ -12,7 +12,9 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
     * `automation:card:new`, `automation:card:reminder` and `automation:card:given`, what the
       people who may answer a card hear (`MishkaAutomation.Decisions.Notices`);
     * `automation:level:answered`, what the person who asked a workflow to go up hears when the
-      request is approved or refused (`MishkaAutomation.Trust.AnswerNotice`).
+      request is approved or refused (`MishkaAutomation.Trust.AnswerNotice`);
+    * `automation:hub:key_ending`, what the maker of an MCP key hears 14 days before it ends
+      (`MishkaAutomation.Resources.Changes.HubRemind`).
 
   Each is a boolean, on by default, under the **Automation** tab in a **Notifications** group,
   keyed `MishkaCmsCore.Notify.setting_key/1`, with `scope: :both`: a value for every site that a
@@ -31,6 +33,7 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
 
   @runs ["admin:dashboard:automation:settings"]
   @cards ["admin:dashboard:automation:decision", "admin:dashboard:automation:settings"]
+  @hub ["admin:dashboard:automation:hub:manage", "admin:dashboard:automation:settings"]
 
   @notices [
     %{
@@ -85,6 +88,13 @@ defmodule MishkaAutomation.Hooks.NoticeSettings do
       description:
         gettext_noop("When a request for the next level is approved or refused, with the reason."),
       own: gettext_noop("Answers to my requests to go up")
+    },
+    %{
+      type: "automation:hub:key_ending",
+      permission: @hub,
+      label: gettext_noop("Tell the maker of an MCP key that it ends soon"),
+      description: gettext_noop("Once, 14 days before the key ends."),
+      own: gettext_noop("My MCP keys that end soon")
     }
   ]
 

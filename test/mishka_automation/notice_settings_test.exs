@@ -19,7 +19,8 @@ defmodule MishkaAutomation.NoticeSettingsTest do
   alias MishkaCmsCore.Settings
 
   @types ~w(automation:run:failed automation:run:held automation:card:new
-            automation:card:reminder automation:card:given automation:level:answered)
+            automation:card:reminder automation:card:given automation:level:answered
+            automation:hub:key_ending)
 
   setup :automation_site
 
