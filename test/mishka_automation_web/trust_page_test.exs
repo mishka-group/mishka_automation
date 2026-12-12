@@ -351,7 +351,9 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       Scope.update(there, :lower_level, %{level: 1, reason: "Quiet week"}, other_admin)
 
     view = open(ctx.conn)
-    assert [entry] = texts(view, "[data-testid=trust-ledger-entry]")
+    entries = texts(view, "[data-testid=trust-ledger-entry]")
+    assert [entry] = Enum.filter(entries, &(&1 =~ "Quiet week"))
+    assert Enum.any?(entries, &(&1 =~ "Closed: the workflow moved to level 1."))
     assert entry =~ "shop"
     assert entry =~ MishkaAutomation.People.display(other_admin.email)
     refute entry =~ "someone"

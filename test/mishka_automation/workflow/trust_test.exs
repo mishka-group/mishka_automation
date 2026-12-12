@@ -538,6 +538,98 @@ defmodule MishkaAutomation.Workflow.TrustTest do
     end
   end
 
+  describe "a request that no longer fits" do
+    defp closed(ctx) do
+      Enum.filter(ledger(ctx), &(&1.kind in [:closed, :expired]))
+    end
+
+    test "closes in the same transaction when the level is raised another way, and a new ask may open",
+         ctx do
+      earned(ctx)
+      card = ask!(ctx)
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+
+      {:ok, _raised} =
+        Scope.update(fresh(ctx), :raise_level, %{level: 3, until: until}, ctx.admin)
+
+      assert request(ctx).state == :cancelled
+
+      assert [%{kind: :closed, from: 2, level: 3} = entry] = closed(ctx)
+      assert entry.reason == "Closed: the workflow moved to level 3."
+      assert entry.workflow_name == "Nightly check"
+      assert entry.by_id == ctx.admin.id
+      assert entry.evidence["request_id"] == card.id
+
+      assert is_nil(loaded(fresh(ctx), ctx).open_request_id)
+    end
+
+    test "closes when the level is lowered, or the workflow is paused or archived", ctx do
+      earned(ctx)
+      ask!(ctx)
+
+      {:ok, _lowered} =
+        Scope.update(fresh(ctx), :lower_level, %{level: 1, reason: "Quiet"}, ctx.admin)
+
+      assert [%{reason: "Closed: the workflow moved to level 1."}] = closed(ctx)
+
+      {:ok, _raised} =
+        Scope.update(
+          fresh(ctx),
+          :raise_level,
+          %{level: 2, until: DateTime.add(DateTime.utc_now(), 10, :day)},
+          ctx.admin
+        )
+
+      earned(ctx)
+      ask!(ctx)
+      {:ok, _paused} = Scope.update(fresh(ctx), :pause, %{reason: "Busy week"}, ctx.admin)
+
+      assert [%{reason: "Closed: the workflow was paused."} | _older] = closed(ctx)
+      assert request(ctx).state == :cancelled
+
+      {:ok, _archived} = Scope.update(fresh(ctx), :archive, %{reason: "Done"}, ctx.admin)
+      assert length(closed(ctx)) == 2
+    end
+
+    test "a raise taken back keeps the request it opened again open", ctx do
+      earned(ctx)
+      card = ctx |> ask!() |> record_all!(ctx.publisher)
+
+      {:ok, done} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.admin)
+      {:ok, open} = Scope.update(done, :undo_level_answer, %{}, ctx.admin)
+
+      assert open.state == :open
+      assert request(ctx).state == :open
+      assert fresh(ctx).level == 2
+      assert closed(ctx) == []
+    end
+
+    test "ends when nobody answers it in the site's days, and the history says so", ctx do
+      earned(ctx)
+      card = ask!(ctx)
+      days = Trust.rule(ctx.site.id).request_days
+
+      assert abs(DateTime.diff(card.until, DateTime.add(DateTime.utc_now(), days, :day))) < 60
+
+      repo = AshPostgres.DataLayer.Info.repo(Wait, :mutate)
+
+      repo.query!(
+        "UPDATE mishka_automation_waits SET until = (now() AT TIME ZONE 'utc') - interval '1 minute' WHERE id = $1",
+        [Ecto.UUID.dump!(card.id)]
+      )
+
+      AshOban.Test.schedule_and_run_triggers({Wait, :expire}, with_recursion: true)
+
+      assert request(ctx).state == :expired
+      assert [%{kind: :expired, from: 2, level: 3, by_id: nil} = entry] = closed(ctx)
+      assert entry.reason =~ "Expired: nobody answered it in"
+      assert entry.workflow_name == "Nightly check"
+      assert fresh(ctx).level == 2
+
+      assert ask!(ctx).state == :open
+    end
+  end
+
   describe "raising, lowering and dropping" do
     test "raising needs the site's owner or a master, one step, until a day ahead", ctx do
       earned(ctx)

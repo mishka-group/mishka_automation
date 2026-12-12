@@ -16,6 +16,9 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
       opened it still writes): the wait stays open, and the trigger's scheduler looks again at the
       next minute.
 
+  A request to go up (`purpose: :level`) has no run: it expires, and its workflow's history keeps
+  an `expired` line (`MishkaAutomation.Resources.Changes.LevelRequestEnded`).
+
   ## When a card ends (#30)
 
   A card nobody answered in time stops its run, unless its workflow's `card_then` is `next` or
@@ -54,6 +57,14 @@ defmodule MishkaAutomation.Resources.Changes.Expire do
 
   @impl true
   def change(%{data: %{purpose: :alert}} = changeset, _opts, _context), do: changeset
+
+  def change(%{data: %{purpose: :level}} = changeset, _opts, context),
+    do:
+      MishkaAutomation.Resources.Changes.LevelRequestEnded.change(
+        changeset,
+        [how: :expired],
+        context
+      )
 
   def change(changeset, _opts, _context) do
     Ash.Changeset.before_action(changeset, fn changeset ->

@@ -181,7 +181,7 @@ defmodule MishkaAutomation.Wait do
 
     create :open_level do
       description "Opens a level card: a request to raise a workflow one level (`Workflow :ask_level`), with no run."
-      accept [:workflow_id, :decision, :title, :asked, :remind_at]
+      accept [:workflow_id, :decision, :title, :asked, :remind_at, :until]
       change set_attribute(:kind, :decision)
       change set_attribute(:purpose, :level)
       change set_attribute(:step_id, "level")
@@ -263,6 +263,7 @@ defmodule MishkaAutomation.Wait do
       validate attribute_equals(:state, :open)
       change set_attribute(:state, :expired)
       change MishkaAutomation.Resources.Changes.Expire
+      emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
       emit MishkaAutomation.Engine.Signals, :wait_ended, dynamic?: true
       emit MishkaAutomation.Engine.Signals, :branch_wait_ended, dynamic?: true
       change MishkaAutomation.Resources.Changes.EmitWaitEnded
@@ -437,6 +438,11 @@ defmodule MishkaAutomation.Wait do
         read_action: :open_of_child,
         args: [:run_id],
         delivery: {AshOban.Signals, queue: :automation}
+
+      on :workflow_moved, :close_level_request,
+        read_action: :stale_level_requests,
+        args: [:workflow_id, workflow_level: :level, workflow_state: :state],
+        inputs: [workflow_level: :level, workflow_state: :state]
 
       on :gate_closed, :close_of_gate,
         action: :close,

@@ -525,6 +525,10 @@ defmodule MishkaAutomation.Workflow do
       change set_attribute(:paused_reason, arg(:reason))
       change set_attribute(:paused_at, &DateTime.utc_now/0)
       change relate_actor(:paused_by, allow_nil?: true)
+
+      emit MishkaAutomation.Engine.Signals, :workflow_moved,
+        fields: [workflow_id: :id],
+        where: [changing(:state)]
     end
 
     update :master_pause do
@@ -538,6 +542,10 @@ defmodule MishkaAutomation.Workflow do
       change set_attribute(:paused_reason, arg(:reason))
       change set_attribute(:paused_at, &DateTime.utc_now/0)
       change relate_actor(:paused_by, allow_nil?: true)
+
+      emit MishkaAutomation.Engine.Signals, :workflow_moved,
+        fields: [workflow_id: :id],
+        where: [changing(:state)]
     end
 
     update :resume do
@@ -569,6 +577,10 @@ defmodule MishkaAutomation.Workflow do
       change set_attribute(:archived_reason, arg(:reason))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
+
+      emit MishkaAutomation.Engine.Signals, :workflow_moved,
+        fields: [workflow_id: :id],
+        where: [changing(:state)]
     end
 
     update :master_archive do
@@ -582,6 +594,10 @@ defmodule MishkaAutomation.Workflow do
       change set_attribute(:archived_reason, arg(:reason))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
+
+      emit MishkaAutomation.Engine.Signals, :workflow_moved,
+        fields: [workflow_id: :id],
+        where: [changing(:state)]
     end
 
     update :move do
@@ -630,6 +646,10 @@ defmodule MishkaAutomation.Workflow do
         fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:dropped, [:reason]),
         where: [changing(:level)]
+
+      emit MishkaAutomation.Engine.Signals, :workflow_moved,
+        fields: [workflow_id: :id],
+        where: [changing(:level)]
     end
 
     update :master_lower_level do
@@ -645,6 +665,10 @@ defmodule MishkaAutomation.Workflow do
       emit MishkaAutomation.Engine.Signals, :level_changed,
         fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:dropped, [:reason]),
+        where: [changing(:level)]
+
+      emit MishkaAutomation.Engine.Signals, :workflow_moved,
+        fields: [workflow_id: :id],
         where: [changing(:level)]
     end
 

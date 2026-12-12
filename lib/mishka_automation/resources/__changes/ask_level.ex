@@ -12,7 +12,8 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   same transaction, it opens a level card on Decisions (`MishkaAutomation.Wait :open_level`): the
   move, why, the measured evidence as the card's proof, and an empty record of the gate's lines a
   person fills in on Trust and budgets. The card names only that person, so the bell tells them
-  (`MishkaAutomation.Resources.Notifiers.CountCards`).
+  (`MishkaAutomation.Resources.Notifiers.CountCards`). It ends after its site's `request_days`
+  (`MishkaAutomation.Workflow.Trust.rule/1`, its `until`) when nobody answered it.
 
   The card is the engine's to write, not the asker's: it is opened with no authorization of its
   own once the workflow's `:ask_level` policy has allowed the asker.
@@ -82,6 +83,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
 
     now = DateTime.utc_now()
     to_level = workflow.level + 1
+    until = DateTime.add(now, Trust.rule(workflow.site_id).request_days, :day)
 
     card = %{
       "kind" => "approval",
@@ -110,7 +112,8 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
       "asked_by_id" => actor && actor.id,
       "asked_by" => actor && MishkaAutomation.People.display(actor),
       "evidence" => %{},
-      "answered_by" => ["user:" <> to.id]
+      "answered_by" => ["user:" <> to.id],
+      "expires_at" => DateTime.to_iso8601(until)
     }
 
     MishkaAutomation.Wait
@@ -121,6 +124,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
         decision: card,
         title: card["title"],
         asked: card["answered_by"],
+        until: until,
         remind_at: Helpers.remind_at(now, Settings.get(workflow.site_id))
       },
       tenant: workflow.site_id,

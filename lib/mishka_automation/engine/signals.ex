@@ -39,8 +39,14 @@ defmodule MishkaAutomation.Engine.Signals do
       (`MishkaAutomation.Wait :close`, `AshOban.Signals`).
     * `:level_changed`: a `MishkaAutomation.Workflow` was made at a level, its level was raised,
       lowered or dropped by itself, a request to raise it was refused (a level card answered
-      with a refusal, `MishkaAutomation.Wait`), or the answer to such a request was taken back. `MishkaAutomation.LevelChange :record` keeps it as
-      an entry of the ledger, inline.
+      with a refusal, `MishkaAutomation.Wait`), the answer to such a request was taken back, or a
+      request closed by itself (`closed`: its workflow moved, `expired`: nobody answered it in
+      time). `MishkaAutomation.LevelChange :record` keeps it as an entry of the ledger, inline.
+    * `:workflow_moved`: a `MishkaAutomation.Workflow`'s level changed (raised, lowered, dropped
+      by itself, a raise taken back), or it was paused or archived. `MishkaAutomation.Wait`
+      closes its open request to go up when the request no longer fits (asked from another level,
+      or the workflow is paused or archived) with `:close_level_request`, inline, which writes
+      the ledger's `closed` entry.
     * `:connection_changed`: a `MishkaAutomation.Connection` was added, tested, paused, resumed or
       removed, or its secret or its settings changed
       (`MishkaAutomation.Resources.Changes.ConnectionHistory`). `MishkaAutomation.ConnectionChange
@@ -123,11 +129,18 @@ defmodule MishkaAutomation.Engine.Signals do
 
       argument :kind, :atom,
         default: :created,
-        constraints: [one_of: [:created, :raised, :dropped, :refused, :undone]],
+        constraints: [one_of: [:created, :raised, :dropped, :refused, :undone, :closed, :expired]],
         description: "What happened: made at a level unless an emitter says otherwise."
 
       argument :evidence, :map, description: "The evidence on record at that moment."
       argument :until, :utc_datetime_usec, description: "When a raise ends."
+    end
+
+    signal :workflow_moved do
+      description "A workflow's level changed, or it was paused or archived; its open request to go up closes when it no longer fits."
+      argument :workflow_id, :uuid, allow_nil?: false
+      argument :level, :integer, allow_nil?: false, description: "Its level from then on."
+      argument :state, :atom, allow_nil?: false, description: "Its state from then on."
     end
 
     signal :connection_changed do

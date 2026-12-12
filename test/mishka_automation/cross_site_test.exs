@@ -351,7 +351,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     every: true,
     only_mine: false,
     q: "Every",
-    per_state: 5
+    per_state: 5,
+    workflow_level: 1,
+    workflow_state: :paused
   }
 
   defp args(resource, action, world, which) do

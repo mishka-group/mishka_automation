@@ -10,7 +10,12 @@ defmodule MishkaAutomation.LevelChange do
   refused (`refused`: `from` is the level it stays at, `level` the one it asked for), or the
   answer to a request taken back by its answerer (`undone`: for a raise `from` is the level it
   went up to and `level` the one it is back at, for a refusal both are the level it stays at;
-  `evidence["undoes"]` is the entry it takes back). Each keeps
+  `evidence["undoes"]` is the entry it takes back), or a request to go up that ended by itself:
+  `closed` when its workflow moved (its level changed, or it was paused or archived), `expired`
+  when nobody answered it in time (`from` the level it was asked from, `level` the one it asked
+  for, `evidence["request_id"]` the request; `MishkaAutomation.Resources.Changes.LevelRequestEnded`).
+  Only `created`, `raised` and `dropped` change a level (`MishkaAutomation.Workflow`'s
+  `level_since`). Each keeps
   why, who, the evidence on record at that moment and, for a raise, the day it ends (`until`).
 
   Each row keeps the workflow's name at that moment (`workflow_name`), so a workflow's history
@@ -22,7 +27,8 @@ defmodule MishkaAutomation.LevelChange do
   always leaves its row and a row is never written alone: `:record` passes only as that listener,
   and no person may call it. The ledger is append only: there is no update or destroy action.
 
-  `:ledger` reads one site's raises, drops and refusals (not the level a workflow was made at),
+  `:ledger` reads one site's raises, drops, refusals and requests that closed or expired (not the
+  level a workflow was made at),
   `:master_ledger` every site's (a master on All sites), the newest first, kept by `kind` and found
   by the words of `q` (the workflow's name as the row keeps it, the reason, who). It reads as its workflow does
   (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`), and its workflow is read with
@@ -66,7 +72,10 @@ defmodule MishkaAutomation.LevelChange do
 
     read :ledger do
       description "One site's ledger, the newest first, kept by kind, by who (nobody, with alone) and since a time, and found by words."
-      argument :kind, :atom, constraints: [one_of: [:raised, :dropped, :refused]]
+
+      argument :kind, :atom,
+        constraints: [one_of: [:raised, :dropped, :refused, :closed, :expired]]
+
       argument :q, :string, constraints: [max_length: 120]
       argument :alone, :boolean, default: false
       argument :since, :utc_datetime_usec
@@ -78,7 +87,10 @@ defmodule MishkaAutomation.LevelChange do
     read :master_ledger do
       description "Every site's ledger, the newest first, kept by kind, by who (nobody, with alone) and since a time, and found by words: a master on All sites."
       multitenancy :bypass
-      argument :kind, :atom, constraints: [one_of: [:raised, :dropped, :refused]]
+
+      argument :kind, :atom,
+        constraints: [one_of: [:raised, :dropped, :refused, :closed, :expired]]
+
       argument :q, :string, constraints: [max_length: 120]
       argument :alone, :boolean, default: false
       argument :since, :utc_datetime_usec
@@ -152,7 +164,7 @@ defmodule MishkaAutomation.LevelChange do
       allow_nil? false
       public? true
       default :created
-      constraints one_of: [:created, :raised, :dropped, :refused, :undone]
+      constraints one_of: [:created, :raised, :dropped, :refused, :undone, :closed, :expired]
     end
 
     attribute :evidence, :map do

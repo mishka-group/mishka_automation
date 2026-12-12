@@ -20,6 +20,15 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
       (`MishkaAutomation.Resources.Changes.LevelAnswered`): only a person who may raise levels
       may, up to their ceiling (`MishkaAutomation.Resources.Validations.MayAnswer`,
       `MishkaAutomation.Workflow.Trust.ceiling/2`).
+    * It closes by itself when it no longer fits its workflow: the workflow's level changed (a
+      raise, a lower, a drop, a raise taken back) so it no longer stands at the level the request
+      was asked from, or it was paused or archived (`:workflow_moved`, inline, read with
+      `:stale_level_requests`, closed with `:close_level_request`). A raise taken back puts the
+      workflow back at the level its request was asked from, so the request it opened again
+      stays open. It also ends when nobody answered it in its site's `request_days`
+      (`MishkaAutomation.Workflow.Trust.rule/1`): its `until`, which the `:expire` trigger sweeps.
+      Either way the workflow's history keeps a `closed` or `expired` line
+      (`MishkaAutomation.Resources.Changes.LevelRequestEnded`), and a new request may be asked.
     * `:undo_level_answer` (`:master_undo_level_answer`) takes the answer back, for the person
       who gave it and only for `MishkaAutomation.Workflow.Trust.undo_seconds/0` after: a raise
       goes back down, and the request is open again with its evidence; the ledger keeps the undo
@@ -54,6 +63,33 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
       validate {TenantContext, require_master: true}
       filter expr(purpose == :level and state == :open)
       prepare build(sort: [inserted_at: :asc, id: :asc])
+    end
+
+    read :stale_level_requests do
+      description "A workflow's open request to go up that no longer fits it: asked from another level than `workflow_level`, or the workflow is paused or archived (`workflow_state`). `:workflow_moved` closes it."
+      argument :workflow_id, :uuid, allow_nil?: false
+      argument :workflow_level, :integer, allow_nil?: false
+      argument :workflow_state, :atom, allow_nil?: false
+
+      filter expr(
+               purpose == :level and state == :open and workflow_id == ^arg(:workflow_id) and
+                 (^arg(:workflow_state) in [:paused, :archived] or
+                    fragment("(?->>'from')::integer", decision) != ^arg(:workflow_level))
+             )
+
+      pagination keyset?: true, required?: false
+    end
+
+    update :close_level_request do
+      description "Its workflow moved (`:workflow_moved`): the request closes, and the workflow's history says why."
+      require_atomic? false
+      argument :workflow_level, :integer, allow_nil?: false
+      argument :workflow_state, :atom, allow_nil?: false
+      validate attribute_equals(:purpose, :level)
+      validate attribute_equals(:state, :open)
+      change set_attribute(:state, :cancelled)
+      emit MishkaAutomation.Engine.Signals, :level_changed, dynamic?: true
+      change {MishkaAutomation.Resources.Changes.LevelRequestEnded, how: :closed}
     end
 
     update :put_evidence do
@@ -112,6 +148,13 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
   end
 
   policies do
+    bypass [
+      action([:stale_level_requests, :close_level_request]),
+      signal_in(MishkaAutomation.Engine.Signals, :workflow_moved)
+    ] do
+      authorize_if always()
+    end
+
     bypass action(:level_requests) do
       forbid_unless {AccessPermissions, permissions: @areas}
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
