@@ -341,6 +341,14 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     assert has_element?(view, "#trigger-window form")
   end
 
+  test "the form says By hand is always on and does not offer it as a choice", ctx do
+    view = open(ctx)
+    html = view |> element("[data-testid=triggers-add]") |> render_click()
+
+    assert html =~ "By hand is always on"
+    refute has_element?(view, "#trigger-window input[value=manual]")
+  end
+
   test "the form closes at once with nothing typed, and asks first when it holds changes", ctx do
     view = open(ctx)
     view |> element("[data-testid=triggers-add]") |> render_click()

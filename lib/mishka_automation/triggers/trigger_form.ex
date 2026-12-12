@@ -79,6 +79,13 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
 
           ui do
             label fn -> dgettext("mishka_gervaz", "What starts it?") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "By hand is always on: anyone who may run it can press Run now. Add a trigger for what else starts it."
+              )
+            end
           end
         end
 
