@@ -122,7 +122,6 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **Try it** (tool page): a toast only. Real once the MCP hub can call a tool once, as a dry run or for real. `live/admin/dashboard/library/tool.ex`
 - [ ] **Connect a tool server**: a toast only. Real once the MCP hub connects outside servers. `live/admin/dashboard/library/index.ex`
 - [ ] **Recent runs of a step type follow new runs live:** the gervaz table reads on open and on Load more only; StepRun publishes no `created`/`updated` topics and the page attaches no gervaz realtime. `resources/__fragments/step_run_admin.ex`, `live/admin/dashboard/library/step_type.ex` (#167)
-- [ ] **A hook row opens its drawer from a button in the cell:** gervaz tables draw a row `path` only, not a row `event`. Move to `row do event "open_hook" ... end` once mishka-group/mishka_gervaz#69 ships. `resources/step_type_hook.ex`, `step_type/parts.ex` `hook_cell/1`
 
 ## People
 

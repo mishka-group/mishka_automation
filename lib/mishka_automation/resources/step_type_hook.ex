@@ -7,8 +7,8 @@ defmodule MishkaAutomation.StepTypeHook do
   "Hooks on this step type" of One step type's Hooks tab (#63) as a gervaz table: every act around
   a step of the type, in the order it runs (`MishkaAutomationWeb.StepType.Tabs.Hooks.places/1`):
   the engine's own acts, then the plugins mishka_installer holds on each step event by priority,
-  with the step type itself as the step. A hook's name opens the page's hook drawer (`"open_hook"`
-  with its `place` and `index`).
+  with the step type itself as the step. A row opens the page's hook drawer (`"open_hook"` with its
+  `place` and `index`).
 
   It keeps nothing: its read (`Ash.DataLayer.Simple`) reads the engine's list and mishka_installer's
   registry in the LiveView's own process (gervaz's `read_in_process`). The list changes only when a
@@ -44,12 +44,17 @@ defmodule MishkaAutomation.StepTypeHook do
         end
       end
 
+      row do
+        event "open_hook"
+        payload fn record -> %{place: record.place, index: record.index} end
+      end
+
       columns do
         default_sort position: :asc
 
         column :label do
           static true
-          requires [:id, :label, :from, :place, :index]
+          requires [:id, :label, :from]
           label fn -> dgettext("mishka_gervaz", "Plugin and hook") end
           render &Parts.hook_cell/1
         end

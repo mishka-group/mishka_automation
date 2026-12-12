@@ -323,7 +323,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=step-type-place-before]", "3 hooks")
 
     view
-    |> element("[data-testid=step-type-hook-row]", "Call a web address")
+    |> element(~s|[id^=step-type-hooks-] [data-role="gervaz-row-button"]|, "Call a web address")
     |> render_click()
 
     assert has_element?(view, "[data-testid=step-type-hook-can]", "It is the step")

@@ -318,27 +318,17 @@ defmodule MishkaAutomationWeb.StepType.Parts do
     """
   end
 
-  @doc "A hook's cell (`MishkaAutomation.StepTypeHook`): its name, which opens the hook drawer, and where it comes from."
+  @doc "A hook's cell (`MishkaAutomation.StepTypeHook`): its name and where it comes from."
   def hook_cell(record) do
     assigns = %{record: record}
 
     ~H"""
-    <button
-      type="button"
-      phx-click="open_hook"
-      phx-value-place={@record.place}
-      phx-value-index={@record.index}
-      class="flex w-full min-w-0 cursor-pointer flex-col gap-0.5 border-0 bg-transparent p-0 text-start"
-      data-testid="step-type-hook-row"
-    >
-      <span class={[
-        "truncate text-xs font-semibold text-[#4f4bcc] hover:underline",
-        Components.mono_font()
-      ]}>
+    <span class="flex min-w-0 flex-col gap-0.5" data-testid="step-type-hook-row">
+      <span class={["truncate text-xs font-semibold text-[#17161a]", Components.mono_font()]}>
         {@record.label}
       </span>
       <span class="truncate text-[11px] font-medium text-[#8a877f]">{@record.from}</span>
-    </button>
+    </span>
     """
   end
 
