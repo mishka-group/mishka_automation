@@ -133,6 +133,10 @@ defmodule MishkaAutomation.StepTypeField do
         type :load_more
         page_size 20
         max_page_size 100
+
+        ui do
+          show_total false
+        end
       end
 
       empty_state message:
@@ -157,7 +161,7 @@ defmodule MishkaAutomation.StepTypeField do
 
       pagination offset?: true,
                  required?: false,
-                 countable: true,
+                 countable: false,
                  default_limit: 20,
                  max_page_size: 100
 

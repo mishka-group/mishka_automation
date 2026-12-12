@@ -83,6 +83,10 @@ defmodule MishkaAutomation.StepTypeHook do
         type :load_more
         page_size 20
         max_page_size 100
+
+        ui do
+          show_total false
+        end
       end
 
       empty_state message: dgettext_noop("mishka_gervaz", "No hook acts around this step type."),
@@ -105,7 +109,7 @@ defmodule MishkaAutomation.StepTypeHook do
 
       pagination offset?: true,
                  required?: false,
-                 countable: true,
+                 countable: false,
                  default_limit: 20,
                  max_page_size: 100
 
