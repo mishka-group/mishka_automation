@@ -138,6 +138,7 @@ The people, their roles, what they made, the runs they started, the cards they a
 - [ ] **Median answer time** (one person's Answers in tile): read from the cards they answered in memory. Move it into one SQL `percentile_cont` once the deck keeps many answers per person. `lib/mishka_automation_web/people/page.ex` `answer_time/2`
 - [ ] **Bots as accounts** (the top number, "Bots act as accounts", "Bots they answer for"): sample bots whose owners are the table's people in turn. Real once Automation has bots with an owner. `people/sample.ex` `bot_count/0`, `bots/1`, `bots_of/2`
 - [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1`
+- [ ] **Counts of the People list in SQL** (the stats, "Cards waiting · on N people" and each row's waiting count): `Page.top/2` reads every person, every role and every open card of the site and matches cards to people in memory on each live refresh (at most every 2 s). Fine for a few hundred people; for thousands, count in SQL (aggregates on the roster) and read only the rows shown. `lib/mishka_automation_web/people/page.ex` `top/2`, `lib/mishka_automation/people/roster.ex` `waiting/1`, `waits_for?/3`
 - [ ] **Bots and notes in Made**: the Made column and the Made by them tab list workflows only; the design's bot and note chips wait for bots and notes. `people/parts.ex` `made_chips/1`
 
 ## Overview
