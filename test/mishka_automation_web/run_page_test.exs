@@ -38,7 +38,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
   require Ash.Query
 
   alias MishkaAutomation.{RunEvent, StepRun}
-  alias MishkaAutomation.Test.Work
+  alias MishkaAutomation.Test.{StaleVersion, Work}
   alias MishkaAutomationWeb.Control.Trace
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show
   alias MishkaCmsCore.Test.Installer
@@ -203,6 +203,25 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     assert tried.sandbox
     assert tried.input["topic"] == "refunds"
+  end
+
+  test "Run again of a live version that no longer builds says why, and starts nothing", ctx do
+    run = run!(ctx)
+    run.workflow_id |> MishkaAutomation.get_workflow!(ctx.opts) |> StaleVersion.make!()
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    view |> element("[data-testid=run-again]") |> render_click()
+
+    ExUnit.CaptureLog.capture_log(fn ->
+      view |> form("#run-again-form-1-form") |> render_submit()
+    end)
+
+    assert has_element?(view, "#run-again-form-1-form [role=alert]", StaleVersion.refusal())
+
+    assert [_only] =
+             MishkaAutomation.Run
+             |> Ash.Query.filter(workflow_id == ^run.workflow_id)
+             |> Ash.read!(ctx.opts)
   end
 
   test "Try in the sandbox fills Stand-in outputs with this run's answers; Run again has none",

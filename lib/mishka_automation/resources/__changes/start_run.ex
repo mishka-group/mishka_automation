@@ -15,7 +15,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   as a never-published one's does; a run that is not in the sandbox is refused, so the draft never
   acts outside. Before anything is written, the checks before a
   start (`MishkaAutomation.Engine.BeforeStart`: the site switch, plugins) may
-  refuse it with their sentence.
+  refuse it with their sentence. A live version that no longer builds (its stored definition
+  holds what this release of Automation does not read) refuses with a sentence that asks to
+  publish the workflow again, and logs one warning naming the workflow, the version and why.
 
   Stand-in answers (`stand_ins`, a step id to `%{"outcome" => ..., "output" => ...}`) are taken
   only by a sandbox run. Each names a step of the definition and one of its step type's outcomes
@@ -45,6 +47,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Logger
+
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Actions.Fire
   alias MishkaAutomation.Schema
@@ -66,7 +70,8 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     with {:ok, workflow} <- workflow(workflow_id, changeset, context),
          {:ok, stored, version_id} <- pinned(workflow, sandbox, draft?),
          :ok <- before_start(workflow, changeset, context, sandbox),
-         {:ok, definition} <- stored |> build(version_id, workflow) |> built(stored),
+         {:ok, definition} <-
+           stored |> build(version_id, workflow) |> built(stored, version_id, workflow),
          defaults = Defaults.get(workflow.site_id),
          {:ok, key, entry} <- start_key(definition, changeset),
          {:ok, input} <-
@@ -271,9 +276,9 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         outcomes: Enum.join(outcomes, ", ")
       )
 
-  defp built({:ok, definition}, _stored), do: {:ok, definition}
+  defp built({:ok, definition}, _stored, _version_id, _workflow), do: {:ok, definition}
 
-  defp built({:error, errors}, stored) do
+  defp built({:error, errors}, stored, version_id, workflow) do
     case missing_type(errors, stored) do
       %{} = step ->
         message =
@@ -285,8 +290,19 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
         {:error, :workflow_id, message}
 
-      nil ->
+      nil when is_nil(version_id) ->
         {:error, :workflow_id, gettext("Its draft has problems; fix them in the builder first.")}
+
+      nil ->
+        Logger.warning(
+          "workflow #{workflow.id} started nothing: its live version #{version_id} does not build: " <>
+            inspect(errors, limit: 8)
+        )
+
+        {:error, :workflow_id,
+         gettext(
+           "Its live version can no longer be read. Open it in the builder and publish it again."
+         )}
     end
   end
 

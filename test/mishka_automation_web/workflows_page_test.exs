@@ -1148,6 +1148,23 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert under.("count") == ["Count must be a whole number."]
     end
 
+    test "a live version that no longer builds is said in the window, and starts nothing", ctx do
+      ctx |> workflow("Digest") |> MishkaAutomation.Test.StaleVersion.make!()
+      view = ctx.conn |> open() |> press_run()
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        view |> form("[id^=run-form] form") |> render_submit()
+      end)
+
+      assert has_element?(
+               view,
+               "#run-window [role=alert]",
+               MishkaAutomation.Test.StaleVersion.refusal()
+             )
+
+      assert MishkaAutomation.list_runs!(opts(ctx)) == []
+    end
+
     test "Cancel closes it at once, and asks first once something was typed", ctx do
       view = open_run(ctx)
       view |> element("[data-testid=run-cancel]") |> render_click()

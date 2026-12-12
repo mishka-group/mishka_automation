@@ -144,6 +144,34 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(view, "[data-testid=workflow-version-chip]", "v1 live")
   end
 
+  test "Run now whose live version no longer builds says why in its window, with one warning",
+       ctx do
+    workflow = live!(ctx)
+
+    MishkaAutomation.Test.StaleVersion.make!(workflow)
+
+    view = open(ctx.conn, workflow)
+    view |> element("[data-testid=workflow-run-now]") |> render_click()
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        view
+        |> form("#workflow-run-window form")
+        |> render_submit(%{"form" => %{"input" => %{"input" => "x"}}})
+      end)
+
+    assert has_element?(
+             view,
+             "#workflow-run-window [role=alert]",
+             MishkaAutomation.Test.StaleVersion.refusal()
+           )
+
+    assert MishkaAutomation.list_runs!(ctx.opts) == []
+    assert [_one] = Regex.scan(~r/\[warning\]/, log)
+    assert log =~ "its live version #{workflow.live_version_id} does not build"
+    refute log =~ "[error]"
+  end
+
   test "Try it opens Run now with the sandbox on", ctx do
     workflow = draft!(ctx)
     view = open(ctx.conn, workflow)
