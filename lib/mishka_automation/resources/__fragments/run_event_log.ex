@@ -24,7 +24,9 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
   table, drawn by `MishkaGervaz.Table.Web.FilterBar` in the look of
   `MishkaAutomationWeb.Templates.EventLog`: the page lists the lines itself (a stream keyed by
   `seq`, paged by keyset), so the table is never drawn. Each filter sets the read's argument of its
-  name, as the page's own read does.
+  name, as the page's own read does. The site is a combobox over the active sites
+  (`MishkaAutomationWeb.Pickers.sites/2`) that searches by name as it is typed and reads 15 at a
+  time with "Load more", since a master may hold many sites; empty, it reads every site.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -115,10 +117,21 @@ defmodule MishkaAutomation.Resources.Fragments.RunEventLog do
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :by, value) end
         end
 
-        filter :site, :select do
+        filter :site, :relation do
           restricted true
-          options &MishkaAutomationWeb.Control.Page.site_options/0
+          resource MishkaCmsCore.Runtime.Site
+          mode :search
+          display_field :name
+          search_field :name
+          min_chars 1
+          page_size 15
+          load &MishkaAutomationWeb.Pickers.sites/2
           apply fn query, value, _assigns -> Ash.Query.set_argument(query, :site_id, value) end
+
+          ui do
+            placeholder &MishkaAutomationWeb.Control.Page.all_sites/0
+            extra %{clearable: true}
+          end
         end
       end
 

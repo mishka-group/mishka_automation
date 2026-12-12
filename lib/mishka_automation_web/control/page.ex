@@ -585,16 +585,13 @@ defmodule MishkaAutomationWeb.Control.Page do
   end
 
   @doc """
-  The sites a master on All sites picks the log's lines of, by name: `{name, id}`, read from the
-  core's cache of active sites (no query). The log's `site` filter
-  (`MishkaAutomation.Resources.Fragments.RunEventLog`).
+  What a master's empty site pick reads, "All N sites", N the active sites the core keeps in memory
+  (no query): the log's `site` filter (`MishkaAutomation.Resources.Fragments.RunEventLog`) and the
+  map's site pick (`MishkaAutomationWeb.Control.SitePick`).
   """
-  @spec site_options() :: [{String.t(), String.t()}]
-  def site_options do
-    SiteState.get_active_sites()
-    |> Enum.map(&{&1.name, &1.id})
-    |> Enum.sort_by(&elem(&1, 0))
-  end
+  @spec all_sites() :: String.t()
+  def all_sites,
+    do: gettext("All %{count} sites", count: length(SiteState.get_active_sites()))
 
   @doc "What a row of the log loads beside the line itself."
   @spec log_loads() :: [atom()]

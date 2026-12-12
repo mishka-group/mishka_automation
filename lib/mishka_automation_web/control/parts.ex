@@ -205,7 +205,9 @@ defmodule MishkaAutomationWeb.Control.Parts do
   The live map: the focus chips and the picks, the column heads, the boxes and their lines
   (`map`, `MishkaAutomationWeb.Control.Map.layout/2`), and the legend. `focus` is the focus the
   address names, `events` the box whose events the log shows, `picks` the selects (`%{name:,
-  label:, value:, options:, hot:}`), `held` the page's `@live_held`.
+  label:, value:, options:, hot:}`), `site_pick` a master's site pick before them
+  (`%{current_user:, chosen:}`, drawn by `MishkaAutomationWeb.Control.SitePick`; `nil` for a site
+  admin), `held` the page's `@live_held`.
 
   Below 1420px the map keeps its desktop shape: the column heads and the canvas are drawn
   `map_width/0` wide inside a box that scrolls by touch, drags with a mouse and zooms (the core's
@@ -220,6 +222,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   attr(:focus_label, :string, default: nil)
   attr(:events, :string, default: nil)
   attr(:picks, :list, default: [])
+  attr(:site_pick, :map, default: nil)
   attr(:links, :integer, required: true)
   attr(:held, :any, default: nil)
   attr(:zoom, :any, default: "fit")
@@ -279,6 +282,13 @@ defmodule MishkaAutomationWeb.Control.Parts do
           />
         </span>
         <span class="flex-[1_1_12px]"></span>
+        <.live_component
+          :if={@site_pick}
+          module={MishkaAutomationWeb.Control.SitePick}
+          id="control-pick-site"
+          current_user={@site_pick.current_user}
+          chosen={@site_pick.chosen}
+        />
         <form
           :for={pick <- @picks}
           id={"control-pick-#{pick.name}"}
@@ -910,7 +920,6 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp tip_place(false, false), do: "bottom: 100%; left: 0"
   defp tip_place(false, true), do: "bottom: 100%; right: 0"
 
-  defp pick_width("site"), do: "min-w-[136px]"
   defp pick_width("team"), do: "min-w-[131px]"
   defp pick_width(_project), do: "min-w-[101px]"
 

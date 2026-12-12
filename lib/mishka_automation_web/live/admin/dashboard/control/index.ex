@@ -851,13 +851,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   def handle_event("sheet", %{"box" => box}, socket) when byte_size(box) <= 120,
     do: {:noreply, assign(socket, :sheet, box)}
 
-  def handle_event("pick", %{"site" => site}, socket) do
-    case AdminSite.keep(socket.assigns.current_user, site) do
-      :ok -> {:noreply, push_navigate(socket, to: Routes.control_path(), replace: true)}
-      _refused -> {:noreply, socket}
-    end
-  end
-
   def handle_event("pick", %{"project" => ""}, socket), do: patch(socket, %{"focus" => nil})
 
   def handle_event("pick", %{"project" => id}, socket),
@@ -1051,7 +1044,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         focus_label: focus_label(graph, focus),
         box_label: box_label(graph, socket.assigns.filters.box),
         vitals: vitals(data, socket.assigns),
-        picks: picks(graph, focus, socket.assigns),
+        picks: picks(graph, focus),
+        site_pick: site_pick(socket.assigns),
         head: head_words(data, graph, socket.assigns)
       }
     )
@@ -1265,7 +1259,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   defp waiting_note(_deck), do: gettext("No end time")
 
-  defp picks(graph, focus, assigns) do
+  defp picks(graph, focus) do
     projects =
       for node <- graph.nodes,
           node.col == 1,
@@ -1287,45 +1281,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         _other -> ""
       end
 
-    site_pick(assigns) ++
-      [
-        %{
-          name: "project",
-          label: gettext("Project"),
-          value: project,
-          options: [{"", gettext("Any project")} | projects],
-          hot: project != ""
-        },
-        %{
-          name: "team",
-          label: gettext("Team or bot"),
-          value: team,
-          options: [{"", gettext("Any team or bot")} | teams],
-          hot: team != ""
-        }
-      ]
+    [
+      %{
+        name: "project",
+        label: gettext("Project"),
+        value: project,
+        options: [{"", gettext("Any project")} | projects],
+        hot: project != ""
+      },
+      %{
+        name: "team",
+        label: gettext("Team or bot"),
+        value: team,
+        options: [{"", gettext("Any team or bot")} | teams],
+        hot: team != ""
+      }
+    ]
   end
 
   defp site_pick(%{current_user: user} = assigns) do
     case AdminSite.master?(user) do
       true ->
-        sites = SiteState.get_active_sites() |> Enum.sort_by(& &1.name)
-
-        [
-          %{
-            name: "site",
-            label: gettext("Site"),
-            value: (assigns.all_sites && "all") || user.site_id,
-            options: [
-              {"all", gettext("All %{count} sites", count: length(sites))}
-              | Enum.map(sites, &{&1.id, &1.name})
-            ],
-            hot: false
-          }
-        ]
+        %{current_user: user, chosen: (assigns.all_sites && AdminSite.all()) || user.site_id}
 
       false ->
-        []
+        nil
     end
   end
 

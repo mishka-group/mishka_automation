@@ -9,8 +9,10 @@ defmodule MishkaAutomationWeb.Templates.EventLog do
   them with `MishkaGervaz.Table.Web.FilterBar` and lists the lines itself (a stream keyed by
   `seq`, paged by keyset, held while paused), so this template draws only `render_filters/1`: the
   search in the log's mono type with its glass, "Done by", and, for a master on All sites, the
-  site of the event, "All N sites" first. On a phone the bar is hidden, as the design's phone log
-  shows no filters. `render/1` and `render_item/1` draw nothing: the lines are the page's.
+  site of the event: gervaz's combobox (`MishkaGervaz.Table.Types.Filter.Relation`), which reads
+  "All N sites" while empty, searches the sites as it is typed, pages them with "Load more" and
+  clears with its ×. On a phone the bar is hidden, as the design's phone log shows no filters.
+  `render/1` and `render_item/1` draw nothing: the lines are the page's.
 
   Every control has a `data-testid`; the form keeps the id `control-filters`, so LiveView
   restores it after a reconnect.
@@ -19,6 +21,8 @@ defmodule MishkaAutomationWeb.Templates.EventLog do
   use MishkaCmsCoreWeb.TableTemplate
 
   alias MishkaAutomationWeb.Components
+  alias MishkaGervaz.Table.Templates.Shared
+  alias MishkaGervaz.Table.Types.Filter.Relation
 
   @field "mk-field h-9 cursor-pointer rounded-[11px] border border-[#ecebe6] bg-white px-2.5 " <>
            "text-xs font-semibold text-[#3a382f] outline-none"
@@ -54,9 +58,9 @@ defmodule MishkaAutomationWeb.Templates.EventLog do
       assign(assigns,
         q: Map.get(values, :q, ""),
         by: Map.get(values, :by, ""),
-        site: Map.get(values, :site, ""),
+        site: Map.get(values, :site),
         by_filter: filters[:by],
-        site_filter: filters[:site],
+        site_filter: site_filter(filters[:site], assigns),
         field: @field
       )
 
@@ -105,27 +109,30 @@ defmodule MishkaAutomationWeb.Templates.EventLog do
           {label}
         </option>
       </select>
-      <select
+      <div
         :if={@site_filter}
-        name="site"
+        class="w-[220px] max-[1100px]:w-[180px]"
         aria-label={gettext("Site of the event")}
-        class={@field}
         data-testid="control-event-site"
       >
-        <option value="" selected={@site == ""}>
-          {gettext("All %{count} sites", count: length(options(@site_filter)))}
-        </option>
-        <option
-          :for={{label, value} <- options(@site_filter)}
-          value={value}
-          selected={@site == value}
-        >
-          {label}
-        </option>
-      </select>
+        {Relation.render_input(@site_filter, @site, @static.ui_adapter)}
+      </div>
     </form>
     """
   end
+
+  defp site_filter(nil, _assigns), do: nil
+
+  defp site_filter(filter, %{state: state, static: static, myself: myself}) do
+    [merged] = Shared.merge_relation_filter_state([filter], state.relation_filter_state || %{})
+
+    merged
+    |> plain()
+    |> Map.merge(%{myself: myself, table_id: static.id, input_id: "control-event-site-input"})
+  end
+
+  defp plain(%_{} = filter), do: Map.from_struct(filter)
+  defp plain(filter), do: filter
 
   defp options(%{options: options}) when is_list(options),
     do: Enum.map(options, fn {label, value} -> {to_string(label), to_string(value)} end)
