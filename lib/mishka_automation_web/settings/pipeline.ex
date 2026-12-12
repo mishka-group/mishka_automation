@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Settings.Pipeline, as: SitePipeline
-  alias MishkaAutomationWeb.Components
+  alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Settings.Frame
   alias MishkaGervaz.Toast
 
@@ -172,10 +172,14 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
 
         socket
 
-      %{installer_off?: true} ->
+      %{installer_off?: true} = hook ->
         Toast.send_toast(
           :info,
-          gettext("The installer stopped this hook for every site. Turn it on there first.")
+          gettext(
+            "The installer stopped this hook on the server, for every site, so it cannot be turned on here. Whoever runs the server starts it again; its plugin's page shows its state."
+          ),
+          navigate: Routes.plugin_path(hook.plugin),
+          link_label: gettext("Open its plugin")
         )
 
         socket
