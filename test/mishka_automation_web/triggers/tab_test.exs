@@ -71,10 +71,10 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
            )
   end
 
-  test "the builder's trigger and the By hand card are drawn, with the count", ctx do
+  test "the builder's trigger and the By hand card are drawn, and the count holds both", ctx do
     view = open(ctx)
 
-    assert has_element?(view, "[data-testid=record-tabs-triggers-count]", "1")
+    assert has_element?(view, "[data-testid=record-tabs-triggers-count]", "2")
     assert has_element?(view, "[data-testid=trigger-from-builder]")
     assert has_element?(view, "[data-testid=trigger-code]", "0 2 * * * · Etc/UTC")
     assert has_element?(view, "[data-testid=trigger-edit-builder]")
@@ -100,6 +100,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     assert has_element?(view, "[data-testid=trigger-from-builder]")
     assert has_element?(view, "[data-testid=trigger-always-on]", "always on")
+    assert has_element?(view, "[data-testid=record-tabs-triggers-count]", "1")
     refute has_element?(view, "[data-testid=trigger-switch]")
     refute has_element?(view, "[data-testid=trigger-by-hand]")
   end

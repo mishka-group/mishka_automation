@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Fragments.WorkflowTriggers do
   @moduledoc """
   A `MishkaAutomation.Workflow`'s live triggers (`MishkaAutomation.Trigger`): `triggers`, how many
-  it has (`trigger_count`, the Triggers tab's number), and the copy of its builder trigger card
+  it has (`trigger_count`), the Triggers tab's number (`shown_trigger_count`: a workflow can always
+  be run by hand, so By hand counts as one when no trigger of its own is By hand), and the copy of its builder trigger card
   onto its builder row each time it goes live (`MishkaAutomation.Resources.Changes.SyncTriggers`).
   """
 
@@ -39,6 +40,23 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTriggers do
       public? true
       authorize? false
       description "How many triggers it has, the builder's included."
+    end
+
+    exists :by_hand_trigger, :triggers do
+      public? true
+      authorize? false
+      filter expr(type == "manual")
+      description "Whether one of its triggers is By hand."
+    end
+  end
+
+  calculations do
+    calculate :shown_trigger_count,
+              :integer,
+              expr(if by_hand_trigger, do: trigger_count, else: trigger_count + 1) do
+      public? true
+
+      description "The Triggers tab's number: its triggers, and the always-on By hand when none of them is By hand."
     end
   end
 end
