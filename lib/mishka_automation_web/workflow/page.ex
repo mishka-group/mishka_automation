@@ -828,6 +828,19 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     end
   end
 
+  @doc """
+  Why it may not ask to go up, in one text: the evidence's line and each part of the rule still
+  missing; `nil` when it may ask. The disabled "Ask to go up" shows it on hover, and its toast
+  says it.
+  """
+  @spec why_not(map()) :: String.t() | nil
+  def why_not(%{ask?: true}), do: nil
+
+  def why_not(%{text: text, checks: checks}) do
+    missing = for %{met?: false, text: line} <- checks, do: line
+    Enum.join([text | missing], " ")
+  end
+
   defp tone(why) when why in [:failing, :failed], do: :bad
   defp tone(why) when why in [:top, :asked], do: :ok
   defp tone(why) when why in [:runs, :in_a_row], do: :warn

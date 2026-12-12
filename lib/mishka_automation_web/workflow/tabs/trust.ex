@@ -106,6 +106,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                 variant={:primary}
                 phx-click="raise"
                 class={!@evidence.ask? && "opacity-50"}
+                title={Page.why_not(@evidence)}
                 data-testid="trust-raise"
                 data-ready={to_string(@evidence.ask?)}
               >
