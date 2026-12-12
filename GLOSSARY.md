@@ -545,6 +545,18 @@ What one caller may find in one group, read again on every call (`MishkaAutomati
 a convenience, never the wall; the action's own policy is.
 _Avoid_: registry, tool list
 
+**Fixed inputs**:
+Inputs a hub tool always sends and a caller cannot change (`MishkaAutomation.Hub.Tool`'s `fixed`):
+left out of what `describe_tool` shows, put over what the caller sent. `workflows.dry_run` is
+`Run :start` with `sandbox` and `draft` fixed.
+_Avoid_: defaults (a caller can change a default), presets
+
+**Reads-only group**:
+A tool group that offers only the tools that read, whatever its tools say
+(`MishkaAutomation.Hub.Group`'s `reads_only`): the `account` group of site users, so a buyer's key
+never changes anything.
+_Avoid_: safe group, read-only key (the key is the client's own switch)
+
 **Hub client**:
 One thing that may connect to the hub (`MishkaAutomation.HubClient`): an access key or an
 agent's sign-in. It is one user on one site, for one tool group, read only unless a master made
