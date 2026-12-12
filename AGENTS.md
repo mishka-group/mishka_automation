@@ -58,6 +58,9 @@ release, that package is released first.
 - Once per clone: `git config core.hooksPath .githooks` (format and credo on staged Elixir files).
 - Local development runs inside the Mishka CMS host, with this repo linked in its `__extensions/`.
   Local config and local `mix.exs` lines of the host are never committed.
+- Every link given to the owner, whether in a message, a handoff, an issue or an artifact, uses
+  `http://localhost:<port>` (for example `http://localhost:4030/auth?master_user=true`), never
+  `127.0.0.1`. An agent may still use `127.0.0.1` inside its own browser to keep sign-ins apart.
 
 ## Working in parallel
 
