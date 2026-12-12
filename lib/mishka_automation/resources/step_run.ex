@@ -33,6 +33,7 @@ defmodule MishkaAutomation.StepRun do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
+      MishkaAutomation.Resources.Fragments.StepRunAdmin,
       # Track B
       MishkaAutomation.Resources.Fragments.StepRunKept
     ]
@@ -296,6 +297,16 @@ defmodule MishkaAutomation.StepRun do
       AshOban.Checks.AshObanInteraction
     ] do
       authorize_if always()
+    end
+
+    bypass action(:of_step_type) do
+      forbid_unless expr(site_id == ^actor(:site_id))
+
+      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
+                    permissions: [
+                      "admin:dashboard:automation:library",
+                      "admin:dashboard:automation:workflow"
+                    ]}
     end
 
     bypass [action_type(:read), signal_in(Signals, :branch_ended)] do

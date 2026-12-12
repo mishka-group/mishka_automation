@@ -43,6 +43,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
   alias MishkaAutomation.StepType
   alias MishkaAutomation.StepType.Page.Fields
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Test.Installer
   alias MishkaCmsCoreWeb.Live.Admin.PageParts
 
@@ -138,7 +139,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
        ctx do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=runs")
     render_async(view)
-    assert has_element?(view, "[data-testid=step-type-runs-empty]")
+    assert has_element?(view, "[id^=step-type-runs-]", "No run used it yet.")
 
     workflow =
       %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}
@@ -165,43 +166,118 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     render_async(view)
 
     assert [_one] = runs(view)
+    assert has_element?(view, "[data-testid=step-type-run]", "##{run.number}")
+    assert has_element?(view, "[id^=step-type-runs-]", "Pause")
+    assert has_element?(view, ~s([id^=step-type-runs-] a[href="#{Routes.run_path(run.id)}"]))
+    refute render(view) =~ "There"
+  end
 
-    assert has_element?(
-             view,
-             ~s([data-testid=step-type-run][href="#{MishkaAutomationWeb.Routes.run_path(run.id)}"]),
-             "Pause"
-           )
+  test "Recent runs reads a page of twenty and the next page on Load more", ctx do
+    workflow =
+      %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}
+      |> published_workflow!(ctx.opts)
 
-    refute has_element?(view, "[data-testid=step-type-runs-more]")
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
 
-    for n <- 1..12 do
-      MishkaAutomation.Repo.query!(
-        """
-        INSERT INTO mishka_automation_step_runs
-          (id, site_id, run_id, step_id, type, visit, attempt, key, execution_id, state, inserted_at)
-        VALUES (gen_random_uuid(), $1, $2, $3, 'delay', 1, 1, $3, $3, 'succeeded',
-          (now() AT TIME ZONE 'UTC') - make_interval(mins => $4))
-        """,
-        [Ecto.UUID.dump!(ctx.site.id), Ecto.UUID.dump!(run.id), "older_#{n}", n]
-      )
-    end
+    for n <- 1..21, do: insert_step_run!(ctx.site, run, "older_#{n}", n)
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=runs")
     render_async(view)
-    assert length(runs(view)) == 12
+    assert length(runs(view)) == 20
     assert has_element?(view, "[data-testid=step-type-run-took]", "—")
 
-    view |> element("[data-testid=step-type-runs-more]") |> render_click()
+    view |> element("[id^=step-type-runs-] button", "Load More") |> render_click()
     render_async(view)
-    assert length(runs(view)) == 13
-    refute has_element?(view, "[data-testid=step-type-runs-more]")
+    assert length(runs(view)) == 22
+    refute has_element?(view, "[id^=step-type-runs-] button", "Load More")
   end
 
-  defp runs(view) do
+  test "Recent runs and Used by are read by the library area alone", ctx do
+    workflow =
+      %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}
+      |> published_workflow!(ctx.opts)
+
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+
+    conn = narrow_conn(ctx.site, ["admin:dashboard:automation:library"])
+
+    {:ok, view, _html} = live(conn, "#{@root}/delay?tab=runs")
+    render_async(view)
+    assert has_element?(view, ~s([id^=step-type-runs-] a[href="#{Routes.run_path(run.id)}"]))
+  end
+
+  describe "a master on All sites" do
+    setup do
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      %{master_conn: log_in(build_conn_for_host(), master)}
+    end
+
+    test "is asked to pick a site on Recent runs, with no empty state", ctx do
+      {:ok, view, _html} = live(ctx.master_conn, "#{@root}/delay?tab=runs")
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=step-type-runs-pick-site]")
+      refute has_element?(view, "[id^=step-type-runs-]")
+      refute render(view) =~ "No run used it yet"
+    end
+
+    test "is asked to pick a site on Used by, with no empty state", ctx do
+      {:ok, view, _html} = live(ctx.master_conn, "#{@root}/http?tab=used")
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=step-type-used-pick-site]")
+      refute has_element?(view, "[id^=step-type-used-]")
+      refute render(view) =~ "No workflow uses it"
+    end
+  end
+
+  test "Used by pages twenty workflows at a time, each opening its workflow", ctx do
+    for n <- 1..20 do
+      create_workflow!(
+        %{
+          project_id: ctx.project.id,
+          draft: draft("Digest #{n}", "http", %{"url" => "https://example.com"})
+        },
+        ctx.opts
+      )
+    end
+
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=used")
+    render_async(view)
+    assert length(used(view)) == 20
+
+    view |> element("[id^=step-type-used-] button", "Load More") |> render_click()
+    render_async(view)
+    assert length(used(view)) == 21
+
+    assert has_element?(
+             view,
+             ~s([id^=step-type-used-] a[href="#{Routes.workflow_path(ctx.workflow.id)}"])
+           )
+  end
+
+  defp insert_step_run!(site, run, key, minutes_ago) do
+    MishkaAutomation.Repo.query!(
+      """
+      INSERT INTO mishka_automation_step_runs
+        (id, site_id, run_id, step_id, type, visit, attempt, key, execution_id, state, inserted_at)
+      VALUES (gen_random_uuid(), $1, $2, $3, 'delay', 1, 1, $3, $3, 'succeeded',
+        (now() AT TIME ZONE 'UTC') - make_interval(mins => $4))
+      """,
+      [Ecto.UUID.dump!(site.id), Ecto.UUID.dump!(run.id), key, minutes_ago]
+    )
+  end
+
+  defp runs(view), do: testids(view, "step-type-run")
+  defp used(view), do: testids(view, "step-type-used-row")
+
+  defp testids(view, testid) do
     view
     |> render()
     |> LazyHTML.from_fragment()
-    |> LazyHTML.query("[data-testid=step-type-run]")
+    |> LazyHTML.query("[data-testid=#{testid}]")
     |> Enum.to_list()
   end
 
@@ -406,7 +482,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/seo.titles?tab=used")
     render_async(view)
-    assert has_element?(view, "[data-testid=step-type-used-row]", "Cannot publish")
+    assert has_element?(view, "[data-testid=step-type-used-state]", "Cannot publish")
   end
 
   test "another extension adds a fact and a tab", ctx do
