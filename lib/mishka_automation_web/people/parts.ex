@@ -1415,7 +1415,7 @@ defmodule MishkaAutomationWeb.People.Parts do
         <Components.segmented
           options={[
             %{value: "all", label: gettext("All"), count: @counts["all"]},
-            %{value: "card", label: gettext("Decisions"), count: @counts["card"]},
+            %{value: "card", label: gettext("Cards"), count: @counts["card"]},
             %{value: "change", label: gettext("Changes"), count: @counts["change"]},
             %{value: "run", label: gettext("Runs"), count: @counts["run"]}
           ]}

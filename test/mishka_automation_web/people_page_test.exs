@@ -513,6 +513,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       view |> element("[data-testid=person-tabs-activity]") |> render_click()
       render_async(view)
       assert has_element?(view, "[data-testid=person-no-acts]")
+      assert has_element?(view, "[data-testid=person-act-card]", "Cards")
     end
 
     test "shows the head's skeleton until the person is read, and each part's own error with Try again",
