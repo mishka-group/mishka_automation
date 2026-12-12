@@ -24,6 +24,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
   (`MishkaCmsCoreWeb.Live.Admin.LivePage.heard_row/4`), so "Runs today" counts up while the page
   is open.
 
+  The page hands its gervaz tables their broadcasts (`MishkaAutomationWeb.Live.tables/3`), so
+  Recent runs takes a new step of this type at the top and moves a running one to how it ended,
+  and the Live button holds both the numbers and the tables.
+
   A master on All sites sees the step type without a site's numbers, workflows or switch, and a
   line asking to pick a site; one site picked in the top bar, it is that site's.
 
@@ -101,7 +105,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
       )
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> LivePage.follow(&Topics.runs/1)
+      |> MishkaAutomationWeb.Live.tables(&Topics.runs/1, &read_numbers/1)
 
     {:ok, new_socket}
   end

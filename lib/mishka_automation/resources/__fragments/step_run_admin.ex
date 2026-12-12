@@ -19,9 +19,11 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunAdmin do
 
   ## The table
 
-  The mount (`MishkaAutomationWeb.StepType.Tabs.Runs`) gives the `step_type` filter. The table has
-  no `realtime`: the page does not hand a step run's broadcasts to its tables, and a step run
-  publishes none under the names gervaz follows.
+  The mount (`MishkaAutomationWeb.StepType.Tabs.Runs`) gives the `step_type` filter. The table is
+  live: a step run publishes `automation:step_run:<site_id>:created|updated`, the page hands those
+  to its tables (`MishkaGervaz.Table.Realtime.attach/1`), and gervaz reads each heard row again
+  through this read, so a step of another type never enters the table, a new step of this type
+  slides in at the top and a running one moves to how it ended, with one read for a burst.
   """
 
   use Spark.Dsl.Fragment, of: Ash.Resource, extensions: [MishkaGervaz.Resource]
@@ -140,6 +142,14 @@ defmodule MishkaAutomation.Resources.Fragments.StepRunAdmin do
 
       row do
         path fn record -> Routes.run_path(record.run_id) end
+      end
+
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:step_run"
+        events ["created", "updated"]
+
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
       end
 
       pagination do

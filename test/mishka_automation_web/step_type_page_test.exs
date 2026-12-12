@@ -175,6 +175,28 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     refute render(view) =~ "There"
   end
 
+  test "Recent runs takes a new step of its type while the page is open, and only of its type",
+       ctx do
+    {:ok, delay_view, _html} = live(ctx.site_conn, "#{@root}/delay?tab=runs")
+    {:ok, http_view, _html} = live(ctx.site_conn, "#{@root}/http?tab=runs")
+    render_async(delay_view)
+    render_async(http_view)
+    assert runs(delay_view) == []
+
+    workflow =
+      %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}
+      |> published_workflow!(ctx.opts)
+
+    run = start_run!(%{workflow_id: workflow.id}, ctx.opts)
+    drain()
+    render_async(delay_view)
+    render_async(http_view)
+
+    assert [_one] = runs(delay_view)
+    assert has_element?(delay_view, "[data-testid=step-type-run]", "##{run.number}")
+    assert runs(http_view) == []
+  end
+
   test "Recent runs reads a page of twenty and the next page on Load more", ctx do
     workflow =
       %{project_id: ctx.project.id, draft: draft("Pause", "delay", %{"seconds" => 60})}

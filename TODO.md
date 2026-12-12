@@ -121,7 +121,6 @@ The ladder's workflow counts, the requests to go up with their gate, Raise, Refu
 - [ ] **Kept safe by the hub** (tool page, Policy tab): titled "Kept safe" and lists only what holds today (the permission a caller needs, a change that asks why when it loosens and is kept in the activity log, whether the tool is locked). Real once the MCP hub enforces the rest: it lets a master lock a tool for all sites in Settings and gives each call an idempotency key. Then the panel takes the design's title and rows. `live/admin/dashboard/library/tool.ex` `policy/1`
 - [ ] **Try it** (tool page): a toast only. Real once the MCP hub can call a tool once, as a dry run or for real. `live/admin/dashboard/library/tool.ex`
 - [ ] **Connect a tool server**: a toast only. Real once the MCP hub connects outside servers. `live/admin/dashboard/library/index.ex`
-- [ ] **Recent runs of a step type follow new runs live:** the gervaz table reads on open and on Load more only; StepRun publishes no `created`/`updated` topics and the page attaches no gervaz realtime. `resources/__fragments/step_run_admin.ex`, `live/admin/dashboard/library/step_type.ex` (#167)
 
 ## People
 

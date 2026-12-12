@@ -345,6 +345,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     key: "approval",
     name: "Shop",
     type: "manual",
+    step_type: "approval",
     step_types: ["approval"],
     trigger_types: ["manual"],
     every: true,

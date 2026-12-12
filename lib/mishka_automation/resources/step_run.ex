@@ -358,6 +358,8 @@ defmodule MishkaAutomation.StepRun do
 
     publish_all :create, [:run_id]
     publish_all :update, [:run_id]
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
 
     publish_all :create, [:site_id, "tool_called"], filter: &MishkaAutomation.Tools.Use.call?/1
 
