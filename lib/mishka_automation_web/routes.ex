@@ -21,6 +21,8 @@ defmodule MishkaAutomationWeb.Routes do
   @behaviour MishkaCmsCore.ExtensionRouter
 
   @impl true
+  @hub MishkaAutomationWeb.Hub.HubController
+
   def routes(:admin) do
     [
       {:live, "/automation", MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index, :index},
@@ -83,11 +85,22 @@ defmodule MishkaAutomationWeb.Routes do
 
   # Track E: a webhook trigger's address, mounted by the host's `:extension_api` pipeline (the
   # site from the host, no CSRF, no sign-in): the call proves itself
-  # (`MishkaAutomationWeb.Triggers.WebhookController`).
+  # (`MishkaAutomationWeb.Triggers.WebhookController`). The MCP hub's address and the OAuth
+  # sign-in's (#174, #175) prove themselves too (`MishkaAutomationWeb.Hub.HubController`).
   def routes(:api) do
     [
       {:post, "/webhooks/automation/:id/:token", MishkaAutomationWeb.Triggers.WebhookController,
-       :receive, private: %{accepts: :any}}
+       :receive, private: %{accepts: :any}},
+      {:post, "/mcp/:group", @hub, :post, private: %{accepts: :any}},
+      {:get, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
+      {:delete, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
+      {:get, "/.well-known/oauth-protected-resource/mcp/:group", @hub, :resource_metadata,
+       private: %{accepts: :any}},
+      {:get, "/.well-known/oauth-authorization-server/mcp/:group", @hub, :not_yet,
+       private: %{accepts: :any}},
+      {:get, "/mcp/:group/oauth/authorize", @hub, :not_yet, private: %{accepts: :any}},
+      {:post, "/mcp/:group/oauth/token", @hub, :not_yet, private: %{accepts: :any}},
+      {:post, "/mcp/:group/oauth/register", @hub, :not_yet, private: %{accepts: :any}}
     ]
   end
 

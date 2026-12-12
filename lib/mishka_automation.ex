@@ -22,7 +22,7 @@ defmodule MishkaAutomation do
   use Ash.Domain,
     otp_app: :mishka_automation,
     validate_config_inclusion?: false,
-    extensions: [AshLua.Domain]
+    extensions: [AshLua.Domain, AshAi]
 
   lua do
     namespace "automation.runs" do
@@ -32,6 +32,15 @@ defmodule MishkaAutomation do
     namespace "automation.workflows" do
       action :list, MishkaAutomation.Workflow, :read, labels: [:script]
     end
+  end
+
+  tools do
+    tool :find_tools, MishkaAutomation.HubDoor, :find_tools
+    tool :describe_tool, MishkaAutomation.HubDoor, :describe_tool
+    tool :call_tool, MishkaAutomation.HubDoor, :call_tool
+    tool :decision_status, MishkaAutomation.HubDoor, :decision_status
+    tool :lua_docs, MishkaAutomation.HubDoor, :lua_docs
+    tool :lua_eval, MishkaAutomation.HubDoor, :lua_eval
   end
 
   resources do
@@ -330,6 +339,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Template.Page.SiteForm
     resource MishkaAutomation.HubClient
     resource MishkaAutomation.HubCall
+    resource MishkaAutomation.HubDoor
   end
 
   @doc """

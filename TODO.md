@@ -171,7 +171,8 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 - [ ] **The key-ending notice links to a page that is not there yet.** `HubRemind` links the bell's notice to `/admin/dashboard/automation/hub`, the hub's page. Real once the hub page is built. Issue: [#181](https://github.com/mishka-group/mishka_automation/issues/181). `resources/__changes/hub_remind.ex`
 - [ ] **Only a person with the decision area can answer their agent's Ask first card.** `Hub.Call` opens the card for the key's person, and `Wait :answer` takes the decision or workflow area, so a site user without it cannot approve their own agent's call. Issue: [#176](https://github.com/mishka-group/mishka_automation/issues/176). `hub/call.ex`, `resources/wait.ex`
-- [ ] **A client of kind `agent` has no way in yet.** `HubClient` keeps the `:agent` kind for an agent's browser sign-in; only access keys are made and checked today. Issue: [#175](https://github.com/mishka-group/mishka_automation/issues/175). `resources/hub_client.ex`
+- [ ] **A client of kind `agent` has no way in yet.** `HubClient` keeps the `:agent` kind for an agent's browser sign-in, and the OAuth addresses (`/.well-known/oauth-authorization-server/mcp/:group`, `/mcp/:group/oauth/*`) answer `501`; only access keys are made and checked today. Issue: [#175](https://github.com/mishka-group/mishka_automation/issues/175). `resources/hub_client.ex`, `hub/hub_controller.ex`
+- [ ] **Code mode is a stub.** The hub's `lua_docs` and `lua_eval` tools answer "not open yet". Issue: [#184](https://github.com/mishka-group/mishka_automation/issues/184). `resources/__actions/hub_door.ex`
 
 ## Later version
 

@@ -5,6 +5,7 @@
 # Used by "mix format"
 [
   import_deps: [
+    :ash_ai,
     :ash_lua,
     :ash_state_machine,
     :ash_postgres,

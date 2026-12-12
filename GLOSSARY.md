@@ -551,6 +551,17 @@ agent's sign-in. It is one user on one site, for one tool group, read only unles
 it otherwise, and it ends.
 _Avoid_: token (the key is the secret, the client is the row), app, integration
 
+**Door**:
+The one path every hub tool call passes (`MishkaAutomation.Hub.Call`): its limit, the catalogue,
+the site's policy, the checks, Ask first, the action as the caller's person, and one log row
+(`MishkaAutomation.HubCall`).
+_Avoid_: gateway, proxy, dispatcher
+
+**Fixed tools**:
+The six MCP tools an agent sees at `/mcp/<group>` in search mode (`MishkaAutomation.HubDoor`):
+`find_tools`, `describe_tool`, `call_tool`, `decision_status`, `lua_docs`, `lua_eval`.
+_Avoid_: meta-tools, built-ins
+
 **Access key**:
 A hub client's secret, `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`): shown once when
 it is made or rotated, kept only as its digest and its first 12 letters.
