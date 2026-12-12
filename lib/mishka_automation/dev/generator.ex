@@ -251,14 +251,19 @@ defmodule MishkaAutomation.Dev.Generator do
 
   @doc """
   `workflow` raised a level (`:raise_level`) until `until`, with no evidence unless given; a raise
-  whose gate is not on record needs `anyway`, why a master or the site's owner raises it anyway.
+  that answers a request to go up names it as `request_id`, and one whose gate is not on record
+  needs `anyway`, why a master or the site's owner raises it anyway.
   """
   @spec raise_level(Workflow.t(), keyword()) :: Ash.Generator.stream_data()
   def raise_level(%Workflow{} = workflow, opts \\ []) do
     changeset_generator(
       subject(workflow, opts),
       twin(Workflow, :raise_level, opts),
-      options(opts, [level: nil, until: nil, reason: nil, evidence: %{}, anyway: nil], workflow)
+      options(
+        opts,
+        [level: nil, until: nil, reason: nil, evidence: %{}, request_id: nil, anyway: nil],
+        workflow
+      )
     )
   end
 
@@ -339,13 +344,16 @@ defmodule MishkaAutomation.Dev.Generator do
 
   ## Cards
 
-  @doc "`card` answered (`MishkaAutomation.Wait`, `:answer`): `answer` is given."
+  @doc """
+  `card` answered (`MishkaAutomation.Wait`, `:answer`): `answer` is given; a request to go up
+  answered with a line of its gate missing needs `anyway`.
+  """
   @spec answer(Wait.t(), keyword()) :: Ash.Generator.stream_data()
   def answer(%Wait{} = card, opts \\ []) do
     changeset_generator(
       subject(card, opts),
       twin(Wait, :answer, opts),
-      options(opts, [answer: nil], card)
+      options(opts, [answer: nil, anyway: nil], card)
     )
   end
 
@@ -564,7 +572,7 @@ defmodule MishkaAutomation.Dev.Generator do
   def own_hub_key(opts \\ []) do
     changeset_generator(
       HubClient,
-      :issue_own,
+      twin(HubClient, :issue_own, opts),
       options(opts,
         name: sequence(:automation_own_hub_key_name, &"My key #{&1}"),
         group: "account",

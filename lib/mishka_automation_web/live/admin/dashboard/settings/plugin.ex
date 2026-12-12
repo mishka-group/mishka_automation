@@ -71,6 +71,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @step_before_run Events.step_before_run()
   @step_after_run Events.step_after_run()
   @step_on_error Events.step_on_error()
+  @step_confidence Events.step_confidence()
   @limits Events.limits()
   @settings_limits Events.settings_limits()
   @plugin_settings Events.plugin_settings()
@@ -82,6 +83,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @script_api Events.script_api()
   @alert_deliver Events.alert_deliver()
   @receipt_links Events.receipt_links()
+  @hub_tools Events.hub_tools()
+  @hub_groups Events.hub_groups()
+  @hub_checks Events.hub_checks()
+  @hub_sign_ins Events.hub_sign_ins()
+  @hub_server_kinds Events.hub_server_kinds()
+  @hub_call_sinks Events.hub_call_sinks()
+  @hub_sections Events.hub_sections()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1178,6 +1186,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@step_before_run), do: gettext("runs before every step")
   defp other_event_text(@step_after_run), do: gettext("runs after every step")
   defp other_event_text(@step_on_error), do: gettext("runs when a step fails")
+
+  defp other_event_text(@step_confidence),
+    do: gettext("says whether a step at level 3 is sure enough to run alone")
+
   defp other_event_text(@limits), do: gettext("changes the engine's limits")
   defp other_event_text(@settings_limits), do: gettext("adds rows to the limits")
   defp other_event_text(@plugin_settings), do: gettext("declares its own settings")
@@ -1195,6 +1207,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp other_event_text(@alert_deliver),
     do: gettext("sends alerts to a place it adds, such as a chat")
 
+  defp other_event_text(@hub_tools), do: gettext("adds tools an agent calls through the MCP hub")
+  defp other_event_text(@hub_groups), do: gettext("adds tool groups of the MCP hub")
+
+  defp other_event_text(@hub_checks),
+    do: gettext("checks every call through the MCP hub, before and after it runs")
+
+  defp other_event_text(@hub_sign_ins), do: gettext("adds a way to sign in to the MCP hub")
+
+  defp other_event_text(@hub_server_kinds),
+    do: gettext("adds kinds of outside servers behind the MCP hub")
+
+  defp other_event_text(@hub_call_sinks),
+    do: gettext("writes each finished MCP hub call to a place it adds")
+
+  defp other_event_text(@hub_sections), do: gettext("adds sections to the MCP hub's pages")
   defp other_event_text(_event), do: gettext("an installer event")
 
   defp place_text(:before), do: gettext("Before the step")
