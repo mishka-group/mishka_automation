@@ -21,7 +21,8 @@ defmodule MishkaAutomation.Settings.Defaults do
                signal_depth: 5, event_depth: 3, refused_before_skip: 3],
         scripts: [max_ms: 1000, max_mb: 16],
         memory: [at_once: 500, per_second: 2_000, max_run_ms: 10_000, max_delay_ms: 5_000,
-                 max_loops: 10, max_input_kb: 256]
+                 max_loops: 10, max_input_kb: 256],
+        workflows: [delete_after_days: 90]
 
       defmodule MyExtension.AutomationLimits do
         use MishkaInstaller.Event.Hook, event: "automation:limits", initial: %{priority: 50}
@@ -67,6 +68,12 @@ defmodule MishkaAutomation.Settings.Defaults do
   percent (30) of the server cap in force, `memory_at_once_node` (10,000) unless a master holds
   every server lower in Settings, Memory runs (`MishkaAutomation.Memory.NodeCap`), nor its starts
   a second `memory_per_second` (20,000), so one site never holds the whole node (`memory/1`).
+
+  `workflows.delete_after_days` is how many days an archived workflow with runs waits before a
+  site's admin may delete it (`MishkaAutomation.Resources.Validations.MayDelete`, #56): 90 unless
+  a site sets `automation.workflows.delete_after_days` on the Settings page (0: at once, once it is
+  archived). One that never ran is deleted at once, and a master deletes an archived one at once,
+  with its runs (`delete_after_days/1`).
 
   `runs.signal_depth` is how long a chain of workflows that start each other with "Send a
   signal" may grow (`MishkaAutomation.StepType.Signal`): a signal deeper than it is refused, so
@@ -136,6 +143,7 @@ defmodule MishkaAutomation.Settings.Defaults do
     max_loops: 10,
     max_input_kb: 256
   }
+  @workflows %{delete_after_days: 90}
 
   @keys %{
     max_seconds: "automation.runs.max_seconds",
@@ -149,7 +157,8 @@ defmodule MishkaAutomation.Settings.Defaults do
     script_ms: "automation.scripts.max_ms",
     script_mb: "automation.scripts.max_mb",
     memory_at_once: "automation.memory.at_once",
-    memory_per_second: "automation.memory.per_second"
+    memory_per_second: "automation.memory.per_second",
+    delete_after_days: "automation.workflows.delete_after_days"
   }
 
   @typedoc "Every default and ceiling, after the config and the event."
@@ -160,7 +169,8 @@ defmodule MishkaAutomation.Settings.Defaults do
           engine: map(),
           runs: map(),
           scripts: map(),
-          memory: map()
+          memory: map(),
+          workflows: map()
         }
 
   @doc "The event a plugin changes the defaults and ceilings on."
@@ -198,13 +208,17 @@ defmodule MishkaAutomation.Settings.Defaults do
         :memory
         |> configured(@memory)
         |> put_set(:at_once, set(:memory_at_once, site_id))
-        |> put_set(:per_second, set(:memory_per_second, site_id))
+        |> put_set(:per_second, set(:memory_per_second, site_id)),
+      workflows:
+        :workflows
+        |> configured(@workflows)
+        |> put_set(:delete_after_days, set(:delete_after_days, site_id))
     }
 
     @event
     |> MishkaInstaller.Event.Hook.call(data)
     |> answered(data)
-    |> Map.take([:groups, :loops, :ceilings, :engine, :runs, :scripts, :memory])
+    |> Map.take([:groups, :loops, :ceilings, :engine, :runs, :scripts, :memory, :workflows])
   end
 
   @doc """
@@ -228,7 +242,7 @@ defmodule MishkaAutomation.Settings.Defaults do
   @doc """
   The settings keys a site's limits are kept under: `:max_seconds`, `:count_waiting`,
   `:at_once`, `:steps_at_once`, `:event_depth`, `:max_items`, `:max_starts`, `:script_ms`,
-  `:script_mb`, `:memory_at_once` and `:memory_per_second`.
+  `:script_mb`, `:memory_at_once`, `:memory_per_second` and `:delete_after_days`.
   """
   @spec setting_keys() :: %{atom() => String.t()}
   def setting_keys, do: @keys
@@ -246,7 +260,8 @@ defmodule MishkaAutomation.Settings.Defaults do
       engine: configured(:engine, @engine),
       runs: configured(:runs, @runs),
       scripts: configured(:scripts, @scripts),
-      memory: configured(:memory, @memory)
+      memory: configured(:memory, @memory),
+      workflows: configured(:workflows, @workflows)
     }
   end
 
@@ -307,6 +322,19 @@ defmodule MishkaAutomation.Settings.Defaults do
 
   def refused_before_skip(%{site_id: site_id}),
     do: max(get(site_id).runs.refused_before_skip, 1)
+
+  @doc """
+  How many days an archived workflow of `site_id` with runs waits before a site's admin may delete
+  it: the site's `workflows.delete_after_days`, 0 or more (0: at once).
+  """
+  @spec delete_after_days(String.t() | nil) :: non_neg_integer()
+  def delete_after_days(site_id) do
+    site_id
+    |> get()
+    |> Map.get(:workflows, @workflows)
+    |> Map.get(:delete_after_days, @workflows.delete_after_days)
+    |> max(0)
+  end
 
   @doc """
   How many steps of `site_id`'s runs and branches run at once: the site's `runs.steps_at_once`, at

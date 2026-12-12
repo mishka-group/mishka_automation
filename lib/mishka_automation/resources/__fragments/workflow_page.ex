@@ -52,7 +52,9 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
 
   `:duplicate` makes a copy as a draft at level 1 (`MishkaAutomation.Resources.Changes.Duplicate`).
   `:destroy` works at once for a workflow that never ran, and for one with runs only once it has
-  been archived for 90 days (`MishkaAutomation.Resources.Validations.MayDelete`).
+  been archived for its site's wait, 90 days unless the site sets another on the Settings page;
+  `:master_destroy` deletes an archived one at once, with its runs
+  (`MishkaAutomation.Resources.Validations.MayDelete`).
 
   ## Its level history
 

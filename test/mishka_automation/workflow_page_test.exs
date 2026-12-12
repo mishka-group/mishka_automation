@@ -10,7 +10,10 @@ defmodule MishkaAutomation.WorkflowPageTest do
   """
   use MishkaAutomation.Test.Case, async: true
 
-  alias MishkaAutomation.Repo
+  require Ash.Query
+
+  alias MishkaAutomation.{Repo, Scope}
+  alias MishkaAutomation.Resources.Validations.MayDelete
 
   @area "admin:dashboard:automation:workflow"
 
@@ -368,6 +371,77 @@ defmodule MishkaAutomation.WorkflowPageTest do
       archived = MishkaAutomation.get_workflow!(archived.id, opts(ctx, ctx.publisher))
       assert :ok = MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.publisher))
     end
+
+    test "inside the wait it says how many runs and the day it can be deleted", ctx do
+      archived = archived_with_runs!(ctx, 2, 3)
+      until = archived.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
+
+      assert {:error, error} = MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.admin))
+      assert Exception.message(error) =~ "It has 2 runs. It can be deleted on #{until}."
+
+      loaded = Ash.load!(archived, :run_count, opts(ctx, ctx.admin))
+      assert {:error, refused} = MayDelete.check(loaded, ctx.admin)
+      assert refused[:message] =~ "It has 2 runs."
+    end
+
+    test "a master deletes an archived one at once, with its runs", ctx do
+      archived = archived_with_runs!(ctx, 2, 0)
+      master = create_user_with_permissions!(["admin:dashboard:automation:*"])
+
+      assert :ok = MayDelete.check(archived, master)
+      assert :ok = Scope.destroy(archived, :destroy, master)
+
+      assert {:error, _gone} = MishkaAutomation.get_workflow(archived.id, opts(ctx, ctx.admin))
+      assert [] = runs_of(archived)
+    end
+
+    test "a master still archives one with runs first", ctx do
+      {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx, ctx.admin))
+      start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.admin))
+      master = create_user_with_permissions!(["admin:dashboard:automation:*"])
+
+      assert {:error, error} = Scope.destroy(workflow, :destroy, master)
+      assert Exception.message(error) =~ "archived first"
+    end
+
+    test "a site's admin who asks for the master's delete is refused, and nothing goes", ctx do
+      archived = archived_with_runs!(ctx, 1, 0)
+
+      for opts <- [[actor: ctx.admin], [actor: ctx.admin, tenant: ctx.site.id]] do
+        assert {:error, _refused} =
+                 archived
+                 |> Ash.Changeset.for_destroy(:master_destroy, %{}, opts)
+                 |> Ash.destroy()
+      end
+
+      assert {:error, _waits} = MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.admin))
+      assert {:ok, _kept} = MishkaAutomation.get_workflow(archived.id, opts(ctx, ctx.admin))
+      assert [_run] = runs_of(archived)
+    end
+  end
+
+  # An archived workflow with `runs` sandbox runs, archived `days_ago` days ago.
+  defp archived_with_runs!(ctx, runs, days_ago) do
+    {:ok, workflow} = MishkaAutomation.save_draft(ctx.workflow, @draft, opts(ctx, ctx.admin))
+
+    for _run <- 1..runs,
+        do: start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx, ctx.admin))
+
+    {:ok, archived} =
+      MishkaAutomation.archive_workflow(workflow, %{reason: "Old"}, opts(ctx, ctx.admin))
+
+    Repo.query!(
+      "UPDATE mishka_automation_workflows SET archived_at = $1 WHERE id = $2",
+      [DateTime.add(DateTime.utc_now(), -days_ago, :day), Ecto.UUID.dump!(archived.id)]
+    )
+
+    MishkaAutomation.get_workflow!(archived.id, [load: [:run_count]] ++ opts(ctx, ctx.admin))
+  end
+
+  defp runs_of(workflow) do
+    MishkaAutomation.Run
+    |> Ash.Query.filter(workflow_id == ^workflow.id)
+    |> Ash.read!(tenant: workflow.site_id, authorize?: false)
   end
 
   describe "its level history" do

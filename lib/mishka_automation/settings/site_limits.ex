@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
   | A decision card ends after | `automation.cards.ends_after` | hours | a card as it is given (`MishkaAutomation.Decisions.Settings`) |
   | Keep the journal for | `automation.journal.days` | days | the nightly trim of `MishkaAutomation.RunEvent` |
   | Keep agent receipts for | `automation.receipts.days` | days, 1 to 90 | the nightly purge of `MishkaAutomation.Receipt` |
+  | Days an archived workflow with runs waits before it can be deleted | `automation.workflows.delete_after_days` | days, 0 to 730 | a site admin's Delete (`MishkaAutomation.Resources.Validations.MayDelete`); a master deletes at once |
   | Keep eval results for | `automation.evals.keep_days` | days | the checks plugin, still to come |
   | Keep a removed eval case for | `automation.evals.case_keep_days` | days | the checks plugin, still to come |
   | Hub calls each minute, per caller | `automation.hub.calls_per_minute` | calls | the MCP hub, still to come |
@@ -342,6 +343,21 @@ defmodule MishkaAutomation.Settings.SiteLimits do
         max: 90,
         default: @receipt_shipped,
         order: 75
+      },
+      %Row{
+        name: "delete_after_days",
+        key: keys.delete_after_days,
+        type: :integer,
+        label: gettext_noop("Days an archived workflow with runs waits before it can be deleted"),
+        note:
+          gettext_noop(
+            "one that never ran is deleted at once; a master may delete it at once, with its runs"
+          ),
+        unit: gettext_noop("days"),
+        min: 0,
+        max: 730,
+        default: shipped.workflows.delete_after_days,
+        order: 77
       },
       %Row{
         name: "eval_days",

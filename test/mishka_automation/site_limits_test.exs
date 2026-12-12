@@ -31,6 +31,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
   # The settings cache and the app config are every test's; a plugin row rebuilds a global event.
   use MishkaAutomation.Test.Case, async: false
 
+  alias MishkaAutomation.Resources.Validations.MayDelete
   alias MishkaAutomation.Settings.Defaults
 
   alias MishkaAutomation.Settings.SiteLimits
@@ -324,6 +325,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
                "card_hours",
                "journal_days",
                "receipt_days",
+               "delete_after_days",
                "eval_days",
                "case_days",
                "hub_calls",
@@ -405,5 +407,33 @@ defmodule MishkaAutomation.SiteLimitsTest do
     {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"longest_run" => 1})
     run = start_run!(%{workflow_id: workflow.id}, opts(ctx))
     assert DateTime.diff(run.deadline_at, DateTime.utc_now(), :second) in 3590..3600
+  end
+
+  test "the site's own wait decides when an archived workflow with runs may be deleted", ctx do
+    workflow = published!(ctx)
+    start_run!(%{workflow_id: workflow.id, sandbox: true}, opts(ctx))
+    {:ok, archived} = MishkaAutomation.archive_workflow(workflow, %{reason: "Old"}, opts(ctx))
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_workflows SET archived_at = $1 WHERE id = $2",
+      [DateTime.add(DateTime.utc_now(), -12, :day), Ecto.UUID.dump!(archived.id)]
+    )
+
+    archived = MishkaAutomation.get_workflow!(archived.id, [load: [:run_count]] ++ opts(ctx))
+    assert {:error, _waits} = MayDelete.check(archived, ctx.admin)
+
+    rows = SiteLimits.rows(ctx.site.id)
+    {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"delete_after_days" => 10})
+
+    assert MayDelete.days(ctx.site.id) == 10
+    assert MayDelete.days(ctx.other.id) == 90
+    assert :ok = MayDelete.check(archived, ctx.admin)
+    assert :ok = MishkaAutomation.destroy_workflow(archived, opts(ctx))
+  end
+
+  test "the wait row says 0 to 730 days, 90 by default" do
+    row = Enum.find(SiteLimits.rows(nil), &(&1.name == "delete_after_days"))
+    assert %{min: 0, max: 730, default: 90, unit: "days"} = row
+    assert row.key == "automation.workflows.delete_after_days"
   end
 end

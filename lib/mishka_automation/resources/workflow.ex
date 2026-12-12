@@ -654,7 +654,7 @@ defmodule MishkaAutomation.Workflow do
     end
 
     destroy :destroy do
-      description "Deletes it and its versions: at once when it never ran, else 90 days after it was archived."
+      description "Deletes it, its versions and its runs: at once when it never ran, else once it has been archived for its site's wait (90 days unless the site sets it)."
       primary? true
       require_atomic? false
       validate {TenantContext, require_master: false}
@@ -662,12 +662,12 @@ defmodule MishkaAutomation.Workflow do
     end
 
     destroy :master_destroy do
-      description "Deletes it and its versions: at once when it never ran, else 90 days after it was archived, on any site: a master."
+      description "Deletes it, its versions and its runs, on any site: a master, at once when it never ran or is archived."
       require_atomic? false
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate MishkaAutomation.Resources.Validations.MayDelete
+      validate {MishkaAutomation.Resources.Validations.MayDelete, master: true}
     end
   end
 
