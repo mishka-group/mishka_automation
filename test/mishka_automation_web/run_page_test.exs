@@ -456,6 +456,21 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(view, "[data-testid=run-made-line]", "An email was sent")
   end
 
+  test "Restart from a step says why when the run stands at no step", ctx do
+    run = run!(ctx)
+
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_runs SET current_step_id = NULL WHERE id = $1",
+      [Ecto.UUID.dump!(run.id)]
+    )
+
+    {:ok, view, _html} = live(ctx.conn, @root <> run.id)
+
+    refute has_element?(view, "[data-testid=run-restart]")
+    render_click(view, "restart", %{})
+    assert render(view) =~ "so there is none to start from"
+  end
+
   @tag :capture_log
   test "a failed run shows its error and starts again from the failed step", ctx do
     run = run!(ctx, %{"fail_once" => ["b"]})

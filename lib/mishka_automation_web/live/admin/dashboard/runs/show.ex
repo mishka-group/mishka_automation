@@ -418,10 +418,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   end
 
   def handle_event("restart", _params, %{assigns: %{run: run, lane: lane}} = socket) do
-    case Enum.find(lane, &(&1.id == run.current_step_id)) do
-      nil -> {:noreply, socket}
-      step -> {:noreply, ask_restart(socket, run, step, Page.done_before(lane, step))}
-    end
+    new_socket =
+      case Enum.find(lane, &(&1.id == run.current_step_id)) do
+        nil ->
+          Toast.push(
+            socket,
+            :info,
+            gettext(
+              "This run stands at no step of its workflow now, so there is none to start from."
+            )
+          )
+
+        step ->
+          ask_restart(socket, run, step, Page.done_before(lane, step))
+      end
+
+    {:noreply, new_socket}
   end
 
   def handle_event("do_restart", _params, %{assigns: %{run: run, lane: lane}} = socket) do
