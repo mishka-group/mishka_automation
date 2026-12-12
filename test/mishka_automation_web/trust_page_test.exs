@@ -707,6 +707,12 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       view
       |> form("[id^=trust-block-form] form")
+      |> render_change(%{"form" => %{"pattern" => "HTT"}})
+
+      assert texts(view, "[id^=trust-block-form] [role=option]") == ["Step type: http"]
+
+      view
+      |> form("[id^=trust-block-form] form")
       |> render_submit(%{"form" => %{"pattern" => "http", "why" => "No calls out."}})
 
       assert render(view) =~ "is never allowed now, at any level."
