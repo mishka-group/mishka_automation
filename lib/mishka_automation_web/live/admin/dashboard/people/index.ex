@@ -484,7 +484,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
   defp stats(nil, _all_sites), do: nil
 
   # The table lists the people removed from Automation and those who show only in its records
-  # too; the note of "People with access" says how many, so it and the table's All add up.
+  # too; the note of "People with access" says how many the list holds and how many of them, so
+  # it and the table's All add up.
   defp stats(%{stats: stats}, all_sites) do
     where =
       case all_sites do
@@ -492,12 +493,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
         _one -> gettext("on this site")
       end
 
-    others = [
-      stats.removed > 0 && ngettext("1 removed", "%{count} removed", stats.removed),
-      stats.without > 0 && ngettext("1 without access", "%{count} without access", stats.without)
-    ]
+    others =
+      Enum.filter(
+        [
+          stats.removed > 0 && ngettext("1 removed", "%{count} removed", stats.removed),
+          stats.without > 0 &&
+            ngettext("1 without access", "%{count} without access", stats.without)
+        ],
+        & &1
+      )
 
-    Map.put(stats, :where, Enum.join([where | Enum.filter(others, & &1)], " · "))
+    Map.put(stats, :where, Enum.join([where | listed(stats, others)], " · "))
+  end
+
+  defp listed(_stats, []), do: []
+
+  defp listed(stats, others) do
+    [
+      gettext("%{count} in the list, with %{others}",
+        count: stats.access + stats.removed + stats.without,
+        others: Enum.join(others, gettext(" and "))
+      )
+    ]
   end
 
   attr(:round, :integer, required: true)

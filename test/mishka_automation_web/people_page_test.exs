@@ -309,7 +309,13 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
         )
 
       view = open(as(ctx.admin))
-      assert has_element?(view, "[data-testid=people-stat-access] [data-role=note]", "1 removed")
+      [tile] = texts(view, "[data-testid=people-stat-access]")
+
+      assert [_tile, access, listed] =
+               Regex.run(~r/(\d+)\D+(\d+) in the list, with 1 removed/, tile)
+
+      assert String.to_integer(listed) == String.to_integer(access) + 1
+
       assert has_element?(view, "[data-testid=people-row]", name(leaver))
     end
 
