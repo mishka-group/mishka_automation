@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
   @moduledoc """
   The Hooks tab of One step type (#63): "Around every step", the four places where the engine and
   the plugins act (before the step, the step, after it, when it fails) with their number of hooks,
-  and "Hooks on this step type", every hook in the order it runs. The hooks come from
+  and "Hooks on this step type", every hook in the order it runs, as a gervaz table
+  (`MishkaAutomation.StepTypeHook`). The hooks come from
   `MishkaAutomation.Engine.Hooks` (the engine's own acts, then the plugins mishka_installer holds on
   each step event, by priority); the step itself is its step type. A row opens the page's hook
   drawer (`"open_hook"` with its `place` and `index`), which `places/1` and `hook/3` draw.
@@ -19,8 +20,6 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
   alias MishkaAutomation.Events
   alias MishkaAutomation.StepType.Page.Record
   alias MishkaAutomationWeb.Components
-
-  @cols "grid-cols-[minmax(0,1fr)_110px]"
 
   @typedoc "One place around a step and its hooks, in order."
   @type place :: %{
@@ -152,15 +151,21 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
   end
 
   @impl true
-  def update(assigns, socket),
-    do: {:ok, assign(socket, record: assigns.record, places: places(assigns.record))}
+  def update(assigns, socket) do
+    new_socket =
+      assign(socket,
+        record: assigns.record,
+        places: places(assigns.record),
+        actor: assigns.context[:actor]
+      )
+
+    {:ok, new_socket}
+  end
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :cols, @cols)
-
     ~H"""
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-12" data-testid="step-type-hooks">
+    <div class="flex flex-col gap-4" data-testid="step-type-hooks">
       <Components.card
         title={gettext("Around every step")}
         sub={
@@ -168,10 +173,9 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
             "Four places where the engine and the plugins act. A plugin developer never touches the engine."
           )
         }
-        class="lg:col-span-7"
         body_class="px-5 pt-3 pb-4"
       >
-        <ol class="m-0 flex list-none flex-col gap-2 p-0">
+        <ol class="m-0 grid list-none grid-cols-1 gap-2 p-0 sm:grid-cols-2 xl:grid-cols-4">
           <li
             :for={place <- @places}
             class="flex items-start gap-3 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3.5 py-3"
@@ -191,29 +195,16 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
       <Components.card
         title={gettext("Hooks on this step type")}
         sub={gettext("In the order they run. Press one to see what it does.")}
-        class="overflow-hidden lg:col-span-5"
+        class="overflow-hidden"
         body_class="pt-3"
       >
-        <div role="table">
-          <Components.list_head cols={@cols}>
-            <span>{gettext("Plugin and hook")}</span>
-            <span>{gettext("Runs")}</span>
-          </Components.list_head>
-          <%= for place <- @places, {hook, index} <- Enum.with_index(place.hooks) do %>
-            <Components.list_row
-              cols={@cols}
-              phx-click="open_hook"
-              phx-value-place={place.key}
-              phx-value-index={index}
-              data-testid="step-type-hook-row"
-            >
-              <span class={["truncate text-xs font-semibold text-[#17161a]", Components.mono_font()]}>
-                {hook.label}
-              </span>
-              <span class="text-xs font-medium text-[#6f6d68]">{place.runs}</span>
-            </Components.list_row>
-          <% end %>
-        </div>
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={"step-type-hooks-" <> @record.key}
+          resource={MishkaAutomation.StepTypeHook}
+          current_user={@actor}
+          filters={%{step_type: @record.key}}
+        />
       </Components.card>
     </div>
     """

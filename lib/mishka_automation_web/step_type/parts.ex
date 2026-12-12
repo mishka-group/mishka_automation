@@ -317,4 +317,49 @@ defmodule MishkaAutomationWeb.StepType.Parts do
     <span class="text-xs font-medium text-[#6f6d68]">{@record.rule}</span>
     """
   end
+
+  @doc "A hook's cell (`MishkaAutomation.StepTypeHook`): its name, which opens the hook drawer, and where it comes from."
+  def hook_cell(record) do
+    assigns = %{record: record}
+
+    ~H"""
+    <button
+      type="button"
+      phx-click="open_hook"
+      phx-value-place={@record.place}
+      phx-value-index={@record.index}
+      class="flex w-full min-w-0 cursor-pointer flex-col gap-0.5 border-0 bg-transparent p-0 text-start"
+      data-testid="step-type-hook-row"
+    >
+      <span class={[
+        "truncate text-xs font-semibold text-[#4f4bcc] hover:underline",
+        Components.mono_font()
+      ]}>
+        {@record.label}
+      </span>
+      <span class="truncate text-[11px] font-medium text-[#8a877f]">{@record.from}</span>
+    </button>
+    """
+  end
+
+  @doc "When a hook runs, and its order there."
+  def hook_runs_cell(record) do
+    assigns = %{record: record}
+
+    ~H"""
+    <span class="flex flex-col gap-0.5">
+      <span class="text-xs font-semibold text-[#3a382f]">{@record.runs}</span>
+      <span class="text-[11px] font-medium text-[#8a877f]">{@record.order}</span>
+    </span>
+    """
+  end
+
+  @doc "What a hook can do to the step."
+  def hook_can_cell(record) do
+    assigns = %{record: record}
+
+    ~H"""
+    <span class="text-xs font-medium text-[#6f6d68]">{@record.can}</span>
+    """
+  end
 end
