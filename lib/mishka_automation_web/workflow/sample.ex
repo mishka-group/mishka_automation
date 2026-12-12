@@ -285,24 +285,6 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
     end
   end
 
-  @doc "The rows under the Budget of the Trust tab, as `{label, value}`."
-  @spec budget_rows(map(), [map()]) :: [{String.t(), String.t()}]
-  def budget_rows(workflow, lane) do
-    {projected, warn} =
-      case budget(workflow, lane) do
-        %{used: used, cap: cap} -> {money(used * 1.3), money(cap * 0.8)}
-        nil -> {gettext("n/a"), gettext("n/a")}
-      end
-
-    # TODO: read these from the workflow's budget settings once budgets are stored
-    [
-      {gettext("For one run, at most"), money(0.5)},
-      {gettext("When it is reached"), gettext("Cheaper model first, then stop")},
-      {gettext("Projected for the month"), projected},
-      {gettext("Warn the owner at"), warn}
-    ]
-  end
-
   @doc "Where the budget of a workflow is changed: for now its Settings tab."
   # TODO: open the budget's own form once budgets are stored
   @spec budget_path(map()) :: String.t()

@@ -34,6 +34,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   has the page open or close it with `{:workflow_window, :open | :close, id}`
   (`MishkaCmsCoreWeb.Live.Admin.Windows`), so closing one whose form holds changes asks first.
 
+  The Trust tab's request to go up opens the Trust page's own panel
+  (`MishkaAutomationWeb.Trust.Decide`): the page attaches it, hands it its `"trust_*"` events, its
+  Undo and its check forms, and draws its drawer; an answer reads the page again.
+
   ## Live
 
   Once connected it follows its workflow and its versions, its site's runs (another workflow's
@@ -54,11 +58,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{Run, Scope, Topics}
+  alias MishkaAutomation.Trust.{ExpiryForm, RecordForm}
   alias MishkaAutomation.Workflow.Page.{AskForm, LowerForm, SettingsForm}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Control.Memory, as: ControlMemory
   alias MishkaAutomationWeb.Template.Origin
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Trust.Decide
   alias MishkaAutomationWeb.Workflow.{Actions, MemoryPanel, Page, Parts}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -90,6 +96,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       )
       |> Windows.attach(start_over: :form_round, inline: ["workflow-settings"])
       |> Toast.attach()
+      |> Decide.attach(after: &__MODULE__.refresh/1)
       |> MishkaAutomationWeb.Live.tables(
         &MishkaAutomationWeb.Live.none/1,
         &__MODULE__.refresh/1,
@@ -224,6 +231,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   ## What the person presses
 
   @impl true
+  def handle_event("trust_" <> _name = event, params, socket),
+    do: Decide.handle_event(event, params, socket)
+
   def handle_event("memory_" <> _rest = event, params, socket),
     do: {:noreply, ControlMemory.event(event, params, socket)}
 
@@ -555,6 +565,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   def handle_info({:form_cancelled, Run}, socket),
     do: {:noreply, Windows.close(socket, Parts.run_window_id())}
 
+  def handle_info({:toast_undo, {:trust_undo, _id}} = message, socket),
+    do: decided(message, socket)
+
+  def handle_info({:form_saved, :create, %form{}} = message, socket)
+      when form in [RecordForm, ExpiryForm],
+      do: decided(message, socket)
+
+  def handle_info({:form_cancelled, form} = message, socket)
+      when form in [RecordForm, ExpiryForm],
+      do: decided(message, socket)
+
   def handle_info({:toast_undo, {action, ids}}, socket),
     do: {:noreply, socket |> Actions.undo(action, ids) |> reload()}
 
@@ -564,8 +585,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       )
       when workflow != nil do
     case ours?(message, workflow) do
-      true -> {:noreply, LivePage.heard_row(socket, message, %{}, &__MODULE__.refresh/1)}
-      false -> {:noreply, socket}
+      true ->
+        new_socket =
+          socket
+          |> Decide.heard(message.payload)
+          |> LivePage.heard_row(message, %{}, &__MODULE__.refresh/1)
+
+        {:noreply, new_socket}
+
+      false ->
+        {:noreply, socket}
     end
   end
 
@@ -576,6 +605,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp decided(message, socket) do
+    {_halt, new_socket} = Decide.handle_info(message, socket)
+    {:noreply, new_socket}
+  end
 
   ## Drawing
 
@@ -725,6 +759,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       />
       <Parts.step_drawer workflow={@workflow} step={@step} numbers={@step_numbers} />
       <Parts.version_drawer workflow={@workflow} open={@version} />
+      <Decide.windows
+        request={@trust_request}
+        form={@trust_form}
+        round={@trust_round}
+        user={@current_user}
+      />
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={MishkaAutomationWeb.UIAdapter} />
     </div>

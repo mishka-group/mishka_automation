@@ -85,7 +85,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "used"))
     render_async(view)
-    trust = Routes.trust_path() <> "#trust-blocked"
+    trust = Routes.trust_path(tab: "never")
 
     assert has_element?(
              view,
@@ -107,7 +107,13 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       |> follow_redirect(ctx.site_conn, trust)
 
     render_async(trust_page)
-    assert has_element?(trust_page, "section#trust-blocked")
+    assert has_element?(trust_page, "[data-testid=trust-tab-never-panel]")
+
+    assert has_element?(
+             trust_page,
+             "[data-testid=trust-rule-pattern]",
+             "automation_test:*:create"
+           )
   end
 
   test "a change nothing takes back is a permanent change, and asks first", ctx do

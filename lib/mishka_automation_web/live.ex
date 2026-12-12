@@ -196,7 +196,7 @@ defmodule MishkaAutomationWeb.Live do
   """
   attr(:table, :string, required: true)
   attr(:count, :any, default: nil)
-  attr(:noun, :atom, values: [:runs, :workflows], default: :runs)
+  attr(:noun, :atom, values: [:runs, :workflows, :entries], default: :runs)
 
   @spec newer_line(map()) :: Phoenix.LiveView.Rendered.t()
   def newer_line(assigns) do
@@ -227,4 +227,7 @@ defmodule MishkaAutomationWeb.Live do
 
   defp newer_words(:workflows, count),
     do: ngettext("1 newer workflow", "%{count} newer workflows", count)
+
+  defp newer_words(:entries, count),
+    do: ngettext("1 newer entry", "%{count} newer entries", count)
 end

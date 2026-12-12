@@ -31,6 +31,8 @@ defmodule MishkaAutomation.Topics do
   | `templates` | `templates/1` | `automation:template:<site>:changed` |
   | `memory` | `memory/1` | `automation:memory:<site>:level` (each busy site's live memory-run numbers, each second, `MishkaAutomation.Memory.Level`) and `automation:memory_action:<site>:created` (each press of a memory control) |
   | one log export | `log_export/1` | `automation:log_export:<id>` (its file's progress and its end, for its maker's page) |
+  | one ledger export | `ledger_export/1` | `automation:ledger_export:<id>` (the level history file's progress and its end) |
+  | level cards | `level_cards/1` | `automation:wait:level:<site>:changed` (only the requests to go up, `MishkaAutomation.Resources.Fragments.LevelRequestTable`) |
 
   A master on All sites follows every active site's topics (`LivePage.follow/3` calls the
   function once per site), so no topic here spans every site but `runs(nil)` and `workflows(nil)`,
@@ -119,6 +121,19 @@ defmodule MishkaAutomation.Topics do
   """
   @spec log_export(String.t()) :: [String.t()]
   def log_export(export_id), do: ["automation:log_export:#{export_id}"]
+
+  @doc """
+  One export of the level history (`MishkaAutomation.LedgerExport`): `"progress"` while its job
+  writes the file (`%{id:, written:, count:}`), then `"build"` or `"fail"` once it ends (`%{id:,
+  state:, count:}`, never the file).
+  """
+  @spec ledger_export(String.t()) :: [String.t()]
+  def ledger_export(export_id), do: ["automation:ledger_export:#{export_id}"]
+
+  @doc "The requests to go up of a site (level cards only): opened, answered, taken back, put on record."
+  @spec level_cards(String.t() | nil) :: [String.t()]
+  def level_cards(nil), do: ["automation:wait:level:changed"]
+  def level_cards(site_id), do: ["automation:wait:level:#{site_id}:changed"]
 
   @doc "The alerts on a site's log: one made, muted, snoozed or deleted, or one telling its people."
   @spec alerts(String.t()) :: [String.t()]

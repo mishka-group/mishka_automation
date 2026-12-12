@@ -41,7 +41,10 @@ defmodule MishkaAutomation.LevelChange do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    fragments: [MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies]
+    fragments: [
+      MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies,
+      MishkaAutomation.Resources.Fragments.LevelChangeTable
+    ]
 
   postgres do
     table "mishka_automation_level_changes"

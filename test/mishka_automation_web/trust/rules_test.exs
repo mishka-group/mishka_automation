@@ -5,9 +5,10 @@
 defmodule MishkaAutomationWeb.Trust.RulesTest do
   use MishkaAutomation.Test.Case, async: true
 
+  alias MishkaAutomation.BlockRule
   alias MishkaAutomation.StepRun
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomationWeb.Trust.{Page, Rules}
+  alias MishkaAutomationWeb.Trust.{Rules, When}
 
   setup :automation_site
 
@@ -48,7 +49,20 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
 
   defp kind(kinds, key), do: Enum.find(kinds, &(&1.key == key))
 
-  test "each kind draws the engine's rule, its step types and this month's calls", ctx do
+  defp since(ctx), do: When.month_start(ctx.site.id)
+
+  test "each kind draws the engine's rule and its step types, reading nothing" do
+    {kinds, tables} = queries(fn -> Rules.kinds() end)
+
+    assert tables == []
+    assert Enum.map(kinds, & &1.key) == Gate.kinds()
+    assert Enum.map(kinds, & &1.cells) == Enum.map(Gate.kinds(), &Gate.cells/1)
+    assert "http" in kind(kinds, "outside").steps
+    refute Enum.any?(kinds, &(&1.key == "failed"))
+  end
+
+  test "this month's calls of each kind, in two queries, counted only on the reader's sites",
+       ctx do
     run = run!(ctx)
 
     step_runs!(ctx, run, [
@@ -59,34 +73,23 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
       {"read", nil}
     ])
 
-    {kinds, tables} = queries(fn -> Rules.kinds(ctx.admin, Page.month_start()) end)
+    {{:ok, month}, tables} = queries(fn -> Rules.month(ctx.admin, since(ctx)) end)
 
-    assert tables == ["mishka_automation_step_runs"]
-    assert Enum.map(kinds, & &1.key) == Gate.kinds() ++ ["failed"]
-    assert Enum.map(kinds, & &1.cells) |> Enum.take(4) == Enum.map(Gate.kinds(), &Gate.cells/1)
-
-    outside = kind(kinds, "outside")
-    assert outside.month == "3 calls this month, 1 asked a person first, 1 refused"
-    assert "http" in outside.steps
-    refute outside.sample?
-
-    assert kind(kinds, "undo").month == "1 call this month, none asked a person"
-    assert kind(kinds, "read").month == "No calls this month yet"
-    assert %{sample?: true, steps: []} = kind(kinds, "failed")
-  end
-
-  test "a site counts its own steps; a master on All sites counts every site", ctx do
-    step_runs!(ctx, run!(ctx), [{"outside", :alone}])
+    assert length(tables) == 2
+    assert month.kinds["outside"] == "3 calls this month, 1 asked a person first, 1 refused"
+    assert month.kinds["undo"] == "1 call this month, none asked a person"
+    assert month.kinds["read"] == "No calls this month yet"
 
     other = automation_site(%{})
     step_runs!(other, run!(other), [{"outside", :asked}, {"outside", :alone}])
-
     master = create_user_with_permissions!(["*"])
-    since = Page.month_start()
 
-    assert kind(Rules.kinds(ctx.admin, since), "outside").month =~ "1 call this month"
-    assert kind(Rules.kinds(other.admin, since), "outside").month =~ "2 calls this month"
-    assert kind(Rules.kinds(master, since), "outside").month =~ "3 calls this month"
+    assert {:ok, %{kinds: %{"outside" => own}}} = Rules.month(ctx.admin, since(ctx))
+    assert own =~ "3 calls this month"
+    assert {:ok, %{kinds: %{"outside" => theirs}}} = Rules.month(other.admin, since(other))
+    assert theirs =~ "2 calls this month"
+    assert {:ok, %{kinds: %{"outside" => every}}} = Rules.month(master, since(ctx))
+    assert every =~ "5 calls this month"
   end
 
   defp card!(ctx, run, class) do
@@ -111,19 +114,21 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
     card!(ctx, run, "delete")
     card!(ctx, run, nil)
 
-    {risks, tables} = queries(fn -> Rules.risks(ctx.admin, Page.month_start()) end)
+    assert Enum.map(Rules.risks(), & &1.key) == MishkaAutomation.RiskClass.known()
+    assert %{name: "Payments"} = Enum.find(Rules.risks(), &(&1.key == "payments"))
 
-    assert tables == ["mishka_automation_waits"]
-    assert Enum.map(risks, & &1.key) == MishkaAutomation.RiskClass.known()
-    assert %{name: "Payments", asked: 2} = Enum.find(risks, &(&1.key == "payments"))
-    assert %{asked: 1} = Enum.find(risks, &(&1.key == "delete"))
-    assert %{asked: 0} = Enum.find(risks, &(&1.key == "sign_in"))
+    {:ok, %{risks: asked}} = Rules.month(ctx.admin, since(ctx))
+    assert asked["payments"] == 2
+    assert asked["delete"] == 1
+    assert Map.get(asked, "sign_in", 0) == 0
 
     other = automation_site(%{})
-    assert Enum.all?(Rules.risks(other.admin, Page.month_start()), &(&1.asked == 0))
+    {:ok, %{risks: none}} = Rules.month(other.admin, since(other))
+    assert Enum.all?(Map.values(none), &(&1 == 0))
   end
 
-  test "the blocklist: each rule with its refusals this month and the last ones", ctx do
+  test "the blocklist rows count each rule's refusals this month; its drawer the last three",
+       ctx do
     {:ok, _rule} = MishkaAutomation.block_step("http", "No calls out.", opts(ctx))
     {:ok, _rule} = MishkaAutomation.block_step("deploy.*", "A person deploys.", opts(ctx))
     run = run!(ctx)
@@ -142,22 +147,37 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
       })
     end
 
-    {rules, tables} = queries(fn -> Rules.blocked(ctx.admin, Page.month_start()) end)
+    {rows, tables} =
+      queries(fn ->
+        BlockRule
+        |> Ash.Query.for_read(:rows, %{}, opts(ctx))
+        |> Ash.read!(opts(ctx))
+      end)
 
-    assert tables == ["mishka_automation_block_rules", "mishka_automation_step_runs"]
-    assert [http, deploy] = rules
-    assert {http.rule, http.refused, http.hits} == {"http", 4, "refused 4 times this month"}
-    assert {deploy.refused, deploy.hits} == {0, "never tried this month"}
+    assert tables == ["mishka_automation_block_rules"]
+    assert [http, deploy] = rows
+    assert {http.pattern, http.refused_since} == {"http", 4}
+    assert deploy.refused_since == 0
+    assert MishkaAutomationWeb.Trust.Cells.refused_text(4) == "refused 4 times this month"
+    assert MishkaAutomationWeb.Trust.Cells.refused_text(0) == "never tried this month"
 
     assert [{title, note}, _second, _third] = Rules.last_hits(http)
     assert title =~ "Counted"
     assert note =~ "run #"
 
     other = automation_site(%{})
-    assert Rules.blocked(other.admin, Page.month_start()) == []
 
-    master = create_user_with_permissions!(["*"])
-    assert [%{site: name}, _deploy] = Rules.blocked(master, Page.month_start())
-    assert name == ctx.site.name
+    assert [] =
+             BlockRule |> Ash.Query.for_read(:rows, %{}, opts(other)) |> Ash.read!(opts(other))
+  end
+
+  test "Add a rule offers every installed step type, then every tool" do
+    options = Rules.block_options()
+    {types, tools} = Enum.split_with(options, fn {label, _value} -> label =~ "Step type: " end)
+
+    assert {"Step type: http", "http"} in types
+    assert tools != []
+    assert Enum.all?(tools, fn {label, _value} -> String.starts_with?(label, "Tool: ") end)
+    assert Enum.take(options, length(types)) == types
   end
 end

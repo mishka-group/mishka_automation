@@ -260,7 +260,7 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       assert has_element?(
                view,
                "[data-testid=builder-level-history-entry]",
-               "Dropped from level 2 to level 1"
+               "Lowered from level 2 to level 1"
              )
 
       assert has_element?(

@@ -4,15 +4,11 @@
 
 defmodule MishkaAutomationWeb.Trust.Rules do
   @moduledoc """
-  What the engine lets each level do, as Trust and budgets (#37) draws it in "What runs alone,
-  and what waits" (#121): each kind of step (`MishkaAutomation.Trust.Gate.kinds/0`) with what
-  each level does with it (`MishkaAutomation.Trust.Gate.cells/1`, the rule the engine obeys), the
-  step types and tools of that kind, and how the engine's gate met its steps this month; and
-  the risk classes (`MishkaAutomation.RiskClass`), which wait for a person at every level, each
-  with how many cards asked about a step of it this month; and the site's blocklist
-  (`MishkaAutomation.BlockRule`), each rule with its refusals this month and the last ones. A
-  read of `kinds/2`, `risks/2` or `blocked/2` that fails raises, so the page's top shows its error
-  with Try again instead of an empty block.
+  What the engine lets each level do, as the Trust page (#168) explains it in How levels work and
+  Never allowed: each kind of step (`MishkaAutomation.Trust.Gate.kinds/0`) with what each level
+  does with it (`MishkaAutomation.Trust.Gate.cells/1`, the rule the engine obeys) and the step
+  types and tools of that kind; the risk classes (`MishkaAutomation.RiskClass`), which always
+  need a person, at every level; and what a blocklist rule may name (`block_options/0`).
 
   The step types are the installed ones (`MishkaAutomation.Plugins.infos/1`), each in the kind
   its effect makes (`MishkaAutomation.Trust.Gate.kind/1`); the tools are the operations the
@@ -20,17 +16,17 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   makes something public `permanent`. A step type or tool of a risk class is drawn with its class,
   not its kind.
 
+  `kinds/0` and `risks/0` read nothing from the database, so the reading material is drawn at
+  once; the numbers of this month come later, only when How levels work (or a drawer of it) is
+  opened, from `month/2`.
+
   ## Queries
 
-    * `kinds/2`: one aggregate read of this month's step runs the gate met (three counts by kind:
-      all, asked a person, refused), the person's site; every site for a master on All sites
-      (`MishkaAutomation.StepRun`'s `:every_site`). The counts show no step, so they are read as
-      the system for a site; the page itself is held to its permission.
-    * `risks/2`: one aggregate read of this month's cards the person may read (one count by risk
-      class, `MishkaAutomation.Wait`'s `:cards`), every site's for a master on All sites.
-    * `blocked/2`: one read of the rules the person may read (with their sites for a master on
-      All sites) and, when there is one, one aggregate read of this month's refusals (one count
-      by rule).
+    * `month/2`: one aggregate read of this month's step runs the gate met (three counts by kind:
+      all, asked a person, refused), the person's site, every site for a master on All sites
+      (`MishkaAutomation.StepRun`'s `:every_site`), and one aggregate read of this month's cards
+      by risk class (`MishkaAutomation.Wait`'s `:cards`). A failed read is answered as an error,
+      never raised.
     * `last_hits/1`: the last three steps one rule refused, with their runs' numbers and
       workflows' names: one read with two loads, when its drawer opens.
   """
@@ -39,10 +35,10 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
   require Ash.Query
 
-  alias MishkaAutomation.{BlockRule, Plugins, Scope, StepRun, Tools, Wait}
   alias MishkaAutomation.Helpers.Reads
+  alias MishkaAutomation.{Plugins, StepRun, Tools, Wait}
   alias MishkaAutomation.Trust.Gate
-  alias MishkaAutomationWeb.Helpers
+  alias MishkaAutomationWeb.Trust.When
 
   import MishkaAutomationWeb.Overview.Parts, only: [number: 1]
 
@@ -56,51 +52,63 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   @tool_kinds %{read: "read", change: "undo", outside: "permanent", permanent: "permanent"}
 
   @doc """
-  Each kind of step as the matrix draws it: `key`, `name`, `eg`, `icon`, `tone`, `cells` (levels
-  1 to 4), `doc`, `steps` (the keys of its step types and tools) and `month` (its calls this
-  month in words), then the row after a failed check, which no step records yet (`sample?`).
+  Each kind of step as How levels work draws it: `key`, `name`, `eg`, `icon`, `tone`, `cells`
+  (levels 1 to 4), `doc` and `steps` (the keys of its step types and tools). Reads nothing.
   """
-  @spec kinds(map(), DateTime.t()) :: [map()]
-  def kinds(user, since) do
-    counts = month_counts(user, since)
+  @spec kinds() :: [map()]
+  def kinds do
     steps = steps_by_kind()
 
-    real =
-      for key <- Gate.kinds() do
-        key
-        |> words()
-        |> Map.merge(%{
-          key: key,
-          cells: Gate.cells(key),
-          steps: Map.get(steps, key, []),
-          month: month(counts, key),
-          sample?: false
-        })
-      end
-
-    real ++ [failed()]
+    for key <- Gate.kinds() do
+      key
+      |> words()
+      |> Map.merge(%{key: key, cells: Gate.cells(key), steps: Map.get(steps, key, [])})
+    end
   end
 
   @doc """
-  The risk classes the installed plugins bring, in their order: `key`, `name`, `text` (what it
-  covers) and `asked`, how many cards `user` may read asked a person about a step of it since
-  `since` (a card the level gate opened for that step, or an approval that covered it).
+  The risk classes the installed plugins bring, in their order: `key`, `name` and `text` (what
+  it covers). Reads nothing.
   """
-  @spec risks(map(), DateTime.t()) :: [map()]
-  def risks(user, since) do
-    classes = Plugins.infos(:risk_classes)
-    asked = asked(user, since, Enum.map(classes, & &1.key))
-
-    for class <- classes,
-        do: %{
-          key: class.key,
-          name: class.label,
-          text: class.summary,
-          asked: asked[class.key] || 0
-        }
+  @spec risks() :: [map()]
+  def risks do
+    for class <- Plugins.infos(:risk_classes),
+        do: %{key: class.key, name: class.label, text: class.summary}
   end
 
-  defp asked(_user, _since, []), do: %{}
+  @doc """
+  This month's numbers of How levels work, for `user`, since `since`: `kinds`, each kind's calls
+  in words ("3 calls this month, 1 asked a person first"), and `risks`, how many cards asked a
+  person about a step of each risk class. Two queries; `{:error, error}` when one fails.
+  """
+  @spec month(map(), DateTime.t()) ::
+          {:ok, %{kinds: %{String.t() => String.t()}, risks: %{String.t() => non_neg_integer()}}}
+          | {:error, term()}
+  def month(user, since) do
+    with {:ok, counts} <- month_counts(user, since),
+         {:ok, asked} <- asked(user, since, Enum.map(risks(), & &1.key)) do
+      {:ok, %{kinds: Map.new(Gate.kinds(), &{&1, month_text(counts, &1)}), risks: asked}}
+    end
+  end
+
+  @doc """
+  What a blocklist rule may name, as its form offers it: every installed step type by its key and
+  every tool by its name, `{label, value}`, the step types first. A pattern can still be typed.
+  """
+  @spec block_options() :: [{String.t(), String.t()}]
+  def block_options do
+    types =
+      for %{module: module} <- Plugins.infos(:step_types),
+          values = Plugins.values(module),
+          is_binary(values.key),
+          do: {gettext("Step type: %{key}", key: values.key), values.key}
+
+    tools = for tool <- Tools.all(), do: {gettext("Tool: %{name}", name: tool.name), tool.name}
+
+    Enum.sort(types) ++ Enum.sort(tools)
+  end
+
+  defp asked(_user, _since, []), do: {:ok, %{}}
 
   defp asked(user, since, keys) do
     named = Enum.with_index(keys, fn key, index -> {Reads.key(:class, index), key} end)
@@ -112,77 +120,24 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
     Wait
     |> Ash.Query.for_read(:cards, %{}, actor: user, tenant: user.site_id)
-    |> Ash.aggregate!(aggregates, actor: user, tenant: user.site_id)
-    |> then(fn counts -> Map.new(named, fn {name, key} -> {key, counts[name] || 0} end) end)
-  end
-
-  @doc """
-  The rules of the site's blocklist `user` may read, the oldest first: `id` (also `key`), `rule`
-  (its pattern), `why`, `site` (its name, for a master on All sites), `site_id`, `refused` (its
-  refusals since `since`) and `hits`, those in words.
-  """
-  @spec blocked(map(), DateTime.t()) :: [map()]
-  def blocked(user, since) do
-    rules =
-      BlockRule
-      |> Ash.Query.for_read(Scope.action(user, :list), %{}, actor: user, tenant: user.site_id)
-      |> Ash.read!(actor: user, tenant: user.site_id)
-
-    refused = refused(user, since, rules)
-
-    for rule <- rules do
-      count = refused[rule.id] || 0
-
-      %{
-        id: rule.id,
-        key: rule.id,
-        rule: rule.pattern,
-        why: rule.why,
-        site_id: rule.site_id,
-        site: Helpers.site_name(rule),
-        refused: count,
-        hits: hits(count)
-      }
+    |> Ash.aggregate(aggregates, actor: user, tenant: user.site_id)
+    |> case do
+      {:ok, counts} -> {:ok, Map.new(named, fn {name, key} -> {key, counts[name] || 0} end)}
+      {:error, error} -> {:error, error}
     end
   end
 
-  defp refused(_user, _since, []), do: %{}
-
-  defp refused(user, since, rules) do
-    named = Enum.with_index(rules, fn rule, index -> {Reads.key(:rule, index), rule} end)
-
-    aggregates =
-      for {name, rule} <- named do
-        query =
-          Ash.Query.filter(
-            StepRun,
-            site_id == ^rule.site_id and level_gate == :blocked and blocked_by == ^rule.pattern
-          )
-
-        {name, :count, query: query}
-      end
-
-    user
-    |> counted(since)
-    |> Ash.aggregate!(aggregates, reader(user))
-    |> then(fn counts -> Map.new(named, fn {name, rule} -> {rule.id, counts[name] || 0} end) end)
-  end
-
-  defp hits(0), do: gettext("never tried this month")
-
-  defp hits(count),
-    do: ngettext("refused 1 time this month", "refused %{count} times this month", count)
-
   @doc """
-  The last three steps `rule` (one of `blocked/2`) refused, the newest first, as the drawer lists
-  them: `{title, note}`, the workflow and the step, then the run's number and when.
+  The last three steps the rule `%{site_id, pattern}` refused, the newest first, as its drawer
+  lists them: `{title, note}`, the workflow and the step, then the run's number and when, in the
+  site's time zone.
   """
-  @spec last_hits(map()) :: [{String.t(), String.t()}]
-  def last_hits(%{site_id: site_id, rule: pattern}) do
+  @spec last_hits(%{site_id: String.t(), pattern: String.t()}) :: [{String.t(), String.t()}]
+  def last_hits(%{site_id: site_id, pattern: pattern}) do
     StepRun
     |> Ash.Query.filter(level_gate == :blocked and blocked_by == ^pattern)
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
-    |> Ash.Query.select([:id, :step_id, :type, :inserted_at, :run_id])
+    |> Ash.Query.select([:id, :site_id, :step_id, :type, :inserted_at, :run_id])
     |> Ash.Query.load(run: [:number, workflow: [:name]])
     |> Ash.Query.limit(3)
     |> Ash.read(tenant: site_id, authorize?: false)
@@ -202,7 +157,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
      ),
      gettext("run #%{number} · %{day}",
        number: step.run && step.run.number,
-       day: Calendar.strftime(step.inserted_at, "%-d %b %H:%M")
+       day: When.text(step.inserted_at, step.site_id)
      )}
   end
 
@@ -219,7 +174,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
     user
     |> counted(since)
-    |> Ash.aggregate!(aggregates, reader(user))
+    |> Ash.aggregate(aggregates, reader(user))
   end
 
   defp counted(%{site_id: nil} = user, since) do
@@ -234,7 +189,7 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   defp reader(%{site_id: nil} = user), do: [actor: user]
   defp reader(user), do: [tenant: user.site_id, authorize?: false]
 
-  defp month(counts, kind) do
+  defp month_text(counts, kind) do
     {calls, asked, refused} = @counts[kind]
     month_text(counts[calls] || 0, counts[asked] || 0, counts[refused] || 0)
   end
@@ -338,23 +293,5 @@ defmodule MishkaAutomationWeb.Trust.Rules do
         gettext(
           "It cannot be undone, or undoing it is costly: a published post, a merged branch, a refund."
         )
-    }
-
-  # TODO: count the steps after a failed check, and hold them, once checks record their verdicts
-  defp failed,
-    do: %{
-      key: "failed",
-      name: gettext("After a failed check"),
-      eg: gettext("any step, any kind"),
-      icon: "beaker",
-      tone: :bad,
-      cells: [:wait, :wait, :wait, :wait],
-      doc:
-        gettext(
-          "When a check on the step before failed, or could not give a verdict, the next step waits for a person at every level."
-        ),
-      steps: [],
-      month: gettext("Not counted yet: checks do not record their verdicts."),
-      sample?: true
     }
 end

@@ -40,6 +40,7 @@ defmodule MishkaAutomation.Wait do
     notifiers: [Ash.Notifier.PubSub],
     extensions: [AshOban],
     fragments: [
+      MishkaAutomation.Resources.Fragments.LevelRequestTable,
       MishkaAutomation.Resources.Fragments.WaitLevel,
       MishkaAutomation.Resources.Fragments.RunRecordPolicies,
       # Track D

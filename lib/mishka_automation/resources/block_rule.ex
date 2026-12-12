@@ -15,10 +15,15 @@ defmodule MishkaAutomation.BlockRule do
   failed with `level_gate: :blocked` and the rule's pattern in `blocked_by`, and the run stops
   with why. A sandbox run is never refused: nothing in it reaches the world.
 
-  Trust and budgets reads the rules, counts their refusals this month and shows the last ones
-  (`MishkaAutomationWeb.Trust.Rules`); a site admin of Automation (`admin:dashboard:automation:*`)
-  adds and removes the site's own rules there, and a master any site's: the gervaz form runs
-  `:master_create` with the site the master picks, `:create` for anyone else.
+  The Trust page's Never allowed tab (#168) is its gervaz table `:trust_rules`: `:rows` (a site)
+  and `:master_rows` (a master on All sites) read a page of rules at a time, each with its
+  refusals this month (`refused_since`, a count inside the rules' own query), and follow
+  `automation:block_rule:changed` live. Pressing a rule opens its drawer, which reads its last
+  refusals then (`MishkaAutomationWeb.Trust.Rules.last_hits/1`). A site admin of Automation
+  (`admin:dashboard:automation:*`) adds and lifts the site's own rules there, and a master any
+  site's: the gervaz form runs `:master_create` with the site the master picks, `:create` for
+  anyone else. Its pattern is picked from the installed step types and tools
+  (`MishkaAutomationWeb.Trust.Rules.block_options/0`), or typed as a pattern.
 
   ## Telemetry
 
@@ -37,6 +42,7 @@ defmodule MishkaAutomation.BlockRule do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -93,18 +99,19 @@ defmodule MishkaAutomation.BlockRule do
           end
         end
 
-        field :pattern, :text do
+        field :pattern, :combobox do
           required true
           max_length 120
+          options &MishkaAutomationWeb.Trust.Rules.block_options/0
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Step type or tool it blocks") end
-            placeholder fn -> dgettext("mishka_gervaz", "deploy.*") end
+            placeholder fn -> dgettext("mishka_gervaz", "Pick one, or type a pattern") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Its key or a tool's name, as the Library names them. A * stands for any part: deploy.* blocks every step type of deploy, blog:*:destroy every blog tool that destroys."
+                "Pick an installed step type or tool, or type a pattern (advanced): a * stands for any part, so deploy.* blocks every step type of deploy and blog:*:destroy every blog tool that destroys."
               )
             end
           end
@@ -132,6 +139,106 @@ defmodule MishkaAutomation.BlockRule do
         ui_adapter MishkaAutomationWeb.UIAdapter
       end
     end
+
+    table do
+      identity do
+        name :trust_rules
+        route "/admin/dashboard/automation/trust"
+        stream_name :trust_rules
+      end
+
+      source do
+        actions do
+          read {:master_rows, :rows}
+          get {:master_rows, :rows}
+        end
+
+        preload do
+          master [:site]
+        end
+      end
+
+      columns do
+        column :pattern do
+          static true
+          requires [:id, :pattern, :why]
+          label fn -> dgettext("mishka_gervaz", "Never allowed") end
+          render &Cells.rule_pattern/1
+
+          ui do
+            width "minmax(240px,2fr)"
+          end
+        end
+
+        column :site do
+          source {:site, :name}
+          label fn -> dgettext("mishka_gervaz", "Site") end
+
+          ui do
+            type :site
+          end
+        end
+
+        column :refused_since do
+          static true
+          requires [:id, :refused_since]
+          label fn -> dgettext("mishka_gervaz", "This month") end
+          render &Cells.rule_refused/1
+
+          ui do
+            width "minmax(150px,1fr)"
+          end
+        end
+
+        column :inserted_at do
+          static true
+          requires [:id, :site_id, :inserted_at]
+          label fn -> dgettext("mishka_gervaz", "Added") end
+          render &Cells.rule_added/1
+
+          ui do
+            width "130px"
+          end
+        end
+      end
+
+      row do
+        event "rule_open"
+        payload fn record -> %{id: record.id} end
+      end
+
+      hooks do
+        on_realtime &MishkaAutomationWeb.Live.on_realtime/2
+      end
+
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:block_rule"
+        events ["changed"]
+
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+      end
+
+      pagination do
+        type :load_more
+        page_size 20
+        max_page_size 50
+      end
+
+      url_sync do
+        enabled false
+      end
+
+      empty_state message: dgettext_noop("mishka_gervaz", "Nothing is blocked"),
+                  icon: "shield"
+
+      error_state message: dgettext_noop("mishka_gervaz", "The rules could not be read."),
+                  retry_label: dgettext_noop("mishka_gervaz", "Try again")
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
   end
 
   actions do
@@ -147,6 +254,20 @@ defmodule MishkaAutomation.BlockRule do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       prepare build(sort: [inserted_at: :asc, id: :asc], load: [:site])
+    end
+
+    read :rows do
+      description "The site's rules, the oldest first, a page at a time, each with its refusals this month: the Trust page's Never allowed."
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      prepare MishkaAutomation.Resources.Preparations.BlockRuleRows
+    end
+
+    read :master_rows do
+      description "Every site's rules, the oldest first, a page at a time, each with its refusals this month: a master on All sites."
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      prepare MishkaAutomation.Resources.Preparations.BlockRuleRows
     end
 
     read :master_get do
@@ -256,6 +377,23 @@ defmodule MishkaAutomation.BlockRule do
       public? true
       read_action :related
       description "Who added it."
+    end
+  end
+
+  calculations do
+    calculate :refused_since,
+              :integer,
+              expr(
+                fragment(
+                  "(SELECT count(*) FROM mishka_automation_step_runs AS s WHERE s.site_id = ? AND s.level_gate = 'blocked' AND s.blocked_by = ? AND s.inserted_at >= ?)",
+                  site_id,
+                  pattern,
+                  ^arg(:since)
+                )
+              ) do
+      argument :since, :utc_datetime_usec, allow_nil?: false
+
+      description "How many steps this rule refused from `since` on, counted in the rules' own query."
     end
   end
 

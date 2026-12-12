@@ -1409,8 +1409,42 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     end
   end
 
+  # Earns the site's rule for level 3 with finished runs, then asks for it with `reason`.
+  defp level_card!(ctx, workflow, reason) do
+    for number <- 1..MishkaAutomation.Workflow.Trust.rule(nil).runs do
+      Repo.query!(
+        """
+        INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
+        VALUES ($1, $2, 'succeeded', false, $3, clock_timestamp() AT TIME ZONE 'UTC', clock_timestamp() AT TIME ZONE 'UTC')
+        """,
+        [Ecto.UUID.dump!(workflow.site_id), Ecto.UUID.dump!(workflow.id), number]
+      )
+    end
+
+    fresh =
+      Ash.get!(MishkaAutomation.Workflow, workflow.id,
+        tenant: workflow.site_id,
+        authorize?: false
+      )
+
+    {:ok, _asked} =
+      MishkaAutomation.Scope.update(
+        fresh,
+        :ask_level,
+        %{to_id: ctx.admin.id, reason: reason},
+        ctx.admin
+      )
+
+    MishkaAutomation.Wait
+    |> Ash.Query.filter(workflow_id == ^workflow.id and purpose == :level and state == :open)
+    |> Ash.read_one!(tenant: workflow.site_id, authorize?: false)
+  end
+
+  defp wait_state(card),
+    do: Ash.get!(MishkaAutomation.Wait, card.id, tenant: card.site_id, authorize?: false).state
+
   describe "the Trust tab" do
-    test "its level, what each level may do alone, and the history; Lower it with a reason",
+    test "its level, what each kind of step does at each level, and its own history; Lower it",
          ctx do
       workflow = live!(ctx)
       view = open(ctx.conn, workflow, "?tab=trust")
@@ -1423,15 +1457,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
 
       assert has_element?(view, "[data-testid=trust-ladder-2][data-current=true]")
-      assert has_element?(view, "[data-testid=trust-may]", "Publish on the site")
-      assert has_element?(view, "[data-testid=trust-may]", "Call a model")
+      assert has_element?(view, "[data-testid=workflow-trust-matrix]", "Outside action")
+      assert has_element?(view, "[data-testid=workflow-trust-matrix]", "Permanent change")
+      refute has_element?(view, "[data-testid=trust-budget]")
+      refute render(view) =~ "Budget"
 
-      assert has_element?(
-               view,
-               ~s([data-testid=trust-budget-change][href="#{@root}/#{workflow.id}?tab=settings"])
-             )
-
-      assert has_element?(view, "[data-testid=trust-history-entry]", "Created at level 2")
+      assert has_element?(view, "#workflow-trust-history", "No level changed yet")
+      assert has_element?(view, "#workflow-trust-requests", "Nobody asks to go up")
 
       rule = MishkaAutomation.Workflow.Trust.rule(nil)
 
@@ -1452,8 +1484,6 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
                "[data-testid=trust-check][data-met=true]",
                "No run failed in the last 7 days."
              )
-
-      assert has_element?(view, "[data-testid=trust-budget]", "It calls no model.")
 
       assert has_element?(
                view,
@@ -1481,14 +1511,56 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert has_element?(
                view,
-               "[data-testid=trust-history-entry]",
-               "Dropped from level 2 to level 1"
+               "#workflow-trust-history [data-testid=trust-history-what][data-kind=dropped]",
+               "Lowered from level 2 to level 1"
              )
 
-      assert has_element?(view, "[data-testid=trust-history-entry]", "A check started to fail")
+      assert has_element?(
+               view,
+               "#workflow-trust-history [data-testid=trust-history-why]",
+               "A check started to fail"
+             )
 
       view |> element("[data-testid=trust-lower]") |> render_click()
       assert render(view) =~ "It is already at level 1, the lowest."
+    end
+
+    test "its open request opens the Trust page's panel, and Refuse with Undo works there",
+         ctx do
+      workflow = live!(ctx)
+      other = live!(ctx)
+      card = level_card!(ctx, workflow, "Ready for more")
+      _other_card = level_card!(ctx, other, "Not this one")
+
+      view = open(ctx.conn, workflow, "?tab=trust")
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "#workflow-trust-requests [data-testid=trust-request-move]",
+               "Level 2 → 3"
+             )
+
+      refute has_element?(view, "#workflow-trust-requests", "Not this one")
+
+      view
+      |> element("#workflow-trust-requests [data-role=gervaz-row-button]")
+      |> render_click()
+
+      render_async(view)
+      assert has_element?(view, "[data-testid=trust-request-panel-name]", workflow.name)
+      assert has_element?(view, "[data-testid=trust-measured-runs]")
+      assert has_element?(view, "[data-testid=trust-check-scope][data-done=false]")
+
+      view |> element("[data-testid=trust-request-refuse]") |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => "Not yet"})
+
+      assert render(view) =~ "stays at level 2."
+      assert wait_state(card) == :answered
+
+      view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+      assert render(view) =~ "is open again."
+      assert wait_state(card) == :open
     end
 
     test "a failed run names itself as the one that broke the runs in a row, and a stopped one neither counts nor breaks it",

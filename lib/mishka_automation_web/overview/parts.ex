@@ -1137,7 +1137,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         </.link>
         {ngettext("with its evidence.", "with their evidence.", @trust.asks)}
         <.link
-          navigate={Routes.trust_path(alone: "true", kind: "dropped", period: "today") <> "#ledger"}
+          navigate={Routes.trust_path(tab: "history", kind: "dropped")}
           class="font-extrabold text-[#a23a52] no-underline"
           data-testid="overview-ladder-dropped"
         >

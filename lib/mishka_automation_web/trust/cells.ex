@@ -1,0 +1,295 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Trust.Cells do
+  @moduledoc """
+  The cells of the Trust page's three gervaz tables (#168): Requests
+  (`MishkaAutomation.Resources.Fragments.LevelRequestTable`), History
+  (`MishkaAutomation.Resources.Fragments.LevelChangeTable`) and Never allowed
+  (`MishkaAutomation.BlockRule`'s `:trust_rules`). Each draws only the fields its column
+  `requires`, every number with its unit ("24 of 30", "refused 4 times this month") and every
+  time in the site's time zone (`MishkaAutomationWeb.Trust.When`).
+
+  ## Test ids
+
+    * Requests: `trust-request-name`, `trust-request-move`, `trust-request-runs`,
+      `trust-request-in-a-row`, `trust-request-checks`, `trust-request-status` (with
+      `data-status`, `ready`, `runs`, `in_a_row`, `failed` or `checks`), `trust-request-asked`
+    * History: `trust-history-what` (with `data-kind`), `trust-history-why`, `trust-history-when`
+    * Never allowed: `trust-rule-pattern`, `trust-rule-refused`, `trust-rule-added`
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Fragments.LevelChangeTable
+  alias MishkaAutomationWeb.Trust.{History, Request, When}
+
+  @muted "text-[11.5px] font-medium text-[#6f6d68]"
+  @value "text-[12.5px] font-semibold text-[#3a382f]"
+
+  @status %{
+    ready: "bg-[#edf7f1] text-[#177a53]",
+    runs: "bg-[#f2f1ec] text-[#5c5a54]",
+    in_a_row: "bg-[#f2f1ec] text-[#5c5a54]",
+    failed: "bg-[#fbeef1] text-[#a23a52]",
+    checks: "bg-[#fdf3dc] text-[#8a5a00]"
+  }
+
+  @kinds %{
+    ok: "bg-[#edf7f1] text-[#177a53]",
+    danger: "bg-[#fbeef1] text-[#a23a52]",
+    mute: "bg-[#f2f1ec] text-[#5c5a54]"
+  }
+
+  ## Requests
+
+  @doc "The workflow a request is for, and the project it is in."
+  @spec request_workflow(map()) :: Phoenix.LiveView.Rendered.t()
+  def request_workflow(card) do
+    request = Request.summary(card)
+    assigns = %{name: request.name, reason: request.reason}
+
+    ~H"""
+    <span class="flex min-w-0 flex-col">
+      <span class="truncate text-[13px] font-bold text-[#17161a]" data-testid="trust-request-name">
+        {@name}
+      </span>
+      <span :if={@reason not in [nil, ""]} class={["truncate", muted()]}>{@reason}</span>
+    </span>
+    """
+  end
+
+  @doc ~s(The move: "Level 2 → 3".)
+  @spec request_move(map()) :: Phoenix.LiveView.Rendered.t()
+  def request_move(card) do
+    assigns = %{text: card |> Request.summary() |> Request.move_text()}
+
+    ~H"""
+    <span class={["whitespace-nowrap", value()]} data-testid="trust-request-move">{@text}</span>
+    """
+  end
+
+  @doc ~s(Runs at this level against the rule: "24 of 30".)
+  @spec request_runs(map()) :: Phoenix.LiveView.Rendered.t()
+  def request_runs(card) do
+    request = Request.summary(card)
+
+    assigns = %{
+      text: Request.of_text(request.runs),
+      done?: request.runs.have >= request.runs.need
+    }
+
+    ~H"""
+    <span
+      class={["whitespace-nowrap", value(), @done? && "text-[#177a53]"]}
+      title={gettext("Runs that finished at this level, against what the site's rule asks")}
+      data-testid="trust-request-runs"
+    >
+      {@text}
+    </span>
+    """
+  end
+
+  @doc ~s(Runs in a row that finished well against the rule: "18 of 20".)
+  @spec request_in_a_row(map()) :: Phoenix.LiveView.Rendered.t()
+  def request_in_a_row(card) do
+    request = Request.summary(card)
+
+    assigns = %{
+      text: Request.of_text(request.in_a_row),
+      done?: request.in_a_row.have >= request.in_a_row.need
+    }
+
+    ~H"""
+    <span
+      class={["whitespace-nowrap", value(), @done? && "text-[#177a53]"]}
+      title={gettext("The last runs that finished well, one after another")}
+      data-testid="trust-request-in-a-row"
+    >
+      {@text}
+    </span>
+    """
+  end
+
+  @doc ~s(The person checks on record against those this move needs: "3 of 5".)
+  @spec request_checks(map()) :: Phoenix.LiveView.Rendered.t()
+  def request_checks(card) do
+    request = Request.summary(card)
+
+    assigns = %{
+      text: Request.checks_text(request),
+      done?: request.checks_done == length(request.checks)
+    }
+
+    ~H"""
+    <span
+      class={["whitespace-nowrap", value(), @done? && "text-[#177a53]"]}
+      data-testid="trust-request-checks"
+    >
+      {@text}
+    </span>
+    """
+  end
+
+  @doc ~s(The status badge: "Ready", "Needs 6 more runs", "Needs 2 more checks"…)
+  @spec request_status(map()) :: Phoenix.LiveView.Rendered.t()
+  def request_status(card) do
+    status = Request.summary(card).status
+    key = status_key(status)
+    assigns = %{text: Request.status_text(status), key: key, class: Map.fetch!(@status, key)}
+
+    ~H"""
+    <span
+      class={[
+        "inline-flex items-center whitespace-nowrap rounded-[20px] px-[11px] py-1 text-[10.5px] font-bold",
+        @class
+      ]}
+      data-testid="trust-request-status"
+      data-status={@key}
+    >
+      {@text}
+    </span>
+    """
+  end
+
+  defp status_key(:ready), do: :ready
+  defp status_key({key, _count}), do: key
+
+  @doc "Who asked and when, in the site's time zone."
+  @spec request_asked(map()) :: Phoenix.LiveView.Rendered.t()
+  def request_asked(card) do
+    request = Request.summary(card)
+
+    assigns = %{
+      who: request.asked_by,
+      at: When.text(request.asked_at, card.site_id),
+      title: When.title(request.asked_at, card.site_id)
+    }
+
+    ~H"""
+    <span class="flex min-w-0 flex-col" data-testid="trust-request-asked">
+      <span class={["truncate", value()]}>{@who}</span>
+      <span class={muted()} title={@title}>{@at}</span>
+    </span>
+    """
+  end
+
+  ## History
+
+  @doc "What happened, with its kind's badge and the workflow it was about."
+  @spec history_what(map()) :: Phoenix.LiveView.Rendered.t()
+  def history_what(entry) do
+    assigns = %{
+      kind: entry.kind,
+      word: History.kind_name(entry.kind),
+      class: Map.fetch!(@kinds, History.tone(entry)),
+      name: History.workflow_name(entry),
+      title: History.title(entry)
+    }
+
+    ~H"""
+    <span class="flex min-w-0 flex-col gap-1" data-testid="trust-history-what" data-kind={@kind}>
+      <span class="flex min-w-0 items-center gap-2">
+        <span class={[
+          "inline-flex flex-none items-center rounded-[20px] px-[9px] py-0.5 text-[10.5px] font-bold",
+          @class
+        ]}>
+          {@word}
+        </span>
+        <span class="truncate text-[13px] font-bold text-[#17161a]">{@name}</span>
+      </span>
+      <span class={["truncate", muted()]}>{@title}</span>
+    </span>
+    """
+  end
+
+  @doc "Why it happened and who did it, as the reader may see them."
+  @spec history_why(map(), map()) :: Phoenix.LiveView.Rendered.t()
+  def history_why(entry, state) do
+    me = state |> Map.get(:current_user) |> id_of()
+    assigns = %{text: History.note(entry, me)}
+
+    ~H"""
+    <span class={["line-clamp-2", value()]} data-testid="trust-history-why">{@text}</span>
+    """
+  end
+
+  defp id_of(%{id: id}), do: id
+  defp id_of(_nobody), do: nil
+
+  @doc "When, in the site's time zone, with the year when it is not this one."
+  @spec history_when(map()) :: Phoenix.LiveView.Rendered.t()
+  def history_when(entry) do
+    assigns = %{
+      at: When.text(entry.inserted_at, entry.site_id),
+      title: When.title(entry.inserted_at, entry.site_id)
+    }
+
+    ~H"""
+    <span class={["whitespace-nowrap", muted()]} title={@title} data-testid="trust-history-when">
+      {@at}
+    </span>
+    """
+  end
+
+  @doc "The choices of History's kind filter, in the ledger's order."
+  @spec kind_options() :: [{String.t(), String.t()}]
+  def kind_options, do: for(kind <- LevelChangeTable.kinds(), do: {History.kind_name(kind), kind})
+
+  ## Never allowed
+
+  @doc "The rule's pattern and why it is blocked."
+  @spec rule_pattern(map()) :: Phoenix.LiveView.Rendered.t()
+  def rule_pattern(rule) do
+    assigns = %{pattern: rule.pattern, why: rule.why}
+
+    ~H"""
+    <span class="flex min-w-0 flex-col">
+      <span
+        class="truncate font-mono text-[12.5px] font-bold text-[#17161a]"
+        data-testid="trust-rule-pattern"
+      >
+        {@pattern}
+      </span>
+      <span class={["truncate", muted()]}>{@why}</span>
+    </span>
+    """
+  end
+
+  @doc ~s(How many steps it refused this month: "refused 4 times", "never tried".)
+  @spec rule_refused(map()) :: Phoenix.LiveView.Rendered.t()
+  def rule_refused(rule) do
+    assigns = %{text: refused_text(rule.refused_since)}
+
+    ~H"""
+    <span class={["whitespace-nowrap", value()]} data-testid="trust-rule-refused">{@text}</span>
+    """
+  end
+
+  @doc ~s(A rule's refusals this month in words: "refused 4 times this month".)
+  @spec refused_text(non_neg_integer() | nil) :: String.t()
+  def refused_text(count) when count in [0, nil], do: gettext("never tried this month")
+
+  def refused_text(count),
+    do: ngettext("refused 1 time this month", "refused %{count} times this month", count)
+
+  @doc "When the rule was added, in the site's time zone."
+  @spec rule_added(map()) :: Phoenix.LiveView.Rendered.t()
+  def rule_added(rule) do
+    assigns = %{
+      at: When.text(rule.inserted_at, rule.site_id),
+      title: When.title(rule.inserted_at, rule.site_id)
+    }
+
+    ~H"""
+    <span class={["whitespace-nowrap", muted()]} title={@title} data-testid="trust-rule-added">
+      {@at}
+    </span>
+    """
+  end
+
+  defp muted, do: @muted
+  defp value, do: @value
+end

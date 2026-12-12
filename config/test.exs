@@ -87,6 +87,9 @@ config :mishka_automation, MishkaAutomation.Workflow.Trust,
   in_a_row: 3,
   spread_days: 1
 
+# The Trust page counts its head again at once in tests, never waiting the 2 s it waits in use.
+config :mishka_automation, MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index, head_every: 0
+
 # Boot-time settings seeding announces itself over PubSub; tests neither need nor assert it.
 config :mishka_cms_core, seed_announce: false
 

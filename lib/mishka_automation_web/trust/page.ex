@@ -4,22 +4,24 @@
 
 defmodule MishkaAutomationWeb.Trust.Page do
   @moduledoc """
-  What Trust and budgets (#37) reads, and its words: the ladder (how many workflows stand on each
-  level), the requests to go up with their gate, and the ledger. Every read is the person's own,
-  so a site admin reads their site and a master on All sites reads every site (the `:master_`
-  twins, `MishkaAutomation.Scope.action/2`).
+  What the Trust page (#168) reads for its head, and its words: how many workflows stand on each
+  level (`ladder/1`), how many ask to go up (`request_count/1`), the level names and what each
+  level lets a workflow do (`level_text/1`, true to the engine's gate,
+  `MishkaAutomation.Trust.Gate`), and the gate lines a request's "Show details" lists
+  (`gate_lines/1`). Every read is the person's own, so a site admin reads their site and a master
+  on All sites reads every site (the `:master_` twins, `MishkaAutomation.Scope.action/2`).
+
+  The tables of the page (Requests, History, Never allowed) read their own rows, page by page
+  (`MishkaAutomation.Resources.Fragments.LevelRequestTable`,
+  `MishkaAutomation.Resources.Fragments.LevelChangeTable`, `MishkaAutomation.BlockRule`).
 
   ## Queries
 
-    * `ladder/1`: one aggregate read of the workflows (four counts by level, archived ones left out).
-    * `ledger_counts/2`: one aggregate read of the ledger (each kind, and the raises and the drops
-      by themselves since `since`).
-    * `requests/1`: the open requests (one read) with their workflows' evidence and projects
-      (two more), and their sites for a master on All sites.
-    * `ledger/3`: one page of the ledger, with who and the workflow's name.
-
-  A read that fails raises: the page reads them off its first paint (`start_async/3`) and shows
-  the block's error with Try again, never an empty block that looks like no data.
+    * `head/1`: `ladder/1` (one aggregate read of the workflows, four counts by level, archived
+      ones left out) and `request_count/1` (one count of the open requests). A failed read is
+      answered as an error, never raised, so the page's head shows Try again.
+    * `ledger_counts/2`: one aggregate read of the history (each kind, and the raises and the
+      drops by themselves since `since`), for the Overview's note.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -27,43 +29,69 @@ defmodule MishkaAutomationWeb.Trust.Page do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{LevelChange, People, Scope, Wait, Workflow}
+  alias MishkaAutomation.{LevelChange, Scope, Wait, Workflow}
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Workflow.Trust
-  alias MishkaAutomationWeb.Decisions.Parts, as: DecisionParts
   alias MishkaAutomationWeb.Design
-  alias MishkaAutomationWeb.Helpers
-  alias MishkaAutomationWeb.Workflow.Tabs.Trust, as: TrustTab
-  alias MishkaCmsCore.Runtime.States.SiteState
 
-  @per 8
-
-  @doc "How many ledger entries a page of the ledger shows."
-  @spec per() :: pos_integer()
-  def per, do: @per
-
-  @doc "The four levels' names, as the ladder names them."
+  @doc "The four levels' names."
   @spec level_name(1..4) :: String.t()
   def level_name(1), do: gettext("Assist")
   def level_name(2), do: gettext("Supervised")
   def level_name(3), do: gettext("Trusted")
   def level_name(4), do: gettext("Autonomous")
 
-  @doc "What a level does, under its name on the ladder."
+  @doc """
+  What a level lets a workflow do, as the engine's gate does it (`MishkaAutomation.Trust.Gate`):
+  at level 3 an outside or permanent step still waits for a person, until a plugin can say how
+  sure a step is.
+  """
   @spec level_text(1..4) :: String.t()
-  def level_text(2),
-    do: gettext("Reads and changes it can undo run. Outside or permanent actions wait.")
+  def level_text(1), do: gettext("Every step that reads or changes something waits for a person.")
 
-  def level_text(level), do: Design.level(level).text
+  def level_text(2),
+    do:
+      gettext("Reads and changes it can undo run. Outside or permanent steps wait for a person.")
+
+  def level_text(3),
+    do:
+      gettext(
+        "Reads and changes it can undo run. Outside or permanent steps wait for a person until a confidence plugin can answer for them."
+      )
+
+  def level_text(4),
+    do:
+      gettext(
+        "Every step runs on its own and is reported after. Risk classes still wait for a person."
+      )
 
   ## Reads
 
   @doc """
+  The page's head for `user`: `%{ladder: %{1 => 212, …}, asking: 3}`. Two queries; `{:error,
+  error}` when one fails.
+  """
+  @spec head(map()) ::
+          {:ok, %{ladder: %{pos_integer() => non_neg_integer()}, asking: non_neg_integer()}}
+          | {:error, term()}
+  def head(user) do
+    with {:ok, ladder} <- read_ladder(user),
+         {:ok, asking} <- read_request_count(user) do
+      {:ok, %{ladder: ladder, asking: asking}}
+    end
+  end
+
+  @doc """
   How many workflows `user` reads stand on each level, archived ones left out: `%{1 => 212, …}`.
-  One aggregate read.
+  One aggregate read; raises when it fails (`head/1` does not).
   """
   @spec ladder(map()) :: %{pos_integer() => non_neg_integer()}
   def ladder(user) do
+    {:ok, ladder} = read_ladder(user)
+    ladder
+  end
+
+  defp read_ladder(user) do
     opts = Reads.reader(user)
 
     aggregates =
@@ -75,12 +103,33 @@ defmodule MishkaAutomationWeb.Trust.Page do
     Workflow
     |> Ash.Query.for_read(RunList.read(user, :lanes), %{}, opts)
     |> Ash.Query.unset([:load])
-    |> Ash.aggregate!(aggregates, opts)
-    |> then(fn counts -> Map.new(1..4, &{&1, counts[&1] || 0}) end)
+    |> Ash.aggregate(aggregates, opts)
+    |> case do
+      {:ok, counts} -> {:ok, Map.new(1..4, &{&1, counts[&1] || 0})}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc "How many open requests to go up `user` may read. One count; 0 when it fails."
+  @spec request_count(map()) :: non_neg_integer()
+  def request_count(user) do
+    case read_request_count(user) do
+      {:ok, count} -> count
+      {:error, _error} -> 0
+    end
+  end
+
+  defp read_request_count(user) do
+    opts = Reads.reader(user)
+
+    Wait
+    |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, opts)
+    |> Ash.Query.unset([:sort])
+    |> Ash.count(opts)
   end
 
   @doc """
-  The ledger's counts for `user`: `all`, `raised`, `dropped`, `refused`, and `raised_since` and
+  The history's counts for `user`: `all`, `raised`, `dropped`, `refused`, and `raised_since` and
   `dropped_alone` (drops nobody made) since `since`. One aggregate read.
   """
   @spec ledger_counts(map(), DateTime.t()) :: %{atom() => non_neg_integer()}
@@ -108,154 +157,31 @@ defmodule MishkaAutomationWeb.Trust.Page do
     |> Map.new(fn {key, count} -> {key, count || 0} end)
   end
 
-  @doc "The first day of this month, in UTC: where \"this month\" starts."
-  @spec month_start(DateTime.t()) :: DateTime.t()
-  def month_start(now \\ DateTime.utc_now()),
-    do: DateTime.new!(Date.beginning_of_month(DateTime.to_date(now)), ~T[00:00:00])
+  ## A request's details
 
   @doc """
-  The open requests to go up `user` may read, the oldest first, each turned into what the page
-  draws (`request/2`).
+  Every line of a request's gate, for its "Show details": `key`, `name`, `asks` (what the gate
+  asks), `on?`, `measured?` (from its runs, not put on record by hand) and `text` (what is there
+  now). `card` is the level card with its workflow's `evidence` loaded.
   """
-  @spec requests(map(), DateTime.t()) :: [map()]
-  def requests(user, now \\ DateTime.utc_now()) do
-    opts = Reads.reader(user)
-    loads = [workflow: [:evidence, project: [:name]]] ++ site_load(user)
-
-    Wait
-    |> Ash.Query.for_read(Scope.action(user, :level_requests), %{}, opts)
-    |> Ash.Query.load(loads)
-    |> Ash.read!(opts)
-    |> then(fn cards -> for card <- cards, card.workflow, do: request(card, now) end)
-  end
-
-  @doc """
-  `limit` entries of the ledger `user` reads (a page, `per/0`, by default) from `offset`:
-  `%{entries: [...], more?: true}`, kept by `kind` and found by the words of `q`, each turned into
-  what the page draws (`entry/3`).
-  """
-  @spec ledger(map(), map(), non_neg_integer(), pos_integer()) ::
-          %{entries: [map()], more?: boolean()}
-  def ledger(user, args, offset, limit \\ @per) do
-    now = DateTime.utc_now()
-    %{entries: entries, more?: more?} = ledger_records(user, args, offset, limit)
-    %{entries: Enum.map(entries, &entry(&1, user, now)), more?: more?}
-  end
-
-  @doc """
-  The ledger entries of `ledger/4` as records, with the workflow's name, who (`by_text`, as the
-  reader may see them) and, for a master on All sites, the site loaded: what the ledger's file
-  writes (`MishkaAutomation.Trust.LedgerFile`).
-  """
-  @spec ledger_records(map(), map(), non_neg_integer(), pos_integer()) ::
-          %{entries: [struct()], more?: boolean()}
-  def ledger_records(user, args, offset, limit) do
-    opts = Reads.reader(user)
-    loads = [workflow: [:name]] ++ person_load(user) ++ site_load(user)
-
-    LevelChange
-    |> Ash.Query.for_read(Scope.action(user, :ledger), args, opts)
-    |> Ash.Query.load(loads)
-    |> Ash.read!(opts ++ [page: [limit: limit, offset: offset]])
-    |> then(fn %{results: entries, more?: more?} ->
-      %{entries: named(entries, user), more?: more?}
-    end)
-  end
-
-  @doc "The ledger entry `id` as `user` reads it, turned into what the page draws; nil when not found."
-  @spec ledger_entry(map(), String.t()) :: map() | nil
-  def ledger_entry(user, id) when is_binary(id) do
-    opts = Reads.reader(user)
-
-    LevelChange
-    |> Ash.Query.for_read(Scope.action(user, :ledger), %{}, opts)
-    |> Ash.Query.filter(id == ^id)
-    |> Ash.Query.load([workflow: [:name]] ++ person_load(user) ++ site_load(user))
-    |> Ash.read_one(opts)
-    |> case do
-      {:ok, %{} = found} -> [found] |> named(user) |> hd() |> entry(user)
-      _none -> nil
-    end
-  end
-
-  def ledger_entry(_user, _id), do: nil
-
-  @doc ~s(Whose spend the budgets show: "Site · shop" for one site, "Every site" for a master on All sites.)
-  @spec site_label(map()) :: String.t()
-  def site_label(%{site_id: nil}), do: gettext("Every site")
-
-  def site_label(%{site_id: site_id}) do
-    case SiteState.get(site_id) do
-      {:ok, %{name: name}} -> gettext("Site · %{name}", name: name)
-      _missing -> gettext("This site")
-    end
-  end
-
-  defp site_load(%{site_id: nil}), do: [:site]
-  defp site_load(_user), do: []
-
-  defp person_load(%{site_id: nil}), do: [by: [:email, :name]]
-  defp person_load(_user), do: [:by_text]
-
-  defp named(entries, %{site_id: nil} = user) do
-    names = People.names(entries, :by, user)
-    Enum.zip_with(entries, names, &Map.put(&1, :by_text, &2))
-  end
-
-  defp named(entries, _user), do: entries
-
-  ## A request
-
-  @doc """
-  What the page draws of one open request: the workflow, the move, who asked and when, and its
-  gate's eight lines (`lines/1`) with how many are on record.
-  """
-  @spec request(map(), DateTime.t()) :: map()
-  def request(card, now \\ DateTime.utc_now()) do
+  @spec gate_lines(map()) :: [map()]
+  def gate_lines(card) do
     decision = card.decision || %{}
     workflow = card.workflow
     recorded = decision["evidence"] || %{}
     rule = Trust.rule(card.site_id)
     on = Trust.on_record(workflow.evidence, recorded, rule)
-    count = Enum.count(Trust.lines(), &on[&1])
-    numbers = Trust.numbers(workflow.evidence)
-    from = decision["from"] || workflow.level
-    to = decision["to"] || from + 1
+    to = decision["to"] || workflow.level + 1
+    request = %{evidence: workflow.evidence, recorded: recorded, rule: rule, to: to}
 
-    %{
-      id: card.id,
-      card: card,
-      workflow_id: workflow.id,
-      name: workflow.name,
-      site: Helpers.site_name(card),
-      sub:
-        gettext("%{project} · %{runs} runs at this level",
-          project: (workflow.project && workflow.project.name) || gettext("No project"),
-          runs: numbers.runs
-        ),
-      from: from,
-      to: to,
-      on: count,
-      full?: count == length(Trust.lines()),
-      pct: round(count / length(Trust.lines()) * 100),
-      asked_by: decision["asked_by"] || gettext("someone"),
-      asked: DecisionParts.ago(card.inserted_at, now),
-      until: Trust.until(recorded),
-      runs: numbers.runs,
-      lines: lines(%{evidence: workflow.evidence, recorded: recorded, on: on, to: to, rule: rule})
-    }
-  end
-
-  defp lines(%{recorded: recorded, on: on} = request) do
     for line <- Trust.lines() do
       %{
         key: line,
         name: Trust.name(line),
         asks: asks(line),
-        on?: on[line],
+        on?: on[line] == true,
         measured?: line not in Trust.person_lines(),
-        entry: recorded[line],
-        text: line_text(line, on[line], request)
+        text: line_text(line, on[line] == true, request)
       }
     end
   end
@@ -272,8 +198,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
 
   def asks("cases"), do: gettext("How many results a person approved, sent back or found wrong.")
 
-  def asks("runs"),
-    do: gettext("Enough runs, over enough days, from more than one person or source.")
+  def asks("runs"), do: gettext("Enough runs that finished, over enough days.")
 
   def asks("silent"), do: gettext("A missing proof must count as unknown and stop the run.")
   def asks("undo"), do: gettext("A way back that someone has really tried since the last change.")
@@ -299,18 +224,17 @@ defmodule MishkaAutomationWeb.Trust.Page do
     numbers = Trust.numbers(evidence)
 
     gettext(
-      "%{runs} runs at this level, of %{need} needed, over %{days} days, %{from}. %{failed} failed in the last %{week} days.",
+      "%{runs} runs at this level, of %{need} needed, over %{days} days. %{failed} failed in the last %{week} days.",
       runs: numbers.runs,
       need: rule.runs,
       days: numbers.days,
-      from: ngettext("from 1 person", "from %{count} people", numbers.people),
       failed: numbers.failed_week,
       week: rule.days
     )
   end
 
   defp line_text("remain", _on?, %{to: to}),
-    do: gettext("At level %{n}: %{rule}", n: to, rule: Design.level(min(to, 4)).text)
+    do: gettext("At level %{n}: %{rule}", n: to, rule: level_text(min(to, 4)))
 
   defp line_text("expiry", false, _request),
     do: gettext("Not set. A gate without a date cannot open.")
@@ -318,113 +242,16 @@ defmodule MishkaAutomationWeb.Trust.Page do
   defp line_text(_line, false, _request), do: gettext("Not on record yet.")
   defp line_text(line, true, %{recorded: recorded}), do: recorded[line]["text"]
 
-  @doc ~s(The day a raise ends, as the gate's button says it: "12 Feb".)
+  @doc ~s(The day a raise ends, as the Raise button says it: "12 Feb".)
   @spec day(DateTime.t() | nil) :: String.t()
   def day(nil), do: ""
   def day(at), do: Calendar.strftime(at, "%-d %b")
 
-  ## The ledger
-
   @doc """
-  What the page draws of one ledger entry for its reader `user`: the circle (the level it went to,
-  or "no"), its tone, what happened, why and by whom for its row
-  (`MishkaAutomationWeb.Workflow.Tabs.Trust.entry_note/2`), who alone (`by`) and the reason alone
-  (`reason`) for its drawer, when, and the evidence kept with it. An entry `user` made is "You",
-  "By you…".
+  A level's rule in a few words (`MishkaAutomationWeb.Design.level/1`); level 3 says what the
+  engine does today: it asks before outside actions until a plugin can say how sure a step is.
   """
-  @spec entry(map(), map() | nil, DateTime.t()) :: map()
-  def entry(entry, user, now \\ DateTime.utc_now()) do
-    name = (entry.workflow && entry.workflow.name) || gettext("A workflow")
-    me = user && user.id
-
-    %{
-      id: entry.id,
-      workflow_id: entry.workflow_id,
-      kind: entry.kind,
-      alone?: entry.kind == :dropped and is_nil(entry.by_id),
-      to: if(entry.kind == :refused, do: gettext("no"), else: to_string(entry.level)),
-      tone: entry_tone(entry.kind),
-      what: what(entry, name),
-      why: why(entry, me),
-      by: by(entry, me),
-      reason: reason(entry),
-      at: at(entry.inserted_at, now),
-      site: Helpers.site_name(entry),
-      evidence: kept(entry.evidence)
-    }
-  end
-
-  defp entry_tone(:raised), do: :ok
-  defp entry_tone(:dropped), do: :danger
-  defp entry_tone(_refused), do: :mute
-
-  defp what(%{kind: :refused, level: level}, name),
-    do: gettext("%{name} asked for %{n}, refused", name: name, n: level)
-
-  defp what(%{kind: :undone, from: level, level: level}, name),
-    do: gettext("%{name}: the refusal was taken back", name: name)
-
-  defp what(%{kind: :undone, from: from}, name),
-    do: gettext("%{name}: the raise to %{n} was taken back", name: name, n: from)
-
-  defp what(%{kind: :raised, from: from, level: level}, name),
-    do: gettext("%{name} raised %{from} to %{to}", name: name, from: from, to: level)
-
-  defp what(%{from: from, level: level}, name),
-    do: gettext("%{name} dropped %{from} to %{to}", name: name, from: from, to: level)
-
-  defp why(%{kind: :dropped, by_id: nil, reason: reason}, _me) when reason in [nil, ""],
-    do: gettext("By itself.")
-
-  defp why(entry, me), do: TrustTab.entry_note(entry, me)
-
-  defp by(%{by_id: nil}, _me), do: gettext("The engine")
-  defp by(%{by_id: id}, id), do: gettext("You")
-  defp by(%{by_text: text}, _me) when is_binary(text), do: text
-  defp by(_entry, _me), do: gettext("someone")
-
-  defp reason(%{kind: :undone}),
-    do: gettext("The answer was taken back right after it was given.")
-
-  defp reason(%{kind: :raised, reason: reason} = entry) do
-    approved =
-      case entry.evidence do
-        %{"clean" => clean} when is_integer(clean) ->
-          gettext("Approved after %{n} clean runs.", n: clean)
-
-        _none ->
-          gettext("Approved with the gate on record.")
-      end
-
-    case reason do
-      reason when reason in [nil, ""] -> approved
-      reason -> gettext("%{approved} %{reason}", approved: approved, reason: reason)
-    end
-  end
-
-  defp reason(%{kind: :dropped, by_id: nil, reason: reason}) when reason in [nil, ""],
-    do: gettext("By itself.")
-
-  defp reason(%{reason: reason}) when reason in [nil, ""], do: gettext("No reason was given.")
-  defp reason(%{reason: reason}), do: reason
-
-  defp at(at, now) do
-    case Date.compare(DateTime.to_date(at), DateTime.to_date(now)) do
-      :eq -> gettext("today %{time}", time: Calendar.strftime(at, "%H:%M"))
-      _other -> Calendar.strftime(at, "%-d %b")
-    end
-  end
-
-  defp kept(%{"on_record" => on} = evidence) do
-    numbers = Trust.numbers(evidence)
-
-    gettext(
-      "%{on} of 8 lines on record. %{runs} runs at that level, the last %{clean} in a row finished well.",
-      on: on,
-      runs: numbers.runs,
-      clean: numbers.clean
-    )
-  end
-
-  defp kept(_evidence), do: gettext("No evidence was kept with it.")
+  @spec level_rule(1..4) :: String.t()
+  def level_rule(3), do: gettext("Asks when unsure; for now, before outside actions")
+  def level_rule(level), do: Design.level(level).rule
 end

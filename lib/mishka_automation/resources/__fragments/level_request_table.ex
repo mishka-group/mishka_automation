@@ -1,0 +1,261 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Resources.Fragments.LevelRequestTable do
+  @moduledoc """
+  The Requests tab of the Trust page (#168) of `MishkaAutomation.Wait` as a gervaz table: the open
+  requests to go up one level (level cards), each with its workflow, its move, what we measured,
+  the person checks it still needs and who asked when. Pressing a row opens its panel
+  (`row do event "trust_open" end`, `MishkaAutomationWeb.Trust.Decide`).
+
+  ## The read
+
+  `:request_rows` reads one site's open level cards, `:master_request_rows` every site's (a master
+  on All sites), a page at a time (20, then 20 more at each Load more), optionally of one workflow
+  (`workflow_id`, the workflow's Trust tab). `MishkaAutomation.Resources.Preparations.RequestRows`
+  selects only what a row draws (never a run's input) and loads each card's workflow with its
+  `evidence`, so a page of rows is two queries whatever the site holds: the cards, then their
+  workflows with what the gate measures, one grouped read each, for the rows of the page only.
+
+  The ready ones come first (`ready_rank`): a card whose needed checks are all on record
+  (`MishkaAutomation.Trust.Checklist.by_level/1` of the reader's site, the All sites rule for a
+  master on All sites), then the oldest. What the runs measured is not part of the order (it
+  would read every card's runs); the row's status says it.
+
+  It is the first of the Wait's fragments, so its bypass for `:request_rows` is read before
+  `MishkaAutomation.Resources.Fragments.RunRecordPolicies`, whose project check goes through a run
+  a level card does not have, as `:level_requests`'s is.
+
+  ## Live
+
+  A level card publishes `automation:wait:level:changed` and `automation:wait:level:<site_id>:changed`
+  when it opens, is answered, taken back or put on record (`level_card?/1` keeps every other wait
+  off these topics), and the table follows them: a new request slides in, an answered one leaves.
+  """
+
+  use Spark.Dsl.Fragment,
+    of: Ash.Resource,
+    extensions: [MishkaGervaz.Resource],
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub]
+
+  use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomationWeb.Trust.Cells
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
+
+  actions do
+    read :request_rows do
+      description "One site's open requests to go up, the ready ones first, a page at a time: the Trust page's Requests."
+      argument :workflow_id, :uuid
+      filter expr(purpose == :level and state == :open)
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      prepare MishkaAutomation.Resources.Preparations.RequestRows
+    end
+
+    read :master_request_rows do
+      description "Every site's open requests to go up, the ready ones first, a page at a time: a master on All sites."
+      multitenancy :bypass
+      argument :workflow_id, :uuid
+      validate {TenantContext, require_master: true}
+      filter expr(purpose == :level and state == :open)
+      pagination offset?: true, countable: true, default_limit: 20, required?: false
+      prepare MishkaAutomation.Resources.Preparations.RequestRows
+    end
+  end
+
+  policies do
+    bypass action(:request_rows) do
+      forbid_unless {AccessPermissions, permissions: @areas}
+      authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
+    end
+  end
+
+  calculations do
+    calculate :ready_rank,
+              :integer,
+              expr(
+                fragment(
+                  "CASE WHEN jsonb_exists_all(COALESCE(? -> 'evidence', '{}'::jsonb), CASE COALESCE((? ->> 'to')::int, 0) WHEN 2 THEN ?::text[] WHEN 3 THEN ?::text[] ELSE ?::text[] END) THEN 0 ELSE 1 END",
+                  decision,
+                  decision,
+                  ^arg(:two),
+                  ^arg(:three),
+                  ^arg(:four)
+                )
+              ) do
+      argument :two, {:array, :string}, allow_nil?: false
+      argument :three, {:array, :string}, allow_nil?: false
+      argument :four, {:array, :string}, allow_nil?: false
+
+      description "0 when every check its move needs is on record, else 1: the Requests table's order."
+    end
+  end
+
+  pub_sub do
+    publish_all :create, ["level", [nil, :site_id], "changed"], filter: &__MODULE__.level_card?/1
+
+    publish_all :update, ["level", [nil, :site_id], "changed"], filter: &__MODULE__.level_card?/1
+  end
+
+  mishka_gervaz do
+    table do
+      identity do
+        name :trust_requests
+        route "/admin/dashboard/automation/trust"
+        stream_name :trust_requests
+      end
+
+      source do
+        actions do
+          read {:master_request_rows, :request_rows}
+          get {:master_request_rows, :request_rows}
+        end
+
+        preload do
+          master [:site]
+        end
+      end
+
+      columns do
+        column :workflow do
+          static true
+          requires [:id, :site_id, :decision, :workflow, :inserted_at]
+          label fn -> dgettext("mishka_gervaz", "Workflow") end
+          render &Cells.request_workflow/1
+
+          ui do
+            width "minmax(200px,2fr)"
+          end
+        end
+
+        column :site do
+          source {:site, :name}
+          label fn -> dgettext("mishka_gervaz", "Site") end
+
+          ui do
+            type :site
+          end
+        end
+
+        column :move do
+          static true
+          requires [:id, :site_id, :decision, :workflow]
+          label fn -> dgettext("mishka_gervaz", "Move") end
+          render &Cells.request_move/1
+        end
+
+        column :runs do
+          static true
+          requires [:id, :site_id, :decision, :workflow]
+          label fn -> dgettext("mishka_gervaz", "Runs") end
+          render &Cells.request_runs/1
+        end
+
+        column :in_a_row do
+          static true
+          requires [:id, :site_id, :decision, :workflow]
+          label fn -> dgettext("mishka_gervaz", "In a row") end
+          render &Cells.request_in_a_row/1
+        end
+
+        column :checks do
+          static true
+          requires [:id, :site_id, :decision, :workflow]
+          label fn -> dgettext("mishka_gervaz", "Your checks") end
+          render &Cells.request_checks/1
+        end
+
+        column :status do
+          static true
+          requires [:id, :site_id, :decision, :workflow]
+          label fn -> dgettext("mishka_gervaz", "Status") end
+          render &Cells.request_status/1
+
+          ui do
+            width "minmax(150px,1.2fr)"
+          end
+        end
+
+        column :asked do
+          static true
+          requires [:id, :site_id, :decision, :inserted_at]
+          label fn -> dgettext("mishka_gervaz", "Asked by") end
+          render &Cells.request_asked/1
+
+          ui do
+            width "minmax(140px,1.2fr)"
+          end
+        end
+      end
+
+      filters do
+        filter :workflow, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :workflow_id, value)
+          end
+        end
+      end
+
+      row do
+        event "trust_open"
+        payload fn record -> %{id: record.id} end
+      end
+
+      hooks do
+        on_realtime &__MODULE__.on_realtime/2
+      end
+
+      realtime do
+        pubsub MishkaCmsCore.PubSub
+        prefix "automation:wait:level"
+        events ["changed"]
+
+        visible fn record, user -> is_nil(user.site_id) or record.site_id == user.site_id end
+      end
+
+      pagination do
+        type :load_more
+        page_size 20
+        max_page_size 50
+      end
+
+      url_sync do
+        enabled false
+      end
+
+      empty_state message: dgettext_noop("mishka_gervaz", "Nobody asks to go up"),
+                  icon: "check"
+
+      error_state message: dgettext_noop("mishka_gervaz", "The requests could not be read."),
+                  retry_label: dgettext_noop("mishka_gervaz", "Try again")
+
+      presentation do
+        ui_adapter MishkaAutomationWeb.UIAdapter
+      end
+    end
+  end
+
+  @doc "Whether a wait's notification is a level card's: only those reach the Requests table's topics."
+  @spec level_card?(Ash.Notifier.Notification.t()) :: boolean()
+  def level_card?(%{data: %{purpose: :level}}), do: true
+  def level_card?(_notification), do: false
+
+  @doc """
+  The Requests table's `on_realtime` hook: a card the table follows is handed on, and a new one
+  past the first page waits for "Go to the top" (`MishkaAutomationWeb.Live.on_realtime/2`).
+  """
+  @spec on_realtime(Ash.Notifier.Notification.t(), Phoenix.LiveView.Socket.t()) ::
+          {:halt | :cont, Phoenix.LiveView.Socket.t()}
+  def on_realtime(%{data: %{purpose: :level}} = notification, socket),
+    do: MishkaAutomationWeb.Live.on_realtime(notification, socket)
+
+  def on_realtime(_notification, socket), do: {:halt, socket}
+end

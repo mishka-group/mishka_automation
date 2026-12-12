@@ -4,55 +4,54 @@
 
 defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   @moduledoc """
-  The "Trust and budget" tab of One workflow (#56), its level part (the owner's Question 1): the
-  level with its rule, "Lower it" and "Ask to go up", the four levels with the current one marked,
-  the evidence for the next level with the groups that have a level of their own
-  (`group_levels/1`), "What it may do alone" at each level, its budget and its level
-  history (`MishkaAutomation.LevelChange`).
+  The Trust tab of One workflow (#56, #168): its level with its rule, "Lower it" and "Ask to go
+  up", the four levels with the current one marked, the evidence for the next level with the
+  groups that have a level of their own (`group_levels/1`), its open request to go up, what each
+  kind of step does at each level (the engine's own rule, `MishkaAutomationWeb.Trust.Rules`), and
+  its own level history.
+
+  The request and the history are the Trust page's own gervaz tables kept to this workflow (the
+  hidden `workflow` filter of `MishkaAutomation.Resources.Fragments.LevelRequestTable` and
+  `MishkaAutomation.Resources.Fragments.LevelChangeTable`), so they read a page at a time and
+  follow their changes live. Pressing the request opens the same panel as on the Trust page
+  (`MishkaAutomationWeb.Trust.Decide`, attached by the workflow page). Budgets are not shown until
+  they are real (#168).
 
   "Lower it" is the page's (`lower`): a window with the new level and why; at level 1 it only
   says so. "Ask to go up" is the page's too (`raise`): the window that asks a person who may
   raise it, when the rule holds, else what is missing in a toast. The evidence is measured from
-  its runs (`MishkaAutomationWeb.Workflow.Page.evidence/1`); the budget comes from
-  `MishkaAutomationWeb.Workflow.Sample`.
+  its runs (`MishkaAutomationWeb.Workflow.Page.evidence/1`).
 
-  What it may do alone (`rows/0`, `cell_word/1`) and the words of a level history entry
-  (`entry_title/1`, `entry_note/2`, `entry_dot/1`) are shared with the builder's Level drawer
-  (`MishkaAutomationWeb.Builder.RunLog.Level`) and with Trust and budgets' ledger. An entry the
-  reader made says "By you", as Decisions says "You".
+  The words of a level history entry (`entry_title/1`, `entry_note/2`, `entry_dot/1`) are
+  `MishkaAutomationWeb.Trust.History`'s, shared with the builder's Level drawer
+  (`MishkaAutomationWeb.Builder.RunLog.Level`), which also reads `rows/0` and `cell_word/1`.
+
+  ## Test ids
+
+  `workflow-trust`, `trust-level`, `trust-lower`, `trust-raise`, `trust-ladder-<n>`,
+  `trust-evidence`, `trust-checks`, `trust-check`, `trust-group-levels`, `workflow-trust-requests`
+  (the request table), `workflow-trust-matrix` (with `trust-cell` each, `data-current` on the
+  workflow's level), `workflow-trust-history` (the history table).
   """
 
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomationWeb.{Components, Design}
-  alias MishkaAutomationWeb.Workflow.{Page, Sample}
-  alias MishkaCmsCoreWeb.Live.Admin.Panel
+  alias MishkaAutomationWeb.Trust.{History, Parts, Rules}
+  alias MishkaAutomationWeb.Workflow.Page
 
   @impl true
   def update(%{heard: _message}, socket), do: {:ok, socket}
-  def update(%{changed: true}, socket), do: {:ok, read(socket)}
-  def update(%{retry: "history"}, socket), do: {:ok, read(socket)}
+  def update(%{changed: true}, socket), do: {:ok, socket}
 
   def update(assigns, socket) do
     new_socket =
       socket
       |> assign(workflow: assigns.record, context: assigns.context)
-      |> read()
+      |> assign_new(:kinds, fn -> Rules.kinds() end)
 
     {:ok, new_socket}
-  end
-
-  defp read(socket) do
-    %{id: id, site_id: site} = socket.assigns.workflow
-    actor = socket.assigns.context.actor
-
-    MishkaGervaz.Messages.assign_async(socket, :history, fn ->
-      case MishkaAutomation.level_history(id, actor: actor, tenant: site, load: [:by_text]) do
-        {:ok, rows} -> {:ok, %{history: rows}}
-        {:error, reason} -> {:error, reason}
-      end
-    end)
   end
 
   @impl true
@@ -60,16 +59,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
     assigns =
       assign(assigns,
         may?: MishkaAutomation.Hooks.WorkflowPage.publisher?(assigns.context),
-        rows: rows(),
-        lane: Page.lane(assigns.workflow),
-        me: assigns.context.actor && assigns.context.actor.id
-      )
-
-    assigns =
-      assign(assigns,
         evidence: Page.evidence(assigns.workflow),
-        budget: Sample.budget(assigns.workflow, assigns.lane),
-        budget_rows: Sample.budget_rows(assigns.workflow, assigns.lane),
         group_levels: group_levels(assigns.workflow)
       )
 
@@ -198,20 +188,44 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
           </div>
         </section>
 
-        <section class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
+        <section
+          class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+          data-testid="workflow-trust-request"
+        >
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Its request to go up")}
+          </h2>
+          <div class="mt-[3px] mb-3 text-xs font-medium text-[#6f6d68]">
+            {gettext("Press it to read what was measured, check what is needed and decide.")}
+          </div>
+          <.live_component
+            module={MishkaGervaz.Table.Web.Live}
+            id="workflow-trust-requests"
+            resource={MishkaAutomation.Wait}
+            current_user={@context.actor}
+            filters={%{workflow: @workflow.id}}
+          />
+        </section>
+
+        <section
+          class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+          data-testid="workflow-trust-matrix"
+        >
           <div class="px-5 pt-4 pb-3">
             <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-              {gettext("What it may do alone")}
+              {gettext("What runs alone, and what waits")}
             </h2>
             <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
-              {gettext("At its level. A step can be stricter, never looser.")}
+              {gettext(
+                "Decided by the engine for each step at its level. A step can be stricter, never looser."
+              )}
             </div>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full min-w-[560px] border-collapse text-left" data-testid="trust-may">
+            <table class="w-full min-w-[560px] border-collapse text-left">
               <thead>
                 <tr class="border-y border-[#f0efea] bg-[#faf9f6] text-xs font-semibold text-[#5c5a54]">
-                  <th class="px-5 py-2.5 font-semibold">{gettext("Action")}</th>
+                  <th class="px-5 py-2.5 font-semibold">{gettext("Kind of step")}</th>
                   <th
                     :for={level <- Design.levels()}
                     class={["px-2 py-2.5 font-semibold", level == @workflow.level && "text-[#4f4bcc]"]}
@@ -221,19 +235,20 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                 </tr>
               </thead>
               <tbody>
-                <tr :for={{action, cells} <- @rows} class="border-b border-[#f0efea]">
-                  <td class="px-5 py-2.5 text-[12.5px] font-bold text-[#17161a]">{action}</td>
-                  <td :for={{cell, index} <- Enum.with_index(cells, 1)} class="px-2 py-2.5">
+                <tr :for={kind <- @kinds} class="border-b border-[#f0efea]">
+                  <td class="px-5 py-2.5 text-[12.5px] font-bold text-[#17161a]">{kind.name}</td>
+                  <td :for={{cell, index} <- Enum.with_index(kind.cells, 1)} class="px-2 py-2.5">
                     <span
                       class={[
                         "inline-flex whitespace-nowrap rounded-[20px] border px-2.5 py-1 text-[10.5px] font-bold",
-                        cell_class(cell),
-                        cell_border(cell, index == @workflow.level)
+                        matrix_class(cell),
+                        (index == @workflow.level && "border-[#c9c5f2]") || "border-transparent"
                       ]}
+                      title={Parts.cell_title(cell)}
                       data-testid="trust-cell"
                       data-current={to_string(index == @workflow.level)}
                     >
-                      {cell_word(cell)}
+                      {Parts.cell_word(cell)}
                     </span>
                   </td>
                 </tr>
@@ -246,88 +261,18 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
       <div class="flex min-w-0 flex-col gap-4">
         <section
           class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
-          data-testid="trust-budget"
+          data-testid="workflow-trust-history-block"
         >
-          <div class="flex items-center justify-between gap-3">
-            <h2 class={[
-              "m-0 flex items-center gap-2 text-base font-semibold text-[#17161a]",
-              Components.space_font()
-            ]}>
-              {gettext("Budget")}
-              <Components.sample_chip
-                title={
-                  gettext(
-                    "Budgets and spend come with the AI steps. These numbers are samples until then."
-                  )
-                }
-                testid="trust-budget-sample"
-              />
-            </h2>
-            <Components.action_button
-              :if={@may?}
-              navigate={Sample.budget_path(@workflow)}
-              data-testid="trust-budget-change"
-            >
-              {gettext("Change")}
-            </Components.action_button>
-          </div>
-          <div class="mt-3 flex items-baseline gap-2">
-            <span class={[
-              "text-[26px] font-semibold tracking-[-0.02em] text-[#17161a]",
-              Components.space_font()
-            ]}>
-              {Sample.money((@budget && @budget.used) || 0)}
-            </span>
-            <span class="text-[13px] font-semibold text-[#5c5a54]">
-              {budget_of(@budget)}
-            </span>
-          </div>
-          <div class="mt-2.5 h-2.5 overflow-hidden rounded-md bg-[#eceae4]">
-            <div
-              class={[
-                "h-full rounded-md",
-                (@budget && @budget.percent >= 90 && "bg-[#e0a23a]") || "bg-[#5b57d6]"
-              ]}
-              style={"width: #{(@budget && @budget.percent) || 0}%"}
-            >
-            </div>
-          </div>
-          <dl class="m-0 mt-3 flex flex-col">
-            <div
-              :for={{label, value} <- @budget_rows}
-              class="flex items-baseline justify-between gap-3 border-t border-[#f0efea] py-2"
-            >
-              <dt class="text-xs font-medium text-[#6f6d68]">{label}</dt>
-              <dd class="m-0 text-right text-[12.5px] font-bold text-[#17161a]">{value}</dd>
-            </div>
-          </dl>
-        </section>
-
-        <section class="rounded-2xl border border-[#ecebe6] bg-white p-5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]">
-          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+          <h2 class={["m-0 mb-3 text-base font-semibold text-[#17161a]", Components.space_font()]}>
             {gettext("Level history")}
           </h2>
-          <Panel.panel :let={history} async={@history} key={:history} class="mt-3">
-            <ol class="m-0 flex list-none flex-col gap-2 p-0" data-testid="trust-history">
-              <li
-                :for={entry <- history}
-                class="flex items-start gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
-                data-testid="trust-history-entry"
-              >
-                <span class={["mt-[5px] h-2 w-2 flex-none rounded-full", entry_dot(entry)]}></span>
-                <span class="min-w-0 flex-auto">
-                  <span class="block text-[12.5px] font-bold text-[#17161a]">{entry_title(entry)}</span>
-                  <span class="block text-[11.5px] font-medium text-[#6f6d68]">{entry_note(entry, @me)}</span>
-                </span>
-                <span class={[
-                  "whitespace-nowrap text-[10.5px] text-[#5c5a54]",
-                  Components.mono_font()
-                ]}>
-                  {MishkaAutomationWeb.Run.Words.day(entry.inserted_at)}
-                </span>
-              </li>
-            </ol>
-          </Panel.panel>
+          <.live_component
+            module={MishkaGervaz.Table.Web.Live}
+            id="workflow-trust-history"
+            resource={MishkaAutomation.LevelChange}
+            current_user={@context.actor}
+            filters={%{workflow: @workflow.id}}
+          />
         </section>
       </div>
     </div>
@@ -357,10 +302,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   defp evidence_class(:warn), do: "border-[#f1dfb5] bg-[#fdf8ec] text-[#8a5a00]"
   defp evidence_class(_mute), do: "border-[#ecebe6] bg-[#f7f6f3] text-[#5c5a54]"
 
-  defp budget_of(nil), do: gettext("It calls no model.")
-
-  defp budget_of(%{cap: cap}),
-    do: gettext("of %{cap} this month", cap: Sample.money(cap))
+  defp matrix_class(:run), do: "bg-[#e9f6ef] text-[#177a53]"
+  defp matrix_class(:after), do: "bg-[#17161a] text-white"
+  defp matrix_class(_wait), do: "bg-[#fdf3dc] text-[#8a5a00]"
 
   @doc """
   What a run may do alone: each action with what it does at each level, from 1 to 4: `:alone`,
@@ -386,122 +330,15 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
   def cell_word(:unsure), do: gettext("Asks when unsure")
   def cell_word(:never), do: gettext("Never")
 
-  defp cell_class(:alone), do: "bg-[#e9f6ef] text-[#177a53]"
-  defp cell_class(:asks), do: "bg-[#fdf3dc] text-[#8a5a00]"
-  defp cell_class(:unsure), do: "bg-[#f2f1fc] text-[#4f4bcc]"
-  defp cell_class(:never), do: "bg-[#fbeef1] text-[#a23a52]"
-
-  # The workflow's own level is marked by a thin border in the pill's own tone, never a ring.
-  defp cell_border(_cell, false), do: "border-transparent"
-  defp cell_border(:alone, true), do: "border-[#9fd4b8]"
-  defp cell_border(:asks, true), do: "border-[#e8c674]"
-  defp cell_border(:unsure, true), do: "border-[#c9c5f2]"
-  defp cell_border(:never, true), do: "border-[#e5aebb]"
-
-  defp who(%{by_text: text}) when is_binary(text), do: text
-  defp who(_entry), do: gettext("someone")
-
-  @doc """
-  The dot of a level history entry: grey when made or when an answer was taken back, green when
-  raised, amber when a raise was refused, rose when lowered or dropped.
-  """
+  @doc "The dot of a level history entry (`MishkaAutomationWeb.Trust.History.dot/1`)."
   @spec entry_dot(map()) :: String.t()
-  def entry_dot(%{kind: :refused}), do: "bg-[#e0a23a]"
-  def entry_dot(%{kind: :undone}), do: "bg-[#a8a5a0]"
-  def entry_dot(%{from: nil}), do: "bg-[#a8a5a0]"
-  def entry_dot(%{from: from, level: level}) when level > from, do: "bg-[#1f9d6b]"
-  def entry_dot(_lowered), do: "bg-[#c8546d]"
+  defdelegate entry_dot(entry), to: History, as: :dot
 
-  @doc ~s(What a level history entry did: "Dropped from level 3 to level 2".)
+  @doc ~s|What a level history entry did (`MishkaAutomationWeb.Trust.History.title/1`).|
   @spec entry_title(map()) :: String.t()
-  def entry_title(%{kind: :refused, level: level}),
-    do: gettext("Asked for level %{n}, refused", n: level)
+  defdelegate entry_title(entry), to: History, as: :title
 
-  def entry_title(%{kind: :undone, from: level, level: level}),
-    do: gettext("The refusal was taken back")
-
-  def entry_title(%{kind: :undone, from: from}),
-    do: gettext("The raise to level %{n} was taken back", n: from)
-
-  def entry_title(%{from: nil, level: level}), do: gettext("Created at level %{n}", n: level)
-
-  def entry_title(%{from: from, level: level}) when level > from,
-    do: gettext("Raised from level %{from} to level %{to}", from: from, to: level)
-
-  def entry_title(%{from: from, level: level}),
-    do: gettext("Dropped from level %{from} to level %{to}", from: from, to: level)
-
-  @doc """
-  Why and by whom, under a level history entry (its `by_text` loaded), for the reader `me` (their
-  id, or nil): "By Owen Ward" when it was made, "Approved by Alex Brandt after 34 clean runs"
-  when raised, who refused and why, the reason and who when lowered, the reason alone when it
-  dropped by itself, and who took an answer back. An entry `me` made says "By you…" instead of
-  their name: "By you: No tested undo", "By you, after 34 clean runs".
-  """
+  @doc "Why and by whom, for the reader `me` (`MishkaAutomationWeb.Trust.History.note/2`)."
   @spec entry_note(map(), String.t() | nil) :: String.t()
-  def entry_note(entry, me \\ nil)
-  def entry_note(%{by_id: id} = entry, id) when is_binary(id), do: your_note(entry)
-  def entry_note(entry, _me), do: note(entry)
-
-  defp note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
-  defp note(%{kind: :undone} = entry), do: gettext("Taken back by %{who}", who: who(entry))
-
-  defp note(%{kind: :refused} = entry) do
-    case entry.reason do
-      reason when reason in [nil, ""] -> gettext("Refused by %{who}", who: who(entry))
-      reason -> gettext("Refused by %{who}: %{reason}", who: who(entry), reason: reason)
-    end
-  end
-
-  defp note(%{from: from, level: level} = entry) when level > from do
-    approved = approved(entry, Map.get(entry, :evidence))
-
-    case entry.reason do
-      reason when reason in [nil, ""] -> approved
-      reason -> gettext("%{approved}. %{reason}", approved: approved, reason: reason)
-    end
-  end
-
-  defp note(%{by_id: nil, reason: reason}) when is_binary(reason) and reason != "",
-    do: reason
-
-  defp note(entry) do
-    who = who(entry)
-
-    case entry.reason do
-      reason when reason in [nil, ""] -> gettext("By %{who}", who: who)
-      reason -> gettext("%{reason} · %{who}", reason: reason, who: who)
-    end
-  end
-
-  defp your_note(%{from: nil}), do: gettext("By you")
-  defp your_note(%{kind: :undone}), do: gettext("Taken back by you")
-
-  defp your_note(%{kind: :raised} = entry) do
-    after_runs =
-      case Map.get(entry, :evidence) do
-        %{"clean" => clean} when is_integer(clean) ->
-          gettext("By you, after %{n} clean runs", n: clean)
-
-        _none ->
-          gettext("By you")
-      end
-
-    case entry.reason do
-      reason when reason in [nil, ""] -> after_runs
-      reason -> gettext("%{approved}. %{reason}", approved: after_runs, reason: reason)
-    end
-  end
-
-  defp your_note(entry) do
-    case entry.reason do
-      reason when reason in [nil, ""] -> gettext("By you")
-      reason -> gettext("By you: %{reason}", reason: reason)
-    end
-  end
-
-  defp approved(entry, %{"clean" => clean}) when is_integer(clean),
-    do: gettext("Approved by %{who} after %{n} clean runs", who: who(entry), n: clean)
-
-  defp approved(entry, _evidence), do: gettext("Approved by %{who}", who: who(entry))
+  def entry_note(entry, me \\ nil), do: History.note(entry, me)
 end

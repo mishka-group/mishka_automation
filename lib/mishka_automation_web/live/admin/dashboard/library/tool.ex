@@ -635,7 +635,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp took(%{ms: nil}), do: gettext("running")
   defp took(%{ms: ms}), do: "#{ms} ms"
 
-  defp blocked_path, do: Routes.trust_path() <> "#trust-blocked"
+  defp blocked_path, do: Routes.trust_path(tab: "never")
 
   defp state(%{tool: %{missing?: true}}), do: {:mute, gettext("Not installed")}
   defp state(%{off?: true}), do: {:mute, gettext("Turned off")}

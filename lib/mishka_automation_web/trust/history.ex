@@ -1,0 +1,190 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Trust.History do
+  @moduledoc """
+  The words of one entry of the level history (`MishkaAutomation.LevelChange`), as the Trust
+  page's History (#168), One workflow's Trust tab, the builder's Level drawer
+  (`MishkaAutomationWeb.Builder.RunLog.Level`) and the history file say it: its kind in a word
+  (`kind_name/1`), what it did (`title/1`), why and by whom (`note/2`), and its dot.
+
+  The kinds are `raised`, `dropped`, `refused`, `undone`, `created`, and the engine's `closed`
+  (the workflow changed under an open request) and `expired` (nobody answered in time); a kind
+  this module does not know yet is said in general words, never as an error. An entry the reader
+  made says "By you", as Decisions says "You".
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  @kinds [:raised, :dropped, :refused, :undone, :closed, :expired, :created]
+
+  @doc "The kind of an entry in a word: Raised, Lowered, Refused, Taken back, Closed, Expired."
+  @spec kind_name(atom() | String.t()) :: String.t()
+  def kind_name(kind) when is_binary(kind),
+    do: kind_name(Enum.find(@kinds, :changed, &(Atom.to_string(&1) == kind)))
+
+  def kind_name(:raised), do: gettext("Raised")
+  def kind_name(:dropped), do: gettext("Lowered")
+  def kind_name(:refused), do: gettext("Refused")
+  def kind_name(:undone), do: gettext("Taken back")
+  def kind_name(:closed), do: gettext("Closed")
+  def kind_name(:expired), do: gettext("Expired")
+  def kind_name(:created), do: gettext("Created")
+  def kind_name(_kind), do: gettext("Changed")
+
+  @doc """
+  The dot of an entry: grey when made, closed, expired or taken back, green when raised, amber when
+  refused, rose when lowered.
+  """
+  @spec dot(map()) :: String.t()
+  def dot(%{kind: :refused}), do: "bg-[#e0a23a]"
+  def dot(%{kind: kind}) when kind in [:undone, :closed, :expired], do: "bg-[#a8a5a0]"
+  def dot(%{kind: :raised}), do: "bg-[#1f9d6b]"
+  def dot(%{kind: :dropped}), do: "bg-[#c8546d]"
+  def dot(%{from: from, level: level}) when is_integer(from) and level > from, do: "bg-[#1f9d6b]"
+  def dot(%{from: from, level: level}) when is_integer(from) and level < from, do: "bg-[#c8546d]"
+  def dot(_entry), do: "bg-[#a8a5a0]"
+
+  @doc ~s(The tone of an entry's badge: `:ok` raised, `:danger` lowered, `:mute` the rest.)
+  @spec tone(map()) :: :ok | :danger | :mute
+  def tone(%{kind: :raised}), do: :ok
+  def tone(%{kind: :dropped}), do: :danger
+  def tone(_entry), do: :mute
+
+  @doc ~s(What an entry did: "Raised from level 2 to level 3", "Closed: the workflow changed".)
+  @spec title(map()) :: String.t()
+  def title(%{kind: :refused, level: level}),
+    do: gettext("Asked for level %{n}, refused", n: level)
+
+  def title(%{kind: :undone, from: level, level: level}),
+    do: gettext("The refusal was taken back")
+
+  def title(%{kind: :undone, from: from}),
+    do: gettext("The raise to level %{n} was taken back", n: from)
+
+  def title(%{kind: :closed, level: level}),
+    do: gettext("The request for level %{n} was closed: the workflow changed", n: level)
+
+  def title(%{kind: :expired, level: level}),
+    do: gettext("The request for level %{n} expired: nobody answered in time", n: level)
+
+  def title(%{kind: :created, level: level}), do: gettext("Created at level %{n}", n: level)
+  def title(%{from: nil, level: level}), do: gettext("Created at level %{n}", n: level)
+
+  def title(%{from: from, level: level}) when is_integer(from) and level > from,
+    do: gettext("Raised from level %{from} to level %{to}", from: from, to: level)
+
+  def title(%{from: from, level: level}) when is_integer(from) and level < from,
+    do: gettext("Lowered from level %{from} to level %{to}", from: from, to: level)
+
+  def title(%{level: level}), do: gettext("Level %{n}", n: level)
+
+  @doc """
+  Why and by whom, under an entry (its `by_text` loaded), for the reader `me` (their id, or nil):
+  "By Owen Ward" when it was made, "Approved by Alex Brandt after 34 clean runs" when raised, who
+  refused and why, the reason and who when lowered, "By itself" when it dropped by itself or a
+  request closed or expired, and who took an answer back. An entry `me` made says "By you…".
+  """
+  @spec note(map(), String.t() | nil) :: String.t()
+  def note(entry, me \\ nil)
+
+  def note(entry, me) when not is_map_key(entry, :kind),
+    do: entry |> Map.put(:kind, inferred(entry)) |> note(me)
+
+  def note(%{kind: kind, by_id: nil} = entry, _me) when kind in [:closed, :expired, :dropped] do
+    case entry.reason do
+      reason when reason in [nil, ""] -> gettext("By itself")
+      reason -> reason
+    end
+  end
+
+  def note(%{by_id: id} = entry, id) when is_binary(id), do: your_note(entry)
+  def note(entry, _me), do: their_note(entry)
+
+  defp inferred(%{from: from, level: level}) when is_integer(from) and level > from, do: :raised
+  defp inferred(%{from: from, level: level}) when is_integer(from) and level < from, do: :dropped
+  defp inferred(_entry), do: :created
+
+  defp their_note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
+  defp their_note(%{kind: :undone} = entry), do: gettext("Taken back by %{who}", who: who(entry))
+
+  defp their_note(%{kind: :refused} = entry) do
+    case entry.reason do
+      reason when reason in [nil, ""] -> gettext("Refused by %{who}", who: who(entry))
+      reason -> gettext("Refused by %{who}: %{reason}", who: who(entry), reason: reason)
+    end
+  end
+
+  defp their_note(%{kind: :raised} = entry) do
+    approved = approved(entry, Map.get(entry, :evidence))
+
+    case entry.reason do
+      reason when reason in [nil, ""] -> approved
+      reason -> gettext("%{approved}. %{reason}", approved: approved, reason: reason)
+    end
+  end
+
+  defp their_note(entry) do
+    who = who(entry)
+
+    case entry.reason do
+      reason when reason in [nil, ""] -> gettext("By %{who}", who: who)
+      reason -> gettext("%{reason} · %{who}", reason: reason, who: who)
+    end
+  end
+
+  defp your_note(%{from: nil}), do: gettext("By you")
+  defp your_note(%{kind: :undone}), do: gettext("Taken back by you")
+
+  defp your_note(%{kind: :raised} = entry) do
+    after_runs =
+      case Map.get(entry, :evidence) do
+        %{"clean" => clean} when is_integer(clean) ->
+          gettext("By you, after %{n} clean runs", n: clean)
+
+        _none ->
+          gettext("By you")
+      end
+
+    case entry.reason do
+      reason when reason in [nil, ""] -> after_runs
+      reason -> gettext("%{approved}. %{reason}", approved: after_runs, reason: reason)
+    end
+  end
+
+  defp your_note(entry) do
+    case entry.reason do
+      reason when reason in [nil, ""] -> gettext("By you")
+      reason -> gettext("By you: %{reason}", reason: reason)
+    end
+  end
+
+  defp approved(entry, %{"clean" => clean}) when is_integer(clean),
+    do: gettext("Approved by %{who} after %{n} clean runs", who: who(entry), n: clean)
+
+  defp approved(entry, _evidence), do: gettext("Approved by %{who}", who: who(entry))
+
+  defp who(%{by_text: text}) when is_binary(text), do: text
+  defp who(_entry), do: gettext("someone")
+
+  @doc """
+  The name of the workflow an entry is about: its workflow's name when the workflow is read, else
+  the name kept on the entry (`workflow_name`, once the engine keeps it), else "A workflow".
+  """
+  @spec workflow_name(map()) :: String.t()
+  def workflow_name(%{workflow: %{name: name}}) when is_binary(name), do: name
+  def workflow_name(%{workflow_name: name}) when is_binary(name), do: name
+  def workflow_name(_entry), do: gettext("A workflow")
+
+  @doc ~s(What the evidence kept with a raise said, in a sentence; "No evidence was kept with it.")
+  @spec evidence_text(map() | nil) :: String.t()
+  def evidence_text(%{"runs" => runs, "clean" => clean}) when is_integer(runs),
+    do:
+      gettext("%{runs} runs at that level, the last %{clean} in a row finished well.",
+        runs: runs,
+        clean: clean
+      )
+
+  def evidence_text(_evidence), do: gettext("No evidence was kept with it.")
+end
