@@ -546,7 +546,7 @@ a convenience, never the wall; the action's own policy is.
 _Avoid_: registry, tool list
 
 **Hub client**:
-One thing that may connect to the hub (`MishkaAutomation.HubClient`): an access key or, later, an
+One thing that may connect to the hub (`MishkaAutomation.HubClient`): an access key or an
 agent's sign-in. It is one user on one site, for one tool group, read only unless a master made
 it otherwise, and it ends.
 _Avoid_: token (the key is the secret, the client is the row), app, integration
@@ -589,3 +589,22 @@ _Avoid_: Lua tool, eval, scripting API
 A hub client's secret, `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`): shown once when
 it is made or rotated, kept only as its digest and its first 12 letters.
 _Avoid_: API key (the admin API has none), password, token
+
+**Agent sign-in**:
+A hub client of kind `agent`, made when a person signs an agent in through the browser with OAuth
+(`MishkaAutomation.Hub.OAuth`, #175): one site, one tool group (the scope `mcp:<group>`), the
+person's own permissions, at most 90 days; its tokens are the agent's, its row is the person's to
+revoke.
+_Avoid_: OAuth client (that is the agent's registration, `MishkaAutomation.HubOAuthClient`), session
+
+**Own key**:
+An access key a person makes for themselves on their account's Agent access page
+(`MishkaAutomation.HubClient :issue_own`, #176): only a group the site opens to its users, read
+only, as many and as long as the site allows (`MishkaAutomation.Hub.Settings`).
+_Avoid_: user token, personal access token
+
+**Agent access page**:
+The site page `/account/agent-access` with the `automation-agent-access` block
+(`MishkaAutomation.Hub.Account`): a signed-in person's own keys, agents, calls and the Ask first
+cards that wait for them.
+_Avoid_: account settings, API page
