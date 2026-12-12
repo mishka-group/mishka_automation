@@ -1131,6 +1131,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
     @deliver "#control-alert-window [data-role=gervaz-multi-select][id$=_deliver]"
     @quiet_label "#control-alert-window [data-role=automation-toggle-label]"
+    @quiet_note "#control-alert-window [data-role=gervaz-toggle-note]"
 
     defmodule SixChats do
       @moduledoc false
@@ -1355,6 +1356,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
         |> render_change(%{"form" => %{"quiet" => "false"}})
 
         assert text(view, @quiet_label) == "No quiet hours: it tells at any hour"
+        assert text(view, @quiet_note) =~ "as soon as it goes over its line"
         assert all(view, "#control-alert-window input[type=time]", "value") == ["23:30", "06:00"]
 
         view
@@ -1362,6 +1364,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
         |> render_change(%{"form" => %{"quiet" => "true"}})
 
         assert text(view, @quiet_label) == "Quiet between 23:30 and 06:00"
+        assert text(view, @quiet_note) =~ "one message in the morning"
       end
     end
 

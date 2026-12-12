@@ -317,7 +317,11 @@ defmodule MishkaAutomation.Alert do
             end
 
             extra fn state ->
-              %{label: MishkaAutomation.Alert.quiet_label(state), customize: :quiet_window}
+              %{
+                label: MishkaAutomation.Alert.quiet_label(state),
+                note: MishkaAutomation.Alert.quiet_note(state),
+                customize: :quiet_window
+              }
             end
           end
         end
@@ -707,6 +711,24 @@ defmodule MishkaAutomation.Alert do
       quiet_days: form_value(state, :quiet_days, &days/1),
       quiet_until: form_value(state, :quiet_until, &date/1)
     })
+  end
+
+  @doc """
+  The line under the quiet toggle for what the form holds now: while on, that what goes over the
+  line in its window waits for one morning message; while off, that it tells at once.
+  """
+  @spec quiet_note(map()) :: String.t()
+  def quiet_note(state) do
+    case form_value(state, :quiet, &on?/1) do
+      false ->
+        dgettext("mishka_gervaz", "It tells its people as soon as it goes over its line.")
+
+      _on ->
+        dgettext(
+          "mishka_gervaz",
+          "What it finds then is kept and sent as one message in the morning."
+        )
+    end
   end
 
   defp form_value(%{form: %Phoenix.HTML.Form{} = form}, field, cast),

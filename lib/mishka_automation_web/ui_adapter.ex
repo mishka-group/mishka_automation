@@ -440,6 +440,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
     * `label`: the words the card reads in place of the field's label, such as an alert's quiet
       window as the form holds it now ("Quiet between 23:00 and 06:00, on weekdays");
+    * `note`: the line under it in place of the field's `note`, so it can follow the switch too;
     * `customize`: the name of a collapsed group of the same form; the card then ends in a
       "Customize" press that opens and closes that group (`Phoenix.LiveView.JS`), above the
       switch, so pressing it never flips the toggle. The group has no label of its own (a
@@ -459,6 +460,7 @@ defmodule MishkaAutomationWeb.UIAdapter do
       |> assign_new(:note, fn -> nil end)
       |> assign_new(:table_id, fn -> nil end)
       |> assign(:label, toggle_label(extra, label))
+      |> assign(:note, Map.get(extra, :note, assigns[:note]))
       |> assign(:customize, customize(extra, assigns[:table_id]))
 
     ~H"""
