@@ -287,6 +287,26 @@ defmodule MishkaAutomation.PeopleAccessTest do
     }
   end
 
+  test "taking all of Automation is all or nothing: one that fails leaves every one held", ctx do
+    granter =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:*", "admin:dashboard:permission"],
+        site_id: ctx.site.id
+      )
+
+    holder =
+      create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+    user = MishkaAutomation.People.CmsAccess.user(holder.id)
+    gone = %{id: Ecto.UUID.generate(), name: "admin:api:automation:*"}
+    stale = %{user | permissions: user.permissions ++ [gone]}
+
+    assert {:error, _failed} = MishkaAutomation.People.CmsAccess.take_all(stale, granter)
+
+    held = Enum.map(MishkaAutomation.People.CmsAccess.user(holder.id).permissions, & &1.name)
+    assert held == ["admin:dashboard:automation:*"]
+  end
+
   test "a full admin of the site and a master acting in it change Automation's settings", ctx do
     key = "automation.workflows.delete_after_days"
     master = create_user_with_permissions!(["admin:dashboard:*"])

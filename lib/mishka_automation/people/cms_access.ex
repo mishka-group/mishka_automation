@@ -82,30 +82,38 @@ defmodule MishkaAutomation.People.CmsAccess do
 
   @doc """
   Takes from `user` (loaded with permissions) the permissions that give them all of Automation,
-  as `reader`. `{:ok, ids}`: the ids taken, for `give/3`.
+  as `reader`, in one transaction: every one or none, so a failure never leaves half of them.
+  `{:ok, ids}`: the ids taken, for `give/3`.
   """
   @spec take_all(map(), map()) :: {:ok, [String.t()]} | {:error, term()}
   def take_all(user, reader) do
-    user
-    |> Roster.all_parts()
-    |> Enum.reduce_while({:ok, []}, fn %{id: id}, {:ok, taken} ->
-      case change(user, :remove_permission, id, reader) do
-        {:ok, _user} -> {:cont, {:ok, [id | taken]}}
-        {:error, error} -> {:halt, {:error, error}}
-      end
-    end)
+    ids = user |> Roster.all_parts() |> Enum.map(& &1.id)
+
+    with :ok <- each(user, :remove_permission, ids, reader), do: {:ok, ids}
   end
 
-  @doc "Gives `user` the permissions `ids` again, as `reader`: the Undo of `take_all/2`."
+  @doc """
+  Gives `user` the permissions `ids` again, as `reader`, in one transaction: the Undo of
+  `take_all/2`, which gives back exactly what it took or nothing.
+  """
   @spec give(map(), [String.t()], map()) :: :ok | {:error, term()}
-  def give(user, ids, reader) do
-    Enum.reduce_while(ids, :ok, fn id, :ok ->
-      case change(user, :add_permission, id, reader) do
-        {:ok, _user} -> {:cont, :ok}
-        {:error, error} -> {:halt, {:error, error}}
-      end
-    end)
+  def give(user, ids, reader), do: each(user, :add_permission, ids, reader)
+
+  defp each(user, action, ids, reader) do
+    User
+    |> Ash.transact(fn -> Enum.reduce_while(ids, :ok, &step(user, action, &1, reader, &2)) end)
+    |> done()
   end
+
+  defp step(user, action, id, reader, :ok) do
+    case change(user, action, id, reader) do
+      {:ok, _user} -> {:cont, :ok}
+      {:error, error} -> {:halt, {:error, error}}
+    end
+  end
+
+  defp done({:ok, :ok}), do: :ok
+  defp done({:error, error}), do: {:error, error}
 
   @doc """
   Gives the person `user_id` the permission that opens Automation (`open_permission/0`) when they
