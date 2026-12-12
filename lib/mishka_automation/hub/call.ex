@@ -74,6 +74,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :never
           | :rejected
           | :expired
+          | :call_not_found
           | {:check, String.t()}
           | {:slow_down, pos_integer()}
   @type answer ::
@@ -100,8 +101,9 @@ defmodule MishkaAutomation.Hub.Call do
   @doc """
   How the asked call `call_id` of `caller` stands: `{:asked, …}` while its card waits; once it is
   approved, the call runs now (once, whoever asks) and this is its answer; `{:refused, :rejected}`
-  or `{:refused, :expired}` when the person said no or the card ended; `{:refused, :not_found}`
-  for a call of another client or none. A call that already ran answers `{:done, outcome}`.
+  or `{:refused, :expired}` when the person said no or the card ended;
+  `{:refused, :call_not_found}` for a call of another client or none. A call that already ran
+  answers `{:done, outcome}`.
   """
   @spec status(Caller.t(), String.t()) :: answer() | {:done, atom()}
   def status(%Caller{} = caller, call_id) when is_binary(call_id) do
@@ -110,7 +112,7 @@ defmodule MishkaAutomation.Hub.Call do
            Ash.get(MishkaAutomation.Wait, call.card_id, authorize?: false, tenant: caller.site_id) do
       settled(caller, call, card)
     else
-      _none -> {:refused, :not_found}
+      _none -> {:refused, :call_not_found}
     end
   end
 

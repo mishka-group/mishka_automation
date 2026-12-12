@@ -138,5 +138,13 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
       "message" => gettext("No tool of this name is open to you here. Use find_tools.")
     }
 
+  defp refused(:call_not_found),
+    do: %{
+      "status" => "refused",
+      "reason" => "call_not_found",
+      "message" =>
+        gettext("No call of this id is yours here. Use the call id call_tool answered.")
+    }
+
   defp refused(reason), do: %{"status" => "refused", "reason" => to_string(reason)}
 end

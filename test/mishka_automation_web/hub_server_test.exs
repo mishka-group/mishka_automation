@@ -161,6 +161,13 @@ defmodule MishkaAutomationWeb.HubServerTest do
     assert %{"status" => "asked"} =
              ctx.key |> mcp(tool("decision_status", %{"call" => call})) |> answer()
 
+    assert %{"status" => "refused", "reason" => "call_not_found", "message" => message} =
+             ctx.key
+             |> mcp(tool("decision_status", %{"call" => Ecto.UUID.generate()}))
+             |> answer()
+
+    refute message =~ "find_tools"
+
     assert Ash.read!(Project, authorize?: false, tenant: ctx.site.id) == []
   end
 

@@ -247,7 +247,8 @@ defmodule MishkaAutomation.Hub.CallTest do
         Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.staff)
 
       other = %{caller(ctx) | client_id: Ecto.UUID.generate()}
-      assert {:refused, :not_found} = Call.status(other, call_id)
+      assert {:refused, :call_not_found} = Call.status(other, call_id)
+      assert {:refused, :call_not_found} = Call.status(caller(ctx), Ecto.UUID.generate())
       assert projects(ctx) == []
     end
   end
