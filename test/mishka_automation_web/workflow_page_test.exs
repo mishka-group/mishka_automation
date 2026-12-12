@@ -1285,23 +1285,45 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "Its run is kept."
     end
 
-    test "archived with runs, a site's admin waits for the day while a master deletes it with its runs",
+    test "archived with runs, a publisher waits for the day while a full admin and a master delete it at once",
          ctx do
       ran = live!(ctx)
       run!(ctx, ran, %{})
       archived = MishkaAutomation.archive_workflow!(ran, %{reason: "Old"}, ctx.opts)
       until = archived.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
 
-      admin_view = settings(log_in(build_conn_for_host(), ctx.admin), archived)
-      refute has_element?(admin_view, "[data-testid=danger-archive]")
+      publisher =
+        create_user_with_permissions!(["admin:dashboard:automation:workflow"],
+          site_id: ctx.site.id
+        )
+
+      MishkaAutomation.People.AccessForm
+      |> Ash.Changeset.for_create(
+        :save,
+        %{user_id: publisher.id, project_id: archived.project_id, role: :publisher},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.create!()
+
+      waiting_view = settings(log_in(build_conn_for_host(), publisher), archived)
+      refute has_element?(waiting_view, "[data-testid=danger-archive]")
 
       assert has_element?(
-               admin_view,
+               waiting_view,
                "[data-testid=danger-delete-text]",
                "It has 1 run. It can be deleted on #{until}."
              )
 
-      assert has_element?(admin_view, "[data-testid=danger-delete][aria-disabled=true]")
+      assert has_element?(waiting_view, "[data-testid=danger-delete][aria-disabled=true]")
+
+      admin_view = settings(log_in(build_conn_for_host(), ctx.admin), archived)
+
+      assert has_element?(
+               admin_view,
+               "[data-testid=danger-delete-text]",
+               "You can delete it now, with its run."
+             )
 
       view = settings(ctx.conn, archived)
 

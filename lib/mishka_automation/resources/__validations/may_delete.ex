@@ -11,11 +11,11 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
       archived workflow with runs waits before it can be deleted" on the Settings page
       (`MishkaAutomation.Settings.Defaults.delete_after_days/1`, 90 unless the site sets it), so
       its runs are kept as long as the site keeps them;
-    * a master deletes an archived one at once, with its runs: `:master_destroy` declares it with
-      `master: true`, which skips the wait when the actor is a master
-      (`MishkaAutomation.Scope.master?/1`). A site's admin who asks for `:master_destroy` is
-      refused before it by `MishkaCmsCore.Runtime.Resources.Validations.TenantContext`, so only
-      `:destroy` is theirs, and it keeps the wait.
+    * a master and a full admin of Automation of the site delete an archived one at once, with
+      its runs (`skips_wait?/1`): a master on All sites through `:master_destroy` (declared with
+      `master: true`), a master in a site they picked and the site's full admin (who holds
+      `admin:dashboard:automation:*`, or a CMS wildcard above it) through `:destroy`. The page
+      asks them to type the workflow's name first. Everyone else keeps the wait.
 
   The runs go with the workflow in the one `DELETE` of its row: each run, and what it owns (its
   steps, journal, waits, branches and effects), references its parent with `on_delete: :delete`.
@@ -43,9 +43,11 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
   @impl true
   def validate(changeset, opts, context) do
     workflow = changeset.data
-    master? = opts[:master] == true and Scope.master?(context.actor)
 
-    decide(workflow, counted(workflow), master?)
+    skips? =
+      (opts[:master] == true and Scope.master?(context.actor)) or skips_wait?(context.actor)
+
+    decide(workflow, counted(workflow), skips?)
   end
 
   @doc """
@@ -61,8 +63,17 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
         _not_loaded -> counted(workflow)
       end
 
-    decide(workflow, runs, Scope.master?(actor))
+    decide(workflow, runs, skips_wait?(actor))
   end
+
+  @doc """
+  Whether `actor` deletes an archived workflow with runs at once: a master, on All sites or in a
+  site they picked, or a holder of all of Automation on the site
+  (`MishkaAutomation.People.Roster.owner?/1`).
+  """
+  @spec skips_wait?(map() | nil) :: boolean()
+  def skips_wait?(nil), do: false
+  def skips_wait?(actor), do: MishkaAutomation.People.Roster.owner?(actor)
 
   @doc """
   The day `workflow`, archived, may be deleted by a site's admin: its `archived_at` and its site's

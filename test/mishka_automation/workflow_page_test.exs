@@ -376,11 +376,13 @@ defmodule MishkaAutomation.WorkflowPageTest do
       archived = archived_with_runs!(ctx, 2, 3)
       until = archived.archived_at |> DateTime.add(90, :day) |> Calendar.strftime("%-d %b")
 
-      assert {:error, error} = MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.admin))
+      assert {:error, error} =
+               MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.publisher))
+
       assert Exception.message(error) =~ "It has 2 runs. It can be deleted on #{until}."
 
       loaded = Ash.load!(archived, :run_count, opts(ctx, ctx.admin))
-      assert {:error, refused} = MayDelete.check(loaded, ctx.admin)
+      assert {:error, refused} = MayDelete.check(loaded, ctx.publisher)
       assert refused[:message] =~ "It has 2 runs."
     end
 
@@ -414,9 +416,38 @@ defmodule MishkaAutomation.WorkflowPageTest do
                  |> Ash.destroy()
       end
 
-      assert {:error, _waits} = MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.admin))
+      assert {:error, _waits} =
+               MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.publisher))
+
       assert {:ok, _kept} = MishkaAutomation.get_workflow(archived.id, opts(ctx, ctx.admin))
       assert [_run] = runs_of(archived)
+    end
+
+    test "a full admin of the site and a master acting in it delete an archived one at once",
+         ctx do
+      archived = archived_with_runs!(ctx, 1, 0)
+      assert :ok = MayDelete.check(archived, ctx.admin)
+      refute MayDelete.check(archived, ctx.publisher) == :ok
+      assert :ok = MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.admin))
+      assert [] = runs_of(archived)
+
+      ctx =
+        Map.put(
+          ctx,
+          :workflow,
+          create_workflow!(
+            %{project_id: ctx.workflow.project_id, name: "Next"},
+            opts(ctx, ctx.admin)
+          )
+        )
+
+      again = archived_with_runs!(ctx, 1, 0)
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      acting = MishkaCmsCore.Accounts.AdminSite.acting(master, ctx.site.id)
+
+      assert :ok = MayDelete.check(again, acting)
+      assert :ok = MishkaAutomation.destroy_workflow(again, actor: acting, tenant: ctx.site.id)
+      assert [] = runs_of(again)
     end
   end
 

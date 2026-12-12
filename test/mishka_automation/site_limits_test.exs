@@ -420,14 +420,18 @@ defmodule MishkaAutomation.SiteLimitsTest do
     )
 
     archived = MishkaAutomation.get_workflow!(archived.id, [load: [:run_count]] ++ opts(ctx))
-    assert {:error, _waits} = MayDelete.check(archived, ctx.admin)
+
+    publisher =
+      create_user_with_permissions!(["admin:dashboard:automation:workflow"], site_id: ctx.site.id)
+
+    assert {:error, _waits} = MayDelete.check(archived, publisher)
 
     rows = SiteLimits.rows(ctx.site.id)
     {:ok, _} = SiteLimits.save(ctx.admin, ctx.site.id, rows, %{"delete_after_days" => 10})
 
     assert MayDelete.days(ctx.site.id) == 10
     assert MayDelete.days(ctx.other.id) == 90
-    assert :ok = MayDelete.check(archived, ctx.admin)
+    assert :ok = MayDelete.check(archived, publisher)
     assert :ok = MishkaAutomation.destroy_workflow(archived, opts(ctx))
   end
 

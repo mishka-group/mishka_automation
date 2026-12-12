@@ -234,7 +234,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
 
   # What Delete does for `actor` now, from the loaded run count and the site's wait (an ETS read).
   defp delete_text(%{run_count: count} = workflow, actor) when is_integer(count) and count > 0 do
-    case {workflow.state, MayDelete.check(workflow, actor), MishkaAutomation.Scope.master?(actor)} do
+    case {workflow.state, MayDelete.check(workflow, actor), MayDelete.skips_wait?(actor)} do
       {:archived, :ok, true} ->
         ngettext(
           "It has 1 run. You can delete it now, with its run.",
