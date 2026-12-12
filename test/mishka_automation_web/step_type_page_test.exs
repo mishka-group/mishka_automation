@@ -309,6 +309,42 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).draft == ctx.workflow.draft
   end
 
+  test "Try its form says each refused setting under its own input, in words", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, "#{@root}/health_check")
+    view |> element("[data-testid=step-type-header-try]") |> render_click()
+    form = "#step-type-try-form-1-form"
+
+    view
+    |> element(form)
+    |> render_submit(%{
+      "form" => %{"name" => "Ping", "output" => "ping", "settings" => %{"max_latency_ms" => "5"}}
+    })
+
+    under = fn key ->
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(~s|div:has(> label[for="step-type-try-form-1-form_settings_#{key}"]) p|)
+      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+    end
+
+    assert under.("url") == ["Give the address, or the path of the data that holds it."]
+
+    view
+    |> element(form)
+    |> render_submit(%{
+      "form" => %{
+        "name" => "Ping",
+        "output" => "ping",
+        "settings" => %{"url" => "https://example.com", "max_latency_ms" => "5"}
+      }
+    })
+
+    assert under.("url") == []
+    assert under.("max_latency_ms") == ["Slowest answer allowed (ms) must be from 10 to 60000"]
+    refute render(view) =~ "you have sent"
+  end
+
   test "turning it off asks why, hides it, and Undo brings it back", ctx do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
     view |> element("[data-testid=step-type-header-turn_off]") |> render_click()

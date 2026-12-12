@@ -56,6 +56,93 @@ defmodule MishkaAutomation.StepType.Page.Fields do
     end)
   end
 
+  @doc """
+  What `settings`'s guarded_struct refused (`errors`, as its `builder/1` hands them back), one
+  `%{field:, message:}` per field, so a form draws each under its own input. A message is a phrase
+  ("must be from 10 to 60000") for the form to join to the field's label, or the step type's own
+  sentence when it wrote one ("Give the address, or the path of the data that holds it."); a bound
+  is read from the field's derives, as its row's rule is. `field` is nil for an error on no field.
+  """
+  @spec refused(module() | nil, term()) :: [%{field: atom() | nil, message: String.t()}]
+  def refused(settings, errors) do
+    ops = ops(settings)
+    Enum.flat_map(List.wrap(errors), &refusal(&1, ops))
+  end
+
+  @doc "A refusal from `refused/2` as one sentence, its phrase joined to `label`."
+  @spec sentence(String.t(), String.t()) :: String.t()
+  def sentence(label, message) do
+    case String.ends_with?(message, [".", "?", "!"]) do
+      true -> message
+      false -> gettext("%{label} %{rule}.", label: label, rule: message)
+    end
+  end
+
+  defp refusal(%{action: :required_fields, fields: [_ | _] = fields}, _ops),
+    do: Enum.map(fields, &%{field: &1, message: gettext("is needed")})
+
+  defp refusal(%{action: :required_fields, field: field} = error, _ops) do
+    case error[:message] do
+      message when is_binary(message) and message != "" ->
+        [%{field: field, message: own(message, gettext("is needed"))}]
+
+      _none ->
+        [%{field: field, message: gettext("is needed")}]
+    end
+  end
+
+  defp refusal(%{action: action, field: field, __index__: _at}, _ops)
+       when action in [:min_len, :max_len],
+       do: [%{field: field, message: gettext("holds a value out of range")}]
+
+  defp refusal(%{action: action, field: field}, ops) when action in [:min_len, :max_len] do
+    found = Map.get(ops, field, %{})
+
+    case range(found[:ops] || [], measure(found[:ops] || [])) do
+      nil -> [%{field: field, message: gettext("is out of range")}]
+      rule -> [%{field: field, message: gettext("must be %{rule}", rule: lower(rule))}]
+    end
+  end
+
+  defp refusal(%{action: action, field: field}, _ops) when action in [:integer, :float, :number],
+    do: [%{field: field, message: gettext("must be a number")}]
+
+  defp refusal(%{action: action, field: field}, _ops)
+       when action in [:not_empty, :not_empty_string],
+       do: [%{field: field, message: gettext("is needed")}]
+
+  defp refusal(%{action: :regex, field: field}, _ops),
+    do: [%{field: field, message: gettext("is not written the way it should be")}]
+
+  defp refusal(%{action: :list, field: field}, _ops),
+    do: [%{field: field, message: gettext("must be a list")}]
+
+  defp refusal(%{action: :string, field: field}, _ops),
+    do: [%{field: field, message: gettext("must be text")}]
+
+  defp refusal(%{action: :authorized_fields, field: field}, _ops),
+    do: [
+      %{field: nil, message: gettext(~s("%{field}" is not one of its settings.), field: field)}
+    ]
+
+  defp refusal(%{field: field, message: message}, _ops) when is_binary(message),
+    do: [%{field: field, message: message}]
+
+  defp refusal(%{message: message}, _ops) when is_binary(message),
+    do: [%{field: nil, message: message}]
+
+  defp refusal(_other, _ops),
+    do: [%{field: nil, message: gettext("These settings are not complete.")}]
+
+  defp own(message, phrase) do
+    case message == GuardedStruct.Messages.required_fields() do
+      true -> phrase
+      false -> message
+    end
+  end
+
+  defp lower(<<first::utf8, rest::binary>>), do: String.downcase(<<first::utf8>>) <> rest
+
   defp ops(nil), do: %{}
 
   defp ops(settings) do

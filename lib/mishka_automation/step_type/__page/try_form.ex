@@ -170,13 +170,15 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
   defmodule Settings do
     @moduledoc """
     Builds the try's settings with its step type's settings module, as a draft's step is built
-    (`MishkaAutomation.Workflow.Definition`): each refused field is one error on `:settings`.
+    (`MishkaAutomation.Workflow.Definition`): each refused field is one error on its own key of
+    `:settings` (`path: [:settings]`), worded by `MishkaAutomation.StepType.Page.Fields.refused/2`,
+    so the form draws it under that key's input.
     """
     use Ash.Resource.Validation
     use Gettext, backend: MishkaCmsCore.Gettext
 
-    require Logger
-
+    alias Ash.Error.Changes.InvalidAttribute
+    alias MishkaAutomation.StepType.Page.Fields
     alias MishkaCmsCoreWeb.Forms.GuardedKeys
 
     @impl true
@@ -198,24 +200,14 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
     defp built(module, settings) do
       case module.builder(GuardedKeys.cast(settings, module)) do
         {:ok, _built} -> :ok
-        {:error, errors} -> {:error, Enum.map(List.wrap(errors), &error/1)}
+        {:error, errors} -> {:error, Enum.map(Fields.refused(module, errors), &error/1)}
       end
     end
 
-    defp error(%{action: :required_fields, field: field}),
-      do: [field: :settings, message: gettext("%{field} is needed.", field: label(field))]
+    defp error(%{field: nil, message: message}),
+      do: InvalidAttribute.exception(field: :settings, message: message)
 
     defp error(%{field: field, message: message}),
-      do: [field: :settings, message: "#{field}: #{message}"]
-
-    defp error(%{message: message}), do: [field: :settings, message: message]
-
-    defp error(other) do
-      Logger.info("automation step type try refused: #{inspect(other)}")
-      [field: :settings, message: gettext("These settings are not complete.")]
-    end
-
-    defp label(field),
-      do: field |> to_string() |> String.replace("_", " ") |> String.capitalize()
+      do: InvalidAttribute.exception(field: field, path: [:settings], message: message)
   end
 end

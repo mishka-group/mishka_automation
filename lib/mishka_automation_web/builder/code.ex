@@ -50,6 +50,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
   alias MishkaAutomation.Resources.Changes.Draft, as: DraftChange
   alias MishkaAutomation.Settings.Defaults
+  alias MishkaAutomation.StepType.Page.Fields
   alias MishkaAutomation.Workflow.{Draft, Trigger}
   alias MishkaAutomationWeb.Builder.{Document, TriggerPart, WorkflowKind}
   alias MishkaCmsBuilder.Graph
@@ -275,14 +276,21 @@ defmodule MishkaAutomationWeb.Builder.Code do
             nil
 
           {:error, errors} ->
-            errors
-            |> List.wrap()
-            |> DraftChange.listed()
-            |> Enum.map_join(" ", & &1["message"])
+            settings_module
+            |> Fields.refused(errors)
+            |> Enum.map_join(" ", &refused_sentence(&1, labels(module)))
             |> then(&gettext(~s(Step "%{name}": %{message}), name: name, message: &1))
         end
     end
   end
+
+  defp labels(module),
+    do: if(function_exported?(module, :labels, 0), do: module.labels(), else: %{})
+
+  defp refused_sentence(%{field: nil, message: message}, _labels), do: message
+
+  defp refused_sentence(%{field: field, message: message}, labels),
+    do: Fields.sentence(Map.get(labels, field) || MishkaGervaz.Helpers.humanize(field), message)
 
   defp capped(data, text, current) do
     uncapped =
