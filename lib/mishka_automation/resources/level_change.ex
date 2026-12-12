@@ -13,6 +13,10 @@ defmodule MishkaAutomation.LevelChange do
   `evidence["undoes"]` is the entry it takes back). Each keeps
   why, who, the evidence on record at that moment and, for a raise, the day it ends (`until`).
 
+  Each row keeps the workflow's name at that moment (`workflow_name`), so a workflow's history
+  stays readable after the workflow is deleted: its rows stay, with no `workflow_id`. Deleting a
+  site still deletes its rows.
+
   A row is written only as the listener of `:level_changed` (`MishkaAutomation.Engine.Signals`),
   inline in the action that changed the level or answered the request, so a level that changes
   always leaves its row and a row is never written alone: `:record` passes only as that listener,
@@ -20,7 +24,7 @@ defmodule MishkaAutomation.LevelChange do
 
   `:ledger` reads one site's raises, drops and refusals (not the level a workflow was made at),
   `:master_ledger` every site's (a master on All sites), the newest first, kept by `kind` and found
-  by the words of `q` (the workflow's name, the reason, who). It reads as its workflow does
+  by the words of `q` (the workflow's name as the row keeps it, the reason, who). It reads as its workflow does
   (`MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies`), and its workflow is read with
   `:read_any`, so a master on All sites reads each entry's workflow too.
   """
@@ -38,7 +42,7 @@ defmodule MishkaAutomation.LevelChange do
 
     references do
       reference :site, on_delete: :delete
-      reference :workflow, on_delete: :delete
+      reference :workflow, on_delete: :nilify
       reference :by, on_delete: :nilify
     end
 
@@ -86,7 +90,18 @@ defmodule MishkaAutomation.LevelChange do
 
     create :record do
       description "Keeps one entry of the ledger; only `:level_changed` writes it."
-      accept [:workflow_id, :level, :from, :reason, :by_id, :kind, :evidence, :until]
+
+      accept [
+        :workflow_id,
+        :workflow_name,
+        :level,
+        :from,
+        :reason,
+        :by_id,
+        :kind,
+        :evidence,
+        :until
+      ]
     end
   end
 
@@ -108,6 +123,12 @@ defmodule MishkaAutomation.LevelChange do
 
   attributes do
     uuid_v7_primary_key :id
+
+    attribute :workflow_name, :string do
+      public? true
+      constraints max_length: 120
+      description "The workflow's name at that moment; kept when the workflow is deleted."
+    end
 
     attribute :level, :integer do
       allow_nil? false
@@ -157,9 +178,10 @@ defmodule MishkaAutomation.LevelChange do
     end
 
     belongs_to :workflow, MishkaAutomation.Workflow do
-      allow_nil? false
       public? true
       read_action :read_any
+
+      description "The workflow it is about; nil once that workflow is deleted (`workflow_name` stays)."
     end
 
     belongs_to :by, MishkaCmsCore.Accounts.User do

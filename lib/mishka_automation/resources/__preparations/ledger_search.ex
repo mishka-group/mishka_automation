@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Resources.Preparations.LedgerSearch do
   The ledger's order and filter (#37): the newest entry first, only the `kind` asked for (`raised`,
   `dropped`, `refused`), only the entries nobody made (`alone`, a level dropped by itself) and
   those written from `since` on, when they are given, and only the entries every word of `q` finds
-  in the workflow's name, the reason or who made it (`MishkaAutomation.Run.List.search/2`'s rule: up to eight words, each in
+  in the workflow's name (as the entry keeps it, `workflow_name`), the reason or who made it (`MishkaAutomation.Run.List.search/2`'s rule: up to eight words, each in
   any of them).
   """
 
@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Resources.Preparations.LedgerSearch do
 
     Ash.Query.filter(
       query,
-      ilike(workflow.name, ^like) or ilike(reason, ^like) or ilike(by.email, ^like)
+      ilike(workflow_name, ^like) or ilike(reason, ^like) or ilike(by.email, ^like)
     )
   end
 end

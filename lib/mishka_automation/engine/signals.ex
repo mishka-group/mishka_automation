@@ -115,6 +115,7 @@ defmodule MishkaAutomation.Engine.Signals do
     signal :level_changed do
       description "A workflow was made at a level, its level changed, or a raise was refused; its ledger keeps it."
       argument :workflow_id, :uuid, allow_nil?: false
+      argument :workflow_name, :string, description: "Its name then, which its history keeps."
       argument :level, :integer, allow_nil?: false
       argument :from, :integer, description: "The level before; nil when it was made."
       argument :reason, :string

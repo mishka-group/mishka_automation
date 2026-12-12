@@ -588,6 +588,39 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   end
 
   describe "the ledger" do
+    test "keeps a deleted workflow's history with its name, and a site's deletion still takes it",
+         ctx do
+      {:ok, _lowered} =
+        Scope.update(fresh(ctx), :lower_level, %{level: 1, reason: "Quiet"}, ctx.admin)
+
+      assert [%{kind: :dropped, workflow_name: "Nightly check"}, %{kind: :created} = made] =
+               ledger(ctx)
+
+      assert made.workflow_name == "Nightly check"
+
+      :ok = Ash.destroy!(fresh(ctx), action: :destroy, actor: ctx.admin, tenant: ctx.site.id)
+
+      kept =
+        LevelChange
+        |> Ash.Query.filter(workflow_name == "Nightly check")
+        |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+
+      assert length(kept) == 2
+      assert Enum.all?(kept, &is_nil(&1.workflow_id))
+
+      assert [%{kind: :dropped, workflow_id: nil}] =
+               MishkaAutomation.level_ledger!(%{q: "nightly"},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id
+               )
+
+      references =
+        Map.new(AshPostgres.DataLayer.Info.references(LevelChange), &{&1.relationship, &1})
+
+      assert references[:site].on_delete == :delete
+      assert references[:workflow].on_delete == :nilify
+    end
+
     test "keeps each kind, finds by words, and a site reads only its own", ctx do
       earned(ctx)
       card = ask!(ctx)

@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Engine.LevelChanged do
   action emits, so an action and its master twin say them in one place:
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:raised, [:reason, :evidence, :until]),
         where: [changing(:level)]
   """

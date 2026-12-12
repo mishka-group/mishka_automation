@@ -85,6 +85,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelAnswered do
   defp done(:rejected, changeset, wait, workflow, decision, {snapshot, _rule}, actor) do
     fields = %{
       workflow_id: workflow.id,
+      workflow_name: workflow.name,
       level: decision["to"] || workflow.level + 1,
       from: workflow.level,
       reason: (wait.answer || %{})["note"],

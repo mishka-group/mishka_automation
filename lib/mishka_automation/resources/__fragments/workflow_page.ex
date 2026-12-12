@@ -177,7 +177,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       change relate_actor(:created_by, allow_nil?: true)
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: [by_id: actor(:id)]
     end
 
@@ -192,7 +192,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
       change relate_actor(:created_by, allow_nil?: true)
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: [by_id: actor(:id)]
     end
   end

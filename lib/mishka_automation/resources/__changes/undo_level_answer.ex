@@ -115,6 +115,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoLevelAnswer do
   defp back(:rejected, changeset, _answered, workflow, entry, actor) do
     fields = %{
       workflow_id: workflow.id,
+      workflow_name: workflow.name,
       level: workflow.level,
       from: workflow.level,
       by_id: actor.id,

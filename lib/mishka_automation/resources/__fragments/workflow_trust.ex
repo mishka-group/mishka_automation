@@ -133,7 +133,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       change Changes.RaiseLevel
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:raised, [:reason, :evidence, :until]),
         where: [changing(:level)]
     end
@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       change Changes.RaiseLevel
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:raised, [:reason, :evidence, :until]),
         where: [changing(:level)]
     end
@@ -166,7 +166,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       change Changes.UndoRaise
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:undone, [:evidence]),
         where: [changing(:level)]
     end
@@ -183,7 +183,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       change Changes.UndoRaise
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:undone, [:evidence]),
         where: [changing(:level)]
     end
@@ -194,7 +194,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       change Changes.DropLevel
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id, reason: :level_reason],
+        fields: [workflow_id: :id, workflow_name: :name, reason: :level_reason],
         values: [from: previous(:level), kind: :dropped],
         where: [changing(:level)]
     end
@@ -213,7 +213,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
       change {Changes.DropLevel, why: :failures}
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id, reason: :level_reason],
+        fields: [workflow_id: :id, workflow_name: :name, reason: :level_reason],
         values: [from: previous(:level), kind: :dropped],
         where: [changing(:level)]
     end

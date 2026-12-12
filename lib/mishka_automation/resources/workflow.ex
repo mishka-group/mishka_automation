@@ -343,7 +343,7 @@ defmodule MishkaAutomation.Workflow do
       change Changes.PutOwner
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: [by_id: actor(:id)]
     end
 
@@ -426,7 +426,7 @@ defmodule MishkaAutomation.Workflow do
       change Changes.PutOwner
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: [by_id: actor(:id)]
     end
 
@@ -627,7 +627,7 @@ defmodule MishkaAutomation.Workflow do
       change Changes.LowerLevel
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:dropped, [:reason]),
         where: [changing(:level)]
     end
@@ -643,7 +643,7 @@ defmodule MishkaAutomation.Workflow do
       change Changes.LowerLevel
 
       emit MishkaAutomation.Engine.Signals, :level_changed,
-        fields: [workflow_id: :id],
+        fields: [workflow_id: :id, workflow_name: :name],
         values: LevelChanged.by_person(:dropped, [:reason]),
         where: [changing(:level)]
     end
