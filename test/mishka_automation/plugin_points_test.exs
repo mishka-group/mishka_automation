@@ -198,11 +198,18 @@ defmodule MishkaAutomation.PluginPointsTest do
           do: event
 
     named = for {_name, event} <- events(), do: event
+
+    hub =
+      for {name, 0} <- Events.__info__(:functions),
+          event = apply(Events, name, []),
+          is_binary(event) and String.starts_with?(event, "hub:"),
+          do: event
+
     by_kind = for kind <- Plugins.kinds(), do: Plugins.event(kind)
 
     assert Events.trigger_events() in fired
 
-    assert Enum.sort(fired -- named) == [],
+    assert Enum.sort(fired -- (named ++ hub)) == [],
            "Automation fires these events, and MishkaAutomation.Events does not name them"
 
     assert Enum.sort(named -- (by_kind ++ fired)) == [],
