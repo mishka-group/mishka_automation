@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies do
     end
 
     policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if MishkaAutomation.Resources.Checks.Master
 
       authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
                     permissions: ["admin:dashboard:automation:*", "admin:api:automation:*"]}

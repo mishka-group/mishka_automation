@@ -31,7 +31,7 @@ defmodule MishkaAutomation.Project do
     notifiers: [Ash.Notifier.PubSub],
     fragments: [MishkaAutomation.Resources.Fragments.ProjectAdmin]
 
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -149,13 +149,13 @@ defmodule MishkaAutomation.Project do
     end
 
     policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if expr(exists(members, user_id == ^actor(:id)))
     end
 
     policy action_type([:update, :destroy]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if expr(exists(members, user_id == ^actor(:id) and role == :publisher))
     end

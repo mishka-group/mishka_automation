@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Trigger do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.{Actions, Changes}
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -524,13 +524,13 @@ defmodule MishkaAutomation.Trigger do
     end
 
     policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :viewer, through: [:workflow]}
     end
 
     policy action([:send_test, :master_send_test]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :runner, through: [:workflow]}
     end
@@ -549,7 +549,7 @@ defmodule MishkaAutomation.Trigger do
              :new_secret,
              :master_new_secret
            ]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher, through: [:workflow]}
     end

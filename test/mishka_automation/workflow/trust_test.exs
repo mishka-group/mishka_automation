@@ -457,6 +457,38 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       refute Trust.raiser?(ctx.publisher)
       assert :ok = Trust.may_raise(acting, ctx.workflow, 4)
     end
+
+    test "a master acting in a picked site with a narrow permission raises, raises anyway, undoes and lowers",
+         ctx do
+      master = create_user_with_permissions!(["admin:dashboard:automation:workflow"])
+      acting = MishkaCmsCore.Accounts.AdminSite.acting(master, ctx.site.id)
+      until = DateTime.add(DateTime.utc_now(), 10, :day)
+      earned(ctx)
+
+      assert {:ok, _asked} =
+               Scope.update(
+                 fresh(ctx),
+                 :ask_level,
+                 %{to_id: ctx.admin.id, reason: "Weeks without a wrong action."},
+                 acting
+               )
+
+      assert {:ok, %{level: 3}} =
+               Scope.update(
+                 fresh(ctx),
+                 :raise_level,
+                 %{level: 3, until: until, anyway: "Migration weekend"},
+                 acting
+               )
+
+      assert {:ok, %{level: 2}} = Scope.update(fresh(ctx), :undo_raise, %{level: 2}, acting)
+
+      assert {:ok, %{level: 1}} =
+               Scope.update(fresh(ctx), :lower_level, %{level: 1, reason: "Asks first"}, acting)
+
+      assert [%{kind: :dropped, by_id: by_id} | _rest] = ledger(ctx)
+      assert by_id == master.id
+    end
   end
 
   describe "the checks each level asks for" do

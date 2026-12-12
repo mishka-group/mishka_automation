@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
   use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowMemory do
 
   policies do
     policy action([:control_memory, :master_control_memory]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}
     end

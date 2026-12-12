@@ -116,7 +116,7 @@ defmodule MishkaAutomation.Workflow do
 
   alias MishkaAutomation.Engine.LevelChanged
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -742,13 +742,13 @@ defmodule MishkaAutomation.Workflow do
     end
 
     policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :viewer}
     end
 
     policy action([:create, :master_create, :save_draft, :master_save_draft]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :editor}
     end
@@ -773,7 +773,7 @@ defmodule MishkaAutomation.Workflow do
              :lower_level,
              :master_lower_level
            ]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}
     end

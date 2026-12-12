@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
 
   use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
 
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -161,7 +161,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
     end
 
     policy action([:undo_level_answer, :master_undo_level_answer]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
 
       authorize_if expr(
@@ -173,7 +173,7 @@ defmodule MishkaAutomation.Resources.Fragments.WaitLevel do
     end
 
     policy action([:put_evidence, :master_put_evidence]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher, through: [:workflow]}
     end

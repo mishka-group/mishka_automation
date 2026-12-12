@@ -71,4 +71,23 @@ defmodule MishkaAutomation.Trust.BlockRuleTest do
     assert :ok = Scope.destroy(rule, :destroy, master)
     assert Ash.read!(BlockRule, opts(ctx)) == []
   end
+
+  test "a master acting in a picked site with a narrow permission adds, reads and lifts a rule",
+       ctx do
+    master = create_user_with_permissions!(["admin:dashboard:automation:workflow"])
+    acting = MishkaCmsCore.Accounts.AdminSite.acting(master, ctx.site.id)
+
+    {:ok, rule} =
+      Scope.create(
+        BlockRule,
+        :create,
+        %{pattern: "http", why: "No calls out."},
+        acting,
+        ctx.site.id
+      )
+
+    assert [%{pattern: "http"}] = Ash.read!(BlockRule, actor: acting, tenant: ctx.site.id)
+    assert :ok = Scope.destroy(rule, :destroy, acting)
+    assert Ash.read!(BlockRule, opts(ctx)) == []
+  end
 end

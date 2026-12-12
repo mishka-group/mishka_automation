@@ -42,6 +42,7 @@ defmodule MishkaAutomation.BlockRule do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Helpers.SiteField
+  alias MishkaAutomation.Resources.Checks.Master
   alias MishkaAutomationWeb.Trust.Cells
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -313,12 +314,12 @@ defmodule MishkaAutomation.BlockRule do
     end
 
     policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @read}
     end
 
     policy action_type([:create, :destroy]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @write}
     end
 

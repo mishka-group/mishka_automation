@@ -64,7 +64,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
 
   alias MishkaAutomation.Engine.LevelChanged
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -272,13 +272,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
     end
 
     policy action([:ask_level, :master_ask_level]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}
     end
 
     policy action([:raise_level, :master_raise_level]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
 
       authorize_if expr(
@@ -287,7 +287,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
     end
 
     policy action([:undo_raise, :master_undo_raise]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
 
       authorize_if expr(

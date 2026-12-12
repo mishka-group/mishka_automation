@@ -65,7 +65,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
   use Spark.Dsl.Fragment, of: Ash.Resource, authorizers: [Ash.Policy.Authorizer]
 
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -199,13 +199,13 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowPage do
 
   policies do
     policy action([:duplicate, :master_duplicate]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :editor}
     end
 
     policy action([:update_settings, :master_update_settings, :go_live, :master_go_live]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :publisher}
     end

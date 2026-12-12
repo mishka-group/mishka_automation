@@ -35,7 +35,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Resources.Changes
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.{TenantContext, TenantIsolation}
@@ -298,7 +298,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTemplate do
              :keep_template,
              :master_keep_template
            ]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
 
       authorize_if {AccessPermissions,
                     permissions: ["admin:dashboard:automation:*", "admin:api:automation:*"]}

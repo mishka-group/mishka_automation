@@ -66,7 +66,7 @@ defmodule MishkaAutomation.SavedTemplate do
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Resources.Changes.{RefreshTemplate, TemplateEvent}
-  alias MishkaAutomation.Resources.Checks.ProjectRole
+  alias MishkaAutomation.Resources.Checks.{Master, ProjectRole}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -367,20 +367,20 @@ defmodule MishkaAutomation.SavedTemplate do
     end
 
     policy action_type(:read) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if expr(is_nil(project_id))
       authorize_if {ProjectRole, role: :viewer}
     end
 
     policy action([:save_from_workflow, :master_save_from_workflow]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if {ProjectRole, role: :editor, through: [:from_workflow]}
     end
 
     policy action([:rename, :master_rename, :refresh, :master_refresh, :destroy, :master_destroy]) do
-      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if Master
       authorize_if {AccessPermissions, permissions: @all}
       authorize_if expr(saved_by_id == ^actor(:id))
     end
