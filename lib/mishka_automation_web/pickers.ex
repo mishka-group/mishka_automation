@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Pickers do
       field `site_id`, restricted to masters), else the one the page put in `defaults`
       (`site_id`), else the person's own site. No site reads nothing;
     * `people/2`: the accounts of that site, the person on the page, and for a master the masters;
+      `person_label/2` says each as `Name - email - site name` (or `- master`);
     * `projects/2`: that site's projects the person may make a workflow in: every one for a master
       or a holder of all of Automation, else those they are an editor or publisher of;
     * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`) and
@@ -39,6 +40,8 @@ defmodule MishkaAutomationWeb.Pickers do
   A field that depends on the site names it with `depends_on :site_id`, so a new pick reads its
   options again.
   """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
@@ -86,6 +89,27 @@ defmodule MishkaAutomationWeb.Pickers do
       end
 
     Ash.Query.sort(filtered, email: :asc, id: :asc)
+  end
+
+  @doc """
+  What a person reads as in a picker where people of a site and masters stand side by side (an
+  alert's "Tell"): `Name - email - site name`, and `Name - email - master` for a master, so two
+  accounts of one name can be told apart. The site's name is read from the sites the node keeps
+  in memory (`MishkaCmsCore.Runtime.States.SiteState`), no query; the name from the account
+  (`MishkaAutomation.People.display/1`).
+  """
+  @spec person_label(map(), map()) :: String.t()
+  def person_label(%{email: email} = person, _state) do
+    Enum.join([MishkaAutomation.People.display(person), to_string(email), where(person)], " - ")
+  end
+
+  defp where(%{site_id: nil}), do: gettext("master")
+
+  defp where(%{site_id: site_id}) do
+    case MishkaCmsCore.Runtime.States.SiteState.get(site_id) do
+      {:ok, %{name: name}} when is_binary(name) -> name
+      _gone -> gettext("another site")
+    end
   end
 
   @doc """

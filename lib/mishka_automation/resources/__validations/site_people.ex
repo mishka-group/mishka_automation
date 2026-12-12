@@ -12,6 +12,12 @@ defmodule MishkaAutomation.Resources.Validations.SitePeople do
 
   `field` names the attribute or argument that holds the ids, one or a list (`:people` when none
   is given); none passes.
+
+  `masters: :to_masters` lets only a master actor (`MishkaCmsCore.Accounts.AdminSite.master?/1`,
+  one acting for a site too) name a master: a site's own admin may name only people of its site,
+  as the picker offers them (`MishkaAutomationWeb.Pickers.people/2`), so a forged id of a master
+  is refused as one of another site is. With no actor (the system) masters stay allowed. The
+  default, `masters: :always`, lets anyone name a master.
   """
 
   use Ash.Resource.Validation
@@ -20,10 +26,18 @@ defmodule MishkaAutomation.Resources.Validations.SitePeople do
   require Ash.Query
 
   @impl true
-  def init(opts), do: {:ok, Keyword.put_new(opts, :field, :people)}
+  def init(opts) do
+    case Keyword.get(opts, :masters, :always) do
+      masters when masters in [:always, :to_masters] ->
+        {:ok, opts |> Keyword.put_new(:field, :people) |> Keyword.put(:masters, masters)}
+
+      other ->
+        {:error, "masters must be :always or :to_masters, got: #{inspect(other)}"}
+    end
+  end
 
   @impl true
-  def validate(changeset, opts, _context) do
+  def validate(changeset, opts, context) do
     people =
       changeset
       |> Ash.Changeset.get_argument_or_attribute(opts[:field])
@@ -32,16 +46,24 @@ defmodule MishkaAutomation.Resources.Validations.SitePeople do
 
     site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.to_tenant
 
+    masters? = masters?(opts[:masters], Map.get(context, :actor))
+
     cond do
       people == [] -> :ok
-      is_binary(site_id) and count(people, site_id) == length(people) -> :ok
+      is_binary(site_id) and count(people, site_id, masters?) == length(people) -> :ok
       true -> {:error, field: opts[:field], message: gettext("Pick people of this site.")}
     end
   end
 
-  defp count(people, site_id) do
+  defp masters?(:always, _actor), do: true
+  defp masters?(:to_masters, nil), do: true
+  defp masters?(:to_masters, actor), do: MishkaCmsCore.Accounts.AdminSite.master?(actor)
+
+  defp count(people, site_id, masters?) do
     MishkaCmsCore.Accounts.User
-    |> Ash.Query.filter(id in ^people and (is_nil(site_id) or site_id == ^site_id))
+    |> Ash.Query.filter(
+      id in ^people and ((^masters? and is_nil(site_id)) or site_id == ^site_id)
+    )
     |> Ash.count(authorize?: false, tenant: nil)
     |> case do
       {:ok, count} -> count
