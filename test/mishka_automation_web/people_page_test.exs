@@ -553,6 +553,11 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
                "[data-testid=automation-person-page][class*='[&_button:not([role=menuitem])]:leading-[normal]']"
              )
 
+      assert has_element?(
+               view,
+               "[data-testid=automation-person-page][class*='[&_[role=menuitem]]:leading-[1.5]']"
+             )
+
       assert has_element?(view, "section#person-cards[tabindex='-1'][data-testid=person-cards]")
 
       refute has_element?(view, "[data-testid=person-their-cards][phx-click*=their_cards]")

@@ -40,12 +40,12 @@ defmodule MishkaAutomationWeb.Components do
   The design's body text on a page's root: 13px, every line 1.45 times its size, also for the
   Tailwind sizes (`text-xs` and up) that would set their own, and a button's line as the browser
   draws it (`normal`), as the design's buttons and tabs are. A menu's items
-  (`MishkaCmsCoreWeb.Live.Admin.RecordPage.more/1`) keep the text's line, so a ⋯ menu is as tall
-  on every page.
+  (`MishkaCmsCoreWeb.Live.Admin.RecordPage.more/1`) take the admin's own line (1.5), so a ⋯ menu
+  is as tall on every page.
   """
   def design_text,
     do:
-      "text-[13px] leading-[1.45] [--text-xs--line-height:1.45] [--text-sm--line-height:1.45] [--text-base--line-height:1.45] [--text-lg--line-height:1.45] [--text-xl--line-height:1.45] [--text-2xl--line-height:1.45] [&_button:not([role=menuitem])]:leading-[normal] [&_[role=tab]]:leading-[normal]"
+      "text-[13px] leading-[1.45] [--text-xs--line-height:1.45] [--text-sm--line-height:1.45] [--text-base--line-height:1.45] [--text-lg--line-height:1.45] [--text-xl--line-height:1.45] [--text-2xl--line-height:1.45] [&_button:not([role=menuitem])]:leading-[normal] [&_[role=menuitem]]:leading-[1.5] [&_[role=tab]]:leading-[normal]"
 
   @doc """
   The class of a control that opens the workflow builder: hidden on a phone (below 640px), where
