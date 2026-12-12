@@ -341,6 +341,10 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubCall
     resource MishkaAutomation.HubDoor
     resource MishkaAutomation.Hub.Page.ScopeForm
+    resource MishkaAutomation.HubOAuthCode
+    resource MishkaAutomation.HubOAuthToken
+    resource MishkaAutomation.HubOAuthConsent
+    resource MishkaAutomation.HubOAuthClient
   end
 
   @doc """

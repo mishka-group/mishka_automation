@@ -1,0 +1,296 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Hub.ConsentController do
+  @moduledoc """
+  The consent page of the MCP hub's OAuth sign-in (#175), `GET` and `POST /oauth/authorize` on a
+  site's own address, in the host's browser pipeline (the site from the host, the signed-in person
+  from the session, CSRF on the form).
+
+  `GET` checks the agent's request (`AshAuthentication.Oauth2Server.Authorize.validate_request/3`:
+  a known client and one of its own addresses to go back to, PKCE with `S256`, scopes the server
+  knows, the site's own resource) and then the person:
+
+    * nobody signed in: off to the site's sign-in page, which comes back here
+      (`MishkaCmsCoreWeb.ReturnTo`);
+    * the person must be of this site, or a master;
+    * the scope must name exactly one group (`mcp:<group>`), and `mcp:<group>:write` only for a
+      master;
+    * the person must be allowed the group on this site, as on every call
+      (`MishkaAutomation.Hub.Auth.may_use?/2`).
+
+  Then it shows the agent's name, where it goes back to, the site, the group and what the agent
+  may do, every time: an earlier approval never skips the question. Approving keeps it
+  (`MishkaAutomation.HubOAuthConsent`), renews the session and sends the agent back with a
+  ten-minute code; denying sends it back with `access_denied`. The form carries the checked request
+  sealed for ten minutes (`Plug.Crypto.sign/3`), so `POST` checks the same request again and
+  nothing the browser changes reaches the code.
+
+  An error before the agent's own address is known (no client, an address it never registered)
+  is a page here, never a redirect (OAuth 2.1 §4.1.2.1); any later one goes back to the agent. A
+  site without the hub answers `404`.
+
+  The page is drawn in the host's root layout with the admin's stylesheet, so the site's own
+  Content-Security-Policy stands as it is.
+  """
+
+  use Phoenix.Controller, formats: [:html]
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  import Plug.Conn
+
+  alias AshAuthentication.Oauth2Server.Authorize
+  alias AshAuthentication.Phoenix.Oauth2Server.Consent
+  alias MishkaAutomation.Hub.{Auth, Caller, Group, OAuth}
+  alias MishkaCmsCore.Runtime.Languages
+  alias MishkaCmsCore.Runtime.Plugs.SiteLookupPlug
+  alias MishkaCmsCoreWeb.ReturnTo
+
+  @salt "mishka_automation hub consent v1"
+  @max_age 600
+  @sealed ~w(client_id redirect_uri code_challenge scope state resource)
+
+  @doc "`GET /oauth/authorize`: the agent's request, checked, then the question."
+  def show(conn, params) do
+    with {:ok, site_id} <- site(conn),
+         {:ok, validated} <- validated(conn, params, site_id),
+         {:ok, user} <- signed_in(conn) do
+      case allowed(user, site_id, validated) do
+        {:ok, group, given} ->
+          ask(conn, validated, user, group, given)
+
+        {:error, code, why} ->
+          Consent.complete(
+            conn,
+            request(user, site_id, validated, "GET", nil),
+            {:error, code, why}
+          )
+      end
+    else
+      {:halt, new_conn} -> new_conn
+    end
+  end
+
+  @doc "`POST /oauth/authorize`: the person's answer, `approve` or `deny`, to a sealed request."
+  def answer(conn, %{"consent_request" => sealed, "action" => action})
+      when action in ["approve", "deny"] do
+    with {:ok, site_id} <- site(conn),
+         {:ok, params} <- unsealed(conn, sealed),
+         {:ok, validated} <- validated(conn, params, site_id),
+         {:ok, user} <- signed_in(conn) do
+      request = request(user, site_id, validated, "POST", action)
+
+      case {action, allowed(user, site_id, validated)} do
+        {"approve", {:ok, _group, _given}} ->
+          Authorize.grant_consent!(OAuth, user, validated.client, validated.scope,
+            tenant: site_id
+          )
+
+          Consent.complete(conn, request, :approved)
+
+        {"approve", {:error, code, why}} ->
+          Consent.complete(conn, request, {:error, code, why})
+
+        {"deny", _allowed} ->
+          Consent.complete(conn, request, :denied)
+      end
+    else
+      {:halt, new_conn} -> new_conn
+    end
+  end
+
+  def answer(conn, _params) do
+    {:halt, new_conn} = refused(conn, 400, gettext("This answer is not complete."))
+    new_conn
+  end
+
+  defp site(conn) do
+    case conn.assigns[:current_site] do
+      %{id: site_id} when is_binary(site_id) ->
+        if Auth.open?(site_id),
+          do: {:ok, site_id},
+          else: refused(conn, 404, gettext("Not found."))
+
+      _no_site ->
+        refused(conn, 404, gettext("Not found."))
+    end
+  end
+
+  defp validated(conn, params, site_id) do
+    case Authorize.validate_request(OAuth, params, tenant: site_id) do
+      {:ok, validated} ->
+        {:ok, validated}
+
+      {:error, :bad_client, _code, _why} ->
+        refused(conn, 400, gettext("This agent is not known to this site."))
+
+      {:error, :bad_redirect_uri} ->
+        refused(
+          conn,
+          400,
+          gettext("This agent asked to go back to an address it never registered.")
+        )
+
+      {:error, code, why} ->
+        back(conn, site_id, params, code, why)
+    end
+  end
+
+  defp back(conn, site_id, params, code, why) do
+    case Authorize.error_redirect_uri(OAuth, params, tenant: site_id) do
+      {:ok, redirect_uri} ->
+        query =
+          %{
+            "error" => code,
+            "error_description" => why,
+            "iss" => OAuth.issuer_url(%{tenant: site_id})
+          }
+          |> maybe_put("state", params["state"])
+
+        new_conn =
+          redirect(conn,
+            external: redirect_uri <> joiner(redirect_uri) <> URI.encode_query(query)
+          )
+
+        {:halt, halt(new_conn)}
+
+      :error ->
+        refused(conn, 400, why)
+    end
+  end
+
+  defp signed_in(conn) do
+    case conn.assigns[:current_user] do
+      %{id: _id} = user ->
+        {:ok, Ash.load!(user, [permissions: [:name]], authorize?: false)}
+
+      _nobody ->
+        site_id = conn.assigns.current_site.id
+        sign_in = SiteLookupPlug.auth_address(get_session(conn, Languages.session()), site_id)
+        here = conn.request_path <> "?" <> conn.query_string
+        new_conn = redirect(conn, to: ReturnTo.returning(sign_in, here))
+        {:halt, halt(new_conn)}
+    end
+  end
+
+  defp allowed(user, site_id, validated) do
+    with true <- is_nil(user.site_id) or user.site_id == site_id,
+         [{group, given}] <- one_group(validated.scope),
+         :ok <- write_for_master(user, given),
+         {:ok, caller} <-
+           Caller.builder(%{user: user, site_id: site_id, group: group.key}),
+         true <- Auth.may_use?(caller, group) do
+      {:ok, group, given}
+    else
+      :many ->
+        {:error, "invalid_scope", "name exactly one group, as mcp:<group>"}
+
+      :write ->
+        {:error, "invalid_scope", "only a master may let an agent change things"}
+
+      _not_allowed ->
+        {:error, "access_denied", "this person may not use this group on this site"}
+    end
+  end
+
+  defp one_group(scope) do
+    case OAuth.groups_of(scope) do
+      [one] -> [one]
+      _none_or_many -> :many
+    end
+  end
+
+  defp write_for_master(%{site_id: nil}, _given), do: :ok
+  defp write_for_master(_user, :read), do: :ok
+  defp write_for_master(_user, :write), do: :write
+
+  defp ask(conn, validated, user, %Group{} = group, given) do
+    sealed =
+      Plug.Crypto.sign(OAuth.signing_secret(), @salt, Map.take(params_of(validated), @sealed))
+
+    new_conn =
+      conn
+      |> put_view(html: MishkaAutomationWeb.Hub.ConsentHTML)
+      |> put_layout(false)
+      |> assign(:admin_css, true)
+      |> assign(:page_title, gettext("Allow an agent"))
+      |> render(:show,
+        client: validated.client,
+        back_to: URI.parse(validated.redirect_uri).host || validated.redirect_uri,
+        site: conn.assigns.current_site,
+        group: group,
+        given: given,
+        user: user,
+        sealed: sealed,
+        action: conn.request_path
+      )
+
+    new_conn
+  end
+
+  defp params_of(validated) do
+    %{
+      "response_type" => "code",
+      "code_challenge_method" => "S256",
+      "client_id" => validated.client.cimd_url || validated.client.id,
+      "redirect_uri" => validated.redirect_uri,
+      "code_challenge" => validated.code_challenge,
+      "scope" => validated.scope,
+      "state" => validated.state,
+      "resource" => validated.resource
+    }
+  end
+
+  defp unsealed(conn, sealed) do
+    case Plug.Crypto.verify(OAuth.signing_secret(), @salt, sealed, max_age: @max_age) do
+      {:ok, %{} = params} ->
+        {:ok, Map.merge(params, %{"response_type" => "code", "code_challenge_method" => "S256"})}
+
+      _expired_or_forged ->
+        refused(
+          conn,
+          400,
+          gettext("This page is out of date. Start the sign-in from the agent again.")
+        )
+    end
+  end
+
+  defp request(user, site_id, validated, method, action) do
+    %{
+      server: OAuth,
+      user: user,
+      validated: validated,
+      tenant: site_id,
+      tenant_opts: [tenant: site_id],
+      method: method,
+      action: action
+    }
+  end
+
+  defp refused(conn, status, sentence) do
+    new_conn =
+      conn
+      |> put_status(status)
+      |> put_view(html: MishkaAutomationWeb.Hub.ConsentHTML)
+      |> put_layout(false)
+      |> assign(:admin_css, true)
+      |> assign(:page_title, gettext("Allow an agent"))
+      |> render(:refused, sentence: sentence)
+
+    {:halt, new_conn}
+  end
+
+  defp joiner(uri) do
+    case URI.parse(uri).query do
+      nil -> "?"
+      "" -> ""
+      _query -> "&"
+    end
+  end
+
+  defp maybe_put(map, key, value) when is_binary(value) and value != "",
+    do: Map.put(map, key, value)
+
+  defp maybe_put(map, _key, _value), do: map
+end

@@ -25,8 +25,14 @@ defmodule MishkaAutomation.Application do
   # Setting Automation up on a site: its permission names (`installer:extension:install`).
   @provision [MishkaAutomation.Provision]
 
-  # The MCP hub's own tool groups (`hub:groups`, #171) and its pages' parts (`dashboard:page_parts`, #181).
-  @hub [MishkaAutomation.Hooks.HubGroups, MishkaAutomation.Hooks.HubPage]
+  # The MCP hub's own tool groups (`hub:groups`, #171), its pages' parts (`dashboard:page_parts`,
+  # #181), and its ways of signing in: an access key and an agent's OAuth token (`hub:sign_ins`, #175).
+  @hub [
+    MishkaAutomation.Hooks.HubGroups,
+    MishkaAutomation.Hooks.HubPage,
+    MishkaAutomation.Hooks.HubKeySignIn,
+    MishkaAutomation.Hooks.HubOAuthSignIn
+  ]
 
   # The role accounts of a development site's seed (`installer:seed`).
   @seed [MishkaAutomation.Hooks.Seed]
@@ -150,7 +156,9 @@ defmodule MishkaAutomation.Application do
         {Task.Supervisor, name: MishkaAutomation.Engine.Steps},
         MishkaAutomation.Receipts.Writer,
         MishkaAutomation.Memory.Supervisor,
-        MishkaAutomation.Triggers.DeepStops
+        MishkaAutomation.Triggers.DeepStops,
+        {AshAuthentication.Oauth2Server.Supervisor,
+         otp_app: :mishka_automation, list_tenants: &MishkaAutomation.Hub.OAuth.site_ids/0}
       ] ++
         MishkaAutomation.Triggers.Taps.children() ++
         plugins() ++ MishkaAutomation.Triggers.Bridges.children()

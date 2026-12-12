@@ -1,0 +1,294 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubOAuthTest do
+  @moduledoc """
+  The MCP hub's OAuth sign-in (#175), as an agent and its person walk it: the agent registers,
+  its person signs in and approves it on the consent page, the agent spends its code with its
+  PKCE verifier for tokens and calls its group. Every way off that road is refused: no PKCE, an
+  address the agent never registered, a scope that names no group or more than one, a write scope
+  for anyone but a master, a person of another site or without the group, registration closed, a
+  token of another site, of another group, expired, revoked, or of a family a reused refresh token
+  ended.
+  """
+  # serve_localhost!/1 caches the master site for the whole node.
+  use MishkaAutomation.ConnCase, async: false
+
+  import MishkaCmsCore.Test.Admin
+  import MishkaAutomation.Test.Hub
+
+  alias AshAuthentication.Oauth2Server.{Jwt, PKCE}
+  alias MishkaAutomation.Hub.{OAuth, Settings}
+  alias MishkaAutomation.HubClient
+  alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Settings, as: CoreSettings
+
+  @staff ["admin:dashboard:automation:project", "admin:dashboard:automation:hub:keys"]
+  @redirect "http://127.0.0.1:33418/callback"
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    %{staff: create_user_with_permissions!(@staff, site_id: site.id)}
+  end
+
+  defp authorize_params(client, site_id, overrides \\ %{}) do
+    verifier = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
+    params =
+      Map.merge(
+        %{
+          "response_type" => "code",
+          "client_id" => client_id(client),
+          "redirect_uri" => @redirect,
+          "code_challenge" => PKCE.challenge(verifier),
+          "code_challenge_method" => "S256",
+          "scope" => "mcp:dev",
+          "state" => "st-#{System.unique_integer([:positive])}",
+          "resource" => OAuth.resource_url(%{tenant: site_id})
+        },
+        overrides
+      )
+
+    {params, verifier}
+  end
+
+  defp client_id(%{"client_id" => id}), do: id
+  defp client_id(%{id: id}), do: id
+
+  defp consent_page(conn, params), do: get(conn, "/oauth/authorize?" <> URI.encode_query(params))
+
+  defp sealed(html) do
+    html
+    |> LazyHTML.from_document()
+    |> LazyHTML.query("input[name=consent_request]")
+    |> LazyHTML.attribute("value")
+    |> hd()
+  end
+
+  defp answered(user, params, action) do
+    page = build_conn_for_host() |> log_in(user) |> consent_page(params)
+    assert html_response(page, 200) =~ ~s(data-consent="ask")
+
+    build_conn_for_host()
+    |> log_in(user)
+    |> post("/oauth/authorize", %{"consent_request" => sealed(page.resp_body), "action" => action})
+  end
+
+  defp back_query(conn) do
+    [location] = get_resp_header(conn, "location")
+    assert String.starts_with?(location, @redirect)
+    location |> URI.parse() |> Map.fetch!(:query) |> URI.decode_query()
+  end
+
+  defp tokens(code, verifier, client, site_id) do
+    build_conn_for_host()
+    |> post("/oauth/token", %{
+      "grant_type" => "authorization_code",
+      "code" => code,
+      "client_id" => client_id(client),
+      "redirect_uri" => @redirect,
+      "code_verifier" => verifier,
+      "resource" => OAuth.resource_url(%{tenant: site_id})
+    })
+  end
+
+  defp refresh(refresh_token, client) do
+    build_conn_for_host()
+    |> post("/oauth/token", %{
+      "grant_type" => "refresh_token",
+      "refresh_token" => refresh_token,
+      "client_id" => client_id(client)
+    })
+  end
+
+  defp list(token, group \\ "dev", host \\ "localhost"),
+    do: host |> build_conn_for_host() |> call_hub(token, group, "tools/list") |> hub_answer()
+
+  defp agents(site_id),
+    do:
+      Ash.read!(HubClient, authorize?: false, tenant: site_id)
+      |> Enum.filter(&(&1.kind == :agent))
+
+  test "an agent registers, its person approves it, and it calls its group as that person", ctx do
+    CoreSettings.put(Settings.keys().registration, true, site_id: ctx.site.id)
+
+    registered =
+      build_conn_for_host()
+      |> post("/oauth/register", %{
+        "client_name" => "Claude Code",
+        "redirect_uris" => [@redirect],
+        "grant_types" => ["authorization_code", "refresh_token"]
+      })
+      |> json_response(201)
+
+    {params, verifier} = authorize_params(registered, ctx.site.id)
+
+    assert [sign_in] =
+             build_conn_for_host() |> consent_page(params) |> get_resp_header("location")
+
+    assert String.starts_with?(sign_in, "/auth")
+
+    approved = answered(ctx.staff, params, "approve")
+    assert %{"code" => code, "iss" => iss, "state" => state} = back_query(approved)
+    assert state == params["state"]
+    assert iss == OAuth.issuer_url(%{tenant: ctx.site.id})
+
+    assert %{"access_token" => access, "refresh_token" => _refresh, "token_type" => "Bearer"} =
+             code |> tokens(verifier, registered, ctx.site.id) |> json_response(200)
+
+    assert {200, %{"tools" => [_ | _]}} = list(access)
+    assert {200, _again} = list(access)
+
+    assert [%{name: "Claude Code", group: "dev", read_only: true} = agent] = agents(ctx.site.id)
+    assert agent.user_id == ctx.staff.id
+
+    assert {400, %{"error" => "invalid_grant"}} =
+             code
+             |> tokens(verifier, registered, ctx.site.id)
+             |> then(&{&1.status, Jason.decode!(&1.resp_body)})
+  end
+
+  test "denying sends the agent back with access_denied and no code", ctx do
+    {params, _verifier} = authorize_params(oauth_client!(ctx.site.id), ctx.site.id)
+
+    assert %{"error" => "access_denied"} = back_query(answered(ctx.staff, params, "deny"))
+    refute Map.has_key?(back_query(answered(ctx.staff, params, "deny")), "code")
+  end
+
+  test "no PKCE goes back with invalid_request; an unregistered address is a page here", ctx do
+    client = oauth_client!(ctx.site.id)
+    signed_in = log_in(build_conn_for_host(), ctx.staff)
+
+    {no_pkce, _verifier} = authorize_params(client, ctx.site.id, %{"code_challenge" => ""})
+    assert %{"error" => "invalid_request"} = back_query(consent_page(signed_in, no_pkce))
+
+    {elsewhere, _verifier} =
+      authorize_params(client, ctx.site.id, %{"redirect_uri" => "https://evil.example/cb"})
+
+    page = consent_page(signed_in, elsewhere)
+    assert html_response(page, 400) =~ ~s(data-consent="refused")
+    assert get_resp_header(page, "location") == []
+  end
+
+  test "a scope must name one group, and only a master may let an agent change things", ctx do
+    client = oauth_client!(ctx.site.id)
+    signed_in = log_in(build_conn_for_host(), ctx.staff)
+
+    for scope <- ["mcp:dev mcp:read", "mcp:dev:write"] do
+      {params, _verifier} = authorize_params(client, ctx.site.id, %{"scope" => scope})
+      assert %{"error" => "invalid_scope"} = back_query(consent_page(signed_in, params))
+    end
+
+    master = create_user_with_permissions!(["*"])
+    {params, verifier} = authorize_params(client, ctx.site.id, %{"scope" => "mcp:dev:write"})
+    %{"code" => code} = back_query(answered(master, params, "approve"))
+
+    %{"access_token" => access} =
+      code |> tokens(verifier, client, ctx.site.id) |> json_response(200)
+
+    assert {200, _tools} = list(access)
+    assert [%{read_only: false, user_id: master_id}] = agents(ctx.site.id)
+    assert master_id == master.id
+  end
+
+  test "a person without the group, or of another site, cannot approve it", ctx do
+    client = oauth_client!(ctx.site.id)
+    member = create_user_with_permissions!([], site_id: ctx.site.id)
+    {params, _verifier} = authorize_params(client, ctx.site.id)
+
+    assert %{"error" => "access_denied"} =
+             back_query(consent_page(log_in(build_conn_for_host(), member), params))
+
+    other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
+    stranger = create_user_with_permissions!(@staff, site_id: other.id)
+    page = consent_page(log_in(build_conn_for_host(), stranger), params)
+
+    refute page.status == 200
+    refute Map.has_key?(back_query_or_empty(page), "code")
+  end
+
+  test "registration is closed until the site opens it, and the metadata says so", ctx do
+    body = %{"client_name" => "x", "redirect_uris" => [@redirect]}
+
+    assert build_conn_for_host() |> post("/oauth/register", body) |> response(404)
+
+    refute build_conn_for_host()
+           |> get("/.well-known/oauth-authorization-server")
+           |> json_response(200)
+           |> Map.has_key?("registration_endpoint")
+
+    CoreSettings.put(Settings.keys().registration, true, site_id: ctx.site.id)
+
+    assert %{"registration_endpoint" => registration} =
+             build_conn_for_host()
+             |> get("/.well-known/oauth-authorization-server")
+             |> json_response(200)
+
+    assert registration == OAuth.issuer_url(%{tenant: ctx.site.id}) <> "/oauth/register"
+  end
+
+  test "a token of another site, of another group or expired is 401", ctx do
+    %{access_token: access} = oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+
+    other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
+    cache_site(other)
+    :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+    assert {401, _refused} = list(access, "dev", other.host)
+    assert {401, _refused} = list(access, "read")
+
+    {:ok, expired, _claims} =
+      Jwt.mint(OAuth,
+        sub: ctx.staff.id,
+        client_id: "x",
+        scope: "mcp:dev",
+        tenant: ctx.site.id,
+        ttl: -120
+      )
+
+    assert {401, _refused} = list(expired)
+    assert {200, _tools} = list(access)
+  end
+
+  test "revoking an agent stops its token at once and its refresh token too", ctx do
+    %{access_token: access, refresh_token: refresh_token, client: client} =
+      oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+
+    assert {200, _tools} = list(access)
+    [agent] = agents(ctx.site.id)
+
+    agent
+    |> Ash.Changeset.for_update(:revoke, %{why: "lost laptop"},
+      actor: ctx.staff,
+      tenant: ctx.site.id
+    )
+    |> Ash.update!()
+
+    assert {401, _refused} = list(access)
+    assert refresh(refresh_token, client).status == 400
+  end
+
+  test "a refresh token used twice ends the whole sign-in", ctx do
+    %{access_token: first, refresh_token: refresh_token, client: client} =
+      oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+
+    assert {200, _tools} = list(first)
+
+    assert %{"access_token" => second} = refresh(refresh_token, client) |> json_response(200)
+    assert {200, _tools} = list(second)
+
+    assert refresh(refresh_token, client).status == 400
+    assert {401, _refused} = list(second)
+    assert [_one_agent] = agents(ctx.site.id)
+  end
+
+  defp back_query_or_empty(conn) do
+    case get_resp_header(conn, "location") do
+      [location] -> URI.decode_query(URI.parse(location).query || "")
+      [] -> %{}
+    end
+  end
+end

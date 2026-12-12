@@ -6,7 +6,8 @@ defmodule MishkaAutomation.Hub.AuthTest do
   @moduledoc """
   The hub's sign-in (#172): a live key of the request's site and group is its user there, and
   every other key gets the same refusal: none, malformed, unknown, revoked, ended, rotated away, of
-  another site, of another group, of a person who lost staff or is gone. A site without Automation
+  another site, of another group, of a person who lost staff or is gone, of a site user while the
+  site keeps its users out (#176). A site without Automation
   has no hub, a tight loop of bad keys waits, and the key is never logged.
   """
   # Marking Automation installed refreshes the settings cache from its own process.
@@ -116,7 +117,8 @@ defmodule MishkaAutomation.Hub.AuthTest do
     assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.token), "no_such_group")
   end
 
-  test "a person who lost every staff permission is refused a staff group, not their own", ctx do
+  test "a person who lost staff is refused a staff group, and their own unless the site opens it",
+       ctx do
     account = issue!(ctx.user, ctx.site, "account")
 
     ctx.user
@@ -127,7 +129,17 @@ defmodule MishkaAutomation.Hub.AuthTest do
     |> Ash.update!()
 
     assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.token), "read")
+
+    assert {:error, :unauthorized} =
+             Auth.caller(conn(ctx.site, account.__metadata__.token), "account")
+
+    :ok = MishkaAutomation.Test.Hub.open_to_site_users!(ctx.site.id, ["account"])
     assert {:ok, _caller} = Auth.caller(conn(ctx.site, account.__metadata__.token), "account")
+
+    :ok = MishkaAutomation.Test.Hub.open_to_site_users!(ctx.site.id, [])
+
+    assert {:error, :unauthorized} =
+             Auth.caller(conn(ctx.site, account.__metadata__.token), "account")
   end
 
   test "a person who is gone takes their keys with them", ctx do

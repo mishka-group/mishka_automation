@@ -149,6 +149,7 @@ defmodule MishkaAutomation.MixProject do
       {:ash_jido, github: "agentjido/ash_jido", branch: "release/v3"},
       # CMS actions as tools for agents and MCP, vectors for memory.
       {:ash_ai, "~> 1.5.6"},
+      {:ash_authentication_oauth2_server, "~> 0.5"},
       # Every resource, action and rule (Ash), its Postgres data layer and its LiveView forms.
       {:ash, "~> 3.37"},
       {:ash_postgres, "~> 2.15"},

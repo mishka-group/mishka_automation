@@ -1,0 +1,194 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.Hub do
+  @moduledoc """
+  Signing in to the MCP hub in a test, the way an agent does, in one line each: a key or an OAuth
+  token for a person of a test site, and a call to `/mcp/<group>` with it. For Automation's own
+  suite and for a project that adds tools or groups to the hub (`"hub:tools"`, `"hub:groups"`)
+  and wants to see them called as a real agent calls them.
+
+      defmodule MyShop.HubOrdersTest do
+        use MishkaAutomation.ConnCase, async: false
+
+        import MishkaCmsCore.Test.Admin
+        import MishkaAutomation.Test.Hub
+
+        setup :serve_localhost!
+
+        test "a buyer's agent lists their own orders", %{site: site} do
+          buyer = create_user_with_permissions!([], site_id: site.id)
+          open_to_site_users!(site.id, ["account"])
+
+          %{access_token: token} = oauth_sign_in!(buyer, site.id, "account")
+
+          assert {200, %{"tools" => _tools}} =
+                   build_conn_for_host() |> call_hub(token, "account", "tools/list") |> hub_answer()
+        end
+      end
+
+  The site must have Automation installed (`MishkaCmsCore.Install.Extensions.mark_installed!/3`)
+  and be served on the request's host (`MishkaCmsCore.Test.Admin.serve_localhost!/1`).
+
+    * `hub_key!/1`: an access key, made through `MishkaAutomation.HubClient`'s own action
+      (`MishkaAutomation.Dev.Generator.hub_key/1`), its clear key in `__metadata__.token`;
+    * `oauth_client!/2`: an agent registered on a site, as `POST /oauth/register` registers it;
+    * `oauth_sign_in!/4`: what the browser sign-in ends with: the person's approval kept, a code
+      issued and spent at the token address's own exchange, PKCE included, so the token is the
+      one an agent holds (`access_token`, `refresh_token`);
+    * `open_to_site_users!/2`: the site lets its users in, to the groups named
+      (`MishkaAutomation.Hub.Settings`);
+    * `call_hub/5` and `hub_answer/1`: one JSON-RPC message to `/mcp/<group>` and what came back.
+
+  Nothing here waits or sleeps: every helper returns once its rows are written.
+  """
+
+  import Plug.Conn, only: [put_req_header: 3]
+
+  alias AshAuthentication.Oauth2Server.{Authorize, PKCE, Token}
+  alias MishkaAutomation.Dev.Generator
+  alias MishkaAutomation.Hub.{OAuth, Settings}
+  alias MishkaAutomation.HubOAuthClient
+  alias MishkaCmsCore.Settings, as: CoreSettings
+
+  @context %{private: %{ash_authentication?: true}}
+  @redirect "http://127.0.0.1:33418/callback"
+
+  @doc """
+  An access key made through `MishkaAutomation.HubClient :issue` (`:master_issue` for a master
+  actor). Takes the generator's input and call options, `actor` and `tenant` among them:
+
+      key = hub_key!(name: "ci", group: "read", actor: admin, tenant: site.id)
+      key.__metadata__.token  #=> "mhub_…"
+  """
+  @spec hub_key!(keyword()) :: Ash.Resource.Record.t()
+  def hub_key!(opts), do: opts |> Generator.hub_key() |> Generator.generate()
+
+  @doc """
+  An agent registered on `site_id`, public and PKCE only, going back to `#{@redirect}` unless
+  `attrs` names its `redirect_uris`.
+  """
+  @spec oauth_client!(String.t(), map()) :: Ash.Resource.Record.t()
+  def oauth_client!(site_id, attrs \\ %{}) do
+    input =
+      Map.merge(
+        %{
+          client_name: "Test agent #{System.unique_integer([:positive])}",
+          redirect_uris: [@redirect],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none"
+        },
+        attrs
+      )
+
+    HubOAuthClient
+    |> Ash.Changeset.for_create(:register, input, tenant: site_id, context: @context)
+    |> Ash.create!()
+  end
+
+  @doc """
+  Signs `user`'s agent in to `site_id` for the group `group`, as the browser sign-in ends: the
+  approval kept, a code issued and exchanged. `opts`:
+
+    * `:scope`: what the agent asked for, `mcp:<group>` unless given (`mcp:<group>:write` to change
+      things, which only a master may approve on the consent page);
+    * `:client`: the agent, a new `oauth_client!/2` unless given.
+
+  Answers the token response with the agent: `%{access_token:, refresh_token:, client:}`.
+  """
+  @spec oauth_sign_in!(struct(), String.t(), String.t(), keyword()) :: map()
+  def oauth_sign_in!(user, site_id, group, opts \\ []) do
+    client = Keyword.get_lazy(opts, :client, fn -> oauth_client!(site_id) end)
+    scope = Keyword.get(opts, :scope, "mcp:" <> group)
+    verifier = Base.url_encode64(:crypto.strong_rand_bytes(32), padding: false)
+
+    validated = %{
+      client: client,
+      redirect_uri: hd(client.redirect_uris),
+      code_challenge: PKCE.challenge(verifier),
+      scope: scope,
+      state: nil,
+      resource: OAuth.resource_url(%{tenant: site_id})
+    }
+
+    Authorize.grant_consent!(OAuth, user, client, scope, tenant: site_id)
+    code = Authorize.issue_code!(OAuth, user, validated, tenant: site_id)
+
+    {:ok, response} =
+      Token.exchange_authorization_code(
+        OAuth,
+        %{
+          "grant_type" => "authorization_code",
+          "code" => code.id,
+          "client_id" => client.id,
+          "redirect_uri" => validated.redirect_uri,
+          "code_verifier" => verifier,
+          "resource" => validated.resource
+        },
+        tenant: site_id
+      )
+
+    %{
+      access_token: response.access_token,
+      refresh_token: response.refresh_token,
+      client: client
+    }
+  end
+
+  @doc "Lets the users of `site_id` sign in to the hub, for the groups named (`account` by default)."
+  @spec open_to_site_users!(String.t(), [String.t()]) :: :ok
+  def open_to_site_users!(site_id, groups \\ ["account"]) do
+    keys = Settings.keys()
+
+    {:ok, true} =
+      CoreSettings.put(keys.site_users, true, site_id: site_id, category: "automation")
+
+    {:ok, _groups} =
+      CoreSettings.put(keys.site_user_groups, groups, site_id: site_id, category: "automation")
+
+    :ok
+  end
+
+  @doc """
+  Posts one JSON-RPC message, `method` with `params`, to `/mcp/<group>` on `conn`'s host, with
+  `token` (a key or an OAuth token; nil for none) as its bearer.
+  """
+  @spec call_hub(Plug.Conn.t(), String.t() | nil, String.t(), String.t(), map()) :: Plug.Conn.t()
+  def call_hub(conn, token, group, method, params \\ %{}) do
+    body = Jason.encode!(%{"jsonrpc" => "2.0", "id" => 1, "method" => method, "params" => params})
+
+    conn =
+      conn
+      |> put_req_header("content-type", "application/json")
+      |> put_req_header("accept", "application/json, text/event-stream")
+      |> put_req_header("mcp-protocol-version", "2025-06-18")
+
+    conn = if token, do: put_req_header(conn, "authorization", "Bearer " <> token), else: conn
+
+    Phoenix.ConnTest.dispatch(conn, endpoint(), :post, "/mcp/" <> group, body)
+  end
+
+  @doc """
+  The status of a hub answer and its JSON-RPC `result` (decoded from a stream's `data:` line when
+  it streamed), or the JSON body of a refusal.
+  """
+  @spec hub_answer(Plug.Conn.t()) :: {pos_integer(), term()}
+  def hub_answer(%Plug.Conn{status: 200, resp_body: body}) do
+    json =
+      body
+      |> String.split("\n")
+      |> Enum.find_value(body, fn
+        "data: " <> json -> json
+        _line -> nil
+      end)
+      |> Jason.decode!()
+
+    {200, json["result"] || json}
+  end
+
+  def hub_answer(%Plug.Conn{status: status, resp_body: body}), do: {status, Jason.decode!(body)}
+
+  defp endpoint, do: Application.fetch_env!(:mishka_cms_core, :endpoint)
+end

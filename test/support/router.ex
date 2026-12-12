@@ -64,4 +64,10 @@ defmodule MishkaAutomation.TestRouter do
     pipe_through([:extension_api])
     extension_routes(:api)
   end
+
+  # The host's page scope: the site of the request's host and the person signed in there.
+  scope "/" do
+    pipe_through([:browser])
+    extension_routes(:public)
+  end
 end

@@ -22,6 +22,8 @@ defmodule MishkaAutomationWeb.Routes do
 
   @impl true
   @hub MishkaAutomationWeb.Hub.HubController
+  @oauth MishkaAutomationWeb.Hub.OAuthController
+  @consent MishkaAutomationWeb.Hub.ConsentController
 
   def routes(:admin) do
     [
@@ -97,13 +99,25 @@ defmodule MishkaAutomationWeb.Routes do
       {:post, "/mcp/:group", @hub, :post, private: %{accepts: :any}},
       {:get, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
       {:delete, "/mcp/:group", @hub, :other, private: %{accepts: :any}},
+      {:get, "/.well-known/oauth-protected-resource/mcp", @hub, :resource_metadata,
+       private: %{accepts: :any}},
       {:get, "/.well-known/oauth-protected-resource/mcp/:group", @hub, :resource_metadata,
        private: %{accepts: :any}},
-      {:get, "/.well-known/oauth-authorization-server/mcp/:group", @hub, :not_yet,
+      {:get, "/.well-known/oauth-authorization-server", @oauth, :metadata,
        private: %{accepts: :any}},
-      {:get, "/mcp/:group/oauth/authorize", @hub, :not_yet, private: %{accepts: :any}},
-      {:post, "/mcp/:group/oauth/token", @hub, :not_yet, private: %{accepts: :any}},
-      {:post, "/mcp/:group/oauth/register", @hub, :not_yet, private: %{accepts: :any}}
+      {:post, "/oauth/token", @oauth, :token, private: %{accepts: :any}},
+      {:post, "/oauth/revoke", @oauth, :revoke, private: %{accepts: :any}},
+      {:post, "/oauth/register", @oauth, :register, private: %{accepts: :any}}
+    ]
+  end
+
+  # The consent page of the MCP hub's OAuth sign-in (#175), in the host's page scope: the site's
+  # own address, the person signed in there, CSRF on its form
+  # (`MishkaAutomationWeb.Hub.ConsentController`).
+  def routes(:public) do
+    [
+      {:get, "/oauth/authorize", @consent, :show},
+      {:post, "/oauth/authorize", @consent, :answer}
     ]
   end
 

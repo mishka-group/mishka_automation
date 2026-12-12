@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.HubClient do
   @moduledoc """
-  One thing that may connect to the MCP hub (#172): an access key (`kind: :key`), later an agent's
+  One thing that may connect to the MCP hub (#172): an access key (`kind: :key`) or an agent's
   OAuth sign-in (`:agent`, #175). Every client is **one user on one site**: `user_id` is whom it
   acts as, `site_id` the only site it may reach, `group` the only tool group
   (`MishkaAutomation.Hub.Group`) it may use, at `calls_a_minute` at most.
@@ -43,7 +43,18 @@ defmodule MishkaAutomation.HubClient do
     * A key is made only on a site that has Automation installed (owner, 2026-12-12).
     * A key never makes, rotates or revokes a key: the hub has no such tool.
 
-  `:by_digest` and `:touch` are the sign-in's own (`MishkaAutomation.Hub.Auth`), run by the system
+  ## An agent's sign-in
+
+  An agent with no key signs in through the browser (`MishkaAutomation.Hub.OAuth`): its person
+  approves it for one group on the consent page, and it gets tokens. Its first call to the hub
+  makes its row (`:sign_in`, by the system): `sign_in` is the family of its refresh tokens
+  (`MishkaAutomation.HubOAuthToken`'s `chain_id`), `name` the agent's own name, `user_id` and
+  `made_by_id` the person who approved it, `group` and `read_only` what they approved. It lasts 90
+  days, then its person signs it in again. `:revoke` ends it and every token of its family; a
+  family that the OAuth server ended (a refresh token used twice) stops it too, on its next call
+  (`MishkaAutomation.Hooks.HubOAuthSignIn`).
+
+  `:by_digest`, `:by_sign_in`, `:sign_in` and `:touch` are the sign-in's own (`MishkaAutomation.Hub.Auth`), run by the system
   before an actor exists; no actor may run them.
 
   ## Live
@@ -61,7 +72,7 @@ defmodule MishkaAutomation.HubClient do
     # The MCP hub page: its Clients table, key form and reads (#181).
     fragments: [MishkaAutomation.Resources.Fragments.HubClientAdmin]
 
-  alias MishkaAutomation.Resources.Changes.{HubIssue, HubKey, HubRemind}
+  alias MishkaAutomation.Resources.Changes.{HubEndSignIn, HubIssue, HubKey, HubRemind}
   alias MishkaAutomation.Resources.Validations.{HubActsAs, HubGroup, HubOnSite, HubWrites}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
@@ -69,7 +80,7 @@ defmodule MishkaAutomation.HubClient do
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @keys ["admin:dashboard:automation:hub:keys", "admin:api:automation:hub:keys"] ++ @manage
-  @system [:by_digest, :touch, :engine_read, :remind]
+  @system [:by_digest, :by_sign_in, :sign_in, :touch, :engine_read, :remind]
   @fields [:name, :group, :calls_a_minute]
 
   postgres do
@@ -135,6 +146,15 @@ defmodule MishkaAutomation.HubClient do
       filter expr(key_hash == ^arg(:digest))
     end
 
+    read :by_sign_in do
+      description "The sign-in's read: the agent of an OAuth sign-in's family on the site, its person read on any site as a master is (`MishkaAutomation.Hooks.HubOAuthSignIn`)."
+      get? true
+      multitenancy :bypass
+      argument :site_id, :uuid, allow_nil?: false
+      argument :sign_in, :uuid_v7, allow_nil?: false
+      filter expr(site_id == ^arg(:site_id) and sign_in == ^arg(:sign_in))
+    end
+
     read :engine_read do
       description "The `:remind_end` trigger's read: every site's clients when no tenant is given, one site's when it is."
       multitenancy :allow_global
@@ -182,6 +202,16 @@ defmodule MishkaAutomation.HubClient do
       change HubKey
     end
 
+    create :sign_in do
+      description "An agent's row, made by its first call to the hub after its person approved it; again the same row."
+      upsert? true
+      upsert_identity :unique_sign_in
+      upsert_fields [:sign_in]
+      accept [:name, :group, :read_only, :sign_in, :oauth_client, :user_id, :made_by_id]
+      change set_attribute(:kind, :agent)
+      change set_attribute(:ends_at, &__MODULE__.agent_ends_at/0)
+    end
+
     update :rotate do
       description "Gives a key a new key; the old one stops at once. The new key comes back once in `token`."
       require_atomic? false
@@ -200,6 +230,7 @@ defmodule MishkaAutomation.HubClient do
       validate attribute_equals(:revoked_at, nil), message: "This client is already revoked."
       change set_attribute(:revoked_at, &DateTime.utc_now/0)
       change set_attribute(:revoked_why, arg(:why))
+      change HubEndSignIn
     end
 
     update :change_scope do
@@ -338,6 +369,19 @@ defmodule MishkaAutomation.HubClient do
     attribute :last_used_at, :utc_datetime_usec, public?: true
     attribute :reminded_at, :utc_datetime_usec, public?: true
 
+    attribute :sign_in, :uuid_v7 do
+      public? true
+
+      description "An agent's: the family of its OAuth tokens (`chain_id`, or the token's id when it has none)."
+    end
+
+    attribute :oauth_client, :string do
+      public? true
+      constraints max_length: 2000
+
+      description "An agent's: the `client_id` it signed in with (its metadata document's address, or the id it registered)."
+    end
+
     create_timestamp :inserted_at
     update_timestamp :updated_at
   end
@@ -366,7 +410,12 @@ defmodule MishkaAutomation.HubClient do
 
   identities do
     identity :unique_key_hash, [:key_hash], all_tenants?: true
+    identity :unique_sign_in, [:sign_in]
   end
+
+  @doc "When an agent's sign-in made now ends: in 90 days."
+  @spec agent_ends_at() :: DateTime.t()
+  def agent_ends_at, do: DateTime.add(DateTime.utc_now(), 90, :day)
 
   @doc "The permission names of the hub's manage area, on both surfaces."
   @spec manage() :: [String.t()]

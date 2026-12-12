@@ -4,13 +4,27 @@
 
 defmodule MishkaAutomation.Hub.Auth do
   @moduledoc """
-  Who is calling the MCP hub (#172): `caller/2` turns a request's `Authorization: Bearer <key>`
+  Who is calling the MCP hub (#172): `caller/2` turns a request's `Authorization: Bearer <token>`
   into a `MishkaAutomation.Hub.Caller`, or refuses it.
 
   The site is the one the request's host names (`conn.assigns.current_site`, from the core's
-  `SiteLookupPlug`). The key must be a live `MishkaAutomation.HubClient` of that site, for the
-  group the address names (`/mcp/<group>`), acting as a person who is still of that site (or a
-  master) and, for a group open to staff, still staff (`MishkaAutomation.Hub.Caller.staff?/1`).
+  `SiteLookupPlug`). The token is handed to the ways of signing in on `"hub:sign_ins"`, as
+  `%{token: token, site_id: site_id, group: %MishkaAutomation.Hub.Group{}, client: nil}`; the
+  first that knows the token's shape sets `client` to its `MishkaAutomation.HubClient`, loaded with
+  `loads/0`, or leaves it nil to refuse it, and halts. Automation ships two:
+  `MishkaAutomation.Hooks.HubKeySignIn` (an access key, priority 10) and
+  `MishkaAutomation.Hooks.HubOAuthSignIn` (an agent's OAuth token, #175, priority 20).
+
+  Whichever way it came, the client must then be live, of that site, for the group the address
+  names (`/mcp/<group>`), acting as a person who is still of that site (or a master), and the
+  person must still be allowed the group:
+
+    * a group open to staff: a master, or anyone who holds something under `admin:dashboard`
+      (`MishkaAutomation.Hub.Caller.staff?/1`);
+    * a group open to site users (#176): staff, or anyone when the site lets its users in and
+      opened that group to them (`MishkaAutomation.Hub.Settings.open_to_site_users?/2`, off by
+      default).
+
   What that person may do after that is asked again on every call, from what they hold then: a
   permission taken away closes its tools at once.
 
@@ -18,8 +32,9 @@ defmodule MishkaAutomation.Hub.Auth do
 
     * `{:error, :closed}`: the site has no hub: no site, Automation not installed, switched off in
       the installer or by its own switch. The server answers `404`.
-    * `{:error, :unauthorized}`: no key, a malformed one, an unknown one, one revoked, ended, of
-      another site, of another group, or whose person left the site or lost staff. All the same
+    * `{:error, :unauthorized}`: no token, a malformed one, an unknown one, one revoked, ended,
+      expired, of another site, of another group, or whose person left the site, lost staff or was
+      closed out by the site's settings. All the same
       refusal, so a caller learns nothing about which keys exist. The server answers `401`.
     * `{:error, {:slow_down, ms}}`: the address already failed #{10} times in this minute; it may try
       again in `ms` milliseconds, and nothing is read until then. The server answers `429`.
@@ -29,9 +44,10 @@ defmodule MishkaAutomation.Hub.Auth do
 
   ## Cost
 
-  A refusal before the key's shape is right reads nothing. A good key is one read of the client
-  with its person and their permissions (`HubClient :by_digest`, by the unique digest), and once a
-  minute at most one write of `last_used_at`. The key itself is never logged, kept or sent on.
+  A refusal before the token's shape is right reads nothing. A good key is one read of the client
+  with its person and their permissions (`HubClient :by_digest`, by the unique digest); a good
+  OAuth token the same one read by its sign-in (and on its first call one write more). Once a
+  minute at most one write of `last_used_at`. The token itself is never logged, kept or sent on.
 
   ## Telemetry
 
@@ -42,22 +58,39 @@ defmodule MishkaAutomation.Hub.Auth do
 
   import Plug.Conn, only: [get_req_header: 2]
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Key}
+  alias MishkaAutomation.Events
+  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Settings}
   alias MishkaAutomation.HubClient
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Runtime.States.RateLimitState
+  alias MishkaInstaller.Event.Hook
 
   @app :mishka_automation
   @event [:mishka_cms, :automation_hub, :sign_in]
   @failures 10
   @window :timer.minutes(1)
   @touch_every 60
+  @longest 8192
 
   @type refusal :: :closed | :unauthorized | {:slow_down, pos_integer()}
 
   @doc "The telemetry event of each sign-in answer, see the moduledoc."
   @spec event() :: [atom()]
   def event, do: @event
+
+  @doc "What a way of signing in loads on the `MishkaAutomation.HubClient` it answers."
+  @spec loads() :: list()
+  def loads, do: [user: [permissions: [:name]]]
+
+  @doc """
+  Whether `caller`'s person may use `group` on the caller's site, see the moduledoc. Asked on every
+  sign-in, and by the consent page before an agent is approved.
+  """
+  @spec may_use?(Caller.t(), Group.t()) :: boolean()
+  def may_use?(%Caller{} = caller, %Group{open_to: :site_user} = group),
+    do: Caller.staff?(caller) or Settings.open_to_site_users?(caller.site_id, group)
+
+  def may_use?(%Caller{} = caller, %Group{}), do: Caller.staff?(caller)
 
   @doc "How many failed sign-ins an address may have in a minute before it waits."
   @spec failures() :: pos_integer()
@@ -99,15 +132,16 @@ defmodule MishkaAutomation.Hub.Auth do
   defp signed_in(conn, site_id, group) do
     with {:ok, token} <- bearer(conn),
          %Group{} = group <- Catalog.group(group),
-         {:ok, %HubClient{} = client} <-
-           Ash.read_one(
-             HubClient
-             |> Ash.Query.for_read(:by_digest, %{digest: Key.digest(token)}, authorize?: false)
-             |> Ash.Query.load(user: [permissions: [:name]])
-           ),
+         %{client: %HubClient{} = client} <-
+           Hook.call(Events.hub_sign_ins(), %{
+             token: token,
+             site_id: site_id,
+             group: group,
+             client: nil
+           }),
          true <- live?(client, site_id, group.key),
          {:ok, caller} <- built(client, group),
-         true <- group.open_to == :site_user or Caller.staff?(caller) do
+         true <- may_use?(caller, group) do
       touch(client)
       {:ok, caller}
     else
@@ -118,7 +152,7 @@ defmodule MishkaAutomation.Hub.Auth do
   defp bearer(conn) do
     with ["Bearer " <> token] <- get_req_header(conn, "authorization"),
          token = String.trim(token),
-         true <- Key.key?(token) do
+         true <- token != "" and byte_size(token) <= @longest do
       {:ok, token}
     else
       _no_key -> :error
@@ -175,14 +209,21 @@ defmodule MishkaAutomation.Hub.Auth do
     refused
   end
 
-  defp limit_key(conn, site_id), do: "hub:sign_in:#{site_id}:#{address(conn.remote_ip)}"
+  defp limit_key(conn, site_id), do: "hub:sign_in:#{site_id}:#{address(conn)}"
 
-  defp address({0, 0, 0, 0, 0, 0xFFFF, _, _} = mapped),
-    do: mapped |> :inet.ipv4_mapped_ipv6_address() |> address()
+  @doc """
+  The address a request's failures are counted under: an IPv4 address as it is, an IPv6 one by
+  its /64, so one client cannot spread its tries over its own block.
+  """
+  @spec address(Plug.Conn.t()) :: String.t()
+  def address(%Plug.Conn{remote_ip: ip}), do: ip(ip)
 
-  defp address({a, b, c, d, _, _, _, _}), do: "#{:inet.ntoa({a, b, c, d, 0, 0, 0, 0})}/64"
-  defp address({_, _, _, _} = ipv4), do: ipv4 |> :inet.ntoa() |> to_string()
-  defp address(_unknown), do: "unknown"
+  defp ip({0, 0, 0, 0, 0, 0xFFFF, _, _} = mapped),
+    do: mapped |> :inet.ipv4_mapped_ipv6_address() |> ip()
+
+  defp ip({a, b, c, d, _, _, _, _}), do: "#{:inet.ntoa({a, b, c, d, 0, 0, 0, 0})}/64"
+  defp ip({_, _, _, _} = ipv4), do: ipv4 |> :inet.ntoa() |> to_string()
+  defp ip(_unknown), do: "unknown"
 
   defp told(result, site) do
     {outcome, client_id, user_id} =

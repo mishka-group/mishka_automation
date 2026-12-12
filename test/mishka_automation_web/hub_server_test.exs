@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.HubServerTest do
   @moduledoc """
   The MCP hub's address (#174): with a live key of the site and the group, an agent lists the six
   fixed tools, finds a tool, reads its arguments, calls it as its person and looks at a call that
-  asked first; any other key is a 401 that points at the resource's metadata, a site without
-  Automation a 404, and a foreign Origin a 403.
+  asked first; any other key is a 401 that points at the resource's metadata and names the
+  group's scope, a site without Automation a 404, and a foreign Origin a 403.
   """
   # serve_localhost!/1 caches the master site for the whole node, and the tools are global plugins.
   use MishkaAutomation.ConnCase, async: false
@@ -178,7 +178,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
       assert conn.status == 401
 
       assert [
-               ~s(Bearer resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp/) <>
+               ~s(Bearer resource_metadata="http://localhost/.well-known/oauth-protected-resource/mcp", scope="mcp:) <>
                  _group
              ] =
                get_resp_header(conn, "www-authenticate")
@@ -222,12 +222,23 @@ defmodule MishkaAutomationWeb.HubServerTest do
     assert mcp(ctx.key, "/mcp/dev", rpc("tools/list"), own).status == 200
   end
 
-  test "GET is 405, and the resource's metadata names its address" do
+  test "GET is 405, and the resource's metadata names the hub and the site as its server", ctx do
     assert build_conn_for_host() |> get("/mcp/dev") |> response(405)
+    resource = MishkaAutomation.Hub.OAuth.resource_url(%{tenant: ctx.site.id})
+    issuer = MishkaAutomation.Hub.OAuth.issuer_url(%{tenant: ctx.site.id})
 
-    assert %{"resource" => "http://localhost/mcp/dev", "bearer_methods_supported" => ["header"]} =
-             build_conn_for_host()
-             |> get("/.well-known/oauth-protected-resource/mcp/dev")
-             |> json_response(200)
+    for path <- ["/mcp", "/mcp/dev"] do
+      assert %{
+               "resource" => ^resource,
+               "authorization_servers" => [^issuer],
+               "bearer_methods_supported" => ["header"],
+               "scopes_supported" => scopes
+             } =
+               build_conn_for_host()
+               |> get("/.well-known/oauth-protected-resource" <> path)
+               |> json_response(200)
+
+      assert "mcp:dev" in scopes
+    end
   end
 end
