@@ -11,6 +11,7 @@ defmodule MishkaAutomation.ProvisionTest do
   alias MishkaCmsCore.Accounts.Permission
 
   @site_admin "admin:dashboard:runtime:site"
+  @writer ~w(admin:dashboard:runtime:site admin:dashboard:runtime:component admin:dashboard:runtime:page)
 
   defp names do
     wanted = Enum.map(Provision.permissions(), &elem(&1, 0))
@@ -46,15 +47,23 @@ defmodule MishkaAutomation.ProvisionTest do
     assert {:reply, %{key: "other"}} = Provision.call(%{key: "other"})
   end
 
-  test "an admin of the site creates the permission names once" do
+  test "an admin of the site creates the permission names, the kit and the Agent access page once" do
     site = create_site!()
-    admin = create_user_with_permissions!([@site_admin], site_id: site.id)
+    admin = create_user_with_permissions!(@writer, site_id: site.id)
 
-    assert %{permissions: created} = Provision.install(site.id, admin)
+    assert %{permissions: created, components: ["automation-agent-access"], pages: [path]} =
+             Provision.install(site.id, admin)
+
+    assert path == Provision.page_path()
     assert Enum.sort(created) == Enum.sort(Enum.map(Provision.permissions(), &elem(&1, 0)))
     assert names() == Enum.sort(created)
 
-    assert %{permissions: []} = Provision.install(site.id, admin)
+    assert [%{extra: %{"signed_in_only" => true}, section: "mishka_automation"}] =
+             MishkaCmsCore.Runtime.Page
+             |> Ash.Query.filter(path == ^path)
+             |> Ash.read!(authorize?: false, tenant: site.id)
+
+    assert %{permissions: [], components: [], pages: []} = Provision.install(site.id, admin)
   end
 
   test "refuses an admin of another site and a user without the site permission" do

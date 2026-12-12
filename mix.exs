@@ -102,7 +102,7 @@ defmodule MishkaAutomation.MixProject do
     [
       licenses: ["Apache-2.0"],
       maintainers: ["Shahryar Tavakkoli"],
-      files: ~w(lib .formatter.exs mix.exs LICENSE README* CHANGELOG.md),
+      files: ~w(lib priv/cms_ui_kits .formatter.exs mix.exs LICENSE README* CHANGELOG.md),
       links: %{
         "Mishka Automation" => "https://mishka.tools/cms/extensions/automation",
         "GitHub" => @source_url,
