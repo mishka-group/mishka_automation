@@ -30,4 +30,30 @@ defmodule MishkaAutomation.ForeignKeyIndexesTest do
     repo = Application.fetch_env!(:mishka_cms_core, :repo)
     assert repo.query!(@unindexed).rows == []
   end
+
+  test "the month's numbers of Trust and budgets read through their partial indexes" do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+
+    %{rows: rows} =
+      repo.query!(
+        "SELECT indexname, indexdef FROM pg_indexes WHERE indexname = ANY($1) ORDER BY 1",
+        [
+          [
+            "mishka_automation_step_runs_blocked_by_index",
+            "mishka_automation_step_runs_level_gate_index",
+            "mishka_automation_waits_decision_index"
+          ]
+        ]
+      )
+
+    assert [
+             ["mishka_automation_step_runs_blocked_by_index", blocked],
+             ["mishka_automation_step_runs_level_gate_index", gate],
+             ["mishka_automation_waits_decision_index", decision]
+           ] = rows
+
+    assert blocked =~ "(site_id, blocked_by, inserted_at) WHERE (blocked_by IS NOT NULL)"
+    assert gate =~ "(site_id, inserted_at) WHERE (level_gate IS NOT NULL)"
+    assert decision =~ "(site_id, inserted_at) WHERE (kind = 'decision'::text)"
+  end
 end

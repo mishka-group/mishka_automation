@@ -62,6 +62,16 @@ defmodule MishkaAutomation.StepRun do
       index [:inserted_at],
         name: "mishka_automation_step_runs_running_index",
         where: "state = 'running'"
+
+      # the month's level gate counts of Trust and budgets
+      index [:site_id, :inserted_at],
+        name: "mishka_automation_step_runs_level_gate_index",
+        where: "level_gate IS NOT NULL"
+
+      # the month's blocklist hits, by rule
+      index [:site_id, :blocked_by, :inserted_at],
+        name: "mishka_automation_step_runs_blocked_by_index",
+        where: "blocked_by IS NOT NULL"
     end
   end
 
