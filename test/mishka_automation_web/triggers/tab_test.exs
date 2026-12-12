@@ -82,6 +82,28 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     assert has_element?(view, "[data-testid=trigger-by-hand]")
   end
 
+  test "the builder's By hand trigger has no switch and says always on, even when stored off",
+       %{site: site} do
+    by_hand = live_workflow(%{"type" => "manual"}, site: site)
+    conn = log_in(build_conn_for_host(), by_hand.admin)
+
+    [row] =
+      MishkaAutomation.list_triggers!(by_hand.workflow.id,
+        actor: by_hand.admin,
+        tenant: site.id
+      )
+
+    MishkaAutomation.switch_trigger!(row, false, actor: by_hand.admin, tenant: site.id)
+
+    {:ok, view, _html} =
+      live(conn, "/admin/dashboard/automation/workflows/#{by_hand.workflow.id}?tab=triggers")
+
+    assert has_element?(view, "[data-testid=trigger-from-builder]")
+    assert has_element?(view, "[data-testid=trigger-always-on]", "always on")
+    refute has_element?(view, "[data-testid=trigger-switch]")
+    refute has_element?(view, "[data-testid=trigger-by-hand]")
+  end
+
   test "a trigger says when a run last began at its start", ctx do
     assert has_element?(open(ctx), "[data-testid=trigger-last]", "last: never")
 

@@ -13,7 +13,8 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   (`MishkaCmsCoreWeb.Live.Admin.Windows`, opened and closed with
   `{:workflow_window, :open | :close, id}`): its close button, backdrop, Escape and Cancel ask
   "Discard your changes?" first when the form holds changes. A workflow with no trigger by hand shows the always-on
-  "By hand" card.
+  "By hand" card. A By hand trigger has no on/off switch: Run now works whatever it holds, so its
+  card says "always on" instead.
 
   The builder's trigger cards are designed in the builder, one per start; each row here follows
   its start (`start_key`) each time the workflow goes live. Its card says so, names its start
@@ -336,7 +337,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   ## Drawing
 
   defp builder_row(triggers), do: Enum.find(triggers, & &1.from_draft)
-  defp by_hand?(triggers), do: Enum.any?(triggers, &(&1.type == "manual" and &1.on))
+  defp by_hand?(triggers), do: Enum.any?(triggers, &(&1.type == "manual"))
 
   defp draft_card(workflow) do
     card = SyncTriggers.card(workflow.draft)
@@ -487,7 +488,15 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
           <span class="text-right text-xs font-medium text-[#6f6d68]" data-testid="trigger-last">
             {Words.last(trigger)}<br />{Words.next(trigger)}
           </span>
+          <span
+            :if={trigger.type == "manual"}
+            class="text-right text-xs font-medium text-[#6f6d68]"
+            data-testid="trigger-always-on"
+          >
+            {gettext("always on")}
+          </span>
           <button
+            :if={trigger.type != "manual"}
             type="button"
             phx-click="switch"
             phx-value-id={trigger.id}
