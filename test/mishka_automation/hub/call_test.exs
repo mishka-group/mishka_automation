@@ -191,6 +191,39 @@ defmodule MishkaAutomation.Hub.CallTest do
                Ash.get!(HubCall, call_id, authorize?: false, tenant: ctx.site.id)
     end
 
+    test "a secret is never logged, shown on the card or broadcast, and the call still runs with it",
+         ctx do
+      Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, "automation:#{ctx.site.id}:hub")
+
+      args = %{
+        "input" => %{"name" => "Kept_one"},
+        "password" => "hunter2-redact-me",
+        "secret_token" => "SHOULD-BE-REDACTED-xyz123",
+        "apiKey" => "abc123"
+      }
+
+      assert {:asked, %{call: call_id, card: card_id}} =
+               Call.run(caller(ctx), "hub_test:project:create", args)
+
+      row = Ash.get!(HubCall, call_id, authorize?: false, tenant: ctx.site.id)
+      card = Ash.get!(MishkaAutomation.Wait, card_id, authorize?: false, tenant: ctx.site.id)
+
+      for shown <- [row.args, card.decision, card.title] do
+        refute inspect(shown) =~ ~r/hunter2|SHOULD-BE-REDACTED|abc123/
+      end
+
+      assert row.args["name"] == "Kept_one"
+      assert row.pending == args
+
+      assert_receive %Phoenix.Socket.Broadcast{event: "log", payload: payload}
+      refute inspect(payload) =~ ~r/hunter2|SHOULD-BE-REDACTED|abc123/
+
+      {:ok, _answered} =
+        Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.staff)
+
+      assert {:ok, %{"name" => "Kept_one"}} = Call.status(caller(ctx), call_id)
+    end
+
     test "a no ends the call refused and nothing runs", ctx do
       {call_id, card} = asked!(ctx, "Refused one")
 

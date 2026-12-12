@@ -436,13 +436,20 @@ defmodule MishkaAutomation.Hub.Call do
 
   defp kept(args) do
     args
+    |> flat()
     |> Enum.filter(fn {key, value} ->
-      is_binary(key) and byte_size(key) <= 64 and Redactor.scalar?(value)
+      is_binary(key) and byte_size(key) <= 64 and not Redactor.secret?(key) and
+        Redactor.scalar?(value)
     end)
     |> Enum.sort()
     |> Enum.take(16)
     |> Map.new()
   end
+
+  defp flat(%{"input" => %{} = input} = args),
+    do: args |> Map.delete("input") |> Map.to_list() |> Kernel.++(Map.to_list(input))
+
+  defp flat(args), do: Map.to_list(args)
 
   defp ms(nil), do: nil
 
