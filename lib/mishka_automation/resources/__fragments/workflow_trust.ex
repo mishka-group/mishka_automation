@@ -9,14 +9,19 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
 
   ## Evidence
 
-  `evidence` reads, in one grouped query, what the gate measures since the workflow's last level
-  change (its newest ledger entry that is not a refusal, an undo, or a raise taken back,
-  `MishkaAutomation.LevelChange`): `runs`
-  at this level (sandbox runs never count), `clean` (the succeeded runs newer than its newest
-  failed or cancelled one: the runs in a row that finished well), that newest failed or cancelled
-  run itself (`bad_number`, `bad_state`, `bad_at`, none when it has none), `days`, `people` and `sources`
-  (the kinds of start) they came from, `failed_week` and `failed_steps_week` (failed runs and
-  failed step records of the last 7 days), and its cards of the last 30 days: `approved`,
+  `level_since` is when its level last changed: its newest ledger entry
+  (`MishkaAutomation.LevelChange`) that made, raised or dropped it and that no `undone` entry
+  takes back. A refusal, an undo, a closed or an expired request changes no level. The evidence
+  and the drop after failed runs (`MishkaAutomation.Resources.Actions.DropAfterFailures`) both
+  count from it, by when each run started (`inserted_at`).
+
+  `evidence` reads, in one grouped query, what the gate measures since then: `runs` at this
+  level (the runs that finished well or failed; a cancelled run and a sandbox run never count),
+  `clean` (the succeeded runs newer than its newest failed one: the runs in a row that finished
+  well, which a cancelled run never breaks), that newest failed run itself (`bad_number`,
+  `bad_state`, `bad_at`, none when it has none), `days` (the calendar days, in UTC, the runs
+  started on), `people` and `sources` (the kinds of start) they came from, `failed_week` (failed
+  runs of the last 7 days), and the cards of its runs of the last 30 days: `approved`,
   `changes`, `rejected`, and `streak`, the approvals in a row since the last card sent back or
   rejected. `MishkaAutomation.Workflow.Trust` turns them into the rule and the gate.
 
@@ -277,6 +282,25 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
   end
 
   calculations do
+    calculate :level_since,
+              :utc_datetime_usec,
+              expr(
+                fragment(
+                  """
+                  (SELECT max(lc.inserted_at) FROM mishka_automation_level_changes AS lc
+                   WHERE lc.workflow_id = ? AND lc.kind IN ('created', 'raised', 'dropped')
+                     AND NOT EXISTS (SELECT 1 FROM mishka_automation_level_changes AS u
+                                     WHERE u.workflow_id = lc.workflow_id AND u.kind = 'undone'
+                                       AND u.evidence->>'undoes' = lc.id::text))
+                  """,
+                  id
+                )
+              ) do
+      public? true
+
+      description "When its level last changed: its newest ledger entry that made, raised or dropped it and was not taken back; nil when the ledger has none (see the moduledoc)."
+    end
+
     calculate :evidence,
               :map,
               expr(
@@ -291,45 +315,39 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowTrust do
                      'failed_week', (SELECT count(*) FROM mishka_automation_runs AS f
                                      WHERE f.workflow_id = ? AND NOT f.sandbox AND f.state = 'failed'
                                        AND f.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '7 days'),
-                     'failed_steps_week', (SELECT count(*) FROM mishka_automation_step_runs AS sr
-                                           JOIN mishka_automation_runs AS sx ON sx.id = sr.run_id
-                                           WHERE sx.workflow_id = ? AND NOT sx.sandbox AND sr.state = 'failed'
-                                             AND sr.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '7 days'),
                      'approved', max(c.approved), 'changes', max(c.changes),
                      'rejected', max(c.rejected), 'streak', max(c.streak),
                      'bad_number', max(l.bad_number), 'bad_state', max(l.bad_state::text),
                      'bad_at', max(l.bad_when))
                    FROM (SELECT s.since, COALESCE(bad.inserted_at, '-infinity'::timestamp) AS bad_at,
                                 bad.number AS bad_number, bad.state AS bad_state, bad.inserted_at AS bad_when
-                         FROM (SELECT COALESCE((SELECT max(lc.inserted_at) FROM mishka_automation_level_changes AS lc
-                                                WHERE lc.workflow_id = ? AND lc.kind NOT IN ('refused', 'undone')
-                                                  AND NOT EXISTS (SELECT 1 FROM mishka_automation_level_changes AS u
-                                                                  WHERE u.workflow_id = lc.workflow_id AND u.kind = 'undone'
-                                                                    AND u.evidence->>'undoes' = lc.id::text)),
-                                               '-infinity'::timestamp) AS since) AS s
+                         FROM (SELECT COALESCE(?, '-infinity'::timestamp) AS since) AS s
                          LEFT JOIN LATERAL (SELECT b.inserted_at, b.number, b.state FROM mishka_automation_runs AS b
                                             WHERE b.workflow_id = ? AND NOT b.sandbox
-                                              AND b.state IN ('failed', 'cancelled') AND b.inserted_at >= s.since
+                                              AND b.state = 'failed' AND b.inserted_at >= s.since
                                             ORDER BY b.inserted_at DESC LIMIT 1) AS bad ON true) AS l
                    CROSS JOIN (SELECT
-                       count(*) FILTER (WHERE w.answer_kind = 'approved' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS approved,
-                       count(*) FILTER (WHERE w.answer_kind = 'changes' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS changes,
-                       count(*) FILTER (WHERE w.answer_kind = 'rejected' AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS rejected,
+                       count(*) FILTER (WHERE w.answer_kind = 'approved') AS approved,
+                       count(*) FILTER (WHERE w.answer_kind = 'changes') AS changes,
+                       count(*) FILTER (WHERE w.answer_kind = 'rejected') AS rejected,
                        count(*) FILTER (WHERE w.answer_kind = 'approved' AND w.answered_at > COALESCE(
                          (SELECT max(w2.answered_at) FROM mishka_automation_waits AS w2
                           JOIN mishka_automation_runs AS r2 ON r2.id = w2.run_id
-                          WHERE r2.workflow_id = ? AND w2.kind = 'decision' AND w2.answer_kind IN ('changes', 'rejected')),
+                          WHERE r2.workflow_id = ? AND r2.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '30 days'
+                            AND w2.kind = 'decision' AND w2.answer_kind IN ('changes', 'rejected')
+                            AND w2.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days'),
                          '-infinity'::timestamp)) AS streak
                      FROM mishka_automation_waits AS w
                      JOIN mishka_automation_runs AS rw ON rw.id = w.run_id
-                     WHERE rw.workflow_id = ? AND w.kind = 'decision' AND w.state = 'answered') AS c
+                     WHERE rw.workflow_id = ? AND rw.inserted_at >= (now() AT TIME ZONE 'UTC') - interval '30 days'
+                       AND w.kind = 'decision' AND w.state = 'answered'
+                       AND w.answered_at >= (now() AT TIME ZONE 'UTC') - interval '30 days') AS c
                    LEFT JOIN mishka_automation_runs AS r
                      ON r.workflow_id = ? AND NOT r.sandbox AND r.inserted_at >= l.since
-                        AND r.state IN ('succeeded', 'failed', 'cancelled'))
+                        AND r.state IN ('succeeded', 'failed'))
                   """,
                   id,
-                  id,
-                  id,
+                  level_since,
                   id,
                   id,
                   id,

@@ -1469,7 +1469,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert render(view) =~ "It is already at level 1, the lowest."
     end
 
-    test "a stopped run names itself as the one that broke the runs in a row", ctx do
+    test "a failed run names itself as the one that broke the runs in a row, and a stopped one neither counts nor breaks it",
+         ctx do
       workflow = live!(ctx)
       rule = MishkaAutomation.Workflow.Trust.rule(nil)
 
@@ -1478,7 +1479,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         [Ecto.UUID.dump!(workflow.id)]
       )
 
-      for {number, state, ago} <- [{1, "succeeded", 3}, {2, "cancelled", 2}, {3, "succeeded", 1}] do
+      for {number, state, ago} <- [
+            {1, "succeeded", 4},
+            {2, "failed", 3},
+            {3, "cancelled", 2},
+            {4, "succeeded", 1}
+          ] do
         Repo.query!(
           """
           INSERT INTO mishka_automation_runs (site_id, workflow_id, state, sandbox, number, inserted_at, updated_at)
@@ -1493,7 +1499,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-check][data-met=false]",
-               "1 of #{rule.in_a_row} runs in a row finished well. Run #2 was stopped 2 h ago, so the count starts again after it."
+               "1 of #{rule.in_a_row} runs in a row finished well. Run #2 failed 3 h ago, so the count starts again after it."
              )
 
       assert has_element?(

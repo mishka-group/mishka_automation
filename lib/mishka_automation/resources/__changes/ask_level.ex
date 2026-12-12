@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Changes.AskLevel do
   @moduledoc """
   Asks to raise a workflow one level (#56, "Ask to go up"): the workflow must be allowed to ask
-  (`MishkaAutomation.Workflow.Trust.may_ask/1`, its evidence read here in one query) and `to_id`
+  (`MishkaAutomation.Workflow.Trust.may_ask/1`, its evidence read here in one query, and its
+  failed step records of the last 7 days counted in one more for the card) and `to_id`
   must be a person who may raise it to the next level (`MishkaAutomation.Workflow.Trust.raisers/3`:
   the owner, a master, or a publisher of its project whose ceiling reaches it). Then, in the
   same transaction, it opens a level card on Decisions (`MishkaAutomation.Wait :open_level`): the
@@ -19,6 +20,8 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
 
   alias Ash.Changeset
   alias MishkaAutomation.Decisions.Settings
@@ -74,7 +77,9 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   end
 
   defp open(record, workflow, to, actor, reason) do
-    numbers = Trust.numbers(workflow.evidence)
+    numbers =
+      Map.put(Trust.numbers(workflow.evidence), :failed_steps_week, failed_steps(workflow))
+
     now = DateTime.utc_now()
     to_level = workflow.level + 1
 
@@ -126,6 +131,19 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
       {:ok, _card} -> {:ok, record}
       {:error, error} -> {:error, error}
     end
+  end
+
+  # The failed step records of its runs of the last 7 days (sandbox runs never count): one count,
+  # read only when a request opens, so the evidence every page loads stays small.
+  defp failed_steps(workflow) do
+    week = DateTime.add(DateTime.utc_now(), -7, :day)
+
+    MishkaAutomation.StepRun
+    |> Ash.Query.filter(
+      state == :failed and inserted_at >= ^week and run.workflow_id == ^workflow.id and
+        run.sandbox == false
+    )
+    |> Ash.count!(authorize?: false, tenant: workflow.site_id)
   end
 
   defp body(numbers) do

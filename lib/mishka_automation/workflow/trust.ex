@@ -246,9 +246,8 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   @doc """
   The numbers of `evidence` with every key there, `0` for none: `runs`, `clean`, `days`, `people`,
-  `sources`, `failed_week`, `failed_steps_week`, `approved`, `changes`, `rejected`, `streak`; and
-  the newest failed or cancelled run at this level, `nil` for none: `bad_number`, `bad_state`,
-  `bad_at`.
+  `sources`, `failed_week`, `approved`, `changes`, `rejected`, `streak`; and the newest failed
+  run at this level, `nil` for none: `bad_number`, `bad_state`, `bad_at`.
   """
   @spec numbers(map() | nil) :: %{atom() => non_neg_integer() | String.t() | nil}
   def numbers(evidence) do
@@ -256,7 +255,7 @@ defmodule MishkaAutomation.Workflow.Trust do
 
     counts =
       for key <-
-            ~w(runs clean days people sources failed_week failed_steps_week approved changes rejected streak)a,
+            ~w(runs clean days people sources failed_week approved changes rejected streak)a,
           into: %{},
           do: {key, value(evidence, key) || 0}
 

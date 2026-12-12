@@ -164,7 +164,18 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert numbers.runs == 8
       assert numbers.clean == 5
       assert numbers.failed_week == 1
-      assert numbers.failed_steps_week == 0
+      assert numbers.days == 1
+      refute Map.has_key?(loaded(ctx.workflow, ctx).evidence, "failed_steps_week")
+    end
+
+    test "a cancelled run counts for neither side and never breaks the row", ctx do
+      ran!(ctx.workflow, "grgxgxg")
+
+      numbers = Trust.numbers(loaded(ctx.workflow, ctx).evidence)
+
+      assert numbers.runs == 5
+      assert numbers.clean == 3
+      assert numbers.bad_state == "failed"
     end
 
     test "starts again after a level change", ctx do
@@ -176,8 +187,20 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       ran!(ctx.workflow, "gx")
       numbers = Trust.numbers(loaded(fresh(ctx), ctx).evidence)
 
-      assert numbers.runs == 2
-      assert numbers.clean == 0
+      assert numbers.runs == 1
+      assert numbers.clean == 1
+    end
+
+    test "a refused request changes no level, so the runs before it still count", ctx do
+      earned(ctx)
+      since = Ash.load!(fresh(ctx), :level_since, authorize?: false).level_since
+      card = ask!(ctx)
+      answer = %{"answer" => "rejected", "note" => "Not yet", "reason_kind" => "other"}
+      {:ok, _refused} = Scope.update(card, :answer, %{answer: answer}, ctx.admin)
+
+      workflow = Ash.load!(fresh(ctx), [:level_since, :evidence], authorize?: false)
+      assert workflow.level_since == since
+      assert Trust.numbers(workflow.evidence).runs == Trust.rule(nil).runs
     end
 
     test "reads the evidence of a page of workflows in one query", ctx do
