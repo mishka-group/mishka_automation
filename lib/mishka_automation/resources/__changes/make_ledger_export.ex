@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Logger
+
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Run.LogFile
   alias MishkaAutomation.Trust.LedgerFile
@@ -77,14 +79,22 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
     reader = LogFile.reader(actor, changeset.tenant)
 
     case LedgerFile.count(reader, LedgerFile.args(export)) do
-      0 ->
+      {:ok, 0} ->
         Ash.Changeset.add_error(changeset,
           field: :kind,
           message: gettext("There is nothing to export.")
         )
 
-      count ->
+      {:ok, count} ->
         Ash.Changeset.force_change_attribute(changeset, :count, count)
+
+      {:error, error} ->
+        Logger.warning("The level history could not be counted for an export: #{inspect(error)}")
+
+        Ash.Changeset.add_error(changeset,
+          field: :kind,
+          message: gettext("The history could not be read, so nothing was exported. Try again.")
+        )
     end
   end
 

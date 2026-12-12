@@ -25,6 +25,8 @@ defmodule MishkaAutomation.Trust.LedgerFile do
   Cells are written as a runs file's are (`MishkaAutomation.Run.Export.csv/2`).
   """
 
+  require Ash.Query
+
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.{LevelChange, Scope}
   alias MishkaAutomation.Run.Export
@@ -71,8 +73,11 @@ defmodule MishkaAutomation.Trust.LedgerFile do
 
   defp by_itself(_export), do: %{}
 
-  @doc "How many entries History read with `args` (`args/1`) holds for `reader`. One query."
-  @spec count(map(), map()) :: non_neg_integer()
+  @doc """
+  How many entries History read with `args` (`args/1`) holds for `reader`: `{:ok, count}`, or the
+  read's error. One query.
+  """
+  @spec count(map(), map()) :: {:ok, non_neg_integer()} | {:error, term()}
   def count(reader, args) do
     opts = Reads.reader(reader)
 
@@ -80,34 +85,36 @@ defmodule MishkaAutomation.Trust.LedgerFile do
     |> Ash.Query.for_read(Scope.action(reader, :history), args, opts)
     |> Ash.Query.unset([:sort, :load])
     |> Ash.count(opts)
-    |> case do
-      {:ok, count} -> count
-      {:error, _error} -> 0
-    end
   end
 
   @doc """
   The file of `export` for `reader` (`MishkaAutomation.Run.LogFile.reader/2`): `{body, count}`.
-  `progress` is called with the entries read so far after each page of 500.
+  It holds the entries written up to the export's own time (`inserted_at`), read newest first a
+  page of 500 at a time after the last entry read (keyset paging on `inserted_at` and `id`), so an
+  entry written while the file is made neither shows twice nor pushes another out. `progress` is
+  called with the entries read so far after each page; `batch:` sets the page's size.
   """
-  @spec make(MishkaAutomation.LedgerExport.t(), map(), (non_neg_integer() -> term())) ::
+  @spec make(
+          MishkaAutomation.LedgerExport.t(),
+          map(),
+          (non_neg_integer() -> term()),
+          keyword()
+        ) ::
           {binary(), non_neg_integer()}
-  def make(export, reader, progress \\ fn _written -> :ok end) do
-    args = args(export)
+  def make(export, reader, progress \\ fn _written -> :ok end, opts \\ []) do
     every_site? = is_nil(reader.site_id)
-    loads = if every_site?, do: [:site], else: []
+
+    read = %{
+      reader: reader,
+      args: args(export),
+      loads: if(every_site?, do: [:site], else: []),
+      upto: export.inserted_at || DateTime.utc_now(),
+      batch: Keyword.get(opts, :batch, @batch)
+    }
 
     lines =
-      0
-      |> Stream.unfold(fn
-        nil ->
-          nil
-
-        offset ->
-          %{results: entries, more?: more?} = page(reader, args, loads, offset)
-          progress.(offset + length(entries))
-          {entries, if(more?, do: offset + length(entries))}
-      end)
+      {nil, 0}
+      |> Stream.unfold(&next_page(&1, read, progress))
       |> Stream.flat_map(& &1)
       |> Enum.map(&line(&1, every_site?))
 
@@ -117,14 +124,32 @@ defmodule MishkaAutomation.Trust.LedgerFile do
     {Export.csv(header, lines), length(lines)}
   end
 
-  defp page(reader, args, loads, offset) do
-    opts = Reads.reader(reader)
+  defp next_page(:done, _read, _progress), do: nil
+
+  defp next_page({after_key, so_far}, read, progress) do
+    %{results: entries, more?: more?} = page(read, after_key)
+    so_far = so_far + length(entries)
+    progress.(so_far)
+
+    case {more?, List.last(entries)} do
+      {true, %{__metadata__: %{keyset: key}}} -> {entries, {key, so_far}}
+      _last_page -> {entries, :done}
+    end
+  end
+
+  defp page(read, after_key) do
+    opts = Reads.reader(read.reader)
+    upto = read.upto
 
     LevelChange
-    |> Ash.Query.for_read(Scope.action(reader, :history), args, opts)
-    |> Ash.Query.load(loads)
-    |> Ash.read!(opts ++ [page: [limit: @batch, offset: offset]])
+    |> Ash.Query.for_read(Scope.action(read.reader, :history), read.args, opts)
+    |> Ash.Query.filter(inserted_at <= ^upto)
+    |> Ash.Query.load(read.loads)
+    |> Ash.read!(opts ++ [page: keyset(read.batch, after_key)])
   end
+
+  defp keyset(limit, nil), do: [limit: limit]
+  defp keyset(limit, key), do: [limit: limit, after: key]
 
   defp line(entry, every_site?) do
     own = [

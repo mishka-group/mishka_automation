@@ -562,6 +562,20 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert [] = Ash.read!(MishkaAutomation.LedgerExport, ctx.opts)
     end
 
+    test "after Clear filters Export writes everything the tab shows again", ctx do
+      lower!(ctx.workflow, ctx.admin)
+
+      view = open(as(ctx.admin), @path <> "?tab=history&kind=refused")
+      view |> with_target("#trust-history") |> render_click("clear_filters", %{})
+      render_async(view)
+      view |> element("[data-testid=trust-export]") |> render_click()
+
+      refute render(view) =~ "There is nothing to export."
+      assert has_element?(view, "[data-testid=trust-export-writing]")
+      drain()
+      assert render(view) =~ "The history is exported: 1 entry as a CSV file."
+    end
+
     test "a master on All sites exports every site, each line with its site", ctx do
       lower!(ctx.workflow, ctx.admin)
       other = create_site!(name: "shop")

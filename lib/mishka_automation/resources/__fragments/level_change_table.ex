@@ -55,7 +55,13 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
       argument :alone, :boolean
       argument :since, :utc_datetime_usec
       filter expr(kind != :created)
-      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+
       prepare MishkaAutomation.Resources.Preparations.LedgerSearch
       prepare MishkaAutomation.Resources.Preparations.HistoryRows
     end
@@ -70,7 +76,13 @@ defmodule MishkaAutomation.Resources.Fragments.LevelChangeTable do
       argument :since, :utc_datetime_usec
       validate {TenantContext, require_master: true}
       filter expr(kind != :created)
-      pagination offset?: true, countable: true, default_limit: 20, required?: false
+
+      pagination offset?: true,
+                 keyset?: true,
+                 countable: true,
+                 default_limit: 20,
+                 required?: false
+
       prepare MishkaAutomation.Resources.Preparations.LedgerSearch
       prepare MishkaAutomation.Resources.Preparations.HistoryRows
     end
