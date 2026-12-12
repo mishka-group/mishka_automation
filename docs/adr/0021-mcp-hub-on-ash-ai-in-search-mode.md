@@ -34,6 +34,12 @@ packages' source.
    still calls the action itself (`MishkaAutomation.Tools.Run`, shared with the tool step), so a
    hub call and a workflow's call obey the same rules and answer the same shape;
    `describe_tool` uses `parameter_schema/2` for the input schema a client sees.
+   **Changed on 2026-12-12 (live test of stages 0 to 4):** `describe_tool` showed Ash AI's
+   schema (`input`, `filter`, `sort`, `limit`, `offset`, `result_type`) while the door handed
+   the arguments to `Tools.Run` as action inputs, so no client could filter, sort or page a read.
+   The door now runs the same `AshAi.Tool` it describes (`Hub.Tool.ash_tool/1`,
+   `AshAi.Tools.execute/4`): what a client is told is what a call takes. `Tools.Run` stays the
+   workflow tool step's runner; both run the same action as the same person and site.
 4. **ex_mcp is not added now.** Its `ExMCP.HttpPlug` does take `handler_opts` as a function of the
    conn (`http_plug.ex:1037-1055`), with no listener of its own when forwarded from Phoenix, but
    the package starts twelve processes of its own (`application.ex:15-46`), every

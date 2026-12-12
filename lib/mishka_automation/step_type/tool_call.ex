@@ -20,7 +20,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
       names) and calls the tool only once it is approved; refused, the step ends `rejected`;
     * "Without asking" calls it at once.
 
-  The call runs through `MishkaAutomation.Tools.Run`, the path the MCP hub takes too, as the
+  The call runs through `MishkaAutomation.Tools.Run` (the MCP hub runs the same action), as the
   run's person on the run's site (`actor`, `tenant`), so the CMS's policies
   hold for it as for them, and carries the run's origin (`MishkaAutomation.Engine.Origin.opts/2`),
   so the CMS event it fires does not start its own workflow again. It says it may change the

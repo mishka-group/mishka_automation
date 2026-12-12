@@ -71,6 +71,28 @@ defmodule MishkaAutomation.Hub.Tool do
     field :app, atom(), derives: "validate(optional=[atom])"
   end
 
+  @doc """
+  `tool` as an Ash AI tool (`AshAi.Tool`): `describe_tool` answers its input schema
+  (`AshAi.Tools.parameter_schema/2`) and the door runs it (`AshAi.Tools.execute/4`), so what a
+  client is told to send is exactly what a call takes: an action's inputs under `"input"`, a
+  record to change by its `"id"`, and a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and
+  `"result_type"`.
+  """
+  @spec ash_tool(t()) :: struct()
+  def ash_tool(%__MODULE__{} = tool),
+    do: %AshAi.Tool{
+      name: :hub_tool,
+      resource: tool.resource,
+      action: Ash.Resource.Info.action(tool.resource, tool.action),
+      domain: Ash.Resource.Info.domain(tool.resource),
+      description: tool.summary || tool.name,
+      load: [],
+      arguments: [],
+      identity: nil,
+      get_by: nil,
+      read_action: nil
+    }
+
   @doc "The fields of a tool of the Library (`MishkaAutomation.Tools`), to build a hub tool from."
   @spec fields(MishkaAutomation.Tools.t()) :: map()
   def fields(%MishkaAutomation.Tools{} = tool),

@@ -4,9 +4,10 @@
 
 defmodule MishkaAutomation.Tools.Run do
   @moduledoc """
-  Runs one tool's Ash action, the one path both a workflow's tool step
-  (`MishkaAutomation.StepType.ToolCall`) and the MCP hub's door (`MishkaAutomation.Hub.Call`)
-  take, so a tool does the same thing whoever calls it.
+  Runs one tool's Ash action for a workflow's tool step (`MishkaAutomation.StepType.ToolCall`),
+  with the step's flat arguments. The MCP hub's door (`MishkaAutomation.Hub.Call`) runs a tool as
+  the Ash AI tool its `describe_tool` schema describes instead, so a client sends what it was
+  told; both run the same action with the same person, site and policies.
 
   `opts` are the call's Ash options (`actor`, `tenant`, `context`), handed to every query and
   change: the action's own policies decide, as for the person themselves. An update or a removal

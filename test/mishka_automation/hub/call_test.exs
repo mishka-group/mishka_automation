@@ -75,7 +75,9 @@ defmodule MishkaAutomation.Hub.CallTest do
     ref = watch_telemetry([Call.event() ++ [:stop]])
 
     assert {:ok, %{"name" => "Made by an agent", "made" => [_line]}} =
-             Call.run(caller(ctx), "hub_test:project:create", %{"name" => "Made by an agent"})
+             Call.run(caller(ctx), "hub_test:project:create", %{
+               "input" => %{"name" => "Made by an agent"}
+             })
 
     assert [%{name: "Made by an agent"}] = projects(ctx)
 
@@ -95,7 +97,7 @@ defmodule MishkaAutomation.Hub.CallTest do
       tenant: ctx.site.id
     )
 
-    assert {:ok, %{"records" => [%{"name" => "One"}], "count" => 1, "more" => 0}} =
+    assert {:ok, %{"records" => [%{"name" => "One"}], "more" => false}} =
              Call.run(caller(ctx, group: "content"), "hub_test:project:read", %{})
   end
 
@@ -111,7 +113,8 @@ defmodule MishkaAutomation.Hub.CallTest do
     ]
 
     for {caller, name} <- refusals do
-      assert {:refused, :not_found} = Call.run(caller, name, %{"name" => "Should not exist"})
+      assert {:refused, :not_found} =
+               Call.run(caller, name, %{"input" => %{"name" => "Should not exist"}})
     end
 
     assert projects(ctx) == []
@@ -125,7 +128,9 @@ defmodule MishkaAutomation.Hub.CallTest do
     tool = Enum.find(Catalog.tools(), &(&1.name == "hub_test:project:create"))
 
     assert {:refused, :not_found} =
-             Call.run(caller(ctx, user: stranger), "hub_test:project:create", %{"name" => "x"})
+             Call.run(caller(ctx, user: stranger), "hub_test:project:create", %{
+               "input" => %{"name" => "x"}
+             })
 
     assert {:error, %Ash.Error.Forbidden{}} =
              Run.call(tool, %{"name" => "x"},
@@ -143,7 +148,7 @@ defmodule MishkaAutomation.Hub.CallTest do
     Process.register(self(), :hub_sink_test)
 
     assert {:refused, {:check, "This name is blocked on this site."}} =
-             Call.run(caller(ctx), "hub_test:project:create", %{"name" => "blocked"})
+             Call.run(caller(ctx), "hub_test:project:create", %{"input" => %{"name" => "blocked"}})
 
     assert_receive {:hub_sink, %HubCall{outcome: :refused, reason: "check", pending: nil}}
     assert projects(ctx) == []
@@ -158,7 +163,7 @@ defmodule MishkaAutomation.Hub.CallTest do
 
     defp asked!(ctx, name) do
       assert {:asked, %{call: call_id, card: card_id, status: "waiting"}} =
-               Call.run(caller(ctx), "hub_test:project:create", %{"name" => name})
+               Call.run(caller(ctx), "hub_test:project:create", %{"input" => %{"name" => name}})
 
       assert_receive %Phoenix.Socket.Broadcast{
         event: "open_hub",

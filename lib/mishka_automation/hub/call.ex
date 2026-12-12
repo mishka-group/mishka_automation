@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hub.Call do
       #=> {:ok, %{"id" => "…", "title" => "…", "made" => […]}}  it ran as the caller's person
       #=> {:asked, %{call: "…", card: "…", status: "waiting"}}  a person decides first
       #=> {:refused, :not_found}                               not a tool this caller may use
-      #=> {:failed, "…"}                                       the action answered an error
+      #=> {:failed, "name: is required"}                       the action answered an error
 
   In order, each step refusing ends the call:
 
@@ -32,11 +32,16 @@ defmodule MishkaAutomation.Hub.Call do
     5. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
        :open_hub`) and the call answers at once with `{:asked, …}`. `status/2` (the
        `decision_status` tool) reads it; approved, the call runs then, once.
-    6. **The action** runs through `MishkaAutomation.Tools.Run` with the caller's person as
-       `actor`, the site as `tenant`, `authorize?: true` and `context: %{shared: %{hub: %{client_id,
-       client_name, group, read_only}}}`, so the CMS's events tell a hub call apart and the
-       builder's History names the agent by its key's name ("Agent" for none). A read hands on at most 20
-       records with how many there are.
+    6. **The action** runs as the Ash AI tool `describe_tool` described
+       (`MishkaAutomation.Hub.Tool.ash_tool/1`, `AshAi.Tools.execute/4`), so a call takes exactly
+       the arguments its schema names: the inputs under `"input"`, a record to change by its
+       `"id"`, a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and `"result_type"`. It runs
+       with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
+       default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only}}}`, so
+       the CMS's events tell a hub call apart and the builder's History names the agent by its
+       key's name ("Agent" for none). A read hands on at most 20 records and says whether
+       there are `"more"`; a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
+       error of the code itself only an id the server log names.
     7. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
        row is written; what it answers is not read.
 
@@ -56,8 +61,6 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType.ToolCall
-  alias MishkaAutomation.Tools.Run
-  alias MishkaAutomation.Triggers.Events, as: Fields
   alias MishkaCmsCore.Agent.Redactor
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaInstaller.Event.Hook
@@ -241,10 +244,9 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp executed(caller, tool, args) do
-    opts = [
+    context = %{
       actor: caller.user,
       tenant: caller.site_id,
-      authorize?: true,
       context: %{
         shared: %{
           hub: %{
@@ -255,36 +257,59 @@ defmodule MishkaAutomation.Hub.Call do
           }
         }
       }
-    ]
-
-    tool
-    |> Run.call(args, opts, %{limit: @limit})
-    |> shaped(tool)
-  end
-
-  defp shaped({:ok, {:read, records, count}}, _tool) do
-    answer = %{
-      "records" => Enum.map(records, &Fields.fields/1),
-      "count" => count,
-      "more" => count - length(records)
     }
 
-    {:ok, {:ok, answer}, %{count: count, more: count - length(records)}}
+    action = Ash.Resource.Info.action(tool.resource, tool.action)
+
+    tool
+    |> Tool.ash_tool()
+    |> AshAi.Tools.execute(bounded(action, args), context)
+    |> decoded()
+    |> shaped(action, tool, args)
   end
 
-  defp shaped({:ok, %{id: id} = record}, tool),
-    do: {:ok, {:ok, made(Fields.fields(record), tool, id)}, %{id: id}}
+  defp decoded({:ok, json, raw}) when is_binary(json), do: {:ok, Jason.decode!(json), raw}
+  defp decoded(other), do: other
 
-  defp shaped({:ok, value}, tool) when is_map(value),
-    do: {:ok, {:ok, made(Fields.fields(value), tool, nil)}, %{}}
+  defp bounded(%{type: :read, pagination: false}, args),
+    do: Map.put(args, "limit", limit(args["limit"]) + 1)
 
-  defp shaped({:ok, value}, tool), do: {:ok, {:ok, made(%{"result" => value}, tool, nil)}, %{}}
-  defp shaped(:ok, tool), do: {:ok, {:ok, made(%{}, tool, nil)}, %{}}
+  defp bounded(%{type: :read}, args), do: Map.put(args, "limit", limit(args["limit"]))
+  defp bounded(_action, args), do: args
 
-  defp shaped({:error, error}, _tool) do
-    sentence = sentence(error)
-    {:failed, {:failed, sentence}, Redactor.error(:error, error)}
+  defp limit(asked) when is_integer(asked) and asked >= 0, do: min(asked, @limit)
+  defp limit(_asked), do: @limit
+
+  defp shaped({:ok, records, _raw}, %{type: :read}, _tool, args) when is_list(records) do
+    shown = Enum.take(records, limit(args["limit"]))
+    more = length(records) > length(shown)
+    answer = %{"records" => shown, "more" => more}
+    {:ok, {:ok, answer}, %{count: length(shown), more: more}}
   end
+
+  defp shaped({:ok, %{"results" => records} = page, _raw}, %{type: :read}, _tool, _args) do
+    answer =
+      page
+      |> Map.delete("results")
+      |> Map.merge(%{"records" => records, "more" => page["has_more"] == true})
+
+    {:ok, {:ok, answer}, %{count: length(records), more: answer["more"]}}
+  end
+
+  defp shaped({:ok, value, _raw}, %{type: :read}, _tool, _args),
+    do: {:ok, {:ok, %{"result" => value}}, %{}}
+
+  defp shaped({:ok, %{"id" => id} = record, _raw}, _action, tool, _args),
+    do: {:ok, {:ok, made(record, tool, id)}, %{id: Redactor.id(id)}}
+
+  defp shaped({:ok, value, _raw}, _action, tool, _args) when is_map(value),
+    do: {:ok, {:ok, made(value, tool, nil)}, %{}}
+
+  defp shaped({:ok, value, _raw}, _action, tool, _args),
+    do: {:ok, {:ok, made(%{"result" => value}, tool, nil)}, %{}}
+
+  defp shaped({:error, text}, _action, _tool, _args),
+    do: {:failed, {:failed, sentence(text)}, %{}}
 
   defp made(answer, tool, id) do
     line =
@@ -296,9 +321,7 @@ defmodule MishkaAutomation.Hub.Call do
     Map.put(answer, "made", [line])
   end
 
-  defp sentence(message) when is_binary(message), do: message
-  defp sentence(%Ash.Error.Forbidden{}), do: gettext("You may not do this.")
-  defp sentence(error) when is_exception(error), do: Exception.message(error)
+  defp sentence(text) when is_binary(text) and text != "", do: text
   defp sentence(_error), do: gettext("The tool could not run.")
 
   defp own_call(caller, call_id) do

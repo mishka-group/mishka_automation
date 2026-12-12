@@ -102,23 +102,8 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   defp ran({:refused, reason}), do: refused(reason)
 
-  defp schema(%Tool{} = tool) do
-    action = Ash.Resource.Info.action(tool.resource, tool.action)
-
-    %AshAi.Tool{
-      name: :hub_tool,
-      resource: tool.resource,
-      action: action,
-      domain: Ash.Resource.Info.domain(tool.resource),
-      description: tool.summary || tool.name,
-      load: [],
-      arguments: [],
-      identity: nil,
-      get_by: nil,
-      read_action: nil
-    }
-    |> AshAi.Tools.parameter_schema(strict: false)
-  end
+  defp schema(%Tool{} = tool),
+    do: tool |> Tool.ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
 
   defp said({:ok, result}), do: %{"status" => "ok", "result" => result}
 

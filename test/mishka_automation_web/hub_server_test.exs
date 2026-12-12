@@ -134,7 +134,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
              |> mcp(
                tool("call_tool", %{
                  "name" => "hub_test:project:create",
-                 "arguments" => %{"name" => "From Claude"}
+                 "arguments" => %{"input" => %{"name" => "From Claude"}}
                })
              )
              |> answer()
@@ -153,7 +153,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
              |> mcp(
                tool("call_tool", %{
                  "name" => "hub_test:project:create",
-                 "arguments" => %{"name" => "Later"}
+                 "arguments" => %{"input" => %{"name" => "Later"}}
                })
              )
              |> answer()
