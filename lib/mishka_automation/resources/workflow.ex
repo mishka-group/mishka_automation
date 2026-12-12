@@ -48,7 +48,9 @@ defmodule MishkaAutomation.Workflow do
   ## States
 
   `draft` (never published), `active`, `paused` (starts nothing; keeps why, who and when),
-  `archived` (hidden from the list, and the only state a workflow can be deleted from).
+  `archived` (hidden from the list, and the only state a workflow can be deleted from). Which
+  action moves it from which state to which is its `state_machine` (AshStateMachine); a refused
+  move reads as a sentence through `MishkaAutomation.Workflow.States.message/1`.
 
   The pages show one of the state words of #75 (`shown_state`): `draft` and `paused` as they are,
   and an active workflow by its newest run: `running` (queued or running, or waiting for its own
@@ -87,7 +89,7 @@ defmodule MishkaAutomation.Workflow do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource],
+    extensions: [GuardedStruct.AshResource, AshStateMachine],
     notifiers: [
       Ash.Notifier.PubSub,
       MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
@@ -121,6 +123,10 @@ defmodule MishkaAutomation.Workflow do
 
   @areas ["admin:dashboard:automation:workflow", "admin:api:automation:workflow"]
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
+  @archived dgettext_noop(
+              "errors",
+              "It is archived, so it can't be changed. Bring it back first."
+            )
 
   postgres do
     table "mishka_automation_workflows"
@@ -180,6 +186,29 @@ defmodule MishkaAutomation.Workflow do
         max_attempts(3)
         worker_module_name(MishkaAutomation.Engine.Workers.CountWorkflows)
       end
+    end
+  end
+
+  state_machine do
+    state_attribute :state
+    initial_states [:draft]
+    default_initial_state :draft
+
+    transitions do
+      transition :publish, from: [:draft, :active, :paused], to: [:active, :paused]
+      transition :master_publish, from: [:draft, :active, :paused], to: [:active, :paused]
+      transition :go_live, from: [:draft, :active, :paused], to: [:active, :paused]
+      transition :master_go_live, from: [:draft, :active, :paused], to: [:active, :paused]
+      transition :restore, from: [:draft, :active, :paused], to: [:active, :paused]
+      transition :master_restore, from: [:draft, :active, :paused], to: [:active, :paused]
+      transition :pause, from: :active, to: :paused
+      transition :master_pause, from: :active, to: :paused
+      transition :resume, from: :paused, to: :active
+      transition :master_resume, from: :paused, to: :active
+      transition :archive, from: [:draft, :active, :paused], to: :archived
+      transition :master_archive, from: [:draft, :active, :paused], to: :archived
+      transition :unarchive, from: :archived, to: [:paused, :draft]
+      transition :master_unarchive, from: :archived, to: [:paused, :draft]
     end
   end
 
@@ -406,7 +435,7 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :draft, :map, allow_nil?: false
-      validate attribute_does_not_equal(:state, :archived)
+      validate attribute_does_not_equal(:state, :archived), message: @archived
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
       validate MishkaAutomation.Resources.Validations.MemoryOn
@@ -430,7 +459,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :draft, :map, allow_nil?: false
-      validate attribute_does_not_equal(:state, :archived)
+      validate attribute_does_not_equal(:state, :archived), message: @archived
       validate MishkaAutomation.Resources.Validations.ScriptWriter
       change Changes.SaveDraft
       validate MishkaAutomation.Resources.Validations.MemoryOn
@@ -452,7 +481,6 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :note, :string, constraints: [max_length: 500]
-      validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :draft}
     end
 
@@ -463,7 +491,6 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :note, :string, constraints: [max_length: 500]
-      validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :draft}
     end
 
@@ -473,7 +500,6 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: false}
       argument :version_id, :uuid, allow_nil?: false
       argument :note, :string, constraints: [max_length: 500]
-      validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :version}
       change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
@@ -486,7 +512,6 @@ defmodule MishkaAutomation.Workflow do
       change TenantFromSite
       argument :version_id, :uuid, allow_nil?: false
       argument :note, :string, constraints: [max_length: 500]
-      validate attribute_does_not_equal(:state, :archived)
       change {Changes.Publish, source: :version}
       change atomic_update(:draft_revision, expr(draft_revision + 1))
     end
@@ -496,8 +521,7 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :reason, :string, constraints: [max_length: 500]
-      validate attribute_equals(:state, :active)
-      change set_attribute(:state, :paused)
+      change transition_state(:paused)
       change set_attribute(:paused_reason, arg(:reason))
       change set_attribute(:paused_at, &DateTime.utc_now/0)
       change relate_actor(:paused_by, allow_nil?: true)
@@ -510,8 +534,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
-      validate attribute_equals(:state, :active)
-      change set_attribute(:state, :paused)
+      change transition_state(:paused)
       change set_attribute(:paused_reason, arg(:reason))
       change set_attribute(:paused_at, &DateTime.utc_now/0)
       change relate_actor(:paused_by, allow_nil?: true)
@@ -521,8 +544,7 @@ defmodule MishkaAutomation.Workflow do
       description "Lets a paused workflow start runs again."
       require_atomic? false
       validate {TenantContext, require_master: false}
-      validate attribute_equals(:state, :paused)
-      change set_attribute(:state, :active)
+      change transition_state(:active)
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
     end
@@ -533,8 +555,7 @@ defmodule MishkaAutomation.Workflow do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate attribute_equals(:state, :paused)
-      change set_attribute(:state, :active)
+      change transition_state(:active)
       change set_attribute(:paused_reason, nil)
       change set_attribute(:paused_by_id, nil)
     end
@@ -544,8 +565,7 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :reason, :string, constraints: [max_length: 500]
-      validate attribute_does_not_equal(:state, :archived)
-      change set_attribute(:state, :archived)
+      change transition_state(:archived)
       change set_attribute(:archived_reason, arg(:reason))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
@@ -558,8 +578,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :reason, :string, constraints: [max_length: 500]
-      validate attribute_does_not_equal(:state, :archived)
-      change set_attribute(:state, :archived)
+      change transition_state(:archived)
       change set_attribute(:archived_reason, arg(:reason))
       change set_attribute(:archived_at, &DateTime.utc_now/0)
       change relate_actor(:archived_by, allow_nil?: true)
@@ -570,7 +589,7 @@ defmodule MishkaAutomation.Workflow do
       require_atomic? false
       validate {TenantContext, require_master: false}
       argument :project_id, :uuid, allow_nil?: false
-      validate attribute_does_not_equal(:state, :archived)
+      validate attribute_does_not_equal(:state, :archived), message: @archived
       change set_attribute(:project_id, arg(:project_id))
 
       validate {TenantIsolation,
@@ -588,7 +607,7 @@ defmodule MishkaAutomation.Workflow do
       validate {TenantContext, require_master: true}
       change TenantFromSite
       argument :project_id, :uuid, allow_nil?: false
-      validate attribute_does_not_equal(:state, :archived)
+      validate attribute_does_not_equal(:state, :archived), message: @archived
       change set_attribute(:project_id, arg(:project_id))
 
       validate {TenantIsolation,
@@ -633,7 +652,6 @@ defmodule MishkaAutomation.Workflow do
       description "Brings it back, paused when it has a version and as a draft when not."
       require_atomic? false
       validate {TenantContext, require_master: false}
-      validate attribute_equals(:state, :archived)
       change Changes.Unarchive
     end
 
@@ -643,7 +661,6 @@ defmodule MishkaAutomation.Workflow do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate attribute_equals(:state, :archived)
       change Changes.Unarchive
     end
 
@@ -762,13 +779,6 @@ defmodule MishkaAutomation.Workflow do
       allow_nil? false
       public? true
       constraints max_length: 120
-    end
-
-    attribute :state, :atom do
-      allow_nil? false
-      public? true
-      default :draft
-      constraints one_of: [:draft, :active, :paused, :archived]
     end
 
     attribute :level, :integer do

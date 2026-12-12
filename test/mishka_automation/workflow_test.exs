@@ -362,6 +362,58 @@ defmodule MishkaAutomation.WorkflowTest do
     assert versions(ctx, workflow) == []
   end
 
+  describe "states (AshStateMachine)" do
+    test "a refused move says why in a sentence and changes nothing, for a site person and a master",
+         ctx do
+      {:ok, draft} = create(ctx, %{draft: good_draft()})
+
+      for actor <- [ctx.publisher, ctx.master] do
+        assert {:error, error} = MishkaAutomation.Scope.update(draft, :pause, %{}, actor)
+
+        assert MishkaAutomation.Workflow.States.message(error) ==
+                 "It is a draft, so it can't be paused."
+      end
+
+      {:ok, archived} = act(ctx, draft, :archive)
+
+      for actor <- [ctx.publisher, ctx.master] do
+        assert {:error, error} = MishkaAutomation.Scope.update(archived, :publish, %{}, actor)
+
+        assert MishkaAutomation.Workflow.States.message(error) ==
+                 "It is archived, so it can't be published. Bring it back first."
+
+        assert {:error, error} = MishkaAutomation.Scope.update(archived, :resume, %{}, actor)
+        assert MishkaAutomation.Workflow.States.message(error) =~ "can't be resumed"
+      end
+
+      assert versions(ctx, draft) == []
+      assert {:error, error} = act(ctx, archived, :save_draft, %{draft: good_draft()})
+      assert MishkaAutomation.Workflow.States.message(error) =~ "Bring it back first."
+    end
+
+    test "a master moves a site's workflow through every state with the master actions", ctx do
+      {:ok, workflow} = create(ctx, %{draft: good_draft()})
+      move = &MishkaAutomation.Scope.update(&1, &2, %{}, ctx.master)
+
+      assert {:ok, %{state: :active} = live} = move.(workflow, :publish)
+      assert {:ok, %{state: :paused} = paused} = move.(live, :pause)
+      assert {:ok, %{state: :active} = live} = move.(paused, :resume)
+      assert {:ok, %{state: :archived} = archived} = move.(live, :archive)
+      assert {:ok, %{state: :paused, site_id: site_id}} = move.(archived, :unarchive)
+      assert site_id == ctx.site.id
+    end
+
+    test "a person of another site moves nothing on this site", ctx do
+      {:ok, workflow} = create(ctx, %{draft: good_draft()})
+      {:ok, live} = act(ctx, workflow, :publish, %{})
+
+      assert {:error, _} = MishkaAutomation.Scope.update(live, :pause, %{}, ctx.stranger)
+
+      assert {:ok, %{state: :active}} =
+               Ash.get(Workflow, live.id, actor: ctx.publisher, tenant: ctx.site.id)
+    end
+  end
+
   test "a draft that was never published comes back from the archive as a draft", ctx do
     {:ok, workflow} = create(ctx, %{name: "Idea"})
     {:ok, archived} = act(ctx, workflow, :archive)

@@ -63,6 +63,8 @@ grep -rn "# TODO" lib
 - [ ] **What it read** link: goes to the Projects page until knowledge exists. `live/admin/dashboard/runs/show.ex` `read_link`
 - [ ] **Runs of a deleted workflow stay on an open Runs list until a reload.** Deleting a workflow removes its runs in the database's cascade (`on_delete: :delete`), which broadcasts no Run `destroyed`, so a Runs page open in another tab keeps their rows until it reads again. Issue: [#164](https://github.com/mishka-group/mishka_automation/issues/164). `resources/__validations/may_delete.ex`
 
+- [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
+
 ## Templates
 
 - [ ] **Usual cost** of a template. Needs recorded run costs of the workflows made from it. `workflow/sample.ex` `usual_cost`

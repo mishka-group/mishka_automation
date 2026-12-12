@@ -98,7 +98,7 @@ defmodule MishkaAutomation.Builder.Publishing do
       {:ok, %{said: said(:publish, number)}}
     else
       {:error, reason} when is_binary(reason) -> {:error, reason}
-      {:error, error} -> {:error, MishkaGervaz.Errors.extract_error_message(error, Workflow)}
+      {:error, error} -> {:error, MishkaAutomation.Workflow.States.message(error)}
     end
   end
 

@@ -103,7 +103,17 @@ development run PostgreSQL 18.
 
 ## Still to check before we write our own
 
-- **AshStateMachine** for the states of `Run`, `Workflow` and `Wait` (today: `one_of`
-  constraints and `attribute_equals` validations per action).
+- **AshStateMachine** (0.3.1, 2026-12-12): **used on `Workflow`.** Its `state_machine` block is
+  the one table of which action moves a workflow from which state to which; actions call
+  `transition_state/1` (or `AshStateMachine.transition_state/2` in `Publish` and `Unarchive`).
+  A refused move is `AshStateMachine.Errors.NoMatchingTransition`, whose message is for a
+  developer: pages say it through `MishkaAutomation.Workflow.States.message/1`. `Run` and `Wait`
+  still move their states in the engine with `attribute_equals` and atomic updates; moving them
+  onto AshStateMachine is engine work, planned first (issue in TODO.md).
 - **AshEvents** against our PubSub plus mishka_installer events.
-- **AshArchival** for archived workflows (today: a `state` and `archived_at`).
+- **AshArchival** (2.0.5, 2026-12-12): **not used for workflows.** It turns every destroy into an
+  archive (`archived_at`) and filters archived rows out of reads. Here a destroy is the real
+  delete after the site's wait (`MayDelete`), an archive is an update that keeps a reason and
+  who, and `archived` is a state the lists, the Board and `shown_state` read. Using it would add
+  `exclude_destroy_actions` and `exclude_read_actions` lists and remove nothing. The core uses it
+  for its runtime resources, where a destroy is an archive.

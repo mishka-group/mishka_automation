@@ -648,7 +648,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     toast = view |> element("[data-role=gervaz-toast][data-tone=error]") |> render()
     refute toast =~ "Validation failed"
-    assert toast =~ "State must equal active"
+    assert toast =~ "It is a draft, so it can&#39;t be paused."
   end
 
   test "Select all that match reaches every match, and the bulk question names them", ctx do

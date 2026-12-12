@@ -11,8 +11,9 @@ defmodule MishkaAutomation.Resources.Changes.Unarchive do
 
   @impl true
   def change(changeset, _opts, _context) do
-    Changeset.force_change_attributes(changeset, %{
-      state: back(changeset.data.live_version_id),
+    changeset
+    |> AshStateMachine.transition_state(back(changeset.data.live_version_id))
+    |> Changeset.force_change_attributes(%{
       archived_reason: nil,
       archived_at: nil,
       archived_by_id: nil

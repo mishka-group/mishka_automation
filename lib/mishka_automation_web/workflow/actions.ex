@@ -118,9 +118,10 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     confirm = [
       title: gettext("Archive \"%{name}\"?", name: workflow.name),
       body:
-        gettext(
-          "It leaves this list and starts nothing. Its %{runs} runs are kept. You can restore it from the Archived view.",
-          runs: workflow.run_count || 0
+        ngettext(
+          "It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.",
+          "It leaves this list and starts nothing. Its %{count} runs are kept. You can restore it from the Archived view.",
+          workflow.run_count || 0
         ),
       tone: :danger,
       confirm_label: gettext("Archive it"),
@@ -258,15 +259,16 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   end
 
   @doc """
-  Says a refused action in a toast, in gervaz's plain sentence for the error; `:not_found` (a
-  record that is gone) says "This record is no longer here."
+  Says a refused action in a toast, as `MishkaAutomation.Workflow.States.message/1` says it (a
+  state that refuses the action, else gervaz's plain sentence); `:not_found` (a record that is
+  gone) says "This record is no longer here."
   """
   @spec refused(Phoenix.LiveView.Socket.t(), term()) :: Phoenix.LiveView.Socket.t()
   def refused(socket, :not_found),
     do: refused(socket, %Ash.Error.Query.NotFound{resource: Workflow})
 
   def refused(socket, error),
-    do: Toast.push(socket, :error, MishkaGervaz.Errors.extract_error_message(error, Workflow))
+    do: Toast.push(socket, :error, MishkaAutomation.Workflow.States.message(error))
 
   @doc """
   What the "Run now" form (`MishkaAutomation.Resources.Fragments.RunAdmin`) opens with for

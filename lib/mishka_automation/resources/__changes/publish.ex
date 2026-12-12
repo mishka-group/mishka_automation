@@ -49,8 +49,11 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   alias MishkaAutomation.Workflow.Definition
 
   @impl true
-  def change(changeset, opts, context),
-    do: Changeset.before_action(changeset, &span(&1, opts[:source], context))
+  def change(changeset, opts, context) do
+    changeset
+    |> AshStateMachine.transition_state(running(changeset.data.state))
+    |> Changeset.before_action(&span(&1, opts[:source], context))
+  end
 
   defp span(changeset, source, context) do
     metadata = %{site_id: changeset.tenant, workflow_id: changeset.data.id, source: source}
@@ -233,8 +236,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
     |> Changeset.force_change_attributes(%{
       live_version_id: version.id,
       live_mode: mode,
-      run_mode: mode,
-      state: running(changeset.data.state)
+      run_mode: mode
     })
   end
 
