@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key}
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient}
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -63,6 +64,35 @@ defmodule MishkaAutomationWeb.HubPageTest do
         assert has_element?(view, "[data-testid=hub-group-read]")
         assert has_element?(view, "[data-testid=hub-section-automation\\.hub\\.tryout]")
       end
+    end
+
+    test "a master on All sites sees every site's keys, each with its site, and no per-site number",
+         ctx do
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      hub_key!(ctx, actor: ctx.master, name: "elsewhere", site_id: other.id)
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+
+      {:ok, view, _html} = open_hub(ctx.master_conn, :hub, nil, clients: "all")
+
+      assert has_element?(view, "[data-testid=hub-client-name]", "ci-read")
+      assert has_element?(view, "[data-testid=hub-client-name]", "elsewhere")
+      assert has_element?(view, "[data-testid=hub-client-site]")
+      assert has_element?(view, "[data-testid=hub-number-calls]", "—")
+    end
+
+    test "the page's facts are read in a few queries, however many keys the site has", ctx do
+      read = fn -> Facts.read(ctx.site_admin, ctx.site.id, "http://localhost") end
+      {{:ok, _facts}, few} = queries(read)
+
+      for n <- 1..5, do: hub_key!(ctx, name: "more-#{n}")
+      {{:ok, %{clients: %{all: 6}}}, many} = queries(read)
+
+      assert length(many) == length(few)
+      assert length(few) <= 4
     end
 
     test "Clients keeps to the site: another site's key is never listed", ctx do
