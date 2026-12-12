@@ -545,6 +545,14 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
              )
 
       assert has_element?(view, "[data-testid=person-their-cards][phx-click*=focus]")
+
+      # The page's buttons draw their line as the browser does; a menu's items keep the line of
+      # One workflow's menu, so both menus are as tall.
+      assert has_element?(
+               view,
+               "[data-testid=automation-person-page][class*='[&_button:not([role=menuitem])]:leading-[normal]']"
+             )
+
       assert has_element?(view, "section#person-cards[tabindex='-1'][data-testid=person-cards]")
 
       refute has_element?(view, "[data-testid=person-their-cards][phx-click*=their_cards]")
