@@ -211,6 +211,28 @@ SPDX-License-Identifier: Apache-2.0
                 {gettext("Show older answers")}
               </Components.action_button>
             </div>
+            <div
+              :if={
+                @tab && @tab.key in ["waiting", "expired"] &&
+                  length(deck.cards) < open_total(deck.counts, @tab.key)
+              }
+              class="flex flex-wrap items-center justify-between gap-2 px-0.5 pt-1"
+              data-testid="deck-more-foot"
+            >
+              <span class="text-[11.5px] font-medium text-[#6f6d68]">
+                {gettext("%{n} of %{total} cards shown",
+                  n: length(deck.cards),
+                  total: open_total(deck.counts, @tab.key)
+                )}
+              </span>
+              <Components.action_button
+                class="h-7! text-[11.5px]"
+                phx-click="older"
+                data-testid="deck-more"
+              >
+                {gettext("Show more cards")}
+              </Components.action_button>
+            </div>
           </Panel.panel>
         <% end %>
       </div>

@@ -223,6 +223,34 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert has_element?(empty, "[data-testid=card-none]", "The deck is empty")
   end
 
+  test "every waiting card can be reached: Show more cards adds the next page", ctx do
+    run!(ctx, "Many", [ask("ask", "Approve a post")])
+
+    Ecto.Adapters.SQL.query!(
+      Application.fetch_env!(:mishka_cms_core, :repo),
+      """
+      INSERT INTO mishka_automation_waits
+      SELECT (jsonb_populate_record(NULL::mishka_automation_waits,
+        to_jsonb(w) || jsonb_build_object('id', gen_random_uuid(), 'key', w.key || '-' || n))).*
+      FROM mishka_automation_waits w, generate_series(1, 54) AS n
+      WHERE w.kind = 'decision' AND w.state = 'open'
+      """
+    )
+
+    {:ok, view, _html} = live(ctx.conn, @path)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=deck-tabs-waiting]", "55")
+    assert length(deck_ids(view)) == 50
+    assert has_element?(view, "[data-testid=deck-more-foot]", "50 of 55 cards shown")
+
+    view |> element("[data-testid=deck-more]") |> render_click()
+    render_async(view)
+
+    assert length(deck_ids(view)) == 55
+    refute has_element?(view, "[data-testid=deck-more]")
+  end
+
   test "approving a card answers it, picks the next one and offers to follow the run", ctx do
     first = run!(ctx, "First", [ask("ask", "Approve the first post")])
     run!(ctx, "Second", [ask("ask", "Approve the second post")])

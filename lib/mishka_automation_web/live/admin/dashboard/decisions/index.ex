@@ -103,6 +103,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @rules "rules-window"
   @lately 6
   @answered_page 20
+  @open_page 50
   @answered_event [:mishka_cms, :automation_card, :answered]
 
   @impl true
@@ -137,6 +138,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(:picks, picks(socket.assigns, params))
       |> assign(from_card: if(is_nil(card_id), do: socket.assigns.card_id))
       |> assign(choice: if(card_id == socket.assigns.card_id, do: socket.assigns.choice))
+      |> assign(older: if(same_tab?(socket.assigns.tab, tab), do: socket.assigns.older, else: 0))
       |> read_deck()
 
     {:noreply, new_socket}
@@ -224,9 +226,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     Ash.Query.for_read(Wait, action, opts[:args] || %{}, Keyword.take(opts, [:actor, :tenant]))
   end
 
-  defp cards("waiting", opts, _older), do: read!(:deck_waiting, opts, 50)
+  defp same_tab?(%{key: key}, %{key: key}), do: true
+  defp same_tab?(_was, _now), do: false
+
+  defp open_total(counts, "waiting"), do: counts.waiting
+  defp open_total(counts, "expired"), do: counts.expired
+
+  defp cards("waiting", opts, older), do: read!(:deck_waiting, opts, @open_page + older)
   defp cards("answered", opts, older), do: read!(:deck_answered, opts, @answered_page + older)
-  defp cards("expired", opts, _older), do: read!(:deck_expired, opts, 50)
+  defp cards("expired", opts, older), do: read!(:deck_expired, opts, @open_page + older)
   defp cards(_plugin_tab, _opts, _older), do: []
 
   # The newest answered and ended cards, newest first: what "Answered lately" lists.
@@ -371,7 +379,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     do: {:noreply, assign(socket, :choice, value)}
 
   def handle_event("older", _params, socket) do
-    new_socket = socket |> update(:older, &(&1 + 10)) |> refresh()
+    more = if socket.assigns.tab && socket.assigns.tab.key == "answered", do: 10, else: @open_page
+    new_socket = socket |> update(:older, &(&1 + more)) |> refresh()
     {:noreply, new_socket}
   end
 
