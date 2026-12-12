@@ -151,7 +151,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 - [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1`
 - [ ] **The Models, Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line. `run/log.ex`
 - [ ] **A trace's tokens and cost**: the trace's chips are the design's (Started, Took against the workflow's usual time, Steps, Calls, Tokens, Cost, Project, Level); Tokens and Cost are samples until the AI steps plugin keeps usage rows. `control/sample.ex` `trace_usage/1`
-- [ ] **Alerts to Slack or Telegram**: an alert goes to the bell or a decision card; the chats are offered in its form as "Needs a plugin" and skipped until a channel plugin delivers them on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
+- [ ] **Alerts to Slack or Telegram**: an alert goes to the bell, a decision card or a target a plugin adds; no channel plugin adds a chat yet, so the form offers none until one delivers on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 
 - [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
 

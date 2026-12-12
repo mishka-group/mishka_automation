@@ -442,9 +442,18 @@ gives the tool more freedom (a looser policy, or turning it on) needs a why.
 **Alert target**:
 Where an alert of the Control room goes when it tells (`MishkaAutomation.Alert.Deliver`, its
 `deliver` list): `bell` (its people's bell), `card` (a decision card on Decisions that an answer
-closes) or a target a plugin adds on `"automation:alert:deliver"`. A target no installed plugin
-delivers is shown as "Needs a plugin" and skipped with one log line.
+closes) or a target a plugin adds on `"automation:alert:deliver"`. The form offers only these,
+at most five before "+N more"; a stored target whose plugin is gone is named "Needs a plugin" in
+the drawer and skipped with one log line.
 _Avoid_: policy audit, tool log
+
+**Quiet window**:
+When an alert keeps what it finds instead of telling (`quiet` on): from `quiet_from` to
+`quiet_to` in the site's zone (22:00 to 07:00 by default), on the days of `quiet_days`, until
+`quiet_until`. A window whose end is earlier than its start runs into the next morning and
+belongs to the day it starts on; a start equal to its end is the whole day. What it kept goes
+out as one message after it (`MishkaAutomation.Alert.Watch`).
+_Avoid_: quiet hours setting, do-not-disturb
 
 **Autonomy level**:
 A level from 1 to 4 on a workflow or bot that decides which steps wait for a person.
