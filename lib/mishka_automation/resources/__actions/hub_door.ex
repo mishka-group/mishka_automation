@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.Lua, as: CodeMode
 
   @impl true
   def run(input, opts, context) do
@@ -29,7 +30,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     tools =
       caller
       |> Catalog.find(caller.group, arguments[:text])
-      |> Enum.map(&%{"name" => &1.name, "summary" => &1.summary, "risk" => to_string(&1.risk)})
+      |> Enum.map(&listed/1)
 
     %{"status" => "ok", "tools" => tools}
   end
@@ -37,13 +38,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp answer(:describe, caller, %{name: name}) do
     case Catalog.describe(caller, caller.group, name) do
       {:ok, tool} ->
-        %{
-          "status" => "ok",
-          "name" => tool.name,
-          "summary" => tool.summary,
-          "risk" => to_string(tool.risk),
-          "arguments" => schema(tool)
-        }
+        Map.merge(%{"status" => "ok"}, described(tool))
 
       {:error, :not_found} ->
         refused(:not_found)
@@ -55,12 +50,57 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   defp answer(:status, caller, %{call: call_id}), do: caller |> Call.status(call_id) |> said()
 
-  defp answer(:lua, _caller, _arguments),
+  defp answer(:lua_docs, caller, %{name: name}) when is_binary(name) and name != "" do
+    case Enum.find(CodeMode.tools(caller), &(&1.name == name)) do
+      %Tool{} = tool -> Map.merge(%{"status" => "ok"}, described(tool))
+      nil -> refused(:not_found)
+    end
+  end
+
+  defp answer(:lua_docs, caller, _arguments) do
+    %{guide: guide, tools: tools} = CodeMode.docs(caller)
+    %{"status" => "ok", "guide" => guide, "tools" => Enum.map(tools, &listed/1)}
+  end
+
+  defp answer(:lua_eval, caller, %{script: script}), do: caller |> CodeMode.eval(script) |> ran()
+
+  defp listed(tool),
+    do: %{"name" => tool.name, "summary" => tool.summary, "risk" => to_string(tool.risk)}
+
+  defp described(tool), do: tool |> listed() |> Map.put("arguments", schema(tool))
+
+  defp ran({:ok, %{result: result, log: log, calls: calls}}),
+    do: %{"status" => "ok", "result" => result, "log" => log, "calls" => calls}
+
+  defp ran({:asked, %{call: call, card: card, tool: tool, calls: calls}}),
+    do: %{
+      "status" => "asked",
+      "call" => call,
+      "card" => card,
+      "calls" => calls,
+      "message" =>
+        gettext(
+          "The script stopped at %{tool}: a person decides first. The calls before it ran; ask decision_status with this call once they answer.",
+          tool: tool
+        )
+    }
+
+  defp ran({:failed, %{reason: reason, message: message, calls: calls}}),
+    do: %{
+      "status" => "failed",
+      "reason" => to_string(reason),
+      "message" => message,
+      "calls" => calls
+    }
+
+  defp ran({:refused, :off}),
     do: %{
       "status" => "refused",
-      "reason" => "not_open",
-      "message" => gettext("Code mode is not open yet; use find_tools and call_tool.")
+      "reason" => "off",
+      "message" => gettext("Lua scripts are turned off on this site.")
     }
+
+  defp ran({:refused, reason}), do: refused(reason)
 
   defp schema(%Tool{} = tool) do
     action = Ash.Resource.Info.action(tool.resource, tool.action)

@@ -1,0 +1,253 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.LuaTest do
+  @moduledoc """
+  The hub's code mode (#184): one Lua script calls several tools in one round trip, each call
+  through the same door as `call_tool` (its limit, the catalogue, Never, Ask first, the caller's
+  site, one log row), in the sandbox every Automation script runs in. Written with the kit an
+  extension's suite uses (`MishkaAutomation.Test.HubLua`).
+  """
+  # The test's tools are plugins on global events, and the settings cache is the node's.
+  use MishkaAutomation.Test.Case, async: false
+
+  import MishkaAutomation.Test.HubLua
+
+  alias MishkaAutomation.Hub.{Call, Lua}
+  alias MishkaAutomation.{HubCall, Project, Scope, Script}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
+  alias MishkaAutomation.Tools
+  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Settings
+
+  @area "admin:dashboard:automation:project"
+
+  setup do
+    :ok = plug_in(Operation.event(), HubOperations)
+    :ok = plug_in("hub:tools", HubTools)
+    site = create_site!()
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+
+    staff =
+      create_user_with_permissions!([@area, "admin:dashboard:automation:decision"],
+        site_id: site.id
+      )
+
+    admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
+    %{site: site, staff: staff, admin: admin}
+  end
+
+  defp writer(ctx, opts \\ []),
+    do: caller(ctx.staff, ctx.site.id, Keyword.merge([group: "all", read_only: false], opts))
+
+  defp project!(ctx, name, site \\ nil) do
+    site = site || ctx.site
+
+    owner =
+      case site == ctx.site do
+        true -> ctx.staff
+        false -> create_user_with_permissions!([@area], site_id: site.id)
+      end
+
+    create_project!([name: name], actor: owner, tenant: site.id)
+  end
+
+  defp projects(ctx), do: Ash.read!(Project, authorize?: false, tenant: ctx.site.id)
+
+  defp rows(ctx),
+    do:
+      HubCall
+      |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+  defp policy(ctx, name, policy),
+    do: {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), policy)
+
+  test "a script calls two read tools and returns both, one span and one log row each", ctx do
+    project!(ctx, "First")
+    ref = watch_telemetry([Lua.event() ++ [:stop], Call.event() ++ [:stop]])
+
+    answer =
+      lua_eval(writer(ctx), ~S"""
+      local all = hub.call("hub_test:project:read", {})
+      local mine = hub.call("hub_test.my_projects")
+      print("read " .. all.count)
+      return { all = all.count, mine = mine.records[1].name }
+      """)
+
+    assert %{"status" => "ok", "result" => %{"all" => 1, "mine" => "First"}, "log" => [_line]} =
+             answer
+
+    assert ran(answer) == ["hub_test:project:read", "hub_test.my_projects"]
+
+    assert ctx |> rows() |> Enum.map(&{&1.tool, &1.outcome}) == [
+             {"hub_test:project:read", :ok},
+             {"hub_test.my_projects", :ok},
+             {"lua_eval", :ok}
+           ]
+
+    for tool <- ["hub_test:project:read", "hub_test.my_projects"],
+        do:
+          assert_receive({[:mishka_cms, :automation_hub, :call, :stop], ^ref, _, %{tool: ^tool}})
+
+    assert_receive {[:mishka_cms, :automation_hub, :lua, :stop], ^ref, %{duration: _},
+                    %{outcome: :ok, calls: 2}}
+  end
+
+  test "a tool outside the caller's group, a write of a read-only key and a Never tool are refused, nothing written",
+       ctx do
+    policy(ctx, "hub_test:project:update", :never)
+    project = project!(ctx, "Kept")
+
+    script = ~s"""
+    local _, a = hub.call("hub_test:project:create", {name = "Outside"})
+    local _, b = hub.call("hub_test:project:update", {id = "#{project.id}", name = "Changed"})
+    return { a = a and a.reason, b = b and b.reason }
+    """
+
+    content = lua_eval(writer(ctx, group: "content"), script)
+    assert %{"status" => "ok", "result" => %{"a" => "not_found"}} = content
+    assert_refused(content, "hub_test:project:create", "not_found")
+
+    read_only = lua_eval(writer(ctx, read_only: true), script)
+    assert_refused(read_only, "hub_test:project:create", "not_found")
+    assert_refused(read_only, "hub_test:project:update")
+
+    never = lua_eval(writer(ctx), script)
+    assert_refused(never, "hub_test:project:update")
+    assert ran(never) == ["hub_test:project:create"]
+
+    assert ctx |> projects() |> Enum.map(& &1.name) |> Enum.sort() == ["Kept", "Outside"]
+  end
+
+  describe "ask first" do
+    setup ctx do
+      policy(ctx, "hub_test:project:create", :ask)
+      :ok
+    end
+
+    test "stops the script at the tool with the call to look at; what came before ran, nothing after",
+         ctx do
+      answer =
+        lua_eval(writer(ctx), ~S"""
+        hub.call("hub_test:project:read", {})
+        local ok = pcall(hub.call, "hub_test:project:create", {name = "Asked"})
+        hub.call("hub_test:project:read", {})
+        return "carried on"
+        """)
+
+      assert %{"status" => "asked", "call" => call_id, "card" => card_id, "message" => _one} =
+               answer
+
+      assert [%{"status" => "ok"}, %{"status" => "asked", "tool" => "hub_test:project:create"}] =
+               answer["calls"]
+
+      assert projects(ctx) == []
+
+      card = Ash.get!(MishkaAutomation.Wait, card_id, authorize?: false, tenant: ctx.site.id)
+      {:ok, _} = Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.staff)
+
+      assert {:ok, %{"name" => "Asked"}} = Call.status(writer(ctx), call_id)
+      assert [%{name: "Asked"}] = projects(ctx)
+    end
+
+    test "lua_docs lists only the tools a script may call without asking", ctx do
+      policy(ctx, "hub_test:project:update", :never)
+
+      assert %{"status" => "ok", "guide" => guide, "tools" => tools} = lua_docs(writer(ctx))
+      assert guide =~ "hub.call"
+      names = Enum.map(tools, & &1["name"])
+
+      assert "hub_test:project:read" in names
+      refute "hub_test:project:create" in names
+      refute "hub_test:project:update" in names
+
+      assert %{"status" => "ok", "arguments" => %{}} =
+               lua_docs(writer(ctx), "hub_test:project:read")
+
+      assert %{"status" => "refused", "reason" => "not_found"} =
+               lua_docs(writer(ctx), "hub_test:project:create")
+    end
+  end
+
+  test "another site's records are out of reach", ctx do
+    policy(ctx, "hub_test:project:update", :alone)
+    theirs = project!(ctx, "Theirs", create_site!())
+
+    answer =
+      lua_eval(writer(ctx), ~s"""
+      local read = hub.call("hub_test:project:read", {})
+      local _, err = hub.call("hub_test:project:update", {id = "#{theirs.id}", name = "Mine now"})
+      return { count = read.count, err = err.status }
+      """)
+
+    assert %{"status" => "ok", "result" => %{"count" => 0, "err" => "failed"}} = answer
+
+    assert %{name: "Theirs"} =
+             Ash.get!(Project, theirs.id, authorize?: false, tenant: theirs.site_id)
+  end
+
+  test "200 inner calls count as 200 against the caller's limit, with the script as one more",
+       ctx do
+    {:ok, _} = Settings.put("automation.scripts.max_ms", 10_000, site_id: ctx.site.id)
+    {:ok, _} = Settings.put("automation.hub.calls_per_minute", 500, site_id: ctx.site.id)
+    caller = writer(ctx, calls_a_minute: 201)
+
+    answer =
+      lua_eval(caller, ~S"""
+      for _ = 1, 200 do hub.call("hub_test:project:read", {}) end
+      return true
+      """)
+
+    assert %{"status" => "ok"} = answer
+    assert length(ran(answer)) == 200
+    assert {:refused, {:slow_down, _ms}} = Call.run(caller, "hub_test:project:read", %{})
+  end
+
+  test "a busy loop and a huge text are stopped by the sandbox's limits, the calls before named",
+       ctx do
+    {:ok, _} = Settings.put("automation.scripts.max_ms", 200, site_id: ctx.site.id)
+
+    looped =
+      lua_eval(writer(ctx), ~S"""
+      hub.call("hub_test:project:read", {})
+      while true do end
+      """)
+
+    assert %{"status" => "failed", "reason" => "time"} = looped
+    assert ran(looped) == ["hub_test:project:read"]
+
+    assert %{"status" => "failed", "reason" => "memory"} =
+             lua_eval(writer(ctx), ~S"return string.rep('x', 64 * 1024 * 1024)")
+
+    assert [%{tool: "lua_eval", outcome: :failed, answer: %{"reason" => "time"}} | _] =
+             ctx |> rows() |> Enum.filter(&(&1.tool == "lua_eval"))
+  end
+
+  test "no os, io, load or require, and no Automation action outside the door", ctx do
+    for code <- [
+          "return os.execute('ls')",
+          "return io.open('/etc/passwd')",
+          "return require('os')",
+          "return load('return 1')()"
+        ] do
+      assert %{"status" => "failed", "reason" => "script", "calls" => []} =
+               lua_eval(writer(ctx), code)
+    end
+
+    assert %{"status" => "ok", "result" => true} =
+             lua_eval(writer(ctx), "return automation == nil and input == nil")
+  end
+
+  test "a site with Lua off refuses the script and runs nothing", ctx do
+    {:ok, _} = Settings.put(Script.enabled_key(), false, site_id: ctx.site.id)
+
+    assert %{"status" => "refused", "reason" => "off"} =
+             lua_eval(writer(ctx), ~S"return hub.call('hub_test:project:create', {name = 'x'})")
+
+    assert projects(ctx) == []
+  end
+end

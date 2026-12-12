@@ -15,7 +15,8 @@ defmodule MishkaAutomation.HubDoor do
     * `call_tool(name, arguments)`: runs it through the door (`MishkaAutomation.Hub.Call.run/3`);
     * `decision_status(call)`: how a call that asked a person first stands; approved, it runs now
       (`MishkaAutomation.Hub.Call.status/2`);
-    * `lua_docs` and `lua_eval`: code mode, still to come (#184); each answers so.
+    * `lua_docs(name)` and `lua_eval(script)`: code mode (#184, `MishkaAutomation.Hub.Lua`): one
+      Lua script calls several tools in one round trip, each through the door.
 
   Each action only reads the `MishkaAutomation.Hub.Caller` the server put in its context
   (`:hub_caller`) and calls the catalogue or the door; a call without one is refused, so the
@@ -59,14 +60,19 @@ defmodule MishkaAutomation.HubDoor do
     end
 
     action :lua_docs, :map do
-      description "Code mode (one Lua script instead of many calls) is not open yet."
-      run {Door, op: :lua}
+      description "Code mode: how to write one Lua script that calls several tools at once, and the tools a script may call here (those that run without asking a person). With a name, that tool's arguments as a JSON schema."
+
+      argument :name, :string,
+        allow_nil?: true,
+        description: "A tool's name, for its arguments; empty for the guide and the list."
+
+      run {Door, op: :lua_docs}
     end
 
     action :lua_eval, :map do
-      description "Code mode (one Lua script instead of many calls) is not open yet."
-      argument :script, :string, allow_nil?: true
-      run {Door, op: :lua}
+      description "Code mode: runs one Lua script as you, on this site, within the site's time and memory limits. Inside it, hub.call(name, arguments) calls a tool as call_tool does. Answers status ok with the script's result and every call it made, asked with a call id when a tool asks a person first (the script stops there), or failed with the reason."
+      argument :script, :string, allow_nil?: false
+      run {Door, op: :lua_eval}
     end
   end
 end

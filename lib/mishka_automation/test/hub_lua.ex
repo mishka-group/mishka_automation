@@ -1,0 +1,123 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.HubLua do
+  @moduledoc """
+  Runs a code-mode script of the MCP hub (`lua_eval`, `MishkaAutomation.Hub.Lua`) in a
+  developer's own suite, as a given caller, against the developer's own hub tools, and asserts
+  what the script's calls did. The script runs through the same `HubDoor` action an agent calls,
+  so the door, the sandbox and the call log are the real ones.
+
+      defmodule MyShop.HubLuaTest do
+        use MishkaAutomation.Test.Case, async: false
+
+        import MishkaAutomation.Test.HubLua
+
+        setup do
+          :ok = plug_in("hub:tools", MyShop.Hub.Tools)
+          site = create_site!()
+          :ok = MishkaCmsCore.Install.Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+          buyer = create_user_with_permissions!([], site_id: site.id)
+          %{caller: caller(buyer, site.id, group: "account")}
+        end
+
+        test "a buyer counts their orders in one script", %{caller: caller} do
+          answer = lua_eval(caller, ~S'''
+          local orders = hub.call("shop.my_orders", {})
+          return orders.count
+          ''')
+
+          assert_ran(answer, "shop.my_orders")
+          assert %{"status" => "ok", "result" => 0} = answer
+        end
+
+        test "a read-only buyer's script cannot write", %{caller: caller} do
+          answer = lua_eval(caller, ~S'return hub.call("shop.cancel_order", {id = "x"})')
+          assert_refused(answer, "shop.cancel_order", "not_found")
+        end
+      end
+
+  The answer is the map an agent reads: `"status"` (`ok`, `asked`, `failed`, `refused`) and
+  `"calls"`, each inner call in order with its `"tool"`, `"status"` and, when refused, its
+  `"reason"`. Assert on those, not on the sentences, which are translated.
+
+  Your tools and the hub's groups are plugins on global events, and the settings cache belongs to
+  the node, so a test that plugs them in runs in a module with `async: false`.
+  """
+
+  import ExUnit.Assertions
+
+  alias MishkaAutomation.Hub.Caller
+  alias MishkaAutomation.HubDoor
+
+  @doc """
+  A caller of the hub: `user` on `site_id`. `opts`: `:group` (`"all"` unless given),
+  `:read_only` (`true`, as a new key is), `:calls_a_minute` (60), `:client_id` and
+  `:client_name` (none: the calls are logged as the user's).
+  """
+  @spec caller(struct(), String.t(), keyword()) :: Caller.t()
+  def caller(user, site_id, opts \\ []) do
+    {:ok, caller} =
+      Caller.builder(%{
+        user: user,
+        site_id: site_id,
+        group: Keyword.get(opts, :group, "all"),
+        read_only: Keyword.get(opts, :read_only, true),
+        calls_a_minute: Keyword.get(opts, :calls_a_minute, 60),
+        client_id: opts[:client_id],
+        client_name: opts[:client_name]
+      })
+
+    caller
+  end
+
+  @doc "Runs `code` as `caller` through the hub's `lua_eval` and answers what an agent reads."
+  @spec lua_eval(Caller.t(), String.t()) :: map()
+  def lua_eval(%Caller{} = caller, code), do: door(caller, :lua_eval, %{script: code})
+
+  @doc "What `lua_docs` answers `caller`: the guide and the tools a script may call, or one tool."
+  @spec lua_docs(Caller.t(), String.t() | nil) :: map()
+  def lua_docs(%Caller{} = caller, name \\ nil), do: door(caller, :lua_docs, %{name: name})
+
+  @doc "The names of the tools the script called that ran, in order."
+  @spec ran(map()) :: [String.t()]
+  def ran(%{"calls" => calls}), do: for(%{"status" => "ok", "tool" => tool} <- calls, do: tool)
+  def ran(_answer), do: []
+
+  @doc "Asserts the script called `tool` and it ran."
+  @spec assert_ran(map(), String.t()) :: map()
+  def assert_ran(answer, tool) do
+    assert tool in ran(answer),
+           "#{tool} did not run; the calls were #{inspect(answer["calls"])}"
+
+    answer
+  end
+
+  @doc "Asserts the script called `tool` and the door refused it, for `reason` when given."
+  @spec assert_refused(map(), String.t(), String.t() | nil) :: map()
+  def assert_refused(answer, tool, reason \\ nil) do
+    refused =
+      for %{"status" => "refused", "tool" => ^tool} = call <- Map.get(answer, "calls", []),
+          reason in [nil, call["reason"]],
+          do: call
+
+    assert refused != [],
+           "#{tool} was not refused#{reason && " for #{reason}"}; the calls were #{inspect(answer["calls"])}"
+
+    answer
+  end
+
+  defp door(caller, action, arguments) do
+    {:ok, answer} =
+      HubDoor
+      |> Ash.ActionInput.for_action(action, arguments,
+        actor: caller.user,
+        tenant: caller.site_id,
+        context: %{hub_caller: caller}
+      )
+      |> Ash.run_action()
+
+    answer
+  end
+end

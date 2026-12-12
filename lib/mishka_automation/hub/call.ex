@@ -132,7 +132,14 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  defp room(caller, name) do
+  @doc """
+  Counts one call of `caller` against its calls a minute (step 1 of the moduledoc): `:ok`, or
+  `{:refused, {:slow_down, ms}}` once over, logged once a minute. `run/3` asks it first; a
+  code-mode script (`MishkaAutomation.Hub.Lua`) asks it for the script itself, and each tool the
+  script calls passes `run/3`, so a script of 200 calls counts 201.
+  """
+  @spec room(Caller.t(), String.t()) :: :ok | {:refused, {:slow_down, pos_integer()}}
+  def room(%Caller{} = caller, name) do
     key = "hub:calls:#{caller.client_id || caller.user.id}"
     limit = min(caller.calls_a_minute, SiteLimits.hub_calls(caller.site_id))
 
@@ -366,7 +373,14 @@ defmodule MishkaAutomation.Hub.Call do
     |> sunk()
   end
 
-  defp log(caller, name, outcome, facts) do
+  @doc """
+  Writes one row of the call log for `caller` (`MishkaAutomation.HubCall`), then hands it to the
+  sinks: what `run/3` does for every call, and `MishkaAutomation.Hub.Lua` for a script's own row.
+  `facts` may hold `:reason`, `:started` (a `System.monotonic_time/0`), `:args` (only short
+  scalar values are kept), `:answer` (redacted), `:card_id` and `:pending`.
+  """
+  @spec log(Caller.t(), String.t(), atom(), map()) :: {:ok, struct()} | {:error, term()}
+  def log(%Caller{} = caller, name, outcome, facts) do
     HubCall
     |> Ash.Changeset.for_create(
       :log,
