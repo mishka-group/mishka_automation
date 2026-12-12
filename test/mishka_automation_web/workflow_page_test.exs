@@ -859,12 +859,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=run-row] [data-testid=run-sandbox]")
     end
 
-    test "a run that starts while the tab is open comes in at the top, and the foot counts it",
+    test "a run that starts while the tab is open comes in at the top, and the page counts it",
          ctx do
       workflow = live!(ctx)
       run!(ctx, workflow, %{state: "succeeded"})
-      view = open(ctx.conn, workflow, "?tab=runs")
+      site_conn = narrow_conn(ctx.site, ["admin:dashboard:automation:*"])
+
+      view = open(site_conn, workflow, "?tab=runs")
       assert rows(view) == 1
+      assert has_element?(view, "[data-testid=record-tabs-runs-count]", "1")
 
       started = start_run!(%{workflow_id: workflow.id}, ctx.opts)
       render_async(view)
@@ -872,6 +875,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert rows(view) == 2
       assert has_element?(view, "[data-testid=run-row]", "##{started.number}")
       assert has_element?(view, "[data-testid=workflow-runs-foot]", "Showing the latest 2.")
+      assert has_element?(view, "[data-testid=record-tabs-runs-count]", "2")
     end
 
     test "a workflow that never ran has no row and no way to all its runs", ctx do

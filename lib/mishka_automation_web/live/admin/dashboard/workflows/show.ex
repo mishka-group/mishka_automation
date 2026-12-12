@@ -90,7 +90,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       )
       |> Windows.attach(start_over: :form_round, inline: ["workflow-settings"])
       |> Toast.attach()
-      |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &__MODULE__.refresh/1)
+      |> MishkaAutomationWeb.Live.tables(
+        &MishkaAutomationWeb.Live.none/1,
+        &__MODULE__.refresh/1,
+        halt: false
+      )
 
     {:ok, new_socket}
   end

@@ -70,16 +70,21 @@ defmodule MishkaAutomationWeb.Live do
   Follows `topics` (`LivePage.follow/3`), hands the page's gervaz tables their broadcasts
   (`MishkaGervaz.Table.Realtime.attach/1`) and holds them with the rest while the page is held:
   `refresh` is the page's own read of its counts, run once the held changes are applied.
+
+  A broadcast a table takes stops there, unless `halt: false`: then the page's `handle_info/2`
+  hears it too, for a page whose own head or numbers move with its tables' rows (the workflow's
+  runs, a step type's step runs). Its `LivePage.heard_row/4` then hands the table nothing twice.
   """
   @spec tables(
           Phoenix.LiveView.Socket.t(),
           (String.t() -> [String.t()]),
-          LivePage.refresh()
+          LivePage.refresh(),
+          keyword()
         ) :: Phoenix.LiveView.Socket.t()
-  def tables(socket, topics, refresh) when is_function(refresh, 1) do
+  def tables(socket, topics, refresh, opts \\ []) when is_function(refresh, 1) do
     socket
     |> attach_hook(:automation_live_hold, :handle_info, &hold_row(&1, &2, refresh))
-    |> MishkaGervaz.Table.Realtime.attach()
+    |> MishkaGervaz.Table.Realtime.attach(halt: Keyword.get(opts, :halt, true))
     |> LivePage.follow(topics)
   end
 
