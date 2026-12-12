@@ -14,37 +14,37 @@ grep -rn "# TODO" lib
 
 Every block of every dashboard page updates with no reload. Audit of 2026-12-12; each line is a block that still needs a reload.
 
-- [ ] **Control room:** connection health, people count and step type count; project names on the map. Follow `Topics.connections`, `Topics.members`, `Topics.projects` and a step type switch topic. `live/admin/dashboard/control/index.ex`
-- [ ] **Overview, One run, One workflow:** project renames (`Topics.projects`); One run also a workflow rename (`Topics.workflows`); Workflows list `also Project` in `__fragments/workflow_admin.ex`.
-- [ ] **Workflows list:** "Create your first workflow" banner and the New form's projects are read once (`choices`). Follow workflows and projects, read them again.
-- [ ] **One workflow › Settings:** site limits and card hours (follow `Store.topics`); "Last failures" (MemoryFailure) never refreshes.
-- [ ] **Templates:** the setup panel's "needs" does not follow connections.
-- [ ] **Decisions:** names of who may answer and workflow names (members, workflows topics).
-- [ ] **Trust:** request evidence and where the requests stand (Autonomy levels' status bar) do not follow runs, only workflows, level cards and the level history; month counts, risk asks and refusals do not follow step runs (`automation:step_run:<site>:created|updated`, now published).
-- [ ] **Projects:** the opened project's People drawer.
-- [ ] **Library and One step type:** a step type turned on or off (`automation:step_type_switch:<site>:changed` has no `Topics` function and no follower); Used by count and table (follow workflows); Hooks table (settings and plugin changes).
-- [ ] **One tool:** "Blocked by a rule" (follow `Topics.block_rules`).
-- [ ] **Settings:** side menu counts beyond `automation.*` keys; Roles part; Triggers part kind tiles; Channels part; Plugins, Pipeline and one plugin's Used by (mishka_installer sends no signal on install/stop); Connection page's Used by.
+- [ ] **Control room:** connection health, people count and step type count; project names on the map. Follow `Topics.connections`, `Topics.members`, `Topics.projects` and a step type switch topic. `live/admin/dashboard/control/index.ex` (#76)
+- [ ] **Overview, One run, One workflow:** project renames (`Topics.projects`); One run also a workflow rename (`Topics.workflows`); Workflows list `also Project` in `__fragments/workflow_admin.ex`. (#76)
+- [ ] **Workflows list:** "Create your first workflow" banner and the New form's projects are read once (`choices`). Follow workflows and projects, read them again. (#76)
+- [ ] **One workflow › Settings:** site limits and card hours (follow `Store.topics`); "Last failures" (MemoryFailure) never refreshes. (#76)
+- [ ] **Templates:** the setup panel's "needs" does not follow connections. (#76)
+- [ ] **Decisions:** names of who may answer and workflow names (members, workflows topics). (#76)
+- [ ] **Trust:** request evidence and where the requests stand (Autonomy levels' status bar) do not follow runs, only workflows, level cards and the level history; month counts, risk asks and refusals do not follow step runs (`automation:step_run:<site>:created|updated`, now published). (#76)
+- [ ] **Projects:** the opened project's People drawer. (#76)
+- [ ] **Library and One step type:** a step type turned on or off (`automation:step_type_switch:<site>:changed` has no `Topics` function and no follower); Used by count and table (follow workflows); Hooks table (settings and plugin changes). (#76)
+- [ ] **One tool:** "Blocked by a rule" (follow `Topics.block_rules`). (#76)
+- [ ] **Settings:** side menu counts beyond `automation.*` keys; Roles part; Triggers part kind tiles; Channels part; Plugins, Pipeline and one plugin's Used by (mishka_installer sends no signal on install/stop); Connection page's Used by. (#76)
 
 ## Workflows list
 
-- [ ] **Cost column:** the cost of a run, priced from the live version's steps. Real once runs record what their models and tools cost. `templates/workflow_parts.ex` `cost/1`
-- [ ] **Evals button** ("Evals: x of y pass"): counts sample eval cases. Real once eval suites exist. `workflow/sample.ex` `evals/1`; its link goes to the failing workflows until the suites page exists, `live/admin/dashboard/workflows/index.ex` `evals_path`
-- [ ] **Change the budget** (selection bar): opens nothing real yet. Needs a form that sets the budget of many workflows, once budgets are stored. `live/admin/dashboard/workflows/index.ex`
+- [ ] **Cost column:** the cost of a run, priced from the live version's steps. Real once runs record what their models and tools cost. `templates/workflow_parts.ex` `cost/1` (#28)
+- [ ] **Evals button** ("Evals: x of y pass"): counts sample eval cases. Real once eval suites exist. `workflow/sample.ex` `evals/1`; its link goes to the failing workflows until the suites page exists, `live/admin/dashboard/workflows/index.ex` `evals_path` (#28)
+- [ ] **Change the budget** (selection bar): opens nothing real yet. Needs a form that sets the budget of many workflows, once budgets are stored. `live/admin/dashboard/workflows/index.ex` (#28)
 
 ## One workflow
 
 ### Overview
 
-- [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. Real once those step types exist; then re-seed. `workflow/sample.ex` (stand-in kinds, `kind_does`)
-- [ ] **Prompt of an AI step.** Needs AI steps. `workflow/sample.ex` `prompt`
-- [ ] **Cost a run** tile and step costs. Needs runs and step runs that record their spend. `workflow/sample.ex` `run_cost`, `step_cost`, `cost_of`
-- [ ] **Budget this month** ("$x of $y"). Needs stored budgets and recorded spend. `workflow/sample.ex` `budget`
-- [ ] **What it uses:**
-  - [ ] **Skills:** linked to the Settings page until a Skill page exists. `workflow/sample.ex` `skills`
-  - [ ] **Models:** from the AI step's settings. `workflow/sample.ex` `models`
-  - [ ] **Knowledge:** linked to the Projects page until a Knowledge page exists. `workflow/sample.ex` `knowledge`
-- [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks`
+- [ ] **Step kinds** "AI step", "Coding agent", "Check": stand-ins read from the step's id. Real once those step types exist; then re-seed. `workflow/sample.ex` (stand-in kinds, `kind_does`) (#27)
+- [ ] **Prompt of an AI step.** Needs AI steps. `workflow/sample.ex` `prompt` (#27)
+- [ ] **Cost a run** tile and step costs. Needs runs and step runs that record their spend. `workflow/sample.ex` `run_cost`, `step_cost`, `cost_of` (#27)
+- [ ] **Budget this month** ("$x of $y"). Needs stored budgets and recorded spend. `workflow/sample.ex` `budget` (#27)
+- [ ] **What it uses:** (#27)
+  - [ ] **Skills:** linked to the Settings page until a Skill page exists. `workflow/sample.ex` `skills` (#27)
+  - [ ] **Models:** from the AI step's settings. `workflow/sample.ex` `models` (#27)
+  - [ ] **Knowledge:** linked to the Projects page until a Knowledge page exists. `workflow/sample.ex` `knowledge` (#27)
+- [ ] **Proof** (eval cases, checks on steps). Needs eval suites and recorded checks. `workflow/sample.ex` `suite`, `step_checks` (#27)
 
 ### Checks and evals tab
 
@@ -64,30 +64,30 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **Assistant tab, "Find one among the extensions":** hidden for now. The builder draws the link only when it is given an `install_path`, and nothing gives one yet. Real once an AI assistant extension and a page to pick one exist: pass that page and the permission that shows it. mishka_cms_builder `live/kind_assistant.ex` `empty/1`, `live/kind_chrome.ex` (#92 m9) Shown to users as "No assistant is connected" (the guide says so in section 9). Issue #19.
 - [ ] **A chat message start reads "By hand"** (the Library tile's tooltip and the trigger card's subtitle): no chat trigger type is registered, so `Design.trigger_text` falls back to "By hand" and no workflow starts from a chat message. The Audit now warns "No installed trigger type runs this start: it will not fire." Real once the channels plugin registers its chat trigger type (the same work as "A chat message" under Settings). `design.ex` `trigger_text/1`, `triggers/words.ex` (#46)
 - [ ] **A hand-made event of an extension has no field list or label of its own:** the picker reads every event from the compiled code (`MishkaInstaller.Event.Discovery`) and the core notifier's resource events (`Hooks.ResourceEvents`), so an event fired with a plain map (`blog:post:published`, the File seller's `order:paid`) shows words read from its key and no fields under "Only when" or Publish's `input.*` check, unless its extension describes it on `automation:trigger_events`. Real once the installer's catalog (mishka-group/mishka_installer#130) and the core's declared events (mishka-group/mishka_cms_core#182) ship; then `Hooks.ResourceEvents` goes too, and `Triggers.Taps` moves to the installer's own taps (mishka-group/mishka_installer#131). `triggers/events.ex`, `hooks/resource_events.ex`, `triggers/taps.ex` (#144; the File seller's part mishka-group/mishka_file_seller#83)
-- [ ] **A CMS event trigger cannot answer the code that fired it:** every event trigger runs in the background, and a `before_*` event is not offered at all. "Answer the caller" (a `delivery` option, a sync tap with a timeout and a fallback, an "Answer" step) runs only an in-memory workflow, and no in-memory run mode exists yet. Real once in-memory runs ship (#142). `triggers/events.ex` `options/2`, `triggers/taps.ex` (#146)
+- [ ] **A CMS event trigger cannot answer the code that fired it:** every event trigger runs in the background, and a `before_*` event is not offered at all. "Answer the caller" (a `delivery` option, a sync tap with a timeout and a fallback, an "Answer" step) runs only an in-memory workflow. In-memory runs exist (#142); the option itself is not built. `triggers/events.ex` `options/2`, `triggers/taps.ex` (#146)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
 
 ## Runs list and one run
 
-- [ ] **Cost** of a run and of each step. Needs recorded spend. `workflow/sample.ex` `run_cost`, `step_costs`
-- [ ] **Cost tab** of a step: model calls, tokens, tool calls, spend. `workflow/sample.ex` `spent`
-- [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget`
-- [ ] **What it read** link: goes to the Projects page until knowledge exists. `live/admin/dashboard/runs/show.ex` `read_link`
+- [ ] **Cost** of a run and of each step. Needs recorded spend. `workflow/sample.ex` `run_cost`, `step_costs` (#29, #57)
+- [ ] **Cost tab** of a step: model calls, tokens, tool calls, spend. `workflow/sample.ex` `spent` (#29, #57)
+- [ ] **Budget for this run** in Facts. Needs a per-run cap and recorded spend. `workflow/sample.ex` `run_budget` (#29, #57)
+- [ ] **What it read** link: goes to the Projects page until knowledge exists. `live/admin/dashboard/runs/show.ex` `read_link` (#29, #57)
 - [ ] **Runs of a deleted workflow stay on an open Runs list until a reload.** Deleting a workflow removes its runs in the database's cascade (`on_delete: :delete`), which broadcasts no Run `destroyed`, so a Runs page open in another tab keeps their rows until it reads again. Issue: [#164](https://github.com/mishka-group/mishka_automation/issues/164). `resources/__validations/may_delete.ex`
 
 - [ ] **Run and Wait states are not declared with AshStateMachine yet.** Workflow declares its moves in a `state_machine`; runs and cards still move theirs in the engine with `attribute_equals` validations and atomic updates. Engine work, planned first. Issue: [#166](https://github.com/mishka-group/mishka_automation/issues/166). `resources/run.ex`, `resources/wait.ex`
 
 ## Templates
 
-- [ ] **Usual cost** of a template. Needs recorded run costs of the workflows made from it. `workflow/sample.ex` `usual_cost`
+- [ ] **Usual cost** of a template. Needs recorded run costs of the workflows made from it. `workflow/sample.ex` `usual_cost` (#34)
 - [ ] **Describe what you want:** the AI assistant drafts a workflow from what a person writes; until it exists the button opens Start empty and carries the "Sample" chip. `hooks/templates_page.ex` (#19; the page #34)
 
 ## Decisions
 
-- [ ] **Card chips, evidence and risk**: the sample runs carry them in their input under `"card"` (with the title, subject, body and "Look at it" their steps leave empty; an Approval or Question step says those in its Setup, filled from the run). Real once AI steps write them as their output. `decisions/card.ex` `from_input/1`
-- [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1`
-- [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2`
-- [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex`
+- [ ] **Card chips, evidence and risk**: the sample runs carry them in their input under `"card"` (with the title, subject, body and "Look at it" their steps leave empty; an Approval or Question step says those in its Setup, filled from the run). Real once AI steps write them as their output. `decisions/card.ex` `from_input/1` (#30)
+- [ ] **Open the coding job:** drawn only when a card keeps a `job_path`, and no card does. Real once Automation has coding agents and their jobs. `decisions/parts.ex` `coding_job_path/1` (#30)
+- [ ] **Keep this as a lesson** (reject and changes windows): kept as `"lesson"` on the answer, and the answered sentence says so. Real once Checks and learning proposes lessons from it. `decisions/reject_form.ex`, `decisions/changes_form.ex`, `resources/__changes/keep_answer.ex` `then_text/2` (#30)
+- [ ] **Chat** as a place to send and answer cards (rules window, give window's "and in their chat"): not offered. Real once Automation has a chat channel. `decisions/rules_form.ex`, `decisions/give_form.ex` (#30)
 
 ## Autonomy levels
 
@@ -100,69 +100,69 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 
 ## Settings
 
-- [ ] **Model providers and their models** (Models and providers part, the Provider page, Add a provider): four sample providers with their models, addresses and keys. Real once the AI plugin offers its providers on an `automation:models` event. `settings/sample.ex` `providers/0`
-- [ ] **Which model does which job** (model, effort, fallback, calls today): sample jobs, saved per site as a stand-in. Real once the AI plugin reads a step's job from them. `settings/sample.ex` `jobs/0`, `settings/stand_ins.ex` `jobs/1`, `save_jobs/3`
-- [ ] **Model facts** (conformance test, prompt cache hits, refusals this week) and the Provider page's spend, calls, refusals and cache tiles and its Jobs that use it: sample numbers, each marked with the "Sample" chip. Real once the AI plugin keeps usage rows. `settings/sample.ex` `model_facts/0`
-- [ ] **Coding agent machines** ("1 machine is connected, 1 is idle"): a sample count. Real once the coding agents plugin pairs machines. `settings/sample.ex` `machines/0`
+- [ ] **Model providers and their models** (Models and providers part, the Provider page, Add a provider): four sample providers with their models, addresses and keys. Real once the AI plugin offers its providers on an `automation:models` event. `settings/sample.ex` `providers/0` (#31)
+- [ ] **Which model does which job** (model, effort, fallback, calls today): sample jobs, saved per site as a stand-in. Real once the AI plugin reads a step's job from them. `settings/sample.ex` `jobs/0`, `settings/stand_ins.ex` `jobs/1`, `save_jobs/3` (#31)
+- [ ] **Model facts** (conformance test, prompt cache hits, refusals this week) and the Provider page's spend, calls, refusals and cache tiles and its Jobs that use it: sample numbers, each marked with the "Sample" chip. Real once the AI plugin keeps usage rows. `settings/sample.ex` `model_facts/0` (#31)
+- [ ] **Coding agent machines** ("1 machine is connected, 1 is idle"): a sample count. Real once the coding agents plugin pairs machines. `settings/sample.ex` `machines/0` (#31)
 - [ ] **A chat message** (the Triggers part's sixth kind and its drawer): a stand-in card with 0 workflows. Real once the channels plugin registers its chat trigger type (#46). `triggers/words.ex` `kinds/0`
-- [ ] **Chat channels** (the part, its menu count): sample platforms. Real once the channels plugin offers them on an `automation:channels` event. `settings/sample.ex` `channels/0`
-- [ ] **Plugins still to come** (the rows with the Sample chip: AI, checks, channels and the rest): samples a site can switch, so the switch is ready when the package ships. Drop each one once its package registers on an automation event. `settings/sample.ex` `plugins/0`
-- [ ] **Hooks still to come** (pipeline rows with the Sample chip): the level gate is the engine's own act now (`automation.level_gate`, `engine/hooks.ex`). Left: the AI plugin's (budget gate, prompt, cost, fallback model) and the knowledge plugin's (notes, memory) come with the AI steps; running the checks, telling a channel, undoing the finished steps and asking a person when a step fails are not AI, but each needs a plugin the design does not spell out yet (check verdicts, a channel's sending, a way back for every step, the card a failure opens). Drop each one once its plugin registers on the step events. `settings/sample.ex` `hooks/0`
-- [ ] **Access keys and bots** (Who may use it counts): sample key and bot counts. Real once Automation issues keys and keeps bots. `settings/roles.ex`
-- [ ] **What a connection is for** (the Kind column of the connections list: Model provider, Chat channel, OAuth app, Webhook secret, HTTP key): read from the sample providers and channels by the connection's name. Real once the AI and channels plugins say which connections they sign in with. `settings/connection_cells.ex` `service/1`
-- [ ] **Test it** (Provider page): says what a test would do. Real once the AI plugin can test a provider. The Connection page's Test it is real: it asks the connection's address and keeps the result as a call. `live/admin/dashboard/settings/provider.ex`
-- [ ] **Add a model** (Provider page): a toast only. Real once the AI plugin adds a model after its conformance test. `live/admin/dashboard/settings/provider.ex`
-- [ ] **A model switched off, and what a model can do** (Provider page, Models tab and its drawer): the switch is saved per site as a stand-in no step reads yet; the "What it can do" chips are fixed words. Real once the AI plugin skips a model that is off and lists each model's abilities. `settings/stand_ins.ex` `set_model/5`, `live/admin/dashboard/settings/provider.ex` `model_can/0`
-- [ ] **Use it for a job** (Provider page, a model's row and drawer): opens the Models and providers part, where the job table changes a job's model. The design's own window (pick a job as cards, then its effort) comes with the AI plugin's jobs. `live/admin/dashboard/settings/provider.ex`
-- [ ] **A provider's limits and the settings of the plugins still to come** (the Sample plugins): saved per site as stand-ins nothing reads yet, except the Autonomy levels plugin's (runs, runs in a row and drop), which `Workflow.Trust.rule/1` reads. An installed plugin declares its own and reads them (`Settings.PluginSettings`). Real once the AI plugin and each sample plugin ship and read theirs. `settings/stand_ins.ex` `save_provider_limits/4`, `save_plugin_settings/4`
-- [ ] **Revisit, owner's choice for now:** the Limits part keeps two rows the design does not show ("Starts in one workflow", "Count time waiting for a person"), because the engine obeys both; and "A chat message" stays among the trigger kinds while the `:chat` feature is off, as the design shows it, although Settings hides a part that is off. Decide both when the channels plugin and the design's limits are settled. `settings/site_limits.ex`, `triggers/words.ex` `kinds/0`
-- [ ] **Limit rows with no reader yet** (rounds in an agent step, fix rounds, eval results and removed cases, hub calls a minute): saved and checked, not yet obeyed. Real once the AI plugin, the checks plugin and the MCP hub read them. `settings/site_limits.ex`
+- [ ] **Chat channels** (the part, its menu count): sample platforms. Real once the channels plugin offers them on an `automation:channels` event. `settings/sample.ex` `channels/0` (#31)
+- [ ] **Plugins still to come** (the rows with the Sample chip: AI, checks, channels and the rest): samples a site can switch, so the switch is ready when the package ships. Drop each one once its package registers on an automation event. `settings/sample.ex` `plugins/0` (#31)
+- [ ] **Hooks still to come** (pipeline rows with the Sample chip): the level gate is the engine's own act now (`automation.level_gate`, `engine/hooks.ex`). Left: the AI plugin's (budget gate, prompt, cost, fallback model) and the knowledge plugin's (notes, memory) come with the AI steps; running the checks, telling a channel, undoing the finished steps and asking a person when a step fails are not AI, but each needs a plugin the design does not spell out yet (check verdicts, a channel's sending, a way back for every step, the card a failure opens). Drop each one once its plugin registers on the step events. `settings/sample.ex` `hooks/0` (#31)
+- [ ] **Access keys and bots** (Who may use it counts): sample key and bot counts. Real once Automation issues keys and keeps bots. `settings/roles.ex` (#31)
+- [ ] **What a connection is for** (the Kind column of the connections list: Model provider, Chat channel, OAuth app, Webhook secret, HTTP key): read from the sample providers and channels by the connection's name. Real once the AI and channels plugins say which connections they sign in with. `settings/connection_cells.ex` `service/1` (#31)
+- [ ] **Test it** (Provider page): says what a test would do. Real once the AI plugin can test a provider. The Connection page's Test it is real: it asks the connection's address and keeps the result as a call. `live/admin/dashboard/settings/provider.ex` (#31)
+- [ ] **Add a model** (Provider page): a toast only. Real once the AI plugin adds a model after its conformance test. `live/admin/dashboard/settings/provider.ex` (#31)
+- [ ] **A model switched off, and what a model can do** (Provider page, Models tab and its drawer): the switch is saved per site as a stand-in no step reads yet; the "What it can do" chips are fixed words. Real once the AI plugin skips a model that is off and lists each model's abilities. `settings/stand_ins.ex` `set_model/5`, `live/admin/dashboard/settings/provider.ex` `model_can/0` (#31)
+- [ ] **Use it for a job** (Provider page, a model's row and drawer): opens the Models and providers part, where the job table changes a job's model. The design's own window (pick a job as cards, then its effort) comes with the AI plugin's jobs. `live/admin/dashboard/settings/provider.ex` (#31)
+- [ ] **A provider's limits and the settings of the plugins still to come** (the Sample plugins): saved per site as stand-ins nothing reads yet, except the Autonomy levels plugin's (runs, runs in a row and drop), which `Workflow.Trust.rule/1` reads. An installed plugin declares its own and reads them (`Settings.PluginSettings`). Real once the AI plugin and each sample plugin ship and read theirs. `settings/stand_ins.ex` `save_provider_limits/4`, `save_plugin_settings/4` (#31)
+- [ ] **Revisit, owner's choice for now:** the Limits part keeps two rows the design does not show ("Starts in one workflow", "Count time waiting for a person"), because the engine obeys both; and "A chat message" stays among the trigger kinds while the `:chat` feature is off, as the design shows it, although Settings hides a part that is off. Decide both when the channels plugin and the design's limits are settled. `settings/site_limits.ex`, `triggers/words.ex` `kinds/0` (#31)
+- [ ] **Limit rows with no reader yet** (rounds in an agent step, fix rounds, eval results and removed cases, hub calls a minute): saved and checked, not yet obeyed. Real once the AI plugin, the checks plugin and the MCP hub read them. `settings/site_limits.ex` (#31)
 
 ## Library
 
-- [ ] **How one step is put together** (the AI step and its five parts): a sample step. Real once AI steps exist and the Library draws one of the site's. `library/sample.ex` `anatomy/0`, `library/parts.ex` `anatomy/1`
-- [ ] **Skills** (the cards, their categories, loads and New skill): eleven sample skills; New skill and a card say so in a toast. Real once the skills plugin lists the site's skill folders and how often each loads. `library/sample.ex` `skills/0`, `categories/0`, `live/admin/dashboard/library/index.ex`
-- [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex`
-- [ ] **Who else calls a tool** (the tool page's "One thing, used three ways", its AI step and bot row): sample counts of AI steps and bots by the tool's name, under the part's "Sample" chip. A tool's numbers, bars, calls and Used by are real, from the workflow steps that call it (`MishkaAutomation.Tools.Use`); AI steps, bots and the MCP hub add their calls there once they exist. `library/sample.ex` `ai_callers/1`
-- [ ] **One thing, used three ways** (the tool page's hub group): a sample group by its name. Real once the MCP hub groups the tools. Its third row's Open the hub is a toast until the hub has a page. `library/sample.ex` `hub_group/1`, `live/admin/dashboard/library/tool.ex` `handle_event("hub", ...)`
-- [ ] **Kept safe by the hub** (tool page, Policy tab): titled "Kept safe" and lists only what holds today (the permission a caller needs, a change that asks why when it loosens and is kept in the activity log, whether the tool is locked). Real once the MCP hub enforces the rest: it lets a master lock a tool for all sites in Settings and gives each call an idempotency key. Then the panel takes the design's title and rows. `live/admin/dashboard/library/tool.ex` `policy/1`
-- [ ] **Try it** (tool page): a toast only. Real once the MCP hub can call a tool once, as a dry run or for real. `live/admin/dashboard/library/tool.ex`
-- [ ] **Connect a tool server**: a toast only. Real once the MCP hub connects outside servers. `live/admin/dashboard/library/index.ex`
+- [ ] **How one step is put together** (the AI step and its five parts): a sample step. Real once AI steps exist and the Library draws one of the site's. `library/sample.ex` `anatomy/0`, `library/parts.ex` `anatomy/1` (#35)
+- [ ] **Skills** (the cards, their categories, loads and New skill): eleven sample skills; New skill and a card say so in a toast. Real once the skills plugin lists the site's skill folders and how often each loads. `library/sample.ex` `skills/0`, `categories/0`, `live/admin/dashboard/library/index.ex` (#35)
+- [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex` (#35)
+- [ ] **Who else calls a tool** (the tool page's "One thing, used three ways", its AI step and bot row): sample counts of AI steps and bots by the tool's name, under the part's "Sample" chip. A tool's numbers, bars, calls and Used by are real, from the workflow steps that call it (`MishkaAutomation.Tools.Use`); AI steps, bots and the MCP hub add their calls there once they exist. `library/sample.ex` `ai_callers/1` (#35)
+- [ ] **One thing, used three ways** (the tool page's hub group): a sample group by its name. Real once the MCP hub groups the tools. Its third row's Open the hub is a toast until the hub has a page. `library/sample.ex` `hub_group/1`, `live/admin/dashboard/library/tool.ex` `handle_event("hub", ...)` (#35)
+- [ ] **Kept safe by the hub** (tool page, Policy tab): titled "Kept safe" and lists only what holds today (the permission a caller needs, a change that asks why when it loosens and is kept in the activity log, whether the tool is locked). Real once the MCP hub enforces the rest: it lets a master lock a tool for all sites in Settings and gives each call an idempotency key. Then the panel takes the design's title and rows. `live/admin/dashboard/library/tool.ex` `policy/1` (#35)
+- [ ] **Try it** (tool page): a toast only. Real once the MCP hub can call a tool once, as a dry run or for real. `live/admin/dashboard/library/tool.ex` (#35)
+- [ ] **Connect a tool server**: a toast only. Real once the MCP hub connects outside servers. `live/admin/dashboard/library/index.ex` (#35)
 
 ## People
 
 The people, their roles, what they made, the runs they started, the cards they answered and the cards waiting for them, their level changes and versions, what they may do, Give access, a role's Edit, Remove from Automation and Give the roles back (each with Undo) read and write real data. The rest is drawn from samples, each block marked with the "Sample" chip:
 
-- [ ] **Spend and budgets** (the Spend column, the person's Spend tile and Usage this month with its days, the steps on their own agent): sample numbers made from the person's id and their real runs. Real once the AI steps plugin keeps usage rows and budgets are stored per person. `people/sample.ex` `spend/1`, `usage/1`
-- [ ] **Change the budget** (one person's page and Usage this month's Change): hidden until budgets exist. Show them again with the budget form, once budgets are stored per person. `live/admin/dashboard/people/show.ex` page head, `people/parts.ex` `usage/1`
-- [ ] **Median answer time** (one person's Answers in tile): read from the cards they answered in memory. Move it into one SQL `percentile_cont` once the deck keeps many answers per person. `lib/mishka_automation_web/people/page.ex` `answer_time/2`
-- [ ] **Bots as accounts** (the top number, "Bots act as accounts", "Bots they answer for"): sample bots whose owners are the table's people in turn. Real once Automation has bots with an owner. `people/sample.ex` `bot_count/0`, `bots/1`, `bots_of/2`
-- [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1`
-- [ ] **Counts of the People list in SQL** (the stats, "Cards waiting · on N people" and each row's waiting count): `Page.top/2` reads every person, every role and every open card of the site and matches cards to people in memory on each live refresh (at most every 2 s). Fine for a few hundred people; for thousands, count in SQL (aggregates on the roster) and read only the rows shown. `lib/mishka_automation_web/people/page.ex` `top/2`, `lib/mishka_automation/people/roster.ex` `waiting/1`, `waits_for?/3`
-- [ ] **Bots and notes in Made**: the Made column and the Made by them tab list workflows only; the design's bot and note chips wait for bots and notes. `people/parts.ex` `made_chips/1`
+- [ ] **Spend and budgets** (the Spend column, the person's Spend tile and Usage this month with its days, the steps on their own agent): sample numbers made from the person's id and their real runs. Real once the AI steps plugin keeps usage rows and budgets are stored per person. `people/sample.ex` `spend/1`, `usage/1` (#32)
+- [ ] **Change the budget** (one person's page and Usage this month's Change): hidden until budgets exist. Show them again with the budget form, once budgets are stored per person. `live/admin/dashboard/people/show.ex` page head, `people/parts.ex` `usage/1` (#32)
+- [ ] **Median answer time** (one person's Answers in tile): read from the cards they answered in memory. Move it into one SQL `percentile_cont` once the deck keeps many answers per person. `lib/mishka_automation_web/people/page.ex` `answer_time/2` (#32)
+- [ ] **Bots as accounts** (the top number, "Bots act as accounts", "Bots they answer for"): sample bots whose owners are the table's people in turn. Real once Automation has bots with an owner. `people/sample.ex` `bot_count/0`, `bots/1`, `bots_of/2` (#32)
+- [ ] **Own agent**: a sample paired machine. Real once the coding agents plugin pairs machines with a person. `people/sample.ex` `agent/1` (#32)
+- [ ] **Counts of the People list in SQL** (the stats, "Cards waiting · on N people" and each row's waiting count): `Page.top/2` reads every person, every role and every open card of the site and matches cards to people in memory on each live refresh (at most every 2 s). Fine for a few hundred people; for thousands, count in SQL (aggregates on the roster) and read only the rows shown. `lib/mishka_automation_web/people/page.ex` `top/2`, `lib/mishka_automation/people/roster.ex` `waiting/1`, `waits_for?/3` (#32)
+- [ ] **Bots and notes in Made**: the Made column and the Made by them tab list workflows only; the design's bot and note chips wait for bots and notes. `people/parts.ex` `made_chips/1` (#32)
 
 ## Overview
 
 The band's workflows, runs now, runs today, failed today and cards waiting, the floor with its chips and groups, the failing callout, the pulse with its tiles, Waiting on you, the workflow lanes, the Trust ladder and its notes read real data, each a link to its page filtered. The rest is drawn from samples, each block marked with the "Sample" chip:
 
-- [ ] **Spend this month** (the band's last tile): a sample month built on Trust's sample budget. Real once the AI steps plugin keeps usage rows and the site budget is stored. `overview/sample.ex` `month/1`
-- [ ] **Fuel for the month** (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts): the same sample month. Real with the spend above. `overview/sample.ex` `month/1`, `overview/parts.ex` `fuel/1`
-- [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1`
-- [ ] **Cost a run** (the lanes' cost column): the Workflows list's priced stand-in, `templates/workflow_parts.ex` `cost/1`, real with the Workflows list's cost column above.
-- [ ] **Dropped after failed checks** (the Trust ladder's note): says the drops of today made by nobody, the ones Trust records now: a raise that ended and runs failed in a row. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1`
+- [ ] **Spend this month** (the band's last tile): a sample month built on Trust's sample budget. Real once the AI steps plugin keeps usage rows and the site budget is stored. `overview/sample.ex` `month/1` (#27)
+- [ ] **Fuel for the month** (spent, cap, the day line, the projection and the Models, Tools and Coding agents parts): the same sample month. Real with the spend above. `overview/sample.ex` `month/1`, `overview/parts.ex` `fuel/1` (#27)
+- [ ] **Bots on duty** (four teams, their role bots, who is awake and what they spent): sample teams. Real once Automation has bots. `overview/sample.ex` `teams/0`; **All teams** opens People until the Bots page exists, `overview/parts.ex` `bots/1` (#27)
+- [ ] **Cost a run** (the lanes' cost column): the Workflows list's priced stand-in, `templates/workflow_parts.ex` `cost/1`, real with the Workflows list's cost column above. (#27)
+- [ ] **Dropped after failed checks** (the Trust ladder's note): says the drops of today made by nobody, the ones Trust records now: a raise that ended and runs failed in a row. Real wording of the design once checks can drop a level. `overview/parts.ex` `ladder/1` (#27)
 
 ## Control room
 
 The vital signs of runs now (with the site's places for them), runs today and of the last minute, and the cards waiting for you, the map's triggers, projects, workflows, engine, connections, decisions, trust levels and people, the log of every run's lines with its levels, sources, search, bars and live tail, and the trace of a run (its steps, tries, waits, held time and connection calls) read real data. The rest is drawn from samples, each marked with the "Sample" chip:
 
-- [ ] **Model calls a minute** and **Tool calls a minute** (two vital signs, their tokens and slow calls): samples. Real once the AI steps plugin keeps usage rows and the MCP hub records its calls. `control/sample.ex` `model_calls/0`, `tool_calls/0`
-- [ ] **Spend this month** (the last vital sign, its line of the last two minutes too) and the map's **Budgets** box: the Overview's sample month. Real with the Overview's spend and the AI steps plugin's usage rows. `control/sample.ex` `month/0`
-- [ ] **Teams** and **Coding agents** (the map's Done by column, their bots and machines): samples. Real once Automation has bots and coding agents. `control/sample.ex` `done_by/0`
-- [ ] **Models**, **MCP hub**, **Skills** and **Knowledge** (the map's Uses column): samples. Real once the AI plugins add them. `control/sample.ex` `uses/0`
-- [ ] **Checks** and **Evals** (the map's Guarded by column): samples. Real once the checks plugin records them. `control/sample.ex` `guards/0`
-- [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1`
-- [ ] **The Models, Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line. `run/log.ex`
-- [ ] **A trace's tokens and cost**: the trace's chips are the design's (Started, Took against the workflow's usual time, Steps, Calls, Tokens, Cost, Project, Level); Tokens and Cost are samples until the AI steps plugin keeps usage rows. `control/sample.ex` `trace_usage/1`
+- [ ] **Model calls a minute** and **Tool calls a minute** (two vital signs, their tokens and slow calls): samples. Real once the AI steps plugin keeps usage rows and the MCP hub records its calls. `control/sample.ex` `model_calls/0`, `tool_calls/0` (#79)
+- [ ] **Spend this month** (the last vital sign, its line of the last two minutes too) and the map's **Budgets** box: the Overview's sample month. Real with the Overview's spend and the AI steps plugin's usage rows. `control/sample.ex` `month/0` (#79)
+- [ ] **Teams** and **Coding agents** (the map's Done by column, their bots and machines): samples. Real once Automation has bots and coding agents. `control/sample.ex` `done_by/0` (#79)
+- [ ] **Models**, **MCP hub**, **Skills** and **Knowledge** (the map's Uses column): samples. Real once the AI plugins add them. `control/sample.ex` `uses/0` (#79)
+- [ ] **Checks** and **Evals** (the map's Guarded by column): samples. Real once the checks plugin records them. `control/sample.ex` `guards/0` (#79)
+- [ ] **Channels** (the design's chat channels under Starts from): left out, Automation has no channels yet; the Chat trigger stands for them. `control/map.ex` `triggers/1` (#79)
+- [ ] **The Models, Tools, Checks, Channels and Coding agents chips** of the log count nothing until a plugin writes those kinds of line. `run/log.ex` (#79)
+- [ ] **A trace's tokens and cost**: the trace's chips are the design's (Started, Took against the workflow's usual time, Steps, Calls, Tokens, Cost, Project, Level); Tokens and Cost are samples until the AI steps plugin keeps usage rows. `control/sample.ex` `trace_usage/1` (#79)
 - [ ] **Alerts to Slack or Telegram**: an alert goes to the bell, a decision card or a target a plugin adds; no channel plugin adds a chat yet, so the form offers none until one delivers on `"automation:alert:deliver"` (#46, #52). `alert/deliver.ex` `targets/0`
 
 - [ ] **Memory caps are a node's own:** on a cluster a site's real memory cap is its cap times the nodes its starts reach. `memory/admission.ex` (#159)
