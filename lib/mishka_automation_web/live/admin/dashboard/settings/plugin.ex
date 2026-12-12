@@ -482,7 +482,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           </Components.chip>
           <Components.sample_chip
             :if={@plugin[:sample?]}
-            title={gettext("This plugin is still to come; what it shows is a sample.")}
+            title={sample_title(@plugin)}
           />
         </:pill>
         <:sub>{head_sub(@plugin)}</:sub>
@@ -1017,12 +1017,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp head_sub(%{adds: adds}),
     do: adds <> ". " <> gettext("A plugin of Automation: it can be switched off for this site.")
 
+  defp sample_title(%{settings_live?: true}),
+    do: gettext("Its settings are real and the engine applies them; the rest is a sample.")
+
+  defp sample_title(_plugin),
+    do: gettext("This plugin is still to come; what it shows is a sample.")
+
   defp settings_sub(%{settings: []}), do: gettext("This plugin has nothing to set here.")
 
   defp settings_sub(%{sample?: true, settings_live?: true}),
     do:
       gettext(
-        "The engine reads these on this site already, though the plugin is still to come. A change applies from the next run."
+        "The engine of Automation applies these on this site now. A change applies from the next run."
       )
 
   defp settings_sub(_plugin),

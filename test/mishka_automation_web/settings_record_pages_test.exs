@@ -572,7 +572,13 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.site_conn, path)
       render_async(view)
 
-      assert has_element?(view, "[data-testid=plugin-settings]", "The engine reads these")
+      assert has_element?(
+               view,
+               "[data-testid=plugin-settings]",
+               "The engine of Automation applies these on this site now."
+             )
+
+      refute render(view) =~ "the plugin is still to come"
       assert has_element?(view, "[data-testid=plugin-setting]", "failed runs in a row")
       assert has_element?(view, "[data-testid=plugin-settings]", "spread over at least")
       assert has_element?(view, "[data-testid=plugin-settings]", "nobody answers closes after")

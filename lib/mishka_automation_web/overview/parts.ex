@@ -332,7 +332,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
               :if={@hidden_groups > @next_groups}
               class={[Components.mono_font(), "text-[10.5px] font-medium text-[#6f6d68]"]}
             >
-              {gettext("%{count} left", count: number(@hidden_groups))}
+              {ngettext("of 1 hidden group", "of %{count} hidden groups", @hidden_groups,
+                count: number(@hidden_groups)
+              )}
             </span>
           </button>
         </div>

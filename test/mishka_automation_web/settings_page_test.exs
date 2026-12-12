@@ -81,6 +81,11 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
     render_async(view)
     assert has_element?(view, "[data-testid=settings-menu-connections-count]")
 
+    assert has_element?(
+             view,
+             ~s{[data-testid=settings-levels][href="/admin/dashboard/automation/settings/plugins/mishka_automation_trust?tab=settings"]}
+           )
+
     ref = watch_telemetry([MishkaAutomationWeb.PageRead.failed_event()])
     rename!("mishka_automation_connections", "mishka_automation_connections_gone")
 

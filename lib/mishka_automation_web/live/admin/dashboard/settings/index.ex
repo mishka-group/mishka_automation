@@ -343,11 +343,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
           </Components.action_button>
           <Components.action_button
             icon="shield"
-            navigate={Routes.trust_path()}
+            navigate={Routes.plugin_path("mishka_automation_trust", "settings")}
             class="h-10"
             data-testid="settings-levels"
           >
-            {gettext("Levels and budgets")}
+            {gettext("Level settings")}
           </Components.action_button>
         </:actions>
       </Components.page_head>

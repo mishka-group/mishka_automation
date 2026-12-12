@@ -826,7 +826,8 @@ defmodule MishkaAutomation.Settings.Sample do
         page: :workflows,
         settings_live?: true,
         gives: [
-          {gettext("Hooks"), gettext("Level gate: may it run alone? (before)")},
+          {gettext("Hooks"),
+           gettext("Level gate: may it run alone? (before), run by the engine of Automation")},
           {gettext("Other"),
            gettext(
              "The ledger of every outside action, the list of actions that are never allowed"
