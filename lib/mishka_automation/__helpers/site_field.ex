@@ -16,8 +16,10 @@ defmodule MishkaAutomation.Helpers.SiteField do
 
   @doc """
   Whether the page handed the form its site (a site admin's own, or the site a master opened the
-  form from), so the picker shows it and cannot change it.
+  form from), so the picker shows it and cannot change it. A master on All sites hands no site
+  (`site_id: nil`), and picks one in the form.
   """
   @spec handed?(map()) :: boolean()
-  def handed?(state), do: Map.has_key?(state.defaults || %{}, :site_id)
+  def handed?(%{defaults: %{site_id: site_id}}) when is_binary(site_id), do: true
+  def handed?(_state), do: false
 end

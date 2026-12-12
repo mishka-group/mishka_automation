@@ -654,6 +654,15 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert %{role: :runner} = member(ctx, holder)
     end
 
+    test "a form's site is handed only when the page names one: a master on All sites picks it" do
+      assert MishkaAutomation.Helpers.SiteField.handed?(%{
+               defaults: %{site_id: Ash.UUID.generate()}
+             })
+
+      refute MishkaAutomation.Helpers.SiteField.handed?(%{defaults: %{site_id: nil}})
+      refute MishkaAutomation.Helpers.SiteField.handed?(%{defaults: nil})
+    end
+
     test "a role's Edit draws \"May raise a workflow up to\" with no empty choice", ctx do
       holder = person!(ctx, :publisher, true)
       view = open(as(ctx.admin), @path <> "/" <> holder.id)
@@ -668,6 +677,14 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
         |> Enum.map(&(&1 |> LazyHTML.attribute("value") |> List.first()))
 
       assert choices == ["0", "2", "3", "4"]
+    end
+
+    test "Activity on All sites reads every site's entries with their workflow's name", ctx do
+      runner = person!(ctx, :runner, true)
+      start_run!(%{workflow_id: ctx.workflow.id}, actor: runner, tenant: ctx.site.id)
+
+      assert %{entries: [entry]} = Page.activity(%{id: runner.id}, nil, "all", 0)
+      assert entry.text =~ ctx.workflow.name
     end
 
     test "Activity reads the same 30 days its counts do, each entry with a readable reference",

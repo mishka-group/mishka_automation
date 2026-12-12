@@ -656,6 +656,14 @@ defmodule MishkaAutomationWeb.People.Page do
   defp read(nil, action), do: [action: action, authorize?: false, tenant: nil]
   defp read(site_id, _action), do: [authorize?: false, tenant: site_id]
 
+  defp workflow_name(nil) do
+    MishkaAutomation.Workflow
+    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
+    |> Ash.Query.select([:id, :name])
+  end
+
+  defp workflow_name(_site_id), do: [:name]
+
   ## Activity
 
   @kinds ~w(all card change run)
@@ -725,7 +733,7 @@ defmodule MishkaAutomationWeb.People.Page do
   defp source(:level, id, site_id, take, {since, now}) do
     LevelChange
     |> Ash.Query.filter(by_id == ^id and kind != :created and inserted_at >= ^since)
-    |> Ash.Query.load(workflow: [:name])
+    |> Ash.Query.load(workflow: workflow_name(site_id))
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.limit(take)
     |> Ash.read!(read(site_id, :master_ledger))
@@ -750,7 +758,7 @@ defmodule MishkaAutomationWeb.People.Page do
     Version
     |> Ash.Query.filter(published_by_id == ^id and published_at >= ^since)
     |> Ash.Query.select([:id, :number, :workflow_id, :published_at, :note])
-    |> Ash.Query.load(workflow: [:name])
+    |> Ash.Query.load(workflow: workflow_name(site_id))
     |> Ash.Query.sort(published_at: :desc, id: :desc)
     |> Ash.Query.limit(take)
     |> Ash.read!(read(site_id, :read_any))
@@ -777,7 +785,7 @@ defmodule MishkaAutomationWeb.People.Page do
     Run
     |> Ash.Query.filter(started_by_id == ^id and inserted_at >= ^since)
     |> Ash.Query.select([:id, :number, :workflow_id, :inserted_at, :state, :sandbox])
-    |> Ash.Query.load(workflow: [:name])
+    |> Ash.Query.load(workflow: workflow_name(site_id))
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.limit(take)
     |> Ash.read!(read(site_id, :read_any))
