@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
   # The settings cache is the node's, and the builder's editor sessions are named processes.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaCmsBuilder.{EditorSession, HistoryEvent}
@@ -115,6 +115,20 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
 
       found = without |> caller(ctx.site.id) |> Catalog.find("content", "page")
       refute Enum.any?(found, &String.starts_with?(&1.name, "runtime:page"))
+    end
+  end
+
+  test "a tool that writes a page in one language takes the language and says so", ctx do
+    caller = caller(ctx.master, ctx.site.id)
+
+    for name <-
+          ~w(runtime:page:create runtime:page:update runtime:page_draft:create runtime:page_draft:update) do
+      {:ok, tool} = Catalog.describe(caller, "content", name)
+      language = Tool.schema(tool)["properties"]["input"]["properties"]["language"]
+
+      assert %{"description" => described} = language, "#{name} takes no language"
+      assert described =~ ~r/language/i
+      assert tool.summary =~ ~r/language/i, "#{name} does not say it takes a language"
     end
   end
 
