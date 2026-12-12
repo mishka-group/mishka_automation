@@ -1715,6 +1715,17 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                "[data-testid=workflow-delete][phx-value-id='#{waits.id}'][data-may=now]"
              )
 
+      assert has_element?(admin_view, "[data-testid=archived-sub]", "you can delete it at once")
+
+      {:error, {:live_redirect, %{to: to}}} =
+        admin_view
+        |> element("[data-testid=archived-name][href$='#{waits.id}']", "Ran twice")
+        |> render_click()
+
+      assert to == "/admin/dashboard/automation/workflows/#{waits.id}"
+      {:ok, page, _html} = live(log_in(build_conn_for_host(), ctx.admin), to)
+      assert render(page) =~ "Ran twice"
+
       view = open(log_in(build_conn_for_host(), editor), @path <> "?scope=archived")
       assert has_element?(view, "[data-testid=archived-sub]", "deleted 90 days later")
 

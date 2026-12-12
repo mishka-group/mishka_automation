@@ -410,7 +410,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     days = actor |> Map.get(:site_id) |> MayDelete.days()
 
     rest =
-      case MishkaAutomation.Scope.master?(actor) do
+      case MayDelete.skips_wait?(actor) do
         true ->
           ngettext(
             "One with runs can be deleted 1 day later; you can delete it at once, with its runs.",
@@ -470,7 +470,13 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     >
       <span class={[Components.card_mode(:cell), Components.card_mode(:wide)]}>
         <Components.card_label>{gettext("Workflow")}</Components.card_label>
-        <span class="block text-[13.5px] font-bold text-[#17161a]">{@record.name}</span>
+        <.link
+          navigate={"/admin/dashboard/automation/workflows/" <> @record.id}
+          class="block text-[13.5px] font-bold text-[#17161a] no-underline hover:underline"
+          data-testid="archived-name"
+        >
+          {@record.name}
+        </.link>
         <span class="block text-[11.5px] font-medium text-[#6f6d68]">{@sub}</span>
       </span>
       <span class={["text-xs font-medium text-[#6f6d68]", Components.card_mode(:cell)]}>
