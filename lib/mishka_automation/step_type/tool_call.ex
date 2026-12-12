@@ -20,7 +20,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
       names) and calls the tool only once it is approved; refused, the step ends `rejected`;
     * "Without asking" calls it at once.
 
-  The call runs as the run's person on the run's site (`actor`, `tenant`), so the CMS's policies
+  The call runs through `MishkaAutomation.Tools.Run`, the path the MCP hub takes too, as the
+  run's person on the run's site (`actor`, `tenant`), so the CMS's policies
   hold for it as for them, and carries the run's origin (`MishkaAutomation.Engine.Origin.opts/2`),
   so the CMS event it fires does not start its own workflow again. It says it may change the
   tool's resource (`writes_for/1`), which the Audit's `trigger_loop` reads. Its output is the
@@ -49,12 +50,11 @@ defmodule MishkaAutomation.StepType.ToolCall do
     failures: ["rejected"],
     settings: MishkaAutomation.StepType.ToolCall.Settings
 
-  require Ash.Query
-
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.{Helpers, Human, Made}
   alias MishkaAutomation.Tools
+  alias MishkaAutomation.Tools.Run
   alias MishkaAutomation.Triggers.Events
 
   defmodule Settings do
@@ -191,80 +191,13 @@ defmodule MishkaAutomation.StepType.ToolCall do
     args = Helpers.filled(settings.args, data)
     opts = Origin.opts(context, tenant: context[:site_id], actor: context[:actor])
 
-    case Ash.Resource.Info.action(tool.resource, tool.action) do
-      %{type: :read} -> tool |> read(args, opts, bounds(settings, data)) |> answered(tool)
-      %{type: type} -> type |> called(tool, args, opts) |> answered(tool)
-      nil -> refused(gettext("The tool %{name} has no action to call.", name: tool.name))
-    end
+    tool
+    |> Run.call(args, opts, bounds(settings, data))
+    |> answered(tool)
   end
 
   defp bounds(settings, data),
     do: %{since: Helpers.written(settings.since, data), limit: settings.limit || 50}
-
-  # A read hands on at most `limit` records; one more is read to tell whether there are more,
-  # and only then are they counted.
-  defp read(tool, args, opts, %{limit: limit} = bounds) do
-    query = Ash.Query.for_read(tool.resource, tool.action, args, opts)
-
-    with {:ok, query} <- since(query, tool.resource, bounds.since),
-         {:ok, read} <- query |> Ash.Query.limit(limit + 1) |> Ash.read(opts) do
-      read |> listed() |> counted(query, limit, opts)
-    end
-  end
-
-  # A read action whose pagination is required answers a page.
-  defp listed(%{results: records}) when is_list(records), do: records
-  defp listed(records), do: records
-
-  defp since(query, _resource, ""), do: {:ok, query}
-
-  defp since(query, resource, text) do
-    with {:ok, at, _offset} <- DateTime.from_iso8601(text),
-         %{} <- Ash.Resource.Info.attribute(resource, :inserted_at) do
-      {:ok, Ash.Query.filter(query, inserted_at >= ^at)}
-    else
-      nil ->
-        {:error,
-         gettext("This tool's records keep no time they were made, so Since cannot be used.")}
-
-      {:error, _bad} ->
-        {:error, gettext("Since is not a time: %{since}", since: text)}
-    end
-  end
-
-  defp counted(records, _query, limit, _opts) when length(records) <= limit,
-    do: {:ok, {:read, records, length(records)}}
-
-  defp counted(records, query, limit, opts) do
-    with {:ok, count} <- Ash.count(query, opts),
-         do: {:ok, {:read, Enum.take(records, limit), count}}
-  end
-
-  defp called(:create, tool, args, opts),
-    do: tool.resource |> Ash.Changeset.for_create(tool.action, args, opts) |> Ash.create(opts)
-
-  defp called(:action, tool, args, opts),
-    do:
-      tool.resource
-      |> Ash.ActionInput.for_action(tool.action, args, opts)
-      |> Ash.run_action(opts)
-
-  defp called(type, tool, args, opts) when type in [:update, :destroy] do
-    {id, args} = Map.pop(args, "id")
-
-    with {:ok, record} <- Ash.get(tool.resource, id, opts) do
-      changed(type, record, tool.action, args, opts)
-    end
-  end
-
-  defp changed(:update, record, action, args, opts),
-    do: record |> Ash.Changeset.for_update(action, args, opts) |> Ash.update(opts)
-
-  defp changed(:destroy, record, action, args, opts),
-    do:
-      record
-      |> Ash.Changeset.for_destroy(action, args, opts)
-      |> Ash.destroy(Keyword.put(opts, :return_destroyed?, true))
 
   defp answered({:ok, {:read, records, count}}, tool),
     do:
