@@ -46,8 +46,9 @@ commit in that repo's one open PR:
 | a gervaz form, table or field that cannot do the job | `mishka_gervaz` (a fix there, never a copy here) |
 | host wiring, JS bundling, dev config | `mishka_cms` |
 
-The core and host PRs stay open until Automation is done. When a fix needs another package's new
-release, that package is released first.
+The sibling PRs of the first version (core, builder, gervaz, blog, installer) were merged on
+2026-12-11; a new fix goes on the repo's open PR, or on one new local branch when none is open. When a fix
+needs another package's new release, that package is released first.
 
 ## Run it
 
