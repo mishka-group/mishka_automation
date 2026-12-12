@@ -751,6 +751,16 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       assert has_element?(view, @picker)
     end
 
+    test "?new=empty, as the Templates page's Start empty opens it, opens New workflow on Start empty",
+         ctx do
+      {:ok, view, _html} = live(ctx.conn, "/admin/dashboard/automation/workflows?new=empty")
+      render_async(view)
+
+      assert_push_event(view, "gervaz:exec-js", %{target: "new-workflow-window"})
+      assert has_element?(view, "input[name='form[start_with]'][value=empty][checked]")
+      refute has_element?(view, @picker)
+    end
+
     test "the picker searches by name and group, and picking one opens its one-click window",
          ctx do
       view = ctx.conn |> new_window() |> start_from_template()
