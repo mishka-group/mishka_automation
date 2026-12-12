@@ -507,7 +507,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           </span>
           <span class={["mt-1.5 size-2 flex-none rounded-full", dot(line.kind)]} />
           <span class={["min-w-0 flex-1 font-medium", line_fg(line.kind, "text-[#17161a]")]}>
-            {line.message}
+            {Errors.readable(line.message)}
           </span>
           <span class={[
             "flex-none text-right text-[11px] font-semibold",
@@ -1103,7 +1103,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <ol class={["m-0 flex list-none flex-col gap-1.5 p-0 text-[11.5px]", Components.mono_font()]}>
         <li :for={line <- @lines} class="mk-in leading-[1.5]" data-testid="run-journal-line">
           <span class="text-[#7d7a95]">{Trace.clock(line.at, @zone)}</span>
-          <span class={journal_tone(line.kind)}>{line.message}</span>
+          <span class={journal_tone(line.kind)}>{Errors.readable(line.message)}</span>
         </li>
       </ol>
       <span :if={@moving} class="mk-caret mt-1 inline-block text-[#a9a6c9]">▍</span>
@@ -1129,8 +1129,11 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp journal_tone("step_waiting"), do: "text-[#7d7a95]"
   defp journal_tone(_kind), do: "text-[#e9e7f5]"
 
-  @doc "The journal's lines as plain text, for Copy, each at its time in `zone`."
+  @doc """
+  The journal's lines as plain text, for Copy, each at its time in `zone`; a raw engine error
+  reads as `MishkaAutomation.Engine.Errors.readable/1`'s sentence, as on the page.
+  """
   @spec journal_text([map()], String.t()) :: String.t()
   def journal_text(lines, zone),
-    do: Enum.map_join(lines, "\n", &"#{Trace.clock(&1.at, zone)} #{&1.message}")
+    do: Enum.map_join(lines, "\n", &"#{Trace.clock(&1.at, zone)} #{Errors.readable(&1.message)}")
 end

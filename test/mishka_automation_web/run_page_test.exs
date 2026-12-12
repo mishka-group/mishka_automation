@@ -483,11 +483,21 @@ defmodule MishkaAutomationWeb.RunPageTest do
       ]
     )
 
+    MishkaAutomation.Repo.query!(
+      "UPDATE mishka_automation_run_events SET message = $2 WHERE run_id = $1 AND kind = 'run_failed'",
+      [
+        Ecto.UUID.dump!(run.id),
+        "Bread Crumbs:\n  > Exception raised in: MishkaAutomation.Run.advance\n\n* ** (KeyError) key \"x\" not found"
+      ]
+    )
+
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
     html = render(view)
     refute html =~ "KeyError"
     refute html =~ "Bread Crumbs"
     assert html =~ "The engine stopped on an error of its own"
+    assert has_element?(view, "[data-testid=run-journal-line]", "The engine stopped on an error")
+    refute view |> element("[data-testid=run-journal-copy]") |> render() =~ "KeyError"
 
     assert MishkaAutomation.Engine.Errors.message(
              Ash.Error.to_error_class(%KeyError{key: "x", term: %{}})
