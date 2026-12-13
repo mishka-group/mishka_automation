@@ -20,6 +20,17 @@ defmodule MishkaAutomationWeb.OverviewSetupTest do
 
   @runtime ~w(admin:dashboard:runtime:site admin:dashboard:runtime:component admin:dashboard:runtime:page admin:dashboard:setting)
 
+  setup do
+    dir = Path.join(System.tmp_dir!(), "automation_setup_#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    Application.put_env(:mishka_cms_core, :media_static_dir, dir)
+
+    on_exit(fn ->
+      Application.delete_env(:mishka_cms_core, :media_static_dir)
+      File.rm_rf(dir)
+    end)
+  end
+
   defp pages(site) do
     Page
     |> Ash.Query.filter(path == ^Provision.page_path())
