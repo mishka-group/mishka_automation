@@ -10,11 +10,13 @@ defmodule MishkaAutomation.HubCall do
 
     * `outcome`: `:ok` (it ran), `:asked` (a person decides first, `card_id` names the card),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
-      `rejected`, `expired`; and, for a known key or sign-in the door refused before any tool,
-      `revoked`, `ended`, `not_allowed`, once a minute a client: `Hub.Call.refused_at_door/3`),
-      `:failed` (the action answered an error).
+      `rejected`, `expired`, `invalid` (it sent input the tool does not take); and, for a known
+      key or sign-in the door refused before any tool, `revoked`, `ended`, `not_allowed`, once a
+      minute a client: `Hub.Call.refused_at_door/3`), `:failed` (the action answered an error).
     * `args` and `answer` keep only what `MishkaCmsCore.Agent.Redactor.evidence/1` lets a receipt
-      hold: short identifier-like values, never a title, a body or a secret.
+      hold: short identifier-like values, never a title, a body or a secret. A row refused as
+      `invalid` keeps instead the sentence the hub answered (`said/1`, read with `refusal/1`):
+      the hub's own words, naming keys (each cut to 64 letters, at most ten), never a value.
     * `pending`: the arguments of a call that asked first, sealed, kept only until it runs (private,
       never shown, never sent on a PubSub message), then cleared. `ran_at` is set once, by the
       atomic `:claim`, so an approved call runs once however many times it is asked about.
@@ -311,6 +313,21 @@ defmodule MishkaAutomation.HubCall do
   """
   @spec keep_days() :: pos_integer()
   def keep_days, do: @keep_days
+
+  @doc """
+  The `answer` of a row refused as `invalid`: the sentence the hub answered, at most
+  #{1000} letters.
+  """
+  @spec said(String.t()) :: %{String.t() => String.t()}
+  def said(sentence) when is_binary(sentence),
+    do: %{"refused" => String.slice(sentence, 0, 1000)}
+
+  @doc "The sentence a refused row keeps (`said/1`), or nil."
+  @spec refusal(map()) :: String.t() | nil
+  def refusal(%{outcome: :refused, answer: %{"refused" => sentence}}) when is_binary(sentence),
+    do: sentence
+
+  def refusal(_call), do: nil
 
   @doc "What a call may end in."
   @spec outcomes() :: [atom()]

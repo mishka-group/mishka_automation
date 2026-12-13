@@ -150,6 +150,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   defp refused(:not_found), do: gettext("It is not a tool you may use here.")
   defp refused({:check, sentence}), do: sentence
   defp refused({:person, sentence}), do: sentence
+  defp refused({:invalid, sentence}), do: sentence
 
   defp refused({:slow_down, ms}),
     do: gettext("Too many calls a minute. Try again in {$s} s.", s: div(ms, 1000) + 1)

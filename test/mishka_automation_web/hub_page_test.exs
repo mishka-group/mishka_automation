@@ -546,6 +546,26 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-drawer-call]", "refused")
     end
 
+    test "a call refused for its input is a refused row whose drawer says the sentence", ctx do
+      said = "input.name is missing."
+      :ok = Call.refused_input(caller(ctx.key, ctx.site_admin), "describe_tool", said)
+      [call] = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-call-row][data-outcome=refused]",
+               "describe_tool"
+             )
+
+      render_click(view, "hub_call_open", %{"id" => call.id})
+
+      assert has_element?(view, "[data-testid=hub-drawer-call]", "input the tool does not take")
+      assert has_element?(view, "[data-testid=hub-call-refusal]", said)
+      refute has_element?(view, "[data-testid=hub-drawer-call]", "What it kept of the answer")
+    end
+
     test "a built-in MCP's card opens its own page with its address", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
@@ -600,6 +620,21 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-bars] [data-calls='1']:nth-child(23)")
       assert has_element?(view, "[data-testid=hub-client-bars]", "now")
       assert has_element?(view, "[data-testid=hub-client-number-calls]", "3")
+    end
+
+    test "its Calls tab counts a refused input as Refused, and its drawer says the sentence",
+         ctx do
+      said = "limit must be a whole number from 0 to 10000."
+      :ok = Call.refused_input(caller(ctx.key, ctx.site_admin), "call_tool", said)
+      [call] = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=hub-client-number-refused]", "1")
+
+      render_click(view, "hub_call_open", %{"id" => call.id})
+      assert has_element?(view, "[data-testid=hub-call-refusal]", said)
     end
 
     test "the Who it is block holds whom it acts as, and What the hub does for it is there",

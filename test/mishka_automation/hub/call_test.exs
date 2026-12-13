@@ -336,13 +336,16 @@ defmodule MishkaAutomation.Hub.CallTest do
         "apiKey" => "abc123"
       }
 
-      assert {:failed, sentence} = Call.run(caller(ctx), "hub_test:project:create", args)
+      assert {:refused, {:invalid, sentence}} =
+               Call.run(caller(ctx), "hub_test:project:create", args)
+
       assert sentence =~ "apiKey, password, secret_token was sent beside input"
       refute sentence =~ ~r/hunter2|SHOULD-BE-REDACTED|abc123/
 
-      assert [%HubCall{outcome: :failed} = row] =
+      assert [%HubCall{outcome: :refused, reason: "invalid"} = row] =
                Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
 
+      assert HubCall.refusal(row) == sentence
       refute inspect(row, limit: :infinity) =~ ~r/hunter2|SHOULD-BE-REDACTED|abc123/
       assert_receive %Phoenix.Socket.Broadcast{event: "log", payload: payload}
       refute inspect(payload) =~ ~r/hunter2|SHOULD-BE-REDACTED|abc123/

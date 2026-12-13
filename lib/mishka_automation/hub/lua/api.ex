@@ -73,6 +73,10 @@ defmodule MishkaAutomation.Hub.Lua.Api do
     runtime_exception!(gettext("A person decides first."))
   end
 
+  defp answered({:refused, {:invalid, sentence}}, lua),
+    do:
+      encoded([nil, %{"status" => "refused", "reason" => "invalid", "message" => sentence}], lua)
+
   defp answered({:refused, reason}, lua),
     do: encoded([nil, %{"status" => "refused", "reason" => reason(reason)}], lua)
 
@@ -95,5 +99,6 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   defp reason({:slow_down, _ms}), do: "slow_down"
   defp reason({:check, _sentence}), do: "check"
   defp reason({:person, _sentence}), do: "person"
+  defp reason({:invalid, _sentence}), do: "invalid"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
 end

@@ -68,7 +68,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   `automation-hub-page`, `hub-section-<key>`, `hub-section-unread`, `hub-section-retry`,
   `hub-head-<key>` (each head button),
   `hub-key-window`, `hub-key-save`, `hub-key-drawer`, `hub-key-token`, `hub-key-copy`,
-  `hub-key-done`, `hub-drawer`; the sections' own in `MishkaAutomationWeb.Hub.Sections` and
+  `hub-key-done`, `hub-drawer`, `hub-drawer-call`, `hub-call-refusal` (the sentence a refused
+  call was answered); the sections' own in `MishkaAutomationWeb.Hub.Sections` and
   `MishkaAutomationWeb.Hub.Tryout`.
   """
 
@@ -751,11 +752,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           mono={[gettext("Tool")]}
         />
       </Components.drawer_section>
+      <Components.drawer_section
+        :if={HubCall.refusal(@call)}
+        title={gettext("What the hub answered")}
+        testid="hub-call-refusal"
+      >
+        <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+          {HubCall.refusal(@call)}
+        </p>
+      </Components.drawer_section>
       <Components.drawer_section :if={@call.args != %{}} title={gettext("What it asked")}>
         <Components.drawer_rows rows={kept_rows(@call.args)} />
       </Components.drawer_section>
       <Components.drawer_section
-        :if={@call.answer != %{}}
+        :if={@call.answer != %{} and !HubCall.refusal(@call)}
         title={gettext("What it kept of the answer")}
       >
         <Components.drawer_rows rows={kept_rows(@call.answer)} />

@@ -26,7 +26,7 @@ defmodule MishkaAutomation.Hub.DoorInput do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.Strict
+  alias MishkaAutomation.Hub.{Call, Caller, Strict}
 
   defmodule Find do
     @moduledoc "The arguments of `find_tools`, see `MishkaAutomation.Hub.DoorInput`."
@@ -97,7 +97,10 @@ defmodule MishkaAutomation.Hub.DoorInput do
   @doc """
   Ash AI's `tool_argument_transformer` for the fixed tools: `arguments` as they came when the
   tool takes them (every key under `"input"`, each one the tool's own), else `{:error,
-  sentence}`, logged once as a warning. A tool that is not a fixed one is not checked here.
+  sentence}`, which Ash AI answers as a tool error (`isError: true`, the sentence its text),
+  logged once as a warning, counted against the caller's calls a minute and written as a
+  `refused` row that keeps the sentence (`MishkaAutomation.Hub.Call.refused_input/3`). A tool
+  that is not a fixed one is not checked here.
 
       DoorInput.arranged(find_tools, %{"input" => %{"text" => "posts"}}, context)
       #=> {:ok, %{"input" => %{"text" => "posts"}}}
@@ -119,6 +122,7 @@ defmodule MishkaAutomation.Hub.DoorInput do
 
       {:error, sentence} ->
         Strict.warn(Atom.to_string(name), sentence, facts(context))
+        logged(context, Atom.to_string(name), sentence)
         {:error, sentence}
     end
   end
@@ -171,6 +175,11 @@ defmodule MishkaAutomation.Hub.DoorInput do
       keys: names
     )
   end
+
+  defp logged(%{context: %{hub_caller: %Caller{} = caller}}, name, sentence),
+    do: Call.refused_input(caller, name, sentence)
+
+  defp logged(_context, _name, _sentence), do: :ok
 
   defp facts(context) do
     case context[:context] do

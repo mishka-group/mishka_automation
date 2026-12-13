@@ -8,7 +8,11 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   context (`:hub_caller`) and asks `MishkaAutomation.Hub.Catalog` or `MishkaAutomation.Hub.Call`.
   Each one counts against the caller's calls a minute (`MishkaAutomation.Hub.Call.room/2`), so a
   client in a tight loop of `find_tools` is told to wait as one of `call_tool` is.
-  Every answer is a map with a `"status"`: `ok`, `asked`, `done`, `refused` or `failed`.
+  Every answer is a map with a `"status"`: `ok`, `asked`, `done`, `refused` or `failed`. A call
+  whose input the tool does not take (`{:refused, {:invalid, sentence}}` of
+  `MishkaAutomation.Hub.Call.run/4`) is the action's error instead,
+  `MishkaAutomation.Hub.Strict.Refused`, which Ash AI answers as a tool error (`isError: true`)
+  whose text is the sentence, as it answers a fixed tool's own input it refused.
 
   A refusal of a tool that is not open to the caller here (`"reason": "not_found"`) says where its
   tools are, by how its group lists them (`MishkaAutomation.Hub.Group`'s `mode`): in `:search`
@@ -22,6 +26,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Open, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
+  alias MishkaAutomation.Hub.Strict.Refused
 
   @counted %{
     find: "find_tools",
@@ -33,10 +38,16 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   @impl true
   def run(input, opts, context) do
     case caller(context) do
-      %Caller{} = caller -> {:ok, opts[:op] |> counted(caller, input.arguments) |> hinted(caller)}
-      nil -> {:error, Ash.Error.Forbidden.exception([])}
+      %Caller{} = caller ->
+        opts[:op] |> counted(caller, input.arguments) |> hinted(caller) |> done()
+
+      nil ->
+        {:error, Ash.Error.Forbidden.exception([])}
     end
   end
+
+  defp done(%Refused{} = refused), do: {:error, refused}
+  defp done(answer), do: {:ok, answer}
 
   # Every fixed tool counts against the caller's calls a minute, so a loop of finds or looks
   # waits like a loop of calls: `call_tool` and `lua_eval` count in the door itself.
@@ -154,6 +165,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   defp said({:done, outcome}), do: %{"status" => "done", "outcome" => to_string(outcome)}
   defp said({:failed, message}), do: %{"status" => "failed", "message" => message}
+  defp said({:refused, {:invalid, sentence}}), do: Refused.exception(sentence: sentence)
   defp said({:refused, reason}), do: refused(reason)
 
   defp refused({:slow_down, ms}),

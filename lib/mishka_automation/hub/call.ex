@@ -12,6 +12,7 @@ defmodule MishkaAutomation.Hub.Call do
       #=> {:asked, %{call: "…", card: "…", status: "waiting"}}  a person decides first
       #=> {:refused, :not_found}                               not a tool this caller may use
       #=> {:refused, {:person, "Only a person …"}}              a rule keeps it for a person
+      #=> {:refused, {:invalid, "status was sent beside …"}}    it sent what the tool does not take
       #=> {:failed, "name: is required"}                       the action answered an error
 
   In order, each step refusing ends the call:
@@ -53,10 +54,12 @@ defmodule MishkaAutomation.Hub.Call do
        may also send the tool's own arguments at the top level (`MishkaAutomation.Hub.Tool.arranged/2`
        puts them under `"input"` before the checks see them, and keeps a tool's own argument named
        `input`); a key the tool does not take fails with a sentence that names the keys sent and
-       the shape `describe_tool` shows, a key beside a proper `"input"` that is no option fails
-       with "… was sent beside input", and an option of the wrong type or out of range (`limit`,
-       `offset`, `filter`…, `MishkaAutomation.Hub.Tool.Options`) with what it takes; each runs
-       nothing and is logged once as a warning. It runs
+       the shape `describe_tool` shows, a key beside a proper `"input"` that is no option is
+       refused with "… was sent beside input", and an option of the wrong type or out of range
+       (`limit`, `offset`, `filter`…, `MishkaAutomation.Hub.Tool.Options`) with what it takes:
+       each is `{:refused, {:invalid, sentence}}`, runs nothing, is logged once as a warning and
+       leaves a `refused` row (reason `invalid`) that keeps the sentence (`refused_input/3`
+       writes the same row for a fixed tool's own input). It runs
        with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
        default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only,
        approved}}}`, so the CMS's events tell a hub call apart, the builder's History names the
@@ -152,6 +155,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :expired
           | :call_not_found
           | {:check, String.t()}
+          | {:invalid, String.t()}
           | {:slow_down, pos_integer()}
   @type answer ::
           {:ok, map()}
@@ -209,7 +213,7 @@ defmodule MishkaAutomation.Hub.Call do
           )
         else
           {:refused, reason, _verdict} -> {:refused, reason}
-          {:failed, sentence} -> {:invalid, sentence}
+          {:refused, {:invalid, sentence}} -> {:invalid, sentence}
           refused -> refused
         end
 
@@ -250,9 +254,9 @@ defmodule MishkaAutomation.Hub.Call do
       {:refused, {:slow_down, _ms}} = refused ->
         refused
 
-      {:failed, _sentence} = failed ->
-        log(caller, name, :failed, %{args: args, started: started})
-        failed
+      {:refused, {:invalid, sentence}} = refused ->
+        log(caller, name, :refused, %{reason: "invalid", said: sentence, started: started})
+        refused
 
       {:refused, reason, verdict} ->
         log(caller, name, :refused, %{
@@ -509,9 +513,9 @@ defmodule MishkaAutomation.Hub.Call do
   defp arranged(caller, tool, args),
     do: tool |> Tool.arranged(args) |> arranged_or_said(tool, nil) |> warned(caller, tool)
 
-  defp warned({:failed, sentence} = failed, caller, tool) do
+  defp warned({:refused, {:invalid, sentence}} = refused, caller, tool) do
     Strict.warn(tool.name, sentence, %{site_id: caller.site_id, group: caller.group})
-    failed
+    refused
   end
 
   defp warned(arranged, _caller, _tool), do: arranged
@@ -522,37 +526,67 @@ defmodule MishkaAutomation.Hub.Call do
         {:ok, arranged}
 
       {:beside, keys} ->
-        {:failed, DoorInput.beside(keys)}
+        {:refused, {:invalid, DoorInput.beside(keys)}}
 
       {:invalid, sentence} ->
-        {:failed, sentence}
+        {:refused, {:invalid, sentence}}
 
       {:unknown, unknown, sent} ->
         schema = schema || Tool.schema(tool)
-        own = schema |> get_in(["properties", "input", "properties"]) |> listed()
-        options = schema["properties"] |> Map.delete("input") |> listed()
-
-        {:failed,
-         plain(
-           "default",
-           gettext_noop(
-             "{$tool} does not take {$unknown}; the call sent {$sent}. Send its own arguments ({$own}) under \"input\" as describe_tool shows them, or all at the top level, beside its options ({$options})."
-           ),
-           tool: tool.name,
-           unknown: listed(unknown),
-           sent: listed(sent),
-           own: own,
-           options: options
-         )}
+        own = schema |> get_in(["properties", "input", "properties"]) |> keys()
+        options = schema["properties"] |> Map.delete("input") |> keys()
+        {:refused, {:invalid, unknown(tool.name, unknown, sent, own, options)}}
     end
   end
 
-  defp listed(%{} = properties), do: properties |> Map.keys() |> listed()
+  @doc """
+  The sentence for a call of `tool` that sent `unknown`, keys neither its own arguments (`own`)
+  nor its options (`options`); `sent` names every key the call sent. Each list is at most #{10}
+  names of #{64} letters (`MishkaAutomation.Hub.Strict.names/1`), and the sentence fits what
+  the tool takes: its own arguments and its options, only one of them, or nothing.
 
-  defp listed([_ | _] = names),
-    do: names |> Enum.sort() |> Enum.take(20) |> Enum.map_join(", ", &String.slice(&1, 0, 64))
+      Call.unknown("blog:blog_post:read", ["x"], ["x"], [], ["limit"])
+      #=> "blog:blog_post:read does not take x; the call sent x. It takes no arguments of its own, only its options (limit)."
+  """
+  @spec unknown(String.t(), [String.t()], [String.t()], [String.t()], [String.t()]) :: String.t()
+  def unknown(tool, unknown, sent, own, options) do
+    bindings = [
+      tool: tool,
+      unknown: Strict.names(Enum.sort(unknown)),
+      sent: Strict.names(Enum.sort(sent)),
+      own: Strict.names(Enum.sort(own)),
+      options: Strict.names(Enum.sort(options))
+    ]
 
-  defp listed(_none), do: "-"
+    plain("default", unknown_line(own, options), bindings)
+  end
+
+  defp unknown_line([_ | _], [_ | _]),
+    do:
+      gettext_noop(
+        "{$tool} does not take {$unknown}; the call sent {$sent}. Send its own arguments ({$own}) under \"input\" as describe_tool shows them, or all at the top level, beside its options ({$options})."
+      )
+
+  defp unknown_line([_ | _], []),
+    do:
+      gettext_noop(
+        "{$tool} does not take {$unknown}; the call sent {$sent}. Send its own arguments ({$own}) under \"input\" as describe_tool shows them, or all at the top level."
+      )
+
+  defp unknown_line([], [_ | _]),
+    do:
+      gettext_noop(
+        "{$tool} does not take {$unknown}; the call sent {$sent}. It takes no arguments of its own, only its options ({$options})."
+      )
+
+  defp unknown_line([], []),
+    do:
+      gettext_noop(
+        "{$tool} does not take {$unknown}; the call sent {$sent}. It takes no arguments."
+      )
+
+  defp keys(%{} = properties), do: Map.keys(properties)
+  defp keys(_none), do: []
 
   defp shared(caller, approved?) do
     hub = %{
@@ -732,7 +766,8 @@ defmodule MishkaAutomation.Hub.Call do
   Writes one row of the call log for `caller` (`MishkaAutomation.HubCall`), then hands it to the
   sinks: what `run/3` does for every call, and `MishkaAutomation.Hub.Lua` for a script's own row.
   `facts` may hold `:reason`, `:started` (a `System.monotonic_time/0`), `:args` (only short
-  scalar values are kept), `:answer` (redacted), `:card_id` and `:pending`; the row keeps the run
+  scalar values are kept), `:answer` (redacted), `:said` (a refusal's sentence, kept as the
+  row's answer instead, `MishkaAutomation.HubCall.said/1`), `:card_id` and `:pending`; the row keeps the run
   of a caller that is a workflow's step (`run_id`, from its `origin`).
   """
   @spec log(Caller.t(), String.t(), atom(), map()) ::
@@ -742,7 +777,12 @@ defmodule MishkaAutomation.Hub.Call do
     OpenLog.note(
       %{site_id: caller.site_id, group: caller.group, mcp_id: mcp_id},
       outcome,
-      %{tool: name, reason: Map.get(facts, :reason), args: Map.get(facts, :args, %{})}
+      %{
+        tool: name,
+        reason: Map.get(facts, :reason),
+        args: Map.get(facts, :args, %{}),
+        said: Map.get(facts, :said)
+      }
     )
 
     {:ok, nil}
@@ -760,7 +800,7 @@ defmodule MishkaAutomation.Hub.Call do
       reason: Map.get(facts, :reason),
       ms: ms(Map.get(facts, :started)),
       args: kept(Map.get(facts, :args, %{})),
-      answer: Redactor.evidence(Map.get(facts, :answer, %{})),
+      answer: answer(facts),
       card_id: Map.get(facts, :card_id),
       pending: sealed(Map.get(facts, :pending)),
       run_id: run_of(caller.origin)
@@ -794,6 +834,28 @@ defmodule MishkaAutomation.Hub.Call do
       {:deny, _ms} ->
         :ok
     end
+  end
+
+  defp answer(%{said: sentence}) when is_binary(sentence), do: HubCall.said(sentence)
+  defp answer(facts), do: Redactor.evidence(Map.get(facts, :answer, %{}))
+
+  @doc """
+  Writes the `refused` row (reason `invalid`, its `sentence` kept, `MishkaAutomation.HubCall.said/1`)
+  of a fixed tool `name` whose own input the hub refused before it ran
+  (`MishkaAutomation.Hub.DoorInput`), and counts it against the caller's calls a minute as the
+  tool's call would have been (`room/2`): over them, no row is written (`room/2` logs the
+  caller once a minute), so a client in a loop of bad input cannot fill the log. An open MCP's
+  caller is counted in its minute's counts (`MishkaAutomation.Hub.OpenLog`). One insert at
+  most; `:ok` either way.
+  """
+  @spec refused_input(Caller.t(), String.t(), String.t()) :: :ok
+  def refused_input(%Caller{} = caller, name, sentence) when is_binary(name) do
+    case room(caller, name) do
+      :ok -> log(caller, name, :refused, %{reason: "invalid", said: sentence})
+      {:refused, _slow_down} -> :ok
+    end
+
+    :ok
   end
 
   defp written(site_id, row) do
@@ -869,6 +931,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp own?(_rule), do: false
 
   defp reason({:check, _sentence}), do: "check"
+  defp reason({:invalid, _sentence}), do: "invalid"
   defp reason({:person, _sentence}), do: "person"
   defp reason({:slow_down, _ms}), do: "slow_down"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)

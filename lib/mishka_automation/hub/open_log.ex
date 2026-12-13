@@ -56,7 +56,8 @@ defmodule MishkaAutomation.Hub.OpenLog do
   Counts one call of `mcp` that ended in `outcome` (`:ok`, `:refused`, `:failed`, `:slowed`),
   first writing the minute before when this is the first call of a newer minute. A refused,
   failed or slowed call also writes its own row, at most once a minute of each kind for the MCP,
-  with `facts`: `:tool`, `:reason` and `:args` (only short scalar values are kept, redacted).
+  with `facts`: `:tool`, `:reason`, `:args` (only short scalar values are kept, redacted) and
+  `:said` (a refusal's sentence, `MishkaAutomation.HubCall.said/1`).
   `opts[:at]` is the minute (`minute/1`), for a test.
   """
   @spec note(mcp(), atom(), map(), keyword()) :: :ok
@@ -185,13 +186,17 @@ defmodule MishkaAutomation.Hub.OpenLog do
           tool: String.slice(Map.get(facts, :tool) || "open", 0, 160),
           outcome: if(outcome == :slowed, do: :refused, else: outcome),
           reason: if(outcome == :slowed, do: "slow_down", else: reason),
-          args: kept(Map.get(facts, :args, %{}))
+          args: kept(Map.get(facts, :args, %{})),
+          answer: said(Map.get(facts, :said))
         })
 
       {:deny, _ms} ->
         :ok
     end
   end
+
+  defp said(sentence) when is_binary(sentence), do: HubCall.said(sentence)
+  defp said(_none), do: %{}
 
   defp written(mcp, row) do
     HubCall

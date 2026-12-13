@@ -7,12 +7,15 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
   What `describe_tool` tells a client to send is what `call_tool` takes: every read tool's schema
   names `filter`, `sort`, `limit`, `offset` and `result_type` (a read of one record, its `get_by`
   fields instead), and a call with each of them answers; an action's inputs travel under `"input"` and a record to change by its `"id"`. A
-  failed call answers a short sentence, never the error's text with its stack.
+  failed call answers a short sentence, never the error's text with its stack. Input a tool does
+  not take is refused (`{:refused, {:invalid, sentence}}`), one `refused` row that keeps the
+  sentence, worded for what the tool takes.
   """
   # The test's tools are plugins on global events, and the settings cache is the node's.
   use MishkaAutomation.Test.Case, async: false
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
+  alias MishkaAutomation.HubCall
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaAutomation.Tools
@@ -112,10 +115,57 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
     refute sentence =~ ~r/Elixir\.|\.ex:|deps\/|lib\/|Bread Crumbs|\*\* \(/
     assert String.length(sentence) < 300
 
-    assert {:failed, unknown} =
+    assert {:refused, {:invalid, unknown}} =
              Call.run(ctx.caller, "hub_test:project:create", %{"input" => %{"nope" => 1}})
 
     refute unknown =~ ~r/Elixir\.|\.ex:|deps\/|lib\//
+  end
+
+  defp rows(ctx), do: Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+
+  describe "a key the tool does not take, said for what it takes" do
+    test "with its own arguments and options, only one of them, or nothing" do
+      own = ["name", "description"]
+      options = ["limit"]
+
+      assert Call.unknown("t:x:y", ["zz"], ["zz"], own, options) ==
+               ~s(t:x:y does not take zz; the call sent zz. Send its own arguments \(description, name\) under "input" as describe_tool shows them, or all at the top level, beside its options \(limit\).)
+
+      assert Call.unknown("t:x:y", ["zz"], ["zz"], own, []) ==
+               ~s(t:x:y does not take zz; the call sent zz. Send its own arguments \(description, name\) under "input" as describe_tool shows them, or all at the top level.)
+
+      assert Call.unknown("t:x:y", ["zz"], ["zz"], [], options) ==
+               "t:x:y does not take zz; the call sent zz. It takes no arguments of its own, only its options (limit)."
+
+      assert Call.unknown("t:x:y", ["zz"], ["zz"], [], []) ==
+               "t:x:y does not take zz; the call sent zz. It takes no arguments."
+    end
+
+    test "names are cut to 64 letters, lose their control letters, and at most ten are said" do
+      sent = [String.duplicate("k", 100) <> "\n" | for(n <- 1..30, do: "key#{n}")]
+      sentence = Call.unknown("t:x:y", sent, sent, [], [])
+
+      refute sentence =~ "\n"
+      refute sentence =~ String.duplicate("k", 65)
+      [_tool, said | _rest] = String.split(sentence, ~r/take |; the call sent /)
+      assert said |> String.split(", ") |> length() == 10
+    end
+
+    @tag :capture_log
+    test "a read with no own arguments says it takes only its options, and its row is refused",
+         ctx do
+      assert {:refused, {:invalid, sentence}} =
+               Call.run(ctx.caller, "runtime:page:read", %{"zz" => 1})
+
+      assert sentence =~ "runtime:page:read does not take zz; the call sent zz."
+      assert sentence =~ "It takes no arguments of its own, only its options ("
+      refute sentence =~ "(-)"
+
+      assert [%HubCall{outcome: :refused, reason: "invalid", tool: "runtime:page:read"} = row] =
+               rows(ctx)
+
+      assert HubCall.refusal(row) == sentence
+    end
   end
 
   describe "strict options" do
@@ -134,10 +184,13 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
           ] do
         {answer, read} = queries(fn -> Call.run(ctx.caller, "runtime:page:read", args) end)
 
-        assert {:failed, sentence} = answer
+        assert {:refused, {:invalid, sentence}} = answer
         assert sentence == "#{named} was sent beside input. Put every argument inside input."
         refute "pages" in read
       end
+
+      assert ctx |> rows() |> Enum.map(&{&1.outcome, &1.reason}) ==
+               List.duplicate({:refused, "invalid"}, 3)
     end
 
     test "MCP's own _meta passes beside input and flat", ctx do
@@ -161,8 +214,10 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
             {"offset", 1_000_000},
             {"offset", "x"}
           ] do
-        assert {:failed, sentence} = Call.run(ctx.caller, "runtime:page:read", %{key => value})
-        assert sentence =~ key
+        assert {:refused, {:invalid, sentence}} =
+                 Call.run(ctx.caller, "runtime:page:read", %{key => value})
+
+        assert sentence == "#{key} must be a whole number from 0 to 10000."
       end
 
       assert {:ok, %{"records" => [_one]}} =
@@ -175,12 +230,13 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
       deep = Enum.reduce(1..40, "de", fn _level, inner -> %{"and" => inner} end)
 
       for {args, named} <- [
-            {%{"filter" => "language == 'de'"}, "filter"},
+            {%{"filter" => "language == 'de'"}, "filter is a JSON object or a list."},
             {%{"filter" => deep}, "filter is too big"},
-            {%{"sort" => List.duplicate(%{"field" => "title"}, 21)}, "sort"},
+            {%{"sort" => List.duplicate(%{"field" => "title"}, 21)},
+             "sort holds at most 20 items."},
             {%{"result_type" => String.duplicate("x", 65)}, "result_type"}
           ] do
-        assert {:failed, sentence} = Call.run(ctx.caller, "runtime:page:read", args)
+        assert {:refused, {:invalid, sentence}} = Call.run(ctx.caller, "runtime:page:read", args)
         assert sentence =~ named
       end
     end

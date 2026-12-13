@@ -18,7 +18,8 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
   import MishkaAutomation.Test.Hub
   import MishkaAutomation.Test.HubOpenCase, only: [open_site!: 2]
 
-  alias MishkaAutomation.Hub.OpenLimits
+  alias MishkaAutomation.Hub.{OpenLimits, OpenLog}
+  alias MishkaAutomation.HubCall
   alias MishkaAutomation.Test.Hooks.HubBoardTools
   alias MishkaAutomation.Test.HubBoard.Notice
   alias MishkaAutomationWeb.Hub.HubController
@@ -97,6 +98,14 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
   defp call_text(conn) do
     {200, %{"content" => [%{"text" => text}]}} = hub_answer(conn)
     Jason.decode!(text)
+  end
+
+  # A refusal of input is a tool error whose only text is the sentence.
+  defp refused_text(conn) do
+    assert {200, %{"isError" => true, "content" => [%{"type" => "text", "text" => text}]}} =
+             hub_answer(conn)
+
+    text
   end
 
   describe "a stranger with no key" do
@@ -221,10 +230,10 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
           "name" => "board-notices",
           "arguments" => %{"filter" => %{"published" => false}}
         })
-        |> call_text()
+        |> refused_text()
 
-      assert filtered["status"] == "failed"
-      refute Jason.encode!(filtered) =~ draft.id
+      assert filtered =~ "does not take filter"
+      refute filtered =~ draft.id
     end
 
     test "a call costs no read of the MCP's row and no write but the counters", ctx do
@@ -418,21 +427,36 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
 
     test "a fixed tool's arguments are its flat schema's: an unknown key or a long text fails",
          ctx do
+      first = OpenLog.minute()
+
       for {name, arguments, named} <- [
             {"find_tools", %{"text" => "notices", "filter" => %{}}, "filter is not taken here."},
-            {"find_tools", %{"text" => String.duplicate("t", 201)}, "text is too long"},
+            {"find_tools", %{"text" => String.duplicate("t", 201)},
+             "text is at most 200 letters."},
             {"describe_tool", %{}, "name is missing."},
             {"call_tool", %{"name" => "board-notices", "arguments" => "x"},
              "arguments is a JSON object."}
           ] do
-        answer =
+        message =
           ctx
           |> open_post("tools/call", %{"name" => name, "arguments" => arguments})
-          |> call_text()
+          |> refused_text()
 
-        assert %{"status" => "failed", "message" => message} = answer
         assert message =~ named
       end
+
+      refused =
+        Enum.sum(for at <- first..OpenLog.minute()//1, do: OpenLog.counts(ctx.mcp.id, at).refused)
+
+      assert refused == 4
+
+      rows =
+        HubCall
+        |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+        |> Enum.filter(&(&1.reason == "invalid"))
+
+      assert [%HubCall{outcome: :refused, client_id: nil} = row | _one_a_minute] = rows
+      assert HubCall.refusal(row) =~ "filter is not taken here."
     end
 
     test "an own tool's limit over twenty or a key beside input is named, and nothing runs",
@@ -440,15 +464,14 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       notice!(ctx.site.id)
 
       for {arguments, named} <- [
-            {%{"limit" => 500}, "limit is too long or too large."},
+            {%{"limit" => 500}, "limit must be a whole number from 0 to 20."},
             {%{"input" => %{"language" => "en"}, "status" => "draft"}, "does not take status"}
           ] do
-        answer =
+        message =
           ctx
           |> open_post("tools/call", %{"name" => "board-notices", "arguments" => arguments})
-          |> call_text()
+          |> refused_text()
 
-        assert %{"status" => "failed", "message" => message} = answer
         assert message =~ named
       end
     end

@@ -270,6 +270,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
     do: refused(Servers.sentence({:slow_down, ms}))
 
   defp outside({:refused, {:check, sentence}}, _tool), do: refused(sentence)
+  defp outside({:refused, {:invalid, sentence}}, _tool), do: refused(sentence)
 
   defp outside(_refused, _tool),
     do: refused(gettext("This tool is not offered to the person this run acts as."))

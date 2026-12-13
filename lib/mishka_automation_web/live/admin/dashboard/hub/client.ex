@@ -35,7 +35,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   ## Test ids
 
   `automation-hub-client-page`, `hub-client-head-<key>`, `hub-client-not-here`,
-  `hub-scope-window`, `hub-scope-save`, `hub-key-drawer`, `hub-key-token`, `hub-key-done`; the
+  `hub-scope-window`, `hub-scope-save`, `hub-key-drawer`, `hub-key-token`, `hub-key-done`,
+  `hub-drawer-call` and `hub-call-refusal` (the sentence a refused call was answered); the
   tabs' own in `MishkaAutomationWeb.Hub.ClientTabs`.
   """
 
@@ -515,6 +516,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
             ]}
             mono={[gettext("Tool")]}
           />
+          <Components.drawer_section
+            :if={HubCall.refusal(@call)}
+            title={gettext("What the hub answered")}
+            testid="hub-call-refusal"
+          >
+            <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+              {HubCall.refusal(@call)}
+            </p>
+          </Components.drawer_section>
         </div>
         <:actions>
           <Components.action_button

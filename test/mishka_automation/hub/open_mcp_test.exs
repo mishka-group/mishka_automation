@@ -240,7 +240,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert length(records) == 20
 
       for paging <- [%{"limit" => 500}, %{"limit" => -1}, %{"offset" => 501}, %{"limit" => "5"}] do
-        assert {:failed, sentence} =
+        assert {:refused, {:invalid, sentence}} =
                  MishkaAutomation.Hub.Call.run(nobody, "board.notices", paging)
 
         assert sentence =~ paging |> Map.keys() |> hd()
@@ -252,7 +252,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert only["id"] == fr.id
 
       # An input the tool does not take is refused before anything runs.
-      assert {:failed, sentence} =
+      assert {:refused, {:invalid, sentence}} =
                MishkaAutomation.Hub.Call.run(nobody, "board.notices", %{
                  "input" => %{
                    "language" => "fr",
@@ -281,13 +281,15 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
             {"result_type", "count"}
           ],
           args <- [%{key => value}, %{"input" => %{"language" => "en"}, key => value}] do
-        assert {:failed, sentence} = MishkaAutomation.Hub.Call.run(nobody, "board.notices", args)
+        assert {:refused, {:invalid, sentence}} =
+                 MishkaAutomation.Hub.Call.run(nobody, "board.notices", args)
+
         assert sentence =~ "does not take #{key}"
         assert sentence =~ "(limit, offset)"
       end
 
       # A read of one record takes no limit or offset either.
-      assert {:failed, sentence} =
+      assert {:refused, {:invalid, sentence}} =
                MishkaAutomation.Hub.Call.run(nobody, "board.notice", %{
                  "input" => %{"slug" => hidden.slug},
                  "limit" => 5

@@ -213,7 +213,7 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
       flat = %{"workflow_id" => ctx.runnable.id, "nope" => 1}
 
       for args <- [flat, %{"input" => flat}] do
-        assert {:failed, sentence} = call_tool(caller, "workflows.dry_run", args)
+        assert {:refused, {:invalid, sentence}} = call_tool(caller, "workflows.dry_run", args)
         assert sentence =~ "nope"
         assert sentence =~ "workflow_id"
         assert sentence =~ "describe_tool"

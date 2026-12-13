@@ -130,6 +130,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def refused_text("revoked"), do: gettext("refused: key revoked")
   def refused_text("ended"), do: gettext("refused: key ended")
   def refused_text("not_allowed"), do: gettext("refused: its person may no longer use it")
+  def refused_text("invalid"), do: gettext("refused: input the tool does not take")
   def refused_text(_reason), do: gettext("refused")
 
   @doc """
