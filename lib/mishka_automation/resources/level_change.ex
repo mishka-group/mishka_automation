@@ -26,7 +26,9 @@ defmodule MishkaAutomation.LevelChange do
   A row is written only as the listener of `:level_changed` (`MishkaAutomation.Engine.Signals`),
   inline in the action that changed the level or answered the request, so a level that changes
   always leaves its row and a row is never written alone: `:record` passes only as that listener,
-  and no person may call it. The ledger is append only: there is no update or destroy action.
+  and no person may call it. So the row holds no rule for agents: one here would refuse, through
+  the MCP hub, every action that writes a row (making a workflow, lowering its level); the raise
+  is kept for a person on `MishkaAutomation.Workflow`'s `:raise_level` instead. The ledger is append only: there is no update or destroy action.
 
   `:ledger` reads one site's raises, drops, refusals and requests that closed or expired (not the
   level a workflow was made at),
@@ -41,7 +43,6 @@ defmodule MishkaAutomation.LevelChange do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [MishkaAutomation.Hub.AgentRules],
     fragments: [
       MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies,
       MishkaAutomation.Resources.Fragments.LevelChangeTable
@@ -63,11 +64,6 @@ defmodule MishkaAutomation.LevelChange do
       index [:site_id, :inserted_at]
       index [:by_id], all_tenants?: true
     end
-  end
-
-  # What an agent may do through the MCP hub (#193): a level or a budget is raised by a person.
-  agent_rules do
-    rule :record, :person, line: "Raise a level or a budget"
   end
 
   actions do

@@ -212,9 +212,10 @@ defmodule MishkaAutomation.Workflow do
     end
   end
 
-  # What an agent may do through the MCP hub (#193): publishing stays with a person.
+  # What an agent may do through the MCP hub (#193): a person publishes and raises a level.
   agent_rules do
     rule [:publish, :master_publish], :person, line: "Publish a version of a workflow"
+    rule [:raise_level, :master_raise_level], :person, line: "Raise a level or a budget"
   end
 
   actions do
