@@ -538,6 +538,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   defp group_of(map) do
+    map = Map.update(map, :rules, [], &Rules.from_kept(&1, :mcp))
+
     case Group.builder(map) do
       {:ok, group} ->
         [group]

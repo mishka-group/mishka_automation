@@ -147,6 +147,27 @@ defmodule MishkaAutomation.Hub.Rules do
 
   def built(_not_a_map, _source), do: {:error, :invalid}
 
+  @doc """
+  The rules of a list kept on a row (an MCP's or a key's `rules`) or handed by a plugin of
+  `"hub:groups"`, each with `source`; a rule struct is kept as it is, a map that does not build
+  is left out (the row's own change refused it when it was saved). No query.
+  """
+  @spec from_kept([map() | Rule.t()] | nil, atom()) :: [Rule.t()]
+  def from_kept(rules, source) when is_list(rules) do
+    Enum.flat_map(rules, fn
+      %Rule{} = rule ->
+        [rule]
+
+      map ->
+        case built(map, source) do
+          {:ok, rule} -> [rule]
+          {:error, _reason} -> []
+        end
+    end)
+  end
+
+  def from_kept(_none, _source), do: []
+
   @rule_keys %{
     "id" => :id,
     "tool" => :tool,

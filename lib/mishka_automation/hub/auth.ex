@@ -80,7 +80,7 @@ defmodule MishkaAutomation.Hub.Auth do
   require Ash.Query
 
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Settings}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Rules, Settings}
   alias MishkaAutomation.{HubClient, HubMcpPerson}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
@@ -313,6 +313,7 @@ defmodule MishkaAutomation.Hub.Auth do
       group: group.key,
       tool_group: group,
       read_only: client.read_only,
+      rules: Rules.from_kept(client.rules, :key),
       calls_a_minute: client.calls_a_minute
     })
   end

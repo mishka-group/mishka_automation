@@ -29,6 +29,9 @@ defmodule MishkaAutomation.HubMcp do
       offered; nothing fails.
     * `reads_only` (on unless set): on a read-only MCP even a key that may change things gets no
       tool that changes.
+    * `rules`: its own rules for agents (#193, `MishkaAutomation.Hub.Rule`), each only a cap, kept
+      with an id each (`MishkaAutomation.Resources.Changes.HubRowRules`); `reads_only` is read
+      as one more.
     * `access`: who may use it: `staff` (the default: a master, or anyone who holds something under
       `admin:dashboard`), `people` (only the people on its list, `MishkaAutomation.HubMcpPerson`,
       and a master) or `everyone` (every signed-in person of the site). Whoever it is, a call runs
@@ -79,7 +82,7 @@ defmodule MishkaAutomation.HubMcp do
           "admin:api:automation:hub:keys"
         ] ++ @manage
   @accesses [:staff, :people, :everyone]
-  @fields [:name, :summary, :tools, :reads_only, :access]
+  @fields [:name, :summary, :tools, :reads_only, :access, :rules]
   @people_doc "On \"Only the people I list\": the people put on its list as it is made; none leaves it to masters until people are added."
   @longest_name 80
   @key_shape ~r/^[a-z][a-z0-9_]*(-[a-z0-9_]+)*$/
@@ -215,6 +218,11 @@ defmodule MishkaAutomation.HubMcp do
     publish_all :destroy, [[nil, :site_id], "destroyed"]
   end
 
+  changes do
+    change {MishkaAutomation.Resources.Changes.HubRowRules, source: :mcp},
+      on: [:create, :update]
+  end
+
   validations do
     validate string_length(:name, max: @longest_name),
       message: "A name is 80 letters at most."
@@ -274,6 +282,15 @@ defmodule MishkaAutomation.HubMcp do
       default :staff
       constraints one_of: @accesses
       description "Who may use it: `staff`, `people` (its list) or `everyone` of the site."
+    end
+
+    attribute :rules, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+      constraints max_length: 50
+
+      description "Its own rules for agents (#193, `MishkaAutomation.Hub.Rule`'s stored form): each only caps what a tool may do through this MCP; `reads_only` is read as one more."
     end
 
     attribute :paused_at, :utc_datetime_usec, public?: true

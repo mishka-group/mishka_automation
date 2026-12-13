@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   plain map that builds into a `MishkaAutomation.Hub.Group`, so the door, the catalogue, the call
   log and the OAuth scope serve it as they serve `content`.
 
-    * `holds: :picked` with its `tools`, `reads_only` and `access` as the row says, `mcp_id` its id;
+    * `holds: :picked` with its `tools`, `reads_only`, `rules` and `access` as the row says,
+      `mcp_id` its id;
     * `open_to`: `:staff` for an MCP of staff, `:site_user` for one of its people or everyone;
     * `mode`: `:full` for 50 tools or fewer, else `:search` (`MishkaAutomation.HubMcp.mode/1`).
 
@@ -32,7 +33,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   alias MishkaAutomation.HubMcp
 
   @event [:mishka_cms, :automation_hub, :made_groups]
-  @fields [:id, :key, :name, :summary, :tools, :reads_only, :access]
+  @fields [:id, :key, :name, :summary, :tools, :reads_only, :access, :rules]
 
   @doc "The telemetry event of each read, see the moduledoc."
   @spec event() :: [atom()]
@@ -64,6 +65,7 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       tools: tools,
       mode: HubMcp.mode(tools),
       reads_only: mcp.reads_only,
+      rules: mcp.rules,
       access: mcp.access,
       open_to: if(mcp.access == :staff, do: :staff, else: :site_user),
       mcp_id: mcp.id

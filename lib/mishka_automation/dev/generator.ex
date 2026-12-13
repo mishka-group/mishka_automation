@@ -560,6 +560,7 @@ defmodule MishkaAutomation.Dev.Generator do
         user_id: nil,
         ends_in_days: 90,
         read_only: true,
+        rules: [],
         site_id: nil
       )
     )
@@ -584,6 +585,7 @@ defmodule MishkaAutomation.Dev.Generator do
         tools: ["automation:workflow:read"],
         reads_only: true,
         access: :staff,
+        rules: [],
         site_id: nil
       )
     )
