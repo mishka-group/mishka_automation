@@ -23,8 +23,9 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     * the person must be allowed the group on this site, as on every call
       (`MishkaAutomation.Hub.Auth.may_use?/2`).
 
-  Then it shows the agent's name, where it goes back to, the site, the group and what the agent
-  may do, every time: an earlier approval never skips the question. Approving keeps it
+  Then it shows the agent's name, where it goes back to, the site, the group, what the agent
+  may do and the tools it gets once every rule is read (#193: only what the hub's verdict leaves,
+  `MishkaAutomation.Hub.Catalog.for/2`), every time: an earlier approval never skips the question. Approving keeps it
   (`MishkaAutomation.HubOAuthConsent`), renews the session and sends the agent back with a
   ten-minute code; denying sends it back with `access_denied`. The form carries the checked request
   sealed for ten minutes (`Plug.Crypto.sign/3`), so `POST` checks the same request again and
@@ -46,7 +47,8 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
   alias AshAuthentication.Oauth2Server.Authorize
   alias AshAuthentication.Phoenix.Oauth2Server.Consent
-  alias MishkaAutomation.Hub.{Auth, Caller, Group, OAuth}
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group, OAuth}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Languages
   alias MishkaCmsCore.Runtime.Plugs.SiteLookupPlug
   alias MishkaCmsCoreWeb.ReturnTo
@@ -227,10 +229,28 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
       site: conn.assigns.current_site,
       group: group,
       given: given,
+      tools: tools_given(user, site_id_of(conn), group, given),
       user: user,
       sealed: sealed,
       action: conn.request_path
     )
+  end
+
+  defp site_id_of(conn), do: conn.assigns.current_site.id
+
+  # The tools the agent gets once approved, as the door will answer it: the group's tools this
+  # person may use, read only unless `:write`, after every rule (`MishkaAutomation.Hub.Catalog.for/2`).
+  defp tools_given(user, site_id, %Group{} = group, given) do
+    caller =
+      struct!(Caller,
+        user: AccessPermissions.with_permissions(user),
+        site_id: site_id,
+        group: group.key,
+        tool_group: group,
+        read_only: given != :write
+      )
+
+    caller |> Catalog.for(group.key) |> Enum.map(& &1.name) |> Enum.sort()
   end
 
   defp params_of(validated) do

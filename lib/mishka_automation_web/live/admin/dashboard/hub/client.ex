@@ -48,11 +48,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.Numbers
+  alias MishkaAutomation.Hub.{Numbers, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
   alias MishkaAutomation.{HubCall, HubClient, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Cells, ClientTabs, KeyWindow}
+  alias MishkaAutomationWeb.Hub.{Cells, ClientTabs, KeyWindow, RowRules, RuleWindow}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -69,6 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(page_title: gettext("Hub client"), id: id, origin: "", params: %{})
       |> assign(numbers: AsyncResult.loading(), new_key: nil, scoping?: false, form_round: 0)
       |> assign(making_key?: false)
+      |> assign(rule_target: nil)
       |> assign(call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -241,6 +242,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     {:noreply, new_socket}
   end
 
+  def handle_event("hub_row_rule_new", _params, socket),
+    do:
+      {:noreply,
+       RowRules.open(socket, socket.assigns.client && RowRules.target(socket.assigns.client))}
+
+  def handle_event("hub_row_rule_ask_remove", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, RowRules.ask_remove(socket, id)}
+
+  def handle_event("hub_row_rule_remove", %{"id" => id} = params, socket) when is_binary(id),
+    do:
+      {:noreply,
+       RowRules.remove(
+         socket,
+         socket.assigns.client && RowRules.target(socket.assigns.client),
+         id,
+         params["reason"]
+       )}
+
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
       socket
@@ -284,6 +303,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:form_saved, :create, %RuleForm{}}, socket),
+    do: {:noreply, RowRules.closed(socket, :saved)}
+
+  def handle_info({:form_cancelled, RuleForm}, socket),
+    do: {:noreply, RowRules.closed(socket, :cancelled)}
 
   def handle_info({:form_saved, :create, %HubClient{} = made}, socket) do
     new_socket =
@@ -420,6 +445,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           context={@context}
         />
       </RecordPage.frame>
+
+      <RuleWindow.window
+        :if={@rule_target}
+        round={@form_round}
+        user={@current_user}
+        site_id={@client && @client.site_id}
+        target={@rule_target}
+      />
 
       <.scope_window :if={@scoping?} round={@form_round} user={@current_user} client={@client} />
       <KeyWindow.window

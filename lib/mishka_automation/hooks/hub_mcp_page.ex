@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
   `MishkaAutomation.Hub.Page.McpPage` map, built in or made) and
   `%{actor:, site_id:, record:, origin:, registration?:}` as its context.
 
-    * `:tab`: `tools` (10, its tools, and "What I get" for one person), `people` (20: the people
+    * `:tab`: `tools` (10, its tools, and "What I get" for one person), `rules` (15, its rules
+      for agents, `MishkaAutomationWeb.Hub.RowRules`, #193), `people` (20: the people
       on its list, with Add people and Take off the list, for an MCP of listed people; else who
       has a key or a sign-in on it), `keys` (30, "Keys and sign-ins", with New key and End it),
       `calls` (40) and `connect` (50, its address and each agent's setup,
@@ -54,6 +55,13 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
         order: 10,
         count: {__MODULE__, :tools_count},
         component: MishkaAutomationWeb.Hub.McpTools
+      },
+      %{
+        key: "rules",
+        label: gettext_noop("Rules"),
+        order: 15,
+        count: {__MODULE__, :rules_count},
+        render: {MishkaAutomationWeb.Hub.RowRules, :mcp}
       },
       %{
         key: "people",
@@ -132,6 +140,14 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
       }
     ]
   end
+
+  @doc "The count on the Rules tab: its own rules, and Read only when it is on."
+  @spec rules_count(map()) :: non_neg_integer()
+  def rules_count(%{record: %{rules: rules}, reads_only: reads_only}),
+    do: length(rules || []) + if(reads_only, do: 1, else: 0)
+
+  def rules_count(%{reads_only: true}), do: 1
+  def rules_count(_view), do: 0
 
   @doc "The count on the Tools tab: every tool the MCP holds."
   @spec tools_count(map()) :: non_neg_integer()

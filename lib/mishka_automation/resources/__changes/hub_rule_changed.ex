@@ -130,28 +130,50 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
         {:ok, [rule]}
 
       _form ->
-        cap = Changeset.get_argument(changeset, :cap)
-        line = changeset |> Changeset.get_argument(:line) |> blank()
-
-        tools =
-          case Changeset.get_argument(changeset, :every) do
-            true -> ["*"]
-            _picked -> Changeset.get_argument(changeset, :tools) || []
-          end
-
-        case {tools, length(tools) > @most} do
-          {[], _many} -> {:error, {:tools, gettext("Pick the tools it covers, or every tool.")}}
-          {_tools, true} -> {:error, {:tools, gettext("Up to 20 tools at a time.")}}
-          {tools, false} -> {:ok, Enum.map(tools, &%{tool: &1, cap: cap, line: line})}
-        end
+        picked(%{
+          tools: Changeset.get_argument(changeset, :tools),
+          every: Changeset.get_argument(changeset, :every),
+          cap: Changeset.get_argument(changeset, :cap),
+          line: Changeset.get_argument(changeset, :line)
+        })
     end
   end
 
-  defp built(maps, site_id) do
+  @doc """
+  The rules a form asks for, built and checked as this change checks the site's: `args` holds
+  `tools` (the names picked, up to 20), `every` (every tool instead), `cap` and `line`; each rule
+  covers a tool of `site_id` and a person's rule says what a person does (one tool lends its
+  summary). `source` is the rule's source (`:mcp` or `:key` for a row's Rules tab). Answers
+  `{:ok, rules}` or `{:error, {field, message}}`, `{:error, message}`.
+  """
+  @spec form_rules(map(), String.t() | nil, atom()) ::
+          {:ok, [Rule.t()]} | {:error, {atom(), String.t()} | String.t() | term()}
+  def form_rules(args, site_id, source) do
+    with {:ok, maps} <- picked(args), do: built(maps, site_id, source)
+  end
+
+  defp picked(args) do
+    cap = args[:cap]
+    line = blank(args[:line])
+
+    tools =
+      case args[:every] do
+        true -> ["*"]
+        _picked -> args[:tools] || []
+      end
+
+    case {tools, length(tools) > @most} do
+      {[], _many} -> {:error, {:tools, gettext("Pick the tools it covers, or every tool.")}}
+      {_tools, true} -> {:error, {:tools, gettext("Up to 20 tools at a time.")}}
+      {tools, false} -> {:ok, Enum.map(tools, &%{tool: &1, cap: cap, line: line})}
+    end
+  end
+
+  defp built(maps, site_id, source \\ nil) do
     Enum.reduce_while(maps, {:ok, []}, fn map, {:ok, rules} ->
       map = map |> Map.drop(["id", :id]) |> Map.put(:id, Ecto.UUID.generate())
 
-      with {:ok, rule} <- Rules.built(map, source(site_id)),
+      with {:ok, rule} <- Rules.built(map, source || source(site_id)),
            {:ok, rule} <- covering(rule, site_id) do
         {:cont, {:ok, rules ++ [rule]}}
       else

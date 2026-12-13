@@ -81,6 +81,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           risk: tool.risk,
           needs: tool.needs,
           default: tool.default,
+          resource: tool.resource,
+          action: tool.action,
           here?: true
         }
       end
@@ -179,6 +181,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           risk: tool.risk,
           needs: tool.needs || [],
           default: tool.default,
+          resource: tool.resource,
+          action: tool.action,
           here?: true
         }
     end

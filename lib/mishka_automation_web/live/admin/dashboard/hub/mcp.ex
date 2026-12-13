@@ -48,9 +48,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
+  alias MishkaAutomation.Hub.RuleForm
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpTabs, McpWindow}
+  alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpTabs, McpWindow, RowRules, RuleWindow}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -67,6 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       |> assign(page_title: gettext("MCP"), key: key, site: params["site"], params: %{})
       |> assign(reader: user, origin: nil, tab: nil)
       |> assign(mcp_form: nil, making_key?: false, adding_people?: false, form_round: 0)
+      |> assign(rule_target: nil)
       |> assign(new_key: nil)
       |> assign(registration?: MishkaAutomation.Hub.Settings.registration?(user.site_id))
       |> Ask.attach()
@@ -140,6 +142,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
     {:noreply, new_socket}
   end
+
+  def handle_event("hub_row_rule_new", _params, socket),
+    do: {:noreply, RowRules.open(socket, RowRules.target(socket.assigns.view))}
+
+  def handle_event("hub_row_rule_ask_remove", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, RowRules.ask_remove(socket, id)}
+
+  def handle_event("hub_row_rule_remove", %{"id" => id} = params, socket) when is_binary(id),
+    do:
+      {:noreply,
+       RowRules.remove(socket, RowRules.target(socket.assigns.view), id, params["reason"])}
 
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
@@ -236,6 +249,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:form_saved, :create, %RuleForm{}}, socket),
+    do: {:noreply, RowRules.closed(socket, :saved)}
+
+  def handle_info({:form_cancelled, RuleForm}, socket),
+    do: {:noreply, RowRules.closed(socket, :cancelled)}
 
   def handle_info({:form_saved, :create, %HubClient{} = client}, socket) do
     new_socket =
@@ -400,6 +419,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
           context={@context}
         />
       </RecordPage.frame>
+
+      <RuleWindow.window
+        :if={@rule_target}
+        round={@form_round}
+        user={@current_user}
+        site_id={@view && @view.site_id}
+        target={@rule_target}
+      />
 
       <McpWindow.window
         :if={@mcp_form == :edit and @mcp}

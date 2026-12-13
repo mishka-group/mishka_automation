@@ -5,8 +5,9 @@
 defmodule MishkaAutomationWeb.Hub.McpTools do
   @moduledoc """
   One MCP's Tools tab (#188, design board MCP, Tools; `automation.hub.mcp`, key `tools`): its
-  tools, twenty a page, each with its source, its risk and what the site lets it do (runs alone,
-  asks first, never, off, or not offered when nothing offers it now), each a link to the tool's
+  tools, twenty a page, each with its source, its risk and what an agent on it may do (the hub's
+  verdict with the MCP's own rules, #193: runs alone, asks first, only a person, never, off, or
+  not offered when nothing offers it now), each a link to the tool's
   page; then "What I get": pick one of the people (`MishkaAutomation.Hub.Page.McpPage.people/2`)
   and read, tool by tool, whether they get it and why
   (`MishkaAutomation.Hub.Page.McpPage.what_gets/2`, as a key that may change things).
@@ -26,6 +27,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Page.McpPage
+  alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.People
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes}
@@ -55,14 +57,16 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
     new_socket =
       socket
       |> assign(Map.take(assigns, [:id, :part, :record, :context]))
-      |> assign(:policies, policies(view.site_id))
+      |> assign(:policies, view.site_id |> policies() |> put_elem(3, view.group))
       |> read_people(view)
 
     {:ok, new_socket}
   end
 
-  defp policies(nil), do: {%{}, MapSet.new()}
-  defp policies(site_id), do: {StandIns.tool_policies(site_id), StandIns.tools_off(site_id)}
+  defp policies(nil), do: {%{}, MapSet.new(), nil, nil}
+
+  defp policies(site_id),
+    do: {StandIns.tool_policies(site_id), StandIns.tools_off(site_id), Rules.of(site_id), nil}
 
   defp read_people(%{assigns: %{people_of: key}} = socket, %{key: key}), do: socket
 
@@ -180,6 +184,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
                 policy_class(policy(tool, @policies))
               ]}
               data-testid="hub-mcp-tool-policy"
+              data-cap={policy(tool, @policies)}
             >
               {policy_text(policy(tool, @policies))}
             </span>
@@ -364,15 +369,20 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
 
   defp policy(%{here?: false}, _policies), do: :gone
 
-  defp policy(tool, {policies, off}) do
-    case MapSet.member?(off, tool.name) do
-      true -> :off
-      false -> Map.get(policies, tool.name, tool.default)
+  # Off on the site, else the hub's verdict for an agent on this MCP (its own rules, the site's,
+  # the extensions' and the tool's action's, `MishkaAutomation.Hub.Rules.verdict/4`): the same
+  # answer the door gives. On All sites, with no site, the tool's own default.
+  defp policy(tool, {policies, off, set, group}) do
+    cond do
+      MapSet.member?(off, tool.name) -> :off
+      is_nil(set) -> Map.get(policies, tool.name, tool.default)
+      true -> Rules.verdict(set, tool, nil, group).cap
     end
   end
 
   defp policy_text(:alone), do: gettext("Runs alone")
   defp policy_text(:ask), do: gettext("Asks first")
+  defp policy_text(:person), do: gettext("Only a person")
   defp policy_text(:never), do: gettext("Never")
   defp policy_text(:off), do: gettext("Off on this site")
   defp policy_text(_gone), do: gettext("Not offered")

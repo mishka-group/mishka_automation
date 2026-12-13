@@ -38,7 +38,8 @@ defmodule MishkaAutomation.Hooks.HubPage do
   One client of the hub (`automation.hub.client`, `MishkaAutomation.Events.hub_client_page/0`):
 
     * `:tab`: `overview` (10), `tools` (15, "What it may call", `MishkaAutomationWeb.Hub.ClientTools`),
-      `calls` (20) and `key` (30), each given the client as `record`
+      `rules` (17, its rules for agents, `MishkaAutomationWeb.Hub.RowRules`, #193), `calls` (20)
+      and `key` (30), each given the client as `record`
       and `%{actor:, site_id:, record:}` as its context;
     * `:header_action`: `change_scope` (10, the hub's manage area), `rotate` (20, a live key),
       `revoke` (30, a live key), `end_sign_in` (30, a live agent) and `connect_again` (40, a
@@ -240,10 +241,24 @@ defmodule MishkaAutomation.Hooks.HubPage do
         order: 15,
         component: ClientTools
       },
+      %{
+        key: "rules",
+        label: gettext_noop("Rules"),
+        order: 17,
+        count: {__MODULE__, :rules_count},
+        render: {MishkaAutomationWeb.Hub.RowRules, :key}
+      },
       %{key: "calls", label: gettext_noop("Calls"), order: 20, render: {ClientTabs, :calls}},
       %{key: "key", label: gettext_noop("Key and access"), order: 30, render: {ClientTabs, :key}}
     ]
   end
+
+  @doc "The count on a client's Rules tab: its own rules, and Read only when it is on."
+  @spec rules_count(map()) :: non_neg_integer()
+  def rules_count(%{rules: rules, read_only: read_only}),
+    do: length(rules || []) + if(read_only, do: 1, else: 0)
+
+  def rules_count(_client), do: 0
 
   @doc "One client's own buttons in its head."
   @spec client_actions() :: [map()]

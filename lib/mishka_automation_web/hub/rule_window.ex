@@ -8,6 +8,9 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
   `MishkaAutomation.Hub.RuleForm` in a window, sent from its footer, new for every round. A master
   on All sites adds a rule of every site (the master lock); anyone else a rule of the page's site.
 
+  Given a `target` (`"mcp:<id>"` or `"key:<id>"`) it adds the rules to that MCP or key instead, on
+  their pages' Rules tab (stage 8).
+
   The page hears `{:form_saved, :create, %MishkaAutomation.Hub.RuleForm{}}` and
   `{:form_cancelled, MishkaAutomation.Hub.RuleForm}`.
 
@@ -67,23 +70,25 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
   attr(:user, :map, required: true)
   attr(:site_id, :string, default: nil)
 
+  attr(:target, :string,
+    default: nil,
+    doc: ~s(a row's rules instead of the site's: "mcp:<id>" or "key:<id>")
+  )
+
   @doc "The window, its form new for every `round`."
   def window(assigns) do
     assigns =
       assigns
       |> assign(:form_id, "hub-rule-form-#{assigns.round}")
       |> assign(:resource, RuleForm)
-      |> assign(:defaults, defaults(assigns.site_id))
+      |> assign(:defaults, defaults(assigns.site_id, assigns.target))
 
     ~H"""
     <UIAdapter.window
       id={id()}
       icon="sliders"
       title={gettext("Add a rule")}
-      sub={
-        (@site_id && gettext("For this site only. The strictest rule wins.")) ||
-          gettext("For every site. No site can take it away.")
-      }
+      sub={sub(@target, @site_id)}
       request_close={Windows.ask_close(id())}
       class="sm:w-[min(720px,calc(100vw-48px))]"
       data-testid="hub-rule-window"
@@ -117,6 +122,16 @@ defmodule MishkaAutomationWeb.Hub.RuleWindow do
     """
   end
 
-  defp defaults(nil), do: %{all_sites: true, cap: "ask"}
-  defp defaults(site_id), do: %{site_id: site_id, cap: "ask"}
+  defp defaults(nil, nil), do: %{all_sites: true, cap: "ask"}
+  defp defaults(site_id, nil), do: %{site_id: site_id, cap: "ask"}
+  defp defaults(site_id, target), do: %{site_id: site_id, target: target, cap: "ask"}
+
+  defp sub("mcp:" <> _id, _site_id),
+    do: gettext("For this MCP only, on top of the site's rules. The strictest rule wins.")
+
+  defp sub("key:" <> _id, _site_id),
+    do: gettext("For this key only, on top of the site's rules. The strictest rule wins.")
+
+  defp sub(nil, nil), do: gettext("For every site. No site can take it away.")
+  defp sub(nil, _site_id), do: gettext("For this site only. The strictest rule wins.")
 end

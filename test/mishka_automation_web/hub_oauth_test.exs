@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
   import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias AshAuthentication.Oauth2Server.{Jwt, PKCE}
-  alias MishkaAutomation.Hub.{OAuth, Settings}
+  alias MishkaAutomation.Hub.{OAuth, Rules, Settings}
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.HubClient
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Settings, as: CoreSettings
@@ -456,6 +457,40 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
 
     {bad, _verifier} = authorize_params(client, ctx.site.id, %{"client_id" => "nobody"})
     assert get_resp_header(consent_page(signed_in, bad), "cache-control") == ["no-store"]
+  end
+
+  test "the consent page lists only the tools the hub's rules leave, as the agent then gets",
+       ctx do
+    on_exit(fn -> MishkaCmsCore.Runtime.States.SettingsState.delete(nil, Kept.key()) end)
+
+    :ok =
+      plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
+
+    :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubTools)
+    admin = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
+    {:ok, _rule} = Rules.add(admin, ctx.site.id, %{tool: "hub_test:project:update", cap: :never})
+
+    client = oauth_client!(ctx.site.id)
+    signed_in = log_in(build_conn_for_host(), ctx.staff)
+    {params, verifier} = authorize_params(client, ctx.site.id, %{"scope" => "mcp:dev:write"})
+    html = signed_in |> consent_page(params) |> html_response(200)
+
+    listed =
+      Regex.scan(~r/data-consent="tool"[^>]*>\s*([^<\s]+)\s*</, html, capture: :all_but_first)
+
+    names = List.flatten(listed)
+    assert "hub_test:project:create" in names
+    refute "hub_test:project:update" in names
+
+    %{"code" => code} = back_query(answered(ctx.staff, params, "approve"))
+
+    %{"access_token" => access} =
+      code |> tokens(verifier, client, ctx.site.id) |> json_response(200)
+
+    {200, %{"tools" => tools}} = list(access)
+    # The door's own helpers (find_tools, call_tool, ...) aside, the agent gets what it was shown.
+    named = for %{"name" => name} <- tools, String.contains?(name, "__"), do: name
+    assert named == Enum.map(names, &String.replace(&1, ":", "__"))
   end
 
   defp back_query_or_empty(conn) do
