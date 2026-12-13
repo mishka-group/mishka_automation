@@ -16,7 +16,7 @@ defmodule MishkaAutomationWeb.OverviewSetupTest do
 
   alias MishkaAutomation.Provision
   alias MishkaCmsCore.Install.{Extensions, StarterContent}
-  alias MishkaCmsCore.Runtime.{Component, Layout, Page}
+  alias MishkaCmsCore.Runtime.{Component, Layout, Page, Stylesheet}
 
   @runtime ~w(admin:dashboard:runtime:site admin:dashboard:runtime:component admin:dashboard:runtime:page admin:dashboard:setting)
 
@@ -53,6 +53,22 @@ defmodule MishkaAutomationWeb.OverviewSetupTest do
 
   defp count(text, part), do: length(String.split(text, part)) - 1
 
+  # The starter's theme is a stylesheet, and saving one runs the Tailwind binary
+  # (`StylesheetCompiles`), which a machine without it downloads first: the test hung on that
+  # download. The theme is put in place as data, so the starter content finds it held and writes
+  # the layout, the header and the rest, which is what these tests read.
+  defp theme_in_place!(site) do
+    Ash.Seed.seed!(Stylesheet, %{
+      name: "site-theme",
+      content: StarterContent.theme_css(),
+      kind: :theme,
+      format: :css,
+      priority: 10,
+      active: true,
+      site_id: site.id
+    })
+  end
+
   defp repair(view, site) do
     view
     |> form("#automation-provision-form", %{"site_id" => site.id})
@@ -71,6 +87,7 @@ defmodule MishkaAutomationWeb.OverviewSetupTest do
   describe "the Doctor's Repair on a site installed before the page shipped" do
     test "a master and the site's admin put the page, its block and the header link back, once",
          ctx do
+      theme_in_place!(ctx.site)
       StarterContent.seed!(ctx.site)
       assert pages(ctx.site) == [] and components(ctx.site) == []
 
