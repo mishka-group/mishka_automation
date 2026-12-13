@@ -58,8 +58,10 @@ defmodule MishkaAutomation.Hub.Call do
        refused with "… was sent beside input", and an option of the wrong type or out of range
        (`limit`, `offset`, `filter`…, `MishkaAutomation.Hub.Tool.Options`) with what it takes:
        each is `{:refused, {:invalid, sentence}}`, runs nothing, is logged once as a warning and
-       leaves a `refused` row (reason `invalid`) that keeps the sentence (`refused_input/3`
-       writes the same row for a fixed tool's own input). It runs
+       leaves a `refused` row (reason `invalid`) that keeps the sentence and what it did wrong in
+       a word, an unknown key, a wrong value or one too long (`MishkaAutomation.Hub.Strict.kind/2`,
+       `MishkaAutomation.HubCall.said/2`; `refused_input/4` writes the same row for a fixed tool's
+       own input). It runs
        with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
        default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only,
        approved}}}`, so the CMS's events tell a hub call apart, the builder's History names the
@@ -212,8 +214,8 @@ defmodule MishkaAutomation.Hub.Call do
             context: %{shared: shared(caller, false)}
           )
         else
+          {:refused, {:invalid, _kind, sentence}} -> {:invalid, sentence}
           {:refused, reason, _verdict} -> {:refused, reason}
-          {:refused, {:invalid, sentence}} -> {:invalid, sentence}
           refused -> refused
         end
 
@@ -254,9 +256,15 @@ defmodule MishkaAutomation.Hub.Call do
       {:refused, {:slow_down, _ms}} = refused ->
         refused
 
-      {:refused, {:invalid, sentence}} = refused ->
-        log(caller, name, :refused, %{reason: "invalid", said: sentence, started: started})
-        refused
+      {:refused, {:invalid, kind, sentence}} ->
+        log(caller, name, :refused, %{
+          reason: "invalid",
+          said: sentence,
+          kind: kind,
+          started: started
+        })
+
+        {:refused, {:invalid, sentence}}
 
       {:refused, reason, verdict} ->
         log(caller, name, :refused, %{
@@ -513,7 +521,7 @@ defmodule MishkaAutomation.Hub.Call do
   defp arranged(caller, tool, args),
     do: tool |> Tool.arranged(args) |> arranged_or_said(tool, nil) |> warned(caller, tool)
 
-  defp warned({:refused, {:invalid, sentence}} = refused, caller, tool) do
+  defp warned({:refused, {:invalid, _kind, sentence}} = refused, caller, tool) do
     Strict.warn(tool.name, sentence, %{site_id: caller.site_id, group: caller.group})
     refused
   end
@@ -526,16 +534,16 @@ defmodule MishkaAutomation.Hub.Call do
         {:ok, arranged}
 
       {:beside, keys} ->
-        {:refused, {:invalid, DoorInput.beside(keys)}}
+        {:refused, {:invalid, :unknown, DoorInput.beside(keys)}}
 
-      {:invalid, sentence} ->
-        {:refused, {:invalid, sentence}}
+      {:invalid, kind, sentence} ->
+        {:refused, {:invalid, kind, sentence}}
 
       {:unknown, unknown, sent} ->
         schema = schema || Tool.schema(tool)
         own = schema |> get_in(["properties", "input", "properties"]) |> keys()
         options = schema["properties"] |> Map.delete("input") |> keys()
-        {:refused, {:invalid, unknown(tool.name, unknown, sent, own, options)}}
+        {:refused, {:invalid, :unknown, unknown(tool.name, unknown, sent, own, options)}}
     end
   end
 
@@ -779,7 +787,8 @@ defmodule MishkaAutomation.Hub.Call do
         tool: name,
         reason: Map.get(facts, :reason),
         args: Map.get(facts, :args, %{}),
-        said: Map.get(facts, :said)
+        said: Map.get(facts, :said),
+        kind: Map.get(facts, :kind)
       }
     )
 
@@ -834,22 +843,24 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  defp answer(%{said: sentence}) when is_binary(sentence), do: HubCall.said(sentence)
+  defp answer(%{said: sentence} = facts) when is_binary(sentence),
+    do: HubCall.said(sentence, facts[:kind])
+
   defp answer(facts), do: Redactor.evidence(Map.get(facts, :answer, %{}))
 
   @doc """
-  Writes the `refused` row (reason `invalid`, its `sentence` kept, `MishkaAutomation.HubCall.said/1`)
-  of a fixed tool `name` whose own input the hub refused before it ran
-  (`MishkaAutomation.Hub.DoorInput`), and counts it against the caller's calls a minute as the
+  Writes the `refused` row (reason `invalid`, its `sentence` and its `kind` kept,
+  `MishkaAutomation.HubCall.said/2`) of a fixed tool `name` whose own input the hub refused
+  before it ran (`MishkaAutomation.Hub.DoorInput`), and counts it against the caller's calls a minute as the
   tool's call would have been (`room/2`): over them, no row is written (`room/2` logs the
   caller once a minute), so a client in a loop of bad input cannot fill the log. An open MCP's
   caller is counted in its minute's counts (`MishkaAutomation.Hub.OpenLog`). One insert at
   most; `:ok` either way.
   """
-  @spec refused_input(Caller.t(), String.t(), String.t()) :: :ok
-  def refused_input(%Caller{} = caller, name, sentence) when is_binary(name) do
+  @spec refused_input(Caller.t(), String.t(), Strict.kind(), String.t()) :: :ok
+  def refused_input(%Caller{} = caller, name, kind, sentence) when is_binary(name) do
     case room(caller, name) do
-      :ok -> log(caller, name, :refused, %{reason: "invalid", said: sentence})
+      :ok -> log(caller, name, :refused, %{reason: "invalid", said: sentence, kind: kind})
       {:refused, _slow_down} -> :ok
     end
 

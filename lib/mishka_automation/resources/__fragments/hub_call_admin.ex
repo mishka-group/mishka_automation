@@ -119,6 +119,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubCallAdmin do
             :group,
             :outcome,
             :reason,
+            :answer,
             :ms,
             :card_id,
             :inserted_at

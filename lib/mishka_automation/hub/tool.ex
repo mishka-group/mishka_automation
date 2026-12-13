@@ -103,12 +103,15 @@ defmodule MishkaAutomation.Hub.Tool do
       field :result_type, term(), validator: {__MODULE__, :result_type}
     end
 
-    @doc "`arranged`, a call's arguments in the tool's shape, when its options are taken, else `{:invalid, sentence}`."
-    @spec check(map()) :: {:ok, map()} | {:invalid, String.t()}
+    @doc """
+    `arranged`, a call's arguments in the tool's shape, when its options are taken, else
+    `{:invalid, kind, sentence}` (`MishkaAutomation.Hub.Strict.kind/2` and `sentence/3`).
+    """
+    @spec check(map()) :: {:ok, map()} | {:invalid, Strict.kind(), String.t()}
     def check(arranged) do
       case arranged |> Map.drop(["input", "_meta"]) |> builder() do
         {:ok, _options} -> {:ok, arranged}
-        {:error, errors} -> {:invalid, Strict.sentence(__MODULE__, errors)}
+        {:error, errors} -> Strict.invalid(__MODULE__, errors)
       end
     end
 
@@ -311,7 +314,8 @@ defmodule MishkaAutomation.Hub.Tool do
       sent it (`"input.<key>"` inside the wrapper);
     * an option of the wrong type or out of range (`MishkaAutomation.Hub.Tool.Options`: a
       `limit` or `offset` that is not a whole number from 0 to #{10_000}, a `filter` that is not
-      an object or a list, or is too big or deep) answers `{:invalid, sentence}`.
+      an object or a list, or is too big or deep) answers `{:invalid, kind, sentence}`
+      (`MishkaAutomation.Hub.Strict.kind/2`).
 
   A tool of an outside server takes `args` as they came. No query.
   """
@@ -319,7 +323,7 @@ defmodule MishkaAutomation.Hub.Tool do
           {:ok, map()}
           | {:unknown, [String.t()], [String.t()]}
           | {:beside, [String.t()]}
-          | {:invalid, String.t()}
+          | {:invalid, MishkaAutomation.Hub.Strict.kind(), String.t()}
   def arranged(%__MODULE__{server_id: server_id}, args) when is_binary(server_id),
     do: {:ok, args}
 

@@ -15,8 +15,9 @@ defmodule MishkaAutomation.HubCall do
       minute a client: `Hub.Call.refused_at_door/3`), `:failed` (the action answered an error).
     * `args` and `answer` keep only what `MishkaCmsCore.Agent.Redactor.evidence/1` lets a receipt
       hold: short identifier-like values, never a title, a body or a secret. A row refused as
-      `invalid` keeps instead the sentence the hub answered (`said/1`, read with `refusal/1`):
-      the hub's own words, naming keys (each cut to 64 letters, at most ten), never a value.
+      `invalid` keeps instead the sentence the hub answered and what the input did wrong in a
+      word (`said/2`, read with `refusal/1` and `refusal_kind/1`): the hub's own words, naming
+      keys (each cut to 64 letters, at most ten), never a value.
     * `pending`: the arguments of a call that asked first, sealed, kept only until it runs (private,
       never shown, never sent on a PubSub message), then cleared. `ran_at` is set once, by the
       atomic `:claim`, so an approved call runs once however many times it is asked about.
@@ -56,6 +57,7 @@ defmodule MishkaAutomation.HubCall do
   @outcomes [:ok, :asked, :refused, :failed]
   @system [:log, :claim, :settle, :engine_read, :forget, :flush_open]
   @keep_days 30
+  @refusal_kinds [:unknown, :value, :long]
 
   postgres do
     table "mishka_automation_hub_calls"
@@ -316,13 +318,27 @@ defmodule MishkaAutomation.HubCall do
 
   @doc """
   The `answer` of a row refused as `invalid`: the sentence the hub answered, at most
-  #{1000} letters.
+  #{1000} letters, and its `kind` (`MishkaAutomation.Hub.Strict.kind/2`): `"unknown"` (a key
+  the tool does not take), `"value"` (a value missing, out of range or of the wrong type) or
+  `"long"` (a text, a list or an object over its bound). One reason, `invalid`, for them all,
+  so an agent's answer, an open MCP's row a minute and the counts stay one; the call log says
+  the kind (`MishkaAutomationWeb.Hub.Cells.outcome_text/1`).
   """
-  @spec said(String.t()) :: %{String.t() => String.t()}
-  def said(sentence) when is_binary(sentence),
+  @spec said(String.t(), MishkaAutomation.Hub.Strict.kind() | nil) :: %{String.t() => String.t()}
+  def said(sentence, kind) when is_binary(sentence) and kind in @refusal_kinds,
+    do: %{"refused" => String.slice(sentence, 0, 1000), "kind" => Atom.to_string(kind)}
+
+  def said(sentence, _no_kind) when is_binary(sentence),
     do: %{"refused" => String.slice(sentence, 0, 1000)}
 
-  @doc "The sentence a refused row keeps (`said/1`), or nil."
+  @doc ~s[What a refused row's input did wrong (`said/2`): "unknown", "value", "long" or nil.]
+  @spec refusal_kind(map()) :: String.t() | nil
+  def refusal_kind(%{outcome: :refused, answer: %{"kind" => kind}}) when is_binary(kind),
+    do: kind
+
+  def refusal_kind(_call), do: nil
+
+  @doc "The sentence a refused row keeps (`said/2`), or nil."
   @spec refusal(map()) :: String.t() | nil
   def refusal(%{outcome: :refused, answer: %{"refused" => sentence}}) when is_binary(sentence),
     do: sentence

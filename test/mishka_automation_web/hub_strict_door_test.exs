@@ -235,29 +235,33 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
          ctx do
       refusals = [
         {"find_tools", %{"text" => "project"},
-         "text was sent beside input. Put every argument inside input."},
-        {"find_tools", %{"input" => %{"words" => "project"}}, "input.words is not taken here."},
+         "text was sent beside input. Put every argument inside input.", "unknown"},
+        {"find_tools", %{"input" => %{"words" => "project"}}, "input.words is not taken here.",
+         "unknown"},
         {"describe_tool", %{"input" => %{"name" => String.duplicate("n", 201)}},
-         "input.name is at most 200 letters."},
-        {"describe_tool", %{"input" => %{}}, "input.name is missing."},
+         "input.name is at most 200 letters.", "long"},
+        {"describe_tool", %{"input" => %{}}, "input.name is missing.", "value"},
         {"decision_status", %{"input" => %{"call" => "not-an-id"}},
-         "input.call is an id the hub gave (a UUID)."},
-        {"call_tool", %{"input" => %{"arguments" => %{}}}, "input.name is missing."},
+         "input.call is an id the hub gave (a UUID).", "value"},
+        {"call_tool", %{"input" => %{"arguments" => %{}}}, "input.name is missing.", "value"},
         {"lua_eval", %{"input" => %{"script" => String.duplicate("x", 20_001)}},
-         "input.script is at most 20000 letters."},
-        {"lua_docs", %{"input" => %{"name" => 5}}, "input.name is text."}
+         "input.script is at most 20000 letters.", "long"},
+        {"lua_docs", %{"input" => %{"name" => 5}}, "input.name is text.", "value"}
       ]
 
-      for {name, arguments, said} <- refusals do
+      for {name, arguments, said, _kind} <- refusals do
         conn = post_mcp(ctx.token, rpc("tools/call", %{"name" => name, "arguments" => arguments}))
         assert refused_text(conn) == said
       end
 
       rows = ctx |> calls() |> Enum.sort_by(& &1.inserted_at)
 
-      assert Enum.map(rows, &{&1.tool, &1.outcome, &1.reason, HubCall.refusal(&1)}) ==
-               Enum.map(refusals, fn {name, _arguments, said} ->
-                 {name, :refused, "invalid", said}
+      assert Enum.map(
+               rows,
+               &{&1.tool, &1.outcome, &1.reason, HubCall.refusal(&1), HubCall.refusal_kind(&1)}
+             ) ==
+               Enum.map(refusals, fn {name, _arguments, said, kind} ->
+                 {name, :refused, "invalid", said, kind}
                end)
 
       assert {:ok, %{calls: 8, refused: 8}} = Numbers.of(ctx.site.id)
@@ -304,15 +308,19 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
                calls(ctx)
 
       assert HubCall.refusal(row) == said
+      assert HubCall.refusal_kind(row) == "unknown"
     end
 
     @tag :capture_log
     test "a tool's limit, offset or unknown key is a tool error, and its row is refused", ctx do
-      for {arguments, said} <- [
-            {%{"limit" => 10_001}, "limit must be a whole number from 0 to 10000."},
-            {%{"offset" => "x"}, "offset must be a whole number from 0 to 10000."},
-            {%{"zz" => 1}, "hub_test:project:read does not take zz"}
-          ] do
+      refusals = [
+        {%{"limit" => 10_001}, "limit must be a whole number from 0 to 10000.", "value"},
+        {%{"offset" => "x"}, "offset must be a whole number from 0 to 10000.", "value"},
+        {%{"sort" => Enum.map(1..21, &"f#{&1}")}, "sort holds at most 20 items.", "long"},
+        {%{"zz" => 1}, "hub_test:project:read does not take zz", "unknown"}
+      ]
+
+      for {arguments, said, _kind} <- refusals do
         text =
           ctx.token
           |> post_mcp(
@@ -328,10 +336,13 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
         assert text =~ said
       end
 
-      rows = calls(ctx)
-      assert length(rows) == 3
+      rows = ctx |> calls() |> Enum.sort_by(& &1.inserted_at)
       assert Enum.all?(rows, &(&1.outcome == :refused and &1.reason == "invalid"))
-      assert Enum.all?(rows, &(HubCall.refusal(&1) =~ ~r/limit|offset|zz/))
+
+      assert Enum.map(rows, &HubCall.refusal_kind/1) ==
+               Enum.map(refusals, fn {_arguments, _said, kind} -> kind end)
+
+      assert Enum.all?(rows, &(HubCall.refusal(&1) =~ ~r/limit|offset|sort|zz/))
     end
   end
 end

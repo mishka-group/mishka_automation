@@ -95,4 +95,44 @@ defmodule MishkaAutomation.Hub.StrictTest do
       assert said(DoorInput.Describe, %{}, "input") == "input.name is missing."
     end
   end
+
+  describe "the kind of a refusal" do
+    defp kind(shape, input) do
+      {:error, errors} = shape.builder(input)
+      Strict.kind(shape, errors)
+    end
+
+    test "an unknown key comes first, then a missing value, then the first wrong one" do
+      assert kind(DoorInput.Describe, %{"zz" => 1}) == :unknown
+
+      assert kind(DoorInput.Describe, %{"zz" => 1, "name" => String.duplicate("n", 201)}) ==
+               :unknown
+
+      assert kind(DoorInput.Describe, %{}) == :value
+    end
+
+    test "a number out of range is a value, a text or list over its bound is too long" do
+      for value <- [10_001, -1, "5"],
+          do: assert(kind(Tool.Options, %{"limit" => value}) == :value)
+
+      assert kind(Tool.Options, %{"filter" => "x"}) == :value
+      assert kind(DoorInput.Status, %{"call" => "not-an-id"}) == :value
+      assert kind(DoorInput.LuaDocs, %{"name" => 5}) == :value
+      assert kind(DoorInput.Describe, %{"name" => String.duplicate("n", 201)}) == :long
+      assert kind(Tool.Options, %{"sort" => Enum.to_list(1..21)}) == :long
+      assert kind(Request.Token, %{"code_verifier" => "short"}) == :value
+    end
+
+    test "an open object over its size or depth is too long" do
+      deep = Enum.reduce(1..33, true, fn _level, inner -> %{"a" => inner} end)
+      assert kind(DoorInput.CallTool, %{"name" => "x", "arguments" => deep}) == :long
+    end
+
+    test "invalid/2 answers the kind and the sentence together" do
+      {:error, errors} = Tool.Options.builder(%{"limit" => 10_001})
+
+      assert Strict.invalid(Tool.Options, errors) ==
+               {:invalid, :value, "limit must be a whole number from 0 to 10000."}
+    end
+  end
 end

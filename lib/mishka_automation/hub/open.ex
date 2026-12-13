@@ -228,13 +228,13 @@ defmodule MishkaAutomation.Hub.Open do
   flat), then every key beside `"input"` must be one of `schema/1`'s and every key inside it one
   of the tool's `open_args`. A `filter`, a `sort`, a `load` or a `result_type` is named, never
   dropped in silence, so the stranger knows the answer is not filtered; a `limit` over #{20} or an
-  `offset` over #{500}, or either not a whole number, answers `{:invalid, sentence}`.
+  `offset` over #{500}, or either not a whole number, answers `{:invalid, kind, sentence}`.
   """
   @spec arranged(Tool.t(), map()) ::
           {:ok, map()}
           | {:unknown, [String.t()], [String.t()]}
           | {:beside, [String.t()]}
-          | {:invalid, String.t()}
+          | {:invalid, Strict.kind(), String.t()}
   def arranged(%Tool{} = tool, args) do
     with {:ok, arranged} <- tool |> Tool.arranged(args) |> stranger(args) do
       properties = schema(tool)["properties"]
@@ -260,7 +260,7 @@ defmodule MishkaAutomation.Hub.Open do
   defp paged(arranged) do
     case arranged |> Map.take(["limit", "offset"]) |> Paging.builder() do
       {:ok, _paging} -> {:ok, arranged}
-      {:error, errors} -> {:invalid, Strict.sentence(Paging, errors)}
+      {:error, errors} -> Strict.invalid(Paging, errors)
     end
   end
 

@@ -114,6 +114,52 @@ defmodule MishkaAutomation.Hub.Strict do
 
   defp keys(flat, action), do: for({key, ^action, _said, _rules} <- flat, do: key)
 
+  @typedoc "What a refused input did wrong, see `kind/2`."
+  @type kind :: :unknown | :value | :long
+
+  @doc """
+  What guarded_struct's `errors` of a request built with `shape` did wrong, in the order
+  `sentence/3` says it: `:unknown` when it sent a key the shape does not take; else `:long` when
+  the first wrong value is over a text's letters, a list's items or an open object's size or
+  depth; else `:value` (missing, out of range or of the wrong type). A refused call keeps it
+  beside its sentence (`MishkaAutomation.HubCall.said/2`), so the call log names it in a word.
+
+      Strict.kind(nil, [%{field: "status", action: :authorized_fields}])
+      #=> :unknown
+
+      Strict.kind(Tool.Options, [%{field: :limit, action: :max_len}])
+      #=> :value
+  """
+  @spec kind(module() | nil, [map()]) :: kind()
+  def kind(shape, errors) when is_list(errors) do
+    flat = flattened(errors, "", shape)
+    actions = Enum.map(flat, &elem(&1, 1))
+
+    cond do
+      :authorized_fields in actions -> :unknown
+      :required_fields in actions -> :value
+      true -> flat |> List.first() |> wrong_kind()
+    end
+  end
+
+  @doc """
+  `{:invalid, kind, sentence}` of guarded_struct's `errors` of `shape`, `kind/2` and
+  `sentence/3` in one: how a tool's refused options answer.
+  """
+  @spec invalid(module() | nil, [map()]) :: {:invalid, kind(), String.t()}
+  def invalid(shape, errors), do: {:invalid, kind(shape, errors), sentence(shape, errors)}
+
+  defp wrong_kind({_key, action, _said, _rules}) when is_map_key(@bounds, action), do: :long
+
+  defp wrong_kind({_key, :max_len, _said, rules}) do
+    case rules(rules) do
+      {:number, _least, _most} -> :value
+      _text_or_list -> :long
+    end
+  end
+
+  defp wrong_kind(_value), do: :value
+
   defp keyed([], _message), do: nil
   defp keyed(keys, message), do: plain("default", message, keys: names(keys))
 
@@ -230,8 +276,11 @@ defmodule MishkaAutomation.Hub.Strict do
   # a list checked item by item (`each=[...]`) has two bounds, so it is said without one.
   defp rules({shape, field}) when is_atom(shape) and not is_nil(shape) and is_atom(field) do
     case GuardedStruct.Info.field(shape, field) do
-      %{__derive_ops__: %{validate: ops}} when is_list(ops) -> kind(Enum.flat_map(ops, &ops/1))
-      _none -> {nil, nil, nil}
+      %{__derive_ops__: %{validate: ops}} when is_list(ops) ->
+        declared(Enum.flat_map(ops, &ops/1))
+
+      _none ->
+        {nil, nil, nil}
     end
   end
 
@@ -242,7 +291,7 @@ defmodule MishkaAutomation.Hub.Strict do
   defp ops(%{} = other), do: Map.keys(other)
   defp ops(op), do: [op]
 
-  defp kind(ops), do: {kind_of(ops), bound(ops, :min_len), bound(ops, :max_len)}
+  defp declared(ops), do: {kind_of(ops), bound(ops, :min_len), bound(ops, :max_len)}
 
   defp kind_of(ops) do
     cond do

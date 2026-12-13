@@ -120,9 +120,9 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
         :ok ->
           ran(name, arguments, caller)
 
-        {:error, sentence} ->
+        {:error, kind, sentence} ->
           Strict.warn("open " <> name, sentence, %{site_id: caller.site_id, group: caller.group})
-          Call.refused_input(caller, name, sentence)
+          Call.refused_input(caller, name, kind, sentence)
           %Refused{sentence: sentence}
       end
 

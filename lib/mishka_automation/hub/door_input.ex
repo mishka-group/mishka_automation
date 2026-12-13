@@ -99,7 +99,7 @@ defmodule MishkaAutomation.Hub.DoorInput do
   tool takes them (every key under `"input"`, each one the tool's own), else `{:error,
   sentence}`, which Ash AI answers as a tool error (`isError: true`, the sentence its text),
   logged once as a warning, counted against the caller's calls a minute and written as a
-  `refused` row that keeps the sentence (`MishkaAutomation.Hub.Call.refused_input/3`). A tool
+  `refused` row that keeps the sentence and its kind (`MishkaAutomation.Hub.Call.refused_input/4`). A tool
   that is not a fixed one is not checked here.
 
       DoorInput.arranged(find_tools, %{"input" => %{"text" => "posts"}}, context)
@@ -114,47 +114,53 @@ defmodule MishkaAutomation.Hub.DoorInput do
          :ok <- check(name, Map.get(arguments, "input") || %{}, "input") do
       {:ok, arguments}
     else
-      {:error, sentence} -> refused(Atom.to_string(name), sentence, context)
+      {:error, kind, sentence} -> refused(Atom.to_string(name), kind, sentence, context)
     end
   end
 
   def arranged(_tool, arguments, _context), do: {:ok, arguments}
 
-  defp refused(tool, sentence, context) do
+  defp refused(tool, kind, sentence, context) do
     Strict.warn(tool, sentence, facts(context))
-    logged(context, tool, sentence)
+    logged(context, tool, kind, sentence)
     {:error, sentence}
   end
 
   @doc """
   Checks `input`, the arguments of the fixed tool `name` (`:find_tools`…), under `where` (the
-  path the sentence names a key by, `""` for none): `:ok` or `{:error, sentence}`. No query.
+  path the sentence names a key by, `""` for none): `:ok` or `{:error, kind, sentence}`, the
+  kind what it did wrong (`MishkaAutomation.Hub.Strict.kind/2`). No query.
   """
-  @spec check(atom(), term(), String.t()) :: :ok | {:error, String.t()}
+  @spec check(atom(), term(), String.t()) :: :ok | {:error, Strict.kind(), String.t()}
   def check(name, input, where \\ "")
 
   def check(name, %{} = input, where) when is_map_key(@shapes, name),
     do: @shapes |> Map.fetch!(name) |> built(input, where)
 
   def check(name, _not_an_object, where) when is_map_key(@shapes, name),
-    do: {:error, plain("default", gettext_noop("{$key} is a JSON object."), key: where)}
+    do: {:error, :value, plain("default", gettext_noop("{$key} is a JSON object."), key: where)}
 
   defp built(shape, input, where) do
     case shape.builder(input) do
-      {:ok, _built} -> :ok
-      {:error, errors} -> {:error, Strict.sentence(shape, errors, where)}
+      {:ok, _built} ->
+        :ok
+
+      {:error, errors} ->
+        {:error, Strict.kind(shape, errors), Strict.sentence(shape, errors, where)}
     end
   end
 
   defp wrapped(arguments) when is_map(arguments) do
     case arguments |> Map.keys() |> Enum.reject(&(&1 == "input")) do
       [] -> :ok
-      beside -> {:error, beside(beside)}
+      beside -> {:error, :unknown, beside(beside)}
     end
   end
 
   defp wrapped(_arguments),
-    do: {:error, plain("default", gettext_noop("{$key} is a JSON object."), key: "arguments")}
+    do:
+      {:error, :value,
+       plain("default", gettext_noop("{$key} is a JSON object."), key: "arguments")}
 
   @doc """
   The sentence for `keys` a call sent beside `"input"`, where the tool takes none:
@@ -169,10 +175,10 @@ defmodule MishkaAutomation.Hub.DoorInput do
         keys: Strict.names(keys)
       )
 
-  defp logged(%{context: %{hub_caller: %Caller{} = caller}}, name, sentence),
-    do: Call.refused_input(caller, name, sentence)
+  defp logged(%{context: %{hub_caller: %Caller{} = caller}}, name, kind, sentence),
+    do: Call.refused_input(caller, name, kind, sentence)
 
-  defp logged(_context, _name, _sentence), do: :ok
+  defp logged(_context, _name, _kind, _sentence), do: :ok
 
   defp facts(context) do
     case context[:context] do

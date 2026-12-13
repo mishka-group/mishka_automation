@@ -546,24 +546,29 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-drawer-call]", "refused")
     end
 
-    test "a call refused for its input is a refused row whose drawer says the sentence", ctx do
-      said = "input.name is missing."
-      :ok = Call.refused_input(caller(ctx.key, ctx.site_admin), "describe_tool", said)
-      [call] = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
+    test "a call refused for its input says what it did wrong, its drawer the sentence", ctx do
+      refused = [
+        {"find_tools", :unknown, "input.x is not taken here.", "a key the tool does not take"},
+        {"call_tool", :value, "input.name is missing.", "a value out of range or of the wrong"},
+        {"describe_tool", :long, "input.name is at most 200 letters.", "input too long"}
+      ]
 
+      for {tool, kind, said, _label} <- refused,
+          do: :ok = Call.refused_input(caller(ctx.key, ctx.site_admin), tool, kind, said)
+
+      calls = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
-      assert has_element?(
-               view,
-               "[data-testid=hub-call-row][data-outcome=refused]",
-               "describe_tool"
-             )
+      for {tool, _kind, said, label} <- refused do
+        assert has_element?(view, "[data-testid=hub-call-row][data-outcome=refused]", label)
 
-      render_click(view, "hub_call_open", %{"id" => call.id})
+        call = Enum.find(calls, &(&1.tool == tool))
+        render_click(view, "hub_call_open", %{"id" => call.id})
 
-      assert has_element?(view, "[data-testid=hub-drawer-call]", "input the tool does not take")
-      assert has_element?(view, "[data-testid=hub-call-refusal]", said)
-      refute has_element?(view, "[data-testid=hub-drawer-call]", "What it kept of the answer")
+        assert has_element?(view, "[data-testid=hub-drawer-call]", label)
+        assert has_element?(view, "[data-testid=hub-call-refusal]", said)
+        refute has_element?(view, "[data-testid=hub-drawer-call]", "What it kept of the answer")
+      end
     end
 
     test "a built-in MCP's card opens its own page with its address", ctx do
@@ -625,7 +630,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
     test "its Calls tab counts a refused input as Refused, and its drawer says the sentence",
          ctx do
       said = "limit must be a whole number from 0 to 10000."
-      :ok = Call.refused_input(caller(ctx.key, ctx.site_admin), "call_tool", said)
+      :ok = Call.refused_input(caller(ctx.key, ctx.site_admin), "call_tool", :value, said)
       [call] = Ash.read!(HubCall, tenant: ctx.site.id, authorize?: false)
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)

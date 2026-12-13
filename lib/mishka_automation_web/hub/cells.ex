@@ -117,7 +117,21 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def outcome_text(%{outcome: :ok}), do: gettext("answered")
   def outcome_text(%{outcome: :asked}), do: gettext("waits for a person")
   def outcome_text(%{outcome: :failed}), do: gettext("failed")
+
+  def outcome_text(%{outcome: :refused, reason: "invalid", answer: %{"kind" => kind}}),
+    do: invalid_text(kind)
+
   def outcome_text(%{outcome: :refused, reason: reason}), do: refused_text(reason)
+
+  @doc """
+  What a call refused as `invalid` sent wrong, in words, by the kind its row keeps
+  (`MishkaAutomation.HubCall.said/2`): an unknown key, a wrong value or one too long.
+  """
+  @spec invalid_text(String.t() | nil) :: String.t()
+  def invalid_text("unknown"), do: gettext("refused: a key the tool does not take")
+  def invalid_text("value"), do: gettext("refused: a value out of range or of the wrong type")
+  def invalid_text("long"), do: gettext("refused: input too long")
+  def invalid_text(_kind), do: refused_text("invalid")
 
   @doc "Why a call was refused, in words."
   @spec refused_text(String.t() | nil) :: String.t()
