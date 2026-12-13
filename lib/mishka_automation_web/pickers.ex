@@ -25,7 +25,8 @@ defmodule MishkaAutomationWeb.Pickers do
       field `site_id`, restricted to masters), else the one the page put in `defaults`
       (`site_id`), else the person's own site. No site reads nothing;
     * `people/2`: the accounts of that site, the person on the page, and for a master the masters;
-      `person_label/2` says each as `Name - email - site name` (or `- master`);
+      `person_label/2` says each as `Name - email - site name` (or `- master`), and
+      `search_people/2` finds them by name or address (`MishkaAutomationWeb.PersonSearch`);
     * `projects/2`: that site's projects the person may make a workflow in: every one for a master
       or a holder of all of Automation, else those they are an editor or publisher of;
     * `members/2`: the people who hold a role in the form's project (`defaults`, `project_id`) and
@@ -43,6 +44,7 @@ defmodule MishkaAutomationWeb.Pickers do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  require Ash.Expr
   require Ash.Query
 
   alias MishkaAutomation.ProjectMember
@@ -89,6 +91,31 @@ defmodule MishkaAutomationWeb.Pickers do
       end
 
     Ash.Query.sort(filtered, email: :asc, id: :asc)
+  end
+
+  @doc """
+  The people of `query` that `text` finds, as a person searches a picker labelled with
+  `person_label/2`: their name holds it, or their address holds every word of it, so "Qa Site"
+  finds `qa-site-admin@…`, whose name reads "Qa Site Admin" from the address
+  (`MishkaAutomation.People.display/1`). Case is ignored. Blank text finds everyone.
+  """
+  @spec search_people(Ash.Query.t(), String.t()) :: Ash.Query.t()
+  def search_people(query, text) when is_binary(text) do
+    case String.split(text, ~r/\s+/u, trim: true) do
+      [] ->
+        query
+
+      words ->
+        whole = Ash.CiString.new(String.trim(text))
+
+        in_address =
+          Enum.reduce(words, true, fn word, acc ->
+            word = Ash.CiString.new(word)
+            Ash.Expr.expr(^acc and contains(email, ^word))
+          end)
+
+        Ash.Query.filter(query, contains(name, ^whole) or ^in_address)
+    end
   end
 
   @doc """

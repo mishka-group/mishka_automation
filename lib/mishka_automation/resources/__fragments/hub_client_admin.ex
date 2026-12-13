@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
   is small letters, digits and `-`, starting with a letter. The clear key comes back once, in the
   saved record's `token` metadata, and the page shows it in a drawer.
 
+  "It acts as" offers the site's people (`MishkaAutomationWeb.Pickers.people/2`), each as
+  `Name - email - site`, found by name or address (`MishkaAutomationWeb.PersonSearch`).
+
   ## Live
 
   A client made or changed publishes `automation:hub_clients:created` and
@@ -204,7 +207,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         field :user_id, :relation do
           virtual true
           resource MishkaCmsCore.Accounts.User
-          display_field :email
+          display_field &MishkaAutomationWeb.Pickers.person_label/2
           search_field :email
           mode :search
           load_action :picker_read
@@ -279,6 +282,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
       hooks do
         on_validate &KeyWindow.person_picked/2
+      end
+
+      data_loader do
+        relation MishkaAutomationWeb.PersonSearch
       end
 
       presentation do
