@@ -61,6 +61,19 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
   - Elixir naming, and one fixed vocabulary per repo: never two words for one idea.
   - Modules of the same kind share their entry point and argument order. mishka_installer gives every plugin `call/1`; a helper family gets one public `call`.
 - **Pattern matching first:** multi-clause functions, matching in function heads and guards, and `with` for the happy path. Prefer these over `if`, nested `case`, `cond` and `Map.get` chains.
+- **Pipes first, fewer names:** the value a function works on flows through `|>` from its first line to its last. A temporary name that only feeds the next line (`new_conn = put_status(conn, 400)`, then `json(new_conn, body)`) becomes a pipe, and a small `if` that builds a value becomes a function head or a plain literal. The shortest correct code wins, as long as it stays safe:
+
+  ```elixir
+  def refused(conn, id, code, sentence) do
+    body = %{"jsonrpc" => "2.0", "id" => id, "error" => %{"code" => code, "message" => sentence}}
+
+    conn
+    |> Plug.Conn.put_status(400)
+    |> Phoenix.Controller.json(body)
+  end
+  ```
+
+  A name stays when it says something the pipe cannot: a value used twice, a step a reader must see by name, or the result a wrapper returns (below).
 - **Name the result, then return it:** a pipeline is never written inside a tuple or as a call's argument. Bind it to a name first, then return the tuple:
 
   ```elixir
