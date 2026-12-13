@@ -1,0 +1,217 @@
+# Extending the MCP hub
+
+The MCP hub lets an agent (Claude Code, Cursor, a site user's own assistant) find and call a
+site's tools at `https://<site host>/mcp/<group>`, as one person on one site, through one door
+(`MishkaAutomation.Hub.Call`). Every part of it is a Mishka Installer event, and Automation's own
+parts sit on the same events as an extension's. This page shows each event with a short hook and
+the test kit that proves it. The hub's own test hooks are in `test/support/hooks/`; the rules are
+in ADR 0021.
+
+| Event | What a plugin adds | Contract |
+|---|---|---|
+| `"hub:tools"` | tools that are not a Library tool, or facts about one | `MishkaAutomation.Hub.Tool` |
+| `"hub:groups"` | a tool group with its own address | `MishkaAutomation.Hub.Group` |
+| `"hub:checks"` | a rule that may refuse a call before it runs | `MishkaAutomation.Hub.Call` |
+| `"hub:call_sinks"` | somewhere else each written call goes | `MishkaAutomation.Hub.Call` |
+| `"hub:sign_ins"` | another way an agent signs in | `MishkaAutomation.Hub.Auth` |
+| `"hub:server_kinds"` | a kind of outside server, or a way to sign in there | `MishkaAutomation.Hub.ServerKind`, `MishkaAutomation.Hub.ServerAuth` |
+| `"dashboard:page_parts"`, `"hub:sections"` | a section, tab or button on the hub's pages; which are drawn | `MishkaAutomation.Hooks.HubPage` |
+
+What a hook adds never widens what a caller may do: every call still runs the Ash action as the
+caller's person on the caller's site, a read-only key gets only reads, and the site's Never
+policy hides a tool whatever its plugin says.
+
+## A tool
+
+A tool is a plain map, so a package that must not depend on Automation can still declare one. A
+map that names an existing Library tool adds facts to it; any other map is a new tool and names
+its Ash `resource` and `action`.
+
+```elixir
+defmodule MyShop.Hub.Tools do
+  use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 50}
+
+  @impl true
+  def call(%{tools: tools} = data) do
+    mine = [
+      %{name: "shop.my_orders", resource: MyShop.Order, action: :mine,
+        group: "account", open_to: :site_user, summary: "The orders you bought"},
+      %{name: "shop.order", resource: MyShop.Order, action: :read, get_by: [:id],
+        group: "shop", needs: ["admin:dashboard:shop:order"]}
+    ]
+
+    {:reply, %{data | tools: tools ++ mine}}
+  end
+end
+```
+
+Prove the contract and who may call it with `MishkaAutomation.Test.HubToolCase`: one `use` line
+checks the maps, and `people!/2`, `caller/3`, `call_tool/3`, `assert_allowed/1` and
+`assert_denied/1` call it through the real door as a site admin, a master and another site's user.
+
+```elixir
+defmodule MyShop.HubToolsTest do
+  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.HubToolCase, module: MyShop.Hub.Tools
+
+  setup do
+    :ok = plug_in("hub:tools", MyShop.Hub.Tools)
+    people!(["admin:dashboard:shop:order"], apps: [:my_shop])
+  end
+
+  test "another site's user never reads an order", %{site: site} = people do
+    people.stranger |> caller(site.id) |> call_tool("shop.order", %{"id" => Ecto.UUID.generate()})
+    |> assert_denied()
+  end
+end
+```
+
+## A tool group
+
+A group is a set of tools with its own address, so a key is given only what its work needs. A
+group open to site users (`open_to: :site_user`) is offered only when the site opens it in
+Settings; `reads_only: true` keeps every tool in it a read.
+
+```elixir
+defmodule MyShop.Hub.Groups do
+  use MishkaInstaller.Event.Hook, event: "hub:groups", initial: %{priority: 50}
+
+  @impl true
+  def call(%{groups: groups} = data),
+    do: {:reply, %{data | groups: groups ++ [%{key: "shop", label: "The shop", apps: [:my_shop]}]}}
+end
+```
+
+`HubToolCase` checks that every `group` a tool names is a group of the hub.
+
+## A check
+
+A check is handed `%{caller:, tool:, args:, refused: nil}` before Ask first and before the
+action, and refuses a call by setting `refused` to one sentence the agent reads. It runs again
+when an asked call is approved, so a rule that changed in between still holds.
+
+```elixir
+defmodule MyShop.Hub.NoBigRefunds do
+  use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 50}
+
+  @impl true
+  def call(%{tool: %{name: "shop.refund"}, args: %{"input" => %{"amount" => amount}}} = data)
+      when amount > 500,
+      do: {:reply, %{data | refused: "A refund over 500 is made by a person, not an agent."}}
+
+  def call(data), do: {:reply, data}
+end
+```
+
+Test it with `MishkaAutomation.Test.HubLua.caller/3` and `call_tool/3` of `HubToolCase`: the
+answer is `{:refused, {:check, sentence}}`.
+
+## A call sink
+
+A sink is handed `%{call: %MishkaAutomation.HubCall{}}` after the call's row is written, to send
+it to a log service or a bill; what it answers is not read. The row's arguments are already
+redacted: no password, token or key is in it.
+
+```elixir
+defmodule MyShop.Hub.Audit do
+  use MishkaInstaller.Event.Hook, event: "hub:call_sinks", initial: %{priority: 50}
+
+  @impl true
+  def call(%{call: call} = data) do
+    MyShop.Audit.record(call.site_id, call.tool, call.status)
+    {:reply, data}
+  end
+end
+```
+
+## A way to sign in
+
+A sign-in is handed `%{token:, site_id:, group:, client: nil}`. The first that knows the token's
+shape sets `client` to its `MishkaAutomation.HubClient` (loaded with
+`MishkaAutomation.Hub.Auth.loads/0`) or leaves it nil to refuse it, and halts; a token of another
+shape is left to the next. The hub then checks the client is live, of this site and group, and
+acting as a person who may still use it, whatever the plugin found, and gives every refusal the
+same `401`. Automation's own are `MishkaAutomation.Hooks.HubKeySignIn` (priority 10) and
+`MishkaAutomation.Hooks.HubOAuthSignIn` (priority 20).
+
+```elixir
+defmodule MyIdp.Hub.SignIn do
+  use MishkaInstaller.Event.Hook, event: "hub:sign_ins", initial: %{priority: 30}
+
+  @impl true
+  def call(%{token: "myidp_" <> _rest = token, client: nil} = data),
+    do: {:reply, :halt, %{data | client: MyIdp.client_for(token, data.site_id)}}
+
+  def call(data), do: {:reply, data}
+end
+```
+
+Sign in as an agent does with `MishkaAutomation.Test.Hub`: `hub_key!/1`, `oauth_sign_in!/4` and
+`call_hub/4` send a real request to `/mcp/<group>`.
+
+## An outside server kind or sign-in
+
+A kind says how the hub reads an outside server's tools, calls one and checks it; Automation's
+own is `mcp`. A way to sign in there says what the client sends; the hub's own key and a
+caller's token never reach an outside server.
+
+```elixir
+defmodule MyExtension.Hub.Kinds do
+  use MishkaInstaller.Event.Hook, event: "hub:server_kinds", initial: %{priority: 50}
+
+  @impl true
+  def call(%{kinds: kinds, auths: auths} = data),
+    do:
+      {:reply,
+       %{data
+         | kinds: kinds ++ [%{key: "openapi", label: "An API as tools", module: MyExtension.OpenApiKind}],
+           auths: auths ++ [%{key: "signed", label: "Signed requests", module: MyExtension.SignedRequests}]}}
+end
+```
+
+An outside server's address is checked when it is saved and again when it is called: no address
+inside the network unless the developer option allows the host. Test a kind against a real server
+with `MishkaAutomation.Test.OutsideServer` (see "An outside server" in the testing guide).
+
+## A part of the hub's pages
+
+The hub (`automation.hub`), one client (`automation.hub.client`), one outside server
+(`automation.hub.server`) and one tool (`automation.tool`) are pages of parts on
+`"dashboard:page_parts"`: a `:panel` section, a `:tab` or a `:header_action`. A plugin on
+`"hub:sections"` hides or moves the hub's own sections.
+
+```elixir
+defmodule MyShop.HubSection do
+  use Phoenix.Component
+
+  def call(%{page: "automation.hub", kind: :panel, parts: parts} = data) do
+    part = %{key: "shop.orders", label: "Orders", order: 15, render: {__MODULE__, :section}}
+    {:reply, %{data | parts: parts ++ [part]}}
+  end
+
+  def call(data), do: {:reply, data}
+
+  def section(assigns) do
+    ~H"""
+    <section>Orders the agents placed on {@context.site_id || "every site"}</section>
+    """
+  end
+end
+```
+
+A section reads as the person on the page, never with `authorize?: false`, and a master on All
+sites gets `site_id: nil`. Draw it for a master and a site admin with
+`MishkaAutomation.Test.HubPageCase` (see "A section of the MCP hub's pages" in the testing guide).
+
+## A script
+
+A site with Lua on gives agents `lua_eval`: one script whose only way to a tool is `hub.call`,
+which passes the same door. `MishkaAutomation.Test.HubLua` runs a script as a caller against your
+tools and asserts each inner call with `assert_ran/2` and `assert_refused/3`.
+
+## What every plugin keeps
+
+- No secret in a tool's answer, a check's sentence or a section: the call log and the cards keep
+  only redacted arguments, and an asked call's clear arguments wait sealed.
+- What an outside server says reaches a model as that server's data, never as the hub's words.
+- A plugin is read on every call; nothing it answers is cached, so a change is seen at once.

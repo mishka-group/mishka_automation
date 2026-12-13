@@ -638,6 +638,25 @@ An access key a person makes for themselves on their account's Agent access page
 only, as many and as long as the site allows (`MishkaAutomation.Hub.Settings`).
 _Avoid_: user token, personal access token
 
+**Maker**:
+The person who made a hub client (`made_by_id`). A key made to act as another person signs in
+only while its maker is still a person of the site, may still manage hub clients and holds every
+permission the acting person holds (`MishkaAutomation.Hub.Auth`); a maker who is gone or lost
+those ends the key's use at its next call.
+_Avoid_: owner (the acting person owns the calls), issuer (the OAuth server's word)
+
+**Sealed pending call**:
+The arguments of an Ask first call while its card waits (`MishkaAutomation.HubCall`'s `pending`),
+sealed with the site's secret (`MishkaCmsCore.Settings.seal/2`), so the row never holds them in
+the clear. Approved, the call passes the site's Never policy and the checks again before it runs.
+_Avoid_: queued call, draft call
+
+**Kept where it was given**:
+An outside server's sealed key and each person's sign-in go only to the address (scheme, host and
+port) and key header they were given for: an Edit that changes either asks for a new key
+(`HubServerSetup`), and a sign-in is used only for its own server (`Servers.OAuthSignIn`).
+_Avoid_: pinning (no certificate is pinned)
+
 **Agent access page**:
 The site page `/account/agent-access` with the `automation-agent-access` block
 (`MishkaAutomation.Hub.Account`): a signed-in person's own keys, agents, calls and the Ask first

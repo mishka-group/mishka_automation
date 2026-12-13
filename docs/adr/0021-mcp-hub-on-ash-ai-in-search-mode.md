@@ -101,3 +101,23 @@ outside call itself goes through `AshAi.Mcp.Client` behind the server's own limi
 breaker (`MishkaAutomation.Hub.Servers`). A workflow's tool step calls them through the same door
 with `asked: true`, since the step already asked by the site's policy.
 
+
+## Amendment, 2026-12-13 (#186, security review)
+
+- **Sign-in.** A key made to act as another person is checked against its maker on every sign-in,
+  not only when it was made: the maker must still be of the site (or a master), hold the hub's
+  manage area and hold every permission the person holds. The rate limit on bad tokens counts
+  failures only: a good key from an address that is slowed still signs in, so a shared address
+  cannot be locked out by one bad agent.
+- **Every fixed tool counts.** `find_tools`, `describe_tool`, `decision_status` and `lua_docs`
+  count against a client's calls a minute, like `call_tool` and each `hub.call` of a script.
+- **Ask first.** An asked call's arguments wait sealed in its row (`Settings.seal/2`); approved, it
+  passes the catalogue, Never and the checks again as they stand then.
+- **What leaves the hub.** A client's broadcast carries neither its key's digest nor a new key.
+  An outside server's sealed key goes only to the origin and key header it was given for (an Edit
+  that changes either needs a new key), and a person's sign-in only to its own server. An outside
+  server's error text is named as that server's words, as its answers are.
+- **The consent page** is never cached (`cache-control: no-store`) and cannot be framed by another
+  site (`frame-ancestors 'self'`).
+- **Library.** `jido_mcp` is retired; `docs/agents/jido.md` says why the hub is not on `ex_mcp` or
+  `anubis_mcp`.

@@ -73,7 +73,7 @@ Ash boundary, and can isolate sites.
 |---|---|---|---|
 | `jido` (main) | Agents, Actions, Flows, Signals, Durable, AI, Statechart and Ecto persistence plugins | Every step is a Jido Action; AI agents; signals | Yes (pinned) |
 | `ash_jido` (`release/v3`) | Ash actions as Jido Actions; Ash-row agent state | CMS steps and AI tools from our resources | Yes (pinned) |
-| `jido_mcp` | MCP clients and servers as Jido Actions | MCP hub (#19, Stage 3) | Check for Jido 3 before #19 |
+| `jido_mcp` | MCP clients and servers as Jido Actions | MCP hub (#19, plan #169) | **Retired** (checked 2026-12-12): it was built on `ex_mcp` 1.x and Jido 2.3, and is not kept up for Jido 3. The hub is Ash AI (ADR 0021); see "The MCP hub's library" below |
 | `jido_chat` + `jido_chat_*` (Slack, Telegram, Discord, WhatsApp, Teams, GitHub, X, Signal) | One chat core with channel adapters | "Post to the channels", bots and chat triggers (#22, Stage 6) | Check for Jido 3 before #22 |
 | `jido_connect` | Spark DSL for connectors, credential leases, webhooks | Outside-service steps and triggers | `release/3.0` is maintainer-only, not on Hex: not yet |
 | `jido_memory` | Memory runtime for agents | Knowledge and memory (#23, Stage 7) | Check before #23 |
@@ -82,3 +82,20 @@ Ash boundary, and can isolate sites.
 | `jido_otel`, `jido_live_dashboard` | OpenTelemetry bridge, LiveDashboard pages | Operations | Check before use |
 | `jizoku` + `kansoku` | Durable workflow runtime and its dashboard | — | **Deprecated** (its author, 2026-11-30): its work moved into Jido core as `Jido.Durable`. Do not use it; use `Jido.Durable` (ADR 0004). |
 | `jido_ecto`, `jido_statechart` | Being deprecated | None: Jido 3 has both inside | No |
+
+### The MCP hub's library (checked 2026-12-12, read from each library's source)
+
+With `jido_mcp` retired and no official Elixir MCP SDK, the hub is Ash AI 1.5.6 for its own
+server and for outside servers, with `ash_authentication_oauth2_server` for the agents' browser
+sign-in (ADR 0021, research comment on #1). It needs no new dependency for the server and runs
+each call as the caller on the site through Ash. `MishkaAutomation.Hub.Protocol` is a small
+behaviour, so another library can stand in for it later.
+
+| Library | Why it is not under the hub |
+|---|---|
+| `ex_mcp` 1.8.2 | The fallback behind `Hub.Protocol`. One maintainer, 46.6k downloads, being renamed to `arbor_mcp`; it starts about twelve processes with one global session manager on every call's path, and brings cowboy, plug_cowboy, mint, mint_web_socket, ex_json_schema and jose. Its OAuth only checks a token; no Ash wiring for one user on one site |
+| `anubis_mcp` 2.2.0 | One maintainer, 656k downloads; one named server process for every site and one OAuth address, so a site of its own needs work around it; brings `peri` |
+| `jido_connect` | No MCP server; the host keeps the credentials; pinned to another Jido and not on Hex |
+
+Ash AI's gaps, none blocking version one: it keeps no sessions (Streamable HTTP POST only) and
+says `tools/list_changed` is false; both are noted upstream work in #1.
