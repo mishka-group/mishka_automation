@@ -38,7 +38,9 @@ defmodule MishkaAutomation.Hub.Message do
   ## The body
 
   `biggest/0` is the largest body a signed-in request may send, by its `content-length`
-  (#{1024} KiB); an open MCP takes less (`MishkaAutomation.Hub.Protocol.Open`).
+  (#{1024} KiB); an open MCP takes less (`MishkaAutomation.Hub.Protocol.Open`). The hub's own
+  parser (`MishkaAutomationWeb.Hub.BodyParser`) reads no more than that, and a body that is not
+  JSON is the Parse error `-32700` (`unreadable/0`).
   """
 
   use GuardedStruct, derive_extensions: [MishkaAutomation.Hub.Strict]
@@ -51,6 +53,7 @@ defmodule MishkaAutomation.Hub.Message do
   @batch 20
   @unnamed "2025-03-26"
   @unbatched "2025-06-18"
+  @parse_error -32_700
   @invalid_request -32_600
   @invalid_params -32_602
 
@@ -245,6 +248,16 @@ defmodule MishkaAutomation.Hub.Message do
   def id_of(_message), do: nil
 
   defp not_an_object, do: gettext("Send one JSON-RPC message as a JSON object.")
+
+  @doc """
+  The refusal of a body that is not JSON (`MishkaAutomationWeb.Hub.BodyParser`): the JSON-RPC
+  Parse error `-32700`, with no `id`, since none could be read.
+  """
+  @spec unreadable() :: {:refused, nil, integer(), String.t()}
+  def unreadable,
+    do:
+      {:refused, nil, @parse_error,
+       plain("default", gettext_noop("The body is not JSON. Send one JSON-RPC message."), [])}
 
   @doc false
   def id(:id, nil), do: {:ok, :id, nil}

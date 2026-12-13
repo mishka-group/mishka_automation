@@ -385,6 +385,19 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       assert conn.status == 413
     end
 
+    test "a JSON body that does not parse is the Parse error -32700 with id null", ctx do
+      {conn, log} =
+        ExUnit.CaptureLog.with_log(fn ->
+          raw(ctx, ~s({"jsonrpc": "2.0", "id": 1,), [{"content-type", "application/json"}])
+        end)
+
+      assert {400, %{"jsonrpc" => "2.0", "id" => nil, "error" => %{"code" => -32_700}}} =
+               hub_answer(conn)
+
+      assert log |> String.split("open MCP message refused: The body is not JSON.") |> length() ==
+               2
+    end
+
     test "a body that is not JSON is 415, and a batch 400", ctx do
       assert raw(ctx, "hello", [{"content-type", "text/plain"}]).status in [400, 415]
 

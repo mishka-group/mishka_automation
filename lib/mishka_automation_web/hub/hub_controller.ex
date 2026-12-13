@@ -22,7 +22,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   | `403` | an `Origin` that is not one of the site's own addresses |
   | `404` | no such group on this site (a paused MCP included), or the site has no hub (Automation not installed or switched off) |
   | `405` | `GET` or `DELETE`: the server keeps no stream and no session |
-  | `400` | a message the hub does not take (`MishkaAutomation.Hub.Message`): a JSON-RPC error that names what was wrong |
+  | `400` | a message the hub does not take (`MishkaAutomation.Hub.Message`): a JSON-RPC error that names what was wrong; a body that is not JSON is the Parse error `-32700` (`MishkaAutomationWeb.Hub.BodyParser`) |
   | `413` | a body over #{1024} KiB |
   | `429` | too many failed sign-ins from this address, or too many calls of an open MCP; `retry-after` says how long |
 
@@ -33,7 +33,10 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   hub takes (`MishkaAutomation.Hub.Message.check/1`): a key the spec does not name, a wrong type,
   an over-long text or an open object (`capabilities`, `_meta`) too big or too deep is the
   JSON-RPC error `-32600` or `-32602` with one sentence that names it, logged once as a warning,
-  and nothing runs.
+  and nothing runs. A body that is not JSON is the Parse error `-32700` with `"id": null` and
+  `400`, and one over the limit `413`, each logged once too, when the host lists the hub's own
+  parser (`MishkaAutomationWeb.Hub.BodyParser`, which reads no more than the limit); without it,
+  the host's parser answers a body that is not JSON itself.
 
   ## An open MCP
 
@@ -71,6 +74,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   alias AshAuthentication.Oauth2Server.Metadata
   alias MishkaAutomation.Hub.{Auth, Catalog, Group, Message, OAuth, Open, OpenLimits, OpenLog}
   alias MishkaAutomation.Hub.{Protocol, Strict}
+  alias MishkaAutomationWeb.Hub.BodyParser
 
   @closed [:mishka_cms, :automation_hub, :open, :closed]
 
@@ -111,10 +115,11 @@ defmodule MishkaAutomationWeb.Hub.HubController do
     end
   end
 
-  # The body is at most `Message.biggest/0` and a message the hub takes, before any protocol
-  # reads it (see "The message" in the moduledoc).
+  # The body is JSON of at most `Message.biggest/0` and a message the hub takes, before any
+  # protocol reads it (see "The message" in the moduledoc).
   defp checked(conn, caller, group) do
-    with true <- Message.fits?(conn, Message.biggest()) || :too_big,
+    with :ok <- read(conn),
+         true <- Message.fits?(conn, Message.biggest()) || :too_big,
          :ok <- Message.check(conn.body_params, version(conn)) do
       Protocol.for(group).handle(conn, caller, group)
     else
@@ -125,6 +130,13 @@ defmodule MishkaAutomationWeb.Hub.HubController do
       {:refused, id, code, sentence} ->
         Strict.warn("MCP message", sentence, %{site_id: caller.site_id, group: group.key})
         Protocol.refused(conn, id, code, sentence)
+    end
+  end
+
+  defp read(conn) do
+    case BodyParser.read(conn) do
+      :unreadable -> Message.unreadable()
+      read -> read
     end
   end
 

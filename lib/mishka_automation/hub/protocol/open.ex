@@ -7,7 +7,8 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
   The MCP an open MCP speaks to nobody (#188 stage 7, ADR 0024): a small JSON-RPC answer of its
   own, not Ash AI's server, so a stranger reaches only what is written here.
 
-    * the body is `application/json` (else `415`), one message, never a batch (else `400`), and
+    * the body is `application/json` (else `415`), JSON (else the Parse error `-32700` with
+      `400`, `MishkaAutomationWeb.Hub.BodyParser`), one message, never a batch (else `400`), and
       #{16} KB at most (else `413`), and a message the hub takes (`MishkaAutomation.Hub.Message`:
       a key the spec does not name, a wrong type or an open object too big is a JSON-RPC error
       with `400` that names it, logged once as a warning);
@@ -55,6 +56,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
   @impl true
   def handle(conn, %Caller{open: true} = caller, group) do
     with :ok <- json?(conn),
+         :ok <- read(conn),
          :ok <- small?(conn),
          {:ok, message} <- one(conn.body_params),
          :ok <- Message.check(message) do
@@ -74,6 +76,16 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     case Plug.Conn.get_req_header(conn, "content-type") do
       ["application/json" <> _rest] -> :ok
       _other -> {:refused, 415, "Send application/json."}
+    end
+  end
+
+  # What the hub's own parser found (`MishkaAutomationWeb.Hub.BodyParser`): JSON, not JSON or
+  # over the signed-in limit, which is over a stranger's too.
+  defp read(conn) do
+    case MishkaAutomationWeb.Hub.BodyParser.read(conn) do
+      :ok -> :ok
+      :unreadable -> Message.unreadable()
+      :too_big -> {:refused, 413, "The message is too big."}
     end
   end
 

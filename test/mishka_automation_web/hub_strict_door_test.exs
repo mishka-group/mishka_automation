@@ -60,6 +60,17 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
     post(conn, "/mcp/all", JSON.encode!(body))
   end
 
+  defp post_raw(token, body) do
+    conn =
+      build_conn_for_host()
+      |> put_req_header("content-type", "application/json")
+      |> put_req_header("accept", "application/json, text/event-stream")
+      |> put_req_header("mcp-protocol-version", "2025-06-18")
+
+    conn = if token, do: put_req_header(conn, "authorization", "Bearer " <> token), else: conn
+    post(conn, "/mcp/all", body)
+  end
+
   defp rpc(method, params, id \\ 1),
     do: %{"jsonrpc" => "2.0", "id" => id, "method" => method, "params" => params}
 
@@ -184,6 +195,28 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
 
       assert %{"error" => %{"code" => -32_602, "message" => "params.limit is not taken here."}} =
                json_response(conn, 400)
+    end
+
+    test "a body that is not JSON is the Parse error -32700 with id null, once, and no row",
+         ctx do
+      for body <- [~s({"jsonrpc": "2.0", "id": 1, "method": ), "", "nope"] do
+        {conn, log} = with_log(fn -> post_raw(ctx.token, body) end)
+
+        assert %{
+                 "jsonrpc" => "2.0",
+                 "id" => nil,
+                 "error" => %{"code" => -32_700, "message" => message}
+               } = json_response(conn, 400)
+
+        assert message == "The body is not JSON. Send one JSON-RPC message."
+        assert log |> String.split("MCP message refused: The body is not JSON.") |> length() == 2
+      end
+
+      assert calls(ctx) == []
+    end
+
+    test "a stranger's body that is not JSON is 401, never the parse error", _ctx do
+      assert post_raw(nil, "nope").status == 401
     end
 
     test "a stranger with no key is 401 before the body is read", _ctx do

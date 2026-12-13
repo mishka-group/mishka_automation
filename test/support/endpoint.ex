@@ -10,7 +10,8 @@ defmodule MishkaAutomation.TestEndpoint do
     * it is what every resource broadcasts through on write, because `config/config.exs` names it as
       `config :mishka_cms_core, endpoint: …` — the setting each `pub_sub do module … end` reads.
 
-  Everything else the CMS's real endpoint carries (static assets, the CMS's own plugs) belongs to
+  Its parsers list the hub's own (`MishkaAutomationWeb.Hub.BodyParser`) before `:json`, as the
+  CMS's endpoint should (TODO.md, "host body parser"). Everything else the CMS's real endpoint carries (static assets, the CMS's own plugs) belongs to
   the host.
 
   Test-only: Mix does not compile a path dependency's `test/support`, so the CMS never sees this
@@ -30,7 +31,12 @@ defmodule MishkaAutomation.TestEndpoint do
   socket("/live", Phoenix.LiveView.Socket, websocket: [connect_info: [session: @session_options]])
 
   plug(Plug.Parsers,
-    parsers: [:urlencoded, :multipart, {:json, length: 10_000_000}],
+    parsers: [
+      :urlencoded,
+      :multipart,
+      MishkaAutomationWeb.Hub.BodyParser,
+      {:json, length: 10_000_000}
+    ],
     pass: ["*/*"],
     json_decoder: Jason,
     body_reader: {MishkaCmsCore.Runtime.Plugs.RawBody, :read_body, []}
