@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
   # serve_localhost!/1 caches the master site and marks the CMS installed for the whole node.
   use MishkaAutomation.ConnCase, async: false
 
+  import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
   require Ash.Query
@@ -97,6 +98,11 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     |> Ash.Query.filter(workflow_id == ^workflow.id and kind != :created)
     |> Ash.Query.sort(inserted_at: :desc)
     |> Ash.read!(tenant: workflow.site_id, authorize?: false)
+  end
+
+  defp rename!(from, to) do
+    repo = Application.fetch_env!(:mishka_cms_core, :repo)
+    Ecto.Adapters.SQL.query!(repo, "ALTER TABLE #{from} RENAME TO #{to}")
   end
 
   defp open(conn, path \\ @path) do
@@ -233,6 +239,28 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       {:ok, _archived} = Scope.update(ctx.workflow, :archive, %{reason: "Old"}, ctx.admin)
       view = open(as(ctx.admin))
       assert has_element?(view, "[data-testid=trust-level-2-count]", "0")
+    end
+
+    test "a failed read of the page top and of the history each say so with Try again, and the second try works",
+         ctx do
+      rename!("mishka_automation_level_changes", "mishka_automation_level_changes_gone")
+      capture_log(fn -> send(self(), {:view, open(as(ctx.admin))}) end)
+      assert_received {:view, view}
+
+      assert has_element?(view, "[data-testid=panel-head-error]", "could not be counted")
+      assert has_element?(view, "#trust-history", "The history could not be read.")
+      assert has_element?(view, "#trust-history button[phx-click=reload]", "Try again")
+      assert has_element?(view, "[data-testid=panel-head-retry]", "Try again")
+      refute has_element?(view, "[data-testid=trust-level-2-count]", "1")
+
+      rename!("mishka_automation_level_changes_gone", "mishka_automation_level_changes")
+      view |> element("[data-testid=panel-head-retry]") |> render_click()
+      view |> element("#trust-history button[phx-click=reload]") |> render_click()
+      drawn(view)
+
+      refute has_element?(view, "[data-testid=panel-head-error]")
+      refute has_element?(view, "#trust-history", "could not be read")
+      assert has_element?(view, "[data-testid=trust-level-2-count]", "1")
     end
 
     test "the level texts say what each level lets a workflow do", ctx do
