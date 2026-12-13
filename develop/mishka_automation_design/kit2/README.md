@@ -46,7 +46,7 @@ realistic sample data that agrees across pages, and every state drawn. This kit 
 - Helpers: `H.av(name)`, `H.lv(n)`, `H.pipeX(done, total, color, moving)`, `H.hist('ggar')`, `H.money`, `H.num`, `H.ago`, `H.dur`, `H.left`, colours `H.G H.A H.R H.N H.I`, icon paths `H.P`.
 
 ## D: the sample world (keep names and numbers)
-`D.people` (14, ids lena omid sara mina jonas alex tara ben yuki paul rosa karim emma nora), `D.person(id)`, `D.projects`, `D.sites`,
+`D.people` (14, ids lena oscar sara mina jonas alex tara ben yuki paul rosa karim emma nora), `D.person(id)`, `D.projects`, `D.sites`,
 `D.workflows` + `D.wf(id)` / `D.wfAny(id, S)`, `D.live(w, sim)`, `D.row(w, sim, H)`, `D.cards` (c1..c7), `D.STATE`, `D.KIND`, `D.TRIGGER`,
 `D.levels`, `D.uses(w)`, `D.wfRuns`, `D.RUNST`, `D.F.newWorkflow(H)`, `D.F.runNow(H, w)`.
 Numbers that must agree everywhere: 1,040 workflows (902 healthy, 37 running, 5 waiting, 9 failing, 14 paused, 73 drafts),

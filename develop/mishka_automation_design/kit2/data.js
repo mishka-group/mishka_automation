@@ -26,7 +26,7 @@ function makeData() {
   };
   D.people = [
     { id: 'lena', name: 'Lena Fischer', role: 'Editor · owns Content', project: 'Content', may: ['Publisher in Content', 'Open Automation', 'Blog · publish', 'Raise to level 3'], made: ['14 workflows', '2 bots', '212 notes'], runs: 1120, spend: [41.20, 80], answered: 38, waiting: 2, seen: 'active now', maker: true, approver: true, agent: 'own agent: Lena’s MacBook' },
-    { id: 'omid', name: 'Omid Rahimi', role: 'Developer · owns Engineering', project: 'Engineering', may: ['Publisher in Engineering', 'Open Automation', 'API and the hub', 'Pair a machine'], made: ['22 workflows', '3 bots', '96 notes'], runs: 640, spend: [118.40, 150], answered: 21, waiting: 1, seen: '12 min ago', maker: true, approver: true, agent: 'own agent: Omid’s laptop' },
+    { id: 'oscar', name: 'Oscar Ribeiro', role: 'Developer · owns Engineering', project: 'Engineering', may: ['Publisher in Engineering', 'Open Automation', 'API and the hub', 'Pair a machine'], made: ['22 workflows', '3 bots', '96 notes'], runs: 640, spend: [118.40, 150], answered: 21, waiting: 1, seen: '12 min ago', maker: true, approver: true, agent: 'own agent: Oscar’s laptop' },
     { id: 'sara', name: 'Sara Nilsson', role: 'Commerce manager', project: 'Commerce', may: ['Publisher in Commerce', 'Open Automation', 'Commerce · refunds'], made: ['9 workflows', '1 bot', '40 notes'], runs: 310, spend: [12.80, 40], answered: 17, waiting: 1, seen: '1 h ago', maker: true, approver: true, agent: '' },
     { id: 'mina', name: 'Mina Park', role: 'Docs writer', project: 'Content', may: ['Editor in Content', 'Open Automation', 'Documents · publish'], made: ['3 workflows', '1 bot', '61 notes'], runs: 140, spend: [6.40, 30], answered: 9, waiting: 1, seen: '2 h ago', maker: true, approver: true, agent: '' },
     { id: 'jonas', name: 'Jonas Weber', role: 'Marketing', project: 'Marketing', may: ['Runner in Marketing', 'Open Automation'], made: ['6 workflows', '28 notes'], runs: 95, spend: [8.10, 30], answered: 4, waiting: 0, seen: 'yesterday', maker: true, approver: true, agent: '' },
@@ -48,7 +48,7 @@ function makeData() {
     return w;
   };
   D.workflows = [
-    wf('fix-an-issue', 'Fix an issue', 'Engineering', 'omid', 1, 'fail', { kind: 'signal', text: 'Starts on a GitHub label', detail: 'The label "agent:fix" on an issue of mishka-group/mishka_cms_core', conn: 'GitHub' },
+    wf('fix-an-issue', 'Fix an issue', 'Engineering', 'oscar', 1, 'fail', { kind: 'signal', text: 'Starts on a GitHub label', detail: 'The label "agent:fix" on an issue of mishka-group/mishka_cms_core', conn: 'GitHub' },
       [['Read the issue', 'auto'], ['Find the code', 'ai', 'searches the repository'], ['Plan the fix', 'ai'], ['Write the fix', 'agent', 'Claude Code on the server'], ['Check the code', 'check', 'tests, format, a judge'], ['Ask before the pull request', 'human'], ['Open the pull request', 'tool', 'an outside action'], ['Report', 'auto']],
       { done: 4, now: 'Failed at "Check the code" · 09:41', hist: 'ggrgggarggrgggrarrrr', ok: '71%', cost: '$0.92', runsToday: 3, runsAll: 41, budget: [38.20, 60], version: 9, updated: 'today at 09:12', suite: [9, 12],
         desc: 'Takes an issue with the label "agent:fix", writes a fix with a coding agent, checks it, and opens a pull request after a person says yes.',
@@ -66,7 +66,7 @@ function makeData() {
       [['Read the comment', 'auto'], ['Check it against the rules', 'ai'], ['Decide', 'branch'], ['Publish or hold', 'tool']],
       { done: 2, now: '310 runs today', hist: 'gggggggggggggggggggg', ok: '99.6%', cost: '$0.004', runsToday: 310, runsAll: 9300, budget: [1.24, 10], version: 21, updated: '3 weeks ago', suite: [14, 14], loop: { cycle: 12, durs: [1, 4, 1, 2], off: 0 },
         desc: 'Every new comment is read and checked against the rules of the site. A clean one is published, a doubtful one is held for an editor.' }),
-    wf('nightly-cve', 'Nightly CVE check', 'Engineering', 'omid', 3, 'run', { kind: 'schedule', text: 'Every night at 02:00', detail: 'Cron 0 2 * * * in Europe/Berlin. This run was started by hand by Omid Rahimi.', conn: '' },
+    wf('nightly-cve', 'Nightly CVE check', 'Engineering', 'oscar', 3, 'run', { kind: 'schedule', text: 'Every night at 02:00', detail: 'Cron 0 2 * * * in Europe/Berlin. This run was started by hand by Oscar Ribeiro.', conn: '' },
       [['List the dependencies', 'auto'], ['Fetch the advisories', 'tool'], ['Match advisories', 'ai'], ['Open issues', 'tool', 'an outside action'], ['Report', 'auto']],
       { done: 2, now: 'Matching advisories', hist: 'ggggggggggnggggggggg', ok: '100%', cost: '$0.02', runsToday: 1, runsAll: 30, budget: [0.60, 5], version: 4, updated: 'last month', suite: [6, 6],
         desc: 'Every night it lists the dependencies of each repository, fetches new advisories and opens an issue for each match.' }),
@@ -93,7 +93,7 @@ function makeData() {
         desc: 'Keeps the stock of the shop in step with the warehouse.',
         alert: 'The connection "Warehouse API" answers 401 since 12:45. Its token ended. Five runs failed, and the next one is skipped until the connection works.',
         error: { step: 'Fetch the warehouse stock', text: 'The warehouse answered 401: the token has ended', code: 'GET https://api.warehouse.example/v2/stock\n401 Unauthorized\n{"error":"token_expired","expired_at":"2026-11-12T12:44:58Z"}' } }),
-    wf('changelog-writer', 'Changelog writer', 'Engineering', 'omid', 2, 'fail', { kind: 'signal', text: 'When a release is tagged', detail: 'A tag that starts with "v" in a repository of mishka-group', conn: 'GitHub' },
+    wf('changelog-writer', 'Changelog writer', 'Engineering', 'oscar', 2, 'fail', { kind: 'signal', text: 'When a release is tagged', detail: 'A tag that starts with "v" in a repository of mishka-group', conn: 'GitHub' },
       [['Read the commits', 'tool'], ['Group them', 'ai'], ['Write the entry', 'ai'], ['Check the entry', 'check'], ['Ask before the commit', 'human'], ['Commit the changelog', 'tool', 'an outside action']],
       { done: 2, now: 'Failed at "Write the entry" · 11:20', hist: 'gggggggggggggagggrgr', ok: '90%', cost: '$0.06', runsToday: 2, runsAll: 37, budget: [1.10, 8], version: 7, updated: '4 days ago', suite: [7, 8],
         desc: 'Writes the changelog entry of a release from its commits.',
@@ -120,7 +120,7 @@ function makeData() {
     var st = sp < 899 ? 'ok' : (sp < 933 ? 'run' : (sp < 936 ? 'wait' : (sp < 942 ? 'fail' : (sp < 955 ? 'pause' : 'draft'))));
     var lv = lq < 210 ? 1 : (lq < 747 ? 2 : (lq < 982 ? 3 : 4));
     var p = pq < 308 ? 'Content' : (pq < 553 ? 'Commerce' : (pq < 717 ? 'Support' : (pq < 845 ? 'Engineering' : (pq < 961 ? 'Marketing' : 'Operations'))));
-    var oq = (i * 577 + 7) % GN; var o = D.person(oq < 184 ? 'lena' : (oq < 474 ? 'omid' : (oq < 591 ? 'sara' : (oq < 630 ? 'mina' : (oq < 708 ? 'jonas' : (oq < 720 ? 'alex' : (oq < 867 ? 'tara' : (oq < 974 ? 'ben' : 'yuki'))))))));
+    var oq = (i * 577 + 7) % GN; var o = D.person(oq < 184 ? 'lena' : (oq < 474 ? 'oscar' : (oq < 591 ? 'sara' : (oq < 630 ? 'mina' : (oq < 708 ? 'jonas' : (oq < 720 ? 'alex' : (oq < 867 ? 'tara' : (oq < 974 ? 'ben' : 'yuki'))))))));
     var t = TRIG[i % 6]; var n = st === 'wait' ? 6 + i % 3 : 3 + (i * 7) % 6;
     var steps = []; for (var s = 0; s < n; s++) { steps.push({ name: ['Read the input', 'Look it up', 'Decide', 'Write the result', 'Check it', 'Ask a person', 'Save it', 'Report'][s], kind: ['auto', 'tool', 'ai', 'ai', 'check', 'human', 'tool', 'auto'][s], note: '' }); }
     var done = st === 'ok' ? n : (st === 'run' ? 1 + i % (n - 1) : (st === 'fail' ? i % n : (st === 'wait' ? 5 : 0)));
@@ -160,7 +160,7 @@ function makeData() {
   };
   D.cards = [
     { id: 'c1', kind: 'Approve', title: 'Approve the post "Why we built a multi-site CMS"', wf: 'publish-post', run: 48214, by: 'Editor bot', who: ['lena', 'jonas', 'mina'], left: 3240, risk: 'It will be public on mishka.tools/blog.', step: 'Approve the post' },
-    { id: 'c2', kind: 'Approve', title: 'Let the coding agent open a pull request', wf: 'fix-an-issue', task: 't338', run: 48171, by: 'Claude Code on the server', who: ['omid', 'lena'], left: 10800, risk: 'It opens a pull request on mishka-group/mishka_cms_core. Level 1 asks every time.', step: 'Ask before the pull request' },
+    { id: 'c2', kind: 'Approve', title: 'Let the coding agent open a pull request', wf: 'fix-an-issue', task: 't338', run: 48171, by: 'Claude Code on the server', who: ['oscar', 'lena'], left: 10800, risk: 'It opens a pull request on mishka-group/mishka_cms_core. Level 1 asks every time.', step: 'Ask before the pull request' },
     { id: 'c3', kind: 'Approve', title: 'Refund above the limit: order 20418', wf: 'refund-helper', run: 48190, by: 'Refund helper', who: ['sara'], left: 18000, risk: 'A refund of $240.00. The limit of the workflow is $100.00.', step: 'Ask about a refund above the limit' },
     { id: 'c4', kind: 'Choose', title: 'Which tag fits this post?', wf: '', run: 0, by: 'Docs translator', who: ['mina', 'lena'], left: 32400, risk: 'The bot is unsure between three tags.', step: '' },
     { id: 'c5', kind: 'Approve', title: 'Post the weekly summary to Slack #general', wf: '', run: 0, by: 'Digest writer', who: ['alex'], left: 79200, risk: 'The first post of this bot in this channel.', step: '' },

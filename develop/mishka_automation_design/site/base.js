@@ -30,7 +30,7 @@ makeData() {
   };
   D.people = [
     { id: 'lena', name: 'Lena Fischer', role: 'Editor · owns Content', project: 'Content', may: ['Publisher in Content', 'Open Automation', 'Blog · publish', 'Raise to level 3'], made: ['14 workflows', '2 bots', '212 notes'], runs: 1120, spend: [41.20, 80], answered: 38, waiting: 2, seen: 'active now', maker: true, approver: true, agent: 'own agent: Lena’s MacBook' },
-    { id: 'omid', name: 'Omid Rahimi', role: 'Developer · owns Engineering', project: 'Engineering', may: ['Publisher in Engineering', 'Open Automation', 'API and the hub', 'Pair a machine'], made: ['22 workflows', '3 bots', '96 notes'], runs: 640, spend: [118.40, 150], answered: 21, waiting: 1, seen: '12 min ago', maker: true, approver: true, agent: 'own agent: Omid’s laptop' },
+    { id: 'oscar', name: 'Oscar Ribeiro', role: 'Developer · owns Engineering', project: 'Engineering', may: ['Publisher in Engineering', 'Open Automation', 'API and the hub', 'Pair a machine'], made: ['22 workflows', '3 bots', '96 notes'], runs: 640, spend: [118.40, 150], answered: 21, waiting: 1, seen: '12 min ago', maker: true, approver: true, agent: 'own agent: Oscar’s laptop' },
     { id: 'sara', name: 'Sara Nilsson', role: 'Commerce manager', project: 'Commerce', may: ['Publisher in Commerce', 'Open Automation', 'Commerce · refunds'], made: ['9 workflows', '1 bot', '40 notes'], runs: 310, spend: [12.80, 40], answered: 17, waiting: 1, seen: '1 h ago', maker: true, approver: true, agent: '' },
     { id: 'mina', name: 'Mina Park', role: 'Docs writer', project: 'Content', may: ['Editor in Content', 'Open Automation', 'Documents · publish'], made: ['3 workflows', '1 bot', '61 notes'], runs: 140, spend: [6.40, 30], answered: 9, waiting: 1, seen: '2 h ago', maker: true, approver: true, agent: '' },
     { id: 'jonas', name: 'Jonas Weber', role: 'Marketing', project: 'Marketing', may: ['Runner in Marketing', 'Open Automation'], made: ['6 workflows', '28 notes'], runs: 95, spend: [8.10, 30], answered: 4, waiting: 0, seen: 'yesterday', maker: true, approver: true, agent: '' },
@@ -52,7 +52,7 @@ makeData() {
     return w;
   };
   D.workflows = [
-    wf('fix-an-issue', 'Fix an issue', 'Engineering', 'omid', 1, 'fail', { kind: 'signal', text: 'Starts on a GitHub label', detail: 'The label "agent:fix" on an issue of mishka-group/mishka_cms_core', conn: 'GitHub' },
+    wf('fix-an-issue', 'Fix an issue', 'Engineering', 'oscar', 1, 'fail', { kind: 'signal', text: 'Starts on a GitHub label', detail: 'The label "agent:fix" on an issue of mishka-group/mishka_cms_core', conn: 'GitHub' },
       [['Read the issue', 'auto'], ['Find the code', 'ai', 'searches the repository'], ['Plan the fix', 'ai'], ['Write the fix', 'agent', 'Claude Code on the server'], ['Check the code', 'check', 'tests, format, a judge'], ['Ask before the pull request', 'human'], ['Open the pull request', 'tool', 'an outside action'], ['Report', 'auto']],
       { done: 4, now: 'Failed at "Check the code" · 09:41', hist: 'ggrgggarggrgggrarrrr', ok: '71%', cost: '$0.92', runsToday: 3, runsAll: 41, budget: [38.20, 60], version: 9, updated: 'today at 09:12', suite: [9, 12],
         desc: 'Takes an issue with the label "agent:fix", writes a fix with a coding agent, checks it, and opens a pull request after a person says yes.',
@@ -70,7 +70,7 @@ makeData() {
       [['Read the comment', 'auto'], ['Check it against the rules', 'ai'], ['Decide', 'branch'], ['Publish or hold', 'tool']],
       { done: 2, now: '310 runs today', hist: 'gggggggggggggggggggg', ok: '99.6%', cost: '$0.004', runsToday: 310, runsAll: 9300, budget: [1.24, 10], version: 21, updated: '3 weeks ago', suite: [14, 14], loop: { cycle: 12, durs: [1, 4, 1, 2], off: 0 },
         desc: 'Every new comment is read and checked against the rules of the site. A clean one is published, a doubtful one is held for an editor.' }),
-    wf('nightly-cve', 'Nightly CVE check', 'Engineering', 'omid', 3, 'run', { kind: 'schedule', text: 'Every night at 02:00', detail: 'Cron 0 2 * * * in Europe/Berlin. This run was started by hand by Omid Rahimi.', conn: '' },
+    wf('nightly-cve', 'Nightly CVE check', 'Engineering', 'oscar', 3, 'run', { kind: 'schedule', text: 'Every night at 02:00', detail: 'Cron 0 2 * * * in Europe/Berlin. This run was started by hand by Oscar Ribeiro.', conn: '' },
       [['List the dependencies', 'auto'], ['Fetch the advisories', 'tool'], ['Match advisories', 'ai'], ['Open issues', 'tool', 'an outside action'], ['Report', 'auto']],
       { done: 2, now: 'Matching advisories', hist: 'ggggggggggnggggggggg', ok: '100%', cost: '$0.02', runsToday: 1, runsAll: 30, budget: [0.60, 5], version: 4, updated: 'last month', suite: [6, 6],
         desc: 'Every night it lists the dependencies of each repository, fetches new advisories and opens an issue for each match.' }),
@@ -97,7 +97,7 @@ makeData() {
         desc: 'Keeps the stock of the shop in step with the warehouse.',
         alert: 'The connection "Warehouse API" answers 401 since 12:45. Its token ended. Five runs failed, and the next one is skipped until the connection works.',
         error: { step: 'Fetch the warehouse stock', text: 'The warehouse answered 401: the token has ended', code: 'GET https://api.warehouse.example/v2/stock\n401 Unauthorized\n{"error":"token_expired","expired_at":"2026-11-12T12:44:58Z"}' } }),
-    wf('changelog-writer', 'Changelog writer', 'Engineering', 'omid', 2, 'fail', { kind: 'signal', text: 'When a release is tagged', detail: 'A tag that starts with "v" in a repository of mishka-group', conn: 'GitHub' },
+    wf('changelog-writer', 'Changelog writer', 'Engineering', 'oscar', 2, 'fail', { kind: 'signal', text: 'When a release is tagged', detail: 'A tag that starts with "v" in a repository of mishka-group', conn: 'GitHub' },
       [['Read the commits', 'tool'], ['Group them', 'ai'], ['Write the entry', 'ai'], ['Check the entry', 'check'], ['Ask before the commit', 'human'], ['Commit the changelog', 'tool', 'an outside action']],
       { done: 2, now: 'Failed at "Write the entry" · 11:20', hist: 'gggggggggggggagggrgr', ok: '90%', cost: '$0.06', runsToday: 2, runsAll: 37, budget: [1.10, 8], version: 7, updated: '4 days ago', suite: [7, 8],
         desc: 'Writes the changelog entry of a release from its commits.',
@@ -124,7 +124,7 @@ makeData() {
     var st = sp < 899 ? 'ok' : (sp < 933 ? 'run' : (sp < 936 ? 'wait' : (sp < 942 ? 'fail' : (sp < 955 ? 'pause' : 'draft'))));
     var lv = lq < 210 ? 1 : (lq < 747 ? 2 : (lq < 982 ? 3 : 4));
     var p = pq < 308 ? 'Content' : (pq < 553 ? 'Commerce' : (pq < 717 ? 'Support' : (pq < 845 ? 'Engineering' : (pq < 961 ? 'Marketing' : 'Operations'))));
-    var oq = (i * 577 + 7) % GN; var o = D.person(oq < 184 ? 'lena' : (oq < 474 ? 'omid' : (oq < 591 ? 'sara' : (oq < 630 ? 'mina' : (oq < 708 ? 'jonas' : (oq < 720 ? 'alex' : (oq < 867 ? 'tara' : (oq < 974 ? 'ben' : 'yuki'))))))));
+    var oq = (i * 577 + 7) % GN; var o = D.person(oq < 184 ? 'lena' : (oq < 474 ? 'oscar' : (oq < 591 ? 'sara' : (oq < 630 ? 'mina' : (oq < 708 ? 'jonas' : (oq < 720 ? 'alex' : (oq < 867 ? 'tara' : (oq < 974 ? 'ben' : 'yuki'))))))));
     var t = TRIG[i % 6]; var n = st === 'wait' ? 6 + i % 3 : 3 + (i * 7) % 6;
     var steps = []; for (var s = 0; s < n; s++) { steps.push({ name: ['Read the input', 'Look it up', 'Decide', 'Write the result', 'Check it', 'Ask a person', 'Save it', 'Report'][s], kind: ['auto', 'tool', 'ai', 'ai', 'check', 'human', 'tool', 'auto'][s], note: '' }); }
     var done = st === 'ok' ? n : (st === 'run' ? 1 + i % (n - 1) : (st === 'fail' ? i % n : (st === 'wait' ? 5 : 0)));
@@ -164,7 +164,7 @@ makeData() {
   };
   D.cards = [
     { id: 'c1', kind: 'Approve', title: 'Approve the post "Why we built a multi-site CMS"', wf: 'publish-post', run: 48214, by: 'Editor bot', who: ['lena', 'jonas', 'mina'], left: 3240, risk: 'It will be public on mishka.tools/blog.', step: 'Approve the post' },
-    { id: 'c2', kind: 'Approve', title: 'Let the coding agent open a pull request', wf: 'fix-an-issue', task: 't338', run: 48171, by: 'Claude Code on the server', who: ['omid', 'lena'], left: 10800, risk: 'It opens a pull request on mishka-group/mishka_cms_core. Level 1 asks every time.', step: 'Ask before the pull request' },
+    { id: 'c2', kind: 'Approve', title: 'Let the coding agent open a pull request', wf: 'fix-an-issue', task: 't338', run: 48171, by: 'Claude Code on the server', who: ['oscar', 'lena'], left: 10800, risk: 'It opens a pull request on mishka-group/mishka_cms_core. Level 1 asks every time.', step: 'Ask before the pull request' },
     { id: 'c3', kind: 'Approve', title: 'Refund above the limit: order 20418', wf: 'refund-helper', run: 48190, by: 'Refund helper', who: ['sara'], left: 18000, risk: 'A refund of $240.00. The limit of the workflow is $100.00.', step: 'Ask about a refund above the limit' },
     { id: 'c4', kind: 'Choose', title: 'Which tag fits this post?', wf: '', run: 0, by: 'Docs translator', who: ['mina', 'lena'], left: 32400, risk: 'The bot is unsure between three tags.', step: '' },
     { id: 'c5', kind: 'Approve', title: 'Post the weekly summary to Slack #general', wf: '', run: 0, by: 'Digest writer', who: ['alex'], left: 79200, risk: 'The first post of this bot in this channel.', step: '' },
@@ -262,9 +262,9 @@ makeData() {
         stats: [['Steps set to run here', '6', 'in 3 workflows'], ['Tasks today', '4', '3 done, 1 claimed'], ['Cost on the site key', '$0.00', 'it runs on her own login'], ['Last seen', 'now', 'the agent is open']],
         facts: [['Owner', 'Lena Fischer'], ['Agent', 'Claude Code'], ['Signs in with', 'Her own login'], ['How steps reach it', 'Pull: the agent claims a task'], ['When it is off', 'Steps wait 2 h, then use the API model'], ['The runner', 'Not installed. Needed for unattended steps.']],
         rules: [['Call tools', 'Only through the hub', 'some'], ['Publish, merge, pay', 'Asks a person', 'ask'], ['Pass its own work', 'Never', 'no'], ['Run with nobody there', 'Needs the runner', 'n']] },
-      { id: 'omid', name: 'Omid’s laptop', kind: 'mcp', owner: 'omid', icon: 'laptop', tone: 'l', agents: ['Codex'], signs: 'His own login', state: 'idle', stateText: 'Idle', sub: 'MCP mode', tags: ['Codex', 'his login'], paired: 'paired 28 Oct', load: 'last seen 12:40', seen: '12:40', cap: 1,
+      { id: 'oscar', name: 'Oscar’s laptop', kind: 'mcp', owner: 'oscar', icon: 'laptop', tone: 'l', agents: ['Codex'], signs: 'His own login', state: 'idle', stateText: 'Idle', sub: 'MCP mode', tags: ['Codex', 'his login'], paired: 'paired 28 Oct', load: 'last seen 12:40', seen: '12:40', cap: 1,
         stats: [['Steps set to run here', '2', 'in 1 workflow'], ['Tasks today', '1', '1 claimed, not started'], ['Cost on the site key', '$0.00', 'it runs on his own login'], ['Last seen', '12:40', 'the agent is closed']],
-        facts: [['Owner', 'Omid Rahimi'], ['Agent', 'Codex'], ['Signs in with', 'His own login'], ['How steps reach it', 'Pull: the agent claims a task'], ['When it is off', 'Steps wait 2 h, then use the API model'], ['The runner', 'Not installed. Needed for unattended steps.']],
+        facts: [['Owner', 'Oscar Ribeiro'], ['Agent', 'Codex'], ['Signs in with', 'His own login'], ['How steps reach it', 'Pull: the agent claims a task'], ['When it is off', 'Steps wait 2 h, then use the API model'], ['The runner', 'Not installed. Needed for unattended steps.']],
         rules: [['Call tools', 'Only through the hub', 'some'], ['Publish, merge, pay', 'Asks a person', 'ask'], ['Pass its own work', 'Never', 'no'], ['Run with nobody there', 'Needs the runner', 'n']] },
       { id: 'build', name: 'Build machine', kind: 'runner', owner: '', icon: 'plug', tone: 'n', agents: [], signs: '', state: 'off', stateText: 'Pair it', sub: 'A runner on your own hardware: it calls out, tasks are signed', tags: ['Not paired yet'], paired: '', load: 'outbound only', seen: 'never', cap: 0,
         stats: [['Steps set to run here', '0', 'nothing can use it yet'], ['Tasks today', '0', 'it is not paired'], ['Cost on the site key', '$0.00', 'a runner uses its own key'], ['Last seen', 'never', 'waiting for its first call']],
@@ -328,7 +328,7 @@ makeData() {
     };
     D.machineSteps = function (m) {
       var rows = { lena: [['publish-post', 'Draft the post'], ['publish-post', 'Pick tags and an image'], ['share-post', 'Write the teaser'], ['share-post', 'Check the tone'], ['translate-docs', 'Translate it'], ['translate-docs', 'Check the terms']],
-        omid: [['changelog-writer', 'Group them'], ['changelog-writer', 'Write the entry']],
+        oscar: [['changelog-writer', 'Group them'], ['changelog-writer', 'Write the entry']],
         server: [['fix-an-issue', 'Write the fix'], ['fix-an-issue', 'Find the code'], ['changelog-writer', 'Commit the changelog'], ['nightly-cve', 'Open issues']] }[m.id] || [];
       return rows.map(function (r) { var w = D.wf(r[0]); return { wf: r[0], wfName: w.name, step: r[1], project: w.project, fall: m.kind === 'server' ? 'Runs on the API keys of the site' : 'Waits 2 h, then the API model' }; });
     };
@@ -347,7 +347,7 @@ makeData() {
     };
     D.machineLog = function (m, T) {
       var base = { lena: [['14:15', 'tasks.claim · Write the draft', 'claimed', 'ok'], ['14:15', 'tasks.context · prompt, inputs, 3 tools', 'read', 'ok'], ['14:17', 'blog.create_post, through the hub', 'ok', 'ok'], ['14:17', 'tasks.submit · draft 4183', 'server checks ran', 'ok'], ['13:20', 'tasks.claim · mishka_blog 215', 'claimed', 'ok'], ['11:02', 'tasks.submit · outline', 'sent back once', 'warn'], ['09:12', 'blog.publish_post, through the hub', 'refused: asks a person', 'bad']],
-        omid: [['12:40', 'the agent was closed', 'idle', 'mute'], ['12:31', 'tasks.claim · mishka_installer 88', 'claimed', 'ok'], ['12:30', 'tasks.list', '3 tasks', 'ok']],
+        oscar: [['12:40', 'the agent was closed', 'idle', 'mute'], ['12:31', 'tasks.claim · mishka_installer 88', 'claimed', 'ok'], ['12:30', 'tasks.list', '3 tasks', 'ok']],
         server: [['14:21', 'session 3 · mishka_cms_builder 96 · reads the code', 'working', 'ok'], ['14:19', 'session 2 · mishka_chelekom 507 · edits a template', 'working', 'ok'], ['14:12', 'session 1 · mishka_blog 212 · runs the tests', 'working', 'ok'], ['13:58', 'github.merge_pull_request, through the hub', 'refused: never', 'bad'], ['13:12', 'session · mishka_chelekom 512 · submitted', 'server checks ran', 'ok'], ['10:44', 'session · guarded_struct 44 · fix round 2 of 2', 'stopped, handed to a person', 'warn']] }[m.id] || [];
       if (m.state !== 'ok') { return base; }
       var live = m.id === 'server' ? [['session 1 · tasks.progress', 'working'], ['session 2 · repo.search, through the hub', 'ok · 140 ms'], ['session 3 · tests.run in the box', 'ok'], ['heartbeat', 'ok']] : [['tasks.progress · still reading', 'ok'], ['heartbeat', 'ok']];
@@ -373,22 +373,22 @@ makeData() {
       task('t336', '336', 'mishka_document', 'Search results ignore the site language', 'no', '', 'mina', 'ready', 0, { started: 'not started', turns: 0, cost: '$0.00', body: 'A search on the German docs returns English pages first.' }),
       task('t334', '219', 'mishka_blog', 'The RSS feed has no language tag', 'no', '', 'lena', 'ready', 0, { started: 'not started', turns: 0, cost: '$0.00', body: 'Feed readers cannot tell the language of a post.' }),
       task('t215', '215', 'mishka_blog', 'Tag page shows its empty state twice', 'cc', 'lena', 'lena', 'claimed', 0, { started: '13:20', turns: 1, cost: '$0.00', body: 'On a tag with no posts the "Nothing here yet" block renders two times.' }),
-      task('t88', '88', 'mishka_installer', 'Docs: hook priorities', 'cx', 'omid', 'omid', 'claimed', 0, { started: '12:31', turns: 0, cost: '$0.00', body: 'The guide does not say that a lower number runs first.' }),
+      task('t88', '88', 'mishka_installer', 'Docs: hook priorities', 'cx', 'oscar', 'oscar', 'claimed', 0, { started: '12:31', turns: 0, cost: '$0.00', body: 'The guide does not say that a lower number runs first.' }),
       task('t212', '212', 'mishka_blog', 'Feed shows drafts to signed-out readers', 'cc', 'server', 'alex', 'writing', 1, { started: '13:58', turns: 6, cost: '$0.92', mine: true, branch: 'auto/run-4190-feed-drafts', run: 48212, live: 'hero', body: 'GET /blog/feed as a guest returns posts that are still drafts.',
         files: [['lib/mishka_blog/feed.ex', 9, 2], ['test/mishka_blog/feed_test.exs', 5, 1]],
         asks: { text: 'Push the branch and open a draft pull request?', who: ['alex'], card: '', note: 'A permission request from the agent becomes a decision. This approval covers this one call, on this branch.' } }),
       task('t507', '507', 'mishka_chelekom', 'Combobox loses focus in Safari', 'oc', 'server', 'ben', 'writing', 1, { started: '14:06', turns: 3, cost: '$0.38', live: 'write', body: 'After picking an option with the keyboard, focus jumps to the page.', files: [['priv/components/combobox.eex', 6, 3]] }),
-      task('t96', '96', 'mishka_cms_builder', 'Undo skips a moved block', 'cc', 'server', 'omid', 'planning', 0, { started: '14:11', turns: 2, cost: '$0.17', live: 'plan', body: 'Undo after a drag restores the block before the moved one.' }),
+      task('t96', '96', 'mishka_cms_builder', 'Undo skips a moved block', 'cc', 'server', 'oscar', 'planning', 0, { started: '14:11', turns: 2, cost: '$0.17', live: 'plan', body: 'Undo after a drag restores the block before the moved one.' }),
       task('t61', '61', 'mishka_document', 'Search ignores the version filter', 'cc', 'server', 'mina', 'checking', 2, { started: '13:31', turns: 8, cost: '$0.74', live: 'check', body: 'Choosing version 0.0.4 still lists pages of 0.0.5.', files: [['lib/mishka_document/search.ex', 11, 4], ['test/mishka_document/search_test.exs', 9, 0]] }),
       task('t512', '512', 'mishka_chelekom', 'Modal traps focus after it closes', 'oc', 'server', 'ben', 'checking', 2, { started: '13:12', turns: 11, cost: '$1.04', fixRound: 1, body: 'After Escape the next Tab goes into the closed modal.', files: [['priv/components/modal.eex', 8, 5], ['test/modal_test.exs', 6, 0]], failedCheck: 'Tests: 1 of 96 failed. Fix round 1 of 2 is running.' }),
-      task('t338', '338', 'mishka_cms_core', 'Review: redirect cache key', 'cc', 'server', 'omid', 'waiting', 5, { started: '11:48', turns: 9, cost: '$0.92', run: 48171, body: 'Two redirects that differ only in the query share one cache entry.', files: [['lib/mishka_cms_core/redirects/cache.ex', 7, 3], ['test/mishka_cms_core/redirects_test.exs', 12, 0]],
-        asks: { text: 'Let the coding agent open a pull request', who: ['omid', 'lena'], card: 'c2', note: 'It opens a pull request on mishka-group/mishka_cms_core. Level 1 asks every time. The card is in Decisions too.' } }),
-      task('t44', '44', 'guarded_struct', 'Error path for nested lists', 'cx', 'server', 'omid', 'failed', 2, { started: '10:02', turns: 17, cost: '$1.63', fixRound: 2, body: 'An error inside a list of sub fields reports the wrong index.', files: [['lib/guarded_struct/derive/validation.ex', 21, 9]], failedCheck: 'Tests: 2 of 318 still fail after fix round 2 of 2. It stopped and handed the task to a person.' }),
+      task('t338', '338', 'mishka_cms_core', 'Review: redirect cache key', 'cc', 'server', 'oscar', 'waiting', 5, { started: '11:48', turns: 9, cost: '$0.92', run: 48171, body: 'Two redirects that differ only in the query share one cache entry.', files: [['lib/mishka_cms_core/redirects/cache.ex', 7, 3], ['test/mishka_cms_core/redirects_test.exs', 12, 0]],
+        asks: { text: 'Let the coding agent open a pull request', who: ['oscar', 'lena'], card: 'c2', note: 'It opens a pull request on mishka-group/mishka_cms_core. Level 1 asks every time. The card is in Decisions too.' } }),
+      task('t44', '44', 'guarded_struct', 'Error path for nested lists', 'cx', 'server', 'oscar', 'failed', 2, { started: '10:02', turns: 17, cost: '$1.63', fixRound: 2, body: 'An error inside a list of sub fields reports the wrong index.', files: [['lib/guarded_struct/derive/validation.ex', 21, 9]], failedCheck: 'Tests: 2 of 318 still fail after fix round 2 of 2. It stopped and handed the task to a person.' }),
       task('t130', '130', 'mishka_gervaz', 'Table export keeps its filters', 'cc', 'server', 'lena', 'done', 6, { started: '09:10', turns: 7, cost: '$0.58', merged: 'Merged by Lena Fischer at 10:22', files: [['lib/mishka_gervaz/table/export.ex', 14, 6]] }),
-      task('t85', '85', 'mishka_installer', 'Hook test no longer flaky', 'cx', 'server', 'omid', 'done', 6, { started: '08:40', turns: 5, cost: '$0.44', merged: 'Merged by Omid Rahimi at 09:31', files: [['test/mishka_installer/hook_test.exs', 18, 11]] })
+      task('t85', '85', 'mishka_installer', 'Hook test no longer flaky', 'cx', 'server', 'oscar', 'done', 6, { started: '08:40', turns: 5, cost: '$0.44', merged: 'Merged by Oscar Ribeiro at 09:31', files: [['test/mishka_installer/hook_test.exs', 18, 11]] })
     ];
     var DONE_MORE = [['mishka_blog', '209', 'Post list keeps its page after a delete'], ['mishka_cms_core', '331', 'Media: wrong size label over 1 GB'], ['mishka_chelekom', '498', 'Tabs: arrow keys skip a disabled tab'], ['mishka_document', '57', 'Version badge wraps on phones'], ['mishka_gervaz', '127', 'Form keeps a stale error after a fix'], ['mishka_installer', '81', 'Event list sorts by name'], ['mishka_blog', '205', 'Draft badge on the cards view']];
-    DONE_MORE.forEach(function (d, i) { D.tasks.push(task('td' + i, d[1], d[0], d[2], i % 2 ? 'cx' : 'cc', 'server', i % 2 ? 'omid' : 'lena', 'done', 6, { started: ['08:22', '08:05', '07:48', '07:31', '07:12', '06:55', '06:40'][i], turns: 4 + i, cost: '$0.' + (31 + i * 7), merged: 'Merged by ' + (i % 2 ? 'Omid Rahimi' : 'Lena Fischer'), extra: true })); });
+    DONE_MORE.forEach(function (d, i) { D.tasks.push(task('td' + i, d[1], d[0], d[2], i % 2 ? 'cx' : 'cc', 'server', i % 2 ? 'oscar' : 'lena', 'done', 6, { started: ['08:22', '08:05', '07:48', '07:31', '07:12', '06:55', '06:40'][i], turns: 4 + i, cost: '$0.' + (31 + i * 7), merged: 'Merged by ' + (i % 2 ? 'Oscar Ribeiro' : 'Lena Fischer'), extra: true })); });
     D.taskList = function (S) {
       var claims = S.claims || {};
       var withClaim = function (t) { var c = claims[t.id]; if (!c) { return t; } var o = {}; Object.keys(t).forEach(function (k) { o[k] = t[k]; });
@@ -399,7 +399,7 @@ makeData() {
     D.task = function (id, S) {
       var hit = D.taskList(S || {}).filter(function (t) { return t.id === id || t.no === String(id); })[0];
       if (hit) { return hit; }
-      return task(String(id), String(id).replace(/^t/, ''), 'mishka_cms_core', 'Task ' + String(id).replace(/^t/, ''), 'cc', 'server', 'omid', 'writing', 1, { live: 'write', generic: true, body: 'A coding task of this site.', files: [['lib/example.ex', 4, 1]] });
+      return task(String(id), String(id).replace(/^t/, ''), 'mishka_cms_core', 'Task ' + String(id).replace(/^t/, ''), 'cc', 'server', 'oscar', 'writing', 1, { live: 'write', generic: true, body: 'A coding task of this site.', files: [['lib/example.ex', 4, 1]] });
     };
     // What a task looks like right now. Tasks with `live` move with the shared clock.
     D.taskLive = function (t, sim, S) {
@@ -416,7 +416,7 @@ makeData() {
       if (t.live === 'write') { var c = T % 36; o.state = 'writing'; o.stage = 1; o.prog = c / 36; o.turn = t.turns + Math.floor(T / 36) % 4; o.moving = true; o.note = 'Turn ' + o.turn + ': ' + ['it reads the component', 'it edits the template', 'it runs the tests of this file', 'it edits the template again'][Math.floor(c / 9)]; }
       if (t.live === 'plan') { var p = T % 30; o.state = 'planning'; o.stage = 0; o.prog = p / 30; o.turn = t.turns + Math.floor(T / 30) % 3; o.moving = true; o.note = ['It reads the issue and the code', 'It writes a test that fails', 'It runs the failing test'][Math.floor(p / 10)]; }
       if (t.live === 'check') { o.state = 'checking'; o.checks = Math.min(5, 3 + Math.floor(T / 25)); o.stage = T < 50 ? 2 : (T < 75 ? 3 : 4); o.prog = T < 50 ? (T % 25) / 25 : (T < 75 ? (T - 50) / 25 : (T % 20) / 20); o.moving = true; o.note = T < 50 ? 'Server checks: ' + o.checks + ' of 5 passed' : (T < 75 ? 'Evidence: it records before and after' : 'Review: another model reads the change'); }
-      if (t.state === 'claimed') { o.note = t.machine === 'omid' ? 'Claimed at ' + t.started + '. Not started: the machine is idle.' : 'Claimed at ' + t.started + '. The agent reads the issue.'; o.moving = t.machine !== 'omid'; }
+      if (t.state === 'claimed') { o.note = t.machine === 'oscar' ? 'Claimed at ' + t.started + '. Not started: the machine is idle.' : 'Claimed at ' + t.started + '. The agent reads the issue.'; o.moving = t.machine !== 'oscar'; }
       if (t.state === 'checking' && !t.live) { o.checks = 2; o.moving = true; o.prog = (T % 14) / 14; o.note = t.failedCheck || 'Server checks are running'; }
       if (t.state === 'failed') { o.checks = 2; o.note = t.failedCheck; }
       if (t.state === 'done') { o.checks = 5; o.stage = 6; o.note = t.merged || 'The pull request was opened'; }
@@ -474,7 +474,7 @@ makeData() {
 
     // ---------- connections ----------
     var conn = function (name, title, kind, icon, tone, o) {
-      var c = { name: name, title: title, kind: kind, icon: icon, tone: tone, state: 'ok', health: 'Healthy', used: 0, last: 'today', by: 'omid', added: '21 Oct', secret: 'An API key', ends: 'never', reach: '', calls: 0, refused: 0, usedBy: [], log: [], changes: [], error: null, desc: '' };
+      var c = { name: name, title: title, kind: kind, icon: icon, tone: tone, state: 'ok', health: 'Healthy', used: 0, last: 'today', by: 'oscar', added: '21 Oct', secret: 'An API key', ends: 'never', reach: '', calls: 0, refused: 0, usedBy: [], log: [], changes: [], error: null, desc: '' };
       Object.keys(o || {}).forEach(function (k) { c[k] = o[k]; });
       return c;
     };
@@ -483,22 +483,22 @@ makeData() {
         usedBy: [['publish-post', 'Draft the post', 'model call', '2 min ago', 'ok'], ['comment-moderation', 'Check it against the rules', 'model call', 'seconds ago', 'ok'], ['refund-helper', 'Decide', 'model call', '14:02', 'ok'], ['changelog-writer', 'Write the entry', 'model call', '11:20', 'bad']],
         log: [['14:22', 'Comment moderation · claude-haiku-5-5', 'ok · 410 ms', 'ok'], ['14:21', 'Publish a post from a URL · claude-sonnet-5-5', 'ok · 6.2 s', 'ok'], ['14:02', 'Refund helper · claude-haiku-5-5', 'ok · 380 ms', 'ok'], ['11:20', 'Changelog writer · claude-sonnet-5-5', 'empty answer, twice', 'bad'], ['09:14', 'Daily digest · claude-opus-5-5', 'refused, fell back to claude-sonnet-5-5', 'warn']],
         changes: [['Key added', '14 Oct, Alex Brandt', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
-      conn('GitHub', 'GitHub · mishka-group', 'OAuth app', 'git', 'b', { hosts: 'api.github.com', used: 38, last: '5 min ago', by: 'omid', added: '21 Oct', secret: 'An OAuth app key', calls: 96, reach: '6 repositories of mishka-group', desc: 'Reads issues and code, opens issues and pull requests, and sends signals when a label is added.',
+      conn('GitHub', 'GitHub · mishka-group', 'OAuth app', 'git', 'b', { hosts: 'api.github.com', used: 38, last: '5 min ago', by: 'oscar', added: '21 Oct', secret: 'An OAuth app key', calls: 96, reach: '6 repositories of mishka-group', desc: 'Reads issues and code, opens issues and pull requests, and sends signals when a label is added.',
         usedBy: [['fix-an-issue', 'Open the pull request', 'github.open_pull_request', '09:41', 'bad'], ['nightly-cve', 'Open issues', 'github.create_issue', '02:00', 'ok'], ['changelog-writer', 'Read the commits', 'github.list_commits', '11:20', 'ok'], ['team:release', 'Release watcher, a bot of Release crew', '3 tools', '5 min ago', 'ok']],
         log: [['14:19', 'Release watcher · list issues', 'ok', 'ok'], ['13:58', 'Release watcher · merge a pull request', 'refused by the tool policy', 'bad'], ['09:41', 'Fix an issue · open a pull request', 'ok', 'ok'], ['02:00', 'Nightly CVE check · read 6 lock files', 'ok', 'ok']],
-        changes: [['Secret replaced', '21 Oct, Omid Rahimi', 'n'], ['Two repositories added', '2 Nov, Omid Rahimi', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
-      conn('Telegram', 'Telegram bot', 'Chat channel', 'send', 'g', { hosts: 'api.telegram.org', used: 9, last: '14:18', by: 'omid', added: '28 Oct', secret: 'A bot token', calls: 212, reach: '@mishka_newsroom_bot', desc: 'The bot account of this site in Telegram. Messages arrive by a webhook with a secret header.',
+        changes: [['Secret replaced', '21 Oct, Oscar Ribeiro', 'n'], ['Two repositories added', '2 Nov, Oscar Ribeiro', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
+      conn('Telegram', 'Telegram bot', 'Chat channel', 'send', 'g', { hosts: 'api.telegram.org', used: 9, last: '14:18', by: 'oscar', added: '28 Oct', secret: 'A bot token', calls: 212, reach: '@mishka_newsroom_bot', desc: 'The bot account of this site in Telegram. Messages arrive by a webhook with a secret header.',
         usedBy: [['publish-post', 'Starts from a chat message', 'chat trigger', '14:02', 'ok'], ['share-post', 'Post to the channels', 'chat.post', 'seconds ago', 'ok'], ['team:newsroom', 'Newsroom, a team of 4 bots', 'its rooms', '14:18', 'ok']],
         log: [['14:18', 'out · to Lena Fischer · a decision card', 'sent', 'ok'], ['14:15', 'in · Lena Fischer · a link to draft', 'woke Newsroom', 'ok'], ['12:47', 'in · unknown sender · a link with a script', 'refused', 'bad']],
-        changes: [['Connected', '28 Oct, Omid Rahimi', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
-      conn('Slack', 'Slack workspace', 'Chat channel', 'chat', 'l', { hosts: 'slack.com', used: 6, last: 'yesterday', by: 'omid', added: '30 Oct', state: 'warn', health: 'Ends in 6 days', secret: 'A bot token and a signing secret', ends: 'in 6 days, on 18 Nov', calls: 148, reach: 'the workspace "mishka"', desc: 'Your own Slack app. Its token was made with an end date.',
+        changes: [['Connected', '28 Oct, Oscar Ribeiro', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
+      conn('Slack', 'Slack workspace', 'Chat channel', 'chat', 'l', { hosts: 'slack.com', used: 6, last: 'yesterday', by: 'oscar', added: '30 Oct', state: 'warn', health: 'Ends in 6 days', secret: 'A bot token and a signing secret', ends: 'in 6 days, on 18 Nov', calls: 148, reach: 'the workspace "mishka"', desc: 'Your own Slack app. Its token was made with an end date.',
         usedBy: [['publish-post', 'Starts from a chat message', 'chat trigger', 'yesterday', 'ok'], ['daily-digest', 'Send it', 'chat.post', '07:31', 'ok'], ['team:support', 'Support desk, a team of 4 bots', 'its rooms', '14:08', 'ok']],
         log: [['14:08', 'in · #support · a mention with a refund question', 'woke Support desk', 'ok'], ['13:31', 'in · the same delivery again', 'dropped, seen before', 'n'], ['12:55', 'in · a request with a wrong signature', 'refused', 'bad']],
-        changes: [['Connected', '30 Oct, Omid Rahimi', 'n'], ['Warned: the token ends in 7 days', 'Yesterday, by itself', 'warn']] }),
-      conn('Discord', 'Discord application', 'Chat channel', 'chat', 'l', { hosts: 'discord.com', used: 2, last: '13:02', by: 'omid', added: '30 Oct', secret: 'A bot token and a public key', calls: 31, reach: 'the server "Mishka Community"', desc: 'Your own Discord application. Commands and buttons arrive over HTTPS with a signature.',
+        changes: [['Connected', '30 Oct, Oscar Ribeiro', 'n'], ['Warned: the token ends in 7 days', 'Yesterday, by itself', 'warn']] }),
+      conn('Discord', 'Discord application', 'Chat channel', 'chat', 'l', { hosts: 'discord.com', used: 2, last: '13:02', by: 'oscar', added: '30 Oct', secret: 'A bot token and a public key', calls: 31, reach: 'the server "Mishka Community"', desc: 'Your own Discord application. Commands and buttons arrive over HTTPS with a signature.',
         usedBy: [['share-post', 'Post to the channels', 'chat.post', '13:02', 'ok'], ['team:newsroom', 'Newsroom, a team of 4 bots', 'its rooms', '11:40', 'ok']],
         log: [['13:02', 'out · #announcements · a teaser', 'sent', 'ok'], ['11:40', 'in · /ask from a linked person', 'woke Newsroom', 'ok'], ['09:15', 'in · a button on a decision card', 'answered', 'ok']],
-        changes: [['Connected', '30 Oct, Omid Rahimi', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
+        changes: [['Connected', '30 Oct, Oscar Ribeiro', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
       conn('Help desk', 'Help desk', 'Webhook secret', 'link', 'g', { hosts: '', used: 14, last: '14:02', by: 'sara', added: '9 Oct', secret: 'A signing secret', calls: 61, reach: 'tickets of the shop', desc: 'The help desk calls a webhook of this site when a ticket asks for money back. Steps read tickets and answer them.',
         usedBy: [['refund-helper', 'Starts on a support ticket', 'webhook trigger', '14:02', 'ok'], ['refund-helper', 'Answer the customer', 'helpdesk.reply', '13:40', 'ok'], ['team:support', 'Support desk, a team of 4 bots', 'reads tickets', '14:08', 'ok']],
         log: [['14:02', 'in · ticket 88213 asks for a refund', 'started 1 run', 'ok'], ['13:40', 'Refund helper · answer ticket 88207', 'ok', 'ok'], ['11:16', 'in · a request with a wrong signature', 'refused', 'bad']],
@@ -508,10 +508,10 @@ makeData() {
         usedBy: [['stock-sync', 'Fetch the warehouse stock', 'http.request', '13:45', 'bad'], ['gen-25', 'Look it up', 'http.request', 'yesterday', 'ok'], ['gen-14', 'Look it up', 'http.request', '2 days ago', 'ok']],
         log: [['13:45', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['13:30', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['13:15', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['13:00', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['12:45', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['12:30', 'Stock sync · GET /v2/stock', 'ok · 212 ms', 'ok']],
         changes: [['Refused for the first time', 'Today 12:45, by itself', 'bad'], ['Secret replaced', '2 Sep, Sara Nilsson', 'n'], ['Added', '2 Sep, Sara Nilsson', 'n']] }),
-      conn('CI', 'CI', 'Webhook secret', 'pulse', 'b', { hosts: '', used: 11, last: '14:14', by: 'omid', added: '21 Oct', secret: 'A signing secret', calls: 44, reach: 'the pipelines of mishka-group', desc: 'CI tells this site when a build passes or fails. The message arrives as a signal.',
+      conn('CI', 'CI', 'Webhook secret', 'pulse', 'b', { hosts: '', used: 11, last: '14:14', by: 'oscar', added: '21 Oct', secret: 'A signing secret', calls: 44, reach: 'the pipelines of mishka-group', desc: 'CI tells this site when a build passes or fails. The message arrives as a signal.',
         usedBy: [['team:release', 'Release crew, a team of 3 bots', 'signals from CI', '14:14', 'ok'], ['gen-9', 'Read the input', 'signal trigger', '13:02', 'ok']],
         log: [['14:14', 'in · build 2291 passed on mishka_cms_core', 'woke Release crew', 'ok'], ['13:02', 'in · build 2290 failed on mishka_blog', 'started 1 run', 'ok']],
-        changes: [['Added', '21 Oct, Omid Rahimi', 'n']] }),
+        changes: [['Added', '21 Oct, Oscar Ribeiro', 'n']] }),
       conn('Internal billing API', 'Internal billing API', 'HTTP key', 'coin', 'n', { hosts: 'billing.mishka.example', used: 3, last: '3 days ago', by: 'sara', added: '11 Sep', state: 'paused', health: 'Paused', secret: 'An API key in a header', calls: 0, reach: 'billing.mishka.example', desc: 'Reads invoices. Sara Nilsson paused it on 9 Nov while the billing service moves.',
         usedBy: [['gen-15', 'Look it up', 'http.request', '3 days ago', 'mute'], ['gen-79', 'Look it up', 'http.request', '3 days ago', 'mute'], ['refund-helper', 'Find the order', 'falls back to the shop', '3 days ago', 'ok']],
         log: [['9 Nov', 'paused by Sara Nilsson: the billing service moves', 'paused', 'n'], ['9 Nov', 'Refund helper · GET /invoices/20418', 'ok · 96 ms', 'ok']],
@@ -532,8 +532,8 @@ makeData() {
       var q = slug(name); var all = D.connList(S || {}).concat(D.conns);
       var hit = all.filter(function (c) { return slug(c.name) === q || slug(c.title) === q; })[0] || all.filter(function (c) { return q && (slug(c.title).indexOf(q) >= 0 || q.indexOf(slug(c.name)) >= 0); })[0];
       if (hit) { return hit; }
-      return conn(String(name), String(name), 'HTTP key', 'key', 'n', { used: 1, last: 'today', by: 'omid', added: 'this month', secret: 'An API key', calls: 12, reach: 'not limited', desc: 'Named credentials of this site.', generic: true,
-        usedBy: [['gen-3', 'Look it up', 'http.request', 'today', 'ok']], log: [['12:10', 'a step called it', 'ok · 180 ms', 'ok']], changes: [['Added', 'this month, Omid Rahimi', 'n']] });
+      return conn(String(name), String(name), 'HTTP key', 'key', 'n', { used: 1, last: 'today', by: 'oscar', added: 'this month', secret: 'An API key', calls: 12, reach: 'not limited', desc: 'Named credentials of this site.', generic: true,
+        usedBy: [['gen-3', 'Look it up', 'http.request', 'today', 'ok']], log: [['12:10', 'a step called it', 'ok · 180 ms', 'ok']], changes: [['Added', 'this month, Oscar Ribeiro', 'n']] });
     };
     D.connLive = function (c, S, T, st) {
       var fixed = (S.connFix || {})[c.name]; var paused = (S.connPause || {})[c.name]; var gone = (S.connGone || {})[c.name];
@@ -715,8 +715,8 @@ makeData() {
     { id: 'support', name: 'Support desk', project: 'Support', job: 'Answer what the docs answer. Hand the rest to a person.', owner: 'sara', level: 1, spent: 5.20, cap: 20, mail: 9, wakes: 58, asked: 11, lead: 'triage', leadJob: 'reads every message first',
       sources: ['Slack #support', 'Tickets', 'Mentions'], members: ['triage', 'refund', 'answerer', 'tagger'],
       hands: [['refund', 'gets an order · gives a prepared refund'], ['answerer', 'gets a question · gives an answer with its page'], ['tagger', 'gets a ticket · gives its tags']], rooms: { telegram: ['Support chat (group)'], slack: ['#support'] } },
-    { id: 'release', name: 'Release crew', project: 'Engineering', job: 'Watch CI, deploys and advisories. Fix the small things.', owner: 'omid', level: 3, spent: 13.00, cap: 13, mail: 2, wakes: 37, asked: 1, lead: 'watcher', leadJob: 'watches every pipeline',
-      holds: [{ id: 'budget', name: 'Budget reached', note: 'it spent $13.00 of $13.00: raise it, or keep it held', by: 'The rules', at: 'today 13:41' }, { id: 'pause', name: 'Paused by Omid Rahimi', note: 'today 13:40, until the CVE fix is merged', by: 'Omid Rahimi', at: 'today 13:40' }],
+    { id: 'release', name: 'Release crew', project: 'Engineering', job: 'Watch CI, deploys and advisories. Fix the small things.', owner: 'oscar', level: 3, spent: 13.00, cap: 13, mail: 2, wakes: 37, asked: 1, lead: 'watcher', leadJob: 'watches every pipeline',
+      holds: [{ id: 'budget', name: 'Budget reached', note: 'it spent $13.00 of $13.00: raise it, or keep it held', by: 'The rules', at: 'today 13:41' }, { id: 'pause', name: 'Paused by Oscar Ribeiro', note: 'today 13:40, until the CVE fix is merged', by: 'Oscar Ribeiro', at: 'today 13:40' }],
       sources: ['GitHub', 'Deploy webhooks', 'Its night schedule'], members: ['watcher', 'cve', 'auditor'],
       hands: [['cve', 'gets a lock file · gives what to bump'], ['auditor', 'gets the site · gives tasks']], rooms: { slack: ['#releases'], github: ['mishka_cms_core', 'mishka_gervaz', '4 more repositories'] } },
     { id: 'solo', name: 'On its own', project: 'Operations', job: 'A bot without a team. It reports straight to its owner.', owner: 'alex', level: 4, spent: 0.20, cap: 2, mail: 0, wakes: 1, asked: 0, solo: true, lead: 'digest', leadJob: 'works alone',
@@ -738,7 +738,7 @@ makeData() {
     { id: 'answerer', name: 'Docs answerer', i: 'DA', tone: 'b', awake: true, team: 'support', role: 'Member', job: 'Answers from the published docs, with the link.', level: 1, holds: 2, spend: 0.70, share: 13, wakes: 14, asked: 1, owner: 'tara' },
     { id: 'tagger', name: 'Ticket tagger', i: 'TT', tone: 'n', awake: true, team: 'support', role: 'Member', job: 'Tags each ticket by product and urgency.', level: 1, holds: 0, spend: 0.20, share: 4, wakes: 4, asked: 0, owner: 'tara' },
     { id: 'watcher', name: 'Release watcher', i: 'RW', tone: 'b', awake: false, team: 'release', role: 'Lead', job: 'Watches CI and deploys, pushes small fixes on its own branch.', level: 3, holds: 1, spend: 9.80, share: 76, wakes: 22, asked: 1,
-      words: 'I watch every pipeline and every deploy of the Mishka repositories. A small, clear break I fix on my own branch and open a pull request. Anything bigger goes to Omid Rahimi with what I found.',
+      words: 'I watch every pipeline and every deploy of the Mishka repositories. A small, clear break I fix on my own branch and open a pull request. Anything bigger goes to Oscar Ribeiro with what I found.',
       model: 'Claude Sonnet 5.5', fallback: 'Claude Opus 5.5', persona: 'exact, no small talk', tools: [['github.read_checks', 0], ['repo.search', 0], ['repo.write_branch', 0], ['github.open_pull_request', 1], ['slack.send_message', 1]], skills: ['read-a-stack-trace', 'write-a-small-fix'], memories: ['Mishka Automation', 'Engineering project notes'], schedule: 'every night 01:30',
       last: [['Held: the budget of the team is reached', '13:41', 'warn', 'mailbox', ''], ['Bumped phoenix_live_view in mishka_gervaz, opened a pull request', '11:20', 'ok', 'signal', 'fix-an-issue'], ['Night watch: 2 pipelines, both green', '01:30', 'ok', 'schedule', '']] },
     { id: 'cve', name: 'CVE sentinel', i: 'CS', tone: 'n', awake: false, team: 'release', role: 'Member', job: 'Checks advisories against the lock files each night.', level: 3, holds: 0, spend: 1.30, share: 10, wakes: 8, asked: 0 },
@@ -867,11 +867,11 @@ makeData() {
         M('r3', 'The rules', '··', 'system', '13:41', 'The budget is reached: raise it, or keep the team held', 'A hold on the team', 'watcher', 'waiting', false, [['The rules', '13:41', 'The team spent $13.00 of $13.00. It is held until someone who may raise budgets decides.', 'sys']])
       ],
       later: [M('r4', 'CVE sentinel', 'CS', 'system', 'tonight 02:00', 'Check advisories against the lock files', 'Its own schedule · skipped while held', 'cve', 'later', false, [['The rules', '', 'A schedule does not wake a held team.', 'sys']])],
-      done: [M('r5', 'GitHub', 'GH', 'signal', '11:20', 'Bumped phoenix_live_view in mishka_gervaz', 'A pull request, merged by Omid Rahimi', 'watcher', 'done', false, [['Release watcher', '11:20', 'The pull request passed its checks and a person merged it.', 'bot', 'RW']], run('fix-an-issue'))],
+      done: [M('r5', 'GitHub', 'GH', 'signal', '11:20', 'Bumped phoenix_live_view in mishka_gervaz', 'A pull request, merged by Oscar Ribeiro', 'watcher', 'done', false, [['Release watcher', '11:20', 'The pull request passed its checks and a person merged it.', 'bot', 'RW']], run('fix-an-issue'))],
       sent: [
         // The same three comments the GitHub channel page lists as not sent. A retry here or there clears both.
         Object.assign(M('r7', 'To GitHub · mishka_installer', 'GH', 'sent', '09:58', '3 comments on the issues of mishka_installer', 'Not delivered · GitHub answered 403', 'cve', 'failed', true, [['CVE sentinel', '09:58', 'Issue 77: the lock file needs a bump of plug to 1.16.2. Issues 78 and 81 get the same note.', 'bot', 'CS'], ['GitHub', '09:58', 'Refused with 403: the app has no access to this repository any more.', 'sys'], ['The mailbox', '09:59', 'Tried 3 times. The comments are kept and nothing is lost.', 'sys']]), { failKey: 'github', failText: 'GitHub answered 403 for mishka_installer: the app has no access to that repository any more. Give the GitHub app access again, then send it again.' }),
-        M('r6', 'To Omid Rahimi', '', 'sent', '13:41', 'The budget is reached', 'A note in the admin and in Slack', 'watcher', 'done', false, [['The rules', '13:41', 'Raise the budget and resume, or keep the team held.', 'sys']])]
+        M('r6', 'To Oscar Ribeiro', '', 'sent', '13:41', 'The budget is reached', 'A note in the admin and in Slack', 'watcher', 'done', false, [['The rules', '13:41', 'Raise the budget and resume, or keep the team held.', 'sys']])]
     },
     solo: {
       open: [M('d1', 'Digest writer', 'DW', 'work', '07:32', 'Post the weekly summary to Slack #general', 'A decision card · its first post in this channel', 'digest', 'waiting', false, [['Digest writer', '07:32', 'The weekly summary is ready. I have never posted in #general, so I ask first.', 'bot', 'DW']], card('c5'))],
@@ -922,30 +922,30 @@ makeData() {
       feed: [['in · Lena Fischer · "thanks, looks good"', 'no work, answered', 'n'], ['in · Support chat · where is my parcel?', 'woke Support desk', 'ok'], ['out · to Support chat · an answer with the tracking link', 'sent', 'ok'], ['in · a guest · /start', 'answered: how to link', 'n']],
       rules: RULES([['p1', 'People: mention a team or write to it', 'Everyone in the chat', WHO], ['p2', 'People: give a team work', 'Linked editors', WHO], ['p3', 'People: answer a decision card', 'Linked people', WHO], ['b1', 'Bots: read every message of a group', 'Off, a setting', ['Off, a setting']], ['b2', 'Bots: post by themselves', 'Asks first', MAY], ['b3', 'Bots: send a direct message', 'Asks first', MAY]]),
       linked: ['lena', 'jonas', 'mina', 'sara', 'tara', 'paul', 'alex'], guests: 16, link: 'Open t.me/mishka_newsroom_bot?start=CODE, or send /start CODE to the bot in a private chat.' },
-    slack: { key: 'slack', name: 'Slack', sub: 'mishka workspace · connected by Omid Rahimi on 30 Oct', icon: 'chat', tone: 'g', noun: 'Messages', listen: ['Mentions and direct messages', 'Slack has one way. It never reads a whole channel.'],
+    slack: { key: 'slack', name: 'Slack', sub: 'mishka workspace · connected by Oscar Ribeiro on 30 Oct', icon: 'chat', tone: 'g', noun: 'Messages', listen: ['Mentions and direct messages', 'Slack has one way. It never reads a whole channel.'],
       stats: [['Rooms', '4', '3 channels and the direct messages'], ['Teams living here', '4', 'Newsroom, Support desk, Release crew, Digest writer'], ['Linked people', '9 of 64', 'the rest are guests'], ['Messages today', 148, '71 in, 77 out']],
       facts: [['Workspace', 'mishka'], ['Connection', 'Your own Slack app · token and signing secret sealed'], ['Messages arrive by', 'Events API, signature checked'], ['It can read', 'Mentions and direct messages, nothing else'], ['Health', 'Last event 4 min ago']], conn: 'Slack',
       rooms: [['#support', 'Customers and the team', 'support', 'everyone', 'Replies in the thread', 'ok'], ['#releases', 'CI and deploy news', 'release', 'linked developers', 'Asks first', 'ask'], ['#general', 'It answers only a mention', 'newsroom', 'everyone', 'Replies in the thread', 'ok'], ['Direct messages', 'Anyone in the workspace can write to it', 'newsroom', 'linked people may give work', 'Replies alone', 'ok']],
       log: [['14:08', 'in · #support · a mention with a refund question', 'woke Support desk', 'ok'], ['14:02', 'in · #general · a mention about a title', 'reply ready, asks first', 'warn'], ['13:31', 'in · the same delivery again', 'dropped, seen before', 'n'], ['12:55', 'in · a request with a wrong signature', 'refused', 'bad']],
       feed: [['in · #support · a mention: is the shop down?', 'woke Support desk', 'ok'], ['out · #support · an answer in the thread', 'sent', 'ok'], ['in · a direct message from Jonas Weber', 'woke Newsroom', 'ok'], ['in · the same delivery again', 'dropped, seen before', 'n']],
       rules: RULES([['p1', 'People: mention a team in a channel', 'Everyone in the chat', WHO], ['p2', 'People: give a team work', 'Linked editors', WHO], ['p3', 'People: answer a decision card', 'Linked people', WHO], ['b1', 'Bots: read every message', 'Never', ['Never']], ['b2', 'Bots: post by themselves', 'Asks first', MAY], ['b3', 'Bots: send a direct message', 'Asks first', MAY]]),
-      linked: ['lena', 'jonas', 'omid', 'sara', 'tara', 'ben', 'paul', 'mina', 'alex'], guests: 55, link: 'Send /link CODE to the app in a direct message.' },
-    discord: { key: 'discord', name: 'Discord', sub: 'Mishka Community · connected by Omid Rahimi on 28 Oct', icon: 'chat', tone: 'l', noun: 'Commands', listen: ['Commands and buttons', 'Mentions and direct messages are off. Turn them on from the connect page.'],
+      linked: ['lena', 'jonas', 'oscar', 'sara', 'tara', 'ben', 'paul', 'mina', 'alex'], guests: 55, link: 'Send /link CODE to the app in a direct message.' },
+    discord: { key: 'discord', name: 'Discord', sub: 'Mishka Community · connected by Oscar Ribeiro on 28 Oct', icon: 'chat', tone: 'l', noun: 'Commands', listen: ['Commands and buttons', 'Mentions and direct messages are off. Turn them on from the connect page.'],
       stats: [['Rooms', '3', '2 channels and the direct chat'], ['Teams living here', '1', 'Newsroom'], ['Linked people', '12 of 310', 'the rest are guests'], ['Commands today', 61, '44 /ask, 17 button presses']],
       facts: [['Server', 'Mishka Community'], ['Connection', 'Your own Discord application · token sealed'], ['Messages arrive by', 'Commands and buttons over HTTPS, signature checked'], ['Mentions and direct messages', 'Off, a setting. They need one connection that stays open'], ['A role there', '"Editors" may give work'], ['Health', 'Last command 9 min ago']], conn: 'Discord',
       rooms: [['#blog-drafts', 'Editors ask the Newsroom here', 'newsroom', 'role: Editors', 'Answers under the command', 'ok'], ['#support', 'Questions from the community', 'newsroom', 'everyone', 'Answers under the command', 'ok'], ['Direct chat with the bot', '/ask and /link work here too', 'newsroom', 'linked people', 'Answers alone', 'ok']],
       log: [['14:03', 'in · #support · /ask about a title', 'woke Newsroom', 'ok'], ['13:20', 'in · #blog-drafts · role Editors · Give to the team', 'woke Newsroom', 'ok'], ['12:02', 'in · /link with a code', 'linked, shown only to them', 'ok'], ['11:30', 'in · a request with a wrong signature', 'refused', 'bad']],
       feed: [['in · #support · /ask how do I add a site?', 'woke Newsroom', 'ok'], ['out · #support · an answer under the command', 'sent', 'ok'], ['in · a button press on a card', 'recorded', 'ok'], ['in · /link with a code that ended', 'refused, shown only to them', 'n']],
       rules: RULES([['p1', 'People: ask a team with /ask', 'Everyone in the chat', WHO], ['p2', 'People: give a team work', 'A role there', WHO], ['p3', 'People: answer a decision card', 'Only in the admin', WHO], ['b1', 'Bots: read every message', 'Never', ['Never']], ['b2', 'Bots: post by themselves', 'Asks first', MAY], ['b3', 'Bots: read a mention or a direct message', 'Off, a setting', ['Off, a setting']]]),
-      linked: ['lena', 'omid', 'sara', 'jonas', 'mina', 'ben', 'tara', 'yuki', 'paul', 'rosa', 'karim', 'alex'], guests: 298, link: 'Run /link CODE in the server or in the direct chat with the bot. Only you see the answer.' },
-    github: { key: 'github', name: 'GitHub issues', sub: 'mishka-group · connected by Omid Rahimi on 14 Oct', icon: 'git', tone: 'n', noun: 'Events', listen: ['Issues, comments and labels of 6 repositories', 'Chosen when the GitHub app was installed.'],
+      linked: ['lena', 'oscar', 'sara', 'jonas', 'mina', 'ben', 'tara', 'yuki', 'paul', 'rosa', 'karim', 'alex'], guests: 298, link: 'Run /link CODE in the server or in the direct chat with the bot. Only you see the answer.' },
+    github: { key: 'github', name: 'GitHub issues', sub: 'mishka-group · connected by Oscar Ribeiro on 14 Oct', icon: 'git', tone: 'n', noun: 'Events', listen: ['Issues, comments and labels of 6 repositories', 'Chosen when the GitHub app was installed.'],
       stats: [['Repositories', '6', 'of the mishka-group organization'], ['Teams living here', '1', 'Release crew'], ['Linked people', '4 of 9', 'the rest are guests'], ['Events today', 37, '29 in, 8 out']],
       facts: [['Organization', 'mishka-group'], ['Connection', 'A GitHub app · key sealed'], ['Events arrive by', 'Webhook, signature checked'], ['It may', 'Read issues, comment, push to its own branches'], ['Health', 'Last event 12 min ago']], conn: 'GitHub',
       rooms: [['mishka_cms_core', 'Issues and pull requests', 'release', 'linked developers', 'Comments alone', 'ok'], ['mishka_gervaz', 'Issues and pull requests', 'release', 'linked developers', 'Comments alone', 'ok'], ['mishka_installer', 'Issues only', 'release', 'linked developers', 'Asks first', 'ask'], ['3 more repositories', 'Read only', 'release', 'nobody may give work', 'Never', 'n']],
       log: [['14:02', 'in · mishka_gervaz · the test job failed on main', 'waits, the team is held', 'warn'], ['11:20', 'out · mishka_gervaz · a pull request', 'opened after a person said yes', 'ok'], ['09:41', 'in · mishka_cms_core · label agent:fix on issue 412', 'started "Fix an issue"', 'ok'], ['08:15', 'in · a delivery with a wrong signature', 'refused', 'bad']],
       feed: [['in · mishka_cms_core · a comment on issue 412', 'no work, a comment alone starts nothing', 'n'], ['in · mishka_gervaz · checks finished', 'waits, the team is held', 'warn'], ['in · mishka_installer · a new issue', 'recorded', 'ok']],
       rules: RULES([['p1', 'People: mention the team in an issue', 'Linked people', WHO], ['p2', 'People: give a team work with a label', 'Linked editors', WHO], ['p3', 'People: answer a decision card', 'Only in the admin', WHO], ['b1', 'Bots: read every issue and comment', 'Runs alone', MAY], ['b2', 'Bots: comment by themselves', 'Runs alone', MAY], ['b3', 'Bots: open a pull request', 'Asks first', MAY]]),
-      linked: ['omid', 'ben', 'lena', 'alex'], guests: 5, link: 'Comment "/link CODE" on any issue. The comment is removed at once.',
+      linked: ['oscar', 'ben', 'lena', 'alex'], guests: 5, link: 'Comment "/link CODE" on any issue. The comment is removed at once.',
       failed: { n: 3, text: 'GitHub answered 403 for mishka_installer: the app has no access to that repository any more. The comments wait and nothing is lost.', fix: 'Give the GitHub app access to mishka_installer again, then send them again.' } }
   };
   D.chan = function (key) {
@@ -965,10 +965,10 @@ makeData() {
   D.PROLES = [['Viewer', 'Sees workflows, runs and notes of the project.'], ['Runner', 'Also starts a run by hand and answers cards sent to them.'], ['Editor', 'Also builds and changes drafts, bots and notes.'], ['Publisher', 'Also publishes a version, sets triggers and lowers a level.']];
   D.personMore = function (p) {
     var role = (p.may[0] || 'Viewer in ' + p.project).split(' in ')[0]; var roles = [[p.project, role === 'Every role, as the owner' ? 'Owner' : role]];
-    if (p.id === 'lena') { roles.push(['Marketing', 'Runner']); } if (p.id === 'omid') { roles.push(['Operations', 'Editor']); } if (p.id === 'alex') { roles = D.projects.map(function (x) { return [x[0], 'Owner']; }); }
+    if (p.id === 'lena') { roles.push(['Marketing', 'Runner']); } if (p.id === 'oscar') { roles.push(['Operations', 'Editor']); } if (p.id === 'alex') { roles = D.projects.map(function (x) { return [x[0], 'Owner']; }); }
     var wfs = D.workflows.filter(function (w) { return w.owner === p.id; }); var bots = D.bots.filter(function (b) { return D.botOwner(b) === p.id; });
     var acts = { lena: [['Answered "Approve the post: what is new in the installer"', '11:40', 'ok', 'card'], ['Published v14 of "Publish a post from a URL"', '2 days ago', 'info', 'change'], ['Asked to raise "Share a published post" to level 3', '14 Oct', 'info', 'change'], ['Paired a MacBook as their own agent', '9 Oct', 'mute', 'change']],
-      omid: [['Paused the Release crew: until the CVE fix is merged', '13:40', 'warn', 'change'], ['Started "Nightly CVE check" by hand', '14:02', 'info', 'run'], ['Merged the pull request of Release watcher', '11:20', 'ok', 'card'], ['Connected Slack and Discord', '28 Oct', 'mute', 'change']],
+      oscar: [['Paused the Release crew: until the CVE fix is merged', '13:40', 'warn', 'change'], ['Started "Nightly CVE check" by hand', '14:02', 'info', 'run'], ['Merged the pull request of Release watcher', '11:20', 'ok', 'card'], ['Connected Slack and Discord', '28 Oct', 'mute', 'change']],
       sara: [['Answered "Refund above the limit: order 20377"', 'yesterday', 'ok', 'card'], ['Changed the limit of "Refund helper" to $100', 'last week', 'info', 'change']],
       alex: [['Raised "Order confirmation" to level 4', '14 Oct', 'ok', 'change'], ['Set the site budget to $600 a month', '1 Nov', 'info', 'change'], ['Gave Nora Hale the role Viewer in Content', '9 Nov', 'mute', 'change']] }[p.id] || (p.maker ? [['Started a run by hand', 'today', 'info', 'run'], ['Changed a draft', p.seen, 'mute', 'change']] : [['Opened Automation', p.seen, 'mute', 'change']]);
     return { roles: roles, wfs: wfs, bots: bots, acts: acts, machine: p.agent ? p.agent.replace('own agent: ', '') : '', answerTime: p.answered ? (p.id === 'lena' ? '9 minutes' : (p.id === 'alex' ? '3 hours' : '40 minutes')) : 'n/a' };
@@ -1149,13 +1149,13 @@ makeData() {
   D.BF.access = function (H) {
     return { title: 'Give a person access', sub: 'People come from the users of the CMS. Here you say what they may do in Automation.', icon: 'user', w: 680, submit: 'Give access',
       fields: [
-        { k: 'person', label: 'Person', kind: 'select', span: 2, req: true, val: 'lisa', opts: [['lisa', 'Lisa Brandt · lisa@example.com'], ['david', 'David Cohen · david@example.com'], ['amir', 'Amir Sadeghi · amir@example.com']], help: 'Only users of this site who have no role in Automation yet.' },
+        { k: 'person', label: 'Person', kind: 'select', span: 2, req: true, val: 'lisa', opts: [['lisa', 'Lisa Brandt · lisa@example.com'], ['david', 'David Cohen · david@example.com'], ['anton', 'Anton Sanders · anton@example.com']], help: 'Only users of this site who have no role in Automation yet.' },
         { k: 'project', label: 'Project', kind: 'select', req: true, val: 'Content', opts: D.projects.map(function (p) { return p[0]; }) },
         { k: 'role', label: 'Role in that project', kind: 'select', req: true, val: 'Runner', opts: D.PROLES.map(function (r) { return [r[0], r[0] + ': ' + r[1]]; }) },
         { k: 'answer', label: 'May answer decision cards', kind: 'toggle', val: false, note: 'Cards of that project can be sent to them.' },
         { k: 'cap', label: 'Budget a month', kind: 'num', unit: 'USD', req: true, val: 10, min: 0, max: 250, help: 'Runs they start and steps of their own agent count here. 0 means they cannot start a run that costs.' }
       ],
-      done: function (v) { var names = { lisa: 'Lisa Brandt', david: 'David Cohen', amir: 'Amir Sadeghi' };
+      done: function (v) { var names = { lisa: 'Lisa Brandt', david: 'David Cohen', anton: 'Anton Sanders' };
         var p = { id: v.person, name: names[v.person], role: v.role + ' in ' + v.project, project: v.project, may: [v.role + ' in ' + v.project, 'Open Automation'], made: ['nothing yet'], runs: 0, spend: [0, Number(v.cap)], answered: 0, waiting: 0, seen: 'never', maker: false, approver: !!v.answer, agent: '', isNew: true };
         H.put({ b_people: (H.S.b_people || []).filter(function (x) { return x.id !== p.id; }).concat([p]), sel: { person: p.id } }); H.toast(p.name + ' is a ' + v.role + ' in ' + v.project + ' now.', { href: 'Person.dc.html', linkText: 'Open them' }); } };
   };
@@ -1218,7 +1218,7 @@ makeData() {
   };
   D.ANSWERED = [
     ['Approve the post "What is new in the installer"', 'publish-post', 'ok', 'Approved', 'lena', '6 min', 'Published and shared to Telegram', 'from Telegram', ''],
-    ['Let the coding agent push a fix', 'fix-an-issue', 'chg', 'Asked for changes', 'omid', '41 min', 'Went back to "Write the fix", round 2 of 2', 'in the admin', 'The test only covers the signed-out reader. Add one for an editor.'],
+    ['Let the coding agent push a fix', 'fix-an-issue', 'chg', 'Asked for changes', 'oscar', '41 min', 'Went back to "Write the fix", round 2 of 2', 'in the admin', 'The test only covers the signed-out reader. Add one for an editor.'],
     ['Refund $38.00, order 20391', 'refund-helper', 'ok', 'Approved', 'sara', '12 min', 'Refunded, and the customer was told', 'in the admin, a risky action', ''],
     ['Post the release note to Discord', 'share-post', 'no', 'Rejected', 'mina', '2 h', 'Stopped. The reason became a lesson to review', 'from Slack', 'Too early. The release is not tagged yet.'],
     ['Merge the lock file bump', 'nightly-cve', 'exp', 'Expired', '', '72 h', 'Stopped. An expired card is never approved', 'nobody answered', '']
@@ -1232,7 +1232,7 @@ makeData() {
       function (i) { return ['Approve the post "' + POST[i % POST.length] + '"', 'publish-post', 'lena', 'Published and shared to Telegram', 'from Telegram']; },
       function (i) { return ['Refund $' + (24 + (i * 13) % 70) + '.00, order ' + (20300 + i * 7), 'refund-helper', 'sara', 'Refunded, and the customer was told', 'in the admin, a risky action']; },
       function (i) { return ['Use this teaser for "' + POST[(i + 2) % POST.length] + '"?', 'share-post', 'lena', 'Posted to Telegram and Slack', 'from Slack']; },
-      function (i) { return ['Let the coding agent open a pull request', 'fix-an-issue', 'omid', 'A draft pull request was opened', 'in the admin']; },
+      function (i) { return ['Let the coding agent open a pull request', 'fix-an-issue', 'oscar', 'A draft pull request was opened', 'in the admin']; },
       function (i) { return ['Hold or publish a comment with a link', 'comment-moderation', 'mina', 'The comment was published', 'in the admin']; }
     ];
     var out = [];
@@ -1536,7 +1536,7 @@ makeData() {
         { tab: 1, k: 'site', label: 'Site', kind: 'select', val: 'mishka.tools', opts: D.sites.map(function (s) { return s[1]; }), help: 'A workflow lives on one site. Only a master sees this field.' },
         { tab: 2, k: 'trigger', label: 'What starts it?', kind: 'cards', cols: 3, val: 'manual', opts: [['manual', 'By hand', 'Someone presses Run now.'], ['schedule', 'On a schedule', 'Every hour, every night, or a cron line.'], ['event', 'A CMS event', 'A post is published, an order is paid.'], ['webhook', 'A webhook', 'Another service calls an address of this site.'], ['chat', 'A chat message', 'Someone writes to a team of bots.'], ['signal', 'A signal', 'A connected service reports something, like a label on an issue.']] },
         { tab: 2, k: 'every', label: 'How often', kind: 'select', val: 'day', when: { k: 'trigger', is: 'schedule' }, opts: [['15', 'Every 15 minutes'], ['hour', 'Every hour'], ['day', 'Every day'], ['week', 'Every week'], ['cron', 'A cron line']] },
-        { tab: 2, k: 'tz', label: 'Time zone', kind: 'select', val: 'Europe/Berlin', when: { k: 'trigger', is: 'schedule' }, opts: ['Europe/Berlin', 'UTC', 'America/New_York', 'Asia/Tehran'] },
+        { tab: 2, k: 'tz', label: 'Time zone', kind: 'select', val: 'Europe/Berlin', when: { k: 'trigger', is: 'schedule' }, opts: ['Europe/Berlin', 'UTC', 'America/New_York', 'Asia/Kolkata'] },
         { tab: 2, k: 'cron', label: 'Cron line', kind: 'text', span: 2, val: '0 2 * * *', when: { k: 'every', is: 'cron' }, help: 'Five fields: minute, hour, day, month, weekday. "0 2 * * *" is every night at 02:00.', check: function (v) { return String(v).trim().split(/\s+/).length === 5 ? '' : 'A cron line has five fields.'; } },
         { tab: 2, k: 'event', label: 'Which event', kind: 'select', span: 2, val: D.EVENTS[0], when: { k: 'trigger', is: 'event' }, opts: D.EVENTS, help: 'Events come from the CMS and from every installed plugin.' },
         { tab: 2, k: 'hookAuth', label: 'How we know the call is real', kind: 'select', span: 2, val: 'sig', when: { k: 'trigger', is: 'webhook' }, opts: [['sig', 'A signature in a header (recommended)'], ['secret', 'A secret in the address'], ['none', 'Nothing: anyone with the address can start it']] },
@@ -1644,8 +1644,8 @@ makeData() {
   D.SERVERS = [
     { id: 'cms', name: 'Mishka CMS', addr: 'this site · actions declared as tools', kind: 'Inside', side: 'in', auth: 'Your account', seed: 3, p95: '38 ms', health: 'ok', icon: 'doc', tone: 'a', by: 'part of the CMS', group: 'Content tools', prefix: 'blog. media. pages. cms. users. and more', transport: 'In process', signed: 'everyone with an account' },
     { id: 'automation', name: 'Mishka Automation', addr: 'workflows, runs, tasks', kind: 'Inside', side: 'in', auth: 'Your account', seed: 17, p95: '21 ms', health: 'ok', icon: 'flow', tone: 'l', by: 'part of Automation', group: 'Dev tools', prefix: 'workflows. runs. tasks. repo. tests.', transport: 'In process', signed: 'everyone with an account' },
-    { id: 'github', name: 'GitHub', addr: 'api.githubcopilot.com/mcp', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 31, p95: '310 ms', health: 'ok', icon: 'git', tone: 'b', by: 'Omid Rahimi', group: 'Dev tools', prefix: 'github.', transport: 'Streamable HTTP', signed: '7 people, 1 bot' },
-    { id: 'linear', name: 'Linear', addr: 'mcp.linear.app', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 43, p95: '280 ms', health: 'ok', icon: 'list', tone: 'b', by: 'Omid Rahimi', group: 'Dev tools', prefix: 'linear.', transport: 'Streamable HTTP', signed: '4 people' },
+    { id: 'github', name: 'GitHub', addr: 'api.githubcopilot.com/mcp', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 31, p95: '310 ms', health: 'ok', icon: 'git', tone: 'b', by: 'Oscar Ribeiro', group: 'Dev tools', prefix: 'github.', transport: 'Streamable HTTP', signed: '7 people, 1 bot' },
+    { id: 'linear', name: 'Linear', addr: 'mcp.linear.app', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 43, p95: '280 ms', health: 'ok', icon: 'list', tone: 'b', by: 'Oscar Ribeiro', group: 'Dev tools', prefix: 'linear.', transport: 'Streamable HTTP', signed: '4 people' },
     { id: 'shop', name: 'Internal shop API', addr: 'orders, refunds and the help desk · OpenAPI wrapped as tools', kind: 'Wrapped', side: 'out', auth: 'Shared key', seed: 59, p95: '1.4 s', health: 'slow', icon: 'coin', tone: 'a', by: 'Sara Nilsson', group: 'Commerce tools', prefix: 'shop. helpdesk.', transport: 'OpenAPI over HTTPS', signed: 'one shared key, sealed' },
     { id: 'files', name: 'Local file search', addr: 'bridge on the build machine', kind: 'Bridge', side: 'out', auth: 'Access key', seed: 67, p95: '90 ms', health: 'down', icon: 'folder', tone: 'n', by: 'Ben Okafor', group: 'Dev tools', prefix: 'files.', transport: 'A local program behind a bridge', signed: 'one access key' }
   ];
@@ -1653,7 +1653,7 @@ makeData() {
     var k = D.slug(id || 'github'); var hit = D.SERVERS.filter(function (s) { return s.id === k || D.slug(s.name) === k; })[0];
     if (hit) { return hit; }
     var name = String(id);
-    return { id: k, name: name, addr: 'mcp.' + k.replace(/[^a-z0-9]+/g, '') + '.example/mcp', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 5 + name.length * 13, p95: '240 ms', health: 'ok', icon: 'server', tone: 'n', by: 'Omid Rahimi', group: 'Dev tools', prefix: k.split('-')[0] + '.', transport: 'Streamable HTTP', signed: '2 people', made: true };
+    return { id: k, name: name, addr: 'mcp.' + k.replace(/[^a-z0-9]+/g, '') + '.example/mcp', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 5 + name.length * 13, p95: '240 ms', health: 'ok', icon: 'server', tone: 'n', by: 'Oscar Ribeiro', group: 'Dev tools', prefix: k.split('-')[0] + '.', transport: 'Streamable HTTP', signed: '2 people', made: true };
   };
 
   // ---- tools: [name, what it does, server, from, risk, default policy, locked, steps, bots, calls today, takes, gives, undo, permission]
@@ -1753,14 +1753,14 @@ makeData() {
     ['humanizer', 'Humanizer', 'Writing', 1, 2100, 'A draft is ready and must not read as machine-written.', 58, 'Content runs', 22, 3, 'l', 7, '28 Oct', 'lena', 'Cut filler, vary the rhythm, keep the voice of the author.'],
     ['brand-voice', 'Brand voice', 'Writing', 2, 640, 'Text names a product, a tagline or a claim about Mishka.', 31, 'Content runs', 9, 1, 'g', 2, '14 Oct', 'jonas', 'Product names as they are written. No claim without a source.'],
     ['seo-title-and-description', 'SEO title and description', 'Writing', 2, 480, 'A post or a page needs its title tag and meta description.', 44, 'Content runs', 12, 1, 'b', 3, '21 Oct', 'lena', 'A title under 60 characters, a description under 160, one plain sentence.'],
-    ['release-notes', 'Release notes', 'Writing', 2, 720, 'A step writes a changelog entry or release notes.', 8, 'Engineering runs', 4, 0, 'n', 2, '9 Oct', 'omid', 'One line per change, grouped by kind, with the issue number.'],
+    ['release-notes', 'Release notes', 'Writing', 2, 720, 'A step writes a changelog entry or release notes.', 8, 'Engineering runs', 4, 0, 'n', 2, '9 Oct', 'oscar', 'One line per change, grouped by kind, with the issue number.'],
     ['newsletter-tone', 'Newsletter tone', 'Writing', 1, 390, 'A step writes an email to the people who signed up.', 5, 'Marketing runs', 3, 0, 'a', 1, '30 Sep', 'jonas', 'Friendly and short. One thank you is enough.'],
     ['translate-keep-terms', 'Translate and keep the terms', 'Writing', 3, 880, 'A step translates a page of the site or the docs.', 3, 'Content runs', 2, 1, 'g', 1, '8 Nov', 'mina', 'Product terms stay in English. The glossary decides.'],
-    ['elixir-review', 'Elixir review', 'Engineering', 5, 3300, 'An agent reviews or changes Elixir code in a Mishka repository.', 72, 'Coding runs', 6, 1, 'b', 6, '5 Nov', 'omid', 'Ash first, pattern matching, docs not comments, tests for behaviour.'],
-    ['reproduce-first', 'Reproduce first', 'Engineering', 1, 380, 'A task is a bug. The failing test comes before the fix.', 88, 'bug runs', 11, 0, 'r', 2, '12 Oct', 'omid', 'Write the failing test, see it fail, then fix.'],
-    ['write-a-small-fix', 'Write a small fix', 'Engineering', 2, 610, 'A plan names one small change in one place.', 61, 'Coding runs', 8, 1, 'l', 3, '1 Nov', 'omid', 'The smallest change that makes the test pass. No refactor on the way.'],
+    ['elixir-review', 'Elixir review', 'Engineering', 5, 3300, 'An agent reviews or changes Elixir code in a Mishka repository.', 72, 'Coding runs', 6, 1, 'b', 6, '5 Nov', 'oscar', 'Ash first, pattern matching, docs not comments, tests for behaviour.'],
+    ['reproduce-first', 'Reproduce first', 'Engineering', 1, 380, 'A task is a bug. The failing test comes before the fix.', 88, 'bug runs', 11, 0, 'r', 2, '12 Oct', 'oscar', 'Write the failing test, see it fail, then fix.'],
+    ['write-a-small-fix', 'Write a small fix', 'Engineering', 2, 610, 'A plan names one small change in one place.', 61, 'Coding runs', 8, 1, 'l', 3, '1 Nov', 'oscar', 'The smallest change that makes the test pass. No refactor on the way.'],
     ['read-a-stack-trace', 'Read a stack trace', 'Engineering', 1, 420, 'An input holds an error with a stack trace.', 37, 'Coding runs', 7, 1, 'n', 1, '18 Sep', 'ben', 'Find the first line of our own code. Name the file and the function.'],
-    ['ash-resource-patterns', 'Ash resource patterns', 'Engineering', 4, 2700, 'An agent adds or changes an Ash resource.', 19, 'Coding runs', 3, 0, 'b', 2, '25 Oct', 'omid', 'Actions, policies, identities and tenancy the way core does them.'],
+    ['ash-resource-patterns', 'Ash resource patterns', 'Engineering', 4, 2700, 'An agent adds or changes an Ash resource.', 19, 'Coding runs', 3, 0, 'b', 2, '25 Oct', 'oscar', 'Actions, policies, identities and tenancy the way core does them.'],
     ['site-audit', 'Site audit', 'Engineering', 4, 1900, 'A run crawls a site for broken links, slow pages or missing meta.', 9, 'all runs', 3, 1, 'b', 2, '3 Oct', 'jonas', 'What to check on a page, and how to report a finding.'],
     ['refund-policy', 'Refund policy', 'Support', 2, 520, 'A customer asks about a refund, a return or a cancelled order.', 12, 'Support runs', 2, 1, 'n', 3, '20 Oct', 'sara', 'Within 30 days in full. Above $100 a person decides.'],
     ['answer-from-the-docs', 'Answer from the docs', 'Support', 2, 760, 'A question can be answered by a page of the docs.', 41, 'Support runs', 5, 2, 'g', 4, '6 Nov', 'tara', 'Quote the page, link it, and say when the docs do not cover it.'],
@@ -1789,8 +1789,8 @@ makeData() {
   D.CLIENTS = [
     { id: 'claude-code-lena', name: 'Claude Code', as: 'as Lena Fischer · her laptop', who: 'lena', kind: 'agent', group: 'Dev tools', calls: 214, online: true, icon: 'laptop', tone: 'l', sign: 'OAuth sign-in', since: '21 Oct', seen: 'now', seed: 11 },
     { id: 'editor-bot', name: 'Editor bot', as: 'as itself · level 2', who: '', kind: 'bot', group: 'Content tools', calls: 96, online: true, icon: 'bot', tone: 'g', sign: 'A bot account', since: '2 Sep', seen: 'now', seed: 23, team: 'newsroom' },
-    { id: 'codex-omid', name: 'Codex', as: 'as Omid Rahimi · his laptop', who: 'omid', kind: 'agent', group: 'Dev tools', calls: 41, online: true, icon: 'laptop', tone: 'l', sign: 'OAuth sign-in', since: '3 Nov', seen: 'now', seed: 37 },
-    { id: 'ci', name: 'CI pipeline', as: 'access key "ci-read" · read only', who: 'omid', kind: 'key', group: 'Read only', calls: 1204, online: true, icon: 'server', tone: 'n', sign: 'Access key', since: '12 Aug', seen: 'now', seed: 41, key: 'ci-read', expires: '12 Feb 2027' },
+    { id: 'codex-oscar', name: 'Codex', as: 'as Oscar Ribeiro · his laptop', who: 'oscar', kind: 'agent', group: 'Dev tools', calls: 41, online: true, icon: 'laptop', tone: 'l', sign: 'OAuth sign-in', since: '3 Nov', seen: 'now', seed: 37 },
+    { id: 'ci', name: 'CI pipeline', as: 'access key "ci-read" · read only', who: 'oscar', kind: 'key', group: 'Read only', calls: 1204, online: true, icon: 'server', tone: 'n', sign: 'Access key', since: '12 Aug', seen: 'now', seed: 41, key: 'ci-read', expires: '12 Feb 2027' },
     { id: 'cursor-ben', name: 'Cursor', as: 'as Ben Okafor · his laptop', who: 'ben', kind: 'agent', group: 'Dev tools', calls: 0, online: false, icon: 'laptop', tone: 'l', sign: 'OAuth sign-in', since: '29 Oct', seen: 'yesterday 17:40', seed: 53 },
     { id: 'digest-script', name: 'Digest script', as: 'access key "digest-read" · read only', who: 'alex', kind: 'key', group: 'Read only', calls: 3, online: false, icon: 'server', tone: 'n', sign: 'Access key', since: '1 Jul', seen: 'today 07:30', seed: 59, key: 'digest-read', expires: '1 Jan 2027' }
   ];
@@ -1798,7 +1798,7 @@ makeData() {
     var k = D.slug(id || 'claude-code-lena'); var hit = D.CLIENTS.filter(function (c) { return c.id === k || D.slug(c.name) === k || (c.key && c.key === k); })[0];
     if (hit) { return hit; }
     var name = String(id);
-    return { id: k, name: name, as: 'access key "' + k + '" · read only', who: 'omid', kind: 'key', group: 'Read only', calls: 2 + k.length, online: false, icon: 'server', tone: 'n', sign: 'Access key', since: 'last month', seen: 'yesterday', seed: 5 + k.length * 7, key: k, expires: 'in 5 months', made: true };
+    return { id: k, name: name, as: 'access key "' + k + '" · read only', who: 'oscar', kind: 'key', group: 'Read only', calls: 2 + k.length, online: false, icon: 'server', tone: 'n', sign: 'Access key', since: 'last month', seen: 'yesterday', seed: 5 + k.length * 7, key: k, expires: 'in 5 months', made: true };
   };
   D.HUBGROUPS = [
     { id: 'all', name: 'Everything', path: 'all', tools: 62, tokens: '410', mode: '3 search tools', who: 'For agents that search first', pct: 4, bg: '#1f9d6b', servers: ['cms', 'automation', 'github', 'linear', 'shop', 'files'] },
@@ -1808,9 +1808,9 @@ makeData() {
   ];
   // The live call log: one new line every 3 seconds, the same on every page.
   var CALLS = [
-    ['Claude Code', 'claude-code-lena', 'blog.read_posts', 'ok', 31], ['Editor bot', 'editor-bot', 'blog.create_post', 'ok', 88], ['Codex', 'codex-omid', 'github.open_pull_request', 'ask', 0], ['CI pipeline', 'ci', 'find_tools "open issues"', 'find', 12],
+    ['Claude Code', 'claude-code-lena', 'blog.read_posts', 'ok', 31], ['Editor bot', 'editor-bot', 'blog.create_post', 'ok', 88], ['Codex', 'codex-oscar', 'github.open_pull_request', 'ask', 0], ['CI pipeline', 'ci', 'find_tools "open issues"', 'find', 12],
     ['Claude Code', 'claude-code-lena', 'shop.refund', 'refused', 4], ['Editor bot', 'editor-bot', 'knowledge.search', 'ok', 54], ['Comment moderation', 'wf:comment-moderation', 'blog.read_comment', 'ok', 22], ['CI pipeline', 'ci', 'github.list_issues', 'ok', 240],
-    ['Claude Code', 'claude-code-lena', 'workflows.read', 'ok', 19], ['Share a published post', 'wf:share-post', 'telegram.send_message', 'ok', 180], ['Codex', 'codex-omid', 'repo.search', 'ok', 61], ['Refund helper', 'wf:refund-helper', 'shop.find_order', 'ok', 1380],
+    ['Claude Code', 'claude-code-lena', 'workflows.read', 'ok', 19], ['Share a published post', 'wf:share-post', 'telegram.send_message', 'ok', 180], ['Codex', 'codex-oscar', 'repo.search', 'ok', 61], ['Refund helper', 'wf:refund-helper', 'shop.find_order', 'ok', 1380],
     ['Editor bot', 'editor-bot', 'media.pick_image', 'ok', 47], ['CI pipeline', 'ci', 'runs.read', 'ok', 28], ['Comment moderation', 'wf:comment-moderation', 'blog.publish_comment', 'ok', 35], ['Claude Code', 'claude-code-lena', 'github.read_file', 'ok', 190]
   ];
   D.hubLog = function (T, n, filter) {
@@ -1843,8 +1843,8 @@ makeData() {
 
   // ---- memories and notes
   D.MEMS = [
-    { id: 'site', name: 'Site memory', sys: 'Built in', kind: 'Shared with the site', k: 'shared', count: '3,912 notes', used: 'Read by 61 workflows and 9 bots', who: 'everyone on mishka.tools', people: ['Lena Fischer', 'Omid Rahimi', 'Sara Nilsson'], icon: 'globe', tone: 'g' },
-    { id: 'auto', name: 'Mishka Automation', sys: 'Built in', kind: 'One project', k: 'project', count: '1,730 notes', used: 'Read by the 14 workflows of this project', who: '4 people', people: ['Omid Rahimi', 'Lena Fischer', 'Mina Park'], icon: 'flow', tone: 'l' },
+    { id: 'site', name: 'Site memory', sys: 'Built in', kind: 'Shared with the site', k: 'shared', count: '3,912 notes', used: 'Read by 61 workflows and 9 bots', who: 'everyone on mishka.tools', people: ['Lena Fischer', 'Oscar Ribeiro', 'Sara Nilsson'], icon: 'globe', tone: 'g' },
+    { id: 'auto', name: 'Mishka Automation', sys: 'Built in', kind: 'One project', k: 'project', count: '1,730 notes', used: 'Read by the 14 workflows of this project', who: '4 people', people: ['Oscar Ribeiro', 'Lena Fischer', 'Mina Park'], icon: 'flow', tone: 'l' },
     { id: 'docs', name: 'Support answers', sys: 'Mishka Documents', kind: 'One project', k: 'project', count: '318 pages', used: 'Read by 3 Support bots · read only', who: '2 people', people: ['Sara Nilsson', 'Jonas Weber'], icon: 'book', tone: 'b' },
     { id: 'mine', name: 'My notebook', sys: 'Built in', kind: 'Yours alone', k: 'mine', count: '240 notes', used: 'Read only by runs you start', who: 'only you', people: ['Lena Fischer'], icon: 'user', tone: 'a' }
   ];
@@ -1863,13 +1863,13 @@ makeData() {
     ['pricing-october', 'Pricing table, October', 'pricing-2026-10.pdf', 'Old plan names and prices. Kept for the record. A newer note replaced it on 3 November.', ['pricing'], 'Site · mishka.tools', 'site', 'file', 'old', 0, 73, 'jonas', '1 Oct'],
     ['trust-ladder', 'My notes on the Trust Ladder', 'pasted text', 'Raise autonomy from evidence: the scope, the failure modes, cases seen, a tested undo and an expiry date.', ['autonomy'], 'Yours alone', 'user', 'art', 'priv', 3, 89, 'lena', '6 Nov'],
     ['pricing-november', 'Pricing table, November', 'pricing-2026-11.pdf', 'The current plan names and prices. It replaced the October table on 3 November.', ['pricing'], 'Site · mishka.tools', 'site', 'file', 'fresh', 44, 97, 'lena', '3 Nov'],
-    ['tenancy-rules', 'Tenancy rules for extensions', 'docs.mishka.tools · saved from a link', 'Every resource carries the site id. A user of another site cannot read it.', ['cms', 'tenancy'], 'Project · Mishka Automation', 'project', 'art', 'fresh', 27, 101, 'omid', '29 Oct'],
+    ['tenancy-rules', 'Tenancy rules for extensions', 'docs.mishka.tools · saved from a link', 'Every resource carries the site id. A user of another site cannot read it.', ['cms', 'tenancy'], 'Project · Mishka Automation', 'project', 'art', 'fresh', 27, 101, 'oscar', '29 Oct'],
     ['domains-checklist', 'Domains and certificates checklist', 'Slack #ops · saved with a bookmark', 'Add the domain, wait for the certificate, then switch the default site.', ['ops', 'domains'], 'Site · mishka.tools', 'site', 'chat', 'fresh', 9, 107, 'alex', '22 Oct'],
     ['refund-lesson', 'Refunds above $100 need a person', 'lesson · learned by Refund helper from 6 decisions', 'Six cards in a row were approved only after a person checked the order. The helper now asks at $100.', ['lesson', 'commerce'], 'Run · #48,190', 'run', 'les', 'wait', 0, 113, 'sara', '10 Nov'],
     ['competitors', 'Summary of competitors.xlsx', 'competitors.xlsx · 3 sheets, 41 rows', 'Five products compared by price, hosting and plugin model. Captured today, asks to be shared with the project.', ['market'], 'Yours alone', 'user', 'file', 'wait', 0, 127, 'lena', 'today'],
-    ['voice-note-omid', 'Voice note from Omid, written out', 'Telegram · a voice message', 'The plan for the hub: one address, groups of tools, and a search tool for big lists.', ['hub', 'plan'], 'Project · Mishka Automation', 'project', 'chat', 'fresh', 6, 131, 'omid', 'today'],
+    ['voice-note-oscar', 'Voice note from Oscar, written out', 'Telegram · a voice message', 'The plan for the hub: one address, groups of tools, and a search tool for big lists.', ['hub', 'plan'], 'Project · Mishka Automation', 'project', 'chat', 'fresh', 6, 131, 'oscar', 'today'],
     ['comment-rules', 'Rules for comments on the blog', 'pasted text · approved by Lena Fischer', 'No insults, no ads, no private data. A doubtful comment is held for an editor.', ['moderation'], 'Site · mishka.tools', 'site', 'art', 'fresh', 310, 137, 'lena', '12 Sep'],
-    ['release-checklist', 'Release checklist', 'release.md · from the repository', 'Bump the version, run the full suite, tag, publish, then watch the first hour.', ['release'], 'Project · Mishka Automation', 'project', 'file', 'fresh', 12, 139, 'omid', '18 Oct']
+    ['release-checklist', 'Release checklist', 'release.md · from the repository', 'Bump the version, run the full suite, tag, publish, then watch the first hour.', ['release'], 'Project · Mishka Automation', 'project', 'file', 'fresh', 12, 139, 'oscar', '18 Oct']
   ];
   D.NOTES = NT.map(function (n) { return { id: n[0], title: n[1], src: n[2], sum: n[3], tags: n[4], scope: n[5], key: n[6], kind: n[7], state: n[8], runs: n[9], seed: n[10], by: n[11], when: n[12], known: true }; });
   D.note = function (id) {
@@ -2023,7 +2023,7 @@ makeData() {
         { tab: 0, k: 'addr', label: 'Address', kind: 'text', span: 2, req: true, ph: 'https://mcp.sentry.dev/mcp', when: { k: 'kind', in: ['out', 'wrap'] }, check: function (v) { return /^https:\/\/[^ ]+\.[^ ]+/.test(String(v)) ? '' : 'An address starts with https:// and names a host.'; }, help: 'Only https. The hub never calls an address inside your own network unless a master allows it.' },
         { tab: 0, k: 'transport', label: 'How it speaks', kind: 'select', val: 'http', when: { k: 'kind', is: 'out' }, opts: [['http', 'Streamable HTTP (recommended)'], ['sse', 'Server-sent events (older servers)']] },
         { tab: 0, k: 'spec', label: 'Address of the OpenAPI file', kind: 'text', span: 2, req: true, ph: 'https://api.example.com/openapi.json', when: { k: 'kind', is: 'wrap' } },
-        { tab: 0, k: 'machine', label: 'Machine', kind: 'select', val: 'build', when: { k: 'kind', is: 'bridge' }, opts: [['build', 'Build machine'], ['omid', 'Omid’s laptop'], ['lena', 'Lena’s MacBook']], help: 'Machines are paired on the Coding agents page.' },
+        { tab: 0, k: 'machine', label: 'Machine', kind: 'select', val: 'build', when: { k: 'kind', is: 'bridge' }, opts: [['build', 'Build machine'], ['oscar', 'Oscar’s laptop'], ['lena', 'Lena’s MacBook']], help: 'Machines are paired on the Coding agents page.' },
         { tab: 0, k: 'cmd', label: 'Command the bridge starts', kind: 'text', req: true, ph: 'npx -y @modelcontextprotocol/server-filesystem /srv/build', when: { k: 'kind', is: 'bridge' } },
         { tab: 1, k: 'auth', label: 'How callers sign in', kind: 'cards', cols: 3, val: 'oauth', opts: [['oauth', 'Each person signs in', 'OAuth. A call runs as the person who makes it.'], ['key', 'One shared key', 'Every call uses the same key, sealed on this site.'], ['none', 'No sign-in', 'For a public, read only server.']] },
         { tab: 1, k: 'i1', kind: 'info', when: { k: 'auth', is: 'oauth' }, text: 'A person signs in the first time they use a tool of this server. Until then they do not see its tools.' },
@@ -2043,7 +2043,7 @@ makeData() {
       ],
       done: function (v) { if (after) { after(v); } } };
   };
-  D.SIGNINS = { github: [['omid', '2 Sep', 'today 14:21'], ['lena', '21 Oct', 'today 14:12'], ['ben', '29 Oct', 'yesterday'], ['mina', '3 Oct', '4 days ago'], ['sara', '11 Oct', 'last week'], ['tara', '6 Nov', 'today 09:02'], ['alex', '1 Sep', 'last month']], linear: [['omid', '9 Sep', 'today 11:40'], ['ben', '29 Oct', 'yesterday'], ['tara', '6 Nov', '2 days ago'], ['lena', '2 Oct', 'last week']] };
+  D.SIGNINS = { github: [['oscar', '2 Sep', 'today 14:21'], ['lena', '21 Oct', 'today 14:12'], ['ben', '29 Oct', 'yesterday'], ['mina', '3 Oct', '4 days ago'], ['sara', '11 Oct', 'last week'], ['tara', '6 Nov', 'today 09:02'], ['alex', '1 Sep', 'last month']], linear: [['oscar', '9 Sep', 'today 11:40'], ['ben', '29 Oct', 'yesterday'], ['tara', '6 Nov', '2 days ago'], ['lena', '2 Oct', 'last week']] };
   D.noteReads = function (n) {
     var W = { 'multi-site': 'publish-post', 'house-style': 'publish-post', 'mcp-server': 'fix-an-issue', 'comment-rules': 'comment-moderation', 'pricing-november': 'refund-helper', 'tenancy-rules': 'fix-an-issue', 'release-checklist': 'changelog-writer', 'domains-checklist': 'weekly-audit' }[n.id] || 'publish-post';
     var w = D.wf(W); var ai = w.steps.filter(function (s) { return s.kind === 'ai' || s.kind === 'agent'; })[0] || w.steps[0];
@@ -2144,7 +2144,7 @@ makeData() {
       { id: 'r3', kind: 'bot', bot: 'triage', team: 'support', name: 'Support triage', sub: 'A bot of Support desk · 120 wakes', from: 1, to: 2, by: 'sara', asked: 'yesterday', runs: 120,
         ev: [[true, 'Questions in Slack #support and the support chat. Refunds and account changes stay out.'], [true, '4 listed: a wrong page linked, a promise made, a question missed, an answer in the wrong language.'], [true, '109 answers kept as they were, 11 handed to a person, 0 wrong answers sent.'], [true, '120 wakes over 3 weeks, from 61 people.'], [true, 'No. An answer without a docs page behind it is not sent.'], [true, 'A sent answer can be edited or removed in the chat. Tried on 6 Nov.'], [true, 'A refund, an angry message, and the first answer in a new room.'], [false, 'Not set. A gate without a date cannot open.']] },
       { id: 'r4', kind: 'bot', bot: 'translator', team: 'newsroom', name: 'Docs translator', sub: 'A bot of Newsroom · 58 wakes', from: 2, to: 3, by: 'mina', asked: '3 days ago', runs: 58,
-        ev: [[true, 'Docs pages of mishka.tools, into German and Persian, saved as drafts.'], [false, 'Only 2 listed. The gate asks for every known way it can go wrong.'], [true, '51 drafts kept, 7 sent back for a wrong term, 0 published wrong.'], [true, '58 wakes over 5 weeks.'], [true, 'No. A page with a term outside the glossary is marked unknown.'], [false, 'Restoring the older draft was never tried.'], [true, 'Any page that is public at once, and every new language.'], [false, 'Not set. A gate without a date cannot open.']] }
+        ev: [[true, 'Docs pages of mishka.tools, into German and Arabic, saved as drafts.'], [false, 'Only 2 listed. The gate asks for every known way it can go wrong.'], [true, '51 drafts kept, 7 sent back for a wrong term, 0 published wrong.'], [true, '58 wakes over 5 weeks.'], [true, 'No. A page with a term outside the glossary is marked unknown.'], [false, 'Restoring the older draft was never tried.'], [true, 'Any page that is public at once, and every new language.'], [false, 'Not set. A gate without a date cannot open.']] }
     ];
     Q.ledger = [
       { id: 'l1', kind: 'down', to: '1', what: 'Fix an issue dropped 2 to 1', why: 'By itself: three runs in a row stopped at "Check the code".', t: 'today 09:41', wf: 'fix-an-issue', by: 'The engine', ev: 'Its evidence no longer counts. It needs 20 runs in a row that finish well before it can ask again.' },
@@ -2162,7 +2162,7 @@ makeData() {
       { id: 'project:Engineering', kind: 'project', name: 'Engineering, a project', icon: 'folder', tone: 'b', used: 131.80, cap: 150 },
       { id: 'team:support', kind: 'team', name: 'Support desk, a team of bots', icon: 'bot', tone: 'g', used: 5.20, cap: 20 },
       { id: 'team:release', kind: 'team', name: 'Release crew, a team of bots', icon: 'bot', tone: 'a', used: 13.00, cap: 13 },
-      { id: 'person:omid', kind: 'person', name: 'Omid Rahimi, a person', icon: 'user', tone: 'l', used: 118.40, cap: 150 },
+      { id: 'person:oscar', kind: 'person', name: 'Oscar Ribeiro, a person', icon: 'user', tone: 'l', used: 118.40, cap: 150 },
       { id: 'weekly-audit', kind: 'workflow', name: 'Weekly site audit', icon: 'search', tone: 'a' },
       { id: 'project:Content', kind: 'project', name: 'Content, a project', icon: 'folder', tone: 'g', used: 96.40, cap: 160 }
     ];
@@ -2195,7 +2195,7 @@ makeData() {
       { id: 'f2', text: 'No source for "three times faster"', check: 'Facts against sources', kind: 'judge', where: 'draft of run #48,236, paragraph 2', seen: 'new', v: 'unk', wf: 'publish-post', run: '48236', rs: 'run', first: 'today 14:06', detail: 'claim: "three times faster than before"\nsources read: 2\nfound in a source: no', note: 'A missing proof is unknown, never pass. Unknown stops the gate like a failure.' },
       { id: 'f3', text: '2 tests fail in pages_test.exs', check: 'Tests', kind: 'ver', where: 'branch agent/fix-412', seen: 'new', v: 'fail', wf: 'fix-an-issue', run: 'latest', rs: 'fail', first: 'today 09:41', detail: '1) test update/2 keeps the slug when the title is unchanged\n2) test list/1 returns drafts last', note: 'This is the third run in a row that stopped here. The workflow dropped to level 1 by itself.' },
       { id: 'f4', text: 'Dialyzer did not finish in 120 s', check: 'Dialyzer', kind: 'ver', where: 'branch agent/fix-412', seen: 'now', v: 'unk', wf: 'fix-an-issue', run: 'latest', rs: 'fail', first: 'today 09:40', detail: 'mix dialyzer\nstopped after 120 s, no verdict', note: 'A check that gives no verdict counts as unknown. Run it again, or give it more time in the pack.', retry: true },
-      { id: 'f5', text: 'Query built from user input', check: 'Sobelow', kind: 'rule', where: 'lib/mishka_cms_core/redirects/lookup.ex:31', seen: 'known', v: 'fail', wf: 'fix-an-issue', run: '48171', rs: 'wait', first: '28 Oct', detail: 'SQL.Query: SQL injection\nlib/mishka_cms_core/redirects/lookup.ex:31', note: 'Known since 28 Oct. Omid Rahimi asked and Alex Brandt agreed, as a security check needs two people: the input is cast to an integer two lines above.' },
+      { id: 'f5', text: 'Query built from user input', check: 'Sobelow', kind: 'rule', where: 'lib/mishka_cms_core/redirects/lookup.ex:31', seen: 'known', v: 'fail', wf: 'fix-an-issue', run: '48171', rs: 'wait', first: '28 Oct', detail: 'SQL.Query: SQL injection\nlib/mishka_cms_core/redirects/lookup.ex:31', note: 'Known since 28 Oct. Oscar Ribeiro asked and Alex Brandt agreed, as a security check needs two people: the input is cast to an integer two lines above.' },
       { id: 'f6', text: 'Function is too complex', check: 'Credo', kind: 'rule', where: 'lib/mishka_cms_core/redirects/cache.ex:88', seen: 'known', v: 'fail', wf: 'fix-an-issue', run: '48171', rs: 'wait', first: '14 Oct', detail: 'Refactor.CyclomaticComplexity: 14 (max 9)\nlib/mishka_cms_core/redirects/cache.ex:88', note: 'Known since 14 Oct. It blocks nothing until it gets worse.' },
       { id: 'f7', text: 'Image has no alt text', check: 'Schema', kind: 'rule', where: 'post "Roadmap for 2026", image 3', seen: 'known', v: 'fail', wf: 'share-post', run: '48238', rs: 'ok', first: '2 Nov', detail: 'images[2].alt: must not be empty', note: 'Known since 2 Nov. The post is older than the rule.' },
       { id: 'f8', text: 'Bundle grew by 14 KB', check: 'Bundle size', kind: 'rule', where: 'assets/js/app.js', seen: 'known', v: 'fail', wf: 'fix-an-issue', run: '48098', rs: 'fail', first: '6 Nov', detail: 'app.js: 212 KB, was 198 KB (limit: +10 KB)', note: 'Known since 6 Nov. Ben Okafor accepted it for the new editor.' },
@@ -2220,24 +2220,24 @@ makeData() {
     Q.MSHORT = ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.2'];
     Q.proposed = [
       { id: 'p1', text: 'When a post names a release, cite its changelog.', from: 'From 4 rejected drafts · Publish a post from a URL · Draft the post', scopes: ['This step', 'The workflow', 'All Content'], on: 1, wf: 'publish-post', rejects: ['"It says 0.0.4 added themes, but the changelog does not" · Lena Fischer, 9 Nov', '"No link to the release" · Jonas Weber, 7 Nov', '"Which version is this about?" · Lena Fischer, 4 Nov', '"The date of the release is wrong" · Mina Park, 2 Nov'] },
-      { id: 'p2', text: 'Do not open a pull request before the failing test exists.', from: 'From 2 rejections · Fix an issue · Plan the fix', scopes: ['This step', 'The workflow', 'The whole site'], on: 2, wf: 'fix-an-issue', rejects: ['"There is no test that shows the bug" · Omid Rahimi, 10 Nov', '"Add the test first, then I look at the fix" · Ben Okafor, 6 Nov'] },
+      { id: 'p2', text: 'Do not open a pull request before the failing test exists.', from: 'From 2 rejections · Fix an issue · Plan the fix', scopes: ['This step', 'The workflow', 'The whole site'], on: 2, wf: 'fix-an-issue', rejects: ['"There is no test that shows the bug" · Oscar Ribeiro, 10 Nov', '"Add the test first, then I look at the fix" · Ben Okafor, 6 Nov'] },
       { id: 'p3', text: 'Answer a refund question with the policy link, never a promise.', from: 'From 3 rejections · Support triage, a bot of Support desk', scopes: ['This bot', 'All Support bots', 'The whole site'], on: 0, wf: '', rejects: ['"We cannot promise it arrives by Friday" · Sara Nilsson, 11 Nov', '"Link the policy, do not rephrase it" · Tara Singh, 8 Nov', '"This reads like a promise" · Sara Nilsson, 5 Nov'] }
     ];
     Q.active = [
       { id: 'a1', text: 'Short sentences, no sales words', scope: 'Site', effect: '+14% approved first time', good: true, since: '2 Oct', by: 'Lena Fischer' },
-      { id: 'a2', text: 'Reproduce the bug before fixing it', scope: 'Workflow', effect: '+9% approved first time', good: true, since: '21 Oct', by: 'Omid Rahimi' },
+      { id: 'a2', text: 'Reproduce the bug before fixing it', scope: 'Workflow', effect: '+9% approved first time', good: true, since: '21 Oct', by: 'Oscar Ribeiro' },
       { id: 'a3', text: 'Always add three internal links', scope: 'Workflow', effect: '6% fewer approved first time', good: false, since: '28 Oct', by: 'Jonas Weber' },
       { id: 'a4', text: 'Name the order number in the first sentence', scope: 'All Support bots', effect: '+7% approved first time', good: true, since: '14 Oct', by: 'Sara Nilsson' },
       { id: 'a5', text: 'Never promise a delivery date', scope: 'Site', effect: '+4% approved first time', good: true, since: '30 Sep', by: 'Sara Nilsson' },
       { id: 'a6', text: 'Keep the title under 60 characters', scope: 'All Content', effect: '+11% approved first time', good: true, since: '8 Oct', by: 'Lena Fischer' }
     ];
     Q.activeMore = ['Write the date as 12 November 2026', 'Link the docs page, do not copy it', 'Say what changed before why', 'One idea in a paragraph', 'Ask one question at a time', 'Use the name the customer used', 'Run the formatter before the tests', 'Keep a pull request under 300 lines', 'Name the issue in the branch', 'No emoji in a changelog', 'Translate the menu words the same way every time', 'Give the price with its currency', 'Do not answer a closed ticket', 'Quote at most one sentence', 'Put the summary first in a digest', 'Check the image is wider than 1,200 pixels', 'Say when you are not sure']
-      .map(function (t, i) { return { id: 'am' + i, text: t, scope: ['Site', 'Workflow', 'All Content', 'All Support bots'][i % 4], effect: '+' + (2 + (i * 5) % 9) + '% approved first time', good: true, since: (1 + (i * 2) % 27) + ' Oct', by: ['Lena Fischer', 'Omid Rahimi', 'Sara Nilsson', 'Mina Park'][i % 4] }; });
+      .map(function (t, i) { return { id: 'am' + i, text: t, scope: ['Site', 'Workflow', 'All Content', 'All Support bots'][i % 4], effect: '+' + (2 + (i * 5) % 9) + '% approved first time', good: true, since: (1 + (i * 2) % 27) + ' Oct', by: ['Lena Fischer', 'Oscar Ribeiro', 'Sara Nilsson', 'Mina Park'][i % 4] }; });
     Q.retired = [
       { id: 't1', text: 'Open every post with a question', scope: 'All Content', when: '1 Nov', by: 'Lena Fischer', why: 'It made titles sound like ads.' },
       { id: 't2', text: 'Always answer in two languages', scope: 'All Support bots', when: '20 Oct', by: 'Sara Nilsson', why: 'Customers found it noisy.' },
       { id: 't3', text: 'Add a table of contents to every post', scope: 'Workflow', when: '12 Oct', by: 'Lena Fischer', why: 'Short posts looked odd with it.' },
-      { id: 't4', text: 'Quote the whole issue in the pull request', scope: 'Workflow', when: '3 Oct', by: 'Omid Rahimi', why: 'The link is enough.' },
+      { id: 't4', text: 'Quote the whole issue in the pull request', scope: 'Workflow', when: '3 Oct', by: 'Oscar Ribeiro', why: 'The link is enough.' },
       { id: 't5', text: 'End every answer with a thank you', scope: 'Site', when: '26 Sep', by: 'Tara Singh', why: 'It read as filler.' },
       { id: 't6', text: 'Use bullet lists for every answer', scope: 'All Support bots', when: '18 Sep', by: 'Sara Nilsson', why: 'One sentence was often enough.' }
     ];
@@ -2252,7 +2252,7 @@ makeData() {
       { id: 'plan', name: 'Plan the fix', of: 'Fix an issue', wf: 'fix-an-issue', live: 78,
         versions: [
           { n: 'v5', score: 83, stage: 'five', note: 'Adds: write the failing test first. It runs on 5% of the runs since 9 Nov.', stat: '4 runs so far', diff: '  List the files you will touch.\n+ Before any fix, write a test that fails because of the bug.' },
-          { n: 'v4', score: 78, stage: 'live', note: 'Live since 21 Oct. Approved by Omid Rahimi.', stat: '37 runs', diff: '+ Reproduce the bug before fixing it.' },
+          { n: 'v4', score: 78, stage: 'live', note: 'Live since 21 Oct. Approved by Oscar Ribeiro.', stat: '37 runs', diff: '+ Reproduce the bug before fixing it.' },
           { n: 'v3', score: 74, stage: 'old', note: 'Replaced by v4 on 21 Oct.', stat: '52 runs', diff: '+ Keep the plan under 12 lines.' }
         ] },
       { id: 'triage', name: 'Answer a question', of: 'Support triage, a bot', wf: '', live: 89,
@@ -2333,7 +2333,7 @@ makeData() {
     Q.SRC = { run: 'from a run', hand: 'by hand', plugin: 'from a plugin' };
     Q.runsOf = function (s) {
       if (s.none || s.fresh) { return []; }
-      var why = [['Every night', 'the schedule'], ['Before a publish', 'the publish of a workflow'], ['A new prompt version', 'prompt v9 of "Draft the post"'], ['By hand', 'Lena Fischer'], ['A tool policy changed', 'blog.publish: asks first'], ['Every night', 'the schedule'], ['A trial on Claude Haiku 5.5', 'Omid Rahimi'], ['Before a publish', 'the publish of a workflow'], ['Every night', 'the schedule'], ['A plugin was updated', 'mishka_blog 0.0.6']];
+      var why = [['Every night', 'the schedule'], ['Before a publish', 'the publish of a workflow'], ['A new prompt version', 'prompt v9 of "Draft the post"'], ['By hand', 'Lena Fischer'], ['A tool policy changed', 'blog.publish: asks first'], ['Every night', 'the schedule'], ['A trial on Claude Haiku 5.5', 'Oscar Ribeiro'], ['Before a publish', 'the publish of a workflow'], ['Every night', 'the schedule'], ['A plugin was updated', 'mishka_blog 0.0.6']];
       var out = []; var h = (s.hist || 'gggggggggggggg').split('').reverse();
       for (var i = 0; i < 10; i++) {
         var c = h[i] || 'g'; var bad = c === 'r' ? 3 : (c === 'a' ? 1 : 0); var base = i === 0 ? s.pass : Math.min(s.cases, s.pass + (s.worse && i > 1 ? s.worse : 0) - (i > 1 ? bad : 0));
@@ -2543,7 +2543,7 @@ makeData() {
       if (Lp) { out.loop = true; out.no = D.runNo(w, sim) + (w.loop ? 0 : Lp.n); out.when = 'now'; out.by = { chat: 'Lena Fischer in Telegram', signal: 'GitHub', webhook: 'the help desk', event: 'a CMS event', schedule: 'the schedule', manual: D.person(w.owner).name }[w.trig.kind];
         if (stopped && stopped.n === Lp.n) { return Object.assign(out, { state: 'stopped', done: Math.min(n - 1, stopped.done), why: 'You stopped it', over: sim.T - stopped.at }); }
         return Object.assign(out, { state: Lp.running ? 'run' : 'ok', done: Lp.running ? Lp.step : n, prog: Lp.prog, moving: Lp.running, elapsed: Lp.elapsed, over: Lp.idle, loopN: Lp.n }); }
-      return Object.assign(out, { state: 'run', done: L.done, prog: L.prog, moving: true, elapsed: 60 + sim.T, when: 'today at 14:02', by: 'Omid Rahimi, by hand' });
+      return Object.assign(out, { state: 'run', done: L.done, prog: L.prog, moving: true, elapsed: 60 + sim.T, when: 'today at 14:02', by: 'Oscar Ribeiro, by hand' });
     }
     if (st === 'wait') {
       var numKey = String(key).replace(/\D/g, '');
@@ -2612,9 +2612,9 @@ makeData() {
     { id: 'cart', name: 'Remind about an abandoned cart', cat: 'Commerce', desc: 'A day after a cart is left, it writes one short reminder in the language of the customer.', icon: 'coin', tone: 'peach', shape: 'schedule · AI step · check · send', pipe: 'tcac', needs: 'Email · model key', from: 'Commerce', wf: '', cost: 'about $0.01 a cart', conns: [['The shop', 'Installed on this site', true], ['Email of the site', 'Set in the CMS settings', true], ['A model key', 'Anthropic · Claude', true]], asks: ['approver', 'budget', 'language'] }
   ];
   D.TPLASK = {
-    approver: { k: 'approver', label: 'Who approves before it acts?', kind: 'select', req: true, val: 'editors', opts: [['editors', 'Editors of mishka.tools'], ['lena', 'Lena Fischer'], ['omid', 'Omid Rahimi'], ['sara', 'Sara Nilsson'], ['me', 'Only me']], help: 'Any one of them can answer its cards.' },
+    approver: { k: 'approver', label: 'Who approves before it acts?', kind: 'select', req: true, val: 'editors', opts: [['editors', 'Editors of mishka.tools'], ['lena', 'Lena Fischer'], ['oscar', 'Oscar Ribeiro'], ['sara', 'Sara Nilsson'], ['me', 'Only me']], help: 'Any one of them can answer its cards.' },
     budget: { k: 'budget', label: 'How much may it spend each month?', kind: 'num', unit: 'USD', req: true, val: 20, min: 1, max: 500, help: 'It stops at the limit and tells you.' },
-    language: { k: 'language', label: 'Which language does it write?', kind: 'select', val: 'site', opts: [['site', 'The language of the site'], ['en', 'English'], ['de', 'German'], ['fa', 'Persian']] },
+    language: { k: 'language', label: 'Which language does it write?', kind: 'select', val: 'site', opts: [['site', 'The language of the site'], ['en', 'English'], ['de', 'German'], ['ar', 'Arabic']] },
     share: { k: 'share', label: 'Share each post after it is published', kind: 'toggle', val: true, note: 'It posts the link to the channel you connected. The same approval covers it.' },
     scope: { k: 'scope', label: 'Who can read what it saves?', kind: 'select', val: 'project', opts: [['me', 'Only me'], ['project', 'My project'], ['site', 'Everyone on this site']] },
     repos: { k: 'repos', label: 'Which repositories?', kind: 'multi', req: true, val: ['mishka_cms_core'], opts: ['mishka_cms_core', 'mishka_blog', 'mishka_gervaz', 'mishka_installer'] },
@@ -2646,7 +2646,7 @@ makeData() {
   D.wfVersions = function (w, count) {
     if (!w.version) { return [{ v: 'Draft', live: false, draft: true, when: w.updated, who: D.person(w.owner).name, note: 'The first draft. It was never published.', changes: [w.steps.length + ' steps added'], evals: 'not run yet' }]; }
     var notes = ['Shorter prompt for the draft, the old one repeated itself', 'Added the check "facts have a source"', 'New step: pick tags and an image', 'The approval card shows the diff', 'Switched the tag step to the cheaper model', 'First version'];
-    var out = []; var who = [w.owner, 'omid', w.owner, 'lena', w.owner, w.owner];
+    var out = []; var who = [w.owner, 'oscar', w.owner, 'lena', w.owner, w.owner];
     for (var i = 0; i < Math.min(count || 6, w.version); i++) { var first = w.version - i === 1; var ni = first ? 5 : i % 5;
       out.push({ v: 'v' + (w.version - i), live: i === 0, draft: false, when: i === 0 ? w.updated : (3 + i * 9) + ' days ago', who: D.person(who[i % 6]).name, note: notes[ni], changes: [['1 prompt changed'], ['1 check added'], ['1 step added', '2 tools added'], ['1 card changed'], ['1 model changed'], [w.steps.length + ' steps']][ni], evals: w.suite ? (i === 2 ? (w.suite[1] - 1) : w.suite[1]) + ' of ' + w.suite[1] + ' passed' : 'no AI part' }); }
     return out;

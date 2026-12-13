@@ -16,9 +16,9 @@
         stats: [['Steps set to run here', '6', 'in 3 workflows'], ['Tasks today', '4', '3 done, 1 claimed'], ['Cost on the site key', '$0.00', 'it runs on her own login'], ['Last seen', 'now', 'the agent is open']],
         facts: [['Owner', 'Lena Fischer'], ['Agent', 'Claude Code'], ['Signs in with', 'Her own login'], ['How steps reach it', 'Pull: the agent claims a task'], ['When it is off', 'Steps wait 2 h, then use the API model'], ['The runner', 'Not installed. Needed for unattended steps.']],
         rules: [['Call tools', 'Only through the hub', 'some'], ['Publish, merge, pay', 'Asks a person', 'ask'], ['Pass its own work', 'Never', 'no'], ['Run with nobody there', 'Needs the runner', 'n']] },
-      { id: 'omid', name: 'Omid’s laptop', kind: 'mcp', owner: 'omid', icon: 'laptop', tone: 'l', agents: ['Codex'], signs: 'His own login', state: 'idle', stateText: 'Idle', sub: 'MCP mode', tags: ['Codex', 'his login'], paired: 'paired 28 Oct', load: 'last seen 12:40', seen: '12:40', cap: 1,
+      { id: 'oscar', name: 'Oscar’s laptop', kind: 'mcp', owner: 'oscar', icon: 'laptop', tone: 'l', agents: ['Codex'], signs: 'His own login', state: 'idle', stateText: 'Idle', sub: 'MCP mode', tags: ['Codex', 'his login'], paired: 'paired 28 Oct', load: 'last seen 12:40', seen: '12:40', cap: 1,
         stats: [['Steps set to run here', '2', 'in 1 workflow'], ['Tasks today', '1', '1 claimed, not started'], ['Cost on the site key', '$0.00', 'it runs on his own login'], ['Last seen', '12:40', 'the agent is closed']],
-        facts: [['Owner', 'Omid Rahimi'], ['Agent', 'Codex'], ['Signs in with', 'His own login'], ['How steps reach it', 'Pull: the agent claims a task'], ['When it is off', 'Steps wait 2 h, then use the API model'], ['The runner', 'Not installed. Needed for unattended steps.']],
+        facts: [['Owner', 'Oscar Ribeiro'], ['Agent', 'Codex'], ['Signs in with', 'His own login'], ['How steps reach it', 'Pull: the agent claims a task'], ['When it is off', 'Steps wait 2 h, then use the API model'], ['The runner', 'Not installed. Needed for unattended steps.']],
         rules: [['Call tools', 'Only through the hub', 'some'], ['Publish, merge, pay', 'Asks a person', 'ask'], ['Pass its own work', 'Never', 'no'], ['Run with nobody there', 'Needs the runner', 'n']] },
       { id: 'build', name: 'Build machine', kind: 'runner', owner: '', icon: 'plug', tone: 'n', agents: [], signs: '', state: 'off', stateText: 'Pair it', sub: 'A runner on your own hardware: it calls out, tasks are signed', tags: ['Not paired yet'], paired: '', load: 'outbound only', seen: 'never', cap: 0,
         stats: [['Steps set to run here', '0', 'nothing can use it yet'], ['Tasks today', '0', 'it is not paired'], ['Cost on the site key', '$0.00', 'a runner uses its own key'], ['Last seen', 'never', 'waiting for its first call']],
@@ -82,7 +82,7 @@
     };
     D.machineSteps = function (m) {
       var rows = { lena: [['publish-post', 'Draft the post'], ['publish-post', 'Pick tags and an image'], ['share-post', 'Write the teaser'], ['share-post', 'Check the tone'], ['translate-docs', 'Translate it'], ['translate-docs', 'Check the terms']],
-        omid: [['changelog-writer', 'Group them'], ['changelog-writer', 'Write the entry']],
+        oscar: [['changelog-writer', 'Group them'], ['changelog-writer', 'Write the entry']],
         server: [['fix-an-issue', 'Write the fix'], ['fix-an-issue', 'Find the code'], ['changelog-writer', 'Commit the changelog'], ['nightly-cve', 'Open issues']] }[m.id] || [];
       return rows.map(function (r) { var w = D.wf(r[0]); return { wf: r[0], wfName: w.name, step: r[1], project: w.project, fall: m.kind === 'server' ? 'Runs on the API keys of the site' : 'Waits 2 h, then the API model' }; });
     };
@@ -101,7 +101,7 @@
     };
     D.machineLog = function (m, T) {
       var base = { lena: [['14:15', 'tasks.claim · Write the draft', 'claimed', 'ok'], ['14:15', 'tasks.context · prompt, inputs, 3 tools', 'read', 'ok'], ['14:17', 'blog.create_post, through the hub', 'ok', 'ok'], ['14:17', 'tasks.submit · draft 4183', 'server checks ran', 'ok'], ['13:20', 'tasks.claim · mishka_blog 215', 'claimed', 'ok'], ['11:02', 'tasks.submit · outline', 'sent back once', 'warn'], ['09:12', 'blog.publish_post, through the hub', 'refused: asks a person', 'bad']],
-        omid: [['12:40', 'the agent was closed', 'idle', 'mute'], ['12:31', 'tasks.claim · mishka_installer 88', 'claimed', 'ok'], ['12:30', 'tasks.list', '3 tasks', 'ok']],
+        oscar: [['12:40', 'the agent was closed', 'idle', 'mute'], ['12:31', 'tasks.claim · mishka_installer 88', 'claimed', 'ok'], ['12:30', 'tasks.list', '3 tasks', 'ok']],
         server: [['14:21', 'session 3 · mishka_cms_builder 96 · reads the code', 'working', 'ok'], ['14:19', 'session 2 · mishka_chelekom 507 · edits a template', 'working', 'ok'], ['14:12', 'session 1 · mishka_blog 212 · runs the tests', 'working', 'ok'], ['13:58', 'github.merge_pull_request, through the hub', 'refused: never', 'bad'], ['13:12', 'session · mishka_chelekom 512 · submitted', 'server checks ran', 'ok'], ['10:44', 'session · guarded_struct 44 · fix round 2 of 2', 'stopped, handed to a person', 'warn']] }[m.id] || [];
       if (m.state !== 'ok') { return base; }
       var live = m.id === 'server' ? [['session 1 · tasks.progress', 'working'], ['session 2 · repo.search, through the hub', 'ok · 140 ms'], ['session 3 · tests.run in the box', 'ok'], ['heartbeat', 'ok']] : [['tasks.progress · still reading', 'ok'], ['heartbeat', 'ok']];
@@ -127,22 +127,22 @@
       task('t336', '336', 'mishka_document', 'Search results ignore the site language', 'no', '', 'mina', 'ready', 0, { started: 'not started', turns: 0, cost: '$0.00', body: 'A search on the German docs returns English pages first.' }),
       task('t334', '219', 'mishka_blog', 'The RSS feed has no language tag', 'no', '', 'lena', 'ready', 0, { started: 'not started', turns: 0, cost: '$0.00', body: 'Feed readers cannot tell the language of a post.' }),
       task('t215', '215', 'mishka_blog', 'Tag page shows its empty state twice', 'cc', 'lena', 'lena', 'claimed', 0, { started: '13:20', turns: 1, cost: '$0.00', body: 'On a tag with no posts the "Nothing here yet" block renders two times.' }),
-      task('t88', '88', 'mishka_installer', 'Docs: hook priorities', 'cx', 'omid', 'omid', 'claimed', 0, { started: '12:31', turns: 0, cost: '$0.00', body: 'The guide does not say that a lower number runs first.' }),
+      task('t88', '88', 'mishka_installer', 'Docs: hook priorities', 'cx', 'oscar', 'oscar', 'claimed', 0, { started: '12:31', turns: 0, cost: '$0.00', body: 'The guide does not say that a lower number runs first.' }),
       task('t212', '212', 'mishka_blog', 'Feed shows drafts to signed-out readers', 'cc', 'server', 'alex', 'writing', 1, { started: '13:58', turns: 6, cost: '$0.92', mine: true, branch: 'auto/run-4190-feed-drafts', run: 48212, live: 'hero', body: 'GET /blog/feed as a guest returns posts that are still drafts.',
         files: [['lib/mishka_blog/feed.ex', 9, 2], ['test/mishka_blog/feed_test.exs', 5, 1]],
         asks: { text: 'Push the branch and open a draft pull request?', who: ['alex'], card: '', note: 'A permission request from the agent becomes a decision. This approval covers this one call, on this branch.' } }),
       task('t507', '507', 'mishka_chelekom', 'Combobox loses focus in Safari', 'oc', 'server', 'ben', 'writing', 1, { started: '14:06', turns: 3, cost: '$0.38', live: 'write', body: 'After picking an option with the keyboard, focus jumps to the page.', files: [['priv/components/combobox.eex', 6, 3]] }),
-      task('t96', '96', 'mishka_cms_builder', 'Undo skips a moved block', 'cc', 'server', 'omid', 'planning', 0, { started: '14:11', turns: 2, cost: '$0.17', live: 'plan', body: 'Undo after a drag restores the block before the moved one.' }),
+      task('t96', '96', 'mishka_cms_builder', 'Undo skips a moved block', 'cc', 'server', 'oscar', 'planning', 0, { started: '14:11', turns: 2, cost: '$0.17', live: 'plan', body: 'Undo after a drag restores the block before the moved one.' }),
       task('t61', '61', 'mishka_document', 'Search ignores the version filter', 'cc', 'server', 'mina', 'checking', 2, { started: '13:31', turns: 8, cost: '$0.74', live: 'check', body: 'Choosing version 0.0.4 still lists pages of 0.0.5.', files: [['lib/mishka_document/search.ex', 11, 4], ['test/mishka_document/search_test.exs', 9, 0]] }),
       task('t512', '512', 'mishka_chelekom', 'Modal traps focus after it closes', 'oc', 'server', 'ben', 'checking', 2, { started: '13:12', turns: 11, cost: '$1.04', fixRound: 1, body: 'After Escape the next Tab goes into the closed modal.', files: [['priv/components/modal.eex', 8, 5], ['test/modal_test.exs', 6, 0]], failedCheck: 'Tests: 1 of 96 failed. Fix round 1 of 2 is running.' }),
-      task('t338', '338', 'mishka_cms_core', 'Review: redirect cache key', 'cc', 'server', 'omid', 'waiting', 5, { started: '11:48', turns: 9, cost: '$0.92', run: 48171, body: 'Two redirects that differ only in the query share one cache entry.', files: [['lib/mishka_cms_core/redirects/cache.ex', 7, 3], ['test/mishka_cms_core/redirects_test.exs', 12, 0]],
-        asks: { text: 'Let the coding agent open a pull request', who: ['omid', 'lena'], card: 'c2', note: 'It opens a pull request on mishka-group/mishka_cms_core. Level 1 asks every time. The card is in Decisions too.' } }),
-      task('t44', '44', 'guarded_struct', 'Error path for nested lists', 'cx', 'server', 'omid', 'failed', 2, { started: '10:02', turns: 17, cost: '$1.63', fixRound: 2, body: 'An error inside a list of sub fields reports the wrong index.', files: [['lib/guarded_struct/derive/validation.ex', 21, 9]], failedCheck: 'Tests: 2 of 318 still fail after fix round 2 of 2. It stopped and handed the task to a person.' }),
+      task('t338', '338', 'mishka_cms_core', 'Review: redirect cache key', 'cc', 'server', 'oscar', 'waiting', 5, { started: '11:48', turns: 9, cost: '$0.92', run: 48171, body: 'Two redirects that differ only in the query share one cache entry.', files: [['lib/mishka_cms_core/redirects/cache.ex', 7, 3], ['test/mishka_cms_core/redirects_test.exs', 12, 0]],
+        asks: { text: 'Let the coding agent open a pull request', who: ['oscar', 'lena'], card: 'c2', note: 'It opens a pull request on mishka-group/mishka_cms_core. Level 1 asks every time. The card is in Decisions too.' } }),
+      task('t44', '44', 'guarded_struct', 'Error path for nested lists', 'cx', 'server', 'oscar', 'failed', 2, { started: '10:02', turns: 17, cost: '$1.63', fixRound: 2, body: 'An error inside a list of sub fields reports the wrong index.', files: [['lib/guarded_struct/derive/validation.ex', 21, 9]], failedCheck: 'Tests: 2 of 318 still fail after fix round 2 of 2. It stopped and handed the task to a person.' }),
       task('t130', '130', 'mishka_gervaz', 'Table export keeps its filters', 'cc', 'server', 'lena', 'done', 6, { started: '09:10', turns: 7, cost: '$0.58', merged: 'Merged by Lena Fischer at 10:22', files: [['lib/mishka_gervaz/table/export.ex', 14, 6]] }),
-      task('t85', '85', 'mishka_installer', 'Hook test no longer flaky', 'cx', 'server', 'omid', 'done', 6, { started: '08:40', turns: 5, cost: '$0.44', merged: 'Merged by Omid Rahimi at 09:31', files: [['test/mishka_installer/hook_test.exs', 18, 11]] })
+      task('t85', '85', 'mishka_installer', 'Hook test no longer flaky', 'cx', 'server', 'oscar', 'done', 6, { started: '08:40', turns: 5, cost: '$0.44', merged: 'Merged by Oscar Ribeiro at 09:31', files: [['test/mishka_installer/hook_test.exs', 18, 11]] })
     ];
     var DONE_MORE = [['mishka_blog', '209', 'Post list keeps its page after a delete'], ['mishka_cms_core', '331', 'Media: wrong size label over 1 GB'], ['mishka_chelekom', '498', 'Tabs: arrow keys skip a disabled tab'], ['mishka_document', '57', 'Version badge wraps on phones'], ['mishka_gervaz', '127', 'Form keeps a stale error after a fix'], ['mishka_installer', '81', 'Event list sorts by name'], ['mishka_blog', '205', 'Draft badge on the cards view']];
-    DONE_MORE.forEach(function (d, i) { D.tasks.push(task('td' + i, d[1], d[0], d[2], i % 2 ? 'cx' : 'cc', 'server', i % 2 ? 'omid' : 'lena', 'done', 6, { started: ['08:22', '08:05', '07:48', '07:31', '07:12', '06:55', '06:40'][i], turns: 4 + i, cost: '$0.' + (31 + i * 7), merged: 'Merged by ' + (i % 2 ? 'Omid Rahimi' : 'Lena Fischer'), extra: true })); });
+    DONE_MORE.forEach(function (d, i) { D.tasks.push(task('td' + i, d[1], d[0], d[2], i % 2 ? 'cx' : 'cc', 'server', i % 2 ? 'oscar' : 'lena', 'done', 6, { started: ['08:22', '08:05', '07:48', '07:31', '07:12', '06:55', '06:40'][i], turns: 4 + i, cost: '$0.' + (31 + i * 7), merged: 'Merged by ' + (i % 2 ? 'Oscar Ribeiro' : 'Lena Fischer'), extra: true })); });
     D.taskList = function (S) {
       var claims = S.claims || {};
       var withClaim = function (t) { var c = claims[t.id]; if (!c) { return t; } var o = {}; Object.keys(t).forEach(function (k) { o[k] = t[k]; });
@@ -153,7 +153,7 @@
     D.task = function (id, S) {
       var hit = D.taskList(S || {}).filter(function (t) { return t.id === id || t.no === String(id); })[0];
       if (hit) { return hit; }
-      return task(String(id), String(id).replace(/^t/, ''), 'mishka_cms_core', 'Task ' + String(id).replace(/^t/, ''), 'cc', 'server', 'omid', 'writing', 1, { live: 'write', generic: true, body: 'A coding task of this site.', files: [['lib/example.ex', 4, 1]] });
+      return task(String(id), String(id).replace(/^t/, ''), 'mishka_cms_core', 'Task ' + String(id).replace(/^t/, ''), 'cc', 'server', 'oscar', 'writing', 1, { live: 'write', generic: true, body: 'A coding task of this site.', files: [['lib/example.ex', 4, 1]] });
     };
     // What a task looks like right now. Tasks with `live` move with the shared clock.
     D.taskLive = function (t, sim, S) {
@@ -170,7 +170,7 @@
       if (t.live === 'write') { var c = T % 36; o.state = 'writing'; o.stage = 1; o.prog = c / 36; o.turn = t.turns + Math.floor(T / 36) % 4; o.moving = true; o.note = 'Turn ' + o.turn + ': ' + ['it reads the component', 'it edits the template', 'it runs the tests of this file', 'it edits the template again'][Math.floor(c / 9)]; }
       if (t.live === 'plan') { var p = T % 30; o.state = 'planning'; o.stage = 0; o.prog = p / 30; o.turn = t.turns + Math.floor(T / 30) % 3; o.moving = true; o.note = ['It reads the issue and the code', 'It writes a test that fails', 'It runs the failing test'][Math.floor(p / 10)]; }
       if (t.live === 'check') { o.state = 'checking'; o.checks = Math.min(5, 3 + Math.floor(T / 25)); o.stage = T < 50 ? 2 : (T < 75 ? 3 : 4); o.prog = T < 50 ? (T % 25) / 25 : (T < 75 ? (T - 50) / 25 : (T % 20) / 20); o.moving = true; o.note = T < 50 ? 'Server checks: ' + o.checks + ' of 5 passed' : (T < 75 ? 'Evidence: it records before and after' : 'Review: another model reads the change'); }
-      if (t.state === 'claimed') { o.note = t.machine === 'omid' ? 'Claimed at ' + t.started + '. Not started: the machine is idle.' : 'Claimed at ' + t.started + '. The agent reads the issue.'; o.moving = t.machine !== 'omid'; }
+      if (t.state === 'claimed') { o.note = t.machine === 'oscar' ? 'Claimed at ' + t.started + '. Not started: the machine is idle.' : 'Claimed at ' + t.started + '. The agent reads the issue.'; o.moving = t.machine !== 'oscar'; }
       if (t.state === 'checking' && !t.live) { o.checks = 2; o.moving = true; o.prog = (T % 14) / 14; o.note = t.failedCheck || 'Server checks are running'; }
       if (t.state === 'failed') { o.checks = 2; o.note = t.failedCheck; }
       if (t.state === 'done') { o.checks = 5; o.stage = 6; o.note = t.merged || 'The pull request was opened'; }
@@ -228,7 +228,7 @@
 
     // ---------- connections ----------
     var conn = function (name, title, kind, icon, tone, o) {
-      var c = { name: name, title: title, kind: kind, icon: icon, tone: tone, state: 'ok', health: 'Healthy', used: 0, last: 'today', by: 'omid', added: '21 Oct', secret: 'An API key', ends: 'never', reach: '', calls: 0, refused: 0, usedBy: [], log: [], changes: [], error: null, desc: '' };
+      var c = { name: name, title: title, kind: kind, icon: icon, tone: tone, state: 'ok', health: 'Healthy', used: 0, last: 'today', by: 'oscar', added: '21 Oct', secret: 'An API key', ends: 'never', reach: '', calls: 0, refused: 0, usedBy: [], log: [], changes: [], error: null, desc: '' };
       Object.keys(o || {}).forEach(function (k) { c[k] = o[k]; });
       return c;
     };
@@ -237,22 +237,22 @@
         usedBy: [['publish-post', 'Draft the post', 'model call', '2 min ago', 'ok'], ['comment-moderation', 'Check it against the rules', 'model call', 'seconds ago', 'ok'], ['refund-helper', 'Decide', 'model call', '14:02', 'ok'], ['changelog-writer', 'Write the entry', 'model call', '11:20', 'bad']],
         log: [['14:22', 'Comment moderation · claude-haiku-5-5', 'ok · 410 ms', 'ok'], ['14:21', 'Publish a post from a URL · claude-sonnet-5-5', 'ok · 6.2 s', 'ok'], ['14:02', 'Refund helper · claude-haiku-5-5', 'ok · 380 ms', 'ok'], ['11:20', 'Changelog writer · claude-sonnet-5-5', 'empty answer, twice', 'bad'], ['09:14', 'Daily digest · claude-opus-5-5', 'refused, fell back to claude-sonnet-5-5', 'warn']],
         changes: [['Key added', '14 Oct, Alex Brandt', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
-      conn('GitHub', 'GitHub · mishka-group', 'OAuth app', 'git', 'b', { hosts: 'api.github.com', used: 38, last: '5 min ago', by: 'omid', added: '21 Oct', secret: 'An OAuth app key', calls: 96, reach: '6 repositories of mishka-group', desc: 'Reads issues and code, opens issues and pull requests, and sends signals when a label is added.',
+      conn('GitHub', 'GitHub · mishka-group', 'OAuth app', 'git', 'b', { hosts: 'api.github.com', used: 38, last: '5 min ago', by: 'oscar', added: '21 Oct', secret: 'An OAuth app key', calls: 96, reach: '6 repositories of mishka-group', desc: 'Reads issues and code, opens issues and pull requests, and sends signals when a label is added.',
         usedBy: [['fix-an-issue', 'Open the pull request', 'github.open_pull_request', '09:41', 'bad'], ['nightly-cve', 'Open issues', 'github.create_issue', '02:00', 'ok'], ['changelog-writer', 'Read the commits', 'github.list_commits', '11:20', 'ok'], ['team:release', 'Release watcher, a bot of Release crew', '3 tools', '5 min ago', 'ok']],
         log: [['14:19', 'Release watcher · list issues', 'ok', 'ok'], ['13:58', 'Release watcher · merge a pull request', 'refused by the tool policy', 'bad'], ['09:41', 'Fix an issue · open a pull request', 'ok', 'ok'], ['02:00', 'Nightly CVE check · read 6 lock files', 'ok', 'ok']],
-        changes: [['Secret replaced', '21 Oct, Omid Rahimi', 'n'], ['Two repositories added', '2 Nov, Omid Rahimi', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
-      conn('Telegram', 'Telegram bot', 'Chat channel', 'send', 'g', { hosts: 'api.telegram.org', used: 9, last: '14:18', by: 'omid', added: '28 Oct', secret: 'A bot token', calls: 212, reach: '@mishka_newsroom_bot', desc: 'The bot account of this site in Telegram. Messages arrive by a webhook with a secret header.',
+        changes: [['Secret replaced', '21 Oct, Oscar Ribeiro', 'n'], ['Two repositories added', '2 Nov, Oscar Ribeiro', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
+      conn('Telegram', 'Telegram bot', 'Chat channel', 'send', 'g', { hosts: 'api.telegram.org', used: 9, last: '14:18', by: 'oscar', added: '28 Oct', secret: 'A bot token', calls: 212, reach: '@mishka_newsroom_bot', desc: 'The bot account of this site in Telegram. Messages arrive by a webhook with a secret header.',
         usedBy: [['publish-post', 'Starts from a chat message', 'chat trigger', '14:02', 'ok'], ['share-post', 'Post to the channels', 'chat.post', 'seconds ago', 'ok'], ['team:newsroom', 'Newsroom, a team of 4 bots', 'its rooms', '14:18', 'ok']],
         log: [['14:18', 'out · to Lena Fischer · a decision card', 'sent', 'ok'], ['14:15', 'in · Lena Fischer · a link to draft', 'woke Newsroom', 'ok'], ['12:47', 'in · unknown sender · a link with a script', 'refused', 'bad']],
-        changes: [['Connected', '28 Oct, Omid Rahimi', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
-      conn('Slack', 'Slack workspace', 'Chat channel', 'chat', 'l', { hosts: 'slack.com', used: 6, last: 'yesterday', by: 'omid', added: '30 Oct', state: 'warn', health: 'Ends in 6 days', secret: 'A bot token and a signing secret', ends: 'in 6 days, on 18 Nov', calls: 148, reach: 'the workspace "mishka"', desc: 'Your own Slack app. Its token was made with an end date.',
+        changes: [['Connected', '28 Oct, Oscar Ribeiro', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
+      conn('Slack', 'Slack workspace', 'Chat channel', 'chat', 'l', { hosts: 'slack.com', used: 6, last: 'yesterday', by: 'oscar', added: '30 Oct', state: 'warn', health: 'Ends in 6 days', secret: 'A bot token and a signing secret', ends: 'in 6 days, on 18 Nov', calls: 148, reach: 'the workspace "mishka"', desc: 'Your own Slack app. Its token was made with an end date.',
         usedBy: [['publish-post', 'Starts from a chat message', 'chat trigger', 'yesterday', 'ok'], ['daily-digest', 'Send it', 'chat.post', '07:31', 'ok'], ['team:support', 'Support desk, a team of 4 bots', 'its rooms', '14:08', 'ok']],
         log: [['14:08', 'in · #support · a mention with a refund question', 'woke Support desk', 'ok'], ['13:31', 'in · the same delivery again', 'dropped, seen before', 'n'], ['12:55', 'in · a request with a wrong signature', 'refused', 'bad']],
-        changes: [['Connected', '30 Oct, Omid Rahimi', 'n'], ['Warned: the token ends in 7 days', 'Yesterday, by itself', 'warn']] }),
-      conn('Discord', 'Discord application', 'Chat channel', 'chat', 'l', { hosts: 'discord.com', used: 2, last: '13:02', by: 'omid', added: '30 Oct', secret: 'A bot token and a public key', calls: 31, reach: 'the server "Mishka Community"', desc: 'Your own Discord application. Commands and buttons arrive over HTTPS with a signature.',
+        changes: [['Connected', '30 Oct, Oscar Ribeiro', 'n'], ['Warned: the token ends in 7 days', 'Yesterday, by itself', 'warn']] }),
+      conn('Discord', 'Discord application', 'Chat channel', 'chat', 'l', { hosts: 'discord.com', used: 2, last: '13:02', by: 'oscar', added: '30 Oct', secret: 'A bot token and a public key', calls: 31, reach: 'the server "Mishka Community"', desc: 'Your own Discord application. Commands and buttons arrive over HTTPS with a signature.',
         usedBy: [['share-post', 'Post to the channels', 'chat.post', '13:02', 'ok'], ['team:newsroom', 'Newsroom, a team of 4 bots', 'its rooms', '11:40', 'ok']],
         log: [['13:02', 'out · #announcements · a teaser', 'sent', 'ok'], ['11:40', 'in · /ask from a linked person', 'woke Newsroom', 'ok'], ['09:15', 'in · a button on a decision card', 'answered', 'ok']],
-        changes: [['Connected', '30 Oct, Omid Rahimi', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
+        changes: [['Connected', '30 Oct, Oscar Ribeiro', 'n'], ['Tested', 'Today 09:00, by itself', 'ok']] }),
       conn('Help desk', 'Help desk', 'Webhook secret', 'link', 'g', { hosts: '', used: 14, last: '14:02', by: 'sara', added: '9 Oct', secret: 'A signing secret', calls: 61, reach: 'tickets of the shop', desc: 'The help desk calls a webhook of this site when a ticket asks for money back. Steps read tickets and answer them.',
         usedBy: [['refund-helper', 'Starts on a support ticket', 'webhook trigger', '14:02', 'ok'], ['refund-helper', 'Answer the customer', 'helpdesk.reply', '13:40', 'ok'], ['team:support', 'Support desk, a team of 4 bots', 'reads tickets', '14:08', 'ok']],
         log: [['14:02', 'in · ticket 88213 asks for a refund', 'started 1 run', 'ok'], ['13:40', 'Refund helper · answer ticket 88207', 'ok', 'ok'], ['11:16', 'in · a request with a wrong signature', 'refused', 'bad']],
@@ -262,10 +262,10 @@
         usedBy: [['stock-sync', 'Fetch the warehouse stock', 'http.request', '13:45', 'bad'], ['gen-25', 'Look it up', 'http.request', 'yesterday', 'ok'], ['gen-14', 'Look it up', 'http.request', '2 days ago', 'ok']],
         log: [['13:45', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['13:30', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['13:15', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['13:00', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['12:45', 'Stock sync · GET /v2/stock', '401 token_expired', 'bad'], ['12:30', 'Stock sync · GET /v2/stock', 'ok · 212 ms', 'ok']],
         changes: [['Refused for the first time', 'Today 12:45, by itself', 'bad'], ['Secret replaced', '2 Sep, Sara Nilsson', 'n'], ['Added', '2 Sep, Sara Nilsson', 'n']] }),
-      conn('CI', 'CI', 'Webhook secret', 'pulse', 'b', { hosts: '', used: 11, last: '14:14', by: 'omid', added: '21 Oct', secret: 'A signing secret', calls: 44, reach: 'the pipelines of mishka-group', desc: 'CI tells this site when a build passes or fails. The message arrives as a signal.',
+      conn('CI', 'CI', 'Webhook secret', 'pulse', 'b', { hosts: '', used: 11, last: '14:14', by: 'oscar', added: '21 Oct', secret: 'A signing secret', calls: 44, reach: 'the pipelines of mishka-group', desc: 'CI tells this site when a build passes or fails. The message arrives as a signal.',
         usedBy: [['team:release', 'Release crew, a team of 3 bots', 'signals from CI', '14:14', 'ok'], ['gen-9', 'Read the input', 'signal trigger', '13:02', 'ok']],
         log: [['14:14', 'in · build 2291 passed on mishka_cms_core', 'woke Release crew', 'ok'], ['13:02', 'in · build 2290 failed on mishka_blog', 'started 1 run', 'ok']],
-        changes: [['Added', '21 Oct, Omid Rahimi', 'n']] }),
+        changes: [['Added', '21 Oct, Oscar Ribeiro', 'n']] }),
       conn('Internal billing API', 'Internal billing API', 'HTTP key', 'coin', 'n', { hosts: 'billing.mishka.example', used: 3, last: '3 days ago', by: 'sara', added: '11 Sep', state: 'paused', health: 'Paused', secret: 'An API key in a header', calls: 0, reach: 'billing.mishka.example', desc: 'Reads invoices. Sara Nilsson paused it on 9 Nov while the billing service moves.',
         usedBy: [['gen-15', 'Look it up', 'http.request', '3 days ago', 'mute'], ['gen-79', 'Look it up', 'http.request', '3 days ago', 'mute'], ['refund-helper', 'Find the order', 'falls back to the shop', '3 days ago', 'ok']],
         log: [['9 Nov', 'paused by Sara Nilsson: the billing service moves', 'paused', 'n'], ['9 Nov', 'Refund helper · GET /invoices/20418', 'ok · 96 ms', 'ok']],
@@ -286,8 +286,8 @@
       var q = slug(name); var all = D.connList(S || {}).concat(D.conns);
       var hit = all.filter(function (c) { return slug(c.name) === q || slug(c.title) === q; })[0] || all.filter(function (c) { return q && (slug(c.title).indexOf(q) >= 0 || q.indexOf(slug(c.name)) >= 0); })[0];
       if (hit) { return hit; }
-      return conn(String(name), String(name), 'HTTP key', 'key', 'n', { used: 1, last: 'today', by: 'omid', added: 'this month', secret: 'An API key', calls: 12, reach: 'not limited', desc: 'Named credentials of this site.', generic: true,
-        usedBy: [['gen-3', 'Look it up', 'http.request', 'today', 'ok']], log: [['12:10', 'a step called it', 'ok · 180 ms', 'ok']], changes: [['Added', 'this month, Omid Rahimi', 'n']] });
+      return conn(String(name), String(name), 'HTTP key', 'key', 'n', { used: 1, last: 'today', by: 'oscar', added: 'this month', secret: 'An API key', calls: 12, reach: 'not limited', desc: 'Named credentials of this site.', generic: true,
+        usedBy: [['gen-3', 'Look it up', 'http.request', 'today', 'ok']], log: [['12:10', 'a step called it', 'ok · 180 ms', 'ok']], changes: [['Added', 'this month, Oscar Ribeiro', 'n']] });
     };
     D.connLive = function (c, S, T, st) {
       var fixed = (S.connFix || {})[c.name]; var paused = (S.connPause || {})[c.name]; var gone = (S.connGone || {})[c.name];

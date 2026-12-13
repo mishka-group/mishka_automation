@@ -41,9 +41,9 @@
     { id: 'cart', name: 'Remind about an abandoned cart', cat: 'Commerce', desc: 'A day after a cart is left, it writes one short reminder in the language of the customer.', icon: 'coin', tone: 'peach', shape: 'schedule · AI step · check · send', pipe: 'tcac', needs: 'Email · model key', from: 'Commerce', wf: '', cost: 'about $0.01 a cart', conns: [['The shop', 'Installed on this site', true], ['Email of the site', 'Set in the CMS settings', true], ['A model key', 'Anthropic · Claude', true]], asks: ['approver', 'budget', 'language'] }
   ];
   D.TPLASK = {
-    approver: { k: 'approver', label: 'Who approves before it acts?', kind: 'select', req: true, val: 'editors', opts: [['editors', 'Editors of mishka.tools'], ['lena', 'Lena Fischer'], ['omid', 'Omid Rahimi'], ['sara', 'Sara Nilsson'], ['me', 'Only me']], help: 'Any one of them can answer its cards.' },
+    approver: { k: 'approver', label: 'Who approves before it acts?', kind: 'select', req: true, val: 'editors', opts: [['editors', 'Editors of mishka.tools'], ['lena', 'Lena Fischer'], ['oscar', 'Oscar Ribeiro'], ['sara', 'Sara Nilsson'], ['me', 'Only me']], help: 'Any one of them can answer its cards.' },
     budget: { k: 'budget', label: 'How much may it spend each month?', kind: 'num', unit: 'USD', req: true, val: 20, min: 1, max: 500, help: 'It stops at the limit and tells you.' },
-    language: { k: 'language', label: 'Which language does it write?', kind: 'select', val: 'site', opts: [['site', 'The language of the site'], ['en', 'English'], ['de', 'German'], ['fa', 'Persian']] },
+    language: { k: 'language', label: 'Which language does it write?', kind: 'select', val: 'site', opts: [['site', 'The language of the site'], ['en', 'English'], ['de', 'German'], ['ar', 'Arabic']] },
     share: { k: 'share', label: 'Share each post after it is published', kind: 'toggle', val: true, note: 'It posts the link to the channel you connected. The same approval covers it.' },
     scope: { k: 'scope', label: 'Who can read what it saves?', kind: 'select', val: 'project', opts: [['me', 'Only me'], ['project', 'My project'], ['site', 'Everyone on this site']] },
     repos: { k: 'repos', label: 'Which repositories?', kind: 'multi', req: true, val: ['mishka_cms_core'], opts: ['mishka_cms_core', 'mishka_blog', 'mishka_gervaz', 'mishka_installer'] },

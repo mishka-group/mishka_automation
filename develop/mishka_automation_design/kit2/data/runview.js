@@ -33,7 +33,7 @@
       if (Lp) { out.loop = true; out.no = D.runNo(w, sim) + (w.loop ? 0 : Lp.n); out.when = 'now'; out.by = { chat: 'Lena Fischer in Telegram', signal: 'GitHub', webhook: 'the help desk', event: 'a CMS event', schedule: 'the schedule', manual: D.person(w.owner).name }[w.trig.kind];
         if (stopped && stopped.n === Lp.n) { return Object.assign(out, { state: 'stopped', done: Math.min(n - 1, stopped.done), why: 'You stopped it', over: sim.T - stopped.at }); }
         return Object.assign(out, { state: Lp.running ? 'run' : 'ok', done: Lp.running ? Lp.step : n, prog: Lp.prog, moving: Lp.running, elapsed: Lp.elapsed, over: Lp.idle, loopN: Lp.n }); }
-      return Object.assign(out, { state: 'run', done: L.done, prog: L.prog, moving: true, elapsed: 60 + sim.T, when: 'today at 14:02', by: 'Omid Rahimi, by hand' });
+      return Object.assign(out, { state: 'run', done: L.done, prog: L.prog, moving: true, elapsed: 60 + sim.T, when: 'today at 14:02', by: 'Oscar Ribeiro, by hand' });
     }
     if (st === 'wait') {
       var numKey = String(key).replace(/\D/g, '');

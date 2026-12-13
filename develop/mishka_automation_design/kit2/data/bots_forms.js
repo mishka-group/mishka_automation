@@ -172,13 +172,13 @@
   D.BF.access = function (H) {
     return { title: 'Give a person access', sub: 'People come from the users of the CMS. Here you say what they may do in Automation.', icon: 'user', w: 680, submit: 'Give access',
       fields: [
-        { k: 'person', label: 'Person', kind: 'select', span: 2, req: true, val: 'lisa', opts: [['lisa', 'Lisa Brandt · lisa@example.com'], ['david', 'David Cohen · david@example.com'], ['amir', 'Amir Sadeghi · amir@example.com']], help: 'Only users of this site who have no role in Automation yet.' },
+        { k: 'person', label: 'Person', kind: 'select', span: 2, req: true, val: 'lisa', opts: [['lisa', 'Lisa Brandt · lisa@example.com'], ['david', 'David Cohen · david@example.com'], ['anton', 'Anton Sanders · anton@example.com']], help: 'Only users of this site who have no role in Automation yet.' },
         { k: 'project', label: 'Project', kind: 'select', req: true, val: 'Content', opts: D.projects.map(function (p) { return p[0]; }) },
         { k: 'role', label: 'Role in that project', kind: 'select', req: true, val: 'Runner', opts: D.PROLES.map(function (r) { return [r[0], r[0] + ': ' + r[1]]; }) },
         { k: 'answer', label: 'May answer decision cards', kind: 'toggle', val: false, note: 'Cards of that project can be sent to them.' },
         { k: 'cap', label: 'Budget a month', kind: 'num', unit: 'USD', req: true, val: 10, min: 0, max: 250, help: 'Runs they start and steps of their own agent count here. 0 means they cannot start a run that costs.' }
       ],
-      done: function (v) { var names = { lisa: 'Lisa Brandt', david: 'David Cohen', amir: 'Amir Sadeghi' };
+      done: function (v) { var names = { lisa: 'Lisa Brandt', david: 'David Cohen', anton: 'Anton Sanders' };
         var p = { id: v.person, name: names[v.person], role: v.role + ' in ' + v.project, project: v.project, may: [v.role + ' in ' + v.project, 'Open Automation'], made: ['nothing yet'], runs: 0, spend: [0, Number(v.cap)], answered: 0, waiting: 0, seen: 'never', maker: false, approver: !!v.answer, agent: '', isNew: true };
         H.put({ b_people: (H.S.b_people || []).filter(function (x) { return x.id !== p.id; }).concat([p]), sel: { person: p.id } }); H.toast(p.name + ' is a ' + v.role + ' in ' + v.project + ' now.', { href: 'Person.dc.html', linkText: 'Open them' }); } };
   };

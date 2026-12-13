@@ -185,7 +185,7 @@ eval=1
     var emb = Math.min(9, 6 + Math.floor(T / 5));
     var recent = notesMade.slice(0, 2).map(function (n) { return { title: n.title, sub: D.NKIND[n.kind][3] + ' · summary and 1 tag', state: n.state === 'wait' ? 'Asks: share with the site?' : 'Saved', bg: n.state === 'wait' ? RC.ask[0] : RC.ok[0], fg: n.state === 'wait' ? RC.ask[1] : RC.ok[1], t: 'now', icon: P[D.NKIND[n.kind][0]], tile: '#eef1fb', ink: '#3d55b8', an: 'mk-in .3s', go: H.go({ note: n.title }) }; }).concat([
       { title: 'Your app already has an MCP server', sub: 'Link · summary and 2 tags', state: 'Saved to Project', bg: RC.ok[0], fg: RC.ok[1], t: '14:02', icon: P.link, tile: '#eef1fb', ink: '#3d55b8', an: 'none', go: H.go({ note: 'mcp-server' }) },
-      { title: 'Voice note from Omid, written out', sub: 'Chat message · Telegram', state: emb >= 9 ? 'Saved to Project' : 'Embedding ' + emb + ' of 9', bg: emb >= 9 ? RC.ok[0] : RC.run[0], fg: emb >= 9 ? RC.ok[1] : RC.run[1], t: '13:40', icon: P.chat, tile: '#e9f6ef', ink: '#177a53', an: 'none', go: H.go({ note: 'voice-note-omid' }) },
+      { title: 'Voice note from Oscar, written out', sub: 'Chat message · Telegram', state: emb >= 9 ? 'Saved to Project' : 'Embedding ' + emb + ' of 9', bg: emb >= 9 ? RC.ok[0] : RC.run[0], fg: emb >= 9 ? RC.ok[1] : RC.run[1], t: '13:40', icon: P.chat, tile: '#e9f6ef', ink: '#177a53', an: 'none', go: H.go({ note: 'voice-note-oscar' }) },
       { title: 'competitors.xlsx', sub: 'File · 3 sheets, 41 rows', state: 'Asks: share with the project?', bg: RC.ask[0], fg: RC.ask[1], t: '12:15', icon: P.copy, tile: '#fbf0e3', ink: '#8a5a00', an: 'none', go: H.go({ note: 'competitors' }) }]).slice(0, 4);
     // sources
     var srcOff = S.srcOff || {}; var srcGone = S.srcGone || {};

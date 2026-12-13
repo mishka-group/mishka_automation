@@ -25,7 +25,7 @@
   };
   D.ANSWERED = [
     ['Approve the post "What is new in the installer"', 'publish-post', 'ok', 'Approved', 'lena', '6 min', 'Published and shared to Telegram', 'from Telegram', ''],
-    ['Let the coding agent push a fix', 'fix-an-issue', 'chg', 'Asked for changes', 'omid', '41 min', 'Went back to "Write the fix", round 2 of 2', 'in the admin', 'The test only covers the signed-out reader. Add one for an editor.'],
+    ['Let the coding agent push a fix', 'fix-an-issue', 'chg', 'Asked for changes', 'oscar', '41 min', 'Went back to "Write the fix", round 2 of 2', 'in the admin', 'The test only covers the signed-out reader. Add one for an editor.'],
     ['Refund $38.00, order 20391', 'refund-helper', 'ok', 'Approved', 'sara', '12 min', 'Refunded, and the customer was told', 'in the admin, a risky action', ''],
     ['Post the release note to Discord', 'share-post', 'no', 'Rejected', 'mina', '2 h', 'Stopped. The reason became a lesson to review', 'from Slack', 'Too early. The release is not tagged yet.'],
     ['Merge the lock file bump', 'nightly-cve', 'exp', 'Expired', '', '72 h', 'Stopped. An expired card is never approved', 'nobody answered', '']
@@ -39,7 +39,7 @@
       function (i) { return ['Approve the post "' + POST[i % POST.length] + '"', 'publish-post', 'lena', 'Published and shared to Telegram', 'from Telegram']; },
       function (i) { return ['Refund $' + (24 + (i * 13) % 70) + '.00, order ' + (20300 + i * 7), 'refund-helper', 'sara', 'Refunded, and the customer was told', 'in the admin, a risky action']; },
       function (i) { return ['Use this teaser for "' + POST[(i + 2) % POST.length] + '"?', 'share-post', 'lena', 'Posted to Telegram and Slack', 'from Slack']; },
-      function (i) { return ['Let the coding agent open a pull request', 'fix-an-issue', 'omid', 'A draft pull request was opened', 'in the admin']; },
+      function (i) { return ['Let the coding agent open a pull request', 'fix-an-issue', 'oscar', 'A draft pull request was opened', 'in the admin']; },
       function (i) { return ['Hold or publish a comment with a link', 'comment-moderation', 'mina', 'The comment was published', 'in the admin']; }
     ];
     var out = [];

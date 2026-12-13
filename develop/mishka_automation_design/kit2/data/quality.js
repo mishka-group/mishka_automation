@@ -48,7 +48,7 @@
       { id: 'r3', kind: 'bot', bot: 'triage', team: 'support', name: 'Support triage', sub: 'A bot of Support desk · 120 wakes', from: 1, to: 2, by: 'sara', asked: 'yesterday', runs: 120,
         ev: [[true, 'Questions in Slack #support and the support chat. Refunds and account changes stay out.'], [true, '4 listed: a wrong page linked, a promise made, a question missed, an answer in the wrong language.'], [true, '109 answers kept as they were, 11 handed to a person, 0 wrong answers sent.'], [true, '120 wakes over 3 weeks, from 61 people.'], [true, 'No. An answer without a docs page behind it is not sent.'], [true, 'A sent answer can be edited or removed in the chat. Tried on 6 Nov.'], [true, 'A refund, an angry message, and the first answer in a new room.'], [false, 'Not set. A gate without a date cannot open.']] },
       { id: 'r4', kind: 'bot', bot: 'translator', team: 'newsroom', name: 'Docs translator', sub: 'A bot of Newsroom · 58 wakes', from: 2, to: 3, by: 'mina', asked: '3 days ago', runs: 58,
-        ev: [[true, 'Docs pages of mishka.tools, into German and Persian, saved as drafts.'], [false, 'Only 2 listed. The gate asks for every known way it can go wrong.'], [true, '51 drafts kept, 7 sent back for a wrong term, 0 published wrong.'], [true, '58 wakes over 5 weeks.'], [true, 'No. A page with a term outside the glossary is marked unknown.'], [false, 'Restoring the older draft was never tried.'], [true, 'Any page that is public at once, and every new language.'], [false, 'Not set. A gate without a date cannot open.']] }
+        ev: [[true, 'Docs pages of mishka.tools, into German and Arabic, saved as drafts.'], [false, 'Only 2 listed. The gate asks for every known way it can go wrong.'], [true, '51 drafts kept, 7 sent back for a wrong term, 0 published wrong.'], [true, '58 wakes over 5 weeks.'], [true, 'No. A page with a term outside the glossary is marked unknown.'], [false, 'Restoring the older draft was never tried.'], [true, 'Any page that is public at once, and every new language.'], [false, 'Not set. A gate without a date cannot open.']] }
     ];
     Q.ledger = [
       { id: 'l1', kind: 'down', to: '1', what: 'Fix an issue dropped 2 to 1', why: 'By itself: three runs in a row stopped at "Check the code".', t: 'today 09:41', wf: 'fix-an-issue', by: 'The engine', ev: 'Its evidence no longer counts. It needs 20 runs in a row that finish well before it can ask again.' },
@@ -66,7 +66,7 @@
       { id: 'project:Engineering', kind: 'project', name: 'Engineering, a project', icon: 'folder', tone: 'b', used: 131.80, cap: 150 },
       { id: 'team:support', kind: 'team', name: 'Support desk, a team of bots', icon: 'bot', tone: 'g', used: 5.20, cap: 20 },
       { id: 'team:release', kind: 'team', name: 'Release crew, a team of bots', icon: 'bot', tone: 'a', used: 13.00, cap: 13 },
-      { id: 'person:omid', kind: 'person', name: 'Omid Rahimi, a person', icon: 'user', tone: 'l', used: 118.40, cap: 150 },
+      { id: 'person:oscar', kind: 'person', name: 'Oscar Ribeiro, a person', icon: 'user', tone: 'l', used: 118.40, cap: 150 },
       { id: 'weekly-audit', kind: 'workflow', name: 'Weekly site audit', icon: 'search', tone: 'a' },
       { id: 'project:Content', kind: 'project', name: 'Content, a project', icon: 'folder', tone: 'g', used: 96.40, cap: 160 }
     ];
@@ -99,7 +99,7 @@
       { id: 'f2', text: 'No source for "three times faster"', check: 'Facts against sources', kind: 'judge', where: 'draft of run #48,236, paragraph 2', seen: 'new', v: 'unk', wf: 'publish-post', run: '48236', rs: 'run', first: 'today 14:06', detail: 'claim: "three times faster than before"\nsources read: 2\nfound in a source: no', note: 'A missing proof is unknown, never pass. Unknown stops the gate like a failure.' },
       { id: 'f3', text: '2 tests fail in pages_test.exs', check: 'Tests', kind: 'ver', where: 'branch agent/fix-412', seen: 'new', v: 'fail', wf: 'fix-an-issue', run: 'latest', rs: 'fail', first: 'today 09:41', detail: '1) test update/2 keeps the slug when the title is unchanged\n2) test list/1 returns drafts last', note: 'This is the third run in a row that stopped here. The workflow dropped to level 1 by itself.' },
       { id: 'f4', text: 'Dialyzer did not finish in 120 s', check: 'Dialyzer', kind: 'ver', where: 'branch agent/fix-412', seen: 'now', v: 'unk', wf: 'fix-an-issue', run: 'latest', rs: 'fail', first: 'today 09:40', detail: 'mix dialyzer\nstopped after 120 s, no verdict', note: 'A check that gives no verdict counts as unknown. Run it again, or give it more time in the pack.', retry: true },
-      { id: 'f5', text: 'Query built from user input', check: 'Sobelow', kind: 'rule', where: 'lib/mishka_cms_core/redirects/lookup.ex:31', seen: 'known', v: 'fail', wf: 'fix-an-issue', run: '48171', rs: 'wait', first: '28 Oct', detail: 'SQL.Query: SQL injection\nlib/mishka_cms_core/redirects/lookup.ex:31', note: 'Known since 28 Oct. Omid Rahimi asked and Alex Brandt agreed, as a security check needs two people: the input is cast to an integer two lines above.' },
+      { id: 'f5', text: 'Query built from user input', check: 'Sobelow', kind: 'rule', where: 'lib/mishka_cms_core/redirects/lookup.ex:31', seen: 'known', v: 'fail', wf: 'fix-an-issue', run: '48171', rs: 'wait', first: '28 Oct', detail: 'SQL.Query: SQL injection\nlib/mishka_cms_core/redirects/lookup.ex:31', note: 'Known since 28 Oct. Oscar Ribeiro asked and Alex Brandt agreed, as a security check needs two people: the input is cast to an integer two lines above.' },
       { id: 'f6', text: 'Function is too complex', check: 'Credo', kind: 'rule', where: 'lib/mishka_cms_core/redirects/cache.ex:88', seen: 'known', v: 'fail', wf: 'fix-an-issue', run: '48171', rs: 'wait', first: '14 Oct', detail: 'Refactor.CyclomaticComplexity: 14 (max 9)\nlib/mishka_cms_core/redirects/cache.ex:88', note: 'Known since 14 Oct. It blocks nothing until it gets worse.' },
       { id: 'f7', text: 'Image has no alt text', check: 'Schema', kind: 'rule', where: 'post "Roadmap for 2026", image 3', seen: 'known', v: 'fail', wf: 'share-post', run: '48238', rs: 'ok', first: '2 Nov', detail: 'images[2].alt: must not be empty', note: 'Known since 2 Nov. The post is older than the rule.' },
       { id: 'f8', text: 'Bundle grew by 14 KB', check: 'Bundle size', kind: 'rule', where: 'assets/js/app.js', seen: 'known', v: 'fail', wf: 'fix-an-issue', run: '48098', rs: 'fail', first: '6 Nov', detail: 'app.js: 212 KB, was 198 KB (limit: +10 KB)', note: 'Known since 6 Nov. Ben Okafor accepted it for the new editor.' },
@@ -124,24 +124,24 @@
     Q.MSHORT = ['Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5', 'Fable 5.2'];
     Q.proposed = [
       { id: 'p1', text: 'When a post names a release, cite its changelog.', from: 'From 4 rejected drafts · Publish a post from a URL · Draft the post', scopes: ['This step', 'The workflow', 'All Content'], on: 1, wf: 'publish-post', rejects: ['"It says 0.0.4 added themes, but the changelog does not" · Lena Fischer, 9 Nov', '"No link to the release" · Jonas Weber, 7 Nov', '"Which version is this about?" · Lena Fischer, 4 Nov', '"The date of the release is wrong" · Mina Park, 2 Nov'] },
-      { id: 'p2', text: 'Do not open a pull request before the failing test exists.', from: 'From 2 rejections · Fix an issue · Plan the fix', scopes: ['This step', 'The workflow', 'The whole site'], on: 2, wf: 'fix-an-issue', rejects: ['"There is no test that shows the bug" · Omid Rahimi, 10 Nov', '"Add the test first, then I look at the fix" · Ben Okafor, 6 Nov'] },
+      { id: 'p2', text: 'Do not open a pull request before the failing test exists.', from: 'From 2 rejections · Fix an issue · Plan the fix', scopes: ['This step', 'The workflow', 'The whole site'], on: 2, wf: 'fix-an-issue', rejects: ['"There is no test that shows the bug" · Oscar Ribeiro, 10 Nov', '"Add the test first, then I look at the fix" · Ben Okafor, 6 Nov'] },
       { id: 'p3', text: 'Answer a refund question with the policy link, never a promise.', from: 'From 3 rejections · Support triage, a bot of Support desk', scopes: ['This bot', 'All Support bots', 'The whole site'], on: 0, wf: '', rejects: ['"We cannot promise it arrives by Friday" · Sara Nilsson, 11 Nov', '"Link the policy, do not rephrase it" · Tara Singh, 8 Nov', '"This reads like a promise" · Sara Nilsson, 5 Nov'] }
     ];
     Q.active = [
       { id: 'a1', text: 'Short sentences, no sales words', scope: 'Site', effect: '+14% approved first time', good: true, since: '2 Oct', by: 'Lena Fischer' },
-      { id: 'a2', text: 'Reproduce the bug before fixing it', scope: 'Workflow', effect: '+9% approved first time', good: true, since: '21 Oct', by: 'Omid Rahimi' },
+      { id: 'a2', text: 'Reproduce the bug before fixing it', scope: 'Workflow', effect: '+9% approved first time', good: true, since: '21 Oct', by: 'Oscar Ribeiro' },
       { id: 'a3', text: 'Always add three internal links', scope: 'Workflow', effect: '6% fewer approved first time', good: false, since: '28 Oct', by: 'Jonas Weber' },
       { id: 'a4', text: 'Name the order number in the first sentence', scope: 'All Support bots', effect: '+7% approved first time', good: true, since: '14 Oct', by: 'Sara Nilsson' },
       { id: 'a5', text: 'Never promise a delivery date', scope: 'Site', effect: '+4% approved first time', good: true, since: '30 Sep', by: 'Sara Nilsson' },
       { id: 'a6', text: 'Keep the title under 60 characters', scope: 'All Content', effect: '+11% approved first time', good: true, since: '8 Oct', by: 'Lena Fischer' }
     ];
     Q.activeMore = ['Write the date as 12 November 2026', 'Link the docs page, do not copy it', 'Say what changed before why', 'One idea in a paragraph', 'Ask one question at a time', 'Use the name the customer used', 'Run the formatter before the tests', 'Keep a pull request under 300 lines', 'Name the issue in the branch', 'No emoji in a changelog', 'Translate the menu words the same way every time', 'Give the price with its currency', 'Do not answer a closed ticket', 'Quote at most one sentence', 'Put the summary first in a digest', 'Check the image is wider than 1,200 pixels', 'Say when you are not sure']
-      .map(function (t, i) { return { id: 'am' + i, text: t, scope: ['Site', 'Workflow', 'All Content', 'All Support bots'][i % 4], effect: '+' + (2 + (i * 5) % 9) + '% approved first time', good: true, since: (1 + (i * 2) % 27) + ' Oct', by: ['Lena Fischer', 'Omid Rahimi', 'Sara Nilsson', 'Mina Park'][i % 4] }; });
+      .map(function (t, i) { return { id: 'am' + i, text: t, scope: ['Site', 'Workflow', 'All Content', 'All Support bots'][i % 4], effect: '+' + (2 + (i * 5) % 9) + '% approved first time', good: true, since: (1 + (i * 2) % 27) + ' Oct', by: ['Lena Fischer', 'Oscar Ribeiro', 'Sara Nilsson', 'Mina Park'][i % 4] }; });
     Q.retired = [
       { id: 't1', text: 'Open every post with a question', scope: 'All Content', when: '1 Nov', by: 'Lena Fischer', why: 'It made titles sound like ads.' },
       { id: 't2', text: 'Always answer in two languages', scope: 'All Support bots', when: '20 Oct', by: 'Sara Nilsson', why: 'Customers found it noisy.' },
       { id: 't3', text: 'Add a table of contents to every post', scope: 'Workflow', when: '12 Oct', by: 'Lena Fischer', why: 'Short posts looked odd with it.' },
-      { id: 't4', text: 'Quote the whole issue in the pull request', scope: 'Workflow', when: '3 Oct', by: 'Omid Rahimi', why: 'The link is enough.' },
+      { id: 't4', text: 'Quote the whole issue in the pull request', scope: 'Workflow', when: '3 Oct', by: 'Oscar Ribeiro', why: 'The link is enough.' },
       { id: 't5', text: 'End every answer with a thank you', scope: 'Site', when: '26 Sep', by: 'Tara Singh', why: 'It read as filler.' },
       { id: 't6', text: 'Use bullet lists for every answer', scope: 'All Support bots', when: '18 Sep', by: 'Sara Nilsson', why: 'One sentence was often enough.' }
     ];
@@ -156,7 +156,7 @@
       { id: 'plan', name: 'Plan the fix', of: 'Fix an issue', wf: 'fix-an-issue', live: 78,
         versions: [
           { n: 'v5', score: 83, stage: 'five', note: 'Adds: write the failing test first. It runs on 5% of the runs since 9 Nov.', stat: '4 runs so far', diff: '  List the files you will touch.\n+ Before any fix, write a test that fails because of the bug.' },
-          { n: 'v4', score: 78, stage: 'live', note: 'Live since 21 Oct. Approved by Omid Rahimi.', stat: '37 runs', diff: '+ Reproduce the bug before fixing it.' },
+          { n: 'v4', score: 78, stage: 'live', note: 'Live since 21 Oct. Approved by Oscar Ribeiro.', stat: '37 runs', diff: '+ Reproduce the bug before fixing it.' },
           { n: 'v3', score: 74, stage: 'old', note: 'Replaced by v4 on 21 Oct.', stat: '52 runs', diff: '+ Keep the plan under 12 lines.' }
         ] },
       { id: 'triage', name: 'Answer a question', of: 'Support triage, a bot', wf: '', live: 89,
@@ -237,7 +237,7 @@
     Q.SRC = { run: 'from a run', hand: 'by hand', plugin: 'from a plugin' };
     Q.runsOf = function (s) {
       if (s.none || s.fresh) { return []; }
-      var why = [['Every night', 'the schedule'], ['Before a publish', 'the publish of a workflow'], ['A new prompt version', 'prompt v9 of "Draft the post"'], ['By hand', 'Lena Fischer'], ['A tool policy changed', 'blog.publish: asks first'], ['Every night', 'the schedule'], ['A trial on Claude Haiku 5.5', 'Omid Rahimi'], ['Before a publish', 'the publish of a workflow'], ['Every night', 'the schedule'], ['A plugin was updated', 'mishka_blog 0.0.6']];
+      var why = [['Every night', 'the schedule'], ['Before a publish', 'the publish of a workflow'], ['A new prompt version', 'prompt v9 of "Draft the post"'], ['By hand', 'Lena Fischer'], ['A tool policy changed', 'blog.publish: asks first'], ['Every night', 'the schedule'], ['A trial on Claude Haiku 5.5', 'Oscar Ribeiro'], ['Before a publish', 'the publish of a workflow'], ['Every night', 'the schedule'], ['A plugin was updated', 'mishka_blog 0.0.6']];
       var out = []; var h = (s.hist || 'gggggggggggggg').split('').reverse();
       for (var i = 0; i < 10; i++) {
         var c = h[i] || 'g'; var bad = c === 'r' ? 3 : (c === 'a' ? 1 : 0); var base = i === 0 ? s.pass : Math.min(s.cases, s.pass + (s.worse && i > 1 ? s.worse : 0) - (i > 1 ? bad : 0));

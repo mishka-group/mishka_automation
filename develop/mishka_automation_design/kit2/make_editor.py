@@ -154,7 +154,7 @@ extra = r'''
       pick: function () { var o = Object.assign({}, st.prof || {}); o[selStep] = x; self.setState({ prof: o, dirtyAt: H.T }); H.toast({ Light: 'Light: only the first check runs. Use it for steps that are cheap to repeat.', Standard: 'Standard: every check of the step must pass.', Strict: 'Strict: every check must pass, and a judge on another model must score 8 of 10.' }[x], { tone: 'info' }); } }; });
     if (V.sel && V.sel.checks) { V.sel.checks = prof === 'Light' ? V.sel.checks.slice(0, 1) : (prof === 'Strict' ? V.sel.checks.concat([{ name: 'Judge on another model', sub: 'Reads the result against the rubric and must score 8 of 10' }]) : V.sel.checks); }
     V.lvNum = String(w.level);
-    var other = D.person(w.owner === 'omid' ? 'lena' : 'omid'); var oav = H.av(other.name); V.whoI = oav.i; V.whoBg = oav.bg; V.whoFg = oav.fg; V.whoText = other.name + ' is viewing this draft';
+    var other = D.person(w.owner === 'oscar' ? 'lena' : 'oscar'); var oav = H.av(other.name); V.whoI = oav.i; V.whoBg = oav.bg; V.whoFg = oav.fg; V.whoText = other.name + ' is viewing this draft';
     V.who = H.drawer({ title: 'Who has this draft open', sub: w.name, icon: 'users', tone: 'info', chips: [['You are editing', 'ok']],
       sections: [{ t: 'Here now', rows: [['You', 'editing since 13:58'], [other.name, 'viewing since 14:01']] },
         { t: 'One person edits at a time', text: 'The first person who opens the builder holds the draft. Everyone else sees the canvas without the controls that change it, and each change shows for them as it is saved.' },

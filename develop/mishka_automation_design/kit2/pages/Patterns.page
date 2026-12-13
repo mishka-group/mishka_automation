@@ -79,7 +79,7 @@ shell=bare
         { tab: 1, k: 'level', label: 'A level', kind: 'level', val: 1, max: 2, help: 'Levels that need evidence are shown and locked.' },
         { tab: 1, k: 'on', label: 'On or off', kind: 'toggle', val: true, note: 'With one sentence that says what "on" does.' },
         { tab: 1, k: 'extra', label: 'A field that shows only when it is needed', kind: 'text', span: 2, when: { k: 'one', is: 'c' }, ph: 'It appeared because you chose "Third way"' },
-        { tab: 2, k: 'many', label: 'Several of a list', kind: 'multi', req: true, reqText: 'Pick at least one.', val: ['Lena Fischer'], opts: ['Lena Fischer', 'Omid Rahimi', 'Sara Nilsson', 'Mina Park'] },
+        { tab: 2, k: 'many', label: 'Several of a list', kind: 'multi', req: true, reqText: 'Pick at least one.', val: ['Lena Fischer'], opts: ['Lena Fischer', 'Oscar Ribeiro', 'Sara Nilsson', 'Mina Park'] },
         { tab: 2, k: 'kv', label: 'Names and values', kind: 'kv', val: [['url', 'https://example.org']], addText: 'Add a value' },
         { tab: 2, k: 'i', kind: 'info', tone: 'warn', text: 'A note inside a form warns before something that cannot be undone.' }
       ],

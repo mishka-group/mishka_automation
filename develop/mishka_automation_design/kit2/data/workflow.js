@@ -23,7 +23,7 @@
   D.wfVersions = function (w, count) {
     if (!w.version) { return [{ v: 'Draft', live: false, draft: true, when: w.updated, who: D.person(w.owner).name, note: 'The first draft. It was never published.', changes: [w.steps.length + ' steps added'], evals: 'not run yet' }]; }
     var notes = ['Shorter prompt for the draft, the old one repeated itself', 'Added the check "facts have a source"', 'New step: pick tags and an image', 'The approval card shows the diff', 'Switched the tag step to the cheaper model', 'First version'];
-    var out = []; var who = [w.owner, 'omid', w.owner, 'lena', w.owner, w.owner];
+    var out = []; var who = [w.owner, 'oscar', w.owner, 'lena', w.owner, w.owner];
     for (var i = 0; i < Math.min(count || 6, w.version); i++) { var first = w.version - i === 1; var ni = first ? 5 : i % 5;
       out.push({ v: 'v' + (w.version - i), live: i === 0, draft: false, when: i === 0 ? w.updated : (3 + i * 9) + ' days ago', who: D.person(who[i % 6]).name, note: notes[ni], changes: [['1 prompt changed'], ['1 check added'], ['1 step added', '2 tools added'], ['1 card changed'], ['1 model changed'], [w.steps.length + ' steps']][ni], evals: w.suite ? (i === 2 ? (w.suite[1] - 1) : w.suite[1]) + ' of ' + w.suite[1] + ' passed' : 'no AI part' }); }
     return out;

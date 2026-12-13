@@ -364,7 +364,7 @@ tab=control
         ticks: [0, 0.25, 0.5, 0.75, 1].map(function (f) { return (tot * f).toFixed(tot < 20 ? 1 : 0) + ' s'; }), rows: trace.rows };
     }
     // ----- alerts and the two forms -----
-    var SEED = [{ id: 'a1', name: 'Model errors', src: 'model', lvl: 'error', more: 3, mins: 5, tell: 'Slack #ops', by: 'omid' }, { id: 'a2', name: 'A card waits too long', src: 'decision', lvl: 'warn', more: 1, mins: 30, tell: 'Telegram, the person who answers', by: 'lena' }];
+    var SEED = [{ id: 'a1', name: 'Model errors', src: 'model', lvl: 'error', more: 3, mins: 5, tell: 'Slack #ops', by: 'oscar' }, { id: 'a2', name: 'A card waits too long', src: 'decision', lvl: 'warn', more: 1, mins: 30, tell: 'Telegram, the person who answers', by: 'lena' }];
     var gone = S.crGone || {}; var alertsAll = SEED.concat(S.crAlerts || []).filter(function (a) { return !gone[a.id]; });
     var fired = function (a) { return E.filter(function (e) { return (a.src === 'any' || srcOf(e) === a.src) && RANK[e.lvl] >= RANK[a.lvl] && (!a.has || e.msg.toLowerCase().indexOf(a.has.toLowerCase()) >= 0); }).length; };
     var srcOpts = [['any', 'Any source']].concat(SRC.map(function (s) { return [s[0], s[1]]; }));

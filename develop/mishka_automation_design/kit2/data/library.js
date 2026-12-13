@@ -70,8 +70,8 @@
   D.SERVERS = [
     { id: 'cms', name: 'Mishka CMS', addr: 'this site · actions declared as tools', kind: 'Inside', side: 'in', auth: 'Your account', seed: 3, p95: '38 ms', health: 'ok', icon: 'doc', tone: 'a', by: 'part of the CMS', group: 'Content tools', prefix: 'blog. media. pages. cms. users. and more', transport: 'In process', signed: 'everyone with an account' },
     { id: 'automation', name: 'Mishka Automation', addr: 'workflows, runs, tasks', kind: 'Inside', side: 'in', auth: 'Your account', seed: 17, p95: '21 ms', health: 'ok', icon: 'flow', tone: 'l', by: 'part of Automation', group: 'Dev tools', prefix: 'workflows. runs. tasks. repo. tests.', transport: 'In process', signed: 'everyone with an account' },
-    { id: 'github', name: 'GitHub', addr: 'api.githubcopilot.com/mcp', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 31, p95: '310 ms', health: 'ok', icon: 'git', tone: 'b', by: 'Omid Rahimi', group: 'Dev tools', prefix: 'github.', transport: 'Streamable HTTP', signed: '7 people, 1 bot' },
-    { id: 'linear', name: 'Linear', addr: 'mcp.linear.app', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 43, p95: '280 ms', health: 'ok', icon: 'list', tone: 'b', by: 'Omid Rahimi', group: 'Dev tools', prefix: 'linear.', transport: 'Streamable HTTP', signed: '4 people' },
+    { id: 'github', name: 'GitHub', addr: 'api.githubcopilot.com/mcp', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 31, p95: '310 ms', health: 'ok', icon: 'git', tone: 'b', by: 'Oscar Ribeiro', group: 'Dev tools', prefix: 'github.', transport: 'Streamable HTTP', signed: '7 people, 1 bot' },
+    { id: 'linear', name: 'Linear', addr: 'mcp.linear.app', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 43, p95: '280 ms', health: 'ok', icon: 'list', tone: 'b', by: 'Oscar Ribeiro', group: 'Dev tools', prefix: 'linear.', transport: 'Streamable HTTP', signed: '4 people' },
     { id: 'shop', name: 'Internal shop API', addr: 'orders, refunds and the help desk · OpenAPI wrapped as tools', kind: 'Wrapped', side: 'out', auth: 'Shared key', seed: 59, p95: '1.4 s', health: 'slow', icon: 'coin', tone: 'a', by: 'Sara Nilsson', group: 'Commerce tools', prefix: 'shop. helpdesk.', transport: 'OpenAPI over HTTPS', signed: 'one shared key, sealed' },
     { id: 'files', name: 'Local file search', addr: 'bridge on the build machine', kind: 'Bridge', side: 'out', auth: 'Access key', seed: 67, p95: '90 ms', health: 'down', icon: 'folder', tone: 'n', by: 'Ben Okafor', group: 'Dev tools', prefix: 'files.', transport: 'A local program behind a bridge', signed: 'one access key' }
   ];
@@ -79,7 +79,7 @@
     var k = D.slug(id || 'github'); var hit = D.SERVERS.filter(function (s) { return s.id === k || D.slug(s.name) === k; })[0];
     if (hit) { return hit; }
     var name = String(id);
-    return { id: k, name: name, addr: 'mcp.' + k.replace(/[^a-z0-9]+/g, '') + '.example/mcp', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 5 + name.length * 13, p95: '240 ms', health: 'ok', icon: 'server', tone: 'n', by: 'Omid Rahimi', group: 'Dev tools', prefix: k.split('-')[0] + '.', transport: 'Streamable HTTP', signed: '2 people', made: true };
+    return { id: k, name: name, addr: 'mcp.' + k.replace(/[^a-z0-9]+/g, '') + '.example/mcp', kind: 'Outside', side: 'out', auth: 'OAuth, per user', seed: 5 + name.length * 13, p95: '240 ms', health: 'ok', icon: 'server', tone: 'n', by: 'Oscar Ribeiro', group: 'Dev tools', prefix: k.split('-')[0] + '.', transport: 'Streamable HTTP', signed: '2 people', made: true };
   };
 
   // ---- tools: [name, what it does, server, from, risk, default policy, locked, steps, bots, calls today, takes, gives, undo, permission]
@@ -179,14 +179,14 @@
     ['humanizer', 'Humanizer', 'Writing', 1, 2100, 'A draft is ready and must not read as machine-written.', 58, 'Content runs', 22, 3, 'l', 7, '28 Oct', 'lena', 'Cut filler, vary the rhythm, keep the voice of the author.'],
     ['brand-voice', 'Brand voice', 'Writing', 2, 640, 'Text names a product, a tagline or a claim about Mishka.', 31, 'Content runs', 9, 1, 'g', 2, '14 Oct', 'jonas', 'Product names as they are written. No claim without a source.'],
     ['seo-title-and-description', 'SEO title and description', 'Writing', 2, 480, 'A post or a page needs its title tag and meta description.', 44, 'Content runs', 12, 1, 'b', 3, '21 Oct', 'lena', 'A title under 60 characters, a description under 160, one plain sentence.'],
-    ['release-notes', 'Release notes', 'Writing', 2, 720, 'A step writes a changelog entry or release notes.', 8, 'Engineering runs', 4, 0, 'n', 2, '9 Oct', 'omid', 'One line per change, grouped by kind, with the issue number.'],
+    ['release-notes', 'Release notes', 'Writing', 2, 720, 'A step writes a changelog entry or release notes.', 8, 'Engineering runs', 4, 0, 'n', 2, '9 Oct', 'oscar', 'One line per change, grouped by kind, with the issue number.'],
     ['newsletter-tone', 'Newsletter tone', 'Writing', 1, 390, 'A step writes an email to the people who signed up.', 5, 'Marketing runs', 3, 0, 'a', 1, '30 Sep', 'jonas', 'Friendly and short. One thank you is enough.'],
     ['translate-keep-terms', 'Translate and keep the terms', 'Writing', 3, 880, 'A step translates a page of the site or the docs.', 3, 'Content runs', 2, 1, 'g', 1, '8 Nov', 'mina', 'Product terms stay in English. The glossary decides.'],
-    ['elixir-review', 'Elixir review', 'Engineering', 5, 3300, 'An agent reviews or changes Elixir code in a Mishka repository.', 72, 'Coding runs', 6, 1, 'b', 6, '5 Nov', 'omid', 'Ash first, pattern matching, docs not comments, tests for behaviour.'],
-    ['reproduce-first', 'Reproduce first', 'Engineering', 1, 380, 'A task is a bug. The failing test comes before the fix.', 88, 'bug runs', 11, 0, 'r', 2, '12 Oct', 'omid', 'Write the failing test, see it fail, then fix.'],
-    ['write-a-small-fix', 'Write a small fix', 'Engineering', 2, 610, 'A plan names one small change in one place.', 61, 'Coding runs', 8, 1, 'l', 3, '1 Nov', 'omid', 'The smallest change that makes the test pass. No refactor on the way.'],
+    ['elixir-review', 'Elixir review', 'Engineering', 5, 3300, 'An agent reviews or changes Elixir code in a Mishka repository.', 72, 'Coding runs', 6, 1, 'b', 6, '5 Nov', 'oscar', 'Ash first, pattern matching, docs not comments, tests for behaviour.'],
+    ['reproduce-first', 'Reproduce first', 'Engineering', 1, 380, 'A task is a bug. The failing test comes before the fix.', 88, 'bug runs', 11, 0, 'r', 2, '12 Oct', 'oscar', 'Write the failing test, see it fail, then fix.'],
+    ['write-a-small-fix', 'Write a small fix', 'Engineering', 2, 610, 'A plan names one small change in one place.', 61, 'Coding runs', 8, 1, 'l', 3, '1 Nov', 'oscar', 'The smallest change that makes the test pass. No refactor on the way.'],
     ['read-a-stack-trace', 'Read a stack trace', 'Engineering', 1, 420, 'An input holds an error with a stack trace.', 37, 'Coding runs', 7, 1, 'n', 1, '18 Sep', 'ben', 'Find the first line of our own code. Name the file and the function.'],
-    ['ash-resource-patterns', 'Ash resource patterns', 'Engineering', 4, 2700, 'An agent adds or changes an Ash resource.', 19, 'Coding runs', 3, 0, 'b', 2, '25 Oct', 'omid', 'Actions, policies, identities and tenancy the way core does them.'],
+    ['ash-resource-patterns', 'Ash resource patterns', 'Engineering', 4, 2700, 'An agent adds or changes an Ash resource.', 19, 'Coding runs', 3, 0, 'b', 2, '25 Oct', 'oscar', 'Actions, policies, identities and tenancy the way core does them.'],
     ['site-audit', 'Site audit', 'Engineering', 4, 1900, 'A run crawls a site for broken links, slow pages or missing meta.', 9, 'all runs', 3, 1, 'b', 2, '3 Oct', 'jonas', 'What to check on a page, and how to report a finding.'],
     ['refund-policy', 'Refund policy', 'Support', 2, 520, 'A customer asks about a refund, a return or a cancelled order.', 12, 'Support runs', 2, 1, 'n', 3, '20 Oct', 'sara', 'Within 30 days in full. Above $100 a person decides.'],
     ['answer-from-the-docs', 'Answer from the docs', 'Support', 2, 760, 'A question can be answered by a page of the docs.', 41, 'Support runs', 5, 2, 'g', 4, '6 Nov', 'tara', 'Quote the page, link it, and say when the docs do not cover it.'],
@@ -215,8 +215,8 @@
   D.CLIENTS = [
     { id: 'claude-code-lena', name: 'Claude Code', as: 'as Lena Fischer · her laptop', who: 'lena', kind: 'agent', group: 'Dev tools', calls: 214, online: true, icon: 'laptop', tone: 'l', sign: 'OAuth sign-in', since: '21 Oct', seen: 'now', seed: 11 },
     { id: 'editor-bot', name: 'Editor bot', as: 'as itself · level 2', who: '', kind: 'bot', group: 'Content tools', calls: 96, online: true, icon: 'bot', tone: 'g', sign: 'A bot account', since: '2 Sep', seen: 'now', seed: 23, team: 'newsroom' },
-    { id: 'codex-omid', name: 'Codex', as: 'as Omid Rahimi · his laptop', who: 'omid', kind: 'agent', group: 'Dev tools', calls: 41, online: true, icon: 'laptop', tone: 'l', sign: 'OAuth sign-in', since: '3 Nov', seen: 'now', seed: 37 },
-    { id: 'ci', name: 'CI pipeline', as: 'access key "ci-read" · read only', who: 'omid', kind: 'key', group: 'Read only', calls: 1204, online: true, icon: 'server', tone: 'n', sign: 'Access key', since: '12 Aug', seen: 'now', seed: 41, key: 'ci-read', expires: '12 Feb 2027' },
+    { id: 'codex-oscar', name: 'Codex', as: 'as Oscar Ribeiro · his laptop', who: 'oscar', kind: 'agent', group: 'Dev tools', calls: 41, online: true, icon: 'laptop', tone: 'l', sign: 'OAuth sign-in', since: '3 Nov', seen: 'now', seed: 37 },
+    { id: 'ci', name: 'CI pipeline', as: 'access key "ci-read" · read only', who: 'oscar', kind: 'key', group: 'Read only', calls: 1204, online: true, icon: 'server', tone: 'n', sign: 'Access key', since: '12 Aug', seen: 'now', seed: 41, key: 'ci-read', expires: '12 Feb 2027' },
     { id: 'cursor-ben', name: 'Cursor', as: 'as Ben Okafor · his laptop', who: 'ben', kind: 'agent', group: 'Dev tools', calls: 0, online: false, icon: 'laptop', tone: 'l', sign: 'OAuth sign-in', since: '29 Oct', seen: 'yesterday 17:40', seed: 53 },
     { id: 'digest-script', name: 'Digest script', as: 'access key "digest-read" · read only', who: 'alex', kind: 'key', group: 'Read only', calls: 3, online: false, icon: 'server', tone: 'n', sign: 'Access key', since: '1 Jul', seen: 'today 07:30', seed: 59, key: 'digest-read', expires: '1 Jan 2027' }
   ];
@@ -224,7 +224,7 @@
     var k = D.slug(id || 'claude-code-lena'); var hit = D.CLIENTS.filter(function (c) { return c.id === k || D.slug(c.name) === k || (c.key && c.key === k); })[0];
     if (hit) { return hit; }
     var name = String(id);
-    return { id: k, name: name, as: 'access key "' + k + '" · read only', who: 'omid', kind: 'key', group: 'Read only', calls: 2 + k.length, online: false, icon: 'server', tone: 'n', sign: 'Access key', since: 'last month', seen: 'yesterday', seed: 5 + k.length * 7, key: k, expires: 'in 5 months', made: true };
+    return { id: k, name: name, as: 'access key "' + k + '" · read only', who: 'oscar', kind: 'key', group: 'Read only', calls: 2 + k.length, online: false, icon: 'server', tone: 'n', sign: 'Access key', since: 'last month', seen: 'yesterday', seed: 5 + k.length * 7, key: k, expires: 'in 5 months', made: true };
   };
   D.HUBGROUPS = [
     { id: 'all', name: 'Everything', path: 'all', tools: 62, tokens: '410', mode: '3 search tools', who: 'For agents that search first', pct: 4, bg: '#1f9d6b', servers: ['cms', 'automation', 'github', 'linear', 'shop', 'files'] },
@@ -234,9 +234,9 @@
   ];
   // The live call log: one new line every 3 seconds, the same on every page.
   var CALLS = [
-    ['Claude Code', 'claude-code-lena', 'blog.read_posts', 'ok', 31], ['Editor bot', 'editor-bot', 'blog.create_post', 'ok', 88], ['Codex', 'codex-omid', 'github.open_pull_request', 'ask', 0], ['CI pipeline', 'ci', 'find_tools "open issues"', 'find', 12],
+    ['Claude Code', 'claude-code-lena', 'blog.read_posts', 'ok', 31], ['Editor bot', 'editor-bot', 'blog.create_post', 'ok', 88], ['Codex', 'codex-oscar', 'github.open_pull_request', 'ask', 0], ['CI pipeline', 'ci', 'find_tools "open issues"', 'find', 12],
     ['Claude Code', 'claude-code-lena', 'shop.refund', 'refused', 4], ['Editor bot', 'editor-bot', 'knowledge.search', 'ok', 54], ['Comment moderation', 'wf:comment-moderation', 'blog.read_comment', 'ok', 22], ['CI pipeline', 'ci', 'github.list_issues', 'ok', 240],
-    ['Claude Code', 'claude-code-lena', 'workflows.read', 'ok', 19], ['Share a published post', 'wf:share-post', 'telegram.send_message', 'ok', 180], ['Codex', 'codex-omid', 'repo.search', 'ok', 61], ['Refund helper', 'wf:refund-helper', 'shop.find_order', 'ok', 1380],
+    ['Claude Code', 'claude-code-lena', 'workflows.read', 'ok', 19], ['Share a published post', 'wf:share-post', 'telegram.send_message', 'ok', 180], ['Codex', 'codex-oscar', 'repo.search', 'ok', 61], ['Refund helper', 'wf:refund-helper', 'shop.find_order', 'ok', 1380],
     ['Editor bot', 'editor-bot', 'media.pick_image', 'ok', 47], ['CI pipeline', 'ci', 'runs.read', 'ok', 28], ['Comment moderation', 'wf:comment-moderation', 'blog.publish_comment', 'ok', 35], ['Claude Code', 'claude-code-lena', 'github.read_file', 'ok', 190]
   ];
   D.hubLog = function (T, n, filter) {
@@ -269,8 +269,8 @@
 
   // ---- memories and notes
   D.MEMS = [
-    { id: 'site', name: 'Site memory', sys: 'Built in', kind: 'Shared with the site', k: 'shared', count: '3,912 notes', used: 'Read by 61 workflows and 9 bots', who: 'everyone on mishka.tools', people: ['Lena Fischer', 'Omid Rahimi', 'Sara Nilsson'], icon: 'globe', tone: 'g' },
-    { id: 'auto', name: 'Mishka Automation', sys: 'Built in', kind: 'One project', k: 'project', count: '1,730 notes', used: 'Read by the 14 workflows of this project', who: '4 people', people: ['Omid Rahimi', 'Lena Fischer', 'Mina Park'], icon: 'flow', tone: 'l' },
+    { id: 'site', name: 'Site memory', sys: 'Built in', kind: 'Shared with the site', k: 'shared', count: '3,912 notes', used: 'Read by 61 workflows and 9 bots', who: 'everyone on mishka.tools', people: ['Lena Fischer', 'Oscar Ribeiro', 'Sara Nilsson'], icon: 'globe', tone: 'g' },
+    { id: 'auto', name: 'Mishka Automation', sys: 'Built in', kind: 'One project', k: 'project', count: '1,730 notes', used: 'Read by the 14 workflows of this project', who: '4 people', people: ['Oscar Ribeiro', 'Lena Fischer', 'Mina Park'], icon: 'flow', tone: 'l' },
     { id: 'docs', name: 'Support answers', sys: 'Mishka Documents', kind: 'One project', k: 'project', count: '318 pages', used: 'Read by 3 Support bots · read only', who: '2 people', people: ['Sara Nilsson', 'Jonas Weber'], icon: 'book', tone: 'b' },
     { id: 'mine', name: 'My notebook', sys: 'Built in', kind: 'Yours alone', k: 'mine', count: '240 notes', used: 'Read only by runs you start', who: 'only you', people: ['Lena Fischer'], icon: 'user', tone: 'a' }
   ];
@@ -289,13 +289,13 @@
     ['pricing-october', 'Pricing table, October', 'pricing-2026-10.pdf', 'Old plan names and prices. Kept for the record. A newer note replaced it on 3 November.', ['pricing'], 'Site · mishka.tools', 'site', 'file', 'old', 0, 73, 'jonas', '1 Oct'],
     ['trust-ladder', 'My notes on the Trust Ladder', 'pasted text', 'Raise autonomy from evidence: the scope, the failure modes, cases seen, a tested undo and an expiry date.', ['autonomy'], 'Yours alone', 'user', 'art', 'priv', 3, 89, 'lena', '6 Nov'],
     ['pricing-november', 'Pricing table, November', 'pricing-2026-11.pdf', 'The current plan names and prices. It replaced the October table on 3 November.', ['pricing'], 'Site · mishka.tools', 'site', 'file', 'fresh', 44, 97, 'lena', '3 Nov'],
-    ['tenancy-rules', 'Tenancy rules for extensions', 'docs.mishka.tools · saved from a link', 'Every resource carries the site id. A user of another site cannot read it.', ['cms', 'tenancy'], 'Project · Mishka Automation', 'project', 'art', 'fresh', 27, 101, 'omid', '29 Oct'],
+    ['tenancy-rules', 'Tenancy rules for extensions', 'docs.mishka.tools · saved from a link', 'Every resource carries the site id. A user of another site cannot read it.', ['cms', 'tenancy'], 'Project · Mishka Automation', 'project', 'art', 'fresh', 27, 101, 'oscar', '29 Oct'],
     ['domains-checklist', 'Domains and certificates checklist', 'Slack #ops · saved with a bookmark', 'Add the domain, wait for the certificate, then switch the default site.', ['ops', 'domains'], 'Site · mishka.tools', 'site', 'chat', 'fresh', 9, 107, 'alex', '22 Oct'],
     ['refund-lesson', 'Refunds above $100 need a person', 'lesson · learned by Refund helper from 6 decisions', 'Six cards in a row were approved only after a person checked the order. The helper now asks at $100.', ['lesson', 'commerce'], 'Run · #48,190', 'run', 'les', 'wait', 0, 113, 'sara', '10 Nov'],
     ['competitors', 'Summary of competitors.xlsx', 'competitors.xlsx · 3 sheets, 41 rows', 'Five products compared by price, hosting and plugin model. Captured today, asks to be shared with the project.', ['market'], 'Yours alone', 'user', 'file', 'wait', 0, 127, 'lena', 'today'],
-    ['voice-note-omid', 'Voice note from Omid, written out', 'Telegram · a voice message', 'The plan for the hub: one address, groups of tools, and a search tool for big lists.', ['hub', 'plan'], 'Project · Mishka Automation', 'project', 'chat', 'fresh', 6, 131, 'omid', 'today'],
+    ['voice-note-oscar', 'Voice note from Oscar, written out', 'Telegram · a voice message', 'The plan for the hub: one address, groups of tools, and a search tool for big lists.', ['hub', 'plan'], 'Project · Mishka Automation', 'project', 'chat', 'fresh', 6, 131, 'oscar', 'today'],
     ['comment-rules', 'Rules for comments on the blog', 'pasted text · approved by Lena Fischer', 'No insults, no ads, no private data. A doubtful comment is held for an editor.', ['moderation'], 'Site · mishka.tools', 'site', 'art', 'fresh', 310, 137, 'lena', '12 Sep'],
-    ['release-checklist', 'Release checklist', 'release.md · from the repository', 'Bump the version, run the full suite, tag, publish, then watch the first hour.', ['release'], 'Project · Mishka Automation', 'project', 'file', 'fresh', 12, 139, 'omid', '18 Oct']
+    ['release-checklist', 'Release checklist', 'release.md · from the repository', 'Bump the version, run the full suite, tag, publish, then watch the first hour.', ['release'], 'Project · Mishka Automation', 'project', 'file', 'fresh', 12, 139, 'oscar', '18 Oct']
   ];
   D.NOTES = NT.map(function (n) { return { id: n[0], title: n[1], src: n[2], sum: n[3], tags: n[4], scope: n[5], key: n[6], kind: n[7], state: n[8], runs: n[9], seed: n[10], by: n[11], when: n[12], known: true }; });
   D.note = function (id) {
@@ -449,7 +449,7 @@
         { tab: 0, k: 'addr', label: 'Address', kind: 'text', span: 2, req: true, ph: 'https://mcp.sentry.dev/mcp', when: { k: 'kind', in: ['out', 'wrap'] }, check: function (v) { return /^https:\/\/[^ ]+\.[^ ]+/.test(String(v)) ? '' : 'An address starts with https:// and names a host.'; }, help: 'Only https. The hub never calls an address inside your own network unless a master allows it.' },
         { tab: 0, k: 'transport', label: 'How it speaks', kind: 'select', val: 'http', when: { k: 'kind', is: 'out' }, opts: [['http', 'Streamable HTTP (recommended)'], ['sse', 'Server-sent events (older servers)']] },
         { tab: 0, k: 'spec', label: 'Address of the OpenAPI file', kind: 'text', span: 2, req: true, ph: 'https://api.example.com/openapi.json', when: { k: 'kind', is: 'wrap' } },
-        { tab: 0, k: 'machine', label: 'Machine', kind: 'select', val: 'build', when: { k: 'kind', is: 'bridge' }, opts: [['build', 'Build machine'], ['omid', 'Omid’s laptop'], ['lena', 'Lena’s MacBook']], help: 'Machines are paired on the Coding agents page.' },
+        { tab: 0, k: 'machine', label: 'Machine', kind: 'select', val: 'build', when: { k: 'kind', is: 'bridge' }, opts: [['build', 'Build machine'], ['oscar', 'Oscar’s laptop'], ['lena', 'Lena’s MacBook']], help: 'Machines are paired on the Coding agents page.' },
         { tab: 0, k: 'cmd', label: 'Command the bridge starts', kind: 'text', req: true, ph: 'npx -y @modelcontextprotocol/server-filesystem /srv/build', when: { k: 'kind', is: 'bridge' } },
         { tab: 1, k: 'auth', label: 'How callers sign in', kind: 'cards', cols: 3, val: 'oauth', opts: [['oauth', 'Each person signs in', 'OAuth. A call runs as the person who makes it.'], ['key', 'One shared key', 'Every call uses the same key, sealed on this site.'], ['none', 'No sign-in', 'For a public, read only server.']] },
         { tab: 1, k: 'i1', kind: 'info', when: { k: 'auth', is: 'oauth' }, text: 'A person signs in the first time they use a tool of this server. Until then they do not see its tools.' },
@@ -469,7 +469,7 @@
       ],
       done: function (v) { if (after) { after(v); } } };
   };
-  D.SIGNINS = { github: [['omid', '2 Sep', 'today 14:21'], ['lena', '21 Oct', 'today 14:12'], ['ben', '29 Oct', 'yesterday'], ['mina', '3 Oct', '4 days ago'], ['sara', '11 Oct', 'last week'], ['tara', '6 Nov', 'today 09:02'], ['alex', '1 Sep', 'last month']], linear: [['omid', '9 Sep', 'today 11:40'], ['ben', '29 Oct', 'yesterday'], ['tara', '6 Nov', '2 days ago'], ['lena', '2 Oct', 'last week']] };
+  D.SIGNINS = { github: [['oscar', '2 Sep', 'today 14:21'], ['lena', '21 Oct', 'today 14:12'], ['ben', '29 Oct', 'yesterday'], ['mina', '3 Oct', '4 days ago'], ['sara', '11 Oct', 'last week'], ['tara', '6 Nov', 'today 09:02'], ['alex', '1 Sep', 'last month']], linear: [['oscar', '9 Sep', 'today 11:40'], ['ben', '29 Oct', 'yesterday'], ['tara', '6 Nov', '2 days ago'], ['lena', '2 Oct', 'last week']] };
   D.noteReads = function (n) {
     var W = { 'multi-site': 'publish-post', 'house-style': 'publish-post', 'mcp-server': 'fix-an-issue', 'comment-rules': 'comment-moderation', 'pricing-november': 'refund-helper', 'tenancy-rules': 'fix-an-issue', 'release-checklist': 'changelog-writer', 'domains-checklist': 'weekly-audit' }[n.id] || 'publish-post';
     var w = D.wf(W); var ai = w.steps.filter(function (s) { return s.kind === 'ai' || s.kind === 'agent'; })[0] || w.steps[0];
