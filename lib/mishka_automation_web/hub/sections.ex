@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
     ~H"""
     <Components.dark_block
-      as="section"
+      tag="section"
       class={[dark(), "flex flex-col p-[22px]"]}
       aria-labelledby="hub-address-title"
       data-testid="hub-address"
@@ -835,7 +835,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
     ~H"""
     <Components.dark_block
-      as="section"
+      tag="section"
       class={[dark(), "min-w-0 px-5 py-[18px]"]}
       aria-labelledby="hub-calls-title"
       data-testid="hub-calls"

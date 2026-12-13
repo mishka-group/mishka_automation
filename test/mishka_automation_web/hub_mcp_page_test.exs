@@ -53,7 +53,13 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
         {:ok, view, _html} = open_hub(conn, :mcp, "read")
 
         assert has_element?(view, "h1", "Read only")
-        assert has_element?(view, "[data-testid=hub-mcp-banner][data-tone=built_in]", "Built in")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=hub-mcp-banner][data-tone=built_in]",
+                 "This page is read only"
+               )
+
         assert has_element?(view, "[data-testid=hub-mcp-tool]")
         assert has_element?(view, "[data-testid=hub-mcp-head-copy]")
         assert has_element?(view, "[data-testid=hub-mcp-head-new_key]")

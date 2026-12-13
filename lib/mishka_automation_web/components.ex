@@ -335,7 +335,7 @@ defmodule MishkaAutomationWeb.Components do
       </div>
       <div
         :if={@actions != [] or @live_held != :off}
-        class="flex max-w-full flex-none flex-wrap items-center justify-end gap-2.5"
+        class="flex max-w-full flex-none flex-wrap items-center justify-end gap-2.5 max-[640px]:w-full max-[640px]:justify-start"
       >
         <MishkaAutomationWeb.Live.switch :if={@live_held != :off} held={@live_held} />
         {render_slot(@actions)}
@@ -996,7 +996,7 @@ defmodule MishkaAutomationWeb.Components do
         {(@js && %{}) || %{"phx-value-#{@param}" => option.value}}
         data-testid={"#{@testid}-#{option.value}"}
         class={[
-          "-mb-px inline-flex cursor-pointer items-center gap-[7px] border-0 border-b-2 bg-transparent px-[13px] pt-2.5 pb-[11px] text-[13px] outline-none focus-visible:rounded-t-[7px] focus-visible:bg-[#f6f5f1]",
+          "-mb-px inline-flex cursor-pointer items-center gap-[7px] border-0 border-b-2 bg-transparent px-[13px] pt-2.5 pb-[11px] max-[640px]:min-h-11 text-[13px] outline-none focus-visible:rounded-t-[7px] focus-visible:bg-[#f6f5f1]",
           "border-transparent font-semibold text-[#6f6d68] aria-selected:border-[#5b57d6] aria-selected:font-extrabold aria-selected:text-[#17161a]"
         ]}
       >

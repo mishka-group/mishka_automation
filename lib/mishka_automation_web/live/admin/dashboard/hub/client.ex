@@ -443,7 +443,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         data-testid="hub-key-drawer"
       >
         <div :if={@new_key} class="flex flex-col gap-4">
-          <div class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+          <div class={["rounded-xl px-[13px] py-[11px]", Components.dark_block_class()]}>
             <span
               class={[Components.mono_font(), "text-[12.5px] text-[#e8e6f0] [overflow-wrap:anywhere]"]}
               data-testid="hub-key-token"

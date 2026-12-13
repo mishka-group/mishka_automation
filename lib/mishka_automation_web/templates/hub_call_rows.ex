@@ -118,7 +118,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
       data-testid="hub-call-row"
       data-outcome={@record.outcome}
       class={[
-        "flex w-full cursor-pointer gap-2.5 rounded-[7px] border-0 bg-transparent px-1.5 py-1 text-left font-[inherit] hover:bg-white/5",
+        "flex w-full cursor-pointer items-start gap-2.5 rounded-[7px] border-0 bg-transparent px-1.5 py-1 text-left font-[inherit] hover:bg-white/5",
         @new? && "mk-in"
       ]}
     >
@@ -126,7 +126,8 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
         {Cells.time_text(@record)}
       </span>
       <span
-        class={["min-w-0 flex-auto truncate", Cells.line_tone(@record)]}
+        class={["min-w-0 flex-auto [overflow-wrap:anywhere]", Cells.line_tone(@record)]}
+        title={Cells.line_text(@record)}
         data-testid="hub-call-line"
       >
         {Cells.line_text(@record)}

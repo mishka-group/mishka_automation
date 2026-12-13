@@ -452,7 +452,11 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     assigns = assign(assigns, :resource, HubCall)
 
     ~H"""
-    <section class="rounded-2xl bg-[#17161a] px-5 py-[18px] text-white" data-testid="hub-server-calls">
+    <Components.dark_block
+      tag="section"
+      class="rounded-2xl px-5 py-[18px] text-white"
+      data-testid="hub-server-calls"
+    >
       <h2 class="m-0 text-[13px] font-bold text-white">{gettext("Its calls, as they happen")}</h2>
       <p class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]">
         {gettext(
@@ -469,7 +473,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
           fixed_filters={%{tool: "outside:" <> @record.prefix <> ":"}}
         />
       </div>
-    </section>
+    </Components.dark_block>
     """
   end
 

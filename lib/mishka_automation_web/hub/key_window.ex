@@ -246,7 +246,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
     >
       <div :if={@new_key} class="flex flex-col gap-4">
         <Components.drawer_section title={gettext("Key")}>
-          <div class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+          <div class={["rounded-xl px-[13px] py-[11px]", Components.dark_block_class()]}>
             <span
               class={[
                 Components.mono_font(),

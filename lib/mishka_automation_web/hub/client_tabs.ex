@@ -208,7 +208,11 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     assigns = assign(assigns, :resource, HubCall)
 
     ~H"""
-    <section class="rounded-2xl bg-[#17161a] px-5 py-[18px] text-white" data-testid="hub-client-calls">
+    <Components.dark_block
+      tag="section"
+      class="rounded-2xl px-5 py-[18px] text-white"
+      data-testid="hub-client-calls"
+    >
       <h2 class="m-0 text-[13px] font-bold text-white">{gettext("Its calls, as they happen")}</h2>
       <p class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]">
         {gettext("Kept {$days} days. Press a line to see what it asked and how it ended.",
@@ -224,7 +228,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
           fixed_filters={%{client: @record.id}}
         />
       </div>
-    </section>
+    </Components.dark_block>
     """
   end
 
@@ -233,14 +237,14 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     ~H"""
     <section class={[card(), "flex flex-col gap-4 p-5"]} data-testid="hub-client-key">
       <Components.drawer_section title={gettext("Its key")}>
-        <div class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+        <Components.dark_block class="rounded-xl px-[13px] py-[11px]">
           <span
             class={[Components.mono_font(), "text-[13px] text-[#e8e6f0]"]}
             data-testid="hub-client-prefix"
           >
             {(@record.prefix && @record.prefix <> "…") || "—"}
           </span>
-        </div>
+        </Components.dark_block>
         <p class="m-0 mt-2 text-xs font-medium text-[#6f6d68]">
           {gettext(
             "The key was shown once, when it was made. Only its first letters can be seen now. Lost it? Rotate the key: it gets a new one and the old one stops at once."

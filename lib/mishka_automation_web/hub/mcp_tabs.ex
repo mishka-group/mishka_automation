@@ -64,11 +64,11 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Built in")}
+          {gettext("This page is read only")}
         </div>
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
           {gettext(
-            "It comes with the site, so this page is read only. Its tools and its people come from code and from each person's permissions. To limit who uses it, make an MCP of your own."
+            "It comes with the site. Its tools and its people come from code and from each person's permissions. To limit who uses it, make an MCP of your own."
           )}
         </div>
       </div>
@@ -297,12 +297,16 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
     assigns = assign(assigns, :resource, MishkaAutomation.HubCall)
 
     ~H"""
-    <section class={card()} data-testid="hub-mcp-calls-tab">
-      <.card_head
-        title={gettext("Its calls")}
-        sub={gettext("Every call through this address, as it happens. The log keeps 30 days.")}
-      />
-      <div class="px-5 pb-4">
+    <Components.dark_block
+      tag="section"
+      class="rounded-2xl px-5 py-[18px] text-white"
+      data-testid="hub-mcp-calls-tab"
+    >
+      <h2 class="m-0 text-[13px] font-bold text-white">{gettext("Its calls")}</h2>
+      <p class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]">
+        {gettext("Every call through this address, as it happens. The log keeps 30 days.")}
+      </p>
+      <div class="mt-3">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
           id="hub-mcp-calls"
@@ -311,7 +315,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
           fixed_filters={%{group: @record.key}}
         />
       </div>
-    </section>
+    </Components.dark_block>
     """
   end
 

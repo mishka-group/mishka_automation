@@ -335,7 +335,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         </div>
         <div
           :if={@result}
-          class="mk-in mt-2.5 rounded-[10px] bg-[#17161a] px-3 py-2.5"
+          class={["mk-in mt-2.5 rounded-[10px] px-3 py-2.5", Components.dark_block_class()]}
           data-testid="hub-tryout-result"
           data-tone={@result.tone}
         >
