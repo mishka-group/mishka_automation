@@ -213,7 +213,20 @@ defmodule MishkaAutomation.Hub.CallTest do
       end
 
       assert row.args["name"] == "Kept_one"
-      assert row.pending == args
+      assert %{"sealed" => sealed} = row.pending
+
+      assert MishkaCmsCore.Settings.open(sealed, "mishka_automation hub pending call") =~
+               "Kept_one"
+
+      refute inspect(row.pending, limit: :infinity) =~ ~r/hunter2|SHOULD-BE-REDACTED|abc123/
+
+      stored =
+        MishkaAutomation.Repo.query!(
+          "SELECT pending::text FROM mishka_automation_hub_calls WHERE id = $1",
+          [Ecto.UUID.dump!(call_id)]
+        )
+
+      refute inspect(stored.rows) =~ ~r/hunter2|SHOULD-BE-REDACTED|abc123|Kept_one/
 
       assert_receive %Phoenix.Socket.Broadcast{event: "log", payload: payload}
       refute inspect(payload) =~ ~r/hunter2|SHOULD-BE-REDACTED|abc123/
@@ -222,6 +235,20 @@ defmodule MishkaAutomation.Hub.CallTest do
         Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.staff)
 
       assert {:ok, %{"name" => "Kept_one"}} = Call.status(caller(ctx), call_id)
+    end
+
+    test "an approved call passes the checks again, as they stand when it runs", ctx do
+      {call_id, card} = asked!(ctx, "blocked")
+      :ok = plug_in("hub:checks", HubRefusingCheck)
+
+      {:ok, _answered} =
+        Scope.update(card, :answer, %{answer: %{"answer" => "approved"}}, ctx.staff)
+
+      assert {:refused, {:check, "This name is blocked on this site."}} =
+               Call.status(caller(ctx), call_id)
+
+      assert projects(ctx) == []
+      assert {:done, :refused} = Call.status(caller(ctx), call_id)
     end
 
     test "a no ends the call refused and nothing runs", ctx do

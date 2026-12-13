@@ -12,7 +12,7 @@ defmodule MishkaAutomation.HubCall do
       `rejected`, `expired`), `:failed` (the action answered an error).
     * `args` and `answer` keep only what `MishkaCmsCore.Agent.Redactor.evidence/1` lets a receipt
       hold: short identifier-like values, never a title, a body or a secret.
-    * `pending`: the clear arguments of a call that asked first, kept only until it runs (private,
+    * `pending`: the arguments of a call that asked first, sealed, kept only until it runs (private,
       never shown, never sent on a PubSub message), then cleared. `ran_at` is set once, by the
       atomic `:claim`, so an approved call runs once however many times it is asked about.
 
@@ -175,7 +175,7 @@ defmodule MishkaAutomation.HubCall do
 
     attribute :pending, :map do
       sensitive? true
-      description "The clear arguments of an asked call, until it runs."
+      description "The arguments of an asked call, sealed, until it runs."
     end
 
     attribute :ran_at, :utc_datetime_usec, public?: true

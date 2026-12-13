@@ -31,7 +31,9 @@ defmodule MishkaAutomation.Hub.Call do
        nil}` and may set `refused` to a sentence; `{:refused, {:check, sentence}}`.
     5. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
        :open_hub`) and the call answers at once with `{:asked, …}`. `status/2` (the
-       `decision_status` tool) reads it; approved, the call runs then, once.
+       `decision_status` tool) reads it; approved, the call runs then, once, after the catalogue,
+       Never and the checks are asked again as they stand then. Its clear arguments wait sealed
+       in the row (`MishkaCmsCore.Settings.seal/2`), so a copy of the database holds none of them.
     6. **The action** runs as the Ash AI tool `describe_tool` described
        (`MishkaAutomation.Hub.Tool.ash_tool/1`, `AshAi.Tools.execute/4`), so a call takes exactly
        the arguments its schema names: the inputs under `"input"`, a record to change by its
@@ -66,11 +68,13 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.StepType.ToolCall
   alias MishkaCmsCore.Agent.Redactor
   alias MishkaCmsCore.Runtime.States.RateLimitState
+  alias MishkaCmsCore.Settings
   alias MishkaInstaller.Event.Hook
 
   @event [:mishka_cms, :automation_hub, :call]
   @window :timer.minutes(1)
   @limit 20
+  @pending_salt "mishka_automation hub pending call"
 
   @type refusal ::
           :not_found
@@ -398,8 +402,11 @@ defmodule MishkaAutomation.Hub.Call do
     started = System.monotonic_time()
 
     with {:ok, claimed} <- claim(call),
-         {:ok, tool} <- found(caller, call.tool) do
-      {outcome, answer, kept} = executed(caller, tool, claimed.pending || %{})
+         {:ok, tool} <- found(caller, call.tool),
+         args = opened(claimed.pending),
+         {:ok, _choice} <- allowed(caller, tool),
+         :ok <- checked(caller, tool, args) do
+      {outcome, answer, kept} = executed(caller, tool, args)
       settle(claimed, outcome, nil, kept, started)
       answer
     else
@@ -457,7 +464,7 @@ defmodule MishkaAutomation.Hub.Call do
         args: kept(Map.get(facts, :args, %{})),
         answer: Redactor.evidence(Map.get(facts, :answer, %{})),
         card_id: Map.get(facts, :card_id),
-        pending: Map.get(facts, :pending)
+        pending: sealed(Map.get(facts, :pending))
       },
       tenant: caller.site_id,
       authorize?: false
@@ -489,6 +496,24 @@ defmodule MishkaAutomation.Hub.Call do
     do: args |> Map.delete("input") |> Map.to_list() |> Kernel.++(Map.to_list(input))
 
   defp flat(args), do: Map.to_list(args)
+
+  # The clear arguments of an asked call wait sealed (`MishkaCmsCore.Settings.seal/2`), so a copy
+  # of the database holds none of them; they are opened once, when the approved call runs.
+  defp sealed(%{} = args),
+    do: %{"sealed" => args |> Jason.encode!() |> Settings.seal(@pending_salt)}
+
+  defp sealed(_none), do: nil
+
+  defp opened(%{"sealed" => sealed}) do
+    with text when is_binary(text) <- Settings.open(sealed, @pending_salt),
+         {:ok, %{} = args} <- Jason.decode(text) do
+      args
+    else
+      _unreadable -> %{}
+    end
+  end
+
+  defp opened(_none), do: %{}
 
   defp ms(nil), do: nil
 
