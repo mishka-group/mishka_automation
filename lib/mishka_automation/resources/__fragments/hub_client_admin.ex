@@ -50,8 +50,6 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
-  require Ash.Query
-
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Preparations.HubClientRows
@@ -375,11 +373,6 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       end
 
       filters do
-        filter :group, :text do
-          visible false
-          apply fn query, value, _assigns -> Ash.Query.filter(query, group == ^value) end
-        end
-
         filter :person, :text do
           visible false
 

@@ -456,32 +456,35 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   end
 
   @doc """
-  The tool groups of `site_id` as a key form's choice cards: the groups in code, then the MCPs the
-  site made (#188), each with its count of tools; one read of the site's MCPs, none with no site.
+  The tool groups of `site_id` as a key form's choices: the groups in code, then the MCPs the site
+  made (#188), each with its count of tools. A group in code counts the tools it holds that are on
+  for the site (`MishkaAutomation.Hub.Catalog.on_site/2`), as the hub page counts them; a made MCP
+  its picks. One read of the site's MCPs and the site's tool settings; none with no site.
   """
   @spec group_options(String.t() | nil) :: [keyword()]
   def group_options(site_id \\ nil) do
-    built_in =
-      for group <- groups() do
-        [
-          label: gettext("{$group} · {$count} tools", group: group.label, count: group.tools),
-          value: group.key,
-          description: group.summary
-        ]
-      end
+    tools = Catalog.on_site(Catalog.tools(), site_id)
 
-    built_in ++ for(group <- made(site_id), do: made_option(group))
+    for group <- Catalog.groups(site_id), do: group_option(group, tools)
   end
 
-  defp made(nil), do: []
-  defp made(site_id), do: site_id |> Catalog.groups() |> Enum.filter(&Group.made?/1)
+  defp group_option(group, tools) do
+    {label, summary, count} =
+      case Group.made?(group) do
+        true ->
+          {group.label, group.summary, length(group.tools)}
 
-  defp made_option(group),
-    do: [
-      label: gettext("{$group} · {$count} tools", group: group.label, count: length(group.tools)),
+        false ->
+          {words(group.label), group.summary && words(group.summary),
+           Enum.count(tools, &Group.holds?(group, &1))}
+      end
+
+    [
+      label: gettext("{$group} · {$count} tools", group: label, count: count),
       value: group.key,
-      description: group.summary
+      description: summary
     ]
+  end
 
   @doc "The tool groups as the server form's choices."
   @spec server_group_options() :: [{String.t(), String.t()}]
