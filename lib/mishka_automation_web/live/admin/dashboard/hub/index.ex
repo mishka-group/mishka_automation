@@ -53,7 +53,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   Live: it follows the site's clients and calls (`MishkaAutomation.Topics.hub/1`): a new key or
   call slides into its table, and the numbers are read again once for a burst of changes. The
-  Live button of the head holds them.
+  Live button of the head holds them. A tool turned off or set to Never on the site reads the
+  counts again too.
 
   When the page's facts cannot be read, each section drawn only from them (the address card, Tool
   groups, Servers behind the hub, the workflows and Try it) says so with Try again, which reads
@@ -83,6 +84,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubCall, HubClient, HubMcp, HubServer, Topics}
+  alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, McpWindow, Sections}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -124,9 +126,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:ok, new_socket}
   end
 
-  @doc "What the page follows for `site_id`: its clients, calls and servers, and its MCPs."
+  @doc """
+  What the page follows for `site_id`: its clients, calls and servers, its MCPs, and its tool
+  settings (`MishkaAutomation.Settings.StandIns.topics/1`), so a tool turned off or set to Never
+  leaves the counts at once.
+  """
   @spec hub_topics(String.t() | nil) :: [String.t()]
-  def hub_topics(site_id), do: Topics.hub(site_id) ++ Topics.hub_mcps(site_id)
+  def hub_topics(site_id),
+    do: Topics.hub(site_id) ++ Topics.hub_mcps(site_id) ++ StandIns.topics(site_id)
 
   @doc """
   The sections of the page for `context`: the `:panel` parts of `automation.hub`, as the plugins of
@@ -366,6 +373,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_soon/1)}
+
+  def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
+    do: {:noreply, LivePage.soon(socket, &read_facts/1)}
 
   def handle_info(_message, socket), do: {:noreply, socket}
 

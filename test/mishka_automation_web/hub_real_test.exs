@@ -287,6 +287,29 @@ defmodule MishkaAutomationWeb.HubRealTest do
       assert text(library, "[data-testid=library-tools-held]") =~ "2 more are listed"
     end
 
+    test "a tool set to Never while the hub is open is held back on its server row at once",
+         ctx do
+      {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
+      row = ~s([data-testid=hub-server-row][data-server="Mishka CMS"])
+      assert text(hub, row <> " [data-testid=hub-server-held-back]") =~ "2 turned off"
+
+      third =
+        Catalog.tools()
+        |> Enum.filter(&(&1.source == "Mishka CMS"))
+        |> Enum.map(& &1.name)
+        |> Enum.reject(&(&1 in [ctx.off, ctx.never]))
+        |> hd()
+
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      {:ok, _} = StandIns.set_tool_policy(admin, ctx.site.id, Tools.of(third), :never)
+      render(hub)
+      render_async(hub)
+
+      assert text(hub, row <> " [data-testid=hub-server-held-back]") =~ "3 turned off"
+    end
+
     test "a group's tools and its cost are the same list the person is handed", ctx do
       {:ok, %{groups: groups, findable: findable}} =
         Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
