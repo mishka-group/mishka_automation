@@ -17,7 +17,7 @@ defmodule MishkaAutomation.Hub.Message do
 
   | Part | Takes | Refused |
   |---|---|---|
-  | the message | `jsonrpc` (`"2.0"`), `id` (text up to #{256} letters, or a number), `method` (up to #{128} letters), `params`; a client's answer: `result` or `error` | any other key |
+  | the message | `jsonrpc` (`"2.0"`), `id` (text up to #{256} letters, or a number), `method` (up to #{128} letters), `params`; a client's answer: `result` or `error` | any other key, and a message with neither `method` nor `result` or `error` ("method is missing.", `-32600`) |
   | `initialize` | `protocolVersion`, `capabilities`, `clientInfo` (all three required), `_meta` | any other key |
   | `ping` | `_meta` | any other key |
   | `tools/list` | `cursor` (up to #{1024} letters), `_meta` | any other key |
@@ -269,6 +269,13 @@ defmodule MishkaAutomation.Hub.Message do
 
   @doc false
   def check_params(attrs) do
+    case Enum.find([:method, :result, :error], &Map.get(attrs, &1)) do
+      nil -> {:error, [%{field: :method, action: :required_fields}]}
+      _named -> params_checked(attrs)
+    end
+  end
+
+  defp params_checked(attrs) do
     with {:ok, shape} <- shape(Map.get(attrs, :method)),
          {:ok, params} <- params(Map.get(attrs, :params)),
          {:error, errors} <- shape.builder(params) do

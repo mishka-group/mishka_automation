@@ -168,6 +168,17 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       assert calls(ctx) == []
     end
 
+    test "a message with no method is 400 with id null, one warning and no row", ctx do
+      {conn, log} =
+        with_log(fn -> post_mcp(ctx.token, %{"jsonrpc" => "2.0", "params" => %{}}) end)
+
+      assert %{"id" => nil, "error" => %{"code" => -32_600, "message" => "method is missing."}} =
+               json_response(conn, 400)
+
+      assert log |> String.split("MCP message refused: method is missing.") |> length() == 2
+      assert calls(ctx) == []
+    end
+
     test "a params key a method does not take is -32602", ctx do
       conn = post_mcp(ctx.token, rpc("tools/call", %{"name" => "find_tools", "limit" => 5}))
 

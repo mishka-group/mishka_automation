@@ -211,6 +211,21 @@ defmodule MishkaAutomation.Hub.MessageTest do
                Message.check(request("ping", nil, String.duplicate("i", 257)))
     end
 
+    test "a message with no method, and not a client's answer, is -32600 with its id" do
+      assert {:refused, 7, -32_600, "method is missing."} =
+               Message.check(%{"jsonrpc" => "2.0", "id" => 7})
+
+      assert {:refused, nil, -32_600, "method is missing."} =
+               Message.check(%{"jsonrpc" => "2.0", "params" => %{}})
+
+      assert {:refused, 2, -32_600, "method is missing."} =
+               Message.check(%{
+                 "_json" => [request("ping", nil), %{"jsonrpc" => "2.0", "id" => 2}]
+               })
+
+      assert Message.check(%{"jsonrpc" => "2.0", "id" => 9, "error" => %{"code" => 1}}) == :ok
+    end
+
     test "a body that is not one object, and a batch of none or too many" do
       assert {:refused, nil, -32_600, _sentence} = Message.check(%{"_json" => "text"})
       assert {:refused, nil, -32_600, _sentence} = Message.check(%{"_json" => []})
