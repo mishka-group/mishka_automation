@@ -178,7 +178,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
       assert %{"status" => "asked"} =
                ctx.searcher |> mcp(tool("decision_status", %{"call" => call})) |> answer()
 
-      assert %{"status" => "refused", "reason" => "call_not_found", "message" => message} =
+      assert %{"errors" => [%{"code" => "call_not_found", "message" => message}]} =
                ctx.searcher
                |> mcp(tool("decision_status", %{"call" => Ecto.UUID.generate()}))
                |> answer()
@@ -209,7 +209,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
             tool("decision_status", %{"call" => Ecto.UUID.generate()}),
             tool("lua_docs", %{})
           ] do
-        assert %{"status" => "refused", "reason" => "slow_down", "wait_ms" => ms} =
+        assert %{"class" => "forbidden", "errors" => [%{"code" => "slow_down", "wait_ms" => ms}]} =
                  looping |> mcp(request) |> answer()
 
         assert ms in 1..60_000
@@ -492,7 +492,7 @@ defmodule MishkaAutomationWeb.HubServerTest do
                |> mcp("/mcp/dev", tool("hub_test__project__create", %{"name" => "By name"}))
                |> answer()
 
-      assert %{"status" => "refused", "reason" => "not_found"} =
+      assert %{"errors" => [%{"code" => "not_found"}]} =
                ctx.key
                |> mcp("/mcp/dev", tool("hub_test__project__forged", %{"name" => "No"}))
                |> answer()

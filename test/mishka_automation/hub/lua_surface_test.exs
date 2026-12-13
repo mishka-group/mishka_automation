@@ -88,7 +88,7 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
       assert %{"topic" => "sites", "text" => staff_text} = lua_docs(staff(ctx), "sites")
       assert master_text != staff_text
 
-      assert %{"status" => "refused", "reason" => "not_found", "message" => _hint} =
+      assert %{"errors" => [%{"code" => "not_found", "message" => _hint}]} =
                lua_docs(staff(ctx), "cms.nothing_here")
     end
 
@@ -166,7 +166,7 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
             "return cms.hub_ledger.entry:read{}",
             "return cms.hub_ledger.entry.read({}, {})"
           ],
-          do: assert(%{"status" => "failed", "reason" => "script"} = lua_eval(staff(ctx), code))
+          do: assert(%{"errors" => [%{"code" => "script"}]} = lua_eval(staff(ctx), code))
     end
 
     test "the caller's calls a minute hold: past them a namespace call answers slow_down", ctx do
@@ -219,12 +219,12 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
       |> assert_error_code("person")
 
       say.(staff(ctx), ~S|cms.hub_ledger.entry.create{ input = { status = "draft" } }|)
-      |> assert_error_code("failed")
-      |> then(&assert(&1["class"] == "unknown"))
+      |> assert_error_code("required")
+      |> then(&assert(%{"class" => "invalid", "errors" => [%{"fields" => ["title"]}]} = &1))
     end
 
     test "assert(...) raises a refusal, so the script fails there", ctx do
-      assert %{"status" => "failed", "reason" => "script", "calls" => [%{"status" => "refused"}]} =
+      assert %{"errors" => [%{"code" => "script"}], "calls" => [%{"status" => "refused"}]} =
                lua_eval(staff(ctx), ~S|return assert(hub.call("hub_ledger:nope:read", {}))|)
     end
   end
@@ -268,13 +268,13 @@ defmodule MishkaAutomation.Hub.LuaSurfaceTest do
                return n
                """)
 
-      assert %{"status" => "failed", "reason" => "time"} =
+      assert %{"errors" => [%{"code" => "time"}]} =
                lua_eval(staff(ctx), "while true do end")
 
-      assert %{"status" => "failed", "reason" => "memory"} =
+      assert %{"errors" => [%{"code" => "memory"}]} =
                lua_eval(staff(ctx), "return string.rep('x', 64 * 1024 * 1024)")
 
-      assert %{"status" => "failed", "reason" => "script"} =
+      assert %{"errors" => [%{"code" => "script"}]} =
                lua_eval(staff(ctx), ~S"""
                local function deeper(n) return 1 + deeper(n + 1) end
                return deeper(1)

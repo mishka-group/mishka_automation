@@ -98,22 +98,28 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
       case name in offered do
         true ->
           assert described["status"] == "ok"
-          assert called["status"] in ["ok", "asked", "failed"]
+
+          assert Map.get(called, "status", called["class"]) in [
+                   "ok",
+                   "asked",
+                   "invalid",
+                   "unknown"
+                 ]
 
         false ->
-          assert described["status"] == "refused"
-          assert called["status"] == "refused"
+          assert described["class"] == "not_found"
+          assert called["class"] in ["not_found", "forbidden"]
       end
     end
   end
 
   test "a tool kept for a person answers its line; Never answers not_found", ctx do
-    assert %{"status" => "refused", "reason" => "person", "message" => message} =
+    assert %{"errors" => [%{"code" => "person", "message" => message}]} =
              tool_call(ctx.token, "call_tool", %{"name" => "hub_test:project:create"})
 
     assert message =~ "Add a project"
 
-    assert %{"status" => "refused", "reason" => "not_found"} =
+    assert %{"errors" => [%{"code" => "not_found"}]} =
              tool_call(ctx.token, "call_tool", %{"name" => "workflows.read"})
   end
 
@@ -121,7 +127,7 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
     person = create_user_with_permissions!([@workflow], site_id: ctx.site.id)
     theirs = hub_key!(group: "rules", user_id: person.id, actor: ctx.admin, tenant: ctx.site.id)
 
-    assert %{"status" => "refused", "reason" => "not_found"} =
+    assert %{"errors" => [%{"code" => "not_found"}]} =
              tool_call(theirs.__metadata__.token, "call_tool", %{
                "name" => "hub_test:project:create"
              })

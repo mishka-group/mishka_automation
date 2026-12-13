@@ -114,6 +114,50 @@ defmodule MishkaAutomation.Hub.Strict do
 
   defp keys(flat, action), do: for({key, ^action, _said, _rules} <- flat, do: key)
 
+  @doc """
+  guarded_struct's `errors` of `shape` as the error table holds them
+  (`MishkaAutomation.Hub.Error.input/3`), in the order `sentence/3` says them: each
+  `{code, keys, sentence}`, the keys it refused under `where` with one sentence. Unknown keys are
+  `unknown_key`, missing ones `required`; a wrong value is `too_long` or `too_short` (a text or
+  a list over its bound, or a map too big), `out_of_range` (a number) or `invalid_value`.
+
+      Strict.errors(nil, [%{field: "status", action: :authorized_fields}])
+      #=> [{"unknown_key", ["status"], "status is not taken here."}]
+  """
+  @spec errors(module() | nil, [map()], String.t()) :: [{String.t(), [String.t()], String.t()}]
+  def errors(shape, errors, where \\ "") when is_list(errors) do
+    flat = flattened(errors, where, shape)
+
+    [
+      {"unknown_key", keys(flat, :authorized_fields), gettext_noop("{$keys} is not taken here.")},
+      {"required", keys(flat, :required_fields), gettext_noop("{$keys} is missing.")}
+    ]
+    |> Enum.flat_map(fn
+      {_code, [], _message} -> []
+      {code, keys, message} -> [{code, Enum.uniq(keys), keyed(keys, message)}]
+    end)
+    |> Kernel.++(
+      flat
+      |> Enum.reject(&(elem(&1, 1) in [:authorized_fields, :required_fields]))
+      |> Enum.uniq_by(&elem(&1, 0))
+      |> Enum.take(@names)
+      |> Enum.map(&{wrong_code(&1), [elem(&1, 0)], wrong(&1)})
+    )
+  end
+
+  defp wrong_code({_key, action, _said, _rules}) when is_map_key(@bounds, action), do: "too_long"
+
+  defp wrong_code({_key, action, _said, rules}) when action in [:integer, :min_len, :max_len] do
+    case {rules(rules), action} do
+      {{:number, _least, _most}, _action} -> "out_of_range"
+      {_text_or_list, :max_len} -> "too_long"
+      {_text_or_list, :min_len} -> "too_short"
+      _other -> "invalid_value"
+    end
+  end
+
+  defp wrong_code(_value), do: "invalid_value"
+
   @typedoc "What a refused input did wrong, see `kind/2`."
   @type kind :: :unknown | :value | :long
 

@@ -8,21 +8,24 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   context (`:hub_caller`) and asks `MishkaAutomation.Hub.Catalog` or `MishkaAutomation.Hub.Call`.
   Each one counts against the caller's calls a minute (`MishkaAutomation.Hub.Call.room/2`), so a
   client in a tight loop of `find_tools` is told to wait as one of `call_tool` is.
-  Every answer is a map with a `"status"`: `ok`, `asked`, `done`, `refused` or `failed`. A call
-  whose input the tool does not take (`{:refused, {:invalid, sentence}}` of
-  `MishkaAutomation.Hub.Call.run/4`) is the action's error instead,
+  An answer that ran is a map with a `"status"`: `ok`, `asked` (a person decides first; its
+  `"call"` is the id `decision_status` takes) or `done`. Anything the door did not run, and an
+  action or a script that failed, is the action's error instead,
   `MishkaAutomation.Hub.Strict.Refused`, which Ash AI answers as a tool error (`isError: true`)
-  whose text is the sentence, as it answers a fixed tool's own input it refused.
+  whose text is the error table's JSON (`MishkaAutomation.Hub.Error`, ADR 0030): its `class`
+  and, for each error, a stable `code`, the `fields` it is about and one sentence, the same table
+  a Lua script gets (#201):
 
-  A refusal of a tool that is not open to the caller here (`"reason": "not_found"`) says where its
-  tools are, by how its group lists them (`MishkaAutomation.Hub.Group`'s `mode`): in `:search`
-  mode find them with `find_tools`; in `:full` mode, which lists no `find_tools`, they are the
-  ones `tools/list` names, read with `describe_tool`. A full group's list over its budget
-  (`MishkaAutomation.Hub.Protocol.Full.budget/0`) names only the fixed tools, and `find_tools`
-  says so in a `"message"` beside the tools it found.
+      {"class": "invalid", "errors": [{"code": "required", "fields": ["title"], "message": "Title is required."}]}
 
-  A call that sends `site` from a site user is refused with `"reason": "site"` and a sentence
-  (ADR 0027).
+  A refusal of a tool that is not open to the caller here (code `not_found`) says where its tools
+  are, by how its group lists them (`MishkaAutomation.Hub.Group`'s `mode`): in `:search` mode
+  find them with `find_tools`; in `:full` mode they are the ones `tools/list` names, read with
+  `describe_tool`, or found with `find_tools` when the list over its budget
+  (`MishkaAutomation.Hub.Protocol.Full.budget/0`) names only the fixed tools, as `find_tools`
+  says in a `"message"` beside the tools it found.
+
+  A call that sends `site` from a site user is refused with code `site` (ADR 0027).
   """
 
   use Ash.Resource.Actions.Implementation
@@ -46,7 +49,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   def run(input, opts, context) do
     case caller(context) do
       %Caller{} = caller ->
-        opts[:op] |> counted(caller, input.arguments) |> hinted(caller) |> done()
+        opts[:op] |> counted(caller, input.arguments) |> hinted(opts[:op], caller) |> done()
 
       nil ->
         {:error, Ash.Error.Forbidden.exception([])}
@@ -63,7 +66,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
       {:ok, name} ->
         case Call.room(caller, name) do
           :ok -> answer(op, caller, arguments)
-          {:refused, reason} -> refused(reason)
+          {:refused, reason} -> Refused.of({:refused, reason})
         end
 
       :error ->
@@ -82,7 +85,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
         Map.merge(%{"status" => "ok"}, described(caller, tool))
 
       {:error, :not_found} ->
-        refused(:not_found)
+        Refused.of({:refused, :not_found})
     end
   end
 
@@ -101,21 +104,21 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
     case DoorInput.check(:lua_docs, asked) do
       :ok -> caller |> Docs.answer(asked[:name], asked[:search]) |> documented()
-      {:error, _kind, sentence} -> Refused.exception(sentence: sentence)
+      {:error, _kind, refused} -> refused
     end
   end
 
   defp answer(:lua_eval, caller, %{script: script}), do: caller |> CodeMode.eval(script) |> ran()
 
   defp documented({:refused, :not_found}),
-    do: %{
-      "status" => "refused",
-      "reason" => "not_found",
-      "message" =>
+    do:
+      refusal(
+        "not_found",
+        "not_found",
         gettext(
           "No tool, namespace or topic of this name is open to you here. Call lua_docs with no argument for the index, or with search."
         )
-    }
+      )
 
   defp documented(answer), do: answer
 
@@ -171,22 +174,20 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
         )
     }
 
-  defp ran({:failed, %{reason: reason, message: message, calls: calls}}),
-    do: %{
-      "status" => "failed",
-      "reason" => to_string(reason),
-      "message" => message,
-      "calls" => calls
-    }
+  # A script that failed: the class by what stopped it, and the calls it made before.
+  defp ran({:failed, %{reason: reason, message: message, calls: calls}}) do
+    %Refused{table: table} = refused = refusal(stopped(reason), to_string(reason), message)
+    %{refused | table: Map.put(table, "calls", calls)}
+  end
 
   defp ran({:refused, :off}),
-    do: %{
-      "status" => "refused",
-      "reason" => "off",
-      "message" => gettext("Lua scripts are turned off on this site.")
-    }
+    do: refusal("forbidden", "off", gettext("Lua scripts are turned off on this site."))
 
-  defp ran({:refused, reason}), do: refused(reason)
+  defp ran({:refused, reason}), do: Refused.of({:refused, reason})
+
+  defp stopped(reason) when reason in [:compile, :script], do: "invalid"
+  defp stopped(reason) when reason in [:memory, :time, :refused], do: "forbidden"
+  defp stopped(_crashed), do: "unknown"
 
   defp said({:ok, result}), do: %{"status" => "ok", "result" => result}
 
@@ -200,49 +201,41 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     }
 
   defp said({:done, outcome}), do: %{"status" => "done", "outcome" => to_string(outcome)}
-  defp said({:failed, message}), do: %{"status" => "failed", "message" => message}
-  defp said({:refused, {:invalid, sentence}}), do: Refused.exception(sentence: sentence)
-  defp said({:refused, reason}), do: refused(reason)
 
-  defp refused({:slow_down, ms}),
-    do: %{
-      "status" => "refused",
-      "reason" => "slow_down",
-      "wait_ms" => ms,
-      "message" => gettext("Too many calls this minute. Wait and try again.")
-    }
-
-  defp refused({:check, sentence}),
-    do: %{"status" => "refused", "reason" => "check", "message" => sentence}
-
-  defp refused({:person, sentence}),
-    do: %{"status" => "refused", "reason" => "person", "message" => sentence}
-
-  defp refused(:not_found), do: %{"status" => "refused", "reason" => "not_found"}
-
-  defp refused(:site),
-    do: %{
-      "status" => "refused",
-      "reason" => "site",
-      "message" => gettext("Only a master names a site. Leave site out: you act on this site.")
-    }
-
-  defp refused(:call_not_found),
-    do: %{
-      "status" => "refused",
-      "reason" => "call_not_found",
-      "message" =>
+  defp said({:refused, :call_not_found}),
+    do:
+      refusal(
+        "not_found",
+        "call_not_found",
         gettext("No call of this id is yours here. Use the call id call_tool answered.")
-    }
+      )
 
-  defp refused(reason), do: %{"status" => "refused", "reason" => to_string(reason)}
+  defp said(not_run), do: Refused.of(not_run)
+
+  defp refusal(class, code, sentence),
+    do:
+      Refused.table(%{
+        "class" => class,
+        "errors" => [%{"code" => code, "fields" => [], "message" => sentence}]
+      })
 
   # A tool not found here: where the caller's tools are, by how its group lists them.
-  defp hinted(%{"reason" => "not_found"} = answer, caller)
-       when not is_map_key(answer, "message"),
-       do: Map.put(answer, "message", not_found(listing(caller)))
+  defp hinted(
+         %Refused{table: %{"errors" => [%{"code" => "not_found"} = error]} = table} = refused,
+         op,
+         caller
+       )
+       when op in [:describe, :call] do
+    sentence = not_found(listing(caller))
 
-  defp hinted(answer, _caller), do: answer
+    %{
+      refused
+      | table: %{table | "errors" => [%{error | "message" => sentence}]},
+        sentence: sentence
+    }
+  end
+
+  defp hinted(answer, _op, _caller), do: answer
 
   defp not_found(:full),
     do:

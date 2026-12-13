@@ -24,8 +24,9 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
       `call_tool` and `describe_tool` take a tool's wire name as well as its real name; a fixed
       tool's arguments are checked first (`MishkaAutomation.Hub.DoorInput.check/3`), and a key it
       does not take, a wrong type or a text over #{200} letters is a tool error (`isError: true`)
-      whose only text is one sentence, counted in the MCP's minute as refused, and so is an own
-      tool's input the door refuses (`MishkaAutomation.Hub.Call.run/4`'s `{:invalid, sentence}`);
+      counted in the MCP's minute as refused, and so is anything else the door does not run or
+      that fails: its text and its `structuredContent` the error table
+      (`MishkaAutomation.Hub.Error`, a code and the fields of each error, one sentence each);
       `decision_status`, `lua_docs` and `lua_eval` are not here, and a name that is no tool of the
       list goes to the door as it came, which refuses it as `not_found`;
     * any other method is the JSON-RPC error `-32601`.
@@ -35,7 +36,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
 
   @behaviour MishkaAutomation.Hub.Protocol
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DoorInput, Message, Open, Strict}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DoorInput, Error, Message, Open, Strict}
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.Hub.Strict.Refused
   alias MishkaAutomation.HubDoor
@@ -132,10 +133,10 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
         :ok ->
           ran(name, arguments, caller)
 
-        {:error, kind, sentence} ->
+        {:error, kind, %Refused{sentence: sentence} = refused} ->
           Strict.warn("open " <> name, sentence, %{site_id: caller.site_id, group: caller.group})
           Call.refused_input(caller, name, kind, sentence)
-          %Refused{sentence: sentence}
+          refused
       end
 
     result(conn, id, tool_result(answer))
@@ -149,15 +150,24 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     new_conn
   end
 
-  # Input a tool does not take is a tool error whose only text is the sentence, as the signed-in
-  # door answers it; any other answer is the door's map, an error when it was refused or failed.
-  defp tool_result(%Refused{sentence: sentence}),
-    do: %{"content" => [%{"type" => "text", "text" => sentence}], "isError" => true}
+  # Anything the door did not run is a tool error whose text is the error table's JSON, as the
+  # signed-in door answers it, with the table as its structured content; any other answer is the
+  # door's map.
+  defp tool_result(%Refused{} = refused) do
+    table = Refused.table_of(refused)
+
+    %{
+      "content" => [%{"type" => "text", "text" => Error.text(table)}],
+      "structuredContent" => table,
+      "isError" => true
+    }
+  end
 
   defp tool_result(answer),
     do: %{
       "content" => [%{"type" => "text", "text" => JSON.encode!(answer)}],
-      "isError" => answer["status"] in ["refused", "failed"]
+      "structuredContent" => answer,
+      "isError" => false
     }
 
   defp ran(name, arguments, caller) do
@@ -202,7 +212,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     |> case do
       {:ok, answer} -> answer
       {:error, %{errors: [%Refused{} = refused | _rest]}} -> refused
-      {:error, _error} -> %{"status" => "refused", "reason" => "not_found"}
+      {:error, _error} -> Refused.of({:refused, :not_found})
     end
   end
 

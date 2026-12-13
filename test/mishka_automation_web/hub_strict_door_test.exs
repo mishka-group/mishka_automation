@@ -9,8 +9,9 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
   messages pass; a key the spec does not name, a batch on a protocol that has none, a fixed
   tool's argument beside `input`, a key beside a tool's `input` and a body too big are refused
   with one sentence, logged once, and nothing runs; a stranger with no key is still a 401, before
-  the body is read. Every refusal of a tool's input is a tool error (`isError: true`, the
-  sentence its only text) and one `refused` row that keeps the sentence, counted against the
+  the body is read. Every refusal of a tool's input is a tool error (`isError: true`, its text
+  the error table of `MishkaAutomation.Hub.Error`, class `invalid`, one sentence an error) and
+  one `refused` row that keeps the sentence, counted against the
   key's calls a minute; a refusal of the message itself (`400`, `413`) leaves no row (ADR 0025).
   """
   # serve_localhost!/1 caches the master site for the whole node, and the tools are global plugins.
@@ -94,10 +95,15 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
 
   defp calls(ctx), do: Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
 
-  defp refused_text(conn) do
+  # A refusal is a tool error whose text is the error table: class invalid, one sentence each.
+  defp refused_table(conn) do
     assert %{"isError" => true, "content" => [%{"type" => "text", "text" => text}]} = result(conn)
-    text
+    assert %{"class" => "invalid", "errors" => [_ | _]} = table = JSON.decode!(text)
+    table
   end
+
+  defp refused_text(conn),
+    do: conn |> refused_table() |> Map.fetch!("errors") |> Enum.map_join(" ", & &1["message"])
 
   defp key!(ctx, attrs) do
     staff =
@@ -340,7 +346,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
           "arguments" => %{"input" => %{"text" => "project"}}
         })
 
-      assert %{"status" => "refused", "reason" => "slow_down"} =
+      assert %{"errors" => [%{"code" => "slow_down"}]} =
                token |> post_mcp(good) |> tool_text() |> JSON.decode!()
     end
 
@@ -359,10 +365,10 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
             }
           })
         )
-        |> tool_text()
+        |> refused_table()
 
       said = "status was sent beside input. Put every argument inside input."
-      assert text == said
+      assert %{"errors" => [%{"code" => "invalid_input", "message" => ^said}]} = text
 
       assert [%HubCall{outcome: :refused, reason: "invalid", tool: "hub_test:project:read"} = row] =
                calls(ctx)

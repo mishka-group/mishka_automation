@@ -179,7 +179,7 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
   describe "a tool not open here" do
     test "in full mode the refusal points to the list and describe_tool, and to find_tools for a list over its budget",
          ctx do
-      assert %{"reason" => "not_found", "message" => message} =
+      assert %{"errors" => [%{"code" => "not_found", "message" => message}]} =
                refusal(ctx.theirs, "trio", "hub_test__project__read")
 
       assert message =~ "tools/list"
@@ -190,7 +190,7 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
     test "in search mode the refusal points to find_tools", ctx do
       all = hub_key!(group: "all", actor: ctx.admin, tenant: ctx.site.id)
 
-      assert %{"reason" => "not_found", "message" => message} =
+      assert %{"errors" => [%{"code" => "not_found", "message" => message}]} =
                refusal(all.__metadata__.token, "all", "call_tool", %{
                  "input" => %{"name" => "nope"}
                })

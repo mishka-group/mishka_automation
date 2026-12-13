@@ -170,7 +170,7 @@ defmodule MishkaAutomation.Hub.LuaTest do
       assert %{"status" => "ok", "arguments" => %{}} =
                lua_docs(writer(ctx), "hub_test:project:read")
 
-      assert %{"status" => "refused", "reason" => "not_found"} =
+      assert %{"errors" => [%{"code" => "not_found"}]} =
                lua_docs(writer(ctx), "hub_test:project:create")
     end
   end
@@ -186,7 +186,7 @@ defmodule MishkaAutomation.Hub.LuaTest do
       return { count = #read.records, err = err.errors[1].code }
       """)
 
-    assert %{"status" => "ok", "result" => %{"count" => 0, "err" => "failed"}} = answer
+    assert %{"status" => "ok", "result" => %{"count" => 0, "err" => "not_found"}} = answer
 
     assert %{name: "Theirs"} =
              Ash.get!(Project, theirs.id, authorize?: false, tenant: theirs.site_id)
@@ -219,10 +219,10 @@ defmodule MishkaAutomation.Hub.LuaTest do
       while true do end
       """)
 
-    assert %{"status" => "failed", "reason" => "time"} = looped
+    assert %{"errors" => [%{"code" => "time"}]} = looped
     assert ran(looped) == ["hub_test:project:read"]
 
-    assert %{"status" => "failed", "reason" => "memory"} =
+    assert %{"errors" => [%{"code" => "memory"}]} =
              lua_eval(writer(ctx), ~S"return string.rep('x', 64 * 1024 * 1024)")
 
     assert [%{tool: "lua_eval", outcome: :failed, answer: %{"reason" => "time"}} | _] =
@@ -236,7 +236,7 @@ defmodule MishkaAutomation.Hub.LuaTest do
           "return require('os')",
           "return load('return 1')()"
         ] do
-      assert %{"status" => "failed", "reason" => "script", "calls" => []} =
+      assert %{"errors" => [%{"code" => "script"}], "calls" => []} =
                lua_eval(writer(ctx), code)
     end
 
@@ -247,7 +247,7 @@ defmodule MishkaAutomation.Hub.LuaTest do
   test "a site with Lua off refuses the script and runs nothing", ctx do
     {:ok, _} = Settings.put(Script.enabled_key(), false, site_id: ctx.site.id)
 
-    assert %{"status" => "refused", "reason" => "off"} =
+    assert %{"errors" => [%{"code" => "off"}]} =
              lua_eval(
                writer(ctx),
                ~S"return hub.call('hub_test:project:create', {input = {name = 'x'}})"

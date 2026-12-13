@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Test.HubLua do
   import ExUnit.Assertions
 
   alias MishkaAutomation.Hub.Caller
+  alias MishkaAutomation.Hub.Strict.Refused
   alias MishkaAutomation.HubDoor
 
   @doc """
@@ -110,8 +111,8 @@ defmodule MishkaAutomation.Test.HubLua do
 
     refute tool in docs_tools(lua_docs(caller, space)), "#{tool} is listed in #{space}"
     refute tool in docs_tools(lua_search(caller, words)), "a search finds #{tool}"
-    assert %{"status" => "refused", "reason" => "not_found"} = lua_docs(caller, tool)
-    assert %{"status" => "refused", "reason" => "not_found"} = lua_docs(caller, path)
+    assert %{"class" => "not_found"} = lua_docs(caller, tool)
+    assert %{"class" => "not_found"} = lua_docs(caller, path)
 
     assert %{"status" => "ok", "result" => true} =
              lua_eval(caller, "return #{lookup(path)} == nil"),
@@ -171,16 +172,19 @@ defmodule MishkaAutomation.Test.HubLua do
     answer
   end
 
+  # What the door answers: its map when it ran, else the error table an agent reads
+  # (`MishkaAutomation.Hub.Error`), as the tool error's text carries it.
   defp door(caller, action, arguments) do
-    {:ok, answer} =
-      HubDoor
-      |> Ash.ActionInput.for_action(action, arguments,
-        actor: caller.user,
-        tenant: caller.site_id,
-        context: %{hub_caller: caller}
-      )
-      |> Ash.run_action()
-
-    answer
+    HubDoor
+    |> Ash.ActionInput.for_action(action, arguments,
+      actor: caller.user,
+      tenant: caller.site_id,
+      context: %{hub_caller: caller}
+    )
+    |> Ash.run_action()
+    |> case do
+      {:ok, answer} -> answer
+      {:error, %{errors: [%Refused{} = refused | _rest]}} -> Refused.table_of(refused)
+    end
   end
 end

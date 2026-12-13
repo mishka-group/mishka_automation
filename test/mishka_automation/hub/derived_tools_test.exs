@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
   import ExUnit.CaptureLog
 
   alias MishkaAutomation.Hub.{Auth, Call, Catalog, Rules, Tool}
-  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.Hub.Strict.Refused
+  alias MishkaAutomation.{HubCall, HubDoor}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubLedgerTools, HubManyTools}
   alias MishkaAutomation.Test.HubLedger.Entry
@@ -424,6 +425,46 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
                |> call_tool(@update, %{"id" => ctx.mine.id, "input" => %{"title" => "Asked"}})
 
       assert stored(ctx.mine.id).title == "Mine"
+    end
+  end
+
+  describe "one error shape" do
+    test "an input the action refuses answers a tool error with the Ash error's code and field",
+         ctx do
+      assert {:error, %{errors: [%Refused{} = refused]}} =
+               HubDoor
+               |> Ash.ActionInput.for_action(
+                 :call_tool,
+                 %{name: @create, arguments: %{"input" => %{"status" => "draft"}}},
+                 context: %{hub_caller: hub(ctx.admin, ctx.site)}
+               )
+               |> Ash.run_action()
+
+      assert %{
+               "class" => "invalid",
+               "errors" => [
+                 %{"code" => "required", "fields" => ["title"], "message" => "Title is required."}
+               ]
+             } = table = Refused.table_of(refused)
+
+      assert refused |> AshAi.ToToolError.to_tool_error() |> JSON.decode!() == table
+    end
+
+    test "a tool not open here answers not_found with where its tools are", ctx do
+      staff =
+        create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: ctx.site.id)
+
+      assert {:error, %{errors: [%Refused{} = refused]}} =
+               HubDoor
+               |> Ash.ActionInput.for_action(:call_tool, %{name: @create, arguments: %{}},
+                 context: %{hub_caller: hub(staff, ctx.site)}
+               )
+               |> Ash.run_action()
+
+      assert %{"class" => "not_found", "errors" => [%{"code" => "not_found", "message" => hint}]} =
+               Refused.table_of(refused)
+
+      assert hint =~ "find_tools"
     end
   end
 

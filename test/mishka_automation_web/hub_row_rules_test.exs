@@ -88,7 +88,7 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
 
     assert listed(token(key)) == ["hub_test__project__read"]
 
-    assert %{"status" => "refused", "reason" => "not_found"} =
+    assert %{"errors" => [%{"code" => "not_found"}]} =
              call(token(key), "hub_test:project:create")
 
     assert [%{outcome: :refused}] = calls(ctx, key.id)
@@ -104,7 +104,10 @@ defmodule MishkaAutomationWeb.HubRowRulesTest do
 
     assert listed(token(capped)) == ["hub_test__project__read"]
     assert "hub_test__project__create" in listed(token(open))
-    assert %{"reason" => "not_found"} = call(token(capped), "hub_test:project:create")
+
+    assert %{"errors" => [%{"code" => "not_found"}]} =
+             call(token(capped), "hub_test:project:create")
+
     assert %{"status" => status} = call(token(open), "hub_test:project:create")
     assert status in ["ok", "asked"]
   end

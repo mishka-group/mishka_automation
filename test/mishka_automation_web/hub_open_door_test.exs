@@ -100,12 +100,19 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
     JSON.decode!(text)
   end
 
-  # A refusal of input is a tool error whose only text is the sentence.
+  # A refusal of input is a tool error whose text and structured content are the error table:
+  # class invalid, one sentence each.
   defp refused_text(conn) do
-    assert {200, %{"isError" => true, "content" => [%{"type" => "text", "text" => text}]}} =
-             hub_answer(conn)
+    assert {200,
+            %{
+              "isError" => true,
+              "content" => [%{"type" => "text", "text" => text}],
+              "structuredContent" => table
+            }} = hub_answer(conn)
 
-    text
+    assert %{"class" => "invalid", "errors" => [_ | _] = errors} = JSON.decode!(text)
+    assert JSON.decode!(text) == table
+    Enum.map_join(errors, " ", & &1["message"])
   end
 
   describe "a stranger with no key" do
@@ -222,7 +229,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
         })
         |> call_text()
 
-      assert one["status"] == "failed"
+      assert %{"errors" => [%{"message" => "Nothing public was found by these words."}]} = one
 
       filtered =
         ctx
@@ -261,7 +268,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
         answer =
           ctx |> open_post("tools/call", %{"name" => name, "arguments" => %{}}) |> call_text()
 
-        assert answer["status"] == "refused"
+        assert answer["class"] == "not_found"
       end
 
       for name <- ["board.all_notices", "board.hide"] do
@@ -270,7 +277,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
           |> open_post("tools/call", %{"name" => "call_tool", "arguments" => %{"name" => name}})
           |> call_text()
 
-        assert answer["status"] == "refused"
+        assert answer["class"] == "not_found"
       end
     end
 

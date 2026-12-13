@@ -25,16 +25,28 @@ defmodule MishkaAutomation.Hub.Error do
   | `:site` | `forbidden` | `site` | `site` |
   | `:rejected`, `:expired` | `forbidden` | the reason | |
   | `{:invalid, sentence}` | `invalid` | `invalid_input` | |
-  | `{:failed, sentence}` | `unknown` | `failed` | |
+  | `{:failed, text}` | by its errors, see below | by each line | by each line |
   | `{:failed, %{"class" => …, "errors" => …}}` | as it came | | |
 
-  The door says an action's own failure as Ash AI's sentence today, so its code is `failed`; a
-  door that hands on the action's own error table (`required`, `invalid_attribute`, … as
-  `AshLua.Error` names them, #201) is answered as it came. Pure: no query.
+  An action's own failure comes as Ash AI's text (`AshAi.Tool.Errors.format/1`), one line an
+  error, `field: what is wrong` for one about a field. Each line is one error, its `code` as
+  `AshLua.Error` names that Ash error (`required`, `not_found`, `forbidden`, `no_such_input`,
+  `unknown_field`, `invalid_filter_value`, `invalid_primary_key`, … else `invalid_attribute` for
+  a field and `failed` for none), its `fields` the field, and its `message` one sentence
+  ("Title is required."). The `class` is `forbidden`, `not_found` or `unknown` when an error
+  says so, else `invalid`; a failure of the code itself says only the id the server log names.
+
+  The door's own input, checked by guarded_struct (`MishkaAutomation.Hub.Strict`), is
+  `input/3`: one error a rule it broke, `unknown_key`, `required`, `too_long`, `too_short`,
+  `out_of_range` or `invalid_value`, each with the keys it names. Pure: no query.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
+
+  alias MishkaAutomation.Hub.Strict
+
+  @most 20
 
   @typedoc "One error of the table."
   @type entry :: %{required(String.t()) => term()}
@@ -48,8 +60,7 @@ defmodule MishkaAutomation.Hub.Error do
       when is_binary(class) and is_list(errors),
       do: table
 
-  def of({:failed, sentence}) when is_binary(sentence),
-    do: table("unknown", [entry("failed", sentence)])
+  def of({:failed, text}) when is_binary(text), do: failed(text)
 
   def of({:refused, :not_found}),
     do:
@@ -92,6 +103,102 @@ defmodule MishkaAutomation.Hub.Error do
       table("forbidden", [
         entry(Atom.to_string(reason), said(gettext_noop("The call was not run.")))
       ])
+
+  @doc """
+  The error table of an action's own failure, Ash AI's `text` (see the moduledoc):
+
+      Error.failed("title: is required")
+      #=> %{"class" => "invalid",
+      #     "errors" => [%{"code" => "required", "fields" => ["title"], "message" => "Title is required."}]}
+  """
+  @spec failed(String.t()) :: t()
+  def failed(text) when is_binary(text) do
+    errors =
+      text
+      |> String.split("\n", trim: true)
+      |> Enum.take(@most)
+      |> Enum.map(&line/1)
+
+    case errors do
+      [] -> table("unknown", [entry("failed", said(gettext_noop("The tool could not run.")))])
+      errors -> table(class(errors), errors)
+    end
+  end
+
+  defp line(line) do
+    case Regex.run(~r/^([A-Za-z0-9_]+(?:\.[A-Za-z0-9_]+)*): (.+)$/s, line) do
+      [_line, field, message] ->
+        entry(code(message, :field), sentence(said_field(field) <> " " <> message), [field])
+
+      nil ->
+        entry(code(line, :none), sentence(line))
+    end
+  end
+
+  # Ash AI's words for each Ash error (`AshAi.ToToolError`), by the code `AshLua.Error` gives it.
+  @codes [
+    {"is required", "required"},
+    {"could not be found", "not_found"},
+    {"forbidden", "forbidden"},
+    {"no such input", "no_such_input"},
+    {"no such field", "unknown_field"},
+    {"no such filter predicate", "no_such_filter_predicate"},
+    {"invalid filter value", "invalid_filter_value"},
+    {"cannot be referenced in filters", "invalid_filter_reference"},
+    {"invalid primary key", "invalid_primary_key"},
+    {"invalid keyset", "invalid_keyset"},
+    {"invalid query", "invalid_query"},
+    {"unexpected error occurred", "unknown"}
+  ]
+
+  defp code(message, kind) do
+    case Enum.find(@codes, fn {words, _code} -> String.contains?(message, words) end) do
+      {_words, code} -> code
+      nil when kind == :field -> "invalid_attribute"
+      nil -> "failed"
+    end
+  end
+
+  defp class(errors) do
+    codes = MapSet.new(errors, & &1["code"])
+
+    cond do
+      "unknown" in codes or "failed" in codes -> "unknown"
+      "not_found" in codes -> "not_found"
+      "forbidden" in codes -> "forbidden"
+      true -> "invalid"
+    end
+  end
+
+  # One sentence: its first letter big and a full stop, at most 500 letters.
+  defp sentence(text) do
+    {first, rest} = text |> String.trim() |> String.slice(0, 500) |> String.split_at(1)
+    ending = if String.ends_with?(rest, [".", "?", "!", ")"]), do: "", else: "."
+    String.upcase(first) <> rest <> ending
+  end
+
+  defp said_field(field), do: String.replace(field, "_", " ")
+
+  @doc """
+  The error table of the door's own input that guarded_struct refused with `errors`, built with
+  `shape` and named under `where` (`MishkaAutomation.Hub.Strict.errors/3`): class `invalid`.
+  """
+  @spec input(module() | nil, [map()], String.t()) :: t()
+  def input(shape, errors, where \\ "") do
+    entries =
+      for {code, fields, message} <- Strict.errors(shape, errors, where),
+          do: entry(code, message, fields)
+
+    table("invalid", entries)
+  end
+
+  @doc "The error table as an agent reads it: its JSON, the text of a tool error."
+  @spec text(t()) :: String.t()
+  def text(table), do: JSON.encode!(table)
+
+  @doc "The sentences of the error table, joined: what a person reads of it."
+  @spec sentence_of(t()) :: String.t()
+  def sentence_of(%{"errors" => errors}), do: Enum.map_join(errors, " ", & &1["message"])
 
   defp table(class, errors), do: %{"class" => class, "errors" => errors}
 
