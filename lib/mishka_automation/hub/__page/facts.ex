@@ -9,11 +9,13 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   (`MishkaAutomation.Hub.Catalog`) and the call log, never typed.
 
       Facts.read(user, site_id, "https://example.com")
-      #=> {:ok, %{address: "https://example.com/mcp/all", tools: 64, servers: 5, numbers: %{…}, …}}
+      #=> {:ok, %{address: "https://example.com/mcp/all", tools: 64, sources: 5, numbers: %{…}, …}}
 
   `read/3` is four queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`),
-  two counts of the clients the reader may see and one of the outside servers; the catalogue is
-  in memory, from the installed extensions. A master on All sites (`site_id` nil) has no day's
+  two counts of the clients the reader may see and one read of the outside servers (a count on
+  All sites); the catalogue is in memory, from the installed extensions. `tools` and `sources`
+  count what the Library counts (`MishkaAutomation.Hub.Catalog.count/1`): the tools that can be
+  called, the site's outside servers' among them. A master on All sites (`site_id` nil) has no day's
   numbers: they are per site.
 
   ## What the tool list costs a model
@@ -28,6 +30,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.Hub.{Catalog, Group, Numbers, Servers}
   alias MishkaAutomation.{HubClient, HubServer}
 
+  @outside_fields [:id, :site_id, :name, :prefix, :group, :first_rule, :tools]
   @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
   @context 32_000
 
@@ -65,12 +68,14 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
     with {:ok, numbers} <- Numbers.of(site_id),
          {:ok, clients} <- clients(actor, site_id),
-         {:ok, outside} <- outside(actor, site_id) do
+         {:ok, {outside, servers}} <- outside_servers(actor, site_id) do
+      counted = Catalog.count(tools ++ Enum.flat_map(servers, &Servers.hub_tools/1))
+
       {:ok,
        %{
          address: address(origin),
-         tools: length(tools),
-         servers: length(server_rows),
+         tools: counted.tools,
+         sources: counted.sources,
          server_rows: server_rows,
          groups: groups(tools),
          workflow_tools: workflow_tools(tools),
@@ -101,18 +106,32 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   @doc """
   How many outside servers (`MishkaAutomation.HubServer`, #183) `actor` may see on `site_id`
-  (every site's for a master on All sites): one count through the Outside table's own read, so it
-  matches its list. Someone who may not see the servers counts none.
+  (every site's for a master on All sites), through the Outside table's own read, so it matches
+  its list. Someone who may not see the servers counts none. On one site it is one read of the
+  servers, whose tools the page counts with the CMS's own (`MishkaAutomation.Hub.Catalog.count/1`,
+  as the Library does); on All sites one count, since the Library counts no outside tools there.
   """
   @spec outside(map(), String.t() | nil) :: {:ok, non_neg_integer()}
   def outside(actor, site_id) do
-    action = (is_nil(site_id) && :master_hub_list) || :hub_list
+    with {:ok, {count, _servers}} <- outside_servers(actor, site_id), do: {:ok, count}
+  end
 
+  defp outside_servers(actor, nil) do
     case HubServer
-         |> Ash.Query.for_read(action, %{}, actor: actor, tenant: site_id)
+         |> Ash.Query.for_read(:master_hub_list, %{}, actor: actor)
          |> Ash.count() do
-      {:ok, count} -> {:ok, count}
-      {:error, _forbidden} -> {:ok, 0}
+      {:ok, count} -> {:ok, {count, []}}
+      {:error, _forbidden} -> {:ok, {0, []}}
+    end
+  end
+
+  defp outside_servers(actor, site_id) do
+    case HubServer
+         |> Ash.Query.for_read(:hub_list, %{}, actor: actor, tenant: site_id)
+         |> Ash.Query.select(@outside_fields)
+         |> Ash.read() do
+      {:ok, servers} -> {:ok, {length(servers), servers}}
+      {:error, _forbidden} -> {:ok, {0, []}}
     end
   end
 
@@ -202,14 +221,18 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @spec context() :: pos_integer()
   def context, do: @context
 
-  @doc "The servers behind the hub: each installed application with tools, the most tools first."
+  @doc """
+  The servers behind the hub: each source of tools (`MishkaAutomation.Hub.Catalog.count/1`), the
+  most tools first. The CMS's own tools are one, whether their resource names an application or
+  not, as in the Library.
+  """
   @spec servers([MishkaAutomation.Hub.Tool.t()]) :: [server()]
   def servers(tools \\ Catalog.tools()) do
     tools
-    |> Enum.group_by(&{&1.app, &1.source})
-    |> Enum.map(fn {{app, source}, held} ->
+    |> Enum.group_by(& &1.source)
+    |> Enum.map(fn {source, held} ->
       %{
-        app: app,
+        app: Enum.find_value(held, & &1.app),
         name: source || gettext("Other"),
         tools: length(held),
         reads: Enum.count(held, &(&1.risk == :read))

@@ -6,9 +6,9 @@ defmodule MishkaAutomationWeb.Library.Page do
   @moduledoc """
   What the Library (#35) reads, and its words: the step types every installed plugin registers
   (`MishkaAutomation.Plugins`, kind `:step_types`) on their shelves (the step families), how many
-  workflows hold each one, the ones workflows hold that no plugin brings, and the tools the
-  installed extensions declare (`MishkaAutomation.Tools`) with what each may do on the site
-  (`MishkaAutomation.Settings.StandIns.tool_policies/1`).
+  workflows hold each one, the ones workflows hold that no plugin brings, and the tools an AI step
+  or a bot may call (`MishkaAutomation.Hub.Catalog.library/1`, the ones the MCP hub page counts)
+  with what each may do on the site (`MishkaAutomation.Settings.StandIns.tool_policies/1`).
 
   The numbers are the site's: a site admin's own, a master's picked site, or every site for a
   master on All sites. They are counts, read as the system for a page the library area opens,
@@ -18,14 +18,16 @@ defmodule MishkaAutomationWeb.Library.Page do
 
     * `step_types/1`: one read of the workflows' `step_types` (archived ones left out) and one of
       the site's step type switches; the registry and the families are no query.
-    * `tools/1`: the registry (no query), the site's two tool settings, read from the core's
-      settings, and how much each tool is used (two queries, `MishkaAutomation.Tools.Use`).
+    * `tools/1`: the registry (no query), the site's outside servers (one query), the site's two
+      tool settings, read from the core's settings, and how much each tool is used (two queries,
+      `MishkaAutomation.Tools.Use`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
   require Ash.Query
 
+  alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.{Plugins, StepTypeSwitch, Tools, Workflow}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
@@ -227,14 +229,15 @@ defmodule MishkaAutomationWeb.Library.Page do
   @doc """
   The tools of `site_id`, each with what it may do there (`policy`), whether it is `off?` and how
   much it is used (`use`, its calls today and the workflows that call it,
-  `MishkaAutomation.Tools.Use.library/3`, two queries): the registry's tools and the site's
-  outside servers' (`MishkaAutomation.Tools.all/1`, one query) with the site's own choices.
+  `MishkaAutomation.Tools.Use.library/3`, two queries): the tools that can be called and the
+  site's outside servers' (`MishkaAutomation.Hub.Catalog.library/1`, one query, the set the MCP
+  hub page counts) with the site's own choices.
   """
   @spec tools(String.t() | nil) :: [map()]
   def tools(site_id) do
     policies = StandIns.tool_policies(site_id)
     off = StandIns.tools_off(site_id)
-    tools = Tools.all(site_id)
+    tools = Catalog.library(site_id)
     uses = tools |> Enum.map(& &1.name) |> Use.library(site_id)
 
     for tool <- tools do

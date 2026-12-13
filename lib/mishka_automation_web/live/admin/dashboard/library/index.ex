@@ -41,6 +41,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
@@ -67,7 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(params: %{}, q: nil, risk: "all", pol: "all", source: "all", page: 1)
       |> assign(cat: "all", all?: false)
       |> assign(skills: Sample.skills(), anatomy: Sample.anatomy())
-      |> assign(library: @no_library, tools: [], source_param: nil)
+      |> assign(library: @no_library, tools: [], uncallable: 0, source_param: nil)
       |> start_read()
       |> Ask.attach()
       |> Toast.attach()
@@ -129,7 +130,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
     PageRead.start(socket, :shelves, fn ->
       library = Page.step_types(site_id)
-      %{library: library, tools: Page.tools(site_id)}
+      %{library: library, tools: Page.tools(site_id), uncallable: Catalog.uncallable()}
     end)
   end
 
@@ -473,6 +474,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
           q={@q}
           user={@current_user}
           site={@site}
+          uncallable={@uncallable}
         />
       </Components.read_state>
 

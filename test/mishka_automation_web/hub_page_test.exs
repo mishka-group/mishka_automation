@@ -359,6 +359,64 @@ defmodule MishkaAutomationWeb.HubPageTest do
     end
   end
 
+  describe "the tool count" do
+    setup do
+      :ok =
+        plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
+
+      :ok =
+        plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.UncallableTool)
+
+      :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubTools)
+    end
+
+    defp counted(text) do
+      [_whole, tools, sources] =
+        Regex.run(~r/(\d+) tools from (\d+) sources/, MishkaCmsCore.Test.Text.unmarked(text))
+
+      {String.to_integer(tools), String.to_integer(sources)}
+    end
+
+    test "the hub and the Library count the same tools that can be called, from the same sources",
+         ctx do
+      {:ok, hub, _html} = open_hub(ctx.master_conn)
+      card = hub |> element("[data-testid=hub-number-tools]") |> render()
+      link = hub |> element("[data-testid=hub-servers-all-tools]") |> render()
+      [_whole, value] = Regex.run(~r/mk-tick[^>]*>\s*(\d+)/, card)
+
+      [_whole, sources] =
+        Regex.run(~r/from (\d+) sources/, MishkaCmsCore.Test.Text.unmarked(card))
+
+      {:ok, library, _html} = live(ctx.master_conn, "/admin/dashboard/automation/library")
+      render_async(library)
+      sub = library |> element("[data-testid=library-tools-sub]") |> render()
+
+      assert counted(sub) == {String.to_integer(value), String.to_integer(sources)}
+      assert MishkaCmsCore.Test.Text.unmarked(link) =~ "All #{value} tools"
+
+      uncallable =
+        library |> element("[data-testid=library-tools-uncallable]") |> render()
+
+      assert MishkaCmsCore.Test.Text.unmarked(uncallable) =~ ~r/\d+ more an extension declares/
+
+      {:ok, found, _html} =
+        live(ctx.master_conn, "/admin/dashboard/automation/library?q=automation_test%3Anothing")
+
+      render_async(found)
+
+      refute has_element?(
+               found,
+               ~s([data-testid=library-tool][data-name="automation_test:nothing:run"])
+             )
+
+      {:ok, found, _html} =
+        live(ctx.master_conn, "/admin/dashboard/automation/library?q=hub_test.my_projects")
+
+      render_async(found)
+      assert has_element?(found, ~s([data-testid=library-tool][data-name="hub_test.my_projects"]))
+    end
+  end
+
   describe "what one client may call" do
     setup do
       :ok =

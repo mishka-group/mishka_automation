@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Library.{Page, Sample}
@@ -480,6 +481,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
   attr(:user, :map, required: true)
   attr(:site, :string, required: true, doc: "the site the policies are set for, in words")
 
+  attr(:uncallable, :integer,
+    default: 0,
+    doc:
+      "how many declared operations cannot be called (`MishkaAutomation.Hub.Catalog.uncallable/0`)"
+  )
+
   def tools(assigns) do
     {items, pages} = Page.page(assigns.shown, assigns.page)
     page = assigns.page |> max(1) |> min(pages)
@@ -495,7 +502,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         last: min(total, page * Page.per()),
         asks: Enum.count(assigns.tools, &(&1.policy == :ask)),
         nevers: Enum.count(assigns.tools, &(&1.policy == :never)),
-        sources: length(Tools.sources(assigns.tools))
+        counted: Catalog.count(assigns.tools)
       )
 
     ~H"""
@@ -506,9 +513,19 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <div class={["mt-[3px]", muted()]} data-testid="library-tools-sub">
             {gettext(
               ".input {$count :number}\n.match $count\none {{What an AI step or a bot may call. 1 tool from {$sources} sources, set for {$site}. Press a name to open it.}}\n* {{What an AI step or a bot may call. {$count} tools from {$sources} sources, set for {$site}. Press a name to open it.}}",
-              sources: @sources,
+              sources: @counted.sources,
               site: @site,
-              count: length(@tools)
+              count: @counted.tools
+            )}
+          </div>
+          <div
+            :if={@uncallable > 0}
+            class={["mt-[3px]", muted()]}
+            data-testid="library-tools-uncallable"
+          >
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 more an extension declares cannot be called: the resource or action it names is missing.}}\n* {{{$count} more an extension declares cannot be called: the resource or action they name is missing.}}",
+              count: @uncallable
             )}
           </div>
         </div>

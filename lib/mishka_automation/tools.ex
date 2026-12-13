@@ -86,7 +86,11 @@ defmodule MishkaAutomation.Tools do
     update: [:restore_version]
   }
 
-  @doc "Every tool the installed extensions declare, by source then name."
+  @doc """
+  Every tool the installed extensions declare, by source then name, those whose resource or action
+  is missing among them. The Library lists only those that can be called
+  (`MishkaAutomation.Hub.Catalog.library/1`).
+  """
   @spec all() :: [t()]
   def all, do: Operation.all() |> from() |> Enum.sort_by(&{&1.source, &1.name})
 
@@ -132,14 +136,18 @@ defmodule MishkaAutomation.Tools do
 
   def of(name, _site_id), do: of(name)
 
-  @doc "The tool named `name`, or a missing one built from the name."
+  @doc """
+  The tool named `name`, a tool only the MCP hub's plugins declare among them
+  (`MishkaAutomation.Hub.Catalog.library/1`), or a missing one built from the name.
+  """
   @spec of(String.t()) :: t()
   def of(name) when is_binary(name) do
     operations = Operation.all()
 
     case Enum.find(operations, &(&1.name == name)) do
       nil ->
-        %__MODULE__{name: name, missing?: true, summary: missing_summary()}
+        Enum.find(MishkaAutomation.Hub.Catalog.library(nil), &(&1.name == name)) ||
+          %__MODULE__{name: name, missing?: true, summary: missing_summary()}
 
       operation ->
         operation |> tool(MapSet.new(operations, & &1.name)) |> List.wrap() |> classed() |> hd()

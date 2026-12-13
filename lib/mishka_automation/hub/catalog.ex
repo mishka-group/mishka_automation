@@ -62,7 +62,43 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @doc "Every tool of the hub, built, before any caller is asked about: by name."
   @spec tools() :: [Tool.t()]
-  def tools do
+  def tools, do: Enum.map(offered(), &elem(&1, 1))
+
+  @doc """
+  The tools the Library lists for `site_id` (`MishkaAutomation.Tools`): the same ones as
+  `tools/0`, by name, and those of the site's outside servers
+  (`MishkaAutomation.Hub.Servers.library/1`, one query; none for All sites, nil), by source then
+  name. An operation that names no resource or action nobody can call, so it is not one of them:
+  `uncallable/0` counts those.
+  """
+  @spec library(String.t() | nil) :: [Tools.t()]
+  def library(site_id) do
+    inside = Enum.map(offered(), &elem(&1, 0))
+    Enum.sort_by(inside ++ Servers.library(site_id), &{&1.source, &1.name})
+  end
+
+  @doc """
+  How many tools `tools` holds and how many sources they come from (their `source`, one per
+  installed application and one per outside server): the numbers the hub page and the Library
+  both show, so the two always agree. No query.
+  """
+  @spec count([Tool.t() | Tools.t()]) :: %{tools: non_neg_integer(), sources: non_neg_integer()}
+  def count(tools) do
+    %{
+      tools: tools |> Enum.uniq_by(& &1.name) |> length(),
+      sources: tools |> Enum.uniq_by(& &1.source) |> length()
+    }
+  end
+
+  @doc """
+  How many operations the installed extensions declare that nobody can call, because the resource
+  or the action they name is not there: they are in neither `tools/0` nor `library/1`. No query.
+  """
+  @spec uncallable() :: non_neg_integer()
+  def uncallable, do: Enum.count(Operation.all(), &(not callable?(&1.resource, &1.action)))
+
+  # Each callable tool as the Library's tool and as the hub's, by name.
+  defp offered do
     operations = Operation.all()
     names = MapSet.new(operations, & &1.name)
     declared = declared()
@@ -77,9 +113,11 @@ defmodule MishkaAutomation.Hub.Catalog do
     (operations ++ Enum.flat_map(added, &operation/1))
     |> Enum.filter(&callable?(&1.resource, &1.action))
     |> Tools.from()
-    |> Enum.flat_map(&build(&1, Map.get(by_name, &1.name, %{})))
-    |> Enum.uniq_by(& &1.name)
-    |> Enum.sort_by(& &1.name)
+    |> Enum.flat_map(fn tool ->
+      tool |> build(Map.get(by_name, tool.name, %{})) |> Enum.map(&{tool, &1})
+    end)
+    |> Enum.uniq_by(&elem(&1, 1).name)
+    |> Enum.sort_by(&elem(&1, 1).name)
   end
 
   @doc "Every group of the hub, in the order the plugins gave them; a repeated key is dropped."

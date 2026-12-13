@@ -151,8 +151,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           note={
             @facts &&
               gettext(
-                ".input {$count :number}\n.match $count\none {{from 1 server}}\n* {{from {$count} servers}}",
-                count: @facts.servers
+                ".input {$count :number}\n.match $count\none {{from 1 source}}\n* {{from {$count} sources}}",
+                count: @facts.sources
               )
           }
           tone="text-[#a5a1ff]"
