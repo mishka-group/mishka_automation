@@ -15,6 +15,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
   alias MishkaAutomation.Hub.{Caller, Catalog}
   alias MishkaAutomation.HubServer
   alias MishkaAutomation.Test.OutsideServer
+  alias MishkaAutomationWeb.Routes
 
   setup ctx do
     outside =
@@ -219,5 +220,45 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
 
     assert redirected_to(conn) == "/admin/dashboard/automation/hub"
     assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "was not started here"
+  end
+
+  describe "the Library" do
+    test "an outside tool's From chip opens its server's page", ctx do
+      server = add!(ctx)
+
+      {:ok, view, _html} =
+        live(ctx.site_admin_conn, Routes.library_path() <> "?q=close_issue")
+
+      render_async(view)
+
+      assert has_element?(
+               view,
+               ~s([data-testid=library-tool][data-name="outside:issues:close_issue"] a[data-testid=library-tool-from][href="#{Routes.hub_server_path(server.id)}"])
+             )
+    end
+
+    test "a tool a hub plugin adds has its row, and a person of the settings area sets its default",
+         ctx do
+      {:ok, view, _html} = live(ctx.site_admin_conn, Routes.library_path() <> "?q=runs.start")
+      render_async(view)
+
+      assert has_element?(
+               view,
+               ~s([data-testid=library-tool][data-name="runs.start"][data-policy=ask])
+             )
+
+      refute has_element?(
+               view,
+               ~s([data-testid=library-tool][data-name="runs.start"] a[data-testid=library-tool-from])
+             )
+
+      {:ok, tool, _html} =
+        live(ctx.master_conn, Routes.tool_path("runs.start") <> "?tab=policy")
+
+      tool |> element("[data-testid=tool-policy-never]") |> render_click()
+      render_submit(tool, "question_confirm", %{"reason" => "No agent starts runs here"})
+
+      assert MishkaAutomation.Settings.StandIns.tool_policies(ctx.site.id)["runs.start"] == :never
+    end
   end
 end

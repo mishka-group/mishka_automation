@@ -13,7 +13,8 @@ defmodule MishkaAutomation.Tools do
   What a tool is follows from its operation and its action, never from a typed list:
 
     * `name`, the operation's name (`"blog:blog_post:publish"`), and `source`, the OTP
-      application of its resource, as its title ("Mishka Blog");
+      application of its resource, as its title ("Mishka Blog"), and `server_id`, the outside
+      server a tool of one comes from (`MishkaAutomation.Hub.Servers.library/1`), nil otherwise;
     * `risk`: `:read` for a read action (or a generic action named `read_…` or `list_…`),
       `:person` ("Always a person") for one that deletes,
       `:outside` for one that makes something public (its name says publish or schedule), else
@@ -66,6 +67,7 @@ defmodule MishkaAutomation.Tools do
     :gives,
     :undo,
     :risk_class,
+    :server_id,
     missing?: false,
     locked?: false,
     takes: [],

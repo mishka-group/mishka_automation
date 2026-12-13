@@ -285,6 +285,7 @@ defmodule MishkaAutomation.Hub.Servers do
       action: tool.action,
       summary: tool.summary,
       source: tool.source,
+      server_id: tool.server_id,
       risk: tool.risk,
       default: tool.default,
       needs: tool.needs,

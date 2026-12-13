@@ -674,7 +674,15 @@ defmodule MishkaAutomationWeb.Library.Parts do
         </span>
       </span>
       <span class="min-w-0 max-[980px]:inline-flex max-[980px]:gap-2">
-        <span class={[chip(), "max-w-full truncate"]}>{@tool.source}</span>
+        <.link
+          :if={@tool.server_id}
+          navigate={Routes.hub_server_path(@tool.server_id)}
+          class={[chip(), "max-w-full truncate no-underline hover:text-[#17161a]"]}
+          data-testid="library-tool-from"
+        >
+          {@tool.source}
+        </.link>
+        <span :if={!@tool.server_id} class={[chip(), "max-w-full truncate"]}>{@tool.source}</span>
         <span class={[
           "hidden items-center gap-1.5 whitespace-nowrap rounded-[20px] px-[9px] py-[3px] text-[10.5px] font-bold max-[980px]:inline-flex",
           @risk_class
