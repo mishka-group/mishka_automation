@@ -36,6 +36,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
 
   @window "settings-role-window"
   @roles ~w(viewer runner editor publisher owner)
+  @open {:under, "admin:dashboard:automation"}
+  @api {:under, "admin:api:automation"}
 
   @impl true
   def mount(socket), do: {:ok, assign(socket, people: nil, editing: nil, round: 0)}
@@ -352,8 +354,8 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         id: "open",
         name: gettext("Open Automation"),
         about: gettext("Opens the Automation pages of the admin."),
-        key: "admin:dashboard:automation",
-        who: who(Roles.holders("admin:dashboard:automation", site_id, 2)),
+        key: elem(@open, 1),
+        who: who(Roles.holders(@open, site_id, 2)),
         icon: "eye",
         tone: :l
       },
@@ -361,9 +363,9 @@ defmodule MishkaAutomationWeb.Settings.Roles do
         id: "api",
         name: gettext("Use the API and the hub"),
         about: gettext("Calls Automation from other programs, through its API and the hub."),
-        key: "admin:api:automation",
+        key: elem(@api, 1),
         # TODO: count the site's access keys once Automation issues them.
-        who: who(Roles.holders("admin:api:automation", site_id, 2)) ++ [gettext("4 access keys")],
+        who: who(Roles.holders(@api, site_id, 2)) ++ [gettext("4 access keys")],
         icon: "plug",
         tone: :b
       },

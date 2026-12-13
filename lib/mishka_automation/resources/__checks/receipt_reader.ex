@@ -57,6 +57,9 @@ defmodule MishkaAutomation.Resources.Checks.ReceiptReader do
   defp full(:api), do: "admin:api:*"
   defp full(_dashboard), do: "admin:dashboard:*"
 
+  defp surface_prefix(:api), do: "admin:api"
+  defp surface_prefix(_dashboard), do: "admin:dashboard"
+
   defp in_reach(:everything), do: expr(true)
   defp in_reach({:site, site_id}), do: expr(site_id == ^site_id)
 
@@ -89,7 +92,7 @@ defmodule MishkaAutomation.Resources.Checks.ReceiptReader do
   """
   @spec held(map(), :dashboard | :api) :: {[String.t()], [String.t()]}
   def held(reader, surface) do
-    prefix = "admin:#{surface}:"
+    prefix = surface_prefix(surface) <> ":"
 
     names =
       reader

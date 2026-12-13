@@ -126,15 +126,20 @@ defmodule MishkaAutomation.Settings.Roles do
   def save(_actor, _site_id, _role, _abilities), do: {:error, :refused}
 
   @doc """
-  The people of `site_id` (every site's for nil) who hold the CMS permission `key` (such as
-  `"admin:dashboard:automation"`): it, anything under it, or a wildcard above it (`*`, `admin:*`,
-  `admin:dashboard:*`). One query; `:count` is all of them, `:names` the first `limit`, by email.
+  The people of `site_id` (every site's for nil) who hold the CMS permission `key`, or anything
+  under the prefix of `{:under, prefix}` (such as `{:under, "admin:dashboard:automation"}`): it,
+  anything under it, or a wildcard above it (`*`, `admin:*`, `admin:dashboard:*`). One query;
+  `:count` is all of them, `:names` the first `limit`, by email.
   """
-  @spec holders(String.t(), String.t() | nil, pos_integer()) :: %{
+  @spec holders(String.t() | {:under, String.t()}, String.t() | nil, pos_integer()) :: %{
           count: non_neg_integer(),
           names: [String.t()]
         }
-  def holders(key, site_id, limit \\ 4) do
+  def holders(key, site_id, limit \\ 4)
+
+  def holders({:under, prefix}, site_id, limit), do: holders(prefix, site_id, limit)
+
+  def holders(key, site_id, limit) do
     covering = covering(key)
     under = key <> ":%"
 

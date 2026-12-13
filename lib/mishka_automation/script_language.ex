@@ -17,7 +17,7 @@ defmodule MishkaAutomation.ScriptLanguage do
           summary: "Runs a Python script on a worker with a time and a memory limit.",
           editor: "python",
           isolation: :worker_node,
-          permission: "script_python"
+          permissions: ~w(admin:dashboard:automation:script_python admin:api:automation:script_python)
 
         @impl true
         def check(code), do: if(code in [nil, ""], do: {:error, :empty}, else: :ok)
@@ -35,10 +35,11 @@ defmodule MishkaAutomation.ScriptLanguage do
     * `isolation`: where its code runs. `:in_vm` in the CMS's own VM, as Lua does, with nothing
       native; `:worker_node` on another node with nothing to steal; `:os_process` in a process of
       the system. The Audit says it.
-    * `permission`: the last part of the permission names that let a person write it,
-      `admin:dashboard:automation:<permission>` and `admin:api:automation:<permission>` (Lua's is
-      `script`). `MishkaAutomation.Resources.Validations.ScriptWriter` reads it, and
-      `MishkaAutomation.Provision` creates the names of the languages it ships.
+    * `permissions`: the two whole permission names that let a person write it, the dashboard's
+      and then its API twin, `admin:dashboard:automation:<part>` and `admin:api:automation:<part>`
+      with the same last part (Lua's is `script`). Whole names, so the CMS's permission check
+      finds each one in the code. `MishkaAutomation.Resources.Validations.ScriptWriter` reads
+      them, and `MishkaAutomation.Provision` creates them.
     * `on_by_default`: whether a site may write it before a master turns it on for that site.
       Only Lua is (`MishkaAutomation.ScriptLanguages.on?/2`).
     * `longest`: the most characters of one expression.
@@ -77,10 +78,10 @@ defmodule MishkaAutomation.ScriptLanguage do
       derives: "validate(enum=Atom[in_vm::worker_node::os_process])",
       doc: "Where its code runs: in the CMS's VM, on a worker node, or in an OS process."
 
-    field :permission, String.t(),
+    field :permissions, list(String.t()),
       enforce: true,
-      derives: "validate(string, regex=^[a-z][a-z0-9_]*$)",
-      doc: "The last part of the permission names that let a person write it."
+      validator: {__MODULE__, :permission_pair},
+      doc: "The dashboard's and the API's permission names that let a person write it."
 
     field :on_by_default, boolean(),
       default: false,
@@ -127,4 +128,16 @@ defmodule MishkaAutomation.ScriptLanguage do
              each once, in the order written; `:error` when it does not parse. A warning's guess.
              """
   end
+
+  @doc false
+  def permission_pair(name, [dashboard, api] = names) when is_binary(dashboard) do
+    case Regex.match?(~r/^admin:dashboard:automation:[a-z][a-z0-9_]*$/, dashboard) and
+           api == String.replace(dashboard, ":dashboard:", ":api:", global: false) do
+      true -> {:ok, name, names}
+      false -> permission_pair(name, nil)
+    end
+  end
+
+  def permission_pair(name, _wrong),
+    do: {:error, name, "is not the dashboard's and the API's name of one permission"}
 end

@@ -19,7 +19,7 @@ defmodule MishkaAutomation.ScriptLanguages do
       `automation.scripts.<key>.sites` (`sites_key/1`, picked by name on Automation's Settings
       page, Script languages, which a site never changes). `on?/2` reads it from the settings
       cache: no query.
-    * **The permission.** Writing it takes `admin:dashboard:automation:<permission>`, or its
+    * **The permission.** Writing it takes the dashboard's name of its `permissions`, or its
       `admin:api` twin (`permissions/1`), on top of editing the workflow
       (`MishkaAutomation.Resources.Validations.ScriptWriter`).
 
@@ -106,10 +106,7 @@ defmodule MishkaAutomation.ScriptLanguages do
 
   @doc "The permission names that let a person write `language`, the dashboard's and the API's."
   @spec permissions(module()) :: [String.t()]
-  def permissions(language) do
-    permission = Plugins.values(language).permission
-    ["admin:dashboard:automation:#{permission}", "admin:api:automation:#{permission}"]
-  end
+  def permissions(language), do: Plugins.values(language).permissions
 
   @doc """
   The languages a form offers for an expression on `site_id` to `actor`, `{label, key}`: each with

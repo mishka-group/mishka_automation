@@ -23,12 +23,8 @@ defmodule MishkaAutomation.TriggerChange do
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @readers [
-    "admin:dashboard:automation:workflow",
-    "admin:api:automation:workflow",
-    "admin:dashboard:automation:*",
-    "admin:api:automation:*"
-  ]
+  # A held wildcard (`admin:dashboard:automation:*` and above) covers these names already.
+  @readers ~w(admin:dashboard:automation:workflow admin:api:automation:workflow)
 
   postgres do
     table "mishka_automation_trigger_changes"

@@ -29,7 +29,7 @@ defmodule MishkaAutomation.People.CmsAccess do
 
   @area ["admin:dashboard:permission", "admin:api:permission"]
   @open "admin:dashboard:automation:workflow"
-  @prefix "admin:dashboard:automation:"
+  @all "admin:dashboard:automation:*"
 
   @doc "The permission `open/2` gives: it opens Automation and its workflows."
   @spec open_permission() :: String.t()
@@ -76,7 +76,7 @@ defmodule MishkaAutomation.People.CmsAccess do
   @spec keeps_a_part?(map()) :: boolean()
   def keeps_a_part?(user) do
     Enum.any?(user.permissions, fn %{name: name} ->
-      String.starts_with?(name, @prefix) and name != @prefix <> "*"
+      name != @all and AccessPermissions.covers?(@all, name)
     end)
   end
 

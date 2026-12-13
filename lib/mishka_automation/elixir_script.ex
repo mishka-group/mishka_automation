@@ -28,7 +28,7 @@ defmodule MishkaAutomation.ElixirScript do
       "Elixir read by an interpreter that runs only what it allows: no compile, no atom, a step limit.",
     editor: "elixir",
     isolation: :in_vm,
-    permission: "script_elixir",
+    permissions: ~w(admin:dashboard:automation:script_elixir admin:api:automation:script_elixir),
     on_by_default: false,
     longest: 500
 

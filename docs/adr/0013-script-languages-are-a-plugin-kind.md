@@ -12,7 +12,7 @@ the Audit, in the save's permission check and in three builder forms.
 ## The decision
 
 1. **A contract and a kind.** `MishkaAutomation.ScriptLanguage` is the contract (guarded_struct:
-   `editor`, `isolation`, `permission`, `on_by_default`, `longest`; `check/1`, and optional
+   `editor`, `isolation`, `permissions`, `on_by_default`, `longest`; `check/1`, and optional
    `expression/3`, `run/2`, `refused_calls/1`, `unknown_names/2`). `:script_languages` on
    `"automation:script_languages"` is the kind; `MishkaAutomation.ScriptLanguage.Lua` is the core's
    module. `MishkaAutomation.ScriptLanguages` is the one door: the Condition step, the join rule,
@@ -27,8 +27,10 @@ the Audit, in the save's permission check and in three builder forms.
    no "a master writes a value for one site that the site cannot change" scope, and Automation's
    Site limits form saves only for the actor's own site, so a list on the global row is the shape
    the core holds today. It is read from the settings cache: no query.
-4. **Its own permission.** `admin:dashboard:automation:<permission>` and its API twin
-   (`ScriptLanguages.permissions/1`); `MishkaAutomation.Provision` creates the pair of every
+4. **Its own permission.** The language names both whole names, `admin:dashboard:automation:<part>`
+   and its API twin (`permissions`, read by `ScriptLanguages.permissions/1`; since 2026-12-13 whole
+   names, so the host's permission name check finds them in the code, as the core's agent
+   operations list theirs); `MishkaAutomation.Provision` creates the pair of every
    language it sees. `ScriptWriter.refused/5` names the first language a save may not write:
    unknown, off for the site, or without its permission.
 5. **Where it is enforced.** The save (`ScriptWriter`, the builder's `Document.check/3`) and the

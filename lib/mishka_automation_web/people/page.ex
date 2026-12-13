@@ -452,7 +452,15 @@ defmodule MishkaAutomationWeb.People.Page do
   def duration(nil), do: "—"
   def duration(seconds), do: DecisionParts.waited(seconds)
 
-  @areas ~w(workflow run decision template library project settings)
+  @areas ~w(
+    admin:dashboard:automation:workflow
+    admin:dashboard:automation:run
+    admin:dashboard:automation:decision
+    admin:dashboard:automation:template
+    admin:dashboard:automation:library
+    admin:dashboard:automation:project
+    admin:dashboard:automation:settings
+  )
 
   @doc """
   "On top of the roles": what `person` may do beside their roles, from the CMS permissions the
@@ -477,11 +485,9 @@ defmodule MishkaAutomationWeb.People.Page do
 
   def extras(person) do
     held =
-      for area <- @areas,
-          AccessPermissions.match?(person.user, %{},
-            permissions: ["admin:dashboard:automation:" <> area]
-          ),
-          do: area_words(area)
+      for name <- @areas,
+          AccessPermissions.match?(person.user, %{}, permissions: [name]),
+          do: area_words(name)
 
     answering =
       case Enum.count(person.roles, &Roster.answers?/1) do
@@ -510,13 +516,16 @@ defmodule MishkaAutomationWeb.People.Page do
     held ++ answering ++ raising
   end
 
-  defp area_words("workflow"), do: gettext("Opens and runs workflows")
-  defp area_words("run"), do: gettext("Reads every run")
-  defp area_words("decision"), do: gettext("Opens the decisions")
-  defp area_words("template"), do: gettext("Uses the templates")
-  defp area_words("library"), do: gettext("Opens the Library")
-  defp area_words("project"), do: gettext("Manages projects and their people")
-  defp area_words("settings"), do: gettext("Changes the settings")
+  defp area_words("admin:dashboard:automation:workflow"), do: gettext("Opens and runs workflows")
+  defp area_words("admin:dashboard:automation:run"), do: gettext("Reads every run")
+  defp area_words("admin:dashboard:automation:decision"), do: gettext("Opens the decisions")
+  defp area_words("admin:dashboard:automation:template"), do: gettext("Uses the templates")
+  defp area_words("admin:dashboard:automation:library"), do: gettext("Opens the Library")
+
+  defp area_words("admin:dashboard:automation:project"),
+    do: gettext("Manages projects and their people")
+
+  defp area_words("admin:dashboard:automation:settings"), do: gettext("Changes the settings")
 
   ## One person
 

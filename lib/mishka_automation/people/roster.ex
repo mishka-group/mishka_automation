@@ -48,7 +48,9 @@ defmodule MishkaAutomation.People.Roster do
   alias MishkaCmsCore.Accounts.User
 
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
-  @covering ["*", "admin:*", "admin:dashboard:*", "admin:api:*"]
+  # The CMS wildcards that hold all of the admin, searched in a person's names (never asked for
+  # together): the whole CMS first, then each surface's.
+  @covering ["*", "admin:*"] ++ ~w(admin:dashboard:* admin:api:*)
   @owners @covering ++ @all
   @fields [:id, :email, :name, :site_id]
   @numbers [
@@ -377,7 +379,9 @@ defmodule MishkaAutomation.People.Roster do
   """
   @spec opens?(map()) :: boolean()
   def opens?(%{site_id: nil}), do: true
-  def opens?(user), do: AccessPermissions.holds_under?(user, "admin:dashboard:automation")
+
+  def opens?(user),
+    do: AccessPermissions.match?(user, %{}, permissions: [{:under, "admin:dashboard:automation"}])
 
   defp held(%{permissions: permissions}) when is_list(permissions), do: permissions
   defp held(_user), do: []

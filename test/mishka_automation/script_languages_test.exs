@@ -11,7 +11,7 @@ defmodule MishkaAutomation.ScriptLanguagesTest.Echo do
     summary: "Says true for yes.",
     editor: "text",
     isolation: :in_vm,
-    permission: "script_echo"
+    permissions: ~w(admin:dashboard:automation:script_echo admin:api:automation:script_echo)
 
   @impl true
   def check(code) when code in [nil, ""], do: {:error, :empty}
@@ -225,6 +225,29 @@ defmodule MishkaAutomation.ScriptLanguagesTest do
     assert "admin:dashboard:automation:script_echo" in names
     assert "admin:api:automation:script_echo" in names
     assert Enum.count(names, &(&1 == "admin:dashboard:automation:script")) == 1
+  end
+
+  test "a language names its two whole permissions, the dashboard's first, and no other shape" do
+    assert ScriptLanguages.permissions(MishkaAutomation.ScriptLanguagesTest.Echo) ==
+             ~w(admin:dashboard:automation:script_echo admin:api:automation:script_echo)
+
+    for wrong <- [
+          ["script_echo"],
+          ~w(admin:api:automation:script_echo admin:dashboard:automation:script_echo),
+          ~w(admin:dashboard:blog:script_echo admin:api:blog:script_echo),
+          ~w(admin:dashboard:automation:echo admin:api:automation:other)
+        ] do
+      assert {:error, _errors} =
+               MishkaAutomation.ScriptLanguage.builder(%{
+                 key: "test.wrong",
+                 label: "Wrong",
+                 summary: "Never runs.",
+                 editor: "text",
+                 isolation: :in_vm,
+                 permissions: wrong
+               }),
+             inspect(wrong)
+    end
   end
 
   describe "a master's save of a language's sites" do

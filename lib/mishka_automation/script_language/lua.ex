@@ -19,7 +19,7 @@ defmodule MishkaAutomation.ScriptLanguage.Lua do
       "Lua in a sandboxed VM written in Elixir: nothing native, killed by time and memory.",
     editor: "lua",
     isolation: :in_vm,
-    permission: "script",
+    permissions: ~w(admin:dashboard:automation:script admin:api:automation:script),
     on_by_default: true,
     longest: 500
 
