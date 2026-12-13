@@ -157,6 +157,31 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
     end
   end
 
+  describe "what leaves a row" do
+    test "find_tools and describe_tool read the catalogue and write no row", ctx do
+      find = %{"name" => "find_tools", "arguments" => %{"input" => %{"text" => "project"}}}
+
+      describe = %{
+        "name" => "describe_tool",
+        "arguments" => %{"input" => %{"name" => "hub_test:project:read"}}
+      }
+
+      {_conns, read} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          for {params, id} <- [{find, 1}, {describe, 2}] do
+            assert %{"status" => "ok"} =
+                     ctx.token
+                     |> post_mcp(rpc("tools/call", params, id))
+                     |> tool_text()
+                     |> JSON.decode!()
+          end
+        end)
+
+      refute "mishka_automation_hub_calls" in read
+      assert calls(ctx) == []
+    end
+  end
+
   describe "refused, with one sentence, logged once" do
     test "a key the message does not take is a JSON-RPC error naming it, and nothing runs", ctx do
       body = Map.put(rpc("tools/call", %{"name" => "find_tools", "arguments" => %{}}), "x", 1)

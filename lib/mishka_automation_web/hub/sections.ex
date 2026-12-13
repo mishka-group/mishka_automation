@@ -984,7 +984,12 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## Every call
 
-  @doc "The dark call log: every call through the hub, newest first, as it happens."
+  @doc """
+  The dark call log: every call through the hub, newest first, as it happens. Its line under the
+  title says which calls leave a row: a tool's call, a Lua script and a refused input do; the
+  catalogue's reads (`find_tools`, `describe_tool`, `lua_docs`) and `decision_status` do not
+  (ADR 0025, point 13).
+  """
   def calls(assigns) do
     facts = (assigns.record.ok? && assigns.record.result) || nil
     held? = assigns.context[:live_held] not in [nil, :off]
@@ -1022,6 +1027,14 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {(@held? && gettext("paused")) || gettext("live")}
         </span>
       </div>
+      <p
+        class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]"
+        data-testid="hub-calls-help"
+      >
+        {gettext(
+          "A tool's call, a Lua script and a refused input each leave a line. find_tools, describe_tool, lua_docs and decision_status only read, so they leave none, though each counts against the calls a minute."
+        )}
+      </p>
       <div class="mt-2.5">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}

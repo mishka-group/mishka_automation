@@ -546,6 +546,13 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-drawer-call]", "refused")
     end
 
+    test "the call log says which calls leave a line, so its counts make sense", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      for word <- ~w(find_tools describe_tool lua_docs decision_status),
+          do: assert(has_element?(view, "[data-testid=hub-calls-help]", word))
+    end
+
     test "a call refused for its input says what it did wrong, its drawer the sentence", ctx do
       refused = [
         {"find_tools", :unknown, "input.x is not taken here.", "a key the tool does not take"},
