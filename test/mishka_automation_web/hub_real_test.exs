@@ -672,4 +672,24 @@ defmodule MishkaAutomationWeb.HubRealTest do
       refute has_element?(hub, "[id^=hub-server-form]")
     end
   end
+
+  describe "a day's numbers" do
+    test "say the day is UTC's on a client's and a server's page", ctx do
+      {:ok, client, _html} = live(ctx.site_admin_conn, Routes.hub_client_path(ctx.key.id))
+      render_async(client)
+      tiles = text(client, "[data-testid=hub-client-numbers]")
+      assert tiles =~ "Calls today (UTC)"
+      assert tiles =~ "today (UTC), the tool ran and said so"
+      assert tiles =~ "today (UTC), before an outside action"
+      assert tiles =~ "nothing today (UTC)"
+
+      server = server!(ctx, %{name: "Tracker"})
+      {:ok, page, _html} = live(ctx.site_admin_conn, Routes.hub_server_path(server.id))
+      render_async(page)
+      tiles = text(page, "[data-testid=hub-server-numbers]")
+      assert tiles =~ "Calls today (UTC)"
+      assert tiles =~ "nothing yet today (UTC)"
+      assert tiles =~ "today (UTC), before an outside action"
+    end
+  end
 end

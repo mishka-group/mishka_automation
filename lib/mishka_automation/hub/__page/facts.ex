@@ -390,7 +390,12 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     |> byte_size()
   end
 
-  @doc "The share of a small model's context window (#{@context} tokens) a list takes."
+  @doc """
+  The context window a group's list is measured against: #{@context} tokens, the window of a small
+  model, the tightest an agent is likely to run in, so the share the page draws ("Share of a
+  #{@context}-token window") is the most a list can take. A constant, not a setting: it only scales the
+  drawn share and decides nothing.
+  """
   @spec context() :: pos_integer()
   def context, do: @context
 

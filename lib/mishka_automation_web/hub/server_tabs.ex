@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         testid="hub-server-number-tools"
       />
       <Components.stat_tile
-        label={gettext("Calls today")}
+        label={gettext("Calls today (UTC)")}
         value={(@numbers && @numbers.calls) || "—"}
         note={answered_note(@numbers)}
         testid="hub-server-number-calls"
@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       <Components.stat_tile
         label={gettext("Asked a person")}
         value={(@numbers && @numbers.asked) || "—"}
-        note={gettext("before an outside action")}
+        note={gettext("today (UTC), before an outside action")}
         testid="hub-server-number-asked"
       />
     </div>
@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   defp answered_note(%{calls: calls, answered: answered}) when calls > 0,
     do: gettext("{$percent}% answered", percent: div(answered * 100, calls))
 
-  defp answered_note(_numbers), do: gettext("nothing yet today")
+  defp answered_note(_numbers), do: gettext("nothing yet today (UTC)")
 
   @doc "The Overview tab."
   def overview(assigns) do

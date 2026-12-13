@@ -51,7 +51,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     ~H"""
     <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-client-numbers">
       <Components.stat_tile
-        label={gettext("Calls today")}
+        label={gettext("Calls today (UTC)")}
         value={(@numbers && @numbers.calls) || "—"}
         note={Cells.used_text(@record)}
         testid="hub-client-number-calls"
@@ -59,13 +59,13 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       <Components.stat_tile
         label={gettext("Answered")}
         value={(@numbers && @numbers.answered) || "—"}
-        note={gettext("the tool ran and said so")}
+        note={gettext("today (UTC), the tool ran and said so")}
         testid="hub-client-number-answered"
       />
       <Components.stat_tile
         label={gettext("Asked a person")}
         value={(@numbers && @numbers.asked) || "—"}
-        note={gettext("before an outside action")}
+        note={gettext("today (UTC), before an outside action")}
         testid="hub-client-number-asked"
       />
       <Components.stat_tile
@@ -78,8 +78,10 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     """
   end
 
-  defp refused_note(%{refused: refused}) when refused > 0, do: gettext("turned away by the hub")
-  defp refused_note(_numbers), do: gettext("nothing today")
+  defp refused_note(%{refused: refused}) when refused > 0,
+    do: gettext("turned away by the hub today (UTC)")
+
+  defp refused_note(_numbers), do: gettext("nothing today (UTC)")
 
   @doc "The Overview tab."
   def overview(assigns) do
