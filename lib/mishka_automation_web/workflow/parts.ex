@@ -299,7 +299,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           </button>
         </div>
       </div>
-      <div class="mt-3 rounded-xl bg-[#17161a] px-[13px] py-[11px]" data-testid="workflow-error">
+      <div
+        class={[Components.dark_block_class(), "mt-3 rounded-xl px-[13px] py-[11px]"]}
+        data-testid="workflow-error"
+      >
         <div class="text-[10.5px] font-bold text-[#f08aa0]">
           {@banner.error || gettext("The step reported an error")}
         </div>
@@ -781,7 +784,8 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
           <pre
             :if={Sample.prompt(@workflow, @it)}
             class={[
-              "mt-2 mb-0 whitespace-pre-wrap rounded-xl bg-[#17161a] px-3 py-2.5 text-[11.5px] leading-[1.6] text-[#e8e6f0]",
+              Components.dark_block_class(),
+              "mt-2 mb-0 whitespace-pre-wrap rounded-xl px-3 py-2.5 text-[11.5px] leading-[1.6] text-[#e8e6f0]",
               Components.mono_font()
             ]}
             data-testid="step-drawer-prompt"

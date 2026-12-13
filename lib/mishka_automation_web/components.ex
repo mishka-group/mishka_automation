@@ -75,6 +75,40 @@ defmodule MishkaAutomationWeb.Components do
   @spec serif_font() :: String.t()
   def serif_font, do: @serif
 
+  # The CMS dark theme draws the whole admin through `filter: invert(0.92) hue-rotate(180deg)`
+  # (`MishkaCmsCore.Layouts`' app shell), so a dark block would turn light with dark text. The
+  # block puts the colours back with the filter that undoes it: `invert(1)` flips the block, and
+  # `contrast(1.19)` lifts it by the 0.92 the shell takes off, so the shell lands it on the colour
+  # the block has in the light theme. Its children return with it.
+  @dark_block "bg-[#17161a] [[data-theme=dark]_&]:[filter:invert(1)_contrast(1.19)_hue-rotate(180deg)]"
+
+  @doc """
+  The classes of a dark block (an error box, a code box, a strip of numbers): the near-black
+  background, and in the CMS dark theme the filter that keeps it near-black with its light text,
+  where the theme would turn it light. Use `dark_block/1` for a block that is its own element and
+  these classes only where the element is already something else.
+  """
+  @spec dark_block_class() :: String.t()
+  def dark_block_class, do: @dark_block
+
+  @doc """
+  A block of dark ground that stays dark in the CMS dark theme, with its text and chips as they
+  are in the light theme. `tag` is the element it is (`"div"`, `"pre"`, `"section"`); `class` adds
+  the size, spacing and text colour, and any other attribute (`id`, `data-testid`) passes through.
+  """
+  attr(:tag, :string, default: "div")
+  attr(:class, :any, default: nil)
+  attr(:rest, :global)
+  slot(:inner_block, required: true)
+
+  def dark_block(assigns) do
+    ~H"""
+    <.dynamic_tag tag_name={@tag} class={[dark_block_class(), @class]} {@rest}>
+      {render_slot(@inner_block)}
+    </.dynamic_tag>
+    """
+  end
+
   # The classes MishkaGervaz's table pins its Actions cell with (`MishkaGervaz.Table.Templates.Table`),
   # from 980px up, where a table scrolls sideways: stuck to the scroll frame's end above the cells
   # that scroll under it, in its row's colour (hover and selected too) laid over white, with a
@@ -1133,7 +1167,7 @@ defmodule MishkaAutomationWeb.Components do
 
   def drawer_code(assigns) do
     ~H"""
-    <div class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+    <div class={[dark_block_class(), "rounded-xl px-[13px] py-[11px]"]}>
       <div :if={@id} class="mb-1.5 flex items-center justify-between gap-2">
         <span class="text-[10.5px] leading-[1.45] font-bold text-[#a5a1ff]">{@title}</span>
         <button

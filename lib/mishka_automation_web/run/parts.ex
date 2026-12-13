@@ -177,7 +177,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
         <:below :if={@at && @at.step_run && @at.step_run.error}>
           <pre
             class={[
-              "m-0 mt-3 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-[#17161a] px-[13px] py-[11px] text-[11.5px] leading-[1.6] text-[#e8e6f0]",
+              Components.dark_block_class(),
+              "m-0 mt-3 max-h-[220px] overflow-auto whitespace-pre-wrap break-words rounded-xl px-[13px] py-[11px] text-[11.5px] leading-[1.6] text-[#e8e6f0]",
               Components.mono_font()
             ]}
             data-testid="run-error-detail"
@@ -631,7 +632,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
         {@title}
       </div>
       <pre class={[
-        "m-0 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-xl bg-[#1d1c22] p-3 text-[11.5px] leading-[1.55] text-[#e9e7f5]",
+        Components.dark_block_class(),
+        "m-0 max-h-[420px] overflow-auto whitespace-pre-wrap break-words rounded-xl p-3 text-[11.5px] leading-[1.55] text-[#e9e7f5]",
         Components.mono_font()
       ]}>{@shown}</pre>
       <button
@@ -1078,7 +1080,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def journal(assigns) do
     ~H"""
     <section
-      class="rounded-2xl bg-[#1d1c22] p-4 text-[#e9e7f5] shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      class={[
+        Components.dark_block_class(),
+        "rounded-2xl p-4 text-[#e9e7f5] shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      ]}
       data-testid="run-journal"
     >
       <div class="mb-3 flex items-center gap-2">

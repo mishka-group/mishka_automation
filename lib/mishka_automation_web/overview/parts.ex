@@ -142,7 +142,10 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   def band(assigns) do
     ~H"""
     <div
-      class="grid grid-cols-6 overflow-hidden rounded-[18px] bg-[#17161a] max-[1100px]:grid-cols-3 max-[640px]:grid-cols-2 max-[640px]:gap-2 max-[640px]:rounded-2xl max-[640px]:p-3.5"
+      class={[
+        Components.dark_block_class(),
+        "grid grid-cols-6 overflow-hidden rounded-[18px] max-[1100px]:grid-cols-3 max-[640px]:grid-cols-2 max-[640px]:gap-2 max-[640px]:rounded-2xl max-[640px]:p-3.5"
+      ]}
       data-testid="overview-band"
     >
       <.link

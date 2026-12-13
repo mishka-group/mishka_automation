@@ -408,7 +408,10 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
         </Frame.part>
 
         <section
-          class="flex flex-col rounded-[18px] bg-[#17161a] px-5 py-[18px] text-white"
+          class={[
+            Components.dark_block_class(),
+            "flex flex-col rounded-[18px] px-5 py-[18px] text-white"
+          ]}
           data-testid="settings-signals"
         >
           <div class="flex flex-wrap items-center justify-between gap-2">

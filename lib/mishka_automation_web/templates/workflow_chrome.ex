@@ -219,7 +219,10 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     ~H"""
     <div
       :if={@show?}
-      class="mk-in flex flex-wrap items-center gap-2.5 rounded-xl bg-[#17161a] px-3.5 py-[9px] text-white"
+      class={[
+        Components.dark_block_class(),
+        "mk-in flex flex-wrap items-center gap-2.5 rounded-xl px-3.5 py-[9px] text-white"
+      ]}
       data-testid="workflows-selection"
     >
       <span class="text-[12.5px] font-bold" data-testid="workflows-selection-count">

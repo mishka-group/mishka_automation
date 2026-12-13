@@ -1129,7 +1129,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           </Components.action_button>
         </div>
       </div>
-      <div class="mt-3 rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+      <div class={[Components.dark_block_class(), "mt-3 rounded-xl px-[13px] py-[11px]"]}>
         <div class="text-[10.5px] font-bold text-[#f08aa0]">{gettext("The latest call")}</div>
         <div class={[
           "mt-1.5 text-[11.5px] leading-[1.6] text-[#e8e6f0] [overflow-wrap:anywhere]",
@@ -1506,7 +1506,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp calls(assigns) do
     ~H"""
     <section
-      class="rounded-[18px] bg-[#17161a] px-5 py-[18px] text-white"
+      class={[Components.dark_block_class(), "rounded-[18px] px-5 py-[18px] text-white"]}
       data-testid="connection-calls"
     >
       <div class="flex flex-wrap items-center justify-between gap-2.5">

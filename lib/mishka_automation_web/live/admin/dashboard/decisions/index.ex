@@ -1012,7 +1012,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         class="m-0 whitespace-pre-line text-[12.5px] font-medium leading-5 text-[#3a382f]"
         phx-no-format
       >{@look["text"]}</p>
-      <div :if={@look["code"]} class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+      <div
+        :if={@look["code"]}
+        class={[Components.dark_block_class(), "rounded-xl px-[13px] py-[11px]"]}
+      >
         <div class="mb-1.5 flex items-center justify-between gap-2">
           <span class="text-[10.5px] font-bold leading-[1.45] text-[#a5a1ff]">
             {@look["code_title"]}

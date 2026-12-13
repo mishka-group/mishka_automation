@@ -1114,7 +1114,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           <h3 class="m-0 text-[12px] font-bold text-[#6f6d68]">{gettext("A hook on it")}</h3>
           <pre
             class={[
-              "mt-1.5 mb-0 overflow-x-auto rounded-xl bg-[#17161a] px-3.5 py-3 text-[11.5px] leading-[1.55] text-[#e9e7ff]",
+              Components.dark_block_class(),
+              "mt-1.5 mb-0 overflow-x-auto rounded-xl px-3.5 py-3 text-[11.5px] leading-[1.55] text-[#e9e7ff]",
               Components.mono_font()
             ]}
             data-testid="plugin-event-code"

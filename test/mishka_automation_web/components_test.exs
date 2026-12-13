@@ -24,6 +24,29 @@ defmodule MishkaAutomationWeb.ComponentsTest do
     assert html =~ "prefers-reduced-motion"
   end
 
+  test "a dark block keeps its ground in the CMS dark theme, whatever element it is" do
+    assigns = %{}
+
+    html =
+      rendered_to_string(~H"""
+      <C.dark_block id="box" class="rounded-xl p-3" data-testid="box">The step failed</C.dark_block>
+      <C.dark_block tag="pre" id="code">select 1</C.dark_block>
+      """)
+
+    [box_class] = attr_of(html, "div#box", "class")
+    assert box_class =~ "bg-[#17161a]"
+
+    assert box_class =~
+             "[[data-theme=dark]_&]:[filter:invert(1)_contrast(1.19)_hue-rotate(180deg)]"
+
+    assert box_class =~ "rounded-xl"
+    assert attr_of(html, "div#box", "data-testid") == ["box"]
+    assert text(html, "div#box") == "The step failed"
+
+    assert [pre_class] = attr_of(html, "pre#code", "class")
+    assert pre_class == C.dark_block_class()
+  end
+
   test "a glyph draws a design icon and nothing for a name the design lacks" do
     assert attr_of(render_component(&C.glyph/1, name: "bolt"), "path", "d") == [
              MishkaAutomationWeb.Design.Icons.path("bolt")

@@ -397,7 +397,10 @@ defmodule MishkaAutomationWeb.UIAdapter do
       id={"gvz-code-#{@id || @name}"}
       data-readonly="true"
       data-language={@extra.code}
-      class="overflow-auto rounded-[10px] border border-[#ecebe6] bg-[#17161a] px-3 py-2 [[data-theme=dark]_&]:[filter:invert(1)_hue-rotate(180deg)]"
+      class={[
+        MishkaAutomationWeb.Components.dark_block_class(),
+        "overflow-auto rounded-[10px] border border-[#ecebe6] px-3 py-2"
+      ]}
     >
       <pre class="m-0 whitespace-pre-wrap break-words font-['Space_Grotesk'] text-[12.5px] leading-[1.7] text-[#c9c7d1]">{@value}</pre>
       <textarea id={@id} name={@name} readonly hidden>{@value}</textarea>

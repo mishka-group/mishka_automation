@@ -779,7 +779,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
             id="trust-tab-never-panel"
             tabindex="-1"
             aria-labelledby="trust-never-title"
-            class="flex flex-col gap-3 rounded-2xl bg-[#17161a] px-5 py-[18px] text-white outline-none scroll-mt-16"
+            class={[
+              Components.dark_block_class(),
+              "flex flex-col gap-3 rounded-2xl px-5 py-[18px] text-white outline-none scroll-mt-16"
+            ]}
             data-testid="trust-tab-never-panel"
           >
             <div class="flex flex-wrap items-center justify-between gap-3">
