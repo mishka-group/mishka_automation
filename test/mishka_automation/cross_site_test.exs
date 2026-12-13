@@ -58,6 +58,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     Scope,
     Signal,
     StepRun,
+    ToolChange,
     Trigger,
     Version,
     Wait,
@@ -277,6 +278,9 @@ defmodule MishkaAutomation.CrossSiteTest do
     MishkaAutomation.Test.Receipts.install!(site.id)
     :ok = MishkaCmsCore.Install.Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
 
+    {:ok, rule} =
+      MishkaAutomation.Hub.Rules.add(admin, site.id, %{tool: "runs.start", cap: :ask})
+
     key = opts |> Generator.hub_key() |> Generator.generate()
 
     MishkaAutomation.Hub.Call.log(
@@ -381,7 +385,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       digest: MishkaAutomation.Hub.Key.digest(key.__metadata__.token),
       sign_in: agent.sign_in,
       server: server,
-      mcp: mcp
+      mcp: mcp,
+      rule: rule
     }
     |> with_rows()
   end
@@ -955,6 +960,21 @@ defmodule MishkaAutomation.CrossSiteTest do
          )
          |> Ash.run_action()
        end},
+      # A hub rule is kept in its site's own setting, so the id of another site's rule names no
+      # rule of this site's list; the action has no master twin, a master names the site. Its own
+      # site's rule is taken away in `Hub.KeptRulesTest`: the change refreshes the settings memory
+      # after the commit, which a rolled back transaction never reaches.
+      {ToolChange, [:rule], "takes away a hub rule of another site",
+       fn actor, home, there ->
+         ToolChange
+         |> Ash.Changeset.for_create(
+           :rule,
+           %{kind: :rule_removed, rule_id: there.rule.id, reason: "Tried across sites"},
+           actor: actor,
+           tenant: home.site.id
+         )
+         |> Ash.create()
+       end, control: false},
       {MishkaAutomation.LedgerExport, [:make],
        "exports the level history of a workflow of another site",
        fn actor, home, there ->
