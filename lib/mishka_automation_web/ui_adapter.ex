@@ -335,6 +335,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   @field "w-full rounded-[11px] border border-[#e2e0d9] bg-white text-[13px] text-[#17161a] outline-none transition-shadow placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
 
+  # The arrow of a select, drawn in two gradients so it takes no image: the filter bar's pick-a-person
+  # and pick-a-project boxes are searchable, and read as the selects beside them.
+  @chevron " pe-8 bg-[linear-gradient(45deg,transparent_50%,#8a877f_50%),linear-gradient(135deg,#8a877f_50%,transparent_50%)] bg-[position:calc(100%-17px)_18px,calc(100%-12px)_18px] bg-[size:5px_5px] bg-no-repeat"
   @doc """
   A text box in the design's field: 42px high on white, a warmer border and 13px padding. A search
   box keeps the stock look.
@@ -369,7 +372,11 @@ defmodule MishkaAutomationWeb.UIAdapter do
   A search-and-pick box of a form (a `:relation` field, "Give this card to someone else"'s "To") in
   the design's field: 42px high on white, as a select. A filter bar's keeps the stock look.
   """
-  def search_select(%{search: true} = assigns), do: super(assigns)
+  def search_select(%{search: true} = assigns) do
+    assigns
+    |> assign_new(:class, fn -> MishkaGervaz.UIAdapters.Tailwind.input_class(true) <> @chevron end)
+    |> super()
+  end
 
   def search_select(assigns) do
     assigns

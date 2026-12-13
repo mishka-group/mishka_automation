@@ -38,7 +38,16 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   alias MishkaCmsCoreWeb.Templates.SiteCell
   alias MishkaGervaz.Table.Templates.Shared
 
-  @grid "grid-cols-[22px_minmax(0,1.5fr)_62px_132px_minmax(0,1fr)_122px_52px_58px_154px]"
+  # The nine columns of the board, while the card is 1040px wide or more. Below that the Cost and
+  # the Last 20 runs go (a phone's cards still show both), and below 760px the Level goes too, so
+  # the name and the latest run keep the room the board gives them and the table never scrolls
+  # sideways at the widths of a laptop. The card is its own container: the sidebar and the window
+  # decide its width, not the screen.
+  @grid "grid-cols-[22px_minmax(0,1.5fr)_62px_132px_minmax(0,1fr)_122px_52px_58px_154px] " <>
+          "@max-[1039px]:grid-cols-[22px_minmax(0,1.5fr)_62px_132px_minmax(0,1fr)_52px_154px] " <>
+          "@max-[759px]:grid-cols-[22px_minmax(0,1.5fr)_132px_minmax(0,1fr)_52px_154px]"
+  @narrow_hidden "min-[981px]:@max-[1039px]:hidden"
+  @tight_hidden "min-[981px]:@max-[759px]:hidden"
   @archived_grid "grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.4fr)_200px]"
   @skeleton [
     {"78%", "70%"},
@@ -67,6 +76,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       assigns
       |> assign_new(:filter_actions, fn -> [] end)
       |> assign(:grid, @grid)
+      |> assign(:narrow_hidden, @narrow_hidden)
+      |> assign(:tight_hidden, @tight_hidden)
       |> assign(:archived_grid, @archived_grid)
       |> assign(:archived?, Chrome.archived?(assigns.state))
       |> assign(:loading?, assigns.state.loading == :loading)
@@ -82,12 +93,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       <section
         :if={!@archived?}
         class={[
-          "overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+          "@container overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
           Components.card_mode(:sheet)
         ]}
       >
         <div class="overflow-x-auto">
-          <div class={["min-w-[1060px]", Components.card_mode(:frame)]}>
+          <div class={["min-w-[560px]", Components.card_mode(:frame)]}>
             <div class={[
               "grid items-center gap-3 border-y border-[#f0efea] bg-[#faf9f6] ps-5 pe-0 py-2.5 text-xs font-semibold text-[#5c5a54]",
               @grid,
@@ -105,12 +116,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
                 ]}
               ></button>
               <span>{gettext("Workflow")}</span>
-              <span>{gettext("Level")}</span>
+              <span class={@tight_hidden}>{gettext("Level")}</span>
               <span>{gettext("State")}</span>
               <span>{gettext("Latest run")}</span>
-              <span>{gettext("Last 20 runs")}</span>
+              <span class={@narrow_hidden}>{gettext("Last 20 runs")}</span>
               <span class="text-right">{gettext("Well")}</span>
-              <span class="text-right">{gettext("Cost")}</span>
+              <span class={["text-right", @narrow_hidden]}>{gettext("Cost")}</span>
               <span class={Components.pinned_actions(:header)}>{gettext("Actions")}</span>
             </div>
 
@@ -248,6 +259,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       |> assign(:path, "/admin/dashboard/automation/workflows/#{record.id}")
       |> assign(:run_path, ran? && "/admin/dashboard/automation/runs/#{record.latest_run.id}")
       |> assign(:ran?, ran?)
+      |> assign(:narrow_hidden, @narrow_hidden)
+      |> assign(:tight_hidden, @tight_hidden)
       |> assign(:row_actions, assigns.static.row_actions)
 
     ~H"""
@@ -320,7 +333,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         </span>
       </span>
 
-      <span class={Components.card_mode(:cell)}>
+      <span class={[Components.card_mode(:cell), @tight_hidden]}>
         <Components.card_label>{gettext("Level")}</Components.card_label>
         <.link
           navigate={@path <> "?tab=trust"}
@@ -368,7 +381,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         </.link>
       </span>
 
-      <span class={["min-w-0", Components.card_mode(:cell)]}>
+      <span class={["min-w-0", Components.card_mode(:cell), @narrow_hidden]}>
         <Components.card_label>{gettext("Last 20 runs")}</Components.card_label>
         <Chrome.history history={Parts.history(@record)} />
       </span>
@@ -387,7 +400,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         class={[
           Components.mono_font(),
           "text-right text-[11px] text-[#5c5a54]",
-          Components.card_mode(:cell)
+          Components.card_mode(:cell),
+          @narrow_hidden
         ]}
         data-testid="workflow-cost"
       >
@@ -527,6 +541,9 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   attr(:b, :string, required: true)
 
   defp skeleton_row(assigns) do
+    assigns =
+      assigns |> assign(:narrow_hidden, @narrow_hidden) |> assign(:tight_hidden, @tight_hidden)
+
     ~H"""
     <div class={[
       "grid items-center gap-3 border-b border-[#f0efea] ps-5 pe-0 py-[13px]",
@@ -536,12 +553,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     ]}>
       <span class="mk-skel h-4 w-4 rounded-[5px]"></span>
       <span class="mk-skel h-[30px] rounded-lg" style={"width: #{@a}"}></span>
-      <span class="mk-skel h-3.5 rounded-md"></span>
+      <span class={["mk-skel h-3.5 rounded-md", @tight_hidden]}></span>
       <span class="mk-skel h-[22px] rounded-[20px]"></span>
       <span class="mk-skel h-5 rounded-md" style={"width: #{@b}"}></span>
-      <span class="mk-skel h-[18px] rounded-md"></span>
+      <span class={["mk-skel h-[18px] rounded-md", @narrow_hidden]}></span>
       <span class="mk-skel h-3.5 rounded-md"></span>
-      <span class="mk-skel h-3.5 rounded-md"></span>
+      <span class={["mk-skel h-3.5 rounded-md", @narrow_hidden]}></span>
       <span class="mk-skel me-5 h-7 rounded-lg"></span>
     </div>
     """
@@ -556,7 +573,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
 
     ~H"""
     <section
-      class="mk-late overflow-hidden rounded-2xl border border-[#ecebe6] bg-white"
+      class="mk-late @container overflow-hidden rounded-2xl border border-[#ecebe6] bg-white"
       data-testid="workflows-skeleton"
     >
       <.skeleton_row :for={{a, b} <- @skeleton} grid={@grid} a={a} b={b} />

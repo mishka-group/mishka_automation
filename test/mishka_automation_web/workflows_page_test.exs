@@ -133,6 +133,36 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     assert has_element?(view, "[data-testid=workflow-row] [data-testid=workflow-tick]")
   end
 
+  test "the list drops Cost and Last 20 runs, then Level, as its card narrows, and keeps its filters on one row",
+       ctx do
+    workflow(ctx, "Narrowing")
+    view = open(ctx.conn)
+
+    # the card is its own container, so the columns follow the room it has and the table has no
+    # minimum width that scrolls it sideways at the width of a laptop
+    html = render(view)
+    assert html =~ "@container"
+    refute html =~ "min-w-[1060px]"
+
+    row = view |> element("[data-testid=workflow-row]", "Narrowing") |> render()
+    assert row =~ "@max-[1039px]:grid-cols-"
+    assert row =~ "@max-[759px]:grid-cols-"
+    assert row =~ "min-[981px]:@max-[1039px]:hidden"
+    assert row =~ "min-[981px]:@max-[759px]:hidden"
+
+    assert has_element?(
+             view,
+             ~s([data-testid=workflow-cost][class*="min-[981px]:@max-[1039px]:hidden"])
+           )
+
+    # the five filters are one grid row from 1180px, Project and Owner among them
+    filters = view |> element("[data-testid=workflows-filters]") |> render()
+    assert filters =~ "min-[1180px]:grid-cols-"
+
+    for name <- ~w(q project owner level trigger),
+        do: assert(has_element?(view, "[data-testid=workflows-filter-#{name}]"))
+  end
+
   test "Pause live holds a workflow made elsewhere out of the table until Resume", ctx do
     workflow(ctx, "Older")
     view = open(ctx.conn)
