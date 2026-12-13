@@ -83,6 +83,26 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   @doc """
+  The tools `site_id` offers, whoever asks: the CMS's own (`tools/0`) and those of its outside
+  servers (`MishkaAutomation.Hub.Servers.site_tools/1`, one query; none on All sites), less those
+  `on_site/2` leaves out. Every count of a site's tools a person reads is of these: the hub page's
+  total and its MCP cards (`held/2`), a built-in MCP's page and the key form's choices.
+  """
+  @spec site_tools(String.t() | nil) :: [Tool.t()]
+  def site_tools(site_id), do: on_site(tools() ++ Servers.site_tools(site_id), site_id)
+
+  @doc """
+  The tools `site_id` offers as the Library lists them (`library/1` less what `on_site/2` leaves
+  out): the New MCP picker's list, the same names as `site_tools/1`. One query; none on All sites.
+  """
+  @spec site_library(String.t() | nil) :: [Tools.t()]
+  def site_library(site_id), do: site_id |> library() |> on_site(site_id)
+
+  @doc "The tools of `tools` that `group` holds (`MishkaAutomation.Hub.Group.holds?/2`). No query."
+  @spec held([Tool.t()], Group.t()) :: [Tool.t()]
+  def held(tools, %Group{} = group), do: Enum.filter(tools, &Group.holds?(group, &1))
+
+  @doc """
   How many tools `tools` holds and how many sources they come from (their `source`, one per
   installed application and one per outside server): the numbers the hub page and the Library
   both show, so the two always agree. No query.

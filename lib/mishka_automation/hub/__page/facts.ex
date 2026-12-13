@@ -29,9 +29,10 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       the site, `:failing` when a call of its tools failed in the last 24 hours (`failed`, the
       tool answered an error; a refusal is the hub's own answer, not the server's), `:some_off`
       when the site turned some of its tools off or set them to Never (`off`), else `:healthy`.
-    * A group's `tools` and its cost come from the same list: what the page's person would be
-      handed on this site (`MishkaAutomation.Hub.Catalog.for_each/2`, every group at once, one
-      read of the outside servers); on All sites every offered tool the group holds.
+    * A group's `tools` count the tools the site offers that it holds, as its own page and the
+      key form count them (`MishkaAutomation.Hub.Catalog.held/2`); its cost is of what the
+      page's person would be handed on this site (`MishkaAutomation.Hub.Catalog.for_each/2`,
+      every group at once, one read of the outside servers); on All sites every tool it holds.
     * `findable` is how many tools Try it finds: the tools of `all` the page's person may find
       read only, as Try it's caller is.
 
@@ -124,7 +125,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
            tools
            |> servers(site_id)
            |> Enum.map(&numbered(&1, Map.get(by_server, &1.key))),
-         groups: groups(offered, listed),
+         groups: groups(offered ++ outside_tools, listed),
          findable: listed |> Map.get("all", []) |> Enum.count(&(&1.risk == :read)),
          workflow_tools: workflow_tools(offered),
          numbers: numbers,
@@ -265,9 +266,11 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def address(origin, path \\ "all"), do: String.trim_trailing(origin, "/") <> "/mcp/" <> path
 
   @doc """
-  Every tool group with its tools and the estimated cost of its list (see the moduledoc). `listed`
-  holds, by group key, the tools a person would be handed (`Catalog.for_each/2`); a group it does
-  not name counts the tools of `tools` it holds. Its `tools` and its cost are of the same list.
+  Every tool group with its tools and the estimated cost of its list (see the moduledoc). Its
+  `tools` and `sources` count the tools of `tools` it holds (`Catalog.held/2`): the tools the site
+  offers, as the MCP's own page counts them (`MishkaAutomation.Hub.Page.McpPage`). Its cost is of
+  what a person would be handed, `listed` by group key (`Catalog.for_each/2`), the held tools for
+  a group `listed` does not name.
   """
   @spec groups([MishkaAutomation.Hub.Tool.t()], %{String.t() => [MishkaAutomation.Hub.Tool.t()]}) ::
           [group()]
@@ -275,10 +278,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     door = door_bytes()
 
     for %Group{} = group <- Catalog.groups() do
-      held =
-        Map.get_lazy(listed, group.key, fn -> Enum.filter(tools, &Group.holds?(group, &1)) end)
-
-      tokens = tokens(group.mode, held, door)
+      held = Catalog.held(tools, group)
+      tokens = tokens(group.mode, Map.get(listed, group.key, held), door)
 
       %{
         key: group.key,
@@ -457,13 +458,14 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   @doc """
   The tool groups of `site_id` as a key form's choices: the groups in code, then the MCPs the site
-  made (#188), each with its count of tools. A group in code counts the tools it holds that are on
-  for the site (`MishkaAutomation.Hub.Catalog.on_site/2`), as the hub page counts them; a made MCP
-  its picks. One read of the site's MCPs and the site's tool settings; none with no site.
+  made (#188), each with its count of tools. A group in code counts the tools the site offers that
+  it holds (`MishkaAutomation.Hub.Catalog.site_tools/1`), as the hub page's card and its own page
+  count them; a made MCP its picks, as its row does. Two reads, the site's MCPs and its outside
+  servers, and the site's tool settings; none with no site.
   """
   @spec group_options(String.t() | nil) :: [keyword()]
   def group_options(site_id \\ nil) do
-    tools = Catalog.on_site(Catalog.tools(), site_id)
+    tools = Catalog.site_tools(site_id)
 
     for group <- Catalog.groups(site_id), do: group_option(group, tools)
   end

@@ -9,8 +9,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   form's site, searched and ticked by name.
 
   Its field type draws a live component of the same module, which reads the site's tools once
-  (`MishkaAutomation.Hub.Catalog.library/1`: the catalogue in memory and one read of the site's
-  outside servers) and again only when a master picks another site; a search, a source chip,
+  (`MishkaAutomation.Hub.Catalog.site_library/1`: what the site offers, the tools the hub page
+  counts, from the catalogue in memory and one read of the site's outside servers) and again only when a master picks another site; a search, a source chip,
   "Only reads" and a page change read nothing:
 
     * a word finds a tool by its name and by what it does, every word of it;
@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   defp offered(%{assigns: %{offer_site: site_id}} = socket, site_id), do: socket
 
   defp offered(socket, site_id) when is_binary(site_id),
-    do: assign(socket, offer: Catalog.library(site_id), offer_site: site_id, page: 1)
+    do: assign(socket, offer: Catalog.site_library(site_id), offer_site: site_id, page: 1)
 
   defp offered(socket, site_id), do: assign(socket, offer: [], offer_site: site_id, page: 1)
 

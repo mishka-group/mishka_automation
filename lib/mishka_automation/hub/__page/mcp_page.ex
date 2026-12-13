@@ -18,8 +18,8 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   Its `tools` are the MCP's own: a made MCP's picks by name, each resolved against what the site
   offers now (`MishkaAutomation.Hub.Catalog.library/1`, one read of the outside servers); a pick
   no extension or server offers any more is kept with `here?: false`. A built-in MCP holds the
-  tools in code its group holds (`MishkaAutomation.Hub.Group.holds?/2`), as the hub page's card
-  counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
+  tools the site offers that its group holds (`MishkaAutomation.Hub.Catalog.site_tools/1` and
+  `held/2`, one read of the outside servers), as the hub page's card counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
   zeros on All sites).
   """
 
@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   defp built_in(group, site_id) do
     tools =
-      for tool <- Catalog.tools(), Group.holds?(group, tool) do
+      for tool <- site_id |> Catalog.site_tools() |> Catalog.held(group) do
         %{
           name: tool.name,
           summary: tool.summary,

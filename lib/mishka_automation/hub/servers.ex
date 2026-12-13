@@ -282,11 +282,15 @@ defmodule MishkaAutomation.Hub.Servers do
   server, so a site sets their policy as it does for the CMS's own; none for All sites.
   """
   @spec library(String.t() | nil) :: [Tools.t()]
-  def library(nil), do: []
+  def library(site_id), do: site_id |> site_tools() |> Enum.map(&library_tool/1)
 
-  def library(site_id) do
-    for server <- live(site_id), tool <- hub_tools(server), do: library_tool(tool)
-  end
+  @doc """
+  The hub tools of every server of `site_id` that is not removed (`MishkaAutomation.Hub.Tool`),
+  whoever asks: what the site offers, as `library/1` lists it. One query; none for All sites.
+  """
+  @spec site_tools(String.t() | nil) :: [Tool.t()]
+  def site_tools(nil), do: []
+  def site_tools(site_id), do: for(server <- live(site_id), tool <- hub_tools(server), do: tool)
 
   @doc "The Library tool `name` of `site_id`'s outside servers, or nil."
   @spec library_tool(String.t() | nil, String.t()) :: Tools.t() | nil
