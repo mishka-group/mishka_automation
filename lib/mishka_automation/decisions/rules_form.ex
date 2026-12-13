@@ -130,6 +130,7 @@ defmodule MishkaAutomation.Decisions.RulesForm do
     defaults [:read]
 
     create :save do
+      description "Saves the site's defaults for every decision card: when a reminder goes, when a card ends and what then, where cards are sent and the quiet hours."
       accept [:remind_after, :ends_after, :on_end, :channels, :quiet_hours]
       manual MishkaAutomation.Decisions.RulesForm.Save
     end

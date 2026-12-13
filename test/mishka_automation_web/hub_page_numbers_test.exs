@@ -36,6 +36,18 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
     |> LazyHTML.attribute("data-calls")
   end
 
+  defp page_with(view, tool) do
+    case has_element?(view, ~s([data-testid=hub-mcp-tool][data-tool="#{tool}"])) do
+      true ->
+        render_async(view)
+        view
+
+      false ->
+        view |> element("[data-testid=hub-mcp-tools-next]:not([disabled])") |> render_click()
+        page_with(view, tool)
+    end
+  end
+
   test "an MCP's Tools tab counts each tool's calls today on its site, and All sites says —",
        ctx do
     other = create_site!()
@@ -44,15 +56,15 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
     call!(ctx.site.id, tool: "workflows.read", group: "read")
     call!(other.id, tool: "workflows.read")
 
-    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+    for conn <- [ctx.site_admin_conn, ctx.master_conn],
+        {tool, calls} <- [{"workflows.read", ["2"]}, {"runs.read", ["0"]}] do
       {:ok, view, _html} = open_hub(conn, :mcp, "dev")
-      assert tool_calls(view, "workflows.read") == ["2"]
-      assert tool_calls(view, "runs.read") == ["0"]
+      assert view |> page_with(tool) |> tool_calls(tool) == calls
     end
 
     :ok = AdminSite.keep(ctx.master, AdminSite.all())
     {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, "dev")
-    assert tool_calls(view, "workflows.read") == []
+    assert view |> page_with("workflows.read") |> tool_calls("workflows.read") == []
     assert has_element?(view, "[data-testid=hub-mcp-tool-calls]", "—")
   end
 

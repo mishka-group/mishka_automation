@@ -1,0 +1,519 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hooks.AgentActions do
+  @moduledoc """
+  Every Ash action of Automation an agent may call, on the core's `"agent:actions"` event
+  (`MishkaCmsCore.Agent.Actions`, ADR 0026, #203). Each action of `MishkaAutomation` is a plain map
+  named `automation:<resource>:<action>`, paired with its `master_` twin, in the `dev` group, with
+  its own description as the summary. The hub runs it as the person the agent acts for, so the
+  resource's own policies and project roles decide, as they do in the admin.
+
+  The maps stand beside `MishkaAutomation.Hooks.HubTools`, the six hand-written tools
+  (`workflows.list`, `workflows.read`, `runs.read`, `workflows.draft`, `workflows.dry_run`,
+  `runs.start`), which keep their names, defaults and facts.
+
+  ## Left out, and why
+
+    * **The engine's own actions**: a run's walk, its branches, gates, step runs, effects,
+      journal lines, signals, held runs, reminders, sweeps and counters. Most of them refuse every
+      actor but AshOban's jobs and the engine's signals by policy, so a tool for one could only
+      fail; the rest are the engine's own reads and counts.
+      `Effect`, `Branch`, `StepRun`'s writes, `DurableRecord`, `MemoryStat` and `RefusedStreak`
+      are the engine's whole.
+    * **The reads across every site** (`read_any`, `every_site`, `engine_read`, the hub's
+      `live`, `by_digest`, `by_sign_in`, `of_people`, `by_pending`): the core's site check, a
+      master's All sites rows and the jobs read through them; a master reads a site through the
+      tool's twin and the `site` option (ADR 0027).
+    * **A master's one-row reads** (`master_get`, `master_of_calls`): a master's own page reads one
+      row of any site by id; an agent reads the site's list.
+    * **The primary reads with a named list beside them**: the default `read` of a resource that
+      lists through `list`, `hub_list`, `of_workflow` and the like is what relationships load
+      through. A run is read by id with `runs.read`.
+    * **Rows written only as a line of another action**: a version (`publish`, `restore`), a
+      history line (`ConnectionChange`, `TriggerChange`, `LevelChange :record`), a project's first
+      publisher (`ProjectMember :first`), a level card (`Wait :open_level`, through
+      `Workflow :ask_level`).
+    * **The hub's sign-in records** (`HubOAuthCode`, `HubOAuthToken`, `HubOAuthConsent`,
+      `HubOAuthClient`, `HubSignIn`'s token rows, `HubClient :sign_in` and `:touch`) are written by
+      the sign-in, the consent page and the agent's own registration, never on anyone's behalf.
+      `HubDoor` is the hub's own six tools (`find_tools`, `call_tool` and the rest), and
+      `HubServer :call_tool` is the door to an outside server's tools, which the hub offers as
+      that server's tools.
+    * **The files a person downloads** (`RunExport`, `LedgerExport`, `LogExport`): made for a person
+      to take from the page. An agent reads `Run :list`, `LevelChange :ledger` and
+      `RunEvent :log` instead.
+    * **The admin's forms with no table**, each for one of these reasons:
+      * the canvas windows of the workflow builder (`MishkaAutomation.Builder.*`), which edit the
+        builder's open draft; agents edit the canvas in stage 17 (#204);
+      * a page's pick or search box, never saved (`Settings.SiteForm`, `Decisions.DeckForm`,
+        `Trust.LedgerSearch`, `Library.*`, `People.Search`, `People.ProjectPick`,
+        `Template.Page.SiteForm`, `Workflow.Page.LowerManyForm`, `Workflow.Page.MoveForm`);
+      * a check that keeps nothing (`Template.Page.AnswersForm`, `StepType.Page.TryForm`);
+      * a form over a stored action, which is the agent's tool: the answers of a card
+        (`Wait :answer`, `:give`), the proof of a raise (`Wait :put_evidence`), a person's roles
+        (`ProjectMember :add`, `:change_role`), a template's use (`Workflow
+        :create_from_template`), a trigger (`Trigger :add`, `:edit`), a workflow's settings,
+        level and memory (`Workflow :update_settings`, `:lower_level`, `:ask_level`,
+        `:control_memory`), a connection's secret (`Connection :update`), a hub rule
+        (`ToolChange :rule`), a client's access (`HubClient :change_scope`), a server's key
+        (`HubServer :rotate_key`), the open MCPs' ceilings (`ToolChange :open_limits`), a
+        server's memory cap (`MemoryAction :control_node_cap`) and the master's lists of sites
+        (`Settings.SitesForm`, saved through `ScriptSitesChange :record`, `MemoryAction
+        :control_sites` and `ToolChange :open_sites`);
+      * the read of every form, which holds no rows.
+    * **The same delete under a second name**: `WorkflowDraft :pruned`, `Signal :trimmed`,
+      `RunEvent :trimmed`, `Receipt :purged`, each one slice of a sweep.
+
+  The settings forms whose work is theirs alone are declared, each with its rule below:
+  `Settings.LimitsForm`, `Settings.JobsForm`, `Settings.StandInForm`, `Decisions.RulesForm` and
+  `Triggers.DefaultsForm`. The computed lists with no table (`MemoryWorkflow`, `MemoryFailure`,
+  `MemoryNode`, `StepTypeField`, `StepTypeHook`, `StepTypeWorkflow`) are declared: each reads as
+  its actor. With no tenant on their resource, only a master finds them.
+
+  ## Rules
+
+  The hub's own security is never widened by an agent, and the strictest rule wins
+  (`MishkaAutomation.Hub.Rules`), so a site may make any of these stricter and none looser.
+
+    * `:person`: what widens the hub or who reaches it. Making, rotating, revoking or changing a
+      key (`HubClient`, AGENTS.md rule 27); an MCP's making, change, turning on again and removal
+      (`HubMcp`) and its list of people (`HubMcpPerson`); an outside server's making, change,
+      limits, key, turning on again and removal (`HubServer`); ending a person's sign-in at a
+      server (`HubSignIn :end_sign_in`); a tool's policy, a hub rule, an open MCP, a built-in
+      MCP turned off or on, the sites with open MCPs and their ceilings (`ToolChange`, whose Ash
+      rules say the same, `MishkaAutomation.Hub.AgentRules`). One action turns a built-in MCP
+      off and on, and turning it on widens the hub, so both wait for a person.
+    * `:person`: people and trust. A person's roles and their removal from Automation
+      (`ProjectMember`, `Removal`); answering, giving or taking back a decision card and its
+      proof (`Wait :answer`, `:give`, `:take_back`, `:put_evidence`, `:undo_level_answer`);
+      raising a level or taking a raise back (`Workflow :raise_level`, `:undo_raise`);
+      publishing (`Workflow :publish`, `:restore`, `:go_live`).
+    * `:person`: settings that loosen a limit. The site's limits (`Settings.LimitsForm`), what a
+      role may do and a provider's limits (`Settings.StandInForm`), the triggers' defaults, which
+      hold whether a webhook must be signed (`Triggers.DefaultsForm`), the sites that may write a
+      script language (`ScriptSitesChange :record`), the sites and the servers' caps of memory
+      runs (`MemoryAction :control_sites`, `:control_node_cap`), a step type turned on again
+      (`StepTypeSwitch :turn_on`), a block on a kind of step lifted (`BlockRule :destroy`).
+    * `:person`: a connection's secret, which would pass through the agent to be typed
+      (`Connection :create`, `:update`), and its removal; a webhook's new secret, handed back once
+      (`Trigger :new_secret`).
+    * `:person`: deleting for good: a workflow, a project, a named draft, an alert, a saved
+      template, a connection. The Library already gives every removal the risk Person, which a
+      site sees as Never until it sets the tool (the tool is hidden); the rule keeps it for a
+      person when the site sets it looser.
+    * `:ask`: starting a workflow for real (`Run :start`, `:start_from`) and every change to what
+      runs on its own: a workflow paused, resumed, archived, brought back, moved or set to run
+      another way, its memory runs controlled, a try dropped; a trigger added, changed, switched,
+      removed or brought back; a run stopped; an alert muted; a site's or a server's memory runs
+      controlled; a step type turned off; an MCP or a server paused; the models of the jobs
+      and the cards' reminders.
+
+  A try in the sandbox reaches nothing outside: `workflows.dry_run` runs it alone, and the derived
+  `Trigger :send_test` and `Workflow :create_step_type_try` run as the site sets them. Everything
+  else is a read, a draft, or a change that only narrows what runs (`Workflow :lower_level`,
+  `BlockRule :create`), and runs as the site sets it. A new or copied workflow and a lowered
+  level write their row of the levels' ledger (`LevelChange :record`) as the action's own
+  listener; the raise is kept for a person on `Workflow :raise_level` (its Ash rule), not on the
+  row, so these run through the hub.
+
+  ## The loop guard
+
+  A call from a run (`MishkaAutomation.Engine.Origin`, `context.shared.automation_origin`) holds
+  to the triggers' loop guard on every action that starts a run: `Run :start`, `:master_start`,
+  `:start_from` and `:master_start_from` all carry `MishkaAutomation.Resources.Changes.HubStart`,
+  so a master's twin is guarded as the site's action is. The actions that fire triggers or send
+  signals (`Trigger :fire`, `:signal`, `:hear`, `:tick`) are the engine's and left out.
+  """
+
+  alias MishkaAutomation.{
+    Alert,
+    BlockRule,
+    Branch,
+    Connection,
+    ConnectionCall,
+    ConnectionChange,
+    DurableRecord,
+    Effect,
+    HubCall,
+    HubClient,
+    HubDoor,
+    HubMcp,
+    HubMcpPerson,
+    HubOAuthClient,
+    HubOAuthCode,
+    HubOAuthConsent,
+    HubOAuthToken,
+    HubServer,
+    HubSignIn,
+    LedgerExport,
+    LevelChange,
+    LogExport,
+    MemoryAction,
+    MemoryStat,
+    Project,
+    ProjectMember,
+    Receipt,
+    RefusedStreak,
+    Removal,
+    Run,
+    RunEvent,
+    RunExport,
+    SavedTemplate,
+    ScriptSitesChange,
+    Signal,
+    StepRun,
+    StepTypeSwitch,
+    TemplateFeature,
+    ToolChange,
+    Trigger,
+    TriggerChange,
+    Version,
+    Wait,
+    Workflow,
+    WorkflowDraft
+  }
+
+  @engine "the engine's own: its policy refuses every person"
+  @every_site "a read across every site, for the core's site check, a master's All sites rows or a job; a master reads a site through the twin"
+  @one_row "a master's page reads one row of any site by id; an agent reads the site's list"
+  @primary "the primary read that relationships load through; an agent reads the named list beside it"
+  @no_rows "a form holds no rows, so its read answers nothing"
+  @pick "a page's pick or search box, never saved: the page reads with it"
+  @sign_in "the hub's sign-in records, written by the sign-in, the consent page or the agent's own registration, never on anyone's behalf"
+  @download "a file for a person to download from the page; an agent reads the list it is made from"
+  @line "a line written only by the action it records"
+  @builder "a window of the workflow builder's canvas over its open draft; agents edit the canvas in stage 17 (#204)"
+
+  @builder_forms [
+    MishkaAutomation.Builder.Rename,
+    MishkaAutomation.Builder.MoveStep,
+    MishkaAutomation.Builder.ValuePick,
+    MishkaAutomation.Builder.AddPipe,
+    MishkaAutomation.Builder.StepSetup,
+    MishkaAutomation.Builder.ConditionSetup,
+    MishkaAutomation.Builder.ScriptSetup,
+    MishkaAutomation.Builder.ScriptTry,
+    MishkaAutomation.Builder.ScriptHelpSearch,
+    MishkaAutomation.Builder.AskSetup,
+    MishkaAutomation.Builder.NotifySetup,
+    MishkaAutomation.Builder.StepGuard,
+    MishkaAutomation.Builder.StepSandbox,
+    MishkaAutomation.Builder.RunLimit,
+    MishkaAutomation.Builder.WorkflowInputs,
+    MishkaAutomation.Builder.GroupSetup,
+    MishkaAutomation.Builder.PipeRule,
+    MishkaAutomation.Builder.PipeSetup,
+    MishkaAutomation.Builder.RollBack,
+    MishkaAutomation.Builder.PublishNote,
+    MishkaAutomation.Builder.TryDraft,
+    MishkaAutomation.Builder.RenameWorkflow,
+    MishkaAutomation.Builder.TellOwner,
+    MishkaAutomation.Builder.CompareVersions
+  ]
+
+  @picks [
+    MishkaAutomation.Settings.SiteForm,
+    MishkaAutomation.Decisions.DeckForm,
+    MishkaAutomation.Trust.LedgerSearch,
+    MishkaAutomation.Library.Search,
+    MishkaAutomation.Library.SourcePick,
+    MishkaAutomation.People.Search,
+    MishkaAutomation.People.ProjectPick,
+    MishkaAutomation.Template.Page.SiteForm,
+    MishkaAutomation.Workflow.Page.LowerManyForm,
+    MishkaAutomation.Workflow.Page.MoveForm
+  ]
+
+  @over_actions [
+    {MishkaAutomation.Decisions.AnswerForm, "Wait :answer"},
+    {MishkaAutomation.Decisions.RejectForm, "Wait :answer"},
+    {MishkaAutomation.Decisions.ChangesForm, "Wait :answer"},
+    {MishkaAutomation.Decisions.GiveForm, "Wait :give"},
+    {MishkaAutomation.Trust.RecordForm, "Wait :put_evidence"},
+    {MishkaAutomation.Trust.ExpiryForm, "Wait :put_evidence"},
+    {MishkaAutomation.People.AccessForm, "ProjectMember :add and :change_role"},
+    {MishkaAutomation.Project.PeopleForm, "ProjectMember :add"},
+    {MishkaAutomation.Template.Page.UseForm, "Workflow :create_from_template"},
+    {MishkaAutomation.Triggers.TriggerForm, "Trigger :add and :edit"},
+    {MishkaAutomation.Workflow.Page.SettingsForm, "Workflow :update_settings"},
+    {MishkaAutomation.Workflow.Page.LowerForm, "Workflow :lower_level"},
+    {MishkaAutomation.Workflow.Page.AskForm, "Workflow :ask_level"},
+    {MishkaAutomation.Workflow.Page.MemoryCapForm, "Workflow :control_memory"},
+    {MishkaAutomation.Workflow.Page.MemoryLimitsForm, "Workflow :control_memory"},
+    {MishkaAutomation.Settings.SecretForm, "Connection :update"},
+    {MishkaAutomation.Hub.RuleForm, "ToolChange :rule"},
+    {MishkaAutomation.Hub.Page.ScopeForm, "HubClient :change_scope"},
+    {MishkaAutomation.Hub.Page.ServerKeyForm, "HubServer :rotate_key"},
+    {MishkaAutomation.Settings.OpenLimitsForm, "ToolChange :open_limits"},
+    {MishkaAutomation.Settings.NodeCapForm, "MemoryAction :control_node_cap"},
+    {MishkaAutomation.Settings.SitesForm,
+     "ScriptSitesChange :record, MemoryAction :control_sites and ToolChange :open_sites"}
+  ]
+
+  @own_forms [
+    MishkaAutomation.Settings.LimitsForm,
+    MishkaAutomation.Settings.JobsForm,
+    MishkaAutomation.Settings.StandInForm,
+    MishkaAutomation.Decisions.RulesForm,
+    MishkaAutomation.Triggers.DefaultsForm
+  ]
+
+  @checks [MishkaAutomation.Template.Page.AnswersForm, MishkaAutomation.StepType.Page.TryForm]
+
+  @skip [
+          {HubDoor, :all, "the hub's own six tools: find_tools, call_tool and the rest"},
+          {DurableRecord, :all, "Jido.Durable's own records of a run's pieces"},
+          {Effect, :all,
+           "the engine's outbox of a step's effects, written and delivered by its jobs"},
+          {Branch, :all, "the branches of a fan-out, opened and walked by the engine's jobs"},
+          {MemoryStat, :all, "the engine's counts of each minute, read by the Memory runs page"},
+          {RefusedStreak, :all, "the engine's count of a connection's refusals"},
+          {HubOAuthCode, :all, @sign_in},
+          {HubOAuthToken, :all, @sign_in},
+          {HubOAuthConsent, :all, @sign_in},
+          {HubOAuthClient, :all, @sign_in},
+          {RunExport, :all, @download},
+          {LedgerExport, :all, @download},
+          {LogExport, :all, @download},
+          {Project, [:read], @primary},
+          {Project, [:read_any], @every_site},
+          {Project, [:pick], @pick},
+          {Project, [:master_get], @one_row},
+          {ProjectMember, [:read], @primary},
+          {ProjectMember, [:read_any], @every_site},
+          {ProjectMember, [:master_get], @one_row},
+          {ProjectMember, [:first], "the first publisher, written only by the project's create"},
+          {Workflow, [:read_any], @every_site},
+          {Workflow, [:pick], @pick},
+          {Workflow,
+           [
+             :count_workflows,
+             :engine_read,
+             :hand_over,
+             :drop_level,
+             :drop_for_failures,
+             :skip_runs,
+             :stop_skipping
+           ], @engine},
+          {Workflow, [:drop_after_failures], "run by the :run_ended signal, not by a person"},
+          {Workflow, [:sweep_template_try], "the sweep of template tries nobody kept"},
+          {Run, [:read], "one run by its id is the hand-written runs.read; a list is Run :list"},
+          {Run, [:read_any], @every_site},
+          {Run, [:export], "the runs file's own read, a thousand rows at a time"},
+          {Run,
+           [
+             :engine_read,
+             :keep_memory,
+             :advance,
+             :release,
+             :release_held,
+             :stop_children,
+             :release_all_held,
+             :progress,
+             :ask,
+             :wake,
+             :spare_waiting,
+             :forget_pieces,
+             :forget_again,
+             :fail
+           ], @engine},
+          {StepRun, [:read], @primary},
+          {StepRun, [:every_site], @every_site},
+          {StepRun, [:gate_at, :of_run],
+           "the engine's reads of a run's step records: a retried group's round and the records an ended run forgets"},
+          {StepRun,
+           [
+             :record,
+             :open_gate,
+             :gate,
+             :open_gates_of_run,
+             :open_gates_under,
+             :open_in_gate,
+             :count_branch,
+             :close_gate,
+             :cancel_gate,
+             :skip,
+             :slice,
+             :settle,
+             :settle_with_effects,
+             :keep,
+             :forget
+           ], @engine},
+          {Wait, [:read], @primary},
+          {Wait,
+           [
+             :engine_read,
+             :open_of_child,
+             :open_of_gate,
+             :open,
+             :open_alert,
+             :open_hub,
+             :close,
+             :child_ended,
+             :expire,
+             :remind,
+             :count_cards
+           ], @engine},
+          {Wait, [:open_level], "a level card, opened only by Workflow :ask_level"},
+          {Wait, [:open_of_run], "the open waits a cancelled run closes, read by :run_cancelled"},
+          {Wait, [:stale_level_requests, :close_level_request],
+           "run by the :workflow_moved signal, which closes a request that no longer fits"},
+          {Version, [:read], @primary},
+          {Version, [:read_any], @every_site},
+          {Version, [:master_get], @one_row},
+          {Version, [:create], "made only by a workflow's publish or restore"},
+          {Version, [:in_builder],
+           "the builder's Versions tab, a page at a time; for_workflow reads the same"},
+          {WorkflowDraft, [:read], @primary},
+          {WorkflowDraft, [:read_any], @every_site},
+          {WorkflowDraft, [:pruned],
+           "a draft past the twenty a workflow keeps, deleted by its sweep"},
+          {RunEvent, [:read], @primary},
+          {RunEvent, [:write, :trim, :trim_kept, :trimmed], @engine},
+          {RunEvent, [:after_seq], "what a page that reconnects has not read yet"},
+          {Alert, [:read], @primary},
+          {Alert, [:engine_read, :check], @engine},
+          {Connection, [:master_get], @one_row},
+          {Connection, [:engine_read, :sign, :remind, :try_again, :skipping, :working, :used],
+           @engine},
+          {ConnectionCall, [:read], @primary},
+          {ConnectionCall, [:record], @engine},
+          {ConnectionChange, [:read], @primary},
+          {ConnectionChange, [:record], @line},
+          {Receipt, [:read], @primary},
+          {Receipt, [:save, :purge, :purged], @engine},
+          {BlockRule, [:read], @primary},
+          {BlockRule, [:master_get], @one_row},
+          {TriggerChange, :all, "a trigger's history, " <> @line <> ", Trigger :new_secret"},
+          {ToolChange, [:read], "read through the core's activity log"},
+          {ScriptSitesChange, [:read], "read through the core's activity log"},
+          {MemoryAction, [:read], "read through the core's activity log"},
+          {MemoryAction, [:record], @engine},
+          {StepTypeSwitch, [:read], @primary},
+          {LevelChange, [:read], @primary},
+          {LevelChange, [:record], @line},
+          {Trigger, [:read], @primary},
+          {Trigger, [:deep_stopped],
+           "the count of hops the taps refused for their depth (MishkaAutomation.Triggers.DeepStops)"},
+          {Trigger,
+           [
+             :engine_read,
+             :listening,
+             :listened,
+             :listen_all,
+             :sync,
+             :follow,
+             :tick,
+             :hear,
+             :fired,
+             :fire,
+             :signal
+           ], @engine},
+          {Signal, [:read], @primary},
+          {Signal, [:store, :refused, :trim, :trimmed], @engine},
+          {SavedTemplate, [:read], @primary},
+          {SavedTemplate, [:master_get], @one_row},
+          {TemplateFeature, [:read], @primary},
+          {HubClient, [:read], @primary},
+          {HubClient, [:master_get, :master_of_calls], @one_row},
+          {HubClient, [:by_digest, :by_sign_in, :engine_read, :remind], @engine},
+          {HubClient, [:sign_in, :touch], @sign_in},
+          {HubCall, [:read], @primary},
+          {HubCall, [:master_get], @one_row},
+          {HubCall, [:engine_read, :log, :claim, :settle, :flush_open, :forget], @engine},
+          {HubServer, [:read], @primary},
+          {HubServer, [:master_get], @one_row},
+          {HubServer, [:live, :engine_read, :note_failure, :note_answer, :put_client], @engine},
+          {HubServer, [:call_tool],
+           "the door to an outside server's tools, which the hub offers as that server's own tools"},
+          {HubSignIn, [:read], @primary},
+          {HubSignIn,
+           [
+             :of_people,
+             :by_pending,
+             :keep_token,
+             :keep_pending,
+             :take_pending,
+             :touch,
+             :forget_token
+           ], @sign_in},
+          {HubMcp, [:read], @primary},
+          {HubMcp, [:master_get], @one_row},
+          {HubMcp, [:live], @every_site},
+          {HubMcpPerson, [:read], @primary},
+          {HubMcpPerson, [:master_get], @one_row}
+        ] ++
+          for(form <- @builder_forms, do: {form, :all, @builder}) ++
+          for(form <- @picks, do: {form, :all, @pick}) ++
+          for(
+            form <- @checks,
+            do: {form, :all, "a check that keeps nothing: the page shows what it found"}
+          ) ++
+          for(
+            {form, action} <- @over_actions,
+            do:
+              {form, :all,
+               "the form's input over a stored action, which is the agent's tool: " <> action}
+          ) ++
+          for(form <- @own_forms, do: {form, [:read], @no_rows})
+
+  @person [
+    {HubClient, [:issue, :rotate, :revoke, :change_scope]},
+    {HubMcp, [:add, :edit, :resume, :remove]},
+    {HubMcpPerson, [:add, :remove]},
+    {HubServer, [:add, :edit, :limits, :rotate_key, :resume, :remove]},
+    {HubSignIn, [:end_sign_in]},
+    {ToolChange, [:record, :rule, :hub_open, :open_sites, :hub_group, :open_limits]},
+    {ProjectMember, [:add, :change_role, :remove]},
+    {Removal, [:remove, :give_back]},
+    {Wait, [:answer, :give, :take_back, :put_evidence, :undo_level_answer]},
+    {Workflow, [:publish, :restore, :go_live, :raise_level, :undo_raise, :destroy]},
+    {MishkaAutomation.Settings.LimitsForm, [:save]},
+    {MishkaAutomation.Settings.StandInForm, [:save]},
+    {MishkaAutomation.Triggers.DefaultsForm, [:save]},
+    {ScriptSitesChange, [:record]},
+    {MemoryAction, [:control_sites, :control_node_cap]},
+    {StepTypeSwitch, [:turn_on]},
+    {BlockRule, [:destroy]},
+    {Connection, [:create, :update, :destroy]},
+    {Trigger, [:new_secret]},
+    {Project, [:destroy]},
+    {WorkflowDraft, [:destroy]},
+    {Alert, [:destroy]},
+    {SavedTemplate, [:destroy]}
+  ]
+
+  @ask [
+    {Run, [:start, :start_from, :cancel]},
+    {Workflow,
+     [
+       :pause,
+       :resume,
+       :archive,
+       :unarchive,
+       :move,
+       :update_settings,
+       :control_memory,
+       :drop_template_try
+     ]},
+    {Trigger, [:add, :edit, :switch, :remove, :bring_back]},
+    {Alert, [:set]},
+    {MemoryAction, [:control_site, :control_node]},
+    {StepTypeSwitch, [:turn_off]},
+    {HubMcp, [:pause]},
+    {HubServer, [:pause]},
+    {MishkaAutomation.Settings.JobsForm, [:save]},
+    {MishkaAutomation.Decisions.RulesForm, [:save]}
+  ]
+
+  @rules for({resource, actions} <- @person, action <- actions, do: {resource, action, :person}) ++
+           for({resource, actions} <- @ask, action <- actions, do: {resource, action, :ask})
+
+  use MishkaCmsCore.Agent.Actions,
+    domains: [MishkaAutomation],
+    group: "dev",
+    skip: @skip,
+    rules: @rules
+end

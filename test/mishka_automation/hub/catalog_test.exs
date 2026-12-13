@@ -141,7 +141,7 @@ defmodule MishkaAutomation.Hub.CatalogTest do
     assert [%{name: "hub_test:project:update"} | _rest] =
              Catalog.find(staff, "dev", "update projects")
 
-    assert Catalog.find(staff, "dev", "nothing like this") == []
+    assert Catalog.find(staff, "dev", "zzzz qqqq wwww") == []
 
     assert {:ok, %Tool{name: "hub_test:project:read"}} =
              Catalog.describe(staff, "content", "hub_test:project:read")

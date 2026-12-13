@@ -603,8 +603,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
     test "Find, describe, call runs a tool through the door as the person, read only", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
-      view |> form("[data-testid=hub-tryout] form") |> render_change(%{"q" => "zzzz-nothing"})
-      assert has_element?(view, "[data-testid=hub-tryout-none]", "zzzz-nothing")
+      view |> form("[data-testid=hub-tryout] form") |> render_change(%{"q" => "zzzz-qqqq"})
+      assert has_element?(view, "[data-testid=hub-tryout-none]", "zzzz-qqqq")
     end
   end
 
@@ -963,9 +963,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       view
       |> form("[data-testid=hub-client-tools] form")
-      |> render_change(%{"q" => "zzzz-nothing"})
+      |> render_change(%{"q" => "zzzz-qqqq"})
 
-      assert has_element?(view, "[data-testid=hub-client-tools-none]", "zzzz-nothing")
+      assert has_element?(view, "[data-testid=hub-client-tools-none]", "zzzz-qqqq")
     end
 
     test "a key that acts as a master lists what the door lets it call, for a master and a site admin",

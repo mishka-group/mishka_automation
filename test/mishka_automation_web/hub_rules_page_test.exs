@@ -45,7 +45,11 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
 
     assert tool_in(view, "see", "hub_test:project:read")
 
-    refute has_element?(view, "[data-testid=hub-workflow-tool][href*='project%3Acreate']")
+    refute has_element?(
+             view,
+             "[data-testid=hub-workflow-tool][href*='hub_test%3Aproject%3Acreate']"
+           )
+
     assert has_element?(view, "[data-testid=hub-only-person-line]", "Add a project")
 
     assert has_element?(

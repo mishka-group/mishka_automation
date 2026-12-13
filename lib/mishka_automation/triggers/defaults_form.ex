@@ -109,6 +109,7 @@ defmodule MishkaAutomation.Triggers.DefaultsForm do
     defaults [:read]
 
     create :save do
+      description "Saves the site's defaults for triggers: time zone, missed times, signed webhooks, repeated events, starts a minute and how long signals are kept."
       accept [:site_id, :timezone, :missed, :signed, :dedupe_hours, :per_minute, :signal_days]
       manual MishkaAutomation.Triggers.DefaultsForm.Save
     end

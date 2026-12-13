@@ -66,8 +66,9 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
     do: call_tool(caller, "runs.start", %{"input" => %{"workflow_id" => workflow.id}})
 
   describe "the catalogue" do
-    test "only reads, a draft and a start: no publish, answer, level or policy tool" do
-      ours = for tool <- Catalog.tools(), tool.app == :mishka_automation, do: tool
+    test "by hand, only reads, a draft and a start: no publish, answer, level or policy tool" do
+      ours =
+        for tool <- Catalog.tools(), tool.app == :mishka_automation, not tool.derived, do: tool
 
       assert Enum.map(ours, & &1.name) |> Enum.sort() ==
                ~w(runs.read runs.start workflows.draft workflows.dry_run workflows.list workflows.read)

@@ -31,7 +31,8 @@ defmodule MishkaAutomation.Application do
   # OAuth token (`hub:sign_ins`, #175),
   # who besides staff may sign in, as rows of the Limits part (`automation:settings:limits`, #176),
   # and Automation's own tools (`hub:tools`, #177); One MCP's parts and the agents its Connect
-  # lines are written for (`hub:connect`, #188).
+  # lines are written for (`hub:connect`, #188); every Ash action an agent may call, or why not
+  # (`agent:actions`, #203).
   @hub [
     MishkaAutomation.Hooks.HubGroups,
     MishkaAutomation.Hooks.HubMadeGroups,
@@ -42,7 +43,8 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubKeySignIn,
     MishkaAutomation.Hooks.HubOAuthSignIn,
     MishkaAutomation.Hooks.HubLimits,
-    MishkaAutomation.Hooks.HubTools
+    MishkaAutomation.Hooks.HubTools,
+    MishkaAutomation.Hooks.AgentActions
   ]
 
   # The role accounts of a development site's seed (`installer:seed`).

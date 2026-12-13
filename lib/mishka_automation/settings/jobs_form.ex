@@ -52,6 +52,7 @@ defmodule MishkaAutomation.Settings.JobsForm do
     defaults [:read]
 
     create :save do
+      description "Saves which model does each job of the site, with its effort and what it falls back to; a job that falls back to its own model saves nothing."
       accept [:jobs]
       manual MishkaAutomation.Settings.JobsForm.Save
     end

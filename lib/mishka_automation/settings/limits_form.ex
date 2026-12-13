@@ -56,6 +56,7 @@ defmodule MishkaAutomation.Settings.LimitsForm do
     defaults [:read]
 
     create :save do
+      description "Saves every limit row of the site at once (every site for a master on All sites); a value out of its range saves nothing."
       accept [:limits]
       manual MishkaAutomation.Settings.LimitsForm.Save
     end

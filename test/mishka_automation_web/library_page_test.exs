@@ -293,7 +293,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
   describe "search" do
     test "the words find step types and tools, each count saying how many of all", ctx do
-      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=update_")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=project:update_")
 
       assert ours(view) |> length() == 9
       assert has_element?(view, "[data-testid=library-count-tools]", "9")

@@ -62,6 +62,7 @@ defmodule MishkaAutomation.Settings.StandInForm do
     defaults [:read]
 
     create :save do
+      description "Saves one setting window of the site by its `setting`: what a role may do, a plugin's own settings or a provider's limits."
       accept [:setting, :values]
       manual MishkaAutomation.Settings.StandInForm.Save
     end

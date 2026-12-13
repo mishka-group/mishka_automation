@@ -27,7 +27,8 @@ defmodule MishkaAutomation.Hooks.HubTools do
   They are Automation's, so they are in `dev` and `all`, the reads also in `read`. A draft and a
   try in the sandbox run alone, a real start asks a person first, until the site sets the tool's
   policy (alone, ask first, never). Publishing a version,
-  answering a card, raising a level and changing a tool's policy are a person's, and have no tool.
+  answering a card, raising a level and changing a tool's policy are a person's: their derived
+  tools (`MishkaAutomation.Hooks.AgentActions`) carry the rule `:person`, so no agent runs them.
   """
 
   use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 10}

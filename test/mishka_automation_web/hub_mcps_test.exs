@@ -32,6 +32,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
   end
 
   defp tick(view, tool) do
+    view |> element("[data-testid=tools-pick-search]") |> render_change(%{"tools_q" => tool})
     view |> element("[data-testid=tools-pick-row][data-tool='#{tool}']") |> render_click()
   end
 
@@ -175,7 +176,6 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       open_new(view)
 
-      assert has_element?(view, "[data-testid=tools-pick-row][data-tool='#{@tool}']")
       tick(view, @tool)
       assert has_element?(view, "[data-testid=tools-pick-count]", "1")
 
@@ -213,12 +213,13 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert has_element?(view, "[data-testid=tools-pick-next]")
 
       tick(view, @tool)
+      search.("")
       view |> element("[data-testid=tools-pick-next]") |> render_click()
       refute @tool in rows.()
       assert has_element?(view, "[data-testid=tools-pick-count]", "1")
 
       search.("draft of a workflow")
-      assert rows.() == ["workflows.draft"]
+      assert "workflows.draft" in rows.()
 
       search.("")
       view |> element("[data-testid=tools-pick-reads]") |> render_click()
@@ -229,7 +230,14 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       |> element("[data-testid=tools-pick-source][data-source='Mishka Automation']")
       |> render_click()
 
-      assert Enum.all?(rows.(), &(&1 in ~w(runs.read workflows.list workflows.read)))
+      ours =
+        for %{app: :mishka_automation, name: name} <- Catalog.tools(),
+            into: MapSet.new(),
+            do: name
+
+      assert Enum.all?(rows.(), &(MapSet.member?(ours, &1) and MapSet.member?(reads, &1)))
+
+      search.(@tool)
 
       assert has_element?(
                view,

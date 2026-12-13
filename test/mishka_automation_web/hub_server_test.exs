@@ -357,6 +357,19 @@ defmodule MishkaAutomationWeb.HubServerTest do
     @fixed ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval)
     @wire ~r/^[a-zA-Z0-9_-]{1,64}$/
 
+    # The dev group holds every derived tool of Automation, over the page's window: a budget no
+    # list reaches keeps these lists whole (the budget itself is `hub_mcp_full_list_test.exs`'s).
+    setup do
+      before = Application.get_env(:mishka_automation, :hub_full_budget)
+      Application.put_env(:mishka_automation, :hub_full_budget, 10_000_000)
+
+      on_exit(fn ->
+        if before,
+          do: Application.put_env(:mishka_automation, :hub_full_budget, before),
+          else: Application.delete_env(:mishka_automation, :hub_full_budget)
+      end)
+    end
+
     defp listed(key, path) do
       key
       |> mcp(path, rpc("tools/list"))

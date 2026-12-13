@@ -541,6 +541,15 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
        ctx do
     on_exit(fn -> MishkaCmsCore.Runtime.States.SettingsState.delete(nil, Kept.key()) end)
 
+    before = Application.get_env(:mishka_automation, :hub_full_budget)
+    Application.put_env(:mishka_automation, :hub_full_budget, 10_000_000)
+
+    on_exit(fn ->
+      if before,
+        do: Application.put_env(:mishka_automation, :hub_full_budget, before),
+        else: Application.delete_env(:mishka_automation, :hub_full_budget)
+    end)
+
     :ok =
       plug_in(MishkaCmsCore.Agent.Operation.event(), MishkaAutomation.Test.Hooks.HubOperations)
 
