@@ -128,6 +128,11 @@ defmodule MishkaAutomation.Hub.ServersTest do
             "https://10.0.0.1/mcp",
             "https://169.254.169.254/latest",
             "https://[::1]/mcp",
+            "https://[::ffff:127.0.0.1]/mcp",
+            "https://[fd00::1]/mcp",
+            "https://0.0.0.0/mcp",
+            "https://2130706433/mcp",
+            "https://100.64.0.1/mcp",
             "http://mcp.example.com/mcp",
             "https://user:pass@mcp.example.com/mcp",
             "ftp://mcp.example.com"
