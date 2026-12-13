@@ -155,6 +155,32 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       end
     end
 
+    test "each client names the MCP it is on as an MCP, so a made MCP's key never reads as a client",
+         ctx do
+      MishkaAutomation.Test.Hub.hub_mcp!(
+        key: "qa-shop",
+        tools: ["workflows.read"],
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+
+      hub_key!(ctx, name: "shop-desk-key", group: "qa-shop")
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :clients)
+
+      refute "qa-shop" in names(view)
+
+      chip =
+        view
+        |> element("[data-testid=hub-client-group][data-mcp=qa-shop]")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.text()
+        |> unmarked()
+
+      assert chip =~ ~r/MCP\s*qa-shop/
+      assert has_element?(view, "[data-testid=hub-client-group][data-mcp=read]")
+    end
+
     test "says where it is, with a way back to the MCP hub", ctx do
       {:ok, view, html} = open_hub(ctx.site_admin_conn, :clients)
 

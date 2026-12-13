@@ -9,7 +9,9 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   draws four and no "Show more clients"; the Clients page draws its own filter row in the table's
   `filter_actions` slot), with its state dot (green
   connected now, rose revoked or ended, grey not connected), its name, its kind, whom it acts
-  as and when it was last used, its tool group, how many calls it made today and, for a master on All sites, its site. Pressing a
+  as and when it was last used, the MCP it calls (a chip that says "MCP" before the group's label,
+  or a made MCP's key, so it never reads as another client), how many calls it made today and,
+  for a master on All sites, its site. Pressing a
   card opens One client (#67).
 
   On One person's Agent access tab (the table kept to a person, its `person` filter) a client
@@ -23,7 +25,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   ## Test ids
 
   `hub-client-row` (with `data-state`), `hub-client-skeleton`, `hub-client-empty`, and in each
-  row `hub-client-name`, `hub-client-as`, `hub-client-group`, `hub-client-calls`, `hub-client-site`,
+  row `hub-client-name`, `hub-client-as`, `hub-client-group` (`data-mcp`), `hub-client-calls`, `hub-client-site`,
   `hub-client-revoke`.
   """
 
@@ -231,9 +233,14 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       </span>
       <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
       <span
-        class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54] max-[640px]:hidden"
+        class="inline-flex flex-none items-center gap-1 rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54] max-[640px]:hidden"
+        title={gettext("The MCP this client calls")}
         data-testid="hub-client-group"
+        data-mcp={@record.group}
       >
+        <span class="text-[9.5px] font-extrabold uppercase tracking-[0.06em] text-[#8a877f]">
+          {gettext("MCP")}
+        </span>
         {Facts.group_label(@record.group)}
       </span>
       <span
