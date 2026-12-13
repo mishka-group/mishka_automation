@@ -120,6 +120,16 @@ defmodule MishkaAutomationWeb.AgentAccessPageTest do
            )
   end
 
+  test "the New key form leaves its checks to the app, its limits kept as hints", ctx do
+    :ok = open_to_site_users!(ctx.site.id)
+    {:ok, view, _html} = AgentAccessPage.open(ctx.member, ctx.site)
+    render_async(view)
+
+    assert has_element?(view, "form#automation-agent-access-new[novalidate]")
+    assert has_element?(view, "input[name='key[name]'][maxlength='80']")
+    assert has_element?(view, "input[name='key[days]'][min='1'][max='90']")
+  end
+
   test "a form sent past the browser's checks shows one sentence a field and makes no key", ctx do
     :ok = open_to_site_users!(ctx.site.id)
     {:ok, view, _html} = AgentAccessPage.open(ctx.member, ctx.site)
