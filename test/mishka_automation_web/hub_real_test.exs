@@ -10,11 +10,12 @@ defmodule MishkaAutomationWeb.HubRealTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Servers}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Servers}
   alias MishkaAutomation.Hub.Page.Facts
-  alias MishkaAutomation.{HubCall, HubServer, Tools}
+  alias MishkaAutomation.{HubCall, HubClient, HubServer, HubSignIn, Tools}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.Hub.ServerCells
+  alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   defp text(view, selector) do
@@ -306,6 +307,90 @@ defmodule MishkaAutomationWeb.HubRealTest do
       assert off.health == :off and off.tools == 0
       assert Facts.numbered(off, own.numbers).health == :off
       assert ServerCells.inside_health_text(off) == "Off on this site"
+    end
+  end
+
+  describe "the ways in under Try it" do
+    setup ctx do
+      agent =
+        Ash.Seed.seed!(HubClient, %{
+          site_id: ctx.site.id,
+          kind: :agent,
+          name: "Desk agent",
+          group: "read",
+          read_only: true,
+          user_id: ctx.site_admin.id,
+          sign_in: Ash.UUIDv7.generate(),
+          ends_at: DateTime.add(DateTime.utc_now(), 30, :day)
+        })
+
+      tracker = server!(ctx, %{name: "Tracker", auth: "oauth", shorten_after: 7000})
+      server!(ctx, %{name: "Shared", auth: "none"})
+
+      Ash.Seed.seed!(HubSignIn, %{
+        site_id: ctx.site.id,
+        server_id: tracker.id,
+        user_id: ctx.site_admin.id,
+        sealed_token: "sealed"
+      })
+
+      %{agent: agent, tracker: tracker}
+    end
+
+    test "each chip is counted: the keys, the agents and the servers each person signs in at",
+         ctx do
+      assert Servers.per_person?("oauth") and not Servers.per_person?("none")
+
+      {:ok, facts} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      assert %{all: 2, keys: 1, agents: 1} = facts.clients
+      assert facts.per_person == 1
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      assert text(view, "[data-testid=hub-more-keys]") =~ "Access keys 1"
+      assert text(view, "[data-testid=hub-more-oauth]") =~ "OAuth clients 1"
+      assert text(view, "[data-testid=hub-more-sign_ins]") =~ "Per-user sign-ins 1"
+    end
+
+    test "OAuth clients lists the agents signed in, and says whether agents may register", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-more-oauth]") |> render_click()
+      render_async(view)
+      render_async(view)
+
+      drawer = text(view, "[data-testid=hub-drawer-oauth]")
+      assert drawer =~ "Agents may register themselves Off"
+      assert drawer =~ "Agents registered on this site 0"
+      assert has_element?(view, "#hub-oauth-agents [data-testid=hub-client-row]", "Desk agent")
+      refute has_element?(view, "#hub-oauth-agents [data-testid=hub-client-row]", "ci-read")
+    end
+
+    test "Per-user sign-ins lists the servers each person signs in at, with how many did", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-more-sign_ins]") |> render_click()
+      render_async(view)
+
+      assert [row] =
+               view
+               |> render()
+               |> LazyHTML.from_fragment()
+               |> LazyHTML.query("[data-testid=hub-drawer-sign-in-server]")
+               |> Enum.to_list()
+
+      assert row |> LazyHTML.text() |> unmarked() =~ ~r/Tracker\s+1 person signed in/
+      assert LazyHTML.attribute(row, "href") == [Routes.hub_server_path(ctx.tracker.id)]
+    end
+
+    test "Long results says the call's limit and each server's own, read in two queries", ctx do
+      {_ways, read} = queries(fn -> Facts.ways_in(ctx.site_admin, ctx.site.id) end)
+      assert length(read) <= 2, inspect(read)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-more-long]") |> render_click()
+      render_async(view)
+
+      drawer = text(view, "[data-testid=hub-drawer-long]")
+      assert drawer =~ "at most #{Call.limit()} records"
+      assert drawer =~ ~r/Tracker 7.?000 tokens/
     end
   end
 end

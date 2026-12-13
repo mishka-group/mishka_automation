@@ -356,7 +356,14 @@ defmodule MishkaAutomation.Hub.Call do
   defp bounded(_action, args), do: args
 
   defp limit(asked) when is_integer(asked) and asked >= 0, do: min(asked, @limit)
-  defp limit(_asked), do: @limit
+  defp limit(_asked), do: limit()
+
+  @doc """
+  The most records a tool that reads hands an agent in one call: a bigger `limit` is cut to it,
+  and the answer says how many there are and how many were left out.
+  """
+  @spec limit() :: pos_integer()
+  def limit, do: @limit
 
   defp shaped({:ok, %{} = record, _raw}, %{type: :read}, %Tool{get_by: [_ | _]}, _args),
     do: {:ok, {:ok, %{"record" => record}}, %{count: 1}}

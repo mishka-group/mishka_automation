@@ -23,9 +23,10 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   A tool's own page opens the hub with `?try=<name>` (its Try it): the tool comes described, ready
   to call. A tool the person may not call read only is not found, as in a search.
 
-  A master on All sites picks a site first: a call is always one site's. Under it, the ways in
-  besides a key: OAuth clients (#175), per-user sign-ins of outside servers (#183) and how long
-  answers are kept short, each a drawer of the page (`hub_more`).
+  A master on All sites picks a site first: a call is always one site's. Under it, the ways in,
+  each counted from the page's facts: Access keys (the Clients page), OAuth clients (#175),
+  per-user sign-ins of outside servers (#183) and how long answers are kept short, the last three
+  a drawer of the page (`hub_more`) with what the site has.
 
   ## Test ids
 
@@ -356,7 +357,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
       <div class="mt-3 flex flex-wrap gap-1.5">
         <button
-          :for={{key, label} <- more()}
+          :for={{key, label, count} <- more(@record)}
           type="button"
           phx-click="hub_more"
           phx-value-what={key}
@@ -364,18 +365,30 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           data-testid={"hub-more-" <> key}
         >
           {label}
+          <span :if={is_integer(count)} class="ml-0.5 text-[#8a877f]">{count}</span>
         </button>
       </div>
     </section>
     """
   end
 
-  defp more do
+  # The ways in besides Try it, each counted from the page's facts once they are read: the access
+  # keys, the agents signed in through OAuth and the outside servers where each person signs in.
+  defp more(%{ok?: true, result: facts}) do
     [
-      {"keys", gettext("Access keys")},
-      {"oauth", gettext("OAuth clients")},
-      {"sign_ins", gettext("Per-user sign-ins")},
-      {"long", gettext("Long results")}
+      {"keys", gettext("Access keys"), facts.clients.keys},
+      {"oauth", gettext("OAuth clients"), facts.clients.agents},
+      {"sign_ins", gettext("Per-user sign-ins"), facts.per_person},
+      {"long", gettext("Long results"), nil}
+    ]
+  end
+
+  defp more(_not_read) do
+    [
+      {"keys", gettext("Access keys"), nil},
+      {"oauth", gettext("OAuth clients"), nil},
+      {"sign_ins", gettext("Per-user sign-ins"), nil},
+      {"long", gettext("Long results"), nil}
     ]
   end
 end

@@ -11,10 +11,11 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       Facts.read(user, site_id, "https://example.com")
       #=> {:ok, %{address: "https://example.com/mcp/all", tools: 64, sources: 5, numbers: %{…}, …}}
 
-  `read/3` is six queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`), the
+  `read/3` is five queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`), the
   last 24 hours of every inside server in one read (`MishkaAutomation.Hub.Numbers.inside/3`),
-  two counts of the clients the reader may see, one read of the outside servers (a count on All
-  sites) and the full groups' read of them as the reader (none on All sites); the catalogue is in
+  one aggregate of the clients the reader may see (all, connected now, keys, agents), one read of
+  the outside servers (a count on All sites) and the groups' read of them as the reader (none on
+  All sites); the catalogue is in
   memory, from the installed extensions. `tools` and `sources` count what the Library counts
   (`MishkaAutomation.Hub.Catalog.count/1`): the tools the site offers
   (`MishkaAutomation.Hub.Catalog.on_site/2`: its extension on there, not turned off, not Never),
@@ -49,7 +50,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Servers}
   alias MishkaAutomation.Hub.Protocol.Full
-  alias MishkaAutomation.{HubClient, HubServer}
+  alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
+  alias MishkaAutomation.Resources.Preparations.HubClientRows
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @outside_fields [
@@ -61,7 +63,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     :first_rule,
     :tools,
     :health,
-    :down_since
+    :down_since,
+    :auth
   ]
   @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
   @context 32_000
@@ -127,6 +130,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          connected: clients.connected,
          clients: clients,
          outside: outside,
+         per_person: Enum.count(servers, &Servers.per_person?(&1.auth)),
          unreachable: unreachable(servers),
          site_id: site_id
        }}
@@ -148,17 +152,78 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   @doc """
   How many clients `actor` may see on `site_id` (every site's for a master on All sites): `all`,
-  and those `connected` now. Two counts through the Clients table's own read, so each matches its
-  list.
+  those `connected` now, the access `keys` and the `agents` signed in through OAuth. One
+  aggregate through the Clients table's own read, so each matches its list.
   """
   @spec clients(map(), String.t() | nil) ::
-          {:ok, %{all: non_neg_integer(), connected: non_neg_integer()}} | {:error, term()}
+          {:ok,
+           %{
+             all: non_neg_integer(),
+             connected: non_neg_integer(),
+             keys: non_neg_integer(),
+             agents: non_neg_integer()
+           }}
+          | {:error, term()}
   def clients(actor, site_id) do
     action = (is_nil(site_id) && :master_hub_list) || :hub_list
 
-    with {:ok, all} <- count(action, %{}, actor, site_id),
-         {:ok, connected} <- count(action, %{connected: true}, actor, site_id) do
-      {:ok, %{all: all, connected: connected}}
+    HubClient
+    |> Ash.Query.for_read(action, %{}, actor: actor, tenant: site_id)
+    |> Ash.Query.unset([:sort, :load])
+    |> Ash.aggregate(
+      [
+        {:all, :count},
+        {:connected, :count,
+         query: HubClientRows.in_state(Ash.Query.new(HubClient), "connected")},
+        {:keys, :count, query: HubClientRows.of_kind(Ash.Query.new(HubClient), "key")},
+        {:agents, :count, query: HubClientRows.of_kind(Ash.Query.new(HubClient), "agent")}
+      ],
+      actor: actor,
+      tenant: site_id
+    )
+    |> case do
+      {:ok, counts} -> {:ok, Map.new(counts, fn {name, count} -> {name, count || 0} end)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc """
+  What the hub page's drawers of the ways in besides a key read when one opens, on `site_id`:
+  `registration` (whether agents may register themselves, `MishkaAutomation.Hub.Settings`),
+  `registered` (how many agents registered there, `MishkaAutomation.HubOAuthClient`), and the
+  outside servers `actor` may see, each with whether each person signs in there (`per_person`),
+  how many people did (`signed_in`) and how long an answer may be before it is shortened
+  (`shorten_after`). Two queries; none on All sites (nil), where a drawer asks to pick a site.
+  """
+  @spec ways_in(map(), String.t() | nil) :: {:ok, map()} | {:error, term()}
+  def ways_in(_actor, nil), do: {:ok, %{registration: false, registered: nil, servers: []}}
+
+  def ways_in(actor, site_id) do
+    with {:ok, registered} <-
+           Ash.count(HubOAuthClient, tenant: site_id, authorize?: false),
+         {:ok, servers} <-
+           HubServer
+           |> Ash.Query.for_read(:hub_list, %{}, actor: actor, tenant: site_id)
+           |> Ash.Query.unset([:load, :sort])
+           |> Ash.Query.select([:id, :name, :auth, :shorten_after])
+           |> Ash.Query.aggregate(:signed_in, :count, :sign_ins, authorize?: false)
+           |> Ash.Query.sort(name: :asc)
+           |> Ash.read() do
+      {:ok,
+       %{
+         registration: MishkaAutomation.Hub.Settings.registration?(site_id),
+         registered: registered,
+         servers:
+           for server <- servers do
+             %{
+               id: server.id,
+               name: server.name,
+               per_person: Servers.per_person?(server.auth),
+               signed_in: server.aggregates[:signed_in] || 0,
+               shorten_after: server.shorten_after
+             }
+           end
+       }}
     end
   end
 
@@ -186,17 +251,12 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   defp outside_servers(actor, site_id) do
     case HubServer
          |> Ash.Query.for_read(:hub_list, %{}, actor: actor, tenant: site_id)
+         |> Ash.Query.unset([:load])
          |> Ash.Query.select(@outside_fields)
          |> Ash.read() do
       {:ok, servers} -> {:ok, {length(servers), servers}}
       {:error, _forbidden} -> {:ok, {0, []}}
     end
-  end
-
-  defp count(action, args, actor, site_id) do
-    HubClient
-    |> Ash.Query.for_read(action, args, actor: actor, tenant: site_id)
-    |> Ash.count()
   end
 
   @doc "The address of the group `path` at `origin`; `all`, the group that holds every tool, unless given."

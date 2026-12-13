@@ -48,6 +48,15 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   def in_state(query, "revoked"), do: Ash.Query.filter(query, not is_nil(revoked_at))
   def in_state(query, _all), do: query
 
+  @doc """
+  `query` kept to the clients of `kind`: `"key"` (access keys) or `"agent"` (agents signed in
+  through OAuth); any other word keeps it as it is. The Clients table's hidden `kind` filter.
+  """
+  @spec of_kind(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
+  def of_kind(query, "key"), do: Ash.Query.filter(query, kind == :key)
+  def of_kind(query, "agent"), do: Ash.Query.filter(query, kind == :agent)
+  def of_kind(query, _any), do: query
+
   @counted [connected: "connected", active: "active", revoked: "revoked"]
 
   @doc """

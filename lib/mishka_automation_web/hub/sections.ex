@@ -42,12 +42,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @dark "rounded-2xl bg-[#17161a] text-white"
-  @issues "https://github.com/mishka-group/mishka_automation/issues/"
   @works ["Claude Code", "Codex", "OpenCode", "Cursor"]
-
-  @doc "The address of an issue of this repository, by its number."
-  @spec issue(pos_integer()) :: String.t()
-  def issue(number), do: @issues <> Integer.to_string(number)
 
   ## The address card
 

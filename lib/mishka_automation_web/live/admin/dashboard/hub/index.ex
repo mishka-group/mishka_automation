@@ -31,9 +31,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     * New access key (the hub's keys area) opens a window with the key form; once saved, a drawer
       shows the clear key once, with Copy and "I saved it". Closing it drops the key from the page:
       it is never shown again, anywhere.
-    * Add a server and Per-user sign-ins open a drawer saying what they will be and the issue they
-      are planned in (#183); nothing made up stands in for them. OAuth clients says how an agent
-      signs in (#175).
+    * Under Try it, Access keys opens the Clients page; OAuth clients, Per-user sign-ins and Long
+      results open a drawer that reads what the site has when it opens
+      (`MishkaAutomation.Hub.Page.Facts.ways_in/2`, two queries): the agents signed in (the
+      Clients table kept to agents), whether agents may register themselves and how many did; the
+      outside servers where each person signs in, each with how many did and a link to it; the
+      most records a read hands an agent (`MishkaAutomation.Hub.Call.limit/0`) and each outside
+      server's own limit.
     * A tool group opens its drawer: its address with Copy, what it is for and what its list costs.
     * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
     * The servers' All / Inside / Outside are in the address (`servers=out`), and so are the
@@ -68,6 +72,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  alias MishkaAutomation.Hub.Call
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient, HubServer, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
@@ -95,7 +100,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(page_title: gettext("MCP hub"), origin: nil, started?: false)
       |> assign(hub: AsyncResult.loading(), servers: "all", clients: "connected")
       |> assign(drawer: nil, call: nil, new_key: nil, making_key?: false, form_round: 0)
-      |> assign(adding_server?: false)
+      |> assign(adding_server?: false, ways_in: AsyncResult.loading())
       |> assign(header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
       |> Ask.attach()
@@ -210,11 +215,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_more", %{"what" => "keys"}, socket),
     do: {:noreply, push_navigate(socket, to: Routes.hub_clients_path())}
 
-  def handle_event("hub_more", %{"what" => what}, socket)
-      when what in ~w(oauth sign_ins long servers) do
+  def handle_event("hub_more", %{"what" => what}, socket) when what in ~w(oauth sign_ins long) do
+    user = socket.assigns.current_user
+
     new_socket =
       socket
       |> assign(:drawer, {:more, what})
+      |> Panel.read(:ways_in, fn -> Facts.ways_in(user, user.site_id) end)
       |> Windows.open(@drawer, :drawer)
 
     {:noreply, new_socket}
@@ -469,7 +476,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         ui={UIAdapter}
         data-testid="hub-drawer"
       >
-        <.drawer_body drawer={@drawer} hub={@hub} call={@call} origin={@origin} />
+        <.drawer_body
+          drawer={@drawer}
+          hub={@hub}
+          call={@call}
+          origin={@origin}
+          ways_in={@ways_in}
+          actor={@current_user}
+        />
         <:actions>
           <Components.action_button
             :if={@drawer_words[:copy]}
@@ -553,6 +567,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   attr(:hub, AsyncResult, required: true)
   attr(:call, :any, default: nil)
   attr(:origin, :string, default: nil)
+  attr(:ways_in, AsyncResult, default: nil)
+  attr(:actor, :map, default: nil)
 
   defp drawer_body(%{drawer: {:group, key}} = assigns) do
     group = group(assigns.hub, key)
@@ -644,22 +660,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   defp drawer_body(%{drawer: {:more, what}} = assigns) do
-    assigns = assign(assigns, :more, more(what))
+    assigns = assign(assigns, what: what, site?: is_binary(assigns.actor.site_id))
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid={"hub-drawer-" <> @more.key}>
-      <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">{@more.text}</p>
-      <Components.drawer_note :if={@more[:issue]} tone={:info}>
-        {gettext("Planned in issue \#{$number}.", number: @more.issue)}
-        <a
-          href={Sections.issue(@more.issue)}
-          target="_blank"
-          rel="noopener"
-          class="font-extrabold text-[#4f4bcc] no-underline"
-        >
-          {gettext("Follow it")}
-        </a>
+    <div class="flex flex-col gap-4" data-testid={"hub-drawer-" <> @what}>
+      <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">{more_text(@what)}</p>
+      <Components.drawer_note :if={!@site?} tone={:mute}>
+        {gettext("Pick a site first: what an agent may use is each site's own.")}
       </Components.drawer_note>
+      <Panel.panel :let={ways} :if={@site?} async={@ways_in} key={:ways_in} rows={2}>
+        <.ways what={@what} ways={ways} actor={@actor} />
+      </Panel.panel>
     </div>
     """
   end
@@ -675,32 +686,96 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     |> Enum.map(fn {key, value} -> {to_string(key), to_string(value)} end)
   end
 
-  defp more("oauth"),
-    do: %{
-      key: "oauth",
-      text:
-        gettext(
-          "An agent signs in as a person in a browser on their machine, and no key is stored. The person approves it on the site's consent page each time; it then shows under Clients as an agent, and Revoke ends its sign-in at once."
-        )
-    }
+  defp more_text("oauth"),
+    do:
+      gettext(
+        "An agent signs in as a person in a browser on their machine, and no key is stored. The person approves it on the site's consent page each time; it then shows under Clients as an agent, and Revoke ends its sign-in at once."
+      )
 
-  defp more("sign_ins"),
-    do: %{
-      key: "sign_ins",
-      text:
-        gettext(
-          "A person signs in to an outside server (GitHub, Linear) with their own account, and a call there runs as that person. Each server whose sign-in is each person's own has a Sign in button on its page; until then the person does not see its tools."
-        )
-    }
+  defp more_text("sign_ins"),
+    do:
+      gettext(
+        "A person signs in to an outside server with their own account, and a call there runs as that person. Until they sign in on the server's page, they do not see its tools."
+      )
 
-  defp more("long"),
-    do: %{
-      key: "long",
-      text:
-        gettext(
-          "A tool that reads hands an agent at most 20 records, with how many there are and how many were left out, so an answer never floods a model. The full rows stay where they are."
-        )
-    }
+  defp more_text("long"),
+    do:
+      gettext(
+        "A tool that reads hands an agent at most {$count} records, with how many there are and how many were left out, so an answer never floods a model. The full rows stay where they are.",
+        count: Call.limit()
+      )
+
+  attr(:what, :string, required: true)
+  attr(:ways, :map, required: true)
+  attr(:actor, :map, required: true)
+
+  # What the site has for one way in: its agents, the servers each person signs in at, or the
+  # outside servers' own limits.
+  defp ways(%{what: "oauth"} = assigns) do
+    assigns = assign(assigns, :resource, HubClient)
+
+    ~H"""
+    <Components.drawer_rows rows={[
+      {gettext("Agents may register themselves"),
+       (@ways.registration && gettext("On")) || gettext("Off")},
+      {gettext("Agents registered on this site"), to_string(@ways.registered)}
+    ]} />
+    <Components.drawer_section title={gettext("Signed in")}>
+      <.live_component
+        module={MishkaGervaz.Table.Web.Live}
+        id="hub-oauth-agents"
+        resource={@resource}
+        current_user={@actor}
+        fixed_filters={%{kind: "agent"}}
+      />
+    </Components.drawer_section>
+    """
+  end
+
+  defp ways(%{what: "sign_ins"} = assigns) do
+    assigns = assign(assigns, :servers, Enum.filter(assigns.ways.servers, & &1.per_person))
+
+    ~H"""
+    <Components.drawer_section title={gettext("Servers where each person signs in")}>
+      <div class="flex flex-col gap-1.5">
+        <.link
+          :for={server <- @servers}
+          navigate={Routes.hub_server_path(server.id)}
+          class="mk-row flex items-center justify-between rounded-lg px-1.5 py-[5px] no-underline"
+          data-testid="hub-drawer-sign-in-server"
+        >
+          <span class="text-[12.5px] font-bold text-[#17161a]">{server.name}</span>
+          <span class="text-[11.5px] font-semibold text-[#6f6d68]">
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 person signed in}}\n* {{{$count} people signed in}}",
+              count: server.signed_in
+            )}
+          </span>
+        </.link>
+        <span :if={@servers == []} class="text-[12px] font-medium text-[#6f6d68]">
+          {gettext("No outside server of this site asks each person to sign in.")}
+        </span>
+      </div>
+    </Components.drawer_section>
+    """
+  end
+
+  defp ways(%{what: "long"} = assigns) do
+    ~H"""
+    <Components.drawer_section title={gettext("Each outside server shortens an answer longer than")}>
+      <Components.drawer_rows
+        :if={@ways.servers != []}
+        rows={
+          for server <- @ways.servers,
+              do: {server.name, gettext("{$count} tokens", count: server.shorten_after)}
+        }
+      />
+      <span :if={@ways.servers == []} class="text-[12px] font-medium text-[#6f6d68]">
+        {gettext("No outside server on this site yet.")}
+      </span>
+    </Components.drawer_section>
+    """
+  end
 
   defp group(%AsyncResult{ok?: true, result: %{groups: groups}}, key),
     do: Enum.find(groups, &(&1.key == key))
