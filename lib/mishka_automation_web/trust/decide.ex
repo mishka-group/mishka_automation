@@ -16,8 +16,8 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   The panel reads only the opened request, when it opens: the card and its workflow with what the
   gate measures (`MishkaAutomation.Wait :request_rows` kept to its id, two queries). It says:
 
-    * **What we measured**: runs at this level, good runs in a row and failed runs in the last
-      7 days, each against what the site's rule asks (`MishkaAutomationWeb.Trust.Request`);
+    * **What we measured**: runs at this level, good runs in a row and failed runs in the
+      site's window of days, each against what the site's rule asks (`MishkaAutomationWeb.Trust.Request`);
     * **Your checklist**: only the checks this move needs (`MishkaAutomation.Trust.Checklist`),
       each with what was put on record, "Check it" (`MishkaAutomation.Trust.RecordForm`), "Set
       the date" (`MishkaAutomation.Trust.ExpiryForm`) and "Take it off" (the card's
@@ -960,7 +960,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         </button>
         <div id={@details_id} class="mt-3 hidden flex-col gap-[18px]" data-testid="trust-details">
           <Components.drawer_section title={gettext("Everything the gate measured")}>
-            <Components.drawer_rows rows={evidence_rows(@request.numbers)} />
+            <Components.drawer_rows rows={evidence_rows(@request.numbers, @request.rule)} />
           </Components.drawer_section>
           <Components.drawer_section title={gettext("The site's rule")}>
             <Components.drawer_rows rows={rule_rows(@request.rule)} />
@@ -1012,7 +1012,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       },
       %{
         key: "failed",
-        name: gettext("Failed runs, last 7 days"),
+        name: gettext("Failed runs, last {$days} days", days: request.rule.days),
         text: gettext("None may fail before it goes up."),
         value:
           gettext(
@@ -1037,12 +1037,12 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   defp record_label(%{done?: true}), do: gettext("Change")
   defp record_label(_check), do: gettext("Check it")
 
-  defp evidence_rows(numbers) do
+  defp evidence_rows(numbers, rule) do
     [
       {gettext("Runs at this level"), numbers.runs},
       {gettext("Good runs in a row"), numbers.clean},
       {gettext("Days with runs"), numbers.days},
-      {gettext("Failed runs, last 7 days"), numbers.failed_week},
+      {gettext("Failed runs, last {$days} days", days: rule.days), numbers.failed_week},
       {gettext("Cards approved as they were, 30 days"), numbers.approved},
       {gettext("Cards sent back, 30 days"), numbers.changes},
       {gettext("Cards rejected, 30 days"), numbers.rejected}

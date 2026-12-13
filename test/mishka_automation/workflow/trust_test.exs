@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
   require Ash.Query
 
   alias MishkaAutomation.{LevelChange, Scope, Wait, Workflow}
+  alias MishkaAutomation.Test.Receipts
   alias MishkaAutomation.Trust.AnswerNotice
   alias MishkaAutomation.Workflow.Trust
 
@@ -166,6 +167,29 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert numbers.failed_week == 1
       assert numbers.days == 1
       refute Map.has_key?(loaded(ctx.workflow, ctx).evidence, "failed_steps_week")
+    end
+
+    test "the failed runs it counts are those of the site's window of days", ctx do
+      ran!(ctx.workflow, "ggrggg")
+      repo = AshPostgres.DataLayer.Info.repo(Workflow, :mutate)
+
+      repo.query!(
+        "UPDATE mishka_automation_runs SET inserted_at = inserted_at - interval '10 days' WHERE workflow_id = $1 AND state = 'failed'",
+        [Ecto.UUID.dump!(ctx.workflow.id)]
+      )
+
+      assert Trust.numbers(loaded(ctx.workflow, ctx).evidence).failed_week == 0
+
+      # The row a save writes reaches the settings cache only through a broadcast, later.
+      Receipts.setting!(
+        ctx.site.id,
+        MishkaAutomation.Settings.StandIns.plugin_key(Trust.plugin()),
+        %{"value" => %{"runs" => 5, "clean" => 3, "spread_days" => 1, "window_days" => 14}}
+      )
+
+      assert Trust.rule(ctx.site.id).days == 14
+      assert Trust.numbers(loaded(ctx.workflow, ctx).evidence).failed_week == 1
+      assert {:error, :failed} = Trust.may_ask(loaded(fresh(ctx), ctx))
     end
 
     test "a cancelled run counts for neither side and never breaks the row", ctx do
@@ -563,6 +587,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
             "clean" => "3",
             "drop" => "3",
             "spread_days" => "2",
+            "window_days" => "7",
             "request_days" => "30"
           }
         )

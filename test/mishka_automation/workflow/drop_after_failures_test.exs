@@ -147,6 +147,7 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
         "clean" => "50",
         "drop" => "2",
         "spread_days" => "5",
+        "window_days" => "7",
         "request_days" => "14",
         "checks_3" => "scope,failures"
       })
@@ -160,7 +161,9 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
              4 => ["scope", "failures", "silent", "undo", "expiry"]
            }
 
-    assert Trust.rule(nil) == Map.put(Trust.defaults(), :days, 7)
+    assert Trust.rule(nil) ==
+             Trust.defaults() |> Map.delete(:window_days) |> Map.put(:days, 7)
+
     assert Trust.defaults().drop_after == 3
 
     workflow = workflow!(ctx, 3)

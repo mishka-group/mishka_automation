@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Workflow.Trust do
   ## The rule for the next level, and the drop
 
   30 runs at this level, spread over at least 3 days, the last 20 in a row finished well, and no
-  run failed in the last 7 days (`rule/1`). A run counts when it finished well or failed; a
+  run failed in the last 7 days (`rule/1`; the days are `window_days`). A run counts when it finished well or failed; a
   cancelled run or a sandbox run counts for neither side and never breaks the row. `may_ask/1`
   says whether a workflow may ask to go up: below level 4, live (not a draft, paused, archived or
   failing), with no request open, and the rule held. A level drops one by itself after 3 runs in
@@ -19,13 +19,14 @@ defmodule MishkaAutomation.Workflow.Trust do
 
   Each site sets them in the Autonomy levels plugin's settings (Settings, Plugins,
   `automation.plugin.mishka_automation_trust`: `runs`, `clean`, `drop`, `spread_days`,
-  `request_days` and `checks_2` to `checks_4`, a master's on All sites holding for every site
-  that set none, `MishkaAutomation.Settings.StandIns`); the runs in a row are never more than the
-  runs. What a site did not set is the developer's default (`defaults/0`), and the week is what
-  the evidence reads:
+  `window_days`, `request_days` and `checks_2` to `checks_4`, a master's on All sites holding for
+  every site that set none, `MishkaAutomation.Settings.StandIns`); the runs in a row are never
+  more than the runs. What a site did not set is the developer's default (`defaults/0`), and the
+  evidence counts the failed runs of the site's `window_days`
+  (`MishkaAutomation.Resources.Calculations.Evidence`):
 
       config :mishka_automation, MishkaAutomation.Workflow.Trust,
-        runs: 30, in_a_row: 20, drop_after: 3, spread_days: 3, request_days: 30,
+        runs: 30, in_a_row: 20, drop_after: 3, spread_days: 3, window_days: 7, request_days: 30,
         checks: %{2 => ["scope"], 3 => ["scope", "failures", "undo"]}
 
   ## The gate
@@ -77,11 +78,11 @@ defmodule MishkaAutomation.Workflow.Trust do
     in_a_row: 20,
     drop_after: 3,
     spread_days: 3,
+    window_days: 7,
     request_days: 30,
     checks: @checks
   ]
   @plugin "mishka_automation_trust"
-  @days 7
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
   @doc "The id the Autonomy levels' settings are kept and shown under: `\"mishka_automation_trust\"`."
@@ -142,6 +143,17 @@ defmodule MishkaAutomation.Workflow.Trust do
         span: 2
       ],
       [
+        name: "window_days",
+        type: :number,
+        label: gettext("No run may have failed in the last"),
+        note: gettext("A failed run in this many days keeps it from asking to go up."),
+        unit: gettext("days"),
+        default: defaults.window_days,
+        min: 1,
+        max: 60,
+        span: 2
+      ],
+      [
         name: "request_days",
         type: :number,
         label: gettext("A request to go up nobody answers closes after"),
@@ -167,10 +179,6 @@ defmodule MishkaAutomation.Workflow.Trust do
     end
   end
 
-  @doc "The days the rule looks back for a failed run."
-  @spec days() :: pos_integer()
-  def days, do: @days
-
   @doc """
   The counts a site that set none follows: built in, then the application's config (see the
   moduledoc).
@@ -180,6 +188,7 @@ defmodule MishkaAutomation.Workflow.Trust do
           in_a_row: pos_integer(),
           drop_after: pos_integer(),
           spread_days: pos_integer(),
+          window_days: pos_integer(),
           request_days: pos_integer(),
           checks: %{pos_integer() => [String.t()]}
         }
@@ -189,14 +198,14 @@ defmodule MishkaAutomation.Workflow.Trust do
 
     @rule
     |> Keyword.merge(config)
-    |> Keyword.take([:runs, :in_a_row, :drop_after, :spread_days, :request_days])
+    |> Keyword.take([:runs, :in_a_row, :drop_after, :spread_days, :window_days, :request_days])
     |> Map.new()
     |> Map.put(:checks, Map.new(checks, fn {level, lines} -> {level, ordered(lines)} end))
   end
 
   @doc """
   The rule on `site_id` (nil: All sites'): runs at this level, runs in a row, days without a
-  failed run, the failed runs in a row that drop a level (`drop_after`), the days the runs must
+  failed run (`days`, the site's `window_days`), the failed runs in a row that drop a level (`drop_after`), the days the runs must
   spread over (`spread_days`), the days a request stays open (`request_days`) and the person
   lines each level asks for (`checks`, `%{2 => [...], 3 => [...], 4 => [...]}`), each as the site
   set it in the Autonomy levels plugin's settings, else `defaults/0` (see the moduledoc).
@@ -218,7 +227,7 @@ defmodule MishkaAutomation.Workflow.Trust do
     %{
       runs: runs,
       in_a_row: min(whole(set["clean"], defaults.in_a_row), runs),
-      days: @days,
+      days: whole(set["window_days"], defaults.window_days),
       drop_after: whole(set["drop"], defaults.drop_after),
       spread_days: whole(set["spread_days"], defaults.spread_days),
       request_days: whole(set["request_days"], defaults.request_days),

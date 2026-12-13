@@ -809,7 +809,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
     case Trust.may_ask(workflow) do
       :ok ->
-        %{text: ready(workflow.level, numbers), tone: :ok, ask?: true, checks: []}
+        %{text: ready(workflow, numbers), tone: :ok, ask?: true, checks: []}
 
       {:error, why} when why in [:runs, :spread, :in_a_row, :failed, :failing] ->
         %{
@@ -967,14 +967,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
         )
     }
 
-  defp ready(level, numbers),
+  defp ready(%{level: level, site_id: site_id}, numbers),
     do:
       gettext(
         "Evidence for level {$next}: {$runs} runs at this level, the last {$clean} in a row finished well, and no run failed in the last {$days} days.",
         next: level + 1,
         runs: numbers.runs,
         clean: numbers.clean,
-        days: Trust.days()
+        days: Trust.rule(site_id).days
       )
 
   defp not_ready(:top, %{level_until: %DateTime{} = until}, _numbers),

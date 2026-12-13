@@ -6,7 +6,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   @moduledoc """
   Asks to raise a workflow one level (#56, "Ask to go up"): the workflow must be allowed to ask
   (`MishkaAutomation.Workflow.Trust.may_ask/1`, its evidence read here in one query, and its
-  failed step records of the last 7 days counted in one more for the card) and `to_id`
+  failed step records of its window counted in one more for the card) and `to_id`
   must be a person who may raise it to the next level (`MishkaAutomation.Workflow.Trust.raisers/3`:
   the owner, a master, or a publisher of its project whose ceiling reaches it). Then, in the
   same transaction, it opens a level card on Decisions (`MishkaAutomation.Wait :open_level`): the
@@ -82,12 +82,18 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   end
 
   defp open(record, workflow, to, actor, reason) do
+    rule = Trust.rule(workflow.site_id)
+
     numbers =
-      Map.put(Trust.numbers(workflow.evidence), :failed_steps_week, failed_steps(workflow))
+      Map.put(
+        Trust.numbers(workflow.evidence),
+        :failed_steps_week,
+        failed_steps(workflow, rule.days)
+      )
 
     now = DateTime.utc_now()
     to_level = workflow.level + 1
-    until = DateTime.add(now, Trust.rule(workflow.site_id).request_days, :day)
+    until = DateTime.add(now, rule.request_days, :day)
 
     card = %{
       "kind" => "approval",
@@ -99,7 +105,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
         )
         |> String.slice(0, 160),
       "subject" => reason,
-      "body" => body(numbers),
+      "body" => body(numbers, rule.days),
       "chips" => [
         plain("default", gettext_noop("Level {$from} › {$to}"),
           from: workflow.level,
@@ -152,10 +158,10 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
     end
   end
 
-  # The failed step records of its runs of the last 7 days (sandbox runs never count): one count,
+  # The failed step records of its runs of the last `days` days (sandbox runs never count): one count,
   # read only when a request opens, so the evidence every page loads stays small.
-  defp failed_steps(workflow) do
-    week = DateTime.add(DateTime.utc_now(), -7, :day)
+  defp failed_steps(workflow, days) do
+    week = DateTime.add(DateTime.utc_now(), -days, :day)
 
     MishkaAutomation.StepRun
     |> Ash.Query.filter(
@@ -165,16 +171,17 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
     |> Ash.count!(authorize?: false, tenant: workflow.site_id)
   end
 
-  defp body(numbers) do
+  defp body(numbers, days) do
     plain(
       "default",
       gettext_noop(
-        "{$runs} runs at this level, the last {$clean} in a row finished well, {$failed} failed runs and {$steps} failed steps in the last 7 days."
+        "{$runs} runs at this level, the last {$clean} in a row finished well, {$failed} failed runs and {$steps} failed steps in the last {$days} days."
       ),
       runs: numbers.runs,
       clean: numbers.clean,
       failed: numbers.failed_week,
-      steps: numbers.failed_steps_week
+      steps: numbers.failed_steps_week,
+      days: days
     )
   end
 
@@ -193,12 +200,12 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
         "tone" => tone(numbers.clean >= rule.in_a_row)
       },
       %{
-        "text" => gettext("Failed runs, last 7 days"),
+        "text" => gettext("Failed runs, last {$days} days", days: rule.days),
         "value" => to_string(numbers.failed_week),
         "tone" => tone(numbers.failed_week == 0)
       },
       %{
-        "text" => gettext("Failed steps, last 7 days"),
+        "text" => gettext("Failed steps, last {$days} days", days: rule.days),
         "value" => to_string(numbers.failed_steps_week),
         "tone" => if(numbers.failed_steps_week == 0, do: "ok", else: "warn")
       }
