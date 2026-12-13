@@ -5,10 +5,11 @@
 defmodule MishkaAutomationWeb.Hub.McpTools do
   @moduledoc """
   One MCP's Tools tab (#188, design board MCP, Tools; `automation.hub.mcp`, key `tools`): its
-  tools, twenty a page, each with its source, its risk and what an agent on it may do (the hub's
+  tools, twenty a page, each with its source, its risk, what an agent on it may do (the hub's
   verdict with the MCP's own rules, #193: runs alone, asks first, only a person, never, off, or
-  not offered when nothing offers it now), each a link to the tool's
-  page; then "What I get": pick one of the people (`MishkaAutomation.Hub.Page.McpPage.people/2`)
+  not offered when nothing offers it now) and its calls today on this MCP
+  (`MishkaAutomation.Hub.Numbers.calls_today/5`, one aggregate a page; "—" on All sites, where
+  calls are per site), each a link to the tool's page; then "What I get": pick one of the people (`MishkaAutomation.Hub.Page.McpPage.people/2`)
   and read, tool by tool, whether they get it and why
   (`MishkaAutomation.Hub.Page.McpPage.what_gets/2`, as a key that may change things).
 
@@ -18,6 +19,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   ## Test ids
 
   `hub-mcp-tools`, `hub-mcp-tool` (with `data-tool`, `data-here`), `hub-mcp-tool-policy`,
+  `hub-mcp-tool-calls` (`data-calls`, empty until read and on All sites),
   `hub-mcp-tools-pages`, `hub-mcp-tools-next`, `hub-mcp-tools-prev`, `hub-mcp-gets`,
   `hub-mcp-gets-person` (each with `data-user`, `aria-checked`), `hub-mcp-got` (with `data-tool`,
   `data-gets`), `hub-mcp-gets-none`.
@@ -26,6 +28,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.People
@@ -44,6 +47,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
         page: 1,
         picked: nil,
         people: AsyncResult.loading(),
+        calls: AsyncResult.loading(),
         gets: nil
       )
 
@@ -59,9 +63,27 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
       |> assign(Map.take(assigns, [:id, :part, :record, :context]))
       |> assign(:policies, view.site_id |> policies() |> put_elem(3, view.group))
       |> read_people(view)
+      |> read_calls()
 
     {:ok, new_socket}
   end
+
+  defp read_calls(socket) do
+    view = socket.assigns.record
+    names = view.tools |> shown(socket.assigns.page) |> Enum.map(& &1.name)
+
+    MishkaGervaz.Messages.assign_async(socket, :calls, fn ->
+      with {:ok, calls} <- Numbers.calls_today(view.site_id, view.key, :tool, names),
+           do: {:ok, %{calls: calls}}
+    end)
+  end
+
+  defp shown(tools, page) do
+    at = page |> max(1) |> min(pages(tools))
+    Enum.slice(tools, (at - 1) * @per, @per)
+  end
+
+  defp pages(tools), do: max(1, ceil(length(tools) / @per))
 
   defp policies(nil), do: {%{}, MapSet.new(), nil, nil}
 
@@ -81,7 +103,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   @impl true
   def handle_event("page", %{"page" => page}, socket) do
     case Integer.parse(to_string(page)) do
-      {number, ""} -> {:noreply, assign(socket, :page, number)}
+      {number, ""} -> {:noreply, socket |> assign(:page, number) |> read_calls()}
       _bad -> {:noreply, socket}
     end
   end
@@ -110,15 +132,15 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   @impl true
   def render(assigns) do
     tools = assigns.record.tools
-    pages = max(1, ceil(length(tools) / @per))
-    page = assigns.page |> max(1) |> min(pages)
+    pages = pages(tools)
     people = (assigns.people.ok? && assigns.people.result) || []
 
     assigns =
       assign(assigns,
-        shown: Enum.slice(tools, (page - 1) * @per, @per),
+        shown: shown(tools, assigns.page),
         pages: pages,
-        at: page,
+        at: assigns.page |> max(1) |> min(pages),
+        calls_of: (assigns.calls.ok? && assigns.calls.result) || %{},
         people_list: people,
         person: Enum.find(people, &(&1.id == assigns.picked))
       )
@@ -136,16 +158,17 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
               )
           }
         />
-        <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_130px_120px] gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden">
+        <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_130px_120px_90px] gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden">
           <span>{gettext("Tool")}</span>
           <span>{gettext("Source")}</span>
           <span>{gettext("Risk")}</span>
           <span>{gettext("On this site")}</span>
+          <span>{gettext("Calls today (UTC)")}</span>
         </div>
         <.link
           :for={tool <- @shown}
           navigate={Routes.tool_path(tool.name)}
-          class="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_130px_120px] items-center gap-3 border-b border-[#f4f3ef] px-5 py-2.5 no-underline max-[980px]:grid-cols-2"
+          class="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_130px_120px_90px] items-center gap-3 border-b border-[#f4f3ef] px-5 py-2.5 no-underline max-[980px]:grid-cols-2"
           data-testid="hub-mcp-tool"
           data-tool={tool.name}
           data-here={to_string(tool.here?)}
@@ -188,6 +211,13 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
             >
               {policy_text(policy(tool, @policies))}
             </span>
+          </span>
+          <span
+            class="text-[12.5px] font-semibold text-[#17161a]"
+            data-testid="hub-mcp-tool-calls"
+            data-calls={Map.get(@calls_of, tool.name)}
+          >
+            {Map.get(@calls_of, tool.name) || "—"}
           </span>
         </.link>
         <div

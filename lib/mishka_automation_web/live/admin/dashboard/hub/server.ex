@@ -101,16 +101,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
   defp reload(socket), do: load(socket)
 
-  # The Overview's numbers of the day, from the call log of this server's tools: one aggregate read.
+  # The Overview's numbers of the day, from the call log of this server's tools: one aggregate
+  # read; and, while it does not answer, the workflows' steps that use it (one read more).
   defp read_numbers(%{assigns: %{server: server}} = socket) do
     case connected?(socket) do
       true ->
-        Panel.read(socket, :numbers, fn -> Numbers.of(server.site_id, server: server.prefix) end)
+        Panel.read(socket, :numbers, fn -> numbers(server) end)
 
       false ->
         socket
     end
   end
+
+  defp numbers(server) do
+    with {:ok, numbers} <- Numbers.of(server.site_id, server: server.prefix),
+         {:ok, steps} <- waiting(server),
+         do: {:ok, Map.put(numbers, :waiting, steps)}
+  end
+
+  defp waiting(%{health: :unreachable, removed_at: nil} = server),
+    do: Numbers.server_steps(server.site_id, server.prefix)
+
+  defp waiting(_server), do: {:ok, nil}
 
   defp read(%{site_id: nil} = user, id),
     do: Ash.get(HubServer, id, action: :master_get, actor: user, load: [site: [:name]])
@@ -351,7 +363,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
-        <ServerTabs.banner server={@server} />
+        <ServerTabs.banner server={@server} numbers={@numbers} />
         <ServerTabs.tiles record={@server} numbers={@numbers} />
         <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part

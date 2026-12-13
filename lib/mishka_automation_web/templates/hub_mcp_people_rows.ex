@@ -6,7 +6,8 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   @moduledoc """
   The rows of One MCP's People tab (#188, design board MCP, People), the template of
   `MishkaAutomation.HubMcpPerson`'s `:hub_mcp_people` table: each person on the MCP's list, with
-  their live keys and sign-ins on it ("no key yet" with none), when one was last used, when they
+  their live keys and sign-ins on it ("no key yet" with none), when one was last used, their
+  calls on it today (`MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers`), when they
   were added, and Take off the list (the page's `hub_mcp_person_off`, for the hub's manage area).
 
   Below 980px a row stacks: the person over their numbers, the button last.
@@ -14,7 +15,8 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   ## Test ids
 
   `hub-mcp-people-table`, `hub-mcp-person` (with `data-user`), `hub-mcp-person-name`,
-  `hub-mcp-person-keys`, `hub-mcp-person-used`, `hub-mcp-person-off`, `hub-mcp-people-empty`.
+  `hub-mcp-person-keys`, `hub-mcp-person-used`, `hub-mcp-person-calls` (`data-calls`),
+  `hub-mcp-person-off`, `hub-mcp-people-empty`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -29,7 +31,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
-  @grid "grid-cols-[minmax(0,1.6fr)_120px_110px_100px_minmax(130px,auto)]"
+  @grid "grid-cols-[minmax(0,1.6fr)_120px_110px_90px_100px_minmax(130px,auto)]"
 
   @impl true
   def name, do: :hub_mcp_people_rows
@@ -61,6 +63,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
         <span>{gettext("Person")}</span>
         <span>{gettext("Keys and sign-ins")}</span>
         <span>{gettext("Last used")}</span>
+        <span>{gettext("Calls today (UTC)")}</span>
         <span>{gettext("Added")}</span>
         <span></span>
       </div>
@@ -106,7 +109,9 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
   @impl true
   def render_item(assigns) do
     person = assigns.record
-    numbers = (is_map(person.numbers) && person.numbers) || %{keys: 0, last_used_at: nil}
+
+    numbers =
+      (is_map(person.numbers) && person.numbers) || %{keys: 0, last_used_at: nil, calls: 0}
 
     assigns =
       assigns
@@ -150,6 +155,13 @@ defmodule MishkaAutomationWeb.Templates.HubMcpPeopleRows do
       <span class="text-xs font-medium text-[#3a382f]" data-testid="hub-mcp-person-used">
         {(@numbers.last_used_at && ConnectionCells.last_used_text(@numbers.last_used_at)) ||
           gettext("never")}
+      </span>
+      <span
+        class="text-[13px] font-semibold text-[#17161a]"
+        data-testid="hub-mcp-person-calls"
+        data-calls={@numbers.calls}
+      >
+        {@numbers.calls}
       </span>
       <span class="text-xs font-medium text-[#6f6d68]">
         {Calendar.strftime(@record.inserted_at, "%-d %b")}

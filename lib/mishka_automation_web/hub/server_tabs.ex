@@ -153,13 +153,18 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   end
 
   attr(:server, :map, required: true)
+  attr(:numbers, :any, default: nil)
 
   @doc """
   Amber while the server answers slowly, rose while it does not answer; each with Try again now,
-  the head's Check now. Over the numbers, on every tab.
+  the head's Check now. Over the numbers, on every tab. Not answering, it also says how many
+  steps of the site's workflows call its tools (`numbers`' `waiting`,
+  `MishkaAutomation.Hub.Numbers.server_steps/2`), once read.
   """
   def banner(%{server: %{health: health, removed_at: nil}} = assigns)
       when health in [:slow, :unreachable] do
+    assigns = assign(assigns, :waiting, waiting(assigns[:numbers]))
+
     ~H"""
     <section
       class={[
@@ -182,6 +187,9 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         </div>
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
           {banner_text(@server)}
+          <span :if={@waiting} data-testid="hub-server-waiting" data-steps={@waiting.steps}>
+            {waiting_text(@waiting)}
+          </span>
         </div>
       </div>
       <Components.action_button
@@ -197,6 +205,21 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   end
 
   def banner(assigns), do: ~H""
+
+  defp waiting(%Phoenix.LiveView.AsyncResult{ok?: true, result: %{waiting: %{} = waiting}}),
+    do: waiting
+
+  defp waiting(_unread), do: nil
+
+  defp waiting_text(%{steps: 0}), do: gettext("No workflow step uses its tools.")
+
+  defp waiting_text(%{steps: steps, workflows: workflows}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 step of {$workflows} workflow calls its tools and fails until it answers.}}\n* {{{$count} steps of {$workflows} workflows call its tools and fail until it answers.}}",
+        count: steps,
+        workflows: workflows
+      )
 
   defp banner_class(:slow), do: "border-[#f0e1b8] bg-[#fffdf6]"
   defp banner_class(_unreachable), do: "border-[#f0d5dc] bg-[#fdf4f6]"

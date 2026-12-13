@@ -42,8 +42,9 @@ defmodule MishkaAutomation.Hub.Numbers do
   require Ash.Query
 
   alias MishkaAutomation.Hub.OpenLog
-  alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomation.{HubCall, HubClient, Workflow}
   alias MishkaAutomation.Resources.Changes.HubOpenIndex
+  alias MishkaAutomation.Tools.Use
   alias MishkaCmsCore.Settings
 
   @typedoc """
@@ -229,6 +230,77 @@ defmodule MishkaAutomation.Hub.Numbers do
        end)}
     end
   end
+
+  @doc """
+  Today's calls (the UTC day) of `site_id` on the group `key`, by each of `values` of `field`: by
+  `:tool` (an MCP's Tools tab) or by `:user_id` (its People tab), every value in the answer, 0 with
+  none. The rows written count: an open MCP's minute not written yet is not split by tool. One
+  aggregate for every value at once; none with no site (All sites) or no value.
+
+      Hub.Numbers.calls_today(site.id, "content", :tool, ["blog:blog_post:read"])
+      #=> {:ok, %{"blog:blog_post:read" => 3}}
+  """
+  @spec calls_today(String.t() | nil, String.t(), :tool | :user_id, [String.t()], DateTime.t()) ::
+          {:ok, %{String.t() => non_neg_integer()}} | {:error, term()}
+  def calls_today(site_id, key, field, values, now \\ DateTime.utc_now())
+  def calls_today(nil, _key, _field, _values, _now), do: {:ok, %{}}
+  def calls_today(_site_id, _key, _field, [], _now), do: {:ok, %{}}
+
+  def calls_today(site_id, key, field, values, now) when field in [:tool, :user_id] do
+    values = Enum.uniq(values)
+    today = today(now)
+
+    HubCall
+    |> Ash.Query.filter(inserted_at >= ^today and group == ^key)
+    |> Ash.aggregate(
+      for(value <- values, do: {{:calls, value}, :sum, field: :calls, query: by(field, value)}),
+      tenant: site_id,
+      authorize?: false
+    )
+    |> case do
+      {:ok, sums} -> {:ok, Map.new(values, &{&1, sums[{:calls, &1}] || 0})}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc """
+  The steps of `site_id`'s workflows (archived ones left out) that call a tool of the outside
+  server whose prefix is `prefix` (`outside:<prefix>:<tool>`), and how many workflows hold them:
+  what stops while the server does not answer. One read of the workflows whose tools name the
+  server, their drafts counted in memory (`MishkaAutomation.Tools.Use.tool_of/1`); none with no
+  site.
+  """
+  @spec server_steps(String.t() | nil, String.t()) ::
+          {:ok, %{steps: non_neg_integer(), workflows: non_neg_integer()}} | {:error, term()}
+  def server_steps(nil, _prefix), do: {:ok, %{steps: 0, workflows: 0}}
+
+  def server_steps(site_id, prefix) when is_binary(prefix) do
+    start = "outside:" <> prefix <> ":"
+
+    Workflow
+    |> Ash.Query.filter(
+      state != :archived and
+        fragment("EXISTS (SELECT 1 FROM unnest(?) AS t WHERE starts_with(t, ?))", tools, ^start)
+    )
+    |> Ash.Query.select([:id, :draft])
+    |> Ash.read(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, workflows} ->
+        steps = Enum.map(workflows, &server_steps_of(&1.draft, start))
+        {:ok, %{steps: Enum.sum(steps), workflows: Enum.count(steps, &(&1 > 0))}}
+
+      {:error, error} ->
+        {:error, error}
+    end
+  end
+
+  defp server_steps_of(%{"steps" => steps}, start) when is_list(steps),
+    do: Enum.count(steps, &String.starts_with?(Use.tool_of(&1) || "", start))
+
+  defp server_steps_of(_draft, _start), do: 0
+
+  defp by(:tool, tool), do: Ash.Query.filter(HubCall, tool == ^tool)
+  defp by(:user_id, user_id), do: Ash.Query.filter(HubCall, user_id == ^user_id)
 
   defp open_unwritten(open, key, today) do
     case Map.fetch(open, key) do

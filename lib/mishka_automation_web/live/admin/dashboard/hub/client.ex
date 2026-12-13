@@ -122,11 +122,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
     case connected?(socket) do
       true ->
-        Panel.read(socket, :numbers, fn -> Numbers.of(client.site_id, client_id: client.id) end)
+        Panel.read(socket, :numbers, fn -> numbers(client) end)
 
       false ->
         socket
     end
+  end
+
+  defp numbers(client) do
+    with {:ok, numbers} <- Numbers.of(client.site_id, client_id: client.id),
+         do: {:ok, Map.put(numbers, :sees, Facts.tools_seen(client))}
   end
 
   @impl true

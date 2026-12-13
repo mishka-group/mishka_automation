@@ -10,7 +10,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/2` for the client):
 
     * `tiles/1`, over the tabs: four numbers of the day (calls, answered, asked a person,
-      refused);
+      refused) and the tools it sees now (`MishkaAutomation.Hub.Page.Facts.tools_seen/1`, as its
+      next call would be handed them; "none" when it cannot connect);
     * `overview/1`: who it is (whom it acts as, kind, its address, group, who made it, when, calls
       a minute), the calls of each hour with the first hour and "now" under them, and what the
       hub does for every client;
@@ -20,7 +21,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
 
   ## Test ids
 
-  `hub-client-overview`, `hub-client-numbers`, `hub-client-number-<calls|answered|asked|refused>`,
+  `hub-client-overview`, `hub-client-numbers`,
+  `hub-client-number-<calls|answered|asked|refused|sees>`,
   `hub-client-facts`, `hub-client-bars`,
   `hub-client-calls`, `hub-client-key`, `hub-client-prefix`, `hub-client-revoked`.
   """
@@ -37,8 +39,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
   @doc """
-  The four numbers of the day over the tabs, as the design puts them: `numbers` is the
-  `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/3` for the client.
+  The four numbers of the day over the tabs, as the design puts them, then the tools it sees:
+  `numbers` is the `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/3` for the
+  client, with `sees` (`MishkaAutomation.Hub.Page.Facts.tools_seen/1`).
   """
   attr(:record, :map, required: true)
   attr(:numbers, :any, default: nil)
@@ -49,7 +52,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     assigns = assign(assigns, :numbers, (numbers && numbers.ok? && numbers.result) || nil)
 
     ~H"""
-    <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-client-numbers">
+    <div class="grid grid-cols-5 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-client-numbers">
       <Components.stat_tile
         label={gettext("Calls today (UTC)")}
         value={(@numbers && @numbers.calls) || "—"}
@@ -74,6 +77,12 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         note={refused_note(@numbers)}
         testid="hub-client-number-refused"
       />
+      <Components.stat_tile
+        label={gettext("Tools it sees")}
+        value={sees(@numbers)}
+        note={sees_note(@numbers)}
+        testid="hub-client-number-sees"
+      />
     </div>
     """
   end
@@ -82,6 +91,13 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     do: gettext("turned away by the hub today (UTC)")
 
   defp refused_note(_numbers), do: gettext("nothing today (UTC)")
+
+  defp sees(%{sees: sees}) when is_integer(sees), do: sees
+  defp sees(%{sees: nil}), do: gettext("none")
+  defp sees(_unread), do: "—"
+
+  defp sees_note(%{sees: nil}), do: gettext("it cannot connect now")
+  defp sees_note(_numbers), do: gettext("on its next call, for its person")
 
   @doc "The Overview tab."
   def overview(assigns) do

@@ -158,6 +158,22 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   end
 
   @doc """
+  How many tools `client` sees now: those its next call through the door would be handed
+  (`MishkaAutomation.Hub.Auth.caller_of/2`, then `MishkaAutomation.Hub.Catalog.for/2`), its
+  person's permissions, its group, its read only switch and the site's choices and rules
+  included; nil when it cannot connect (revoked, ended, its MCP off or gone, its person gone or
+  no longer allowed). The reads of the door's sign-in (its person, a made MCP's row, its maker
+  when another person made it) and one of the site's outside servers.
+  """
+  @spec tools_seen(HubClient.t()) :: non_neg_integer() | nil
+  def tools_seen(%HubClient{} = client) do
+    case MishkaAutomation.Hub.Auth.caller_of(client) do
+      {:ok, caller} -> caller |> Catalog.for(client.group) |> length()
+      {:error, _cannot} -> nil
+    end
+  end
+
+  @doc """
   How many clients `actor` may see on `site_id` (every site's for a master on All sites): `all`,
   those `connected` now, the access `keys` and the `agents` signed in through OAuth. One
   aggregate through the Clients table's own read, so each matches its list.
