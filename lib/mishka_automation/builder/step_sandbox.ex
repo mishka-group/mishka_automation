@@ -70,7 +70,7 @@ defmodule MishkaAutomation.Builder.StepSandbox do
           ui do
             label fn -> dgettext("mishka_gervaz", "Output") end
             rows 5
-            placeholder ~s({"status": 200, "message": "..."})
+            placeholder ~S(\{"status": 200, "message": "..."\})
 
             description fn ->
               dgettext(

@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Builder.ScriptTry do
           ui do
             label fn -> dgettext("mishka_gervaz", "Sample input") end
             rows 4
-            placeholder ~s({"input": {"name": "Ada"}, "steps": {}, "trigger": {}})
+            placeholder ~S(\{"input": \{"name": "Ada"\}, "steps": \{\}, "trigger": \{\}\})
 
             description fn ->
               dgettext(

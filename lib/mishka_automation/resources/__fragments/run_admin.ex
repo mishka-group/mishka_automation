@@ -96,7 +96,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunAdmin do
           ui do
             label fn -> dgettext("mishka_gervaz", "Stand-in outputs") end
             rows 6
-            placeholder ~s({"check": {"outcome": "unhealthy", "output": {"status": 503}}})
+            placeholder ~S(\{"check": \{"outcome": "unhealthy", "output": \{"status": 503\}\}\})
 
             description fn ->
               dgettext(
