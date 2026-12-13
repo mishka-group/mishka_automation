@@ -65,7 +65,9 @@ defmodule MishkaAutomationWeb.HubServerTest do
 
   defp key!(user, site, group) do
     HubClient
-    |> Ash.Changeset.for_create(:issue, %{name: "claude", group: group},
+    |> Ash.Changeset.for_create(
+      :issue,
+      %{name: "claude-#{System.unique_integer([:positive])}", group: group},
       actor: user,
       tenant: site.id
     )
