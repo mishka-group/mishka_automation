@@ -395,7 +395,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(:drawer_words, drawer_words(assigns.drawer, assigns.hub, assigns.origin))
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="automation-hub-page">
+    <div class="relative flex flex-col gap-4" data-testid="automation-hub-page">
       <Components.design_styles
         nonce={assigns[:csp_nonce]}
         page={__MODULE__}
@@ -423,6 +423,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
             variant={(part.key == "automation.hub.new_mcp" && :primary) || :secondary}
             icon={part.icon}
             phx-click={"head_" <> part.key}
+            class="phx-click-loading:cursor-wait phx-click-loading:opacity-60"
             data-testid={"hub-head-" <> part.key}
           >
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
@@ -430,7 +431,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         </:actions>
       </Components.page_head>
 
-      <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-stretch gap-4 max-[1180px]:grid-cols-1">
+      <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-start gap-4 max-[1180px]:grid-cols-1">
         <div
           :for={part <- shown(@sections, @hub)}
           class={["flex min-w-0 flex-col *:flex-auto", part.area == "wide" && "col-span-full"]}
@@ -573,6 +574,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       }
       request_close={Windows.ask_close("hub-server-window")}
       class="sm:w-[min(820px,calc(100vw-48px))]"
+      steady
     >
       <.live_component
         module={MishkaGervaz.Form.Web.Live}

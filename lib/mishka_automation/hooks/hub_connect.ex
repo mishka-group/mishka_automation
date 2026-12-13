@@ -110,7 +110,7 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   @doc "Codex's lines for one setup."
   @spec codex(Connect.setup()) :: [map()]
   def codex(%{way: :key} = setup) do
-    table = codex_name(setup.name)
+    table = setup.name
 
     keep =
       case setup.token do
@@ -147,7 +147,7 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   end
 
   def codex(setup) do
-    table = codex_name(setup.name)
+    table = setup.name
 
     [
       %{
@@ -157,8 +157,6 @@ defmodule MishkaAutomation.Hooks.HubConnect do
       }
     ]
   end
-
-  defp codex_name(name), do: String.replace(name, "-", "_")
 
   @doc "OpenCode's lines for one setup."
   @spec opencode(Connect.setup()) :: [map()]

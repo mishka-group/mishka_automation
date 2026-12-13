@@ -87,14 +87,14 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     end
 
     assert lines("claude_code", :browser) |> all_text() =~ "claude mcp login mishka-shop"
-    assert lines("codex", :browser) |> all_text() =~ "codex mcp login mishka_shop"
+    assert lines("codex", :browser) |> all_text() =~ "codex mcp login mishka-shop"
     assert lines("opencode", :browser) |> all_text() =~ "opencode mcp auth mishka-shop"
   end
 
   test "Codex: its config.toml parses and reads the key from the variable" do
     toml = lines("codex", :key) |> texts() |> List.last()
 
-    assert {:ok, %{"mcp_servers" => %{"mishka_shop" => server}}} = Toml.decode(toml)
+    assert {:ok, %{"mcp_servers" => %{"mishka-shop" => server}}} = Toml.decode(toml)
     assert server == %{"url" => @address, "bearer_token_env_var" => "MISHKA_MCP_KEY"}
   end
 

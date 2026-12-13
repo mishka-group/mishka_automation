@@ -18,7 +18,12 @@ defmodule MishkaAutomationWeb.Hub.Connect do
     * `token`: the real key, only in the drawer that shows a new key once; the lines write it in
       place of the environment variable;
     * `registration?`: whether the site lets agents register themselves, which Cursor's browser
-      sign-in needs.
+      sign-in needs;
+    * `more`: where the dark card's "Coding agents" link goes (no link without it).
+
+  The dark look is one compact box of a fixed height on a screen wider than a phone: the agent
+  chips and the way toggle above and in it, the commands (each with its Copy) and the notes folded
+  under "Good to know", so pressing an agent or a way never moves what is below the card.
 
   Picking an agent or a way is the component's own state: nothing is read, nothing is sent.
 
@@ -53,6 +58,7 @@ defmodule MishkaAutomationWeb.Hub.Connect do
       |> assign_new(:look, fn -> :light end)
       |> assign_new(:token, fn -> nil end)
       |> assign_new(:registration?, fn -> true end)
+      |> assign_new(:more, fn -> nil end)
       |> assign(:way, picked_way(socket.assigns.way, ways))
       |> assign(:agent, socket.assigns.agent || first_key(socket.assigns.agents))
 
@@ -109,6 +115,134 @@ defmodule MishkaAutomationWeb.Hub.Connect do
       |> assign(:shown, agent)
       |> assign(:blocks, blocks)
 
+    draw(assigns)
+  end
+
+  # The hub's address card: one compact box, the same size for every agent and way, with the
+  # commands in it and the notes folded under "Good to know".
+  defp draw(%{look: :dark} = assigns) do
+    {notes, commands} = Enum.split_with(assigns.blocks, & &1[:note])
+
+    assigns =
+      assigns
+      |> assign(:notes, notes)
+      |> assign(:commands, commands)
+
+    ~H"""
+    <div
+      id={@id}
+      class="flex flex-col gap-2.5"
+      data-testid="hub-connect"
+      data-agent={@shown && @shown.key}
+      data-way={@way}
+    >
+      <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div
+          class="flex min-w-0 flex-wrap items-center gap-1.5"
+          role="radiogroup"
+          aria-label={gettext("Works with")}
+        >
+          <span class="mr-0.5 text-[11px] font-semibold text-[#a8a5a0]">
+            {gettext("Works with")}
+          </span>
+          <button
+            :for={agent <- @agents}
+            type="button"
+            role="radio"
+            aria-checked={to_string(agent.key == @agent)}
+            phx-click="connect_agent"
+            phx-value-agent={agent.key}
+            phx-target={@myself}
+            class={chip_class(agent.key == @agent)}
+            data-testid={"hub-connect-agent-" <> agent.key}
+          >
+            {words(agent.label)}
+          </button>
+        </div>
+        <.link
+          :if={@more}
+          navigate={@more}
+          class="inline-flex items-center text-[12px] font-bold text-[#a5a1ff] no-underline max-[640px]:min-h-11"
+          data-testid="hub-connect-more"
+        >
+          {gettext("Coding agents")}
+        </.link>
+      </div>
+      <div
+        class="flex flex-col gap-2.5 rounded-xl border border-[#2c2a31] bg-[#1f1e24] p-3 sm:h-[17rem] sm:overflow-y-auto"
+        data-testid="hub-connect-box"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[13px] font-bold text-white">{@shown && words(@shown.label)}</span>
+          <div
+            :if={length(@ways) > 1}
+            class="flex flex-wrap items-center gap-1.5"
+            role="radiogroup"
+            aria-label={gettext("How it signs in")}
+          >
+            <button
+              :for={way <- @ways}
+              type="button"
+              role="radio"
+              aria-checked={to_string(way == @way)}
+              phx-click="connect_way"
+              phx-value-way={way}
+              phx-target={@myself}
+              class={chip_class(way == @way)}
+              data-testid={"hub-connect-way-#{way}"}
+            >
+              {way_label(way)}
+            </button>
+          </div>
+        </div>
+        <div :for={block <- @commands} data-testid="hub-connect-block">
+          <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#a8a5a0]">
+            {block[:title]}
+            <span
+              :if={block[:sub]}
+              class="font-medium normal-case tracking-normal text-[#8a877f]"
+            >
+              {block[:sub]}
+            </span>
+          </div>
+          <div class="mt-1 flex items-start gap-2 rounded-lg bg-[#17161a] py-2 pr-2 pl-3">
+            <pre
+              class={[
+                Components.mono_font(),
+                "m-0 min-w-0 flex-auto whitespace-pre-wrap text-[11.5px] leading-[1.6] text-[#c9c7d1] [overflow-wrap:anywhere]"
+              ]}
+              data-testid="hub-connect-text"
+            >{block.text}</pre>
+            <button
+              type="button"
+              phx-click={LivePage.copy(block.text)}
+              class={copy_class(:dark)}
+              data-testid="hub-connect-copy"
+            >
+              <Components.glyph name="copy" size={12} />
+              {gettext("Copy")}
+            </button>
+          </div>
+        </div>
+        <details :if={@notes != []} class="group mt-auto" data-testid="hub-connect-notes">
+          <summary class="inline-flex cursor-pointer list-none items-center gap-1 text-[11.5px] font-bold text-[#b3b0a8] max-[640px]:min-h-11 [&::-webkit-details-marker]:hidden">
+            {gettext("Good to know")}
+          </summary>
+          <p
+            :for={note <- @notes}
+            class="m-0 mt-1 text-[11.5px] font-medium leading-[1.55] text-[#b3b0a8]"
+            data-testid="hub-connect-block"
+            data-note="true"
+          >
+            <span data-testid="hub-connect-text">{note.text}</span>
+          </p>
+        </details>
+      </div>
+    </div>
+    """
+  end
+
+  defp draw(assigns) do
     ~H"""
     <div
       id={@id}
@@ -157,57 +291,12 @@ defmodule MishkaAutomationWeb.Hub.Connect do
     """
   end
 
-  defp pickers(%{look: :dark} = assigns) do
-    ~H"""
-    <div
-      class="flex flex-wrap items-center gap-1.5"
-      role="radiogroup"
-      aria-label={gettext("Works with")}
-    >
-      <span class="mr-0.5 text-[11px] font-semibold text-[#a8a5a0]">{gettext("Works with")}</span>
-      <button
-        :for={agent <- @agents}
-        type="button"
-        role="radio"
-        aria-checked={to_string(agent.key == @agent)}
-        phx-click="connect_agent"
-        phx-value-agent={agent.key}
-        phx-target={@myself}
-        class={[
-          "cursor-pointer rounded-[7px] border px-[9px] py-[3px] text-[11px] font-semibold",
-          (agent.key == @agent && "border-[#8b87ff] bg-[#3b3973] text-white") ||
-            "border-[#3a3842] bg-[#26252c] text-[#e8e6ef]"
-        ]}
-        data-testid={"hub-connect-agent-" <> agent.key}
-      >
-        {words(agent.label)}
-      </button>
-    </div>
-    <div
-      :if={length(@ways) > 1}
-      class="flex flex-wrap items-center gap-1.5"
-      role="radiogroup"
-      aria-label={gettext("How it signs in")}
-    >
-      <button
-        :for={way <- @ways}
-        type="button"
-        role="radio"
-        aria-checked={to_string(way == @way)}
-        phx-click="connect_way"
-        phx-value-way={way}
-        phx-target={@myself}
-        class={[
-          "cursor-pointer rounded-[7px] border px-[9px] py-[3px] text-[11px] font-semibold",
-          (way == @way && "border-[#8b87ff] bg-[#3b3973] text-white") ||
-            "border-[#3a3842] bg-[#26252c] text-[#e8e6ef]"
-        ]}
-        data-testid={"hub-connect-way-#{way}"}
-      >
-        {way_label(way)}
-      </button>
-    </div>
-    """
+  defp chip_class(on?) do
+    [
+      "cursor-pointer rounded-[7px] border px-[9px] py-[3px] text-[11px] font-semibold max-[640px]:min-h-11 max-[640px]:px-3",
+      (on? && "border-[#8b87ff] bg-[#3b3973] text-white") ||
+        "border-[#3a3842] bg-[#26252c] text-[#e8e6ef]"
+    ]
   end
 
   defp pickers(assigns) do
@@ -311,33 +400,26 @@ defmodule MishkaAutomationWeb.Hub.Connect do
     do:
       "mk-b2 flex cursor-pointer items-center gap-2.5 rounded-xl border border-[#ecebe6] bg-white px-3.5 py-3 text-[#17161a]"
 
-  defp block_class(:dark, _note), do: "rounded-xl border border-[#2c2a31] bg-[#1f1e24] p-3"
   defp block_class(_light, _note), do: "rounded-2xl border border-[#ecebe6] bg-white p-[18px]"
-
-  defp title_class(:dark), do: "text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#a8a5a0]"
 
   defp title_class(_light),
     do: ["text-[15px] font-semibold text-[#17161a]", Components.space_font()]
 
-  defp sub_class(:dark), do: "mt-0.5 text-[11px] font-medium text-[#8a877f]"
   defp sub_class(_light), do: "mt-0.5 text-xs font-medium text-[#6f6d68]"
 
   defp copy_class(:dark),
     do:
-      "mk-btn inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11.5px] font-bold text-white"
+      "mk-btn inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11.5px] font-bold text-white max-[640px]:min-h-11"
 
   defp copy_class(_light),
     do:
       "mk-b2 inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-[9px] border border-[#ecebe6] bg-white px-2.5 py-1 text-[11.5px] font-bold text-[#3a382f]"
 
-  defp code_class(:dark),
-    do:
-      "m-0 mt-2 whitespace-pre-wrap rounded-lg bg-[#17161a] px-3 py-2.5 text-[11.5px] leading-[1.6] text-[#c9c7d1] [overflow-wrap:anywhere]"
-
   defp code_class(_light),
-    do:
-      "m-0 mt-3 whitespace-pre-wrap rounded-xl bg-[#17161a] px-3.5 py-3 text-[11.5px] leading-[1.6] text-[#e8e6f0] [overflow-wrap:anywhere]"
+    do: [
+      "m-0 mt-3 whitespace-pre-wrap rounded-xl px-3.5 py-3 text-[11.5px] leading-[1.6] text-[#e8e6f0] [overflow-wrap:anywhere]",
+      Components.dark_block_class()
+    ]
 
-  defp note_class(:dark), do: "text-[#b3b0a8]"
   defp note_class(_light), do: "text-[#3a382f]"
 end

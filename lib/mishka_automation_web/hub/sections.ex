@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
-  @dark "rounded-2xl bg-[#17161a] text-white"
+  @dark "rounded-2xl text-white"
 
   ## The address card
 
@@ -63,7 +63,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       |> assign(:one_site?, is_binary(assigns.context[:site_id]))
 
     ~H"""
-    <section
+    <Components.dark_block
+      as="section"
       class={[dark(), "flex flex-col p-[22px]"]}
       aria-labelledby="hub-address-title"
       data-testid="hub-address"
@@ -74,20 +75,20 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       >
         {gettext("Your hub address")}
       </div>
-      <div class="mt-2 flex flex-wrap items-center gap-2.5">
+      <div class="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-2">
         <span
           class={[
             Components.mono_font(),
-            "text-[18px] font-semibold text-white [overflow-wrap:anywhere]"
+            "min-w-0 text-[17px] font-semibold text-white [overflow-wrap:normal]"
           ]}
           data-testid="hub-address-url"
         >
-          {@url}
+          {breakable(@url)}
         </span>
         <span
           :if={@health}
           class={[
-            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold",
+            "inline-flex flex-none items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold",
             (@health.all? && "bg-[rgba(79,211,159,0.16)] text-[#4fd39f]") ||
               "bg-[rgba(240,180,83,0.16)] text-[#f0b453]"
           ]}
@@ -107,14 +108,14 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         <button
           type="button"
           phx-click={LivePage.copy(@url)}
-          class="mk-btn inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11.5px] font-bold text-white"
+          class="mk-btn ml-auto inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11.5px] font-bold text-white max-[640px]:min-h-11"
           data-testid="hub-address-copy"
         >
           <Components.glyph name="copy" size={12} />
           {gettext("Copy")}
         </button>
       </div>
-      <div class="mt-3.5">
+      <div class="mt-3">
         <.live_component
           module={MishkaAutomationWeb.Hub.Connect}
           id="hub-address-connect"
@@ -122,6 +123,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           address={@url}
           path="all"
           registration?={@context[:registration?] != false}
+          more={Routes.plugin_path("mishka_automation_coding")}
         />
       </div>
       <div class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
@@ -176,7 +178,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           tone="text-[#f0b453]"
         />
       </div>
-    </section>
+    </Components.dark_block>
     """
   end
 
@@ -200,6 +202,15 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       <div :if={@note} class={["mt-[3px] text-[11px] font-semibold", @tone]}>{@note}</div>
     </div>
     """
+  end
+
+  # The address with a soft break after every slash, so a narrow screen splits it at a slash and
+  # never in the middle of a word.
+  defp breakable(url) do
+    url
+    |> String.split("/")
+    |> Enum.map(&Phoenix.HTML.html_escape/1)
+    |> Enum.intersperse({:safe, "/<wbr>"})
   end
 
   defp calls_note(_facts, false), do: gettext("per site")
@@ -395,6 +406,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           variant={:primary}
           icon="plus"
           phx-click="hub_mcp_new"
+          class="phx-click-loading:cursor-wait phx-click-loading:opacity-60"
           data-testid="hub-mcp-new"
         >
           {gettext("New MCP")}
@@ -402,7 +414,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       </div>
       <div
         :if={!@record.ok? and @record.loading}
-        class="mk-late grid grid-cols-5 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
+        class="mk-late grid grid-cols-[repeat(auto-fit,minmax(min(100%,17.5rem),1fr))] gap-3.5"
         aria-busy="true"
         aria-label={gettext("Loading")}
         data-testid="hub-groups-skeleton"
@@ -411,7 +423,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       </div>
       <div
         :if={@record.ok?}
-        class="grid grid-cols-5 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
+        class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17.5rem),1fr))] gap-3.5"
         data-testid="hub-groups"
       >
         <.link
@@ -822,7 +834,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       |> assign(:resource, HubCall)
 
     ~H"""
-    <section
+    <Components.dark_block
+      as="section"
       class={[dark(), "min-w-0 px-5 py-[18px]"]}
       aria-labelledby="hub-calls-title"
       data-testid="hub-calls"
@@ -866,7 +879,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           count: @asked
         )}
       </.link>
-    </section>
+    </Components.dark_block>
     """
   end
 

@@ -188,7 +188,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       search =
         &(view |> element("[data-testid=tools-pick-search]") |> render_change(%{"tools_q" => &1}))
 
-      assert length(rows.()) == 20
+      assert length(rows.()) == 10
       assert has_element?(view, "[data-testid=tools-pick-next]")
 
       tick(view, @tool)
@@ -375,7 +375,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert has_element?(
                view,
                "[data-testid=hub-connect-text]",
-               "codex mcp add mishka_all --url http://localhost/mcp/all"
+               "codex mcp add mishka-all --url http://localhost/mcp/all"
              )
 
       view |> element("[data-testid=hub-connect-way-key]") |> render_click()
