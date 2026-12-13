@@ -24,6 +24,11 @@ defmodule MishkaAutomationWeb.AgentAccessPageTest do
     %{site: site, member: member}
   end
 
+  test "the installed page lets a plain signed-in member in and keeps a visitor out", ctx do
+    assert :ok = AgentAccessPage.admit(ctx.member, ctx.site)
+    assert {:refused, :signed_in_only} = AgentAccessPage.admit(nil, ctx.site)
+  end
+
   test "a visitor is asked to sign in, and a closed site says so", ctx do
     {:ok, view, _html} = AgentAccessPage.open(nil, ctx.site)
     assert has_element?(view, "[data-agent-access=signed-out]")

@@ -16,9 +16,11 @@ defmodule MishkaAutomation.Provision do
   |---|---|---|
   | Agent access | `/account/agent-access` | `automation-agent-access`: a signed-in person's own agent keys and sign-ins, their agents' calls and the calls that wait for their yes (`MishkaAutomation.Hub.Account`, #176) |
 
-  The page says `"signed_in_only" => true` and `"record" => "automation:agent_access"` in its
-  `extra`, and `noindex, nofollow` in its robots meta, so the sitemap never lists it; the owner
-  moves it, renames it or changes its words in the page builder.
+  The page says `"signed_in_only" => true` and `"automation" => "agent_access"` in its `extra`,
+  and `noindex, nofollow` in its robots meta, so the sitemap never lists it; the owner moves it,
+  renames it or changes its words in the page builder. Its marker is not `"record"`: a page that
+  shows a record opens only for whom a `runtime:page:seo` plugin admits, and no plugin answers for
+  this one (`MishkaCmsCore.Runtime.Seo.resolve/2`), so it would be locked to `*`.
 
   The module is the extension's plugin on `installer:extension:install`
   (`MishkaCmsCore.Install.Extensions`): subscribing is what makes the extension installable, and
@@ -181,8 +183,8 @@ defmodule MishkaAutomation.Provision do
   def nav, do: Extensions.nav(@nav)
 
   @doc """
-  The path of `site_id`'s Agent access page, found by what it is (`"record" =>
-  "automation:agent_access"`, wherever the owner moved it) or by its first path, or nil when the
+  The path of `site_id`'s Agent access page, found by what it is (`"automation" =>
+  "agent_access"`, wherever the owner moved it) or by its first path, or nil when the
   site has none yet. One read, as the system: a page's address is no secret.
   """
   @spec agent_access_path(String.t()) :: String.t() | nil
@@ -191,7 +193,7 @@ defmodule MishkaAutomation.Provision do
     |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
     |> Ash.Query.filter(
       site_id == ^site_id and
-        (path == ^@page_path or get_path(extra, [:record]) == "automation:agent_access")
+        (path == ^@page_path or get_path(extra, [:automation]) == "agent_access")
     )
     |> Ash.Query.select([:path])
     |> Ash.Query.limit(1)
@@ -209,7 +211,7 @@ defmodule MishkaAutomation.Provision do
         title: "Agent access",
         path: @page_path,
         description: nil,
-        extra: %{"record" => "automation:agent_access", "signed_in_only" => true},
+        extra: %{"automation" => "agent_access", "signed_in_only" => true},
         seo_tags: [Seo.stored_tag("meta", %{"name" => "robots"}, "noindex, nofollow")],
         format: :heex,
         template: """

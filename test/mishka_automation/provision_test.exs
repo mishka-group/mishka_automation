@@ -9,6 +9,7 @@ defmodule MishkaAutomation.ProvisionTest do
 
   alias MishkaAutomation.Provision
   alias MishkaCmsCore.Accounts.Permission
+  alias MishkaCmsCore.Runtime.Seo
 
   @site_admin "admin:dashboard:runtime:site"
   @writer ~w(admin:dashboard:runtime:site admin:dashboard:runtime:component admin:dashboard:runtime:page)
@@ -64,6 +65,41 @@ defmodule MishkaAutomation.ProvisionTest do
              |> Ash.read!(authorize?: false, tenant: site.id)
 
     assert %{permissions: [], components: [], pages: []} = Provision.install(site.id, admin)
+  end
+
+  test "the Agent access page shows no record, so its head asks no permission" do
+    site = create_site!()
+    admin = create_user_with_permissions!(@writer, site_id: site.id)
+    %{pages: [path]} = Provision.install(site.id, admin)
+
+    [page] =
+      MishkaCmsCore.Runtime.Page
+      |> Ash.Query.filter(path == ^path)
+      |> Ash.read!(authorize?: false, tenant: site.id)
+
+    assert Seo.record_of(page.extra) == nil
+
+    assert %{permissions: []} =
+             Seo.resolve(page, site_id: site.id, record: Seo.record_of(page.extra))
+
+    assert Provision.agent_access_path(site.id) == path
+  end
+
+  test "finds the Agent access page by what it is after the owner moves it" do
+    site = create_site!()
+    admin = create_user_with_permissions!(@writer, site_id: site.id)
+    %{pages: [path]} = Provision.install(site.id, admin)
+
+    [page] =
+      MishkaCmsCore.Runtime.Page
+      |> Ash.Query.filter(path == ^path)
+      |> Ash.read!(authorize?: false, tenant: site.id)
+
+    page
+    |> Ash.Changeset.for_update(:update, %{path: "/me/agents"}, authorize?: false)
+    |> Ash.update!(authorize?: false)
+
+    assert Provision.agent_access_path(site.id) == "/me/agents"
   end
 
   test "refuses an admin of another site and a user without the site permission" do
