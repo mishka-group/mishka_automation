@@ -59,8 +59,9 @@ defmodule MishkaAutomation.Hub.Rules do
 
   require Logger
 
-  alias MishkaAutomation.Events
+  alias MishkaAutomation.{Events, ToolChange, Topics}
   alias MishkaAutomation.Hub.{Caller, Group, Rule}
+  alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaInstaller.Event.Hook
@@ -92,7 +93,7 @@ defmodule MishkaAutomation.Hub.Rules do
   def of(site_id) do
     started = System.monotonic_time()
     {plugins, dropped} = plugins(site_id)
-    rules = plugins
+    rules = Kept.of(site_id) ++ plugins
 
     :telemetry.execute(
       @read,
@@ -332,4 +333,86 @@ defmodule MishkaAutomation.Hub.Rules do
   defp named(%Rule{source: source}), do: Map.get(@named, source, 9)
 
   defp ash(_tool), do: []
+
+  ## Kept rules
+
+  @doc """
+  Adds the rule `attrs` (`MishkaAutomation.Hub.Rule`'s fields) for `site_id`, or for every site
+  (nil, a master: the master lock), as `actor`, through `MishkaAutomation.ToolChange :rule`: one
+  line of the activity log and one message on the site's topic. `{:ok, rule}` with its `id` and
+  source (`:site` or `:master`), or `{:error, error}`.
+
+      Hub.Rules.add(admin, site.id, %{tool: "runs.start", cap: :never})
+      #=> {:ok, %Hub.Rule{source: :site}}
+  """
+  @spec add(map(), String.t() | nil, map()) :: {:ok, Rule.t()} | {:error, term()}
+  def add(actor, site_id, attrs) when is_map(attrs) do
+    {reason, attrs} = Map.pop(attrs, :reason)
+
+    ToolChange
+    |> Ash.Changeset.for_create(:rule, %{kind: :rule_added, rule: attrs, reason: reason},
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, line} -> {:ok, line.__metadata__.rule}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc """
+  Takes the kept rule `id` away from `site_id`'s own list (nil: All sites', a master), as
+  `actor`, with `reason`, which taking a rule away needs: `:ok` or `{:error, error}`. A site's
+  person cannot take away All sites' rule: the site's list does not keep it.
+  """
+  @spec remove(map(), String.t() | nil, String.t(), String.t() | nil) :: :ok | {:error, term()}
+  def remove(actor, site_id, id, reason) do
+    ToolChange
+    |> Ash.Changeset.for_create(:rule, %{kind: :rule_removed, rule_id: id, reason: reason},
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, _line} -> :ok
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  ## Live
+
+  @doc """
+  Tells the open pages of `site_id` (every site's for nil) that its rules changed:
+  `{:hub_rules, site_id, source}` on `MishkaAutomation.Topics.hub_rules/1`.
+  """
+  @spec told(String.t() | nil, atom()) :: :ok
+  def told(site_id, source) do
+    site_id
+    |> Topics.hub_rules()
+    |> hd()
+    |> then(&Phoenix.PubSub.broadcast(MishkaCmsCore.PubSub, &1, {:hub_rules, site_id, source}))
+  end
+
+  @doc """
+  Subscribes the calling process to what changes the rules of `site_id`: its own topic and All
+  sites' (`MishkaAutomation.Topics.hub_rules/1`), and the installer's broadcast of its plugins,
+  so a `"hub:rules"` plugin started or stopped is heard too (`changed?/1`).
+  """
+  @spec follow(String.t() | nil) :: :ok
+  def follow(site_id) do
+    for topic <- Topics.hub_rules(site_id),
+        do: :ok = Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic)
+
+    MishkaInstaller.subscribe("event")
+  end
+
+  @doc """
+  Whether `message` says the rules changed: a rule kept for a site, an MCP or a key, or a plugin
+  of `"hub:rules"` started or stopped (the installer rebuilt the event).
+  """
+  @spec changed?(term()) :: boolean()
+  def changed?({:hub_rules, _site_id, _source}), do: true
+  def changed?(%{channel: "event", status: :purge_create, data: "hub:rules"}), do: true
+  def changed?(_message), do: false
 end

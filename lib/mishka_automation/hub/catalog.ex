@@ -94,6 +94,18 @@ defmodule MishkaAutomation.Hub.Catalog do
   def site_tools(site_id), do: on_site(tools() ++ Servers.site_tools(site_id), site_id)
 
   @doc """
+  The tools `site_id` has, whatever the site and the rules say of them: the hub's own of the
+  applications on there and the site's outside servers'. A rule must cover one of them
+  (`MishkaAutomation.Resources.Changes.HubRuleChanged`). One query for the servers; on All
+  sites (nil) every hub tool.
+  """
+  @spec site_known(String.t() | nil) :: [Tool.t()]
+  def site_known(nil), do: tools()
+
+  def site_known(site_id),
+    do: Enum.filter(tools() ++ Servers.site_tools(site_id), &app_on?(&1.app, site_id))
+
+  @doc """
   The tools `site_id` offers as the Library lists them (`library/1` less what `on_site/2` leaves
   out): the New MCP picker's list, the same names as `site_tools/1`. One query; none on All sites.
   """
@@ -151,8 +163,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   @doc """
   How the tools of the group `key` stand on `site_id`, the site's own rules for them: how many it
   offers there (`tools`), how many of those ask a person before they run (`ask`), and how many the
-  site or its rules keep from agents (`never`: Never, or kept for a person). The tools of extensions off there or turned off count in none. The
-  hub's own tools only, not an outside server's; no query but a made group's row (`group/2`).
+  site or its rules keep from agents (`never`: Never, or kept for a person). The tools of
+  extensions off there or turned off count in none. The hub's own tools only, not an outside server's; no query but a made group's row (`group/2`).
   """
   @spec site_rules(String.t(), String.t()) :: %{
           tools: non_neg_integer(),

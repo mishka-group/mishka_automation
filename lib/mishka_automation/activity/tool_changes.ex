@@ -10,7 +10,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
   Each entry is filed under `MishkaAutomation.ToolChange`, read by whoever holds the Library or the
   settings area, a site's admin their own site's and a master every site's (a change on All sites
-  has no site). It names the tool, the change and why ("blog:blog_post:publish: Asks first to On
+  has no site), and a rule of the MCP hub added or taken away (#193), which links to the hub. It
+  names the tool, the change and why ("blog:blog_post:publish: Asks first to On
   its own. Why: the editors review every post") and links to the tool's page. Loosening the tool
   is a warning, a stricter change information.
   """
@@ -24,7 +25,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.ToolChange)
-  @actions ~w(tool_policy tool_off tool_on)a
+  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_removed)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -37,7 +38,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
     do: [
       {"tool_policy", gettext("A tool's policy was set")},
       {"tool_off", gettext("A tool was turned off")},
-      {"tool_on", gettext("A tool was turned on")}
+      {"tool_on", gettext("A tool was turned on")},
+      {"tool_rule_added", gettext("A rule of the MCP hub was added")},
+      {"tool_rule_removed", gettext("A rule of the MCP hub was taken away")}
     ]
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -84,12 +87,18 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       source_id: row["source_id"],
       site_id: row["site_id"],
       user_id: row["user_id"],
-      link: MishkaAutomationWeb.Routes.tool_path(row["source_id"]),
+      link: link(action, row["source_id"]),
       message: message(action, payload)
     }
   end
 
+  defp link(action, _tool) when action in [:tool_rule_added, :tool_rule_removed],
+    do: MishkaAutomationWeb.Routes.hub_path()
+
+  defp link(_action, tool), do: MishkaAutomationWeb.Routes.tool_path(tool)
+
   defp looser?(:tool_on, _from, _to), do: true
+  defp looser?(:tool_rule_removed, _from, _to), do: true
 
   defp looser?(:tool_policy, from, to) when is_binary(from) and is_binary(to),
     do: rank(to) < rank(from)
@@ -103,6 +112,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_policy), do: gettext("POLICY")
   defp badge(:tool_off), do: gettext("OFF")
   defp badge(:tool_on), do: gettext("ON")
+  defp badge(:tool_rule_added), do: gettext("RULE")
+  defp badge(:tool_rule_removed), do: gettext("RULE")
 
   defp message(action, payload) do
     what =
@@ -119,6 +130,18 @@ defmodule MishkaAutomation.Activity.ToolChanges do
 
         :tool_on ->
           gettext("{$tool} was turned on.", tool: payload["tool"])
+
+        :tool_rule_added ->
+          gettext("A rule on {$tool} was added: {$cap}.",
+            tool: payload["tool"],
+            cap: cap(payload["to"])
+          )
+
+        :tool_rule_removed ->
+          gettext("A rule on {$tool} was taken away: {$cap}.",
+            tool: payload["tool"],
+            cap: cap(payload["from"])
+          )
       end
 
     case payload["reason"] do
@@ -129,6 +152,13 @@ defmodule MishkaAutomation.Activity.ToolChanges do
         what
     end
   end
+
+  @doc "A rule's cap in words, as the hub card and the rules form say it."
+  @spec cap(String.t() | atom() | nil) :: String.t()
+  def cap(cap) when cap in ["ask", :ask], do: gettext("Asks first")
+  def cap(cap) when cap in ["read_only", :read_only], do: gettext("Read only")
+  def cap(cap) when cap in ["person", :person], do: gettext("Only a person")
+  def cap(_never), do: gettext("Never")
 
   defp label(nil), do: gettext("As All sites")
   defp label(policy), do: policy |> String.to_existing_atom() |> Tools.default_label()

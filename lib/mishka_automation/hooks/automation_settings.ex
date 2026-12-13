@@ -15,6 +15,9 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   definition is never seeded, listed or drawn, so they are not drawn a second time on the CMS's
   settings page. Registered in `MishkaAutomation.Application`.
 
+  The hub's rules (`automation.hub.rules`, `MishkaAutomation.Hub.Rules.Kept`) take the hub's
+  manage area instead, a longer prefix of their own.
+
   It also declares the master-only list of the sites that may run workflows in memory
   (`MishkaAutomation.Memory.sites_key/0`, ADR 0017), each server's memory cap
   (`MishkaAutomation.Memory.NodeCap.key/0`, a master's, drawn on the same Settings part) and, for each script language that is not on by default
@@ -54,9 +57,20 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         permission: @areas
       )
-      | [memory_sites(), node_cap() | language_sites()]
+      | [hub_rules(), memory_sites(), node_cap() | language_sites()]
     ]
   end
+
+  # The hub's rules (`MishkaAutomation.Hub.Rules.Kept`) are the hub's managers' to write, not
+  # the settings area's: a prefix definition only says what writing the key takes.
+  defp hub_rules,
+    do:
+      Settings.define(MishkaAutomation.Hub.Rules.Kept.key(), :string,
+        match: :prefix,
+        category: "automation",
+        source: :plugin,
+        permission: ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+      )
 
   defp node_cap do
     Settings.define(MishkaAutomation.Memory.NodeCap.key(), :integer,

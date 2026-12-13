@@ -6,8 +6,16 @@ defmodule MishkaAutomation.ToolChange do
   @moduledoc """
   A change of what a tool of the Library may do on a site (#35, #64): its default policy set
   (`:policy`, from one of "On its own", "Asks first", "Never" to another) or the tool turned off
-  or on (`:off`, `:on`), with who, when and why. One row is one line of the core's activity log
+  or on (`:off`, `:on`), or a rule of the MCP hub added or taken away (`:rule_added`,
+  `:rule_removed`, #193: `tool` the rule's tool or prefix, `to` or `from` its cap), with who, when
+  and why. One row is one line of the core's activity log
   (`MishkaAutomation.Activity.ToolChanges`).
+
+  `:rule` keeps a hub rule of the site, or of All sites for a master (the master lock), in the
+  setting `automation.hub.rules` (`MishkaAutomation.Hub.Rules.Kept`) and its line in one
+  transaction (`MishkaAutomation.Resources.Changes.HubRuleChanged`); it takes the hub's manage
+  area. Taking a rule away loosens, so it needs a reason; a site's person never takes away All
+  sites' rule.
 
   `:record` writes the change in the site's settings and keeps the line in one transaction
   (`MishkaAutomation.Settings.StandIns.tool_setting/3`,
@@ -33,6 +41,7 @@ defmodule MishkaAutomation.ToolChange do
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
+  @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @write [
     "admin:dashboard:automation:library",
     "admin:api:automation:library",
@@ -72,6 +81,24 @@ defmodule MishkaAutomation.ToolChange do
       change relate_actor(:by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.ToolChanged
     end
+
+    create :rule do
+      description "Adds a rule of the MCP hub for the site (or All sites), or takes one away, and keeps the line with why."
+      accept [:kind, :reason]
+
+      argument :rule, :map do
+        description "The rule to add (`MishkaAutomation.Hub.Rule`'s fields), for `:rule_added`."
+      end
+
+      argument :rule_id, :string do
+        constraints max_length: 40
+        description "The id of the kept rule to take away, for `:rule_removed`."
+      end
+
+      validate one_of(:kind, [:rule_added, :rule_removed])
+      change relate_actor(:by, allow_nil?: true)
+      change MishkaAutomation.Resources.Changes.HubRuleChanged
+    end
   end
 
   policies do
@@ -79,8 +106,12 @@ defmodule MishkaAutomation.ToolChange do
       authorize_if {AccessPermissions, permissions: @write}
     end
 
-    policy action_type(:create) do
+    policy action(:record) do
       authorize_if {AccessPermissions, permissions: @write}
+    end
+
+    policy action(:rule) do
+      authorize_if {AccessPermissions, permissions: @manage}
     end
 
     policy action_type(:read) do
@@ -108,19 +139,21 @@ defmodule MishkaAutomation.ToolChange do
     attribute :kind, :atom do
       allow_nil? false
       public? true
-      constraints one_of: [:policy, :off, :on]
+      constraints one_of: [:policy, :off, :on, :rule_added, :rule_removed]
     end
 
     attribute :from, :string do
       public? true
       constraints max_length: 20
-      description "The policy before (`alone`, `ask`, `never`); nil for a switch."
+
+      description "The policy before (`alone`, `ask`, `never`), or a removed rule's cap; nil for a switch."
     end
 
     attribute :to, :string do
       public? true
       constraints max_length: 20
-      description "The policy after; nil for a switch, or for one that follows All sites again."
+
+      description "The policy after, or an added rule's cap; nil for a switch, or for one that follows All sites again."
     end
 
     attribute :reason, :string do
