@@ -22,7 +22,9 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   Each pick goes to the form with `MishkaGervaz.Form.Web.Live.put_values/2`, so the form checks it
   at once (`MishkaAutomation.Resources.Validations.HubMcpTools`) and draws its sentence under the
   field; the picks also ride in the form as hidden `form[tools][]` inputs, so a save carries them.
-  A master on All sites picks the site first: until then the field says so and lists nothing.
+  A master on All sites picks the site first: until then the field says so and lists nothing. A
+  form for every site (the hub's rules of All sites) hands `all_sites: true` in its defaults and
+  lists every tool of the hub.
 
   ## Enter in the search box
 
@@ -60,7 +62,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   def render(assigns, _config) do
     assigns =
       assigns
-      |> assign(:site_id, Pickers.site_id(assigns.state))
+      |> assign(:site_id, Pickers.site_id(assigns.state) || every_site(assigns.state))
       |> assign(:picked, picks(assigns[:value]))
       |> assign(:form_id, assigns.static.id)
 
@@ -75,6 +77,11 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     />
     """
   end
+
+  # A form for every site (the hub's rules of All sites, #193) says so in its defaults
+  # (`all_sites: true`): it lists every tool of the hub instead of asking for a site first.
+  defp every_site(%{defaults: %{all_sites: true}}), do: :all_sites
+  defp every_site(_state), do: nil
 
   @impl MishkaGervaz.Form.Behaviours.FieldType
   def sanitize(value, _config), do: picks(value)
@@ -130,6 +137,9 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   defp offered(socket, site_id) when is_binary(site_id),
     do: assign(socket, offer: Catalog.site_library(site_id), offer_site: site_id, page: 1)
+
+  defp offered(socket, :all_sites),
+    do: assign(socket, offer: Catalog.site_library(nil), offer_site: :all_sites, page: 1)
 
   defp offered(socket, site_id), do: assign(socket, offer: [], offer_site: site_id, page: 1)
 

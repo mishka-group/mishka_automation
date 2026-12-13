@@ -50,10 +50,14 @@ defmodule MishkaAutomation.Hub.Rules.Kept do
     end)
   end
 
-  @doc "The map `site_id` keeps after `rule` is added to it."
-  @spec added(String.t() | nil, Rule.t()) :: map()
-  def added(site_id, %Rule{id: id} = rule),
-    do: @key |> Store.own(site_id) |> Map.put(id, rule |> Rule.kept() |> Map.delete("id"))
+  @doc "The map `site_id` itself keeps, a rule's id to its stored form (All sites' for nil)."
+  @spec own_map(String.t() | nil) :: map()
+  def own_map(site_id), do: Store.own(@key, site_id)
+
+  @doc "`own` with `rule` added to it, under its id."
+  @spec put(map(), Rule.t()) :: map()
+  def put(own, %Rule{id: id} = rule),
+    do: Map.put(own, id, rule |> Rule.kept() |> Map.delete("id"))
 
   @doc "The map `site_id` keeps after the rule `id` is taken away from it, or `:error` when it keeps none of that id."
   @spec removed(String.t() | nil, String.t()) :: {:ok, map(), Rule.t()} | :error

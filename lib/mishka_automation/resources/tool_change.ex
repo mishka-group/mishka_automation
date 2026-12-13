@@ -98,6 +98,27 @@ defmodule MishkaAutomation.ToolChange do
         description "The rule to add (`MishkaAutomation.Hub.Rule`'s fields), for `:rule_added`."
       end
 
+      argument :tools, {:array, :string} do
+        default []
+        constraints max_length: 20
+        description "The form's: the tools a rule is added for, one rule each, for `:rule_added`."
+      end
+
+      argument :every, :boolean do
+        default false
+        description "The form's: one rule for every tool instead of the picked ones."
+      end
+
+      argument :cap, :atom do
+        constraints one_of: [:ask, :read_only, :person, :never]
+        description "The form's: what the rules do."
+      end
+
+      argument :line, :string do
+        constraints max_length: 300
+        description "The form's: what a person does, for `:person`."
+      end
+
       argument :rule_id, :string do
         constraints max_length: 40
         description "The id of the kept rule to take away, for `:rule_removed`."

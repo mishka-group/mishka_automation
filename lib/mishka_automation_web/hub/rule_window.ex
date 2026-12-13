@@ -1,0 +1,122 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Hub.RuleWindow do
+  @moduledoc """
+  The "Add a rule" window of the hub card (#193, stage 6): the gervaz form of
+  `MishkaAutomation.Hub.RuleForm` in a window, sent from its footer, new for every round. A master
+  on All sites adds a rule of every site (the master lock); anyone else a rule of the page's site.
+
+  The page hears `{:form_saved, :create, %MishkaAutomation.Hub.RuleForm{}}` and
+  `{:form_cancelled, MishkaAutomation.Hub.RuleForm}`.
+
+  ## Test ids
+
+  `hub-rule-window`, `hub-rule-save`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomation.Hub.RuleForm
+  alias MishkaAutomationWeb.{Components, FormState, UIAdapter}
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
+
+  @id "hub-rule-window"
+
+  @doc "The window's id, for `MishkaCmsCoreWeb.Live.Admin.Windows.open/2` and `close/2`."
+  @spec id() :: String.t()
+  def id, do: @id
+
+  @doc "The four things a rule does, as the form's cards."
+  @spec cap_options() :: [keyword()]
+  def cap_options,
+    do: [
+      [
+        label: gettext("Asks first"),
+        value: "ask",
+        description: gettext("A person answers a card before each call.")
+      ],
+      [
+        label: gettext("Read only"),
+        value: "read_only",
+        description: gettext("Only the tools that read stay.")
+      ],
+      [
+        label: gettext("Only a person"),
+        value: "person",
+        description: gettext("Taken from agents; the line says what a person does.")
+      ],
+      [
+        label: gettext("Never"),
+        value: "never",
+        description: gettext("Gone for every agent.")
+      ]
+    ]
+
+  @doc "Whether the form picks tools: \"Every tool\" is off."
+  @spec picking?(map()) :: boolean()
+  def picking?(state), do: to_string(FormState.value(state, :every, false)) != "true"
+
+  @doc "Whether the rule keeps the tools for a person, so it asks what a person does."
+  @spec person?(map()) :: boolean()
+  def person?(state), do: to_string(FormState.value(state, :cap, "ask")) == "person"
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:site_id, :string, default: nil)
+
+  @doc "The window, its form new for every `round`."
+  def window(assigns) do
+    assigns =
+      assigns
+      |> assign(:form_id, "hub-rule-form-#{assigns.round}")
+      |> assign(:resource, RuleForm)
+      |> assign(:defaults, defaults(assigns.site_id))
+
+    ~H"""
+    <UIAdapter.window
+      id={id()}
+      icon="sliders"
+      title={gettext("Add a rule")}
+      sub={
+        (@site_id && gettext("For this site only. The strictest rule wins.")) ||
+          gettext("For every site. No site can take it away.")
+      }
+      request_close={Windows.ask_close(id())}
+      class="sm:w-[min(720px,calc(100vw-48px))]"
+      data-testid="hub-rule-window"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        defaults={@defaults}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("A rule only takes away: none gives an agent more than its person may do.")}
+        </span>
+        <Components.action_button phx-click={Windows.ask_close(id())}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="hub-rule-save"
+        >
+          {gettext("Add the rule")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  defp defaults(nil), do: %{all_sites: true, cap: "ask"}
+  defp defaults(site_id), do: %{site_id: site_id, cap: "ask"}
+end

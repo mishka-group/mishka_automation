@@ -49,7 +49,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Rules, Servers}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Servers}
+  alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
   alias MishkaAutomation.Resources.Preparations.HubClientRows
@@ -112,7 +113,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          {:ok, by_server} <- Numbers.inside(site_id, owners(tools)),
          {:ok, clients} <- clients(actor, site_id),
          {:ok, {outside, servers}} <- outside_servers(actor, site_id) do
-      outside_tools = servers |> Enum.flat_map(&Servers.hub_tools/1) |> Catalog.on_site(site_id)
+      outside_all = Enum.flat_map(servers, &Servers.hub_tools/1)
+      outside_tools = Catalog.on_site(outside_all, site_id)
       counted = Catalog.count(offered ++ outside_tools)
       caller = page_caller(actor, site_id)
       listed = listed(Catalog.groups(), caller)
@@ -128,8 +130,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
            |> Enum.map(&numbered(&1, Map.get(by_server, &1.key))),
          groups: groups(offered ++ outside_tools, listed),
          findable: listed |> Map.get("all", []) |> Enum.count(&(&1.risk == :read)),
-         workflow_tools: workflow_tools(offered),
-         only_person: Rules.person_lines(site_id),
+         agent:
+           Agent.of(site_id, Enum.filter(tools, &Catalog.app_on?(&1.app, site_id)) ++ outside_all),
          numbers: numbers,
          connected: clients.connected,
          clients: clients,
@@ -462,19 +464,6 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   # The server each tool belongs to, as `servers/1` keys them.
   defp owners(tools), do: Map.new(tools, &{&1.name, &1.source || :other})
-
-  @doc """
-  Automation's own tools by what they may do: "See" (they only read) and "Change and run" (the
-  rest), each by name.
-  """
-  @spec workflow_tools([MishkaAutomation.Hub.Tool.t()]) :: [
-          %{key: String.t(), tools: [MishkaAutomation.Hub.Tool.t()]}
-        ]
-  def workflow_tools(tools \\ Catalog.tools()) do
-    own = Enum.filter(tools, &(&1.app == :mishka_automation))
-    {reads, changes} = Enum.split_with(own, &(&1.risk == :read))
-    [%{key: "see", tools: reads}, %{key: "change", tools: changes}]
-  end
 
   @doc """
   The tool groups of `site_id` as a key form's choices: the groups in code, then the MCPs the site

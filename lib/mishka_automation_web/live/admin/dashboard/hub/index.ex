@@ -80,13 +80,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.{Call, Catalog, Numbers}
+  alias MishkaAutomation.Hub.{Call, Catalog, Numbers, RuleForm, Rules}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubCall, HubClient, HubMcp, HubServer, Topics}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, McpWindow, Sections}
+  alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, McpWindow, RuleWindow, Sections}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
@@ -121,19 +121,27 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
+      |> assign(rule_form?: false)
       |> MishkaAutomationWeb.Live.tables(&hub_topics/1, &read_soon/1, halt: false)
+
+    # A plugin of "hub:rules" started or stopped changes the card too (the installer's own
+    # broadcast, `MishkaAutomation.Hub.Rules.changed?/1`).
+    if connected?(socket), do: MishkaInstaller.subscribe("event")
 
     {:ok, new_socket}
   end
 
   @doc """
-  What the page follows for `site_id`: its clients, calls and servers, its MCPs, and its tool
-  settings (`MishkaAutomation.Settings.StandIns.topics/1`), so a tool turned off or set to Never
-  leaves the counts at once.
+  What the page follows for `site_id`: its clients, calls and servers, its MCPs, its rules for
+  agents (`MishkaAutomation.Topics.hub_rules/1`) and its tool settings
+  (`MishkaAutomation.Settings.StandIns.topics/1`), so a tool turned off or set to Never leaves the
+  counts at once.
   """
   @spec hub_topics(String.t() | nil) :: [String.t()]
   def hub_topics(site_id),
-    do: Topics.hub(site_id) ++ Topics.hub_mcps(site_id) ++ StandIns.topics(site_id)
+    do:
+      Topics.hub(site_id) ++
+        Topics.hub_mcps(site_id) ++ Topics.hub_rules(site_id) ++ StandIns.topics(site_id)
 
   @doc """
   The sections of the page for `context`: the `:panel` parts of `automation.hub`, as the plugins of
@@ -256,6 +264,65 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, new_socket}
   end
 
+  def handle_event("hub_rule_new", _params, socket) do
+    new_socket =
+      case McpWindow.manage?(socket.assigns.current_user) do
+        true ->
+          socket
+          |> assign(:rule_form?, true)
+          |> update(:form_round, &(&1 + 1))
+          |> Windows.open(RuleWindow.id())
+
+        false ->
+          socket
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("hub_rule_ask_remove", %{"id" => id}, socket) when is_binary(id) do
+    confirm = [
+      title: gettext("Take this rule away?"),
+      body:
+        gettext(
+          "Agents get more freedom with what it covers, from their next call. The activity log keeps who took it away and why."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Take it away"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("Agents may start runs again"),
+        required: true
+      ]
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, nil, "hub_rule_remove", %{"id" => id})}
+  end
+
+  def handle_event("hub_rule_remove", %{"id" => id} = params, socket) when is_binary(id) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      case Rules.remove(user, user.site_id, id, params["reason"]) do
+        :ok ->
+          socket
+          |> Toast.push(
+            :ok,
+            gettext("The rule was taken away. Agents read it on their next call.")
+          )
+          |> read_facts()
+
+        {:error, _error} ->
+          Toast.push(
+            socket,
+            :error,
+            gettext("It could not be taken away. Say why, then try again.")
+          )
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("hub_more", %{"what" => "keys"}, socket),
     do: {:noreply, push_navigate(socket, to: Routes.hub_clients_path())}
 
@@ -348,6 +415,37 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(:mcp_form, nil)
 
     {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %RuleForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(RuleWindow.id())
+      |> assign(:rule_form?, false)
+      |> Toast.push(:ok, gettext("The rule was added. Every agent reads it on its next call."))
+      |> read_facts()
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, RuleForm}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(RuleWindow.id())
+      |> assign(:rule_form?, false)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info(message, socket)
+      when is_tuple(message) and elem(message, 0) == :hub_rules,
+      do: {:noreply, read_facts(socket)}
+
+  def handle_info(%{channel: "event"} = message, socket) do
+    case Rules.changed?(message) do
+      true -> {:noreply, read_facts(socket)}
+      false -> {:noreply, socket}
+    end
   end
 
   def handle_info({:toast_undo, {:hub_mcp_resume, id}}, socket),
@@ -461,6 +559,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         round={@form_round}
         user={@current_user}
         defaults={KeyWindow.defaults(@current_user.site_id)}
+      />
+
+      <RuleWindow.window
+        :if={@rule_form?}
+        round={@form_round}
+        user={@current_user}
+        site_id={@current_user.site_id}
       />
 
       <McpWindow.window

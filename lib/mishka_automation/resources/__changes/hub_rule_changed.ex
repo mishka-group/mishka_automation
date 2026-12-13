@@ -38,6 +38,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   alias MishkaCmsCore.Activity.Behaviours.UnionSource
 
   @changed [:mishka_cms, :automation_hub, :rule, :changed]
+  @most 20
 
   @doc "The telemetry event of a rule added or taken away, see the moduledoc."
   @spec changed_event() :: [atom()]
@@ -65,20 +66,22 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
   defp own_site?(_master_or_system, _tenant), do: true
 
   defp changed(:rule_added, changeset, site_id, actor) do
-    map =
-      changeset
-      |> Changeset.get_argument(:rule)
-      |> Kernel.||(%{})
-      |> Map.drop(["id", :id])
-      |> Map.put(:id, Ecto.UUID.generate())
+    with {:ok, maps} <- asked(changeset),
+         {:ok, rules} <- built(maps, site_id) do
+      own = Enum.reduce(rules, Kept.own_map(site_id), &Kept.put(&2, &1))
+      [first | _rest] = rules
 
-    with {:ok, rule} <- Rules.built(map, source(site_id)),
-         {:ok, rule} <- covering(rule, site_id) do
       changeset
-      |> Changeset.force_change_attributes(%{tool: rule.tool, to: Atom.to_string(rule.cap)})
-      |> Changeset.before_action(&save(&1, actor, site_id, Kept.added(site_id, rule)))
-      |> Changeset.after_transaction(&committed(&1, &2, actor, rule))
+      |> Changeset.force_change_attributes(%{
+        tool: rules |> Enum.map_join(", ", & &1.tool) |> String.slice(0, 200),
+        to: Atom.to_string(first.cap)
+      })
+      |> Changeset.before_action(&save(&1, actor, site_id, own))
+      |> Changeset.after_transaction(&committed(&1, &2, actor, rules))
     else
+      {:error, {field, message}} ->
+        Changeset.add_error(changeset, field: field, message: message)
+
       {:error, message} when is_binary(message) ->
         Changeset.add_error(changeset, field: :rule, message: message)
 
@@ -119,6 +122,44 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
 
   defp changed(_kind, changeset, _site_id, _actor), do: changeset
 
+  # The rule handed whole (`MishkaAutomation.Hub.Rules.add/3`), or the form's: the tools picked
+  # (or every tool), what they do and the line, one rule a tool.
+  defp asked(changeset) do
+    case Changeset.get_argument(changeset, :rule) do
+      %{} = rule ->
+        {:ok, [rule]}
+
+      _form ->
+        cap = Changeset.get_argument(changeset, :cap)
+        line = changeset |> Changeset.get_argument(:line) |> blank()
+
+        tools =
+          case Changeset.get_argument(changeset, :every) do
+            true -> ["*"]
+            _picked -> Changeset.get_argument(changeset, :tools) || []
+          end
+
+        case {tools, length(tools) > @most} do
+          {[], _many} -> {:error, {:tools, gettext("Pick the tools it covers, or every tool.")}}
+          {_tools, true} -> {:error, {:tools, gettext("Up to 20 tools at a time.")}}
+          {tools, false} -> {:ok, Enum.map(tools, &%{tool: &1, cap: cap, line: line})}
+        end
+    end
+  end
+
+  defp built(maps, site_id) do
+    Enum.reduce_while(maps, {:ok, []}, fn map, {:ok, rules} ->
+      map = map |> Map.drop(["id", :id]) |> Map.put(:id, Ecto.UUID.generate())
+
+      with {:ok, rule} <- Rules.built(map, source(site_id)),
+           {:ok, rule} <- covering(rule, site_id) do
+        {:cont, {:ok, rules ++ [rule]}}
+      else
+        error -> {:halt, error}
+      end
+    end)
+  end
+
   defp source(nil), do: :master
   defp source(_site_id), do: :site
 
@@ -135,7 +176,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
         {:ok, %{rule | line: tool.summary || tool.name}}
 
       {_tools, %Rule{cap: :person, line: nil}} ->
-        {:error, gettext("Say what a person does here: it is the line on the card.")}
+        {:error, {:line, gettext("Say what a person does here: it is the line on the card.")}}
 
       {_tools, rule} ->
         {:ok, rule}
@@ -164,21 +205,29 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
     end
   end
 
-  defp committed(changeset, {:ok, line}, actor, rule) do
+  defp committed(changeset, {:ok, line}, actor, rules) do
     site_id = changeset.to_tenant
+    rules = List.wrap(rules)
     :ok = Store.written(actor, site_id, Kept.key(), {:ok, changeset.context.hub_rules})
 
-    :telemetry.execute(@changed, %{count: 1}, %{
-      site_id: site_id,
-      scope: if(is_nil(site_id), do: :all_sites, else: :site),
-      kind: line.kind,
-      cap: rule.cap,
-      actor_id: actor && Map.get(actor, :id)
-    })
+    for rule <- rules do
+      :telemetry.execute(@changed, %{count: 1}, %{
+        site_id: site_id,
+        scope: if(is_nil(site_id), do: :all_sites, else: :site),
+        kind: line.kind,
+        cap: rule.cap,
+        actor_id: actor && Map.get(actor, :id)
+      })
+    end
 
-    Rules.told(site_id, rule.source)
+    Rules.told(site_id, source(site_id))
+
     UnionSource.changed(site_id)
-    {:ok, Ash.Resource.put_metadata(line, :rule, rule)}
+
+    {:ok,
+     line
+     |> Ash.Resource.put_metadata(:rule, hd(rules))
+     |> Ash.Resource.put_metadata(:rules, rules)}
   end
 
   defp committed(_changeset, error, _actor, _rule), do: error
