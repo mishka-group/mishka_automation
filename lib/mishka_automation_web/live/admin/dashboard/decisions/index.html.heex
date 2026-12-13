@@ -79,7 +79,7 @@ SPDX-License-Identifier: Apache-2.0
         :if={@reads_all?}
         role="group"
         aria-label={gettext("Whose cards")}
-        class="mb-2 flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
+        class="mb-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 px-1"
         data-testid="deck-mine"
       >
         <.link
@@ -93,10 +93,10 @@ SPDX-License-Identifier: Apache-2.0
           aria-current={to_string(@picks["mine"] == "1" == mine?)}
           data-testid={"deck-mine-" <> key}
           class={[
-            "flex h-7 flex-[1_1_0] items-center justify-center whitespace-nowrap rounded-[7px] px-2 text-[11.5px] font-bold leading-[normal] no-underline",
-            @picks["mine"] == "1" == mine? &&
-              "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.08)]",
-            @picks["mine"] == "1" != mine? && "bg-transparent text-[#5c5a54]"
+            "inline-flex min-h-7 items-center whitespace-nowrap border-0 border-b-2 border-solid px-0.5 text-[11.5px] font-bold leading-[normal] no-underline pointer-coarse:min-h-11",
+            @picks["mine"] == "1" == mine? && "border-[#5b57d6] text-[#17161a]",
+            @picks["mine"] == "1" != mine? &&
+              "border-transparent text-[#6f6d68] hover:text-[#17161a]"
           ]}
         >
           {label}
@@ -139,7 +139,7 @@ SPDX-License-Identifier: Apache-2.0
       </div>
 
       <div
-        class="mt-3 flex max-h-[640px] flex-col gap-2 overflow-y-auto max-[900px]:max-h-none max-[900px]:overflow-visible"
+        class="mt-3 flex max-h-[640px] flex-col gap-2 overflow-y-auto pe-1 [scrollbar-color:#dcdad3_transparent] [scrollbar-width:thin] max-[900px]:max-h-none max-[900px]:overflow-visible"
         data-testid="deck-list"
       >
         <span
