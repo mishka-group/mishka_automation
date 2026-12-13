@@ -84,6 +84,20 @@ end
 
 `HubToolCase` checks that every `group` a tool names is a group of the hub.
 
+The event is asked with the site and the one word looked for: `%{groups: [], site_id: site_id,
+only: key_or_nil}` (`site_id` is `nil` for the groups every site has). A plugin may answer per
+site, the way `MishkaAutomation.Hooks.HubMadeGroups` adds the MCPs a site made (#188, ADR 0022);
+when `only` is already answered by an earlier plugin, read nothing. A group in code with the same
+key wins.
+
+An admin's own MCP in a test, and a person on its list:
+
+```elixir
+mcp = hub_mcp!(key: "shop", tools: ["shop.my_orders"], access: :people, actor: admin, tenant: site.id)
+hub_mcp_person!(mcp, buyer, actor: admin)
+key = hub_key!(group: "shop", user_id: buyer.id, actor: admin, tenant: site.id)
+```
+
 ## A check
 
 A check is handed `%{caller:, tool:, args:, refused: nil}` before Ask first and before the

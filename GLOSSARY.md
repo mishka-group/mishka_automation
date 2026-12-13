@@ -535,6 +535,20 @@ A set of hub tools with its own address, `/mcp/<group>` (`MishkaAutomation.Hub.G
 a sign-in is given one group, so it sees only what its work needs.
 _Avoid_: scope (an OAuth word), toolset, namespace
 
+**Made MCP**:
+A tool group an admin makes on one site (`MishkaAutomation.HubMcp`, #188): its own address
+`/mcp/<key>` and scope `mcp:<key>`, the tools picked by name, read only or not, and who may use
+it. The catalogue serves it as a `Hub.Group` with `holds: :picked` (`Hooks.HubMadeGroups`); a
+key's tools are its tools ∩ what the key's person may use now.
+_Avoid_: custom MCP, virtual server, toolset
+
+**MCP access** (a made MCP's `access`):
+Who may use a made MCP: `staff` (a master, or anyone who holds something under
+`admin:dashboard`), `people` (a master, and the people on its list, `MishkaAutomation.HubMcpPerson`)
+or `everyone` (any signed-in person of the site). A person who is not staff stays under the site
+user rules: only while the site lets its users in, only the tools open to them, never a change.
+_Avoid_: visibility, sharing, audience
+
 **Hub caller**:
 One user on one site as one request to the hub names them (`MishkaAutomation.Hub.Caller`): never
 more than the user's own permissions, on that site only.
