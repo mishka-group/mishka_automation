@@ -74,6 +74,7 @@ Read each repo in this order. If someone has a local checkout of it, usually a s
   ```
 
   A name stays when it says something the pipe cannot: a value used twice, a step a reader must see by name, or the result a wrapper returns (below).
+- **JSON is Elixir's own `JSON` module** (Elixir 1.18+, built on OTP's `:json`), never `Jason`: `JSON.encode!/1`, `JSON.decode/1`, `@derive JSON.Encoder`. Pretty output uses `:json.format/1`. A library that still asks for Jason (a `Jason.Encoder` it calls, a `json_library` option) keeps it only at that edge.
 - **Name the result, then return it:** a pipeline is never written inside a tuple or as a call's argument. Bind it to a name first, then return the tuple:
 
   ```elixir
