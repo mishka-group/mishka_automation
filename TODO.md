@@ -68,6 +68,7 @@ Every block of every dashboard page updates with no reload. Audit of 2026-12-12;
 - [ ] **A "before" answer and an in-memory run have no origin test yet:** the test that a run's write inside an in-memory workflow (#142), and the answer to a `before_*` event, carry the same origin waits on "answer the caller" (#146): a `before_*` event is not offered and the option is not built. The core's notifier and before-hook already put the origin in `meta`. `engine/origin.ex`, `triggers/taps.ex` (#147)
 - [ ] **A call to the site's own API or pages starts a new chain:** a "Call a web address" step to the site's own webhook carries its run's origin in a signed header; a call to the API or pages carries it too, but nothing there reads it, so such a loop is slowed only by the starts-a-minute limit. The Audit warns (`own_address`). Real once the API and pages read the header. `engine/origin.ex`, `step_type/http.ex` (#147)
 - [ ] **A top-bar registry:** the top bar of the builder gets its entries from a registry that an extension can add to. A feature for later, not a fix. Noted as m16 in #92 (#92)
+- [ ] **Builder Assistant: one backend only:** the Assistant rail reads one module from the app env (`MishkaCmsBuilder.AiBackend.adapter/0`); more than one backend, answers that stream and a choice per site wait for the AI assistant work. mishka_cms_builder `ai_backend.ex` (#195, #19)
 - [ ] **Elixir script step:** a script step in Elixir runs the same interpreter on a restricted node of its own (no database credentials, no secrets, reached with `:erpc`); not built until stage 1 is measured and the owner says the node is wanted. `elixir_script.ex` (#128)
 
 ## Runs list and one run
@@ -188,4 +189,5 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## Later version
 
+- [ ] **The `vector` Postgres extension is not installed by the CMS host:** the knowledge base (Stage 7) needs it, and the host's `Repo.installed_extensions/0` lists only `ash-functions` and `citext`. Real once Stage 7 starts, through a generic hook (no extension named in the host). mishka_cms `lib/mishka_cms/repo.ex` (#194, #23)
 - [ ] **Not in the first version (owner, 2026-12-11):** runs started over the API with access keys, an OAuth app connection kind, the "Undo the finished steps" and "Ask a person" hooks, saving a group as a block, a master lock of a tool for all sites, the Jizoku engine, Python and C++ script steps (#129, #130), bulk processing with Broadway (#143). The design boards show them; the pages show them as Sample rows or leave them out. (#157)
