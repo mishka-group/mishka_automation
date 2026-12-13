@@ -157,6 +157,15 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
       down_since: ~U[2026-12-13 13:52:00Z]
     })
 
+    Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+      site_id: ctx.site.id,
+      group: "all",
+      tool: "outside:issues:list",
+      outcome: :ok,
+      ms: 90,
+      inserted_at: DateTime.utc_now()
+    })
+
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
     assert has_element?(
@@ -175,6 +184,12 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
     assert has_element?(
              view,
              "[data-testid=hub-outside-row][data-health=unreachable] [data-testid=hub-server-retry]"
+           )
+
+    assert has_element?(
+             view,
+             "[data-testid=hub-outside-row][data-health=unreachable] [data-testid=hub-server-wait]",
+             words("no answer")
            )
 
     view |> element("[data-testid=hub-down-retry]") |> render_click()

@@ -242,7 +242,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   defp height(0, _top), do: 2
   defp height(calls, top), do: max(3, round(calls / top * 20))
 
-  defp wait_text(%{usual_ms: ms}, _health) when is_integer(ms), do: gettext("{$ms} ms", ms: ms)
   defp wait_text(_numbers, :unreachable), do: gettext("no answer")
+  defp wait_text(%{usual_ms: ms}, _health) when is_integer(ms), do: gettext("{$ms} ms", ms: ms)
   defp wait_text(_numbers, _health), do: "—"
 end
