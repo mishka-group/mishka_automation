@@ -301,6 +301,11 @@ Before writing a new piece, find the same shape already built and follow it:
     `engine/_helpers.ex` → `MishkaAutomation.Engine.Helpers` for one folder), and to
     `__helpers/<topic>.ex` once that file grows. Pure functions with `@doc`, `@spec` and a test; the
     full rules are in the `mishka-code-design` skill, `references/structure.md`.
+27. **Every MCP hub key is made in the admin** (owner, 2026-12-13): staff and site users, a store's
+    buyers included, get their keys from an admin on the dashboard (New access key with It acts
+    as, the person's Agent access tab, the client pages). No site page, kit block or header link
+    lets a signed-in visitor make or manage their own; agents still sign in through OAuth and the
+    consent page.
 
 ## Planning
 

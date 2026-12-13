@@ -160,3 +160,22 @@ full group's cost from the same definitions, as the person on the page. Point 4 
   ships tasks.
 - **Sent upstream, not waited for:** `tools:` as a function of the request (`server.ex:1796`).
   When it is released, the `register_before_send` goes (`TODO.md`).
+
+## Amendment, 2026-12-13 (#176, #182): every key is made in the admin
+
+**Owner decision:** "All access of all users must be only in the admin." The signed-in visitor's
+self-service page is gone: the `/account/agent-access` page, its `automation-agent-access` kit
+block (and Automation's kit with it), the header's signed-in-only link, `Hub.Account`,
+`HubClient :issue_own` with `Validations.HubOwnKey`, `Wait :own_hub_cards`, the hub page's
+"Agent access page" card and "Your own agent access" button, the Overview's Doctor (it existed to
+repair that page) and the two settings only own keys read (`automation.hub.site_user_keys`,
+`automation.hub.site_user_days`). File seller's `/account/agents` page kind went with it.
+
+Every key of every person, staff and site users, a store's buyers included, is made and managed by
+an admin on the dashboard: New access key with "It acts as" (`:issue`, `:master_issue`,
+`user_id`), the person's Agent access tab, and the client pages. A key acting as a site user stays
+read only (`HubWrites`) and works only while the site lets its users in. What stays: the MCP
+endpoints (`/mcp/*`), OAuth with the consent page (an agent still signs in as its person) and the
+`Checks.OwnHubCard` bypass, so a person still answers their own agent's Ask first card where they
+see it. The consent page now says the site's admins end a sign-in. No upgrade code: an existing
+site's leftover page, component and header link are removed by hand.

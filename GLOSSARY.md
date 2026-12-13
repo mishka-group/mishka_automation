@@ -638,11 +638,13 @@ person's own permissions, at most 90 days; its tokens are the agent's, its row i
 revoke.
 _Avoid_: OAuth client (that is the agent's registration, `MishkaAutomation.HubOAuthClient`), session
 
-**Own key**:
-An access key a person makes for themselves on their account's Agent access page
-(`MishkaAutomation.HubClient :issue_own`, #176): only a group the site opens to its users, read
-only, as many and as long as the site allows (`MishkaAutomation.Hub.Settings`).
-_Avoid_: user token, personal access token
+**Key acting as a site user**:
+An access key a manager of the hub makes on the dashboard with "It acts as" naming a person who
+holds no admin permission, a store's buyer among them (`MishkaAutomation.HubClient :issue`,
+`user_id`, #176): read only, and it works only while the site lets its users in, in the groups it
+opens (`MishkaAutomation.Hub.Settings`). No person makes a key for themselves on a site page
+(owner, 2026-12-13).
+_Avoid_: own key, user token, personal access token
 
 **Maker**:
 The person who made a hub client (`made_by_id`). A key made to act as another person signs in
@@ -663,8 +665,9 @@ port) and key header they were given for: an Edit that changes either asks for a
 (`HubServerSetup`), and a sign-in is used only for its own server (`Servers.OAuthSignIn`).
 _Avoid_: pinning (no certificate is pinned)
 
-**Agent access page**:
-The site page `/account/agent-access` with the `automation-agent-access` block
-(`MishkaAutomation.Hub.Account`): a signed-in person's own keys, agents, calls and the Ask first
-cards that wait for them.
-_Avoid_: account settings, API page
+**Agent access tab**:
+The tab of one person of People (`automation.person.agent_access`,
+`MishkaAutomationWeb.Hub.PersonAccess`, for the hub's manage area): the keys and agents that act as
+the person, with Revoke, and their sign-ins at outside servers. Every key of every person is made
+and managed on the dashboard; there is no site page for it (owner, 2026-12-13).
+_Avoid_: Agent access page (the visitor page `/account/agent-access`, removed 2026-12-13), account settings
