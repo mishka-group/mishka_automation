@@ -1075,7 +1075,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               class="inline-flex items-center gap-1 text-[11.5px] text-[#6f6d68]"
               data-testid="hub-rule-locked"
             >
-              <Components.glyph name="lock" size={12} />{gettext("All sites")}
+              <Components.glyph name="lock" size={12} />{(row.rule.source == :plugin &&
+                                                            gettext("An extension")) ||
+                gettext("All sites")}
             </span>
             <Components.action_button
               :if={@manage? and not row.locked?}

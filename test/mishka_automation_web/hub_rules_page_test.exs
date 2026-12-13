@@ -124,6 +124,17 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     assert [%{source: :master}] = Kept.own(nil, :master)
   end
 
+  test "the extensions' rules, the hub's defaults among them, are listed with their source and locked",
+       ctx do
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    render_async(view)
+    row = "[data-testid=hub-rule][data-tool='*:*:clear_secret']"
+
+    assert has_element?(view, row, "An extension")
+    assert has_element?(view, row <> " [data-testid=hub-rule-locked]")
+    refute has_element?(view, row <> " [data-testid=hub-rule-remove]")
+  end
+
   test "a master on a site adds a rule for that site only", ctx do
     {:ok, view, _html} = open_hub(ctx.master_conn)
     :ok = Rules.follow(ctx.site.id)

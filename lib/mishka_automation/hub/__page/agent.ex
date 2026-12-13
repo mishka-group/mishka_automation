@@ -86,10 +86,16 @@ defmodule MishkaAutomation.Hub.Page.Agent do
     |> Enum.sort_by(&{&1.key != @own, &1.label})
   end
 
-  defp rules(nil), do: Enum.map(Kept.own(nil, :master), &row(&1, false))
+  # The rules kept here, then the extensions' (`"hub:rules"`, the hub's own defaults among them,
+  # #201), which nobody takes away here.
+  defp rules(nil), do: Enum.map(Kept.own(nil, :master), &row(&1, false)) ++ plugins(nil)
 
   defp rules(site_id),
-    do: Enum.map(Kept.of(site_id), &row(&1, &1.source == :master))
+    do: Enum.map(Kept.of(site_id), &row(&1, &1.source == :master)) ++ plugins(site_id)
+
+  defp plugins(site_id) do
+    for %Rule{source: :plugin} = rule <- Rules.of(site_id).rules, do: row(rule, true)
+  end
 
   defp row(%Rule{} = rule, locked?), do: %{rule: rule, locked?: locked?}
 
