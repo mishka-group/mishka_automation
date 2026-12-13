@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
   its person signs in and approves it on the consent page, the agent spends its code with its
   PKCE verifier for tokens and calls its group. Every way off that road is refused: no PKCE, an
   address the agent never registered, a scope that names no group or more than one, a write scope
-  for anyone but a master, a person of another site or without the group, registration closed, a
+  for anyone but a master or staff of the site, a person of another site or without the group, registration closed, a
   token of another site, of another group, expired, revoked, or of a family a reused refresh token
   ended.
   """
@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
 
   import MishkaCmsCore.Test.Admin
   import MishkaAutomation.Test.Hub
+  import MishkaCmsCore.Test.Text, only: [unmarked: 1]
 
   alias AshAuthentication.Oauth2Server.{Jwt, PKCE}
   alias MishkaAutomation.Hub.{OAuth, Settings}
@@ -174,25 +175,64 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     assert get_resp_header(page, "location") == []
   end
 
-  test "a scope must name one group, and only a master may let an agent change things", ctx do
+  test "a scope must name one group, and a master or staff of the site may let an agent change things",
+       ctx do
     client = oauth_client!(ctx.site.id)
     signed_in = log_in(build_conn_for_host(), ctx.staff)
 
-    for scope <- ["mcp:dev mcp:read", "mcp:dev:write"] do
-      {params, _verifier} = authorize_params(client, ctx.site.id, %{"scope" => scope})
-      assert %{"error" => "invalid_scope"} = back_query(consent_page(signed_in, params))
-    end
+    {params, _verifier} = authorize_params(client, ctx.site.id, %{"scope" => "mcp:dev mcp:read"})
+    assert %{"error" => "invalid_scope"} = back_query(consent_page(signed_in, params))
 
-    master = create_user_with_permissions!(["*"])
     {params, verifier} = authorize_params(client, ctx.site.id, %{"scope" => "mcp:dev:write"})
-    %{"code" => code} = back_query(answered(master, params, "approve"))
+    page = consent_page(signed_in, params)
+    html = html_response(page, 200)
+
+    assert html =~ ~s(data-tone="warning")
+    assert unmarked(html) =~ "read and change things"
+    assert unmarked(html) =~ "It never gets more than you hold."
+    assert unmarked(html) =~ "A tool this site set to Ask first waits for a person."
+    refute unmarked(html) =~ "asks you before a tool that changes something"
+
+    %{"code" => code} = back_query(answered(ctx.staff, params, "approve"))
 
     %{"access_token" => access} =
       code |> tokens(verifier, client, ctx.site.id) |> json_response(200)
 
     assert {200, _tools} = list(access)
-    assert [%{read_only: false, user_id: master_id}] = agents(ctx.site.id)
-    assert master_id == master.id
+    assert [%{read_only: false, user_id: staff_id}] = agents(ctx.site.id)
+    assert staff_id == ctx.staff.id
+
+    master = create_user_with_permissions!(["*"])
+    other_client = oauth_client!(ctx.site.id)
+
+    {params, verifier} =
+      authorize_params(other_client, ctx.site.id, %{"scope" => "mcp:dev:write"})
+
+    %{"code" => code} = back_query(answered(master, params, "approve"))
+
+    %{"access_token" => access} =
+      code |> tokens(verifier, other_client, ctx.site.id) |> json_response(200)
+
+    assert {200, _tools} = list(access)
+    assert Enum.any?(agents(ctx.site.id), &(&1.user_id == master.id and not &1.read_only))
+  end
+
+  test "a site user's agent only ever reads: a write scope is refused, a read one is asked",
+       ctx do
+    :ok = open_to_site_users!(ctx.site.id)
+    member = create_user_with_permissions!([], site_id: ctx.site.id)
+    client = oauth_client!(ctx.site.id)
+    signed_in = log_in(build_conn_for_host(), member)
+
+    {params, _verifier} =
+      authorize_params(client, ctx.site.id, %{"scope" => "mcp:account:write"})
+
+    assert %{"error" => "invalid_scope"} = back_query(consent_page(signed_in, params))
+
+    {params, _verifier} = authorize_params(client, ctx.site.id, %{"scope" => "mcp:account"})
+    html = signed_in |> consent_page(params) |> html_response(200)
+    assert html =~ ~s(data-tone="plain")
+    assert unmarked(html) =~ "only read"
   end
 
   test "a person without the group, or of another site, cannot approve it", ctx do

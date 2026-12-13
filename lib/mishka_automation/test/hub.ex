@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Test.Hub do
   approval kept, a code issued and exchanged. `opts`:
 
     * `:scope`: what the agent asked for, `mcp:<group>` unless given (`mcp:<group>:write` to change
-      things, which only a master may approve on the consent page);
+      things, which only a master or staff of the site may approve on the consent page);
     * `:client`: the agent, a new `oauth_client!/2` unless given.
 
   Answers the token response with the agent: `%{access_token:, refresh_token:, client:}`.

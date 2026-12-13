@@ -50,7 +50,14 @@ defmodule MishkaAutomationWeb.Hub.ConsentHTML do
           </div>
           <div class="flex justify-between gap-4">
             <dt class="text-[#6f6d68]">{gettext("It may")}</dt>
-            <dd class="font-bold text-[#17161a]" data-consent="given">
+            <dd
+              class={[
+                "font-bold",
+                if(@given == :write, do: "text-[#8a5a00]", else: "text-[#17161a]")
+              ]}
+              data-consent="given"
+              data-tone={if @given == :write, do: "warning", else: "plain"}
+            >
               {if @given == :write,
                 do: gettext("read and change things"),
                 else: gettext("only read")}
@@ -58,9 +65,9 @@ defmodule MishkaAutomationWeb.Hub.ConsentHTML do
           </div>
         </dl>
 
-        <p class="mt-5 rounded-xl bg-[#f7f6f2] p-3 text-xs text-[#6f6d68]">
+        <p class="mt-5 rounded-xl bg-[#f7f6f2] p-3 text-xs text-[#6f6d68]" data-consent="promise">
           {gettext(
-            "It never gets more than you hold, and asks you before a tool that changes something. You can end this sign-in at any time."
+            "It never gets more than you hold. A tool this site set to Ask first waits for a person. You can end this sign-in at any time."
           )}
         </p>
 

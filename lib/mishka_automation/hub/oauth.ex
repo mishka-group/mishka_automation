@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Hub.OAuth do
       of site A verifies on site B's host: the hub compares the claim with the host's site itself.
 
   A scope names one group: `mcp:<group>` lets the agent read, `mcp:<group>:write` lets it change
-  things too, which only a master may approve (the consent page). The scopes are read from the
+  things too, which only a master or staff of the site may approve, never a site user (the consent
+  page); the agent still changes only what its person may change. The scopes are read from the
   groups of `"hub:groups"` when asked (`scopes/0`), so an extension's group is a scope at once.
 
   Client metadata documents (an https address as `client_id`) are on. Dynamic registration

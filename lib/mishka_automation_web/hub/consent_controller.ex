@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
       (`MishkaCmsCoreWeb.ReturnTo`);
     * the person must be of this site, or a master;
     * the scope must name exactly one group (`mcp:<group>`), and `mcp:<group>:write` only for a
-      master;
+      master or staff of this site (`MishkaAutomation.Hub.Caller.staff_of?/2`), never for a site
+      user; the agent then changes only what its person may change;
     * the person must be allowed the group on this site, as on every call
       (`MishkaAutomation.Hub.Auth.may_use?/2`).
 
@@ -180,7 +181,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   defp allowed(user, site_id, validated) do
     with true <- is_nil(user.site_id) or user.site_id == site_id,
          [{group, given}] <- one_group(validated.scope),
-         :ok <- write_for_master(user, given),
+         :ok <- write_for_staff(user, site_id, given),
          {:ok, caller} <-
            Caller.builder(%{user: user, site_id: site_id, group: group.key}),
          true <- Auth.may_use?(caller, group) do
@@ -190,7 +191,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
         {:error, "invalid_scope", "name exactly one group, as mcp:<group>"}
 
       :write ->
-        {:error, "invalid_scope", "only a master may let an agent change things"}
+        {:error, "invalid_scope", "only staff of this site may let an agent change things"}
 
       _not_allowed ->
         {:error, "access_denied", "this person may not use this group on this site"}
@@ -204,9 +205,10 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     end
   end
 
-  defp write_for_master(%{site_id: nil}, _given), do: :ok
-  defp write_for_master(_user, :read), do: :ok
-  defp write_for_master(_user, :write), do: :write
+  defp write_for_staff(_user, _site_id, :read), do: :ok
+
+  defp write_for_staff(user, site_id, :write),
+    do: if(Caller.staff_of?(user, site_id), do: :ok, else: :write)
 
   defp ask(conn, validated, user, %Group{} = group, given) do
     sealed =
