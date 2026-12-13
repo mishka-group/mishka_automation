@@ -697,6 +697,27 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert runs_shown(view) == before + 1
     end
 
+    test "a run they start moves their active-now pill, last seen and runs on their page without a reload",
+         ctx do
+      runner = person!(ctx, :runner)
+      view = open(as(ctx.admin), @path <> "/" <> runner.id)
+
+      refute has_element?(view, "[data-testid=person-live]")
+      assert [before] = texts(view, "[data-testid=person-sub]")
+      assert before =~ "last seen not yet"
+      assert runs_shown(view) == 0
+
+      ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+      start_run!(%{workflow_id: ctx.workflow.id}, actor: runner, tenant: ctx.site.id)
+      assert_receive {_event, ^ref, _measurements, _metadata}
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=person-live]", "active now")
+      assert [after_run] = texts(view, "[data-testid=person-sub]")
+      assert after_run =~ "last seen active now"
+      assert runs_shown(view) == 1
+    end
+
     test "a card's time left on their page is the browser's countdown, never ticked by the page",
          ctx do
       runner = person!(ctx, :runner, true)
