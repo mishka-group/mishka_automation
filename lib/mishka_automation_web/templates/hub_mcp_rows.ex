@@ -8,7 +8,9 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   `MishkaAutomation.HubMcp`'s `:hub_mcps` table: one row an MCP a site made, by name. Each row has
   its name and what it is for, its address with Copy, its count of tools, who may use it (a chip:
   Staff, N people, Everyone), its live keys and sign-ins, its calls today and whether it is on or
-  paused; for a master on All sites also its site. Open goes to its page; for the hub's manage
+  paused, or closed by a master (an MCP open to anyone on a site a master closed to MCPs without
+  sign-in: no Pause or Resume until a master opens it again); for a master on All sites also its
+  site. Open goes to its page; for the hub's manage
   area Pause, Resume and Remove send the hub page `hub_mcp_pause`, `hub_mcp_resume` and
   `hub_mcp_ask_remove`.
 
@@ -16,7 +18,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
 
   ## Test ids
 
-  `hub-mcp-row` (with `data-key` and `data-state`), `hub-mcp-name`, `hub-mcp-address`,
+  `hub-mcp-row` (with `data-key` and `data-state`: `on`, `paused` or `closed`), `hub-mcp-name`, `hub-mcp-address`,
   `hub-mcp-copy`, `hub-mcp-tools`, `hub-mcp-access`, `hub-mcp-keys`, `hub-mcp-calls`,
   `hub-mcp-state`, `hub-mcp-open`, `hub-mcp-pause`, `hub-mcp-resume`, `hub-mcp-remove`,
   `hub-mcp-site`, `hub-mcp-skeleton`, `hub-mcp-empty`.
@@ -28,6 +30,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
     features [:paginate]
   end
 
+  alias MishkaAutomation.Hub.Page.McpPage
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaAutomationWeb.Templates.Helpers
@@ -198,10 +201,11 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       |> assign(:new?, TableTemplate.just_arrived?(mcp))
       |> assign(:site, MishkaAutomationWeb.Helpers.row_site(mcp, assigns.state))
       |> assign(:paused?, not is_nil(mcp.paused_at))
+      |> assign(:closed?, McpPage.closed?(mcp))
       |> assign(:numbers, numbers)
       |> assign(:path, "/mcp/" <> mcp.key)
       |> assign(:page, Routes.hub_mcp_path(mcp.key, site: mcp.site_id))
-      |> assign(:access, McpWindow.access_text(mcp.access, listed(mcp)))
+      |> assign(:access, McpWindow.access_text(mcp.access, listed(mcp), McpPage.closed?(mcp)))
       |> assign(:manage?, McpWindow.manage?(assigns.state.current_user))
 
     ~H"""
@@ -214,7 +218,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       ]}
       data-testid="hub-mcp-row"
       data-key={@record.key}
-      data-state={(@paused? && "paused") || "on"}
+      data-state={McpWindow.state(@closed?, @paused?)}
     >
       <.link navigate={@page} class="min-w-0 no-underline max-[980px]:col-span-2">
         <span
@@ -289,15 +293,22 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
         <span
           class={[
             "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold",
-            (@paused? && "bg-[#f2f1ec] text-[#5c5a54]") || "bg-[#edf7f1] text-[#177a53]"
+            (@paused? || @closed?) && "bg-[#f2f1ec] text-[#5c5a54]",
+            !(@paused? || @closed?) && "bg-[#edf7f1] text-[#177a53]"
           ]}
+          title={
+            @closed? &&
+              gettext(
+                "A master closed this site to MCPs without sign-in. It works again once a master opens the site."
+              )
+          }
           data-testid="hub-mcp-state"
         >
           <span class={[
             "h-1.5 w-1.5 rounded-full",
-            (@paused? && "bg-[#cfcdc6]") || "bg-[#2fa36b]"
+            ((@paused? || @closed?) && "bg-[#cfcdc6]") || "bg-[#2fa36b]"
           ]}></span>
-          {(@paused? && gettext("Paused")) || gettext("On")}
+          {McpWindow.state_text(McpWindow.state(@closed?, @paused?))}
         </span>
       </span>
       <span class="flex items-center justify-end gap-1.5 max-[980px]:col-span-2 max-[980px]:justify-start">
@@ -309,7 +320,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           {gettext("Open")}
         </.link>
         <button
-          :if={@manage? and !@paused?}
+          :if={@manage? and !@paused? and !@closed?}
           type="button"
           phx-click="hub_mcp_pause"
           phx-value-id={@record.id}
@@ -319,7 +330,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           {gettext("Pause")}
         </button>
         <button
-          :if={@manage? and @paused?}
+          :if={@manage? and @paused? and !@closed?}
           type="button"
           phx-click="hub_mcp_resume"
           phx-value-id={@record.id}

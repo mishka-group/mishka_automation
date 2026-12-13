@@ -50,7 +50,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
   attr(:view, :map, required: true)
   attr(:manage?, :boolean, default: false)
 
-  @doc "The note above the numbers: read only, paused, or tools nothing offers now."
+  @doc "The note above the numbers: read only, closed by a master, paused, or tools nothing offers now."
   def banner(%{view: %{built_in?: true}} = assigns) do
     ~H"""
     <section
@@ -69,6 +69,31 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
           {gettext(
             "It comes with the site. Its tools and its people come from code and from each person's permissions. To limit who uses it, make an MCP of your own."
+          )}
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  def banner(%{view: %{closed?: true}} = assigns) do
+    ~H"""
+    <section
+      class="flex flex-wrap items-center gap-3 rounded-2xl border border-[#e4e2dc] bg-[#f6f5f2] px-[18px] py-3.5"
+      role="status"
+      data-testid="hub-mcp-banner"
+      data-tone="closed"
+    >
+      <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[11px] bg-[#ebeae5] text-[#5c5a54]">
+        <Components.glyph name="lock" size={18} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {gettext("Closed by a master")}
+        </div>
+        <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+          {gettext(
+            "A master closed this site to MCPs without sign-in, so its address answers 404 to everyone. Nothing here turns it back on: it works again as it was once a master opens the site again."
           )}
         </div>
       </div>

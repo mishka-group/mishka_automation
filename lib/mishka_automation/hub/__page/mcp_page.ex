@@ -15,6 +15,9 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   tenant to count in). Another site's MCP,
   or a key nobody declared, is `{:error, :not_found}`.
 
+  `closed?` is true for an MCP open to anyone on a site a master closed to MCPs without sign-in
+  (`closed?/1`, from memory): nothing on its page can turn it on until a master opens the site.
+
   Its `tools` are the MCP's own: a made MCP's picks by name, each resolved against what the site
   offers now (`MishkaAutomation.Hub.Catalog.library/1`, one read of the outside servers); a pick
   no extension or server offers any more is kept with `here?: false`. A built-in MCP holds the
@@ -25,7 +28,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group, Numbers}
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group, Numbers, Open}
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.User
@@ -54,6 +57,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           access: atom(),
           reads_only: boolean(),
           paused?: boolean(),
+          closed?: boolean(),
           tools: [tool()],
           listed: non_neg_integer() | nil,
           numbers: Numbers.group_numbers()
@@ -99,6 +103,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
       access: (group.open_to == :site_user && :everyone) || :staff,
       reads_only: group.reads_only,
       paused?: false,
+      closed?: false,
       tools: tools,
       listed: nil
     })
@@ -122,6 +127,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
            access: mcp.access,
            reads_only: mcp.reads_only,
            paused?: not is_nil(mcp.paused_at),
+           closed?: closed?(mcp),
            tools: Enum.map(mcp.tools, &picked(&1, offered)),
            listed: mcp.listed
          })}
@@ -130,6 +136,14 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         {:error, :not_found}
     end
   end
+
+  @doc """
+  Whether `mcp` is open to anyone on a site a master closed to MCPs without sign-in: its address
+  answers 404 to everyone until a master opens the site again. No query (the settings memory).
+  """
+  @spec closed?(HubMcp.t() | map()) :: boolean()
+  def closed?(%{access: :open, site_id: site_id}), do: not Open.site?(site_id)
+  def closed?(_mcp), do: false
 
   defp read_made(%{site_id: nil} = user, key, site) do
     read =

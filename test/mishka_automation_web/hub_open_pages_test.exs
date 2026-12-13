@@ -89,6 +89,47 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
     assert has_element?(view, "[data-testid=hub-mcp-row][data-key=board]", "Open to anyone")
   end
 
+  test "a site the master closes shows its open MCP closed on its page and its row, live", ctx do
+    open_mcp!(ctx)
+    {:ok, page, _html} = open_hub(ctx.site_admin_conn, :mcp, "board")
+    {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
+
+    assert has_element?(page, "[data-testid=hub-mcp-state][data-state=on]")
+    assert has_element?(page, "[data-testid=hub-mcp-head-pause]")
+    assert has_element?(hub, "[data-testid=hub-mcp-row][data-key=board][data-state=on]")
+
+    assert {:ok, _line} = MishkaAutomation.open_hub_sites([], nil, actor: ctx.master)
+    render_async(hub)
+
+    assert has_element?(
+             page,
+             "[data-testid=hub-mcp-state][data-state=closed]",
+             "Closed by a master"
+           )
+
+    assert has_element?(page, "[data-testid=hub-mcp-banner][data-tone=closed]")
+    assert render(page) =~ "once a master opens the site again"
+    refute has_element?(page, "[data-testid=hub-mcp-head-pause]")
+    refute has_element?(page, "[data-testid=hub-mcp-access-chip]", "Open to anyone")
+
+    assert has_element?(hub, "[data-testid=hub-mcp-row][data-key=board][data-state=closed]")
+
+    refute has_element?(
+             hub,
+             "[data-testid=hub-mcp-row][data-key=board] [data-testid=hub-mcp-pause]"
+           )
+
+    refute has_element?(hub, "[data-testid=hub-mcp-row][data-key=board]", "Open to anyone")
+
+    open_site!(ctx.site.id, ctx.master)
+    render_async(hub)
+
+    assert has_element?(page, "[data-testid=hub-mcp-state][data-state=on]")
+    assert has_element?(page, "[data-testid=hub-mcp-head-pause]")
+    assert has_element?(hub, "[data-testid=hub-mcp-row][data-key=board][data-state=on]")
+    assert has_element?(hub, "[data-testid=hub-mcp-row][data-key=board]", "Open to anyone")
+  end
+
   test "its page has no People, no Keys and no New key, and its lines carry no key", ctx do
     open_mcp!(ctx)
 

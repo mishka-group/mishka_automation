@@ -54,7 +54,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   Live: it follows the site's clients and calls (`MishkaAutomation.Topics.hub/1`): a new key or
   call slides into its table, and the numbers are read again once for a burst of changes. The
   Live button of the head holds them. A tool turned off or set to Never on the site reads the
-  counts again too.
+  counts again too, and a master's closing or opening of sites to MCPs without sign-in reads the
+  "Made here" rows again, so an open MCP on a closed site says "Closed by a master".
 
   When the page's facts cannot be read, each section drawn only from them (the address card, Tool
   groups, Servers behind the hub, the workflows and Try it) says so with Try again, which reads
@@ -474,6 +475,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
     do: {:noreply, LivePage.soon(socket, &read_facts/1)}
+
+  # A master closed or opened sites to MCPs without sign-in: the rows of open MCPs say so at once.
+  def handle_info({:automation_settings, nil, key}, socket) do
+    if key == MishkaAutomation.Hub.Open.sites_key(),
+      do:
+        send_update(MishkaGervaz.Table.Web.Live, id: Sections.mcps_table(), gervaz_refresh: true)
+
+    {:noreply, socket}
+  end
 
   def handle_info(_message, socket), do: {:noreply, socket}
 

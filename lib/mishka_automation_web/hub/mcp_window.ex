@@ -156,6 +156,26 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   def access_text(:open, _count), do: gettext("Open to anyone")
   def access_text(_staff, _count), do: gettext("Staff")
 
+  @doc "Who may use an MCP, on a chip: as `access_text/2`, but an MCP open to anyone on a closed site is \"Closed to anyone\"."
+  @spec access_text(atom(), non_neg_integer() | nil, boolean()) :: String.t()
+  def access_text(:open, _count, true), do: gettext("Closed to anyone")
+  def access_text(access, count, _closed?), do: access_text(access, count)
+
+  @doc """
+  The state of a made MCP for its pill: `"closed"` (open to anyone on a site a master closed),
+  `"paused"` or `"on"`.
+  """
+  @spec state(boolean(), boolean()) :: String.t()
+  def state(true, _paused?), do: "closed"
+  def state(false, true), do: "paused"
+  def state(false, false), do: "on"
+
+  @doc "The words of a state of `state/2`."
+  @spec state_text(String.t()) :: String.t()
+  def state_text("closed"), do: gettext("Closed by a master")
+  def state_text("paused"), do: gettext("Paused")
+  def state_text(_on), do: gettext("On")
+
   @doc ~s(Whether the form's "Who may use it" is Anyone: the why and the limits show, the people do not.)
   @spec open?(map()) :: boolean()
   def open?(state), do: FormState.value(state, :access, "staff") == "open"

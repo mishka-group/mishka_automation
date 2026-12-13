@@ -172,14 +172,14 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
   def made?(%{record: %{built_in?: false}}), do: true
   def made?(_context), do: false
 
-  @doc "Whether the page's MCP is a made one that is on."
+  @doc "Whether the page's MCP is a made one that is on (not one a master's closed site holds shut)."
   @spec on?(map()) :: boolean()
-  def on?(%{record: %{built_in?: false, paused?: false}}), do: true
+  def on?(%{record: %{built_in?: false, paused?: false, closed?: false}}), do: true
   def on?(_context), do: false
 
-  @doc "Whether the page's MCP is a made one that is paused."
+  @doc "Whether the page's MCP is a made one that is paused (and not held shut by a closed site)."
   @spec paused?(map()) :: boolean()
-  def paused?(%{record: %{built_in?: false, paused?: true}}), do: true
+  def paused?(%{record: %{built_in?: false, paused?: true, closed?: false}}), do: true
   def paused?(_context), do: false
 
   @doc "Whether a key can be made on the page's MCP: it is on, on one site, and not open to anyone."

@@ -29,7 +29,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   here".
 
   Live: it follows the site's MCPs, their lists and the hub's clients and calls; a change reads the
-  MCP again, once for a burst.
+  MCP again, once for a burst. An MCP open to anyone on a site a master closes says "Closed by a
+  master", with no Pause or Resume, at once, and is on again once a master opens the site.
 
   ## Test ids
 
@@ -47,8 +48,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
+  alias MishkaAutomation.Hub.{Open, RuleForm}
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
-  alias MishkaAutomation.Hub.RuleForm
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpTabs, McpWindow, RowRules, RuleWindow}
@@ -80,10 +81,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     {:ok, new_socket}
   end
 
-  @doc "What the page follows for `site_id`: the site's MCPs, their lists, its clients and calls."
+  @doc """
+  What the page follows for `site_id`: the site's MCPs, their lists, its clients and calls, and
+  the sites a master opened to MCPs without sign-in (`MishkaAutomation.Topics.hub_open_sites/0`).
+  """
   @spec topics(String.t() | nil) :: [String.t()]
   def topics(site_id),
-    do: Topics.hub_mcps(site_id) ++ Topics.hub_mcp_people(site_id) ++ Topics.hub(site_id)
+    do:
+      Topics.hub_mcps(site_id) ++
+        Topics.hub_mcp_people(site_id) ++ Topics.hub(site_id) ++ Topics.hub_open_sites()
 
   defp load(socket) do
     user = socket.assigns.reader
@@ -306,6 +312,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
 
+  # A master closed or opened sites to MCPs without sign-in: an open MCP's state follows at once.
+  def handle_info({:automation_settings, nil, key}, socket) do
+    case key == Open.sites_key() do
+      true -> {:noreply, load(socket)}
+      false -> {:noreply, socket}
+    end
+  end
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   ## Drawing
@@ -337,6 +351,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         Facts.address(assigns.origin || "", view.path)
       )
       |> assign(:site, view.record && MishkaAutomationWeb.Helpers.site_name(view.record))
+      |> assign(:state, McpWindow.state(view.closed?, view.paused?))
       |> assign(:manage?, McpWindow.manage?(assigns.reader))
       |> assign(
         :tab_links,
@@ -371,20 +386,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
           <span
             class={[
               "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold",
-              (@view.paused? && "bg-[#f2f1ec] text-[#5c5a54]") || "bg-[#edf7f1] text-[#177a53]"
+              (@state == "on" && "bg-[#edf7f1] text-[#177a53]") || "bg-[#f2f1ec] text-[#5c5a54]"
             ]}
             data-testid="hub-mcp-state"
-            data-state={(@view.paused? && "paused") || "on"}
+            data-state={@state}
           >
             <span class={[
               "h-1.5 w-1.5 rounded-full",
-              (@view.paused? && "bg-[#cfcdc6]") || "bg-[#2fa36b]"
+              (@state == "on" && "bg-[#2fa36b]") || "bg-[#cfcdc6]"
             ]}></span>
-            {(@view.paused? && gettext("Paused")) || gettext("On")}
+            {McpWindow.state_text(@state)}
           </span>
           <Components.chip testid="hub-mcp-access-chip">
             {(@view.built_in? && gettext("Built in")) ||
-              McpWindow.access_text(@view.access, @view.listed)}
+              McpWindow.access_text(@view.access, @view.listed, @view.closed?)}
           </Components.chip>
           <Components.chip testid="hub-mcp-reads-chip">
             {(@view.reads_only && gettext("read only")) || gettext("may change things")}
