@@ -64,6 +64,8 @@ defmodule MishkaAutomationWeb.Routes do
       {:live, "/automation/projects", MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index,
        :index},
       {:live, "/automation/hub", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index, :index},
+      {:live, "/automation/hub/clients", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Clients,
+       :index},
       {:live, "/automation/hub/clients/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client,
        :show},
       {:live, "/automation/hub/servers/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server,
@@ -281,6 +283,14 @@ defmodule MishkaAutomationWeb.Routes do
   def hub_path(query \\ [])
   def hub_path([]), do: "/admin/dashboard/automation/hub"
   def hub_path(query), do: "/admin/dashboard/automation/hub?" <> URI.encode_query(query)
+
+  @doc "The address of the hub's list of every client, with `query` as its address keeps it (`state`, `q`)."
+  @spec hub_clients_path(keyword()) :: String.t()
+  def hub_clients_path(query \\ [])
+  def hub_clients_path([]), do: "/admin/dashboard/automation/hub/clients"
+
+  def hub_clients_path(query),
+    do: "/admin/dashboard/automation/hub/clients?" <> URI.encode_query(query)
 
   @doc "The address of one client of the MCP hub (#67), on its tab `tab` when one is given."
   @spec hub_client_path(String.t(), String.t() | nil) :: String.t()

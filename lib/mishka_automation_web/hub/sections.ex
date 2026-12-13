@@ -7,9 +7,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   The MCP hub page's own sections (#181, design board Hub), each a `:panel` part of
   `automation.hub` (`MishkaAutomation.Hooks.HubPage`) drawn with the page's facts as `record` (an
   `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Page.Facts.read/2`) and its `context`
-  (`%{actor:, site_id:, origin:, clients:, servers:, live_held:}`). A press sends the page an event
-  (`hub_clients_view`, `hub_group_open`, `hub_servers_view`, `hub_call_open`, `hub_more`), so a
-  section draws and the page decides.
+  (`%{actor:, site_id:, origin:, servers:, live_held:}`). A press sends the page an event
+  (`hub_group_open`, `hub_servers_view`, `hub_call_open`, `hub_more`), so a section draws and the
+  page decides.
 
   Every number is counted: the tools and servers from the catalogue, the calls from the call log
   (`MishkaAutomation.Hub.Numbers`), the clients and the outside servers from their rows (the
@@ -18,7 +18,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   ## Test ids
 
   `hub-address` (with `hub-address-url`, `hub-address-copy`, `hub-command`, `hub-command-copy`,
-  `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-view`),
+  `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
   `hub-groups` (each `hub-group-<key>`), `hub-servers` (with `hub-servers-view`, each
   `hub-server-row`, `hub-servers-outside` with the table's `hub-outside-row`s), `hub-workflows`
   (each `hub-workflow-tool`), `hub-calls` (with `hub-calls-state`, `hub-calls-asked`).
@@ -244,17 +244,19 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## Clients
 
-  @doc "The Clients card: Connected now or All, each client opening One client."
+  @doc """
+  The Clients card: the four clients to look at first (the ones connected now, then the most
+  recently used), each opening One client, and a link to the page of every client with how many
+  there are.
+  """
   def clients(assigns) do
     facts = (assigns.record.ok? && assigns.record.result) || nil
-    view = assigns.context[:clients] || "on"
 
     assigns =
       assigns
-      |> assign(:view, view)
-      |> assign(:options, client_options(facts, view))
-      |> assign(:fixed, (view == "on" && %{connected: "true"}) || %{})
+      |> assign(:all, facts && facts.clients.all)
       |> assign(:resource, HubClient)
+      |> assign(:table_id, clients_table())
 
     ~H"""
     <section
@@ -262,48 +264,46 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       aria-labelledby="hub-clients-title"
       data-testid="hub-clients"
     >
-      <div class="flex flex-wrap items-center justify-between gap-2.5">
-        <div class="min-w-0">
-          <h2
-            id="hub-clients-title"
-            class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
-          >
-            {gettext("Clients")}
-          </h2>
-          <p class="m-0 text-xs font-medium text-[#6f6d68]">
-            {gettext(
-              "Each client acts as a person, with at most that person's permissions. Press one to open it."
-            )}
-          </p>
-        </div>
-        <Components.segmented
-          options={@options}
-          value={@view}
-          event="hub_clients_view"
-          param="view"
-          label={gettext("Which clients")}
-          testid="hub-clients-view"
-        />
+      <div class="min-w-0">
+        <h2
+          id="hub-clients-title"
+          class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+        >
+          {gettext("Clients")}
+        </h2>
+        <p class="m-0 text-xs font-medium text-[#6f6d68]">
+          {gettext(
+            "Each client acts as a person, with at most that person's permissions. Press one to open it."
+          )}
+        </p>
       </div>
       <div class="mt-3">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
-          id={"hub-clients-" <> @view}
+          id={@table_id}
           resource={@resource}
           current_user={@context.actor}
-          fixed_filters={@fixed}
+          fixed_filters={%{first: "4"}}
         />
       </div>
+      <.link
+        :if={is_integer(@all) and @all > 0}
+        navigate={Routes.hub_clients_path()}
+        class="mt-3 inline-block self-start text-xs font-extrabold text-[#4f4bcc] no-underline"
+        data-testid="hub-clients-all"
+      >
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{See the 1 client}}\n* {{See all {$count} clients}}",
+          count: @all
+        )}
+      </.link>
     </section>
     """
   end
 
-  defp client_options(facts, _view) do
-    [
-      %{value: "on", label: gettext("Connected now"), count: facts && facts.clients.connected},
-      %{value: "all", label: gettext("All"), count: facts && facts.clients.all}
-    ]
-  end
+  @doc "The id of the Clients card's table, which the hub page reads again when a client changes."
+  @spec clients_table() :: String.t()
+  def clients_table, do: "hub-clients-latest"
 
   ## Tool groups
 

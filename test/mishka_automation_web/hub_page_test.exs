@@ -98,12 +98,14 @@ defmodule MishkaAutomationWeb.HubPageTest do
       hub_key!(ctx, actor: ctx.master, name: "elsewhere", site_id: other.id)
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
 
-      {:ok, view, _html} = open_hub(ctx.master_conn, :hub, nil, clients: "all")
+      {:ok, view, _html} = open_hub(ctx.master_conn, :clients)
 
       assert has_element?(view, "[data-testid=hub-client-name]", "ci-read")
       assert has_element?(view, "[data-testid=hub-client-name]", "elsewhere")
       assert has_element?(view, "[data-testid=hub-client-site]")
-      assert has_element?(view, "[data-testid=hub-number-calls]", "—")
+
+      {:ok, hub, _html} = open_hub(ctx.master_conn)
+      assert has_element?(hub, "[data-testid=hub-number-calls]", "—")
     end
 
     test "a master on All sites sees a person by name in the list and on the key, never the address",
@@ -113,7 +115,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       name = MishkaAutomation.People.display(ctx.master)
       email = to_string(ctx.master.email)
 
-      {:ok, view, _html} = open_hub(ctx.master_conn, :hub, nil, clients: "all")
+      {:ok, view, _html} = open_hub(ctx.master_conn, :clients)
       assert has_element?(view, "[data-testid=hub-client-row]", words("as " <> name))
       refute has_element?(view, "[data-testid=hub-client-row]", words(email))
 
@@ -151,7 +153,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       end
 
       for conn <- [ctx.master_conn, ctx.site_admin_conn] do
-        {:ok, view, _html} = open_hub(conn, :hub, nil, clients: "all")
+        {:ok, view, _html} = open_hub(conn, :clients)
 
         assert row_text(view, "ci-read") =~ "2 calls today"
         assert row_text(view, "other-key") =~ "1 call today"
@@ -168,7 +170,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       })
 
       :ok = AdminSite.keep(ctx.master, AdminSite.all())
-      {:ok, view, _html} = open_hub(ctx.master_conn, :hub, nil, clients: "all")
+      {:ok, view, _html} = open_hub(ctx.master_conn, :clients)
       assert row_text(view, "ci-read") =~ "1 call today"
     end
 
@@ -220,7 +222,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       hub_key!(ctx, actor: ctx.master, name: "elsewhere", site_id: other.id)
 
       for conn <- [ctx.master_conn, ctx.site_admin_conn] do
-        {:ok, view, _html} = open_hub(conn, :hub, nil, clients: "all")
+        {:ok, view, _html} = open_hub(conn, :clients)
 
         assert has_element?(view, "[data-testid=hub-client-name]", "ci-read")
         refute has_element?(view, "[data-testid=hub-client-name]", "elsewhere")
@@ -236,7 +238,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       hub_key!(ctx, actor: maker, name: "mine")
 
       {:ok, view, _html} =
-        open_hub(log_in(build_conn_for_host(), maker), :hub, nil, clients: "all")
+        open_hub(log_in(build_conn_for_host(), maker), :clients)
 
       assert has_element?(view, "[data-testid=hub-client-name]", "mine")
       refute has_element?(view, "[data-testid=hub-client-name]", "ci-read")
@@ -252,16 +254,14 @@ defmodule MishkaAutomationWeb.HubPageTest do
                live(log_in(build_conn_for_host(), outsider), "/admin/dashboard/automation/hub")
     end
 
-    test "Connected now lists a key only while it calls; All lists every one", ctx do
+    test "the Clients card lists a key that is not connected, and the page's Connected now keeps to the ones that call",
+         ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
-      refute has_element?(view, "[data-testid=hub-client-name]", "ci-read")
-      assert has_element?(view, "[data-testid=hub-client-empty]", "No client is connected now")
-
-      view |> element("[data-testid=hub-clients-view-all]") |> render_click()
-      assert_patch(view, "/admin/dashboard/automation/hub?clients=all")
-      render_async(view)
-      render_async(view)
       assert has_element?(view, "[data-testid=hub-client-row][data-state=idle]", "ci-read")
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :clients, nil, state: "connected")
+      refute has_element?(view, "[data-testid=hub-client-name]", "ci-read")
+      assert has_element?(view, "[data-testid=hub-client-empty]", "No client matches")
     end
 
     test "making a key shows the clear key once, then never again", ctx do

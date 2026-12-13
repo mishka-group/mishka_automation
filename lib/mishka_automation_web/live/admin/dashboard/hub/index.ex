@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   @moduledoc """
-  The MCP hub (#36, #181, design board Hub) at `/admin/dashboard/automation/hub?clients=&servers=`:
+  The MCP hub (#36, #181, design board Hub) at `/admin/dashboard/automation/hub?servers=`:
   one address for every agent, the clients that use it, its tool groups, the servers behind it,
   Automation's own tools, every call as it happens and a place to try the three tools an agent
   gets.
@@ -13,15 +13,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   (`MishkaAutomation.Events.hub_page/0`) on the core's `"dashboard:page_parts"`
   (`MishkaCmsCoreWeb.Live.Admin.PageParts`): the hub's own come from
   `MishkaAutomation.Hooks.HubPage`, and an extension adds its own the same way, drawn with the
-  page's facts as `record` and `%{actor:, site_id:, origin:, clients:, servers:, live_held:}` as
+  page's facts as `record` and `%{actor:, site_id:, origin:, servers:, live_held:}` as
   its `context`. A plugin on `"hub:sections"` (`MishkaAutomation.Events.hub_sections/0`) is handed
   `%{page:, context:, sections:}` and answers the sections to draw: it hides or reorders any of
   them. The head's buttons are `:header_action` parts of the same page.
 
   The facts (`MishkaAutomation.Hub.Page.Facts.read/3`) are read off the first paint
   (`MishkaCmsCoreWeb.Live.Admin.Panel.read/3`): three queries, the catalogue in memory. The
-  Clients and the call log are gervaz tables (`MishkaAutomation.Resources.Fragments.HubClientAdmin`,
-  `…HubCallAdmin`), read a page at a time, streamed and live.
+  Clients card (its four clients, then a link to every client at `Hub.Clients`) and the call log
+  are gervaz tables (`MishkaAutomation.Resources.Fragments.HubClientAdmin`, `…HubCallAdmin`),
+  read a page at a time, streamed and live.
 
   ## What the presses do
 
@@ -35,8 +36,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       signs in (#175).
     * A tool group opens its drawer: its address with Copy, what it is for and what its list costs.
     * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
-    * Connected now / All and the servers' All / Inside / Outside are in the address
-      (`clients=all`, `servers=out`).
+    * The servers' All / Inside / Outside are in the address (`servers=out`). The Clients card
+      shows four clients and "See all N clients" opens the Clients page.
 
   A site admin sees their site; a master the site picked, or on All sites every site's clients
   and calls with each one's site (the day's numbers are per site, so the address card asks to pick
@@ -81,7 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   @server_window "hub-server-window"
   @key_drawer "hub-key-drawer"
   @drawer "hub-drawer"
-  @defaults %{"clients" => "on", "servers" => "all"}
+  @defaults %{"servers" => "all"}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -91,7 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     new_socket =
       socket
       |> assign(page_title: gettext("MCP hub"), origin: nil, started?: false)
-      |> assign(hub: AsyncResult.loading(), clients: "on", servers: "all")
+      |> assign(hub: AsyncResult.loading(), servers: "all")
       |> assign(drawer: nil, call: nil, new_key: nil, making_key?: false, form_round: 0)
       |> assign(adding_server?: false)
       |> assign(header_parts: PageParts.all(@page, :header_action, context))
@@ -129,7 +130,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     new_socket =
       socket
       |> assign(origin: origin(url))
-      |> assign(clients: Helpers.pick(params["clients"], ~w(on all), "on"))
       |> assign(servers: Helpers.pick(params["servers"], ~w(all in out), "all"))
       |> assign(try: tried(params["try"]))
       |> read_first()
@@ -165,11 +165,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     Panel.read(socket, :hub, fn -> Facts.read(user, user.site_id, origin) end)
   end
 
-  defp read_soon(socket), do: read_facts(socket)
+  defp read_soon(socket) do
+    send_update(MishkaGervaz.Table.Web.Live, id: Sections.clients_table(), gervaz_refresh: true)
+    read_facts(socket)
+  end
 
   defp page_path(socket, changes) do
     query =
-      %{"clients" => socket.assigns.clients, "servers" => socket.assigns.servers}
+      %{"servers" => socket.assigns.servers}
       |> Map.merge(changes)
       |> Enum.reject(fn {key, value} -> value in [nil, Map.fetch!(@defaults, key)] end)
       |> Enum.sort()
@@ -182,9 +185,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   @impl true
   def handle_event("head_" <> key, params, socket),
     do: {:noreply, PageParts.handle(socket.assigns.header_parts, key, socket, params)}
-
-  def handle_event("hub_clients_view", %{"view" => view}, socket),
-    do: {:noreply, push_patch(socket, to: page_path(socket, %{"clients" => view}))}
 
   def handle_event("hub_servers_view", %{"view" => view}, socket),
     do: {:noreply, push_patch(socket, to: page_path(socket, %{"servers" => view}))}
@@ -199,7 +199,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   def handle_event("hub_more", %{"what" => "keys"}, socket),
-    do: {:noreply, push_patch(socket, to: page_path(socket, %{"clients" => "all"}))}
+    do: {:noreply, push_navigate(socket, to: Routes.hub_clients_path())}
 
   def handle_event("hub_more", %{"what" => what}, socket)
       when what in ~w(oauth sign_ins long servers) do
@@ -316,7 +316,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         actor: assigns.current_user,
         site_id: assigns.current_user.site_id,
         origin: assigns.origin,
-        clients: assigns.clients,
         servers: assigns.servers,
         try: assigns[:try],
         live_held: assigns[:live_held]

@@ -49,6 +49,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
   asserts on what a person sees, never on a skeleton:
 
     * `open_hub(conn)` or `open_hub(conn, :hub)`: the MCP hub;
+    * `open_hub(conn, :clients)`: its list of every client (`state: "connected"`, `q: "ci"`);
     * `open_hub(conn, :client, client)`: one client (a `MishkaAutomation.HubClient` or its id);
     * `open_hub(conn, :tool, name)`: one tool of the Library (`"blog:blog_post:read"`).
 
@@ -57,7 +58,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
     * `open_hub(conn, :person, user)`: one person of People (an account or its id), whose
       "Agent access" tab is `tab: "automation.person.agent_access"`.
 
-  `opts` add to the address (`tab: "calls"`, `clients: "all"`).
+  `opts` add to the address (`tab: "calls"`, `state: "revoked"`).
 
   Assert on what the section says and does (its words, a link's address, an event's answer), not
   on its exact markup: the hub's own sections change their look without changing their words.
@@ -154,12 +155,13 @@ defmodule MishkaAutomation.Test.HubPageCase do
   end
 
   @doc """
-  The address of the hub page `page` (`:hub`, `:client`, `:server` or `:person` with a row or its
-  id, `:tool` with a tool's name), with `opts` in its query; see the moduledoc.
+  The address of the hub page `page` (`:hub` or `:clients`, `:client`, `:server` or `:person` with a
+  row or its id, `:tool` with a tool's name), with `opts` in its query; see the moduledoc.
   """
   @spec path(atom(), term(), keyword()) :: String.t()
   def path(page, subject \\ nil, opts \\ [])
   def path(:hub, _subject, opts), do: Routes.hub_path(opts)
+  def path(:clients, _subject, opts), do: Routes.hub_clients_path(opts)
   def path(:client, %{id: id}, opts), do: path(:client, id, opts)
   def path(:client, id, opts) when is_binary(id), do: query(Routes.hub_client_path(id), opts)
   def path(:tool, name, opts) when is_binary(name), do: query(Routes.tool_path(name), opts)

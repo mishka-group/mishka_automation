@@ -83,6 +83,7 @@ defmodule MishkaAutomation.Events do
   | `step_type_page/0` | `"automation.step_type"` | One step type |
   | `hub_page/0` | `"automation.hub"` | The MCP hub |
   | `hub_server_page/0` | `"automation.hub.server"` | One server behind the hub |
+  | `hub_clients_page/0` | `"automation.hub.clients"` | Every client of the hub |
   | `hub_client_page/0` | `"automation.hub.client"` | One client of the hub |
   | `tool_page/0` | `"automation.tool"` | One tool of the Library |
   | `person_page/0` | `"automation.person"` | One person |
@@ -282,6 +283,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The page key of one server behind the hub: `"automation.hub.server"`.)
   @spec hub_server_page() :: String.t()
   def hub_server_page, do: "automation.hub.server"
+
+  @doc ~s(The page key of the hub's list of every client: `"automation.hub.clients"`.)
+  @spec hub_clients_page() :: String.t()
+  def hub_clients_page, do: "automation.hub.clients"
 
   @doc ~s(The page key of one client of the hub: `"automation.hub.client"`.)
   @spec hub_client_page() :: String.t()
