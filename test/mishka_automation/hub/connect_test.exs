@@ -1,0 +1,136 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.ConnectTest do
+  @moduledoc """
+  The Connect lines (#188, `MishkaAutomation.Hub.Connect` and Automation's own agents on
+  `"hub:connect"`): each agent's setup is what that agent reads (a JSON block parses, Codex's TOML
+  parses), a key's lines name the environment variable and carry the real key only when given,
+  the browser way carries no key at all, Cursor says when the site does not let it register, and
+  an extension adds its own agent while a broken one is dropped.
+  """
+  use MishkaAutomation.Test.Case, async: false
+
+  alias MishkaAutomation.Hub.Connect
+
+  @address "https://shop.example/mcp/shop"
+
+  defp lines(key, way, extra \\ %{}) do
+    agent = Connect.agent(Connect.agents(), key)
+    assert agent.key == key
+    Connect.lines(agent, Map.merge(%{address: @address, name: "mishka-shop", way: way}, extra))
+  end
+
+  defp texts(blocks), do: blocks |> Enum.reject(& &1[:note]) |> Enum.map(& &1.text)
+  defp all_text(blocks), do: Enum.map_join(blocks, "\n", & &1.text)
+
+  defmodule ExtraAgent do
+    use MishkaInstaller.Event.Hook, event: "hub:connect", initial: %{priority: 60}
+
+    @impl true
+    def call(%{agents: agents} = data) do
+      added = [
+        %{key: "zed_test", label: "Zed test", order: 60, lines: &lines/1},
+        %{key: "Bad Key!", label: "Broken", lines: &lines/1}
+      ]
+
+      {:reply, %{data | agents: agents ++ added}}
+    end
+
+    defp lines(%{address: address, name: name}),
+      do: [%{title: "Add it", text: "zed mcp add #{name} #{address}"}]
+  end
+
+  test "Automation's own agents come in their order, Any client last" do
+    keys = Enum.map(Connect.agents(), & &1.key)
+    assert Enum.take(keys, 4) == ["claude_code", "codex", "opencode", "cursor"]
+    assert List.last(keys) == "any"
+  end
+
+  test "an extension adds its agent on hub:connect, and a broken one is dropped" do
+    :ok = plug_in("hub:connect", ExtraAgent)
+
+    keys = Enum.map(Connect.agents(), & &1.key)
+    assert "zed_test" in keys
+    refute Enum.any?(keys, &(&1 =~ "Bad"))
+    assert [%{text: "zed mcp add mishka-shop " <> @address}] = lines("zed_test", :key)
+  end
+
+  test "Claude Code: a key names the variable, and its .mcp.json block parses" do
+    [add, json] = lines("claude_code", :key)
+
+    assert add.text =~ "claude mcp add --transport http mishka-shop #{@address}"
+    assert add.text =~ ~s(Authorization: Bearer $MISHKA_MCP_KEY)
+
+    assert {:ok, %{"mcpServers" => %{"mishka-shop" => server}}} = JSON.decode(json.text)
+    assert server["type"] == "http" and server["url"] == @address
+    assert server["headers"]["Authorization"] == "Bearer ${MISHKA_MCP_KEY}"
+  end
+
+  test "the real key is written only when the shown-once drawer gives it" do
+    with_key = lines("claude_code", :key, %{token: "mk_live_secret"}) |> all_text()
+    assert with_key =~ "Bearer mk_live_secret"
+    refute with_key =~ "MISHKA_MCP_KEY"
+
+    for key <- ~w(claude_code codex opencode cursor any) do
+      refute lines(key, :key) |> all_text() =~ "mk_live_secret"
+    end
+  end
+
+  test "the browser way carries no key or header, and says how to sign in" do
+    for key <- ~w(claude_code codex opencode cursor any) do
+      text = lines(key, :browser) |> texts() |> Enum.join("\n")
+      refute text =~ "Authorization", "#{key} sends a header on the browser way"
+      refute text =~ "MISHKA_MCP_KEY"
+      assert text =~ @address
+    end
+
+    assert lines("claude_code", :browser) |> all_text() =~ "claude mcp login mishka-shop"
+    assert lines("codex", :browser) |> all_text() =~ "codex mcp login mishka_shop"
+    assert lines("opencode", :browser) |> all_text() =~ "opencode mcp auth mishka-shop"
+  end
+
+  test "Codex: its config.toml parses and reads the key from the variable" do
+    toml = lines("codex", :key) |> texts() |> List.last()
+
+    assert {:ok, %{"mcp_servers" => %{"mishka_shop" => server}}} = Toml.decode(toml)
+    assert server == %{"url" => @address, "bearer_token_env_var" => "MISHKA_MCP_KEY"}
+  end
+
+  test "OpenCode: its opencode.json parses, oauth off with a key, absent for the browser" do
+    [key] = lines("opencode", :key)
+    {:ok, config} = JSON.decode(key.text)
+    server = config["mcp"]["servers"]["mishka-shop"]
+
+    assert config["$schema"] == "https://opencode.ai/config.json"
+    assert server["type"] == "remote" and server["oauth"] == false
+    assert server["headers"]["Authorization"] == "Bearer {env:MISHKA_MCP_KEY}"
+
+    {:ok, browser} = lines("opencode", :browser) |> texts() |> List.first() |> JSON.decode()
+    refute Map.has_key?(browser["mcp"]["servers"]["mishka-shop"], "oauth")
+  end
+
+  test "Cursor: its mcp.json parses; it says to turn on registration when the site has it off" do
+    [key] = lines("cursor", :key)
+    {:ok, %{"mcpServers" => %{"mishka-shop" => server}}} = JSON.decode(key.text)
+    assert server["headers"]["Authorization"] == "Bearer ${env:MISHKA_MCP_KEY}"
+
+    on = lines("cursor", :browser, %{registration?: true}) |> Enum.find(& &1[:note])
+    off = lines("cursor", :browser, %{registration?: false}) |> Enum.find(& &1[:note])
+    refute on.text =~ "Agents may register themselves"
+    assert off.text =~ "Agents may register themselves"
+  end
+
+  test "Any client: a POST of tools/list with the MCP headers" do
+    [curl] = lines("any", :key)
+    assert curl.text =~ "curl #{@address}"
+    assert curl.text =~ "Accept: application/json, text/event-stream"
+    assert curl.text =~ ~s("method":"tools/list")
+  end
+
+  test "an agent whose lines fail shows none" do
+    agent = %Connect{key: "broken", label: "Broken", order: 1, lines: fn _setup -> :nope end}
+    assert Connect.lines(agent, %{address: @address, name: "mishka-shop", way: :key}) == []
+  end
+end

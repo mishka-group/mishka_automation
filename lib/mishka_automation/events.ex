@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Events do
   | `hub_server_kinds/0` | `"hub:server_kinds"` | the outside servers (stage 13, #183) |
   | `hub_call_sinks/0` | `"hub:call_sinks"` | `MishkaAutomation.Hub.Call` |
   | `hub_sections/0` | `"hub:sections"` | the hub's pages (stages 11 and 12, #181, #182) |
+  | `hub_connect/0` | `"hub:connect"` | `MishkaAutomation.Hub.Connect`: the agents the Connect lines are written for (#188) |
 
   ## Page keys
 
@@ -85,6 +86,7 @@ defmodule MishkaAutomation.Events do
   | `hub_server_page/0` | `"automation.hub.server"` | One server behind the hub |
   | `hub_clients_page/0` | `"automation.hub.clients"` | Every client of the hub |
   | `hub_client_page/0` | `"automation.hub.client"` | One client of the hub |
+  | `hub_mcp_page/0` | `"automation.hub.mcp"` | One MCP of the hub |
   | `tool_page/0` | `"automation.tool"` | One tool of the Library |
   | `person_page/0` | `"automation.person"` | One person |
 
@@ -275,6 +277,14 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The sections of the hub's pages to hide or reorder: `"hub:sections"`.)
   @spec hub_sections() :: String.t()
   def hub_sections, do: "hub:sections"
+
+  @doc ~s(The agents the hub writes its Connect lines for, each a name and its lines: `"hub:connect"`.)
+  @spec hub_connect() :: String.t()
+  def hub_connect, do: "hub:connect"
+
+  @doc ~s(The page key of one MCP of the hub, built in or made on a site: `"automation.hub.mcp"`.)
+  @spec hub_mcp_page() :: String.t()
+  def hub_mcp_page, do: "automation.hub.mcp"
 
   @doc ~s(The page key of the MCP hub: `"automation.hub"`.)
   @spec hub_page() :: String.t()

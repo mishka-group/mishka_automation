@@ -16,6 +16,7 @@ in ADR 0021.
 | `"hub:sign_ins"` | another way an agent signs in | `MishkaAutomation.Hub.Auth` |
 | `"hub:server_kinds"` | a kind of outside server, or a way to sign in there | `MishkaAutomation.Hub.ServerKind`, `MishkaAutomation.Hub.ServerAuth` |
 | `"dashboard:page_parts"`, `"hub:sections"` | a section, tab or button on the hub's pages; which are drawn | `MishkaAutomation.Hooks.HubPage` |
+| `"hub:connect"` | another agent in the Connect picker, with its setup for an address | `MishkaAutomation.Hub.Connect` |
 
 What a hook adds never widens what a caller may do: every call still runs the Ash action as the
 caller's person on the caller's site, a read-only key gets only reads, and the site's Never
@@ -190,7 +191,8 @@ with `MishkaAutomation.Test.OutsideServer` (see "An outside server" in the testi
 ## A part of the hub's pages
 
 The hub (`automation.hub`), one client (`automation.hub.client`), one outside server
-(`automation.hub.server`) and one tool (`automation.tool`) are pages of parts on
+(`automation.hub.server`), one MCP (`automation.hub.mcp`, given the MCP as `record`) and one tool
+(`automation.tool`) are pages of parts on
 `"dashboard:page_parts"`: a `:panel` section, a `:tab` or a `:header_action`. A plugin on
 `"hub:sections"` hides or moves the hub's own sections.
 
@@ -216,6 +218,31 @@ end
 A section reads as the person on the page, never with `authorize?: false`, and a master on All
 sites gets `site_id: nil`. Draw it for a master and a site admin with
 `MishkaAutomation.Test.HubPageCase` (see "A section of the MCP hub's pages" in the testing guide).
+
+## An agent in the Connect picker
+
+The hub page, an MCP's Connect tab and the shown-once key drawer draw one picker of agents
+(`MishkaAutomationWeb.Hub.Connect`). A hook on `"hub:connect"` adds one: a key, a label, an order
+and a function of the setup (`address`, `name`, `way` `:browser` or `:key`, `token` only in the
+drawer, `registration?`) that answers its lines, each `%{title:, text:}` or a `%{note:, text:}`.
+
+```elixir
+defmodule MyEditor.HubConnect do
+  use MishkaInstaller.Event.Hook, event: "hub:connect", initial: %{priority: 60}
+
+  @impl true
+  def call(%{agents: agents} = data) do
+    agent = %{key: "my_editor", label: "My editor", order: 60, lines: &lines/1}
+    {:reply, %{data | agents: agents ++ [agent]}}
+  end
+
+  defp lines(%{address: address, name: name}),
+    do: [%{title: "Add it", text: "my-editor mcp add #{name} #{address}"}]
+end
+```
+
+A key's lines name the variable `MISHKA_MCP_KEY` (`Connect.key_variable/0`) unless `token` is
+given. An agent with a bad key is dropped with one warning; lines that are not a list show none.
 
 ## A script
 

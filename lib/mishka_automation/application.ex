@@ -29,12 +29,15 @@ defmodule MishkaAutomation.Application do
   # parts (`dashboard:page_parts`, #181), its ways of signing in: an access key and an agent's
   # OAuth token (`hub:sign_ins`, #175),
   # who besides staff may sign in, as rows of the Limits part (`automation:settings:limits`, #176),
-  # and Automation's own tools (`hub:tools`, #177).
+  # and Automation's own tools (`hub:tools`, #177); One MCP's parts and the agents its Connect
+  # lines are written for (`hub:connect`, #188).
   @hub [
     MishkaAutomation.Hooks.HubGroups,
     MishkaAutomation.Hooks.HubMadeGroups,
     MishkaAutomation.Hooks.HubServerKinds,
     MishkaAutomation.Hooks.HubPage,
+    MishkaAutomation.Hooks.HubMcpPage,
+    MishkaAutomation.Hooks.HubConnect,
     MishkaAutomation.Hooks.HubKeySignIn,
     MishkaAutomation.Hooks.HubOAuthSignIn,
     MishkaAutomation.Hooks.HubLimits,
