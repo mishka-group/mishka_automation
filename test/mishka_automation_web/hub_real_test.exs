@@ -578,4 +578,55 @@ defmodule MishkaAutomationWeb.HubRealTest do
       assert HubSettings.key_defaults(ctx.site.id).group == "dev"
     end
   end
+
+  describe "a failed read of the page's facts" do
+    defp rename!(from, to),
+      do: Ecto.Adapters.SQL.query!(MishkaAutomation.Repo, "ALTER TABLE #{from} RENAME TO #{to}")
+
+    test "each section drawn from them says so with Try again, which reads them again", ctx do
+      rename!("mishka_automation_hub_calls", "mishka_automation_hub_calls_gone")
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+          send(self(), {:view, view})
+        end)
+
+      assert_received {:view, view}
+      assert log =~ "could not read hub"
+
+      unread =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=hub-section-unread]")
+        |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked()))
+
+      assert length(unread) == 5
+      assert Enum.all?(unread, &(&1 =~ ~r/could not be read\.\s+Try again/)), inspect(unread)
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-section-automation\\.hub\\.groups] [data-testid=hub-section-unread]"
+             )
+
+      refute has_element?(
+               view,
+               "[data-testid=hub-section-automation\\.hub\\.clients] [data-testid=hub-section-unread]"
+             )
+
+      rename!("mishka_automation_hub_calls_gone", "mishka_automation_hub_calls")
+
+      view
+      |> element(
+        "[data-testid=hub-section-automation\\.hub\\.groups] [data-testid=hub-section-retry]"
+      )
+      |> render_click()
+
+      render_async(view)
+
+      refute has_element?(view, "[data-testid=hub-section-unread]")
+      assert has_element?(view, "[data-testid=hub-group-all]")
+    end
+  end
 end

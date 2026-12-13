@@ -56,11 +56,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   call slides into its table, and the numbers are read again once for a burst of changes. The
   Live button of the head holds them.
 
+  When the page's facts cannot be read, each section drawn only from them (the address card, Tool
+  groups, Servers behind the hub, the workflows and Try it) says so with Try again, which reads
+  them again (the core's `panel_retry`); Clients and Every call read their own tables and stay.
+
   Below 640px it is the phone design: one column, the address card first.
 
   ## Test ids
 
-  `automation-hub-page`, `hub-section-<key>`, `hub-head-<key>` (each head button),
+  `automation-hub-page`, `hub-section-<key>`, `hub-section-unread`, `hub-section-retry`,
+  `hub-head-<key>` (each head button),
   `hub-key-window`, `hub-key-save`, `hub-key-drawer`, `hub-key-token`, `hub-key-copy`,
   `hub-key-done`, `hub-drawer`; the sections' own in `MishkaAutomationWeb.Hub.Sections` and
   `MishkaAutomationWeb.Hub.Tryout`.
@@ -385,7 +390,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           class={["flex min-w-0 flex-col *:flex-auto", part.area == "wide" && "col-span-full"]}
           data-testid={"hub-section-" <> part.key}
         >
+          <.unread :if={unread?(@hub, part)} part={part} />
           <PageParts.part
+            :if={!unread?(@hub, part)}
             part={part}
             id={"hub-part-" <> String.replace(part.key, ".", "-")}
             record={@hub}
@@ -505,6 +512,44 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
     </div>
+    """
+  end
+
+  # The hub's own sections drawn only from the page's facts: while their read failed each says so,
+  # with Try again. Clients and Every call read their own tables and stay; another extension's
+  # section is given the read as it is and draws its own.
+  @from_facts ~w(automation.hub.address automation.hub.groups automation.hub.servers
+                 automation.hub.workflows automation.hub.tryout)
+
+  defp unread?(%AsyncResult{ok?: false, loading: nil, failed: failed}, %{key: key})
+       when not is_nil(failed),
+       do: key in @from_facts
+
+  defp unread?(_hub, _part), do: false
+
+  attr(:part, :map, required: true)
+
+  defp unread(assigns) do
+    ~H"""
+    <Components.card
+      title={Gettext.dgettext(MishkaCmsCore.Gettext, "default", @part.label)}
+      testid="hub-section-unread"
+    >
+      <div role="alert" class="flex flex-wrap items-center gap-3">
+        <p class="m-0 flex-auto text-[13px] font-semibold text-[#a23a52]">
+          {gettext("This part could not be read.")}
+        </p>
+        <button
+          type="button"
+          phx-click="panel_retry"
+          phx-value-key="hub"
+          class="h-9 cursor-pointer rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-[12.5px] font-bold text-[#3a382f] hover:bg-[#f7f6f3]"
+          data-testid="hub-section-retry"
+        >
+          {gettext("Try again")}
+        </button>
+      </div>
+    </Components.card>
     """
   end
 
