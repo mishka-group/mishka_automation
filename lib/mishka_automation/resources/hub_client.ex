@@ -337,6 +337,7 @@ defmodule MishkaAutomation.HubClient do
   pub_sub do
     module Application.compile_env!(:mishka_cms_core, :endpoint)
     prefix "automation:hub_clients"
+    transform &MishkaAutomation.HubClient.message/1
 
     publish_all :create, [:site_id]
     publish :rotate, [:site_id]
@@ -457,4 +458,14 @@ defmodule MishkaAutomation.HubClient do
   @doc "The permission names of the hub's manage area, on both surfaces."
   @spec manage() :: [String.t()]
   def manage, do: @manage
+
+  @doc """
+  The PubSub message of a client: its notification with the key's digest and the clear key of a
+  new or rotated key taken out, so no page or plugin that follows the clients ever holds either.
+  """
+  @spec message(Ash.Notifier.Notification.t()) :: Ash.Notifier.Notification.t()
+  def message(%{data: %__MODULE__{} = client} = notification) do
+    kept = %{client | key_hash: nil, __metadata__: Map.delete(client.__metadata__, :token)}
+    %{notification | data: kept, changeset: nil}
+  end
 end

@@ -77,6 +77,28 @@ defmodule MishkaAutomation.HubClientTest do
       refute stored |> Map.from_struct() |> Map.values() |> Enum.member?(token)
     end
 
+    test "is never broadcast: the made and the rotated key leave no clear key or digest on PubSub",
+         ctx do
+      for event <- ~w(created updated),
+          do:
+            Phoenix.PubSub.subscribe(
+              MishkaCmsCore.PubSub,
+              "automation:hub_clients:#{ctx.site.id}:#{event}"
+            )
+
+      client = issue!(ctx.maker, ctx.site)
+      {:ok, rotated} = update(client, :rotate, %{}, ctx.maker)
+
+      for key <- [client, rotated] do
+        assert_receive %Phoenix.Socket.Broadcast{payload: %{data: %HubClient{}} = payload}
+
+        refute inspect(payload, limit: :infinity, printable_limit: :infinity) =~
+                 key.__metadata__.token
+
+        refute inspect(payload, limit: :infinity, printable_limit: :infinity) =~ key.key_hash
+      end
+    end
+
     test "ends within six months at most", ctx do
       assert {:error, %Ash.Error.Invalid{}} = issue(ctx.maker, ctx.site, %{ends_in_days: 181})
 
