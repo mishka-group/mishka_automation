@@ -15,6 +15,9 @@ defmodule MishkaAutomation.HubCall do
     * `pending`: the arguments of a call that asked first, sealed, kept only until it runs (private,
       never shown, never sent on a PubSub message), then cleared. `ran_at` is set once, by the
       atomic `:claim`, so an approved call runs once however many times it is asked about.
+    * `run_id`: the run whose workflow step made the call (the caller's origin), nil for an agent
+      or a page. That call is also the step's own run of the tool, so a tool's numbers and calls
+      (`MishkaAutomation.Tools.Use`) count it there and leave this row out.
 
   Kept 30 days (the `:forget` trigger, nightly). Every new row is announced on
   `automation:<site_id>:hub`.
@@ -99,7 +102,8 @@ defmodule MishkaAutomation.HubCall do
         :args,
         :answer,
         :card_id,
-        :pending
+        :pending,
+        :run_id
       ]
     end
 
@@ -174,6 +178,11 @@ defmodule MishkaAutomation.HubCall do
     attribute :args, :map, public?: true, default: %{}
     attribute :answer, :map, public?: true, default: %{}
     attribute :card_id, :uuid, public?: true
+
+    attribute :run_id, :uuid do
+      public? true
+      description "The run whose workflow step made the call; nil for an agent or a page."
+    end
 
     attribute :pending, :map do
       sensitive? true

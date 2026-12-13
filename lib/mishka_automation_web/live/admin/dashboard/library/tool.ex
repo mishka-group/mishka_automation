@@ -22,10 +22,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   (`MishkaAutomation.BlockRule.blocks_step?/2`, read once with the page) says "Blocked by a rule"
   at its head and on its Used by rows instead of its policy, each a link to Trust's Never allowed.
 
-  How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps
-  (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton until then and
-  **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in four queries: the four
-  numbers and the 24 bars in one, the workflows that call it (Used by) with their calls today in
+  How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps and
+  the MCP hub's call log (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton
+  until then and **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in five
+  queries: the four numbers and the 24 bars in two (one of each log, a step's own hub call
+  counted once), the workflows that call it (Used by) with their calls today in
   one, its latest calls (Calls, each opening what was sent and what came back) in two, its
   workflow steps' and the agents' through the MCP hub, newest first together
   (`MishkaAutomation.Tools.Use.merged/2`). A new or changed call of this tool, from a step or the

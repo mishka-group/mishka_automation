@@ -346,6 +346,39 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert unmarked(tile(other, "used")) =~ "0 workflows"
   end
 
+  test "its numbers count the agents' calls through the MCP hub with its steps', a step's own hub call once",
+       ctx do
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
+    run!(ctx, workflow!(ctx, @create))
+    [step_run] = Ash.read!(MishkaAutomation.StepRun, tenant: ctx.site.id, authorize?: false)
+
+    for {outcome, ms, run_id} <- [
+          {:ok, 120, nil},
+          {:refused, nil, nil},
+          {:ok, 90, step_run.run_id}
+        ] do
+      Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+        site_id: ctx.site.id,
+        group: "all",
+        tool: @create,
+        outcome: outcome,
+        ms: ms,
+        run_id: run_id
+      })
+    end
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
+    render_async(view)
+
+    assert unmarked(tile(view, "calls")) =~ ~r/Calls today\s*3\D/
+    assert unmarked(tile(view, "refused")) =~ ~r/Refused\s*1\D/
+    assert bars(view) |> Enum.sum() == 3
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
+    render_async(view)
+    assert length(lines(view)) == 3
+  end
+
   test "a call made while the page is open shows at once, one read for the burst", ctx do
     {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
     workflow = workflow!(ctx, @create)

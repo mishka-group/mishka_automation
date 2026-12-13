@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Hub.Numbers do
   How much the MCP hub is used on one site, read from its call log (`MishkaAutomation.HubCall`)
   in one query: the calls today, how many were answered (`ok`), how many asked a person first,
   how many were refused or failed, and the calls in each of the last 24 hours. The shape is
-  `MishkaAutomation.Tools.Use.numbers/3`'s, so a tool's page adds its hub calls to its step calls.
+  `MishkaAutomation.Tools.Use.numbers/3`'s, which counts a tool's hub calls with its steps' own.
 
       Hub.Numbers.of(site.id)                         #=> every call of the site
       Hub.Numbers.of(site.id, tool: "blog:blog_post:read")

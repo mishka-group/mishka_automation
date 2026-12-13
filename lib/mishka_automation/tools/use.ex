@@ -7,14 +7,18 @@ defmodule MishkaAutomation.Tools.Use do
   How much a tool of the Library (`MishkaAutomation.Tools`) is used on one site, read from the
   step runs of its "Use a CMS tool" steps (`cms.tool_call`): each keeps the tool it calls
   (`MishkaAutomation.StepRun` `tool`, `tool_of/1`), and each workflow the tools its steps call
-  (`MishkaAutomation.Workflow` `tools`).
+  (`MishkaAutomation.Workflow` `tools`); and from the MCP hub's call log
+  (`MishkaAutomation.HubCall`), the calls agents and pages made through the hub. A hub call a
+  workflow's step made (its `run_id` is set) is that step's own run of the tool, so it is counted
+  once, as the step.
 
-    * `library/3`, two queries for every tool at once: its calls today and the workflows that
-      call it, the Library's "Calls today" and "Used by";
-    * `numbers/3`, one query: a tool's calls today, how many asked a person first and how many
-      were refused (a step that failed: the tool was off, Never, blocked, a person said no or the
-      call itself failed), the usual time of one answered call in the last 7 days and its calls in
-      each of the last 24 hours;
+    * `library/3`, three queries for every tool at once: its calls today (the steps' and the
+      hub's) and the workflows that call it, the Library's "Calls today" and "Used by";
+    * `numbers/3`, two queries, one of each log: a tool's calls today, how many asked a person
+      first and how many were refused (a step that failed: the tool was off, Never, blocked, a
+      person said no or the call itself failed; a hub call refused or failed), the usual time of
+      one answered call in the last 7 days (the median of each log, weighed by how many answered)
+      and its calls in each of the last 24 hours;
     * `used_by/4`, one query and its count: the workflows that call it, each with its steps that
       do and its calls today;
     * `calls/2`, one query: its latest calls, each with its workflow, its run and the person it
@@ -22,8 +26,8 @@ defmodule MishkaAutomation.Tools.Use do
 
   A call is one step's visit: a call that waited for a person or was tried again goes on in a new
   row of the same piece (`MishkaAutomation.StepRun` `superseded?`), and only its last row counts.
-  The day is UTC. A site of nil (a master on All sites) has nothing to count. AI steps, bots and
-  the MCP hub do not call tools yet; their calls will join these once they do.
+  The day is UTC. A site of nil (a master on All sites) has nothing to count. AI steps and bots do
+  not call tools yet; their calls will join these once they do.
 
   ## Telemetry
 
@@ -35,7 +39,7 @@ defmodule MishkaAutomation.Tools.Use do
   require Ash.Query
 
   alias MishkaAutomation.Helpers.Reads
-  alias MishkaAutomation.{StepRun, Workflow}
+  alias MishkaAutomation.{HubCall, StepRun, Workflow}
   alias MishkaAutomation.StepType.Page.Numbers.Median
 
   @step "cms.tool_call"
@@ -80,7 +84,8 @@ defmodule MishkaAutomation.Tools.Use do
 
   @doc """
   Every tool in `names` on `site_id`: `%{name => %{calls: today, workflows: n}}`, a tool nobody
-  calls left out. Two queries, whatever the number of tools.
+  calls left out; its calls are its steps' and the hub's. Three queries, whatever the number of
+  tools.
   """
   @spec library([String.t()], String.t() | nil, DateTime.t()) :: %{
           String.t() => %{calls: non_neg_integer(), workflows: non_neg_integer()}
@@ -92,10 +97,17 @@ defmodule MishkaAutomation.Tools.Use do
   def library(names, site_id, now) do
     today = day(now)
 
-    calls =
+    steps =
       StepRun
       |> Ash.Query.filter(tool in ^names and inserted_at >= ^today and not superseded?)
       |> counts(names, site_id, &Ash.Query.filter(StepRun, tool == ^&1))
+
+    hub =
+      HubCall
+      |> Ash.Query.filter(tool in ^names and inserted_at >= ^today and is_nil(run_id))
+      |> counts(names, site_id, &Ash.Query.filter(HubCall, tool == ^&1))
+
+    calls = Map.merge(steps, hub, fn _name, step_calls, hub_calls -> step_calls + hub_calls end)
 
     workflows =
       Workflow
@@ -126,7 +138,7 @@ defmodule MishkaAutomation.Tools.Use do
     end
   end
 
-  @doc "The numbers of the tool `name` on `site_id`, see the moduledoc. One query."
+  @doc "The numbers of the tool `name` on `site_id`, see the moduledoc. Two queries."
   @spec numbers(String.t(), String.t() | nil, DateTime.t()) :: {:ok, numbers()} | {:error, term()}
   def numbers(name, site_id, now \\ DateTime.utc_now())
   def numbers(_name, nil, _now), do: {:ok, none()}
@@ -135,53 +147,104 @@ defmodule MishkaAutomation.Tools.Use do
     first = now |> hour_start() |> DateTime.add(-23, :hour)
     week = DateTime.add(now, -7, :day)
 
-    StepRun
-    |> Ash.Query.filter(
-      tool == ^name and inserted_at >= ^min_time(first, week) and not superseded?
-    )
-    |> Ash.aggregate(aggregates(day(now), week, first), tenant: site_id, authorize?: false)
-    |> case do
-      {:ok, counts} ->
-        numbers = numbers_of(counts)
+    from = min_time(first, week)
+    today = day(now)
+
+    steps =
+      StepRun
+      |> Ash.Query.filter(tool == ^name and inserted_at >= ^from and not superseded?)
+      |> Ash.aggregate(aggregates(StepRun, today, week, first),
+        tenant: site_id,
+        authorize?: false
+      )
+
+    hub =
+      HubCall
+      |> Ash.Query.filter(tool == ^name and inserted_at >= ^from and is_nil(run_id))
+      |> Ash.aggregate(aggregates(HubCall, today, week, first),
+        tenant: site_id,
+        authorize?: false
+      )
+
+    case {steps, hub} do
+      {{:ok, steps}, {:ok, hub}} ->
+        numbers = numbers_of(steps, hub)
         :telemetry.execute(@event, %{calls: numbers.calls}, %{tool: name, site_id: site_id})
         {:ok, numbers}
 
-      {:error, error} ->
+      {{:error, error}, _hub} ->
+        {:error, error}
+
+      {_steps, {:error, error}} ->
         {:error, error}
     end
   end
 
-  defp aggregates(today, week, first) do
-    of_today = Ash.Query.filter(StepRun, inserted_at >= ^today)
+  # The same numbers of each log: a step that failed or was cancelled is refused, as a hub call
+  # refused or failed; a step answered when it succeeded, a hub call when it ran.
+  defp aggregates(resource, today, week, first) do
+    of_today = Ash.Query.filter(resource, inserted_at >= ^today)
+    {field, answered} = timed(resource, week)
 
     [
       {:calls, :count, query: of_today},
-      {:asked, :count, query: Ash.Query.filter(of_today, asked?)},
-      {:refused, :count, query: Ash.Query.filter(of_today, state in [:failed, :cancelled])},
+      {:asked, :count, query: asked(of_today)},
+      {:refused, :count, query: refused(of_today)},
       {:usual, :custom,
-       field: :run_ms,
-       type: :float,
-       implementation: {Median, field: :run_ms},
-       query: Ash.Query.filter(StepRun, inserted_at >= ^week and state == :succeeded)}
-    ] ++ for(hour <- 0..23, do: bar(first, hour))
+       field: field, type: :float, implementation: {Median, field: field}, query: answered},
+      {:answered, :count, query: Ash.Query.filter(answered, not is_nil(^Ash.Expr.ref(field)))}
+    ] ++ for(hour <- 0..23, do: bar(resource, first, hour))
   end
 
-  defp numbers_of(counts) do
+  defp timed(StepRun, week),
+    do: {:run_ms, Ash.Query.filter(StepRun, inserted_at >= ^week and state == :succeeded)}
+
+  defp timed(HubCall, week),
+    do: {:ms, Ash.Query.filter(HubCall, inserted_at >= ^week and outcome == :ok)}
+
+  defp asked(%{resource: StepRun} = query), do: Ash.Query.filter(query, asked?)
+  defp asked(query), do: Ash.Query.filter(query, not is_nil(card_id))
+
+  defp refused(%{resource: StepRun} = query),
+    do: Ash.Query.filter(query, state in [:failed, :cancelled])
+
+  defp refused(query), do: Ash.Query.filter(query, outcome in [:refused, :failed])
+
+  defp numbers_of(steps, hub) do
     %{
-      calls: counts[:calls] || 0,
-      asked: counts[:asked] || 0,
-      refused: counts[:refused] || 0,
-      usual_ms: Reads.whole(counts[:usual]),
-      bars: for(hour <- 0..23, do: Map.get(counts, {:hour, hour}) || 0)
+      calls: sum(steps, hub, :calls),
+      asked: sum(steps, hub, :asked),
+      refused: sum(steps, hub, :refused),
+      usual_ms: usual(steps, hub),
+      bars: for(hour <- 0..23, do: sum(steps, hub, {:hour, hour}))
     }
   end
 
-  defp bar(first, hour) do
+  defp sum(steps, hub, key), do: (steps[key] || 0) + (hub[key] || 0)
+
+  # The median of each log, weighed by how many calls each answered.
+  defp usual(steps, hub) do
+    weighed =
+      for counts <- [steps, hub],
+          is_number(counts[:usual]) and (counts[:answered] || 0) > 0,
+          do: {counts[:usual], counts[:answered]}
+
+    case weighed do
+      [] ->
+        nil
+
+      weighed ->
+        total = weighed |> Enum.map(&elem(&1, 1)) |> Enum.sum()
+        Reads.whole(Enum.sum(Enum.map(weighed, fn {ms, count} -> ms * count end)) / total)
+    end
+  end
+
+  defp bar(resource, first, hour) do
     from = DateTime.add(first, hour, :hour)
     to = DateTime.add(from, 1, :hour)
 
     {{:hour, hour}, :count,
-     query: Ash.Query.filter(StepRun, inserted_at >= ^from and inserted_at < ^to)}
+     query: Ash.Query.filter(resource, inserted_at >= ^from and inserted_at < ^to)}
   end
 
   defp min_time(one, other), do: if(DateTime.before?(one, other), do: one, else: other)
@@ -285,8 +348,9 @@ defmodule MishkaAutomation.Tools.Use do
   end
 
   @doc """
-  The latest calls agents made of the tool `name` through the MCP hub on `site_id`
-  (`MishkaAutomation.HubCall`), newest first, at most `per/0`, in the shape of `calls/2`: the
+  The latest calls agents and pages made of the tool `name` through the MCP hub on `site_id`
+  (`MishkaAutomation.HubCall`, a workflow step's own left out: `calls/2` has it), newest first,
+  at most `per/0`, in the shape of `calls/2`: the
   client's name stands where a workflow's would (`workflow_name`, nil for none), with no run
   (`run_id` and `run_number` nil) and `via: :hub`. One query.
   """
@@ -294,8 +358,8 @@ defmodule MishkaAutomation.Tools.Use do
   def hub_calls(_name, nil), do: {:ok, []}
 
   def hub_calls(name, site_id) do
-    MishkaAutomation.HubCall
-    |> Ash.Query.filter(tool == ^name)
+    HubCall
+    |> Ash.Query.filter(tool == ^name and is_nil(run_id))
     |> Ash.Query.select([:id, :inserted_at, :outcome, :ms, :args, :answer, :card_id, :user_id])
     |> Ash.Query.load(client: [:name], user: [:email])
     |> Ash.Query.sort(inserted_at: :desc)

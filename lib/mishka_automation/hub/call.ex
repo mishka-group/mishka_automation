@@ -499,7 +499,8 @@ defmodule MishkaAutomation.Hub.Call do
   Writes one row of the call log for `caller` (`MishkaAutomation.HubCall`), then hands it to the
   sinks: what `run/3` does for every call, and `MishkaAutomation.Hub.Lua` for a script's own row.
   `facts` may hold `:reason`, `:started` (a `System.monotonic_time/0`), `:args` (only short
-  scalar values are kept), `:answer` (redacted), `:card_id` and `:pending`.
+  scalar values are kept), `:answer` (redacted), `:card_id` and `:pending`; the row keeps the run
+  of a caller that is a workflow's step (`run_id`, from its `origin`).
   """
   @spec log(Caller.t(), String.t(), atom(), map()) :: {:ok, struct()} | {:error, term()}
   def log(%Caller{} = caller, name, outcome, facts) do
@@ -517,7 +518,8 @@ defmodule MishkaAutomation.Hub.Call do
         args: kept(Map.get(facts, :args, %{})),
         answer: Redactor.evidence(Map.get(facts, :answer, %{})),
         card_id: Map.get(facts, :card_id),
-        pending: sealed(Map.get(facts, :pending))
+        pending: sealed(Map.get(facts, :pending)),
+        run_id: run_of(caller.origin)
       },
       tenant: caller.site_id,
       authorize?: false
@@ -525,6 +527,10 @@ defmodule MishkaAutomation.Hub.Call do
     |> Ash.create()
     |> sunk()
   end
+
+  defp run_of(%{run_id: run_id}), do: run_id
+  defp run_of(%{"run_id" => run_id}), do: run_id
+  defp run_of(_no_run), do: nil
 
   defp sunk({:ok, call} = written) do
     Hook.call(Events.hub_call_sinks(), %{call: %{call | pending: nil}})

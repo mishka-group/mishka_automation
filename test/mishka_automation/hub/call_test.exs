@@ -91,6 +91,27 @@ defmodule MishkaAutomation.Hub.CallTest do
                     %{outcome: :ok, tool: "hub_test:project:create"}}
   end
 
+  test "a call a workflow's step makes keeps its run, so the tool's numbers count it once", ctx do
+    run_id = Ash.UUID.generate()
+
+    {:ok, step} =
+      Caller.builder(%{
+        user: ctx.staff,
+        site_id: ctx.site.id,
+        group: "dev",
+        read_only: false,
+        origin: %{workflow_id: Ash.UUID.generate(), run_id: run_id, depth: 0}
+      })
+
+    assert {:ok, _made} =
+             Call.run(step, "hub_test:project:create", %{"input" => %{"name" => "From a step"}})
+
+    assert {:ok, _made} =
+             Call.run(caller(ctx), "hub_test:project:create", %{"input" => %{"name" => "Agent"}})
+
+    assert ctx |> calls() |> Enum.map(& &1.run_id) == [run_id, nil]
+  end
+
   test "a read hands on the records with how many there are", ctx do
     MishkaAutomation.Test.Factory.create_project!([name: "One"],
       actor: ctx.staff,

@@ -96,7 +96,7 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert_received %Phoenix.Socket.Broadcast{payload: %{data: %{tool: @create}}}
 
     {{:ok, numbers}, tables} = queries(fn -> Use.numbers(@create, ctx.site.id) end)
-    assert tables == ["mishka_automation_step_runs"]
+    assert tables == ["mishka_automation_step_runs", "mishka_automation_hub_calls"]
     assert %{calls: 1, asked: 0, refused: 0} = numbers
     assert is_integer(numbers.usual_ms)
     assert Enum.sum(numbers.bars) == 1 and List.last(numbers.bars) == 1
@@ -160,7 +160,43 @@ defmodule MishkaAutomation.ToolsUseTest do
     assert {:ok, [%{result: :answered, asked?: true}]} = Use.calls(@create, ctx.site.id)
   end
 
-  test "the Library reads every tool's calls today and workflows in two queries", ctx do
+  test "the hub's calls join its numbers and the Library's, a step's own hub call counted once",
+       ctx do
+    policy!(ctx, @create, :alone)
+    run = run!(ctx, workflow!(ctx, "Makes projects", @create))
+
+    for {outcome, ms, card, run_id} <- [
+          {:ok, 300, nil, nil},
+          {:asked, nil, Ash.UUID.generate(), nil},
+          {:failed, 40, nil, nil},
+          {:ok, 999, nil, run.id}
+        ] do
+      Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+        site_id: ctx.site.id,
+        group: "all",
+        tool: @create,
+        outcome: outcome,
+        ms: ms,
+        card_id: card,
+        run_id: run_id
+      })
+    end
+
+    {:ok, [%{run_ms: step_ms}]} =
+      MishkaAutomation.StepRun |> Ash.read(tenant: ctx.site.id, authorize?: false)
+
+    assert {:ok, numbers} = Use.numbers(@create, ctx.site.id)
+    assert %{calls: 4, asked: 1, refused: 1} = numbers
+    assert Enum.sum(numbers.bars) == 4
+    assert numbers.usual_ms == round((step_ms + 300) / 2)
+
+    assert %{@create => %{calls: 4}} = Use.library([@create], ctx.site.id)
+
+    assert {:ok, hub} = Use.hub_calls(@create, ctx.site.id)
+    assert length(hub) == 3
+  end
+
+  test "the Library reads every tool's calls today and workflows in three queries", ctx do
     policy!(ctx, @create, :alone)
     workflow = workflow!(ctx, "Makes projects", @create)
     run!(ctx, workflow)
@@ -168,7 +204,12 @@ defmodule MishkaAutomation.ToolsUseTest do
     names = Enum.map(Tools.all(), & &1.name)
 
     {uses, tables} = queries(fn -> Use.library(names, ctx.site.id) end)
-    assert tables == ["mishka_automation_step_runs", "mishka_automation_workflows"]
+
+    assert tables == [
+             "mishka_automation_step_runs",
+             "mishka_automation_hub_calls",
+             "mishka_automation_workflows"
+           ]
 
     assert uses[@create] == %{calls: 1, workflows: 1}
     assert uses[@read] == %{calls: 0, workflows: 1}
