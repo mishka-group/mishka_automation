@@ -16,6 +16,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
   import MishkaCmsCore.Test.Admin
 
+  require Ash.Query
+
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool
@@ -27,6 +29,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   @create "automation_test:project:create"
   @tool_lines to_string(MishkaAutomation.ToolChange)
   @destroy "automation_test:project:destroy"
+  @read "automation_test:project:read"
 
   setup :serve_localhost!
   setup :automation_site
@@ -454,11 +457,112 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert StandIns.tool_policies(ctx.site.id) == %{}
   end
 
-  test "Try it opens the hub's Try it with the tool picked", ctx do
-    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
+  test "Try it of a tool that reads opens the hub's Try it with the tool picked", ctx do
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read))
 
     view |> element("[data-testid=tool-try]") |> render_click()
-    assert_redirect(view, Routes.hub_path(try: @create))
+    assert_redirect(view, Routes.hub_path(try: @read))
+  end
+
+  test "Kept safe by the hub says what the hub holds for this tool, from the tool and the site's choice",
+       ctx do
+    {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create) <> "?tab=policy")
+
+    assert has_element?(view, "[data-testid=tool-safe]", "Kept safe by the hub")
+
+    assert has_element?(
+             view,
+             "[data-testid=tool-safe-read-only]",
+             "A read-only key cannot call it"
+           )
+
+    assert has_element?(view, "[data-testid=tool-safe-ask]", "Ask first holds an agent")
+    assert has_element?(view, "[data-testid=tool-safe-log]", "kept in the hub's call log")
+
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@read) <> "?tab=policy")
+    assert has_element?(view, "[data-testid=tool-safe-read-only]", "A read-only key may call it")
+    refute has_element?(view, "[data-testid=tool-safe-ask]")
+  end
+
+  describe "Try it of a tool that changes things" do
+    # The hub serves the tools of an extension the site has installed; a tool that names no
+    # permission is for a person who holds the whole dashboard.
+    setup %{site: site} do
+      :ok = MishkaCmsCore.Install.Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+      boss = create_user_with_permissions!(["admin:dashboard:*"], site_id: site.id)
+      %{boss_conn: log_in(build_conn_for_host(), boss)}
+    end
+
+    test "calls it through the hub's door as the person: alone runs, Ask first asks, a read-only key is refused",
+         ctx do
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :alone)
+      {:ok, view, _html} = live(ctx.boss_conn, Routes.tool_path(@create))
+
+      view |> element("[data-testid=tool-try]") |> render_click()
+      assert has_element?(view, "#tool-try-window")
+
+      try_it(view, ~s({"input": {"name": "From Try it"}}), "change")
+      assert has_element?(view, "[data-testid=tool-try-result][data-tone=ok]")
+      assert [%{tool: @create, outcome: :ok}] = hub_calls(ctx)
+
+      {:ok, calls, _html} = live(ctx.boss_conn, Routes.tool_path(@create) <> "?tab=calls")
+      render_async(calls)
+      assert has_element?(calls, "[data-testid=tool-call-via]", words("through the MCP hub"))
+      calls |> element("[data-testid=tool-call-line]") |> render_click()
+      assert has_element?(calls, "[data-testid=tool-call]")
+      refute has_element?(calls, "[data-testid=tool-call-run]")
+
+      try_it(view, ~s({"input": {"name": "Read only"}}), "read_only")
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-try-result][data-tone=refused]",
+               words("A read-only key cannot call a tool that changes things.")
+             )
+
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)
+      try_it(view, ~s({"input": {"name": "Asked"}}), "change")
+      assert has_element?(view, "[data-testid=tool-try-result][data-tone=asked]")
+      assert :asked in Enum.map(hub_calls(ctx), & &1.outcome)
+    end
+
+    test "arguments that are not a JSON object are refused under the field, and nothing is called",
+         ctx do
+      {:ok, view, _html} = live(ctx.boss_conn, Routes.tool_path(@create))
+      view |> element("[data-testid=tool-try]") |> render_click()
+
+      try_it(view, "[1, 2", "change")
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-try-args-error]",
+               words("Write the arguments as one JSON object")
+             )
+
+      assert hub_calls(ctx) == []
+    end
+
+    test "a reader without the tool's permission is refused by the door", ctx do
+      {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
+      view |> element("[data-testid=tool-try]") |> render_click()
+      try_it(view, ~s({"input": {"name": "Nope"}}), "change")
+
+      assert has_element?(view, "[data-testid=tool-try-result][data-tone=refused]")
+      assert Enum.all?(hub_calls(ctx), &(&1.outcome == :refused))
+    end
+  end
+
+  defp try_it(view, args, as) do
+    view
+    |> form("#tool-try-form", try: %{args: args, as: as})
+    |> render_submit()
+  end
+
+  defp hub_calls(ctx) do
+    MishkaAutomation.HubCall
+    |> Ash.Query.filter(tool == ^@create)
+    |> Ash.read!(tenant: ctx.site.id, authorize?: false)
   end
 
   defp activity(site_id),

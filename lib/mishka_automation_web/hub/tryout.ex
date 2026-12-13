@@ -118,10 +118,15 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
   defp caller(_socket), do: :no_site
 
-  defp shown({:ok, answer}),
+  @doc """
+  What the door answered, as the result panel draws it: `%{tone: :ok | :asked | :refused, title:,
+  body:}` (also the tool page's Try it, `MishkaAutomationWeb.Hub.ToolTry`).
+  """
+  @spec shown(Call.answer()) :: %{tone: atom(), title: String.t(), body: String.t()}
+  def shown({:ok, answer}),
     do: %{tone: :ok, title: gettext("call_tool · answered"), body: pretty(answer)}
 
-  defp shown({:asked, %{call: call}}),
+  def shown({:asked, %{call: call}}),
     do: %{
       tone: :asked,
       title: gettext("call_tool · it waits for a person"),
@@ -132,10 +137,10 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         )
     }
 
-  defp shown({:refused, reason}),
+  def shown({:refused, reason}),
     do: %{tone: :refused, title: gettext("call_tool · refused"), body: refused(reason)}
 
-  defp shown({:failed, message}),
+  def shown({:failed, message}),
     do: %{tone: :refused, title: gettext("call_tool · failed"), body: to_string(message)}
 
   defp refused(:never), do: gettext("This tool is set to Never on this site. Nobody can call it.")

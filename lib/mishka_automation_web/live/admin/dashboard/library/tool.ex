@@ -24,15 +24,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   How much it is used is real, read from the step runs of the site's "Use a CMS tool" steps
   (`MishkaAutomation.Tools.Use`) after the page connects, with a skeleton until then and
-  **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in three queries: the four
+  **Try again** when the read failed (`MishkaAutomationWeb.PageRead`), in four queries: the four
   numbers and the 24 bars in one, the workflows that call it (Used by) with their calls today in
-  one, its latest calls (Calls, each opening what was sent and what came back) in one. A new or
-  changed call of this tool reads them again in place, once for a burst
-  (`MishkaAutomation.Topics.tool_calls/1`).
+  one, its latest calls (Calls, each opening what was sent and what came back) in two, its
+  workflow steps' and the agents' through the MCP hub, newest first together
+  (`MishkaAutomation.Tools.Use.merged/2`). A new or changed call of this tool, from a step or the
+  hub, reads them again in place, once for a burst (`MishkaAutomation.Topics.tool_calls/1`,
+  `MishkaAutomation.Topics.hub_calls/1`).
 
   Its place on the MCP hub is real: the third way names the addresses of the hub's groups that
-  hold it (`MishkaAutomation.Hub.Page.Facts.groups_of/1`, no query) and opens the hub, and Try it
-  opens the hub's Try it with the tool described, ready to call as the person, read only. Under
+  hold it (`MishkaAutomation.Hub.Page.Facts.groups_of/1`, no query) and opens the hub. Try it of a
+  tool that reads opens the hub's Try it with the tool described, ready to call as the person,
+  read only; of a tool that changes things it opens a window on this page
+  (`MishkaAutomationWeb.Hub.ToolTry`) that calls it once through the hub's door as the person,
+  with its arguments, as a key that may change things or a read-only one. Under
   the Overview come the `:panel` parts of `automation.tool` (`MishkaCmsCoreWeb.Live.Admin.PageParts`):
   the hub's own "On the MCP hub" (`MishkaAutomationWeb.Hub.ToolHub`) and any extension's, each
   given the tool as `record` and `%{actor:, site_id:, origin:}`.
@@ -55,6 +60,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
+  alias MishkaAutomationWeb.Hub.ToolTry
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
   alias MishkaAutomationWeb.Settings.Frame
@@ -73,12 +79,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     new_socket =
       socket
       |> assign(page_title: gettext("Tool"), site_id: user.site_id, site: site(user))
-      |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil)
+      |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
       |> assign(use: Use.none(), used: %{workflows: [], count: 0}, calls: [], use_of: nil)
       |> Ask.attach()
       |> Windows.attach()
       |> Toast.attach()
-      |> LivePage.follow(&(StandIns.topics(&1) ++ Topics.tool_calls(&1)))
+      |> LivePage.follow(&(StandIns.topics(&1) ++ Topics.tool_calls(&1) ++ Topics.hub_calls(&1)))
 
     {:ok, new_socket}
   end
@@ -172,8 +178,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp read_use(name, site_id) do
     with {:ok, numbers} <- Use.numbers(name, site_id),
          {:ok, used} <- Use.used_by(name, site_id),
-         {:ok, calls} <- Use.calls(name, site_id) do
-      %{name: name, use: numbers, used: used, calls: calls}
+         {:ok, calls} <- Use.calls(name, site_id),
+         {:ok, hub_calls} <- Use.hub_calls(name, site_id) do
+      %{name: name, use: numbers, used: used, calls: Use.merged(calls, hub_calls)}
     end
   end
 
@@ -204,8 +211,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   ## What the person presses
 
   @impl true
-  def handle_event("try", _params, socket),
+  def handle_event("try", _params, %{assigns: %{tool: %{risk: :read}}} = socket),
     do: {:noreply, push_navigate(socket, to: Routes.hub_path(try: socket.assigns.tool.name))}
+
+  def handle_event("try", _params, socket),
+    do: {:noreply, socket |> assign(:trying?, true) |> Windows.open(ToolTry.id())}
 
   def handle_event("change_policy", _params, %{assigns: %{tab: "policy"}} = socket),
     do: {:noreply, Toast.push(socket, :info, gettext("Pick one of the three cards below."))}
@@ -575,9 +585,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       </Components.read_state>
       <.policy :if={@tab == "policy"} tool={@tool} policy={@policy} site={@site} />
 
+      <.live_component
+        :if={@trying? and @tool}
+        module={ToolTry}
+        id="tool-try"
+        tool={@tool}
+        actor={@current_user}
+        site_id={@site_id}
+      />
+
       <Windows.drawer
         id="tool-call-drawer"
-        title={(@call && @call.workflow_name) || gettext("Call")}
+        title={(@call && caller_name(@call)) || gettext("Call")}
         sub={@call && gettext("{$name} · {$when}", name: @tool.name, when: clock(@call.at))}
         icon="beaker"
         tone={@call && call_tone(@call.result)}
@@ -586,7 +605,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         <div :if={@call} class="flex flex-col gap-[18px]" data-testid="tool-call">
           <Components.drawer_section title={gettext("The call")}>
             <Components.drawer_rows rows={[
-              {gettext("Workflow"), @call.workflow_name},
+              {gettext("Workflow"), caller_name(@call)},
               {gettext("Run"), run_text(@call)},
               {gettext("Acts as"), acts_as(@call.acts_as)},
               {gettext("Result"), result_text(@call.result)},
@@ -594,6 +613,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               {gettext("Took"), took(@call)}
             ]} />
             <.link
+              :if={@call.run_id}
               navigate={Routes.run_path(@call.run_id)}
               class="mt-2 inline-block text-xs font-bold text-[#4f4bcc] no-underline"
               data-testid="tool-call-run"
@@ -636,8 +656,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp calls_note(false, _policy, use),
     do: gettext("usually answered in {$ms} ms", ms: use.usual_ms)
 
+  defp run_text(%{via: :hub}), do: gettext("through the MCP hub")
   defp run_text(%{run_number: nil}), do: "—"
   defp run_text(%{run_number: number}), do: "##{number}"
+
+  defp caller_name(%{workflow_name: name}) when is_binary(name), do: name
+  defp caller_name(%{via: :hub}), do: gettext("Agent")
+  defp caller_name(_call), do: "—"
 
   defp acts_as(email) when is_binary(email), do: email
   defp acts_as(nil), do: gettext("nobody: no person started its run")
@@ -1059,7 +1084,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             <span class={["min-w-0", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Workflow")}</Components.card_label>
               <span class="block max-w-full truncate text-[12.5px] font-bold text-[#17161a]">
-                {call.workflow_name} <span class="font-medium text-[#6f6d68]">{run_text(call)}</span>
+                {caller_name(call)}
+                <span class="font-medium text-[#6f6d68]" data-testid="tool-call-via">
+                  {run_text(call)}
+                </span>
               </span>
             </span>
             <span class={["min-w-0", Components.card_mode(:cell)]}>
@@ -1087,7 +1115,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             </div>
             <div class="mt-1 text-xs font-medium text-[#6f6d68]">
               {(@calls == [] &&
-                  gettext(~s(No workflow step has called it yet. A "Use a CMS tool" step calls it.))) ||
+                  gettext(
+                    ~s(Nothing has called it yet. A "Use a CMS tool" step or an agent on the MCP hub calls it.)
+                  )) ||
                 gettext("None of its latest calls ended this way. Pick another filter.")}
             </div>
           </div>
@@ -1311,8 +1341,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       </Frame.part>
 
       <Frame.part
-        title={gettext("Kept safe")}
-        sub={gettext("The same for every tool.")}
+        title={gettext("Kept safe by the hub")}
+        sub={gettext("What holds for every call of it, from a workflow or an agent.")}
         class="col-span-5 max-[980px]:col-span-1"
         testid="tool-safe"
       >
@@ -1342,6 +1372,39 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             note={gettext("It worked only when {$checks} pass", checks: checks(@tool.checks))}
             tone={:ok}
           />
+          <.safe
+            :if={@tool.risk != :read}
+            title={gettext("A read-only key cannot call it")}
+            note={gettext("The hub offers a change only to a key or an agent that may change things")}
+            tone={:ok}
+            testid="tool-safe-read-only"
+          />
+          <.safe
+            :if={@tool.risk == :read}
+            title={gettext("A read-only key may call it")}
+            note={gettext("It only reads, so every key of a group that holds it finds it")}
+            tone={:mute}
+            testid="tool-safe-read-only"
+          />
+          <.safe
+            :if={@policy == :ask}
+            title={gettext("Ask first holds an agent's call for a person")}
+            note={
+              gettext(
+                "A card goes to the caller's person in Decisions; the call runs once they say yes"
+              )
+            }
+            tone={:ok}
+            testid="tool-safe-ask"
+          />
+          <.safe
+            title={gettext("Every call is kept in the hub's call log")}
+            note={
+              gettext("With who called it and how it ended; secrets are hidden before it is kept")
+            }
+            tone={:ok}
+            testid="tool-safe-log"
+          />
         </div>
       </Frame.part>
     </div>
@@ -1351,10 +1414,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:title, :string, required: true)
   attr(:note, :string, required: true)
   attr(:tone, :atom, required: true)
+  attr(:testid, :string, default: nil)
 
   defp safe(assigns) do
     ~H"""
-    <div class="flex items-start gap-2.5 border-t border-[#f0efea] py-2.5">
+    <div class="flex items-start gap-2.5 border-t border-[#f0efea] py-2.5" data-testid={@testid}>
       <span class="pt-1"><Components.dot tone={@tone} /></span>
       <span class="min-w-0">
         <span class="block text-[12.5px] font-bold text-[#17161a]">{@title}</span>

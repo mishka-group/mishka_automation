@@ -284,6 +284,59 @@ defmodule MishkaAutomation.Tools.Use do
     end
   end
 
+  @doc """
+  The latest calls agents made of the tool `name` through the MCP hub on `site_id`
+  (`MishkaAutomation.HubCall`), newest first, at most `per/0`, in the shape of `calls/2`: the
+  client's name stands where a workflow's would (`workflow_name`, nil for none), with no run
+  (`run_id` and `run_number` nil) and `via: :hub`. One query.
+  """
+  @spec hub_calls(String.t(), String.t() | nil) :: {:ok, [map()]} | {:error, term()}
+  def hub_calls(_name, nil), do: {:ok, []}
+
+  def hub_calls(name, site_id) do
+    MishkaAutomation.HubCall
+    |> Ash.Query.filter(tool == ^name)
+    |> Ash.Query.select([:id, :inserted_at, :outcome, :ms, :args, :answer, :card_id, :user_id])
+    |> Ash.Query.load(client: [:name], user: [:email])
+    |> Ash.Query.sort(inserted_at: :desc)
+    |> Ash.Query.limit(@per)
+    |> Ash.read(tenant: site_id, authorize?: false)
+    |> case do
+      {:ok, hub_calls} -> {:ok, Enum.map(hub_calls, &hub_call/1)}
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc "The calls of `calls/2` and `hub_calls/2` together, newest first, at most `per/0`."
+  @spec merged([map()], [map()]) :: [map()]
+  def merged(steps, hub),
+    do: (steps ++ hub) |> Enum.sort_by(& &1.at, {:desc, DateTime}) |> Enum.take(@per)
+
+  defp hub_call(hub_call) do
+    %{
+      id: hub_call.id,
+      at: hub_call.inserted_at,
+      via: :hub,
+      workflow_id: nil,
+      workflow_name: client_name(hub_call.client),
+      run_id: nil,
+      run_number: nil,
+      acts_as: hub_call.user && hub_call.user.email,
+      result: hub_result(hub_call.outcome),
+      asked?: not is_nil(hub_call.card_id),
+      ms: hub_call.ms,
+      sent: pretty(hub_call.args),
+      back: pretty(hub_call.answer)
+    }
+  end
+
+  defp client_name(%{name: name}) when is_binary(name), do: name
+  defp client_name(_none), do: nil
+
+  defp hub_result(:ok), do: :answered
+  defp hub_result(:asked), do: :asked
+  defp hub_result(_refused_or_failed), do: :refused
+
   defp call(step_run) do
     %{
       id: step_run.id,
@@ -296,6 +349,7 @@ defmodule MishkaAutomation.Tools.Use do
       result: result(step_run.state),
       asked?: step_run.asked? == true,
       ms: took(step_run),
+      via: :workflow,
       sent: pretty(get_in(step_run.input || %{}, ["settings"])),
       back: pretty(step_run.error || step_run.output)
     }

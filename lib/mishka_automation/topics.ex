@@ -174,6 +174,10 @@ defmodule MishkaAutomation.Topics do
   @spec connection_calls(String.t()) :: [String.t()]
   def connection_calls(connection_id), do: ["automation:connection_call:#{connection_id}"]
 
+  @doc "The calls through the site's MCP hub (`MishkaAutomation.HubCall`), each made or changed. `nil` is every site's."
+  @spec hub_calls(String.t() | nil) :: [String.t()]
+  def hub_calls(site_id), do: site(site_id, "automation:hub_call", ~w(created updated))
+
   @doc "The calls of the site's \"Use a CMS tool\" steps, each made or changed (`MishkaAutomation.Tools.Use`)."
   @spec tool_calls(String.t() | nil) :: [String.t()]
   def tool_calls(site_id), do: site(site_id, "automation:step_run", ["tool_called"])
