@@ -56,11 +56,12 @@ defmodule MishkaAutomation.Hub.Servers.OAuthSignIn do
 
   @doc """
   Ends a sign-in in progress with what the authorization server sent back (`code`, `state`): the
-  person's tokens are kept and `{:ok, server}` names the server; a state of no sign-in of `user`
-  is `{:error, :unknown_state}`.
+  person's tokens are kept and `{:ok, server}` names the server; a state of no sign-in of `user`,
+  or one over #{2048} letters (no query is made for it), is `{:error, :unknown_state}`.
   """
   @spec finish(map(), struct()) :: {:ok, struct()} | {:error, term()}
-  def finish(%{"state" => state} = params, user) when is_binary(state) do
+  def finish(%{"state" => state} = params, user)
+      when is_binary(state) and byte_size(state) <= 2048 do
     with {:ok, sign_in} <- pending_row(state),
          true <- sign_in.user_id == user.id || {:error, :unknown_state},
          {:ok, server} <-

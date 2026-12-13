@@ -208,6 +208,19 @@ defmodule MishkaAutomation.Hub.ServersTest do
       assert why =~ "tool is a JSON object."
     end
 
+    test "a sign-in's way back with a state over 2048 letters is unknown, and nothing is read",
+         ctx do
+      state = String.duplicate("s", 2049)
+
+      {answer, read} =
+        queries(fn ->
+          MishkaAutomation.Hub.Servers.OAuthSignIn.finish(%{"state" => state}, ctx.admin)
+        end)
+
+      assert answer == {:error, :unknown_state}
+      assert read == []
+    end
+
     test "structured data over its bounds is left out with a line that says so" do
       server = %{shorten_after: 1000, prefix: "issues", name: "Issues"}
       deep = Enum.reduce(1..40, 1, fn _level, inner -> %{"a" => inner} end)
