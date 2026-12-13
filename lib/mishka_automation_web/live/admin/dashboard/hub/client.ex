@@ -18,8 +18,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       read only (a master's choice) and calls a minute, with a reason; the next call uses it.
     * Rotate the key asks first, then gives it a new key shown once in a drawer; the old key stops
       at once. Closing the drawer drops the key from the page.
-    * Revoke asks why (a reason is needed), then ends the client for good: its next call is
-      refused, its calls stay in the log.
+    * Revoke (a key) asks why (a reason is needed), then ends the client for good: its next call
+      is refused, its calls stay in the log.
+    * End the sign-in (an agent) asks first, then ends it the same way: its OAuth tokens are
+      revoked (`MishkaAutomation.Resources.Changes.HubEndSignIn`), so there is no Undo.
+    * Let it connect again (a revoked client): a revoked client is never brought back, so a key
+      opens the New access key window filled from it (`MishkaAutomationWeb.Hub.KeyWindow`) and,
+      once the new key is shown and saved, its page; an agent is told its person signs in again.
 
   A site admin opens their site's clients (a person who holds only the keys area, their own); a
   master any site's. Another site's client, a wrong id or one removed reads as "not here".
@@ -47,7 +52,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
   alias MishkaAutomation.{HubCall, HubClient, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.Cells
+  alias MishkaAutomationWeb.Hub.{Cells, KeyWindow}
+  alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.{AsyncResult, JS}
@@ -62,6 +68,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       socket
       |> assign(page_title: gettext("Hub client"), id: id, origin: "", params: %{})
       |> assign(numbers: AsyncResult.loading(), new_key: nil, scoping?: false, form_round: 0)
+      |> assign(making_key?: false)
       |> assign(call: nil)
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
@@ -164,6 +171,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         {:ok, rotated} ->
           socket
           |> assign(:new_key, %{
+            id: rotated.id,
             name: rotated.name,
             token: rotated.__metadata__[:token],
             address: Facts.address(socket.assigns.origin, rotated.group)
@@ -210,11 +218,46 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     {:noreply, new_socket}
   end
 
+  def handle_event(
+        "hub_do_end_sign_in",
+        _params,
+        %{assigns: %{client: %HubClient{kind: :agent} = client}} = socket
+      ) do
+    why = Localized.plain("default", gettext_noop("The sign-in was ended on the hub page"))
+
+    result =
+      client
+      |> Ash.Changeset.for_update(:revoke, %{why: why},
+        actor: socket.assigns.current_user,
+        tenant: client.site_id
+      )
+      |> Ash.update()
+
+    new_socket =
+      case result do
+        {:ok, ended} ->
+          socket
+          |> load()
+          |> Toast.push(
+            :ok,
+            gettext("The sign-in of \"{$name}\" ended. Its next call is refused.",
+              name: ended.name
+            )
+          )
+
+        {:error, _error} ->
+          Toast.push(socket, :error, gettext("The sign-in could not be ended."))
+      end
+
+    {:noreply, new_socket}
+  end
+
   def handle_event("hub_key_done", _params, socket) do
     new_socket =
       socket
       |> assign(:new_key, nil)
       |> Windows.close(@key_drawer)
+      |> to_new_client(socket.assigns.new_key)
 
     {:noreply, new_socket}
   end
@@ -249,6 +292,31 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       |> assign(:scoping?, false)
       |> load()
       |> Toast.push(:ok, gettext("Its access is changed. Its next call uses it."))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_saved, :create, %HubClient{} = made}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(KeyWindow.id())
+      |> assign(:making_key?, false)
+      |> assign(:new_key, %{
+        id: made.id,
+        name: made.name,
+        token: made.__metadata__[:token],
+        address: Facts.address(socket.assigns.origin, made.group)
+      })
+      |> Windows.open(@key_drawer, :drawer)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, HubClient}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(KeyWindow.id())
+      |> assign(:making_key?, false)
 
     {:noreply, new_socket}
   end
@@ -361,6 +429,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
       </RecordPage.frame>
 
       <.scope_window :if={@scoping?} round={@form_round} user={@current_user} client={@client} />
+      <KeyWindow.window
+        :if={@making_key?}
+        round={@form_round}
+        user={@current_user}
+        defaults={KeyWindow.from(@client)}
+      />
 
       <UIAdapter.drawer
         id="hub-key-drawer"
@@ -433,6 +507,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   end
 
   defp path(client), do: Routes.hub_client_path(client.id)
+
+  # A key made by "Let it connect again" is another client: once it is saved, its own page opens.
+  defp to_new_client(%{assigns: %{client: %{id: id}}} = socket, %{id: new_id})
+       when new_id != id,
+       do: push_navigate(socket, to: Routes.hub_client_path(new_id))
+
+  defp to_new_client(socket, _new_key), do: socket
 
   defp pill(:connected), do: "bg-[#edf7f1] text-[#177a53]"
   defp pill(:idle), do: "bg-[#f2f1ec] text-[#5c5a54]"

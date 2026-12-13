@@ -38,8 +38,9 @@ defmodule MishkaAutomation.Hooks.HubPage do
     * `:tab`: `overview` (10), `tools` (15, "What it may call", `MishkaAutomationWeb.Hub.ClientTools`),
       `calls` (20) and `key` (30), each given the client as `record`
       and `%{actor:, site_id:, record:}` as its context;
-    * `:header_action`: `change_scope` (10, the hub's manage area), `rotate` (20, a live key) and
-      `revoke` (30, a live client), each shown only when it can run.
+    * `:header_action`: `change_scope` (10, the hub's manage area), `rotate` (20, a live key),
+      `revoke` (30, a live key), `end_sign_in` (30, a live agent) and `connect_again` (40, a
+      revoked client), each shown only when it can run.
 
   One person of People (`automation.person`, `MishkaAutomation.Events.person_page/0`, #176, #182):
 
@@ -270,8 +271,25 @@ defmodule MishkaAutomation.Hooks.HubPage do
         order: 30,
         icon: "stop",
         tone: :danger,
-        shown?: {__MODULE__, :live?},
+        shown?: {__MODULE__, :live_key?},
         handle: {Actions, :ask_revoke}
+      },
+      %{
+        key: "end_sign_in",
+        label: gettext_noop("End the sign-in"),
+        order: 30,
+        icon: "stop",
+        tone: :danger,
+        shown?: {__MODULE__, :live_agent?},
+        handle: {Actions, :ask_end_agent}
+      },
+      %{
+        key: "connect_again",
+        label: gettext_noop("Let it connect again"),
+        order: 40,
+        icon: "refresh",
+        shown?: {__MODULE__, :revoked?},
+        handle: {Actions, :connect_again}
       }
     ]
   end
@@ -411,4 +429,14 @@ defmodule MishkaAutomation.Hooks.HubPage do
   @spec live_key?(map()) :: boolean()
   def live_key?(%{record: %{kind: :key, revoked_at: nil}}), do: true
   def live_key?(_context), do: false
+
+  @doc "Whether the page's client is an agent's sign-in that is not ended: it can be ended."
+  @spec live_agent?(map()) :: boolean()
+  def live_agent?(%{record: %{kind: :agent, revoked_at: nil}}), do: true
+  def live_agent?(_context), do: false
+
+  @doc "Whether the page's client is revoked: it may connect again as a new client."
+  @spec revoked?(map()) :: boolean()
+  def revoked?(%{record: %{revoked_at: %DateTime{}}}), do: true
+  def revoked?(_context), do: false
 end

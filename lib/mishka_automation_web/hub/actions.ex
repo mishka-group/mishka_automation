@@ -14,7 +14,9 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   One client (#67): `change_scope/2` opens the "Change its access" window
   (`MishkaAutomation.Hub.Page.ScopeForm`), `ask_rotate/2` asks before it gives the key a new one
-  (the page's `hub_do_rotate`), `ask_revoke/2` asks why before it ends the client for good (the
+  (the page's `hub_do_rotate`), `ask_end_agent/2` asks before an agent's sign-in ends
+  (`hub_do_end_sign_in`), `connect_again/2` opens a key made afresh from a revoked one,
+  `ask_revoke/2` asks why before it ends the client for good (the
   page's `hub_do_revoke`).
 
   One person's Agent access (#176, #182): `person_access/2` answers the part's presses, asking
@@ -121,6 +123,48 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
     Ask.ask(socket, confirm, client, "hub_do_revoke", %{"id" => client.id})
   end
+
+  @doc """
+  Asks before the agent's sign-in is ended (#182): its tokens are revoked, so it cannot be undone;
+  the agent signs in again to connect (the page's `hub_do_end_sign_in`).
+  """
+  @spec ask_end_agent(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_end_agent(%{assigns: %{client: client}} = socket, _params) do
+    confirm = [
+      title: gettext("End the sign-in of \"{$name}\"?", name: client.name),
+      body:
+        gettext(
+          "The agent stops at once and its tokens are revoked, so it cannot be undone. It connects again only when its person signs in from it again."
+        ),
+      tone: :danger,
+      confirm_label: gettext("End it")
+    ]
+
+    Ask.ask(socket, confirm, client, "hub_do_end_sign_in", %{"id" => client.id})
+  end
+
+  @doc """
+  Lets a revoked client connect again (#182). A revoked client is never brought back: a key opens
+  the New access key window filled from it (`MishkaAutomationWeb.Hub.KeyWindow.from/1`); an agent
+  is told that its person signs in again from the agent.
+  """
+  @spec connect_again(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def connect_again(%{assigns: %{client: %{kind: :key}}} = socket, _params) do
+    socket
+    |> assign(:making_key?, true)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(MishkaAutomationWeb.Hub.KeyWindow.id())
+  end
+
+  def connect_again(socket, _params),
+    do:
+      Toast.push(
+        socket,
+        :info,
+        gettext(
+          "An ended sign-in is not brought back. The agent connects again when its person signs in again from the agent."
+        )
+      )
 
   @doc "Sends the person to sign in at the page's server with their own account."
   @spec sign_in(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()

@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient, HubServer, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Cells, Sections}
+  alias MishkaAutomationWeb.Hub.{Cells, KeyWindow, Sections}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
@@ -369,11 +369,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         </div>
       </div>
 
-      <.key_window
+      <KeyWindow.window
         :if={@making_key?}
         round={@form_round}
         user={@current_user}
-        site_id={@current_user.site_id}
+        defaults={KeyWindow.defaults(@current_user.site_id)}
       />
 
       <.server_window
@@ -480,59 +480,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   attr(:user, :map, required: true)
   attr(:site_id, :string, default: nil)
 
-  defp key_window(assigns) do
-    assigns =
-      assigns
-      |> assign(:form_id, "hub-key-form-#{assigns.round}")
-      |> assign(:resource, HubClient)
-      |> assign(:defaults, key_defaults(assigns.site_id))
-
-    ~H"""
-    <UIAdapter.window
-      id="hub-key-window"
-      icon="key"
-      title={gettext("New access key")}
-      sub={
-        gettext("For a script or CI. It acts as a person, with at most that person's permissions.")
-      }
-      request_close={Windows.ask_close("hub-key-window")}
-      class="sm:w-[min(680px,calc(100vw-48px))]"
-    >
-      <.live_component
-        module={MishkaGervaz.Form.Web.Live}
-        id={@form_id}
-        resource={@resource}
-        current_user={@user}
-        submit={:external}
-        defaults={@defaults}
-        notify_dirty
-      />
-      <:footer>
-        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
-          {gettext(
-            "The key is shown once, right after this. Only its first letters can be seen later."
-          )}
-        </span>
-        <Components.action_button phx-click={Windows.ask_close("hub-key-window")}>
-          {gettext("Cancel")}
-        </Components.action_button>
-        <Components.action_button
-          variant={:primary}
-          type="submit"
-          form={@form_id <> "-form"}
-          data-testid="hub-key-save"
-        >
-          {gettext("Make the key")}
-        </Components.action_button>
-      </:footer>
-    </UIAdapter.window>
-    """
-  end
-
-  attr(:round, :integer, required: true)
-  attr(:user, :map, required: true)
-  attr(:site_id, :string, default: nil)
-
   defp server_window(assigns) do
     assigns =
       assigns
@@ -581,11 +528,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     </UIAdapter.window>
     """
   end
-
-  defp key_defaults(nil), do: %{group: "read", calls_a_minute: 60, ends_in_days: "90"}
-
-  defp key_defaults(site_id),
-    do: %{site_id: site_id, group: "read", calls_a_minute: 60, ends_in_days: "90"}
 
   attr(:drawer, :any, required: true)
   attr(:hub, AsyncResult, required: true)
