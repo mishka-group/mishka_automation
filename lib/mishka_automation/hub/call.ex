@@ -157,6 +157,7 @@ defmodule MishkaAutomation.Hub.Call do
     Catalog,
     DoorInput,
     DryRun,
+    Limits,
     Open,
     OpenLog,
     Rules,
@@ -697,7 +698,7 @@ defmodule MishkaAutomation.Hub.Call do
     tool
     |> Tool.ash_tool(args["fields"])
     |> AshAi.Tools.execute(bounded(action, sited), context)
-    |> decoded()
+    |> decoded(Limits.secret_fields(tool.resource))
     |> shaped(action, tool, args)
   end
 
@@ -813,8 +814,23 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  defp decoded({:ok, json, raw}) when is_binary(json), do: {:ok, JSON.decode!(json), raw}
-  defp decoded(other), do: other
+  # The answer as data, with no sensitive field of the resource in it, however the action
+  # answered it.
+  defp decoded({:ok, json, raw}, secret) when is_binary(json),
+    do: {:ok, json |> JSON.decode!() |> unsecret(secret), raw}
+
+  defp decoded(other, _secret), do: other
+
+  defp unsecret(answer, []), do: answer
+
+  defp unsecret(answers, secret) when is_list(answers),
+    do: Enum.map(answers, &unsecret(&1, secret))
+
+  defp unsecret(%{"results" => results} = page, secret),
+    do: %{page | "results" => unsecret(results, secret)}
+
+  defp unsecret(%{} = record, secret), do: Map.drop(record, secret)
+  defp unsecret(value, _secret), do: value
 
   defp bounded(%{type: :read, pagination: false}, args),
     do: Map.put(args, "limit", limit(args["limit"]) + 1)

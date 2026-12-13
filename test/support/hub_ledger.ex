@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
   `:master_archive` has no site twin, so only a master reaches it; `:touch` has no master twin,
   so a master runs it as a site user would, and it keeps the `site_id` of the actor that ran it, as
   an extension that reads `actor.site_id` sees it. Site users need the project permission.
+  `secret` is sensitive: a call may write it and nothing an agent reads ever holds it (#201).
   `note` is a master's alone (a field policy): anyone else reads it as a forbidden field.
   """
   use Ash.Resource,
@@ -62,7 +63,7 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
 
     create :create do
       primary? true
-      accept [:title, :status]
+      accept [:title, :status, :secret]
       validate {TenantContext, require_master: false}
       change set_attribute(:made_by, "site")
       description "Writes an entry on the site."
@@ -166,6 +167,7 @@ defmodule MishkaAutomation.Test.HubLedger.Entry do
     attribute :title, :string, allow_nil?: false, public?: true
     attribute :status, :string, default: "draft", public?: true
     attribute :made_by, :string, public?: true
+    attribute :secret, :string, public?: true, sensitive?: true
     attribute :acted_in, :uuid, public?: true
     attribute :note, :string, public?: true
   end

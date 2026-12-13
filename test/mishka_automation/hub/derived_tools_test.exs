@@ -468,6 +468,39 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
     end
   end
 
+  describe "what describe_tool says and a call answers" do
+    test "an input's limits come from Ash and guarded_struct" do
+      redirect = Enum.find(Catalog.tools(), &(&1.name == "runtime:redirect:create"))
+      inputs = Tool.schema(redirect)["properties"]["input"]["properties"]
+
+      assert %{"enum" => [301, 302, 307, 308], "type" => "integer"} = inputs["status"]
+      assert %{"enum" => ["redirect", "rewrite", "gone", "not_found"]} = inputs["kind"]
+      assert %{"maxLength" => 2000, "minLength" => 1} = inputs["from_path"]
+      assert "from_path" in Tool.schema(redirect)["properties"]["input"]["required"]
+    end
+
+    test "a sensitive field is never in a description, an answer or the call log", ctx do
+      create = named(@create)
+      refute Map.has_key?(Tool.schema(create)["properties"]["input"]["properties"], "secret")
+      refute "secret" in Tool.schema(named(@read))["properties"]["fields"]["items"]["enum"]
+
+      hub = hub(ctx.admin, ctx.site)
+
+      %{"id" => id} =
+        answer =
+        hub
+        |> call_tool(@create, %{"input" => %{"title" => "Keeps", "secret" => "s3cr3t-value"}})
+        |> assert_allowed()
+
+      refute Map.has_key?(answer, "secret")
+      assert stored(id).secret == "s3cr3t-value"
+
+      read = hub |> call_tool(@read, %{}) |> assert_allowed()
+      refute inspect(read) =~ "s3cr3t-value"
+      refute inspect(Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)) =~ "s3cr3t-value"
+    end
+  end
+
   describe "a dry run" do
     test "picks the action the call would run, on the site it would run on", ctx do
       master = hub(ctx.master, ctx.site)

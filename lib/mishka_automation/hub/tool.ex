@@ -102,7 +102,7 @@ defmodule MishkaAutomation.Hub.Tool do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Caller, Strict}
+  alias MishkaAutomation.Hub.{Caller, Limits, Strict}
 
   defmodule Options do
     @moduledoc """
@@ -341,7 +341,13 @@ defmodule MishkaAutomation.Hub.Tool do
       select: selected(tool, fields)
     }
 
-  defp selected(_tool, nil), do: nil
+  # With no `fields`, every field a read may answer: a sensitive one never.
+  defp selected(%__MODULE__{} = tool, nil) do
+    case Limits.secret_fields(tool.resource) do
+      [] -> nil
+      _secret -> selected(tool, Enum.map(field_names(tool), &Atom.to_string/1))
+    end
+  end
 
   defp selected(tool, fields) do
     allowed = Map.new(field_names(tool), &{Atom.to_string(&1), &1})
@@ -350,15 +356,20 @@ defmodule MishkaAutomation.Hub.Tool do
 
   @doc """
   The names a read of `tool` answers and takes in `fields`: the public attributes of its
-  resource, in their order. Empty for a tool that does not read, or of an outside server. No query.
+  resource that are not sensitive, in their order. Empty for a tool that does not read, or of an
+  outside server. No query.
   """
   @spec field_names(t()) :: [atom()]
   def field_names(%__MODULE__{server_id: server_id}) when is_binary(server_id), do: []
 
   def field_names(%__MODULE__{resource: resource, action: action}) do
     case Ash.Resource.Info.action(resource, action) do
-      %{type: :read} -> resource |> Ash.Resource.Info.public_attributes() |> Enum.map(& &1.name)
-      _not_a_read -> []
+      %{type: :read} ->
+        for %{sensitive?: false, name: name} <- Ash.Resource.Info.public_attributes(resource),
+            do: name
+
+      _not_a_read ->
+        []
     end
   end
 
@@ -487,6 +498,7 @@ defmodule MishkaAutomation.Hub.Tool do
 
     schema
     |> without(hidden(tool))
+    |> Limits.put(tool.resource, tool.action)
     |> with_fields(tool)
     |> with_site(tool)
   end
