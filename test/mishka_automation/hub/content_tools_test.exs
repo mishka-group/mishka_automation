@@ -7,13 +7,16 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
   The CMS's own content on the hub (#178, #179): the core runtime's and the page builder's
   operations are in the `content` group, their reads in `read`, all of them in `all`, and each
   call runs as the caller: a site admin and a master on the key's site work, a user of another
-  site reads nothing of it and changes nothing. A builder change through the hub is a draft
-  with the agent's name in History, and its undo puts the draft back byte for byte.
+  site reads nothing of it and changes nothing. Every runtime write the core declares runs through
+  the door for a site admin and a master, and for nobody of another site. A builder change through
+  the hub is a draft with the agent's name in History, and its undo puts the draft back byte for
+  byte; a site admin's own write key saves a template and edits their page, a read-only key does
+  neither, and no key reaches another site.
   """
   # The settings cache is the node's, and the builder's editor sessions are named processes.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Tool}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
   alias MishkaCmsBuilder.{EditorSession, HistoryEvent}
@@ -24,6 +27,7 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
 
   @moduletag :capture_log
   @pages "admin:dashboard:runtime:page"
+  @keys "admin:dashboard:automation:hub:keys"
 
   setup do
     {:ok, tree} = Tree.parse(~s(<div id="root"><h1>Contact Us</h1><p>Say hello</p></div>))
@@ -78,6 +82,28 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
   end
 
   defp names(caller, group), do: caller |> Catalog.for(group) |> Enum.map(& &1.name)
+
+  defp own_key!(user, site, read_only) do
+    MishkaAutomation.HubClient
+    |> Ash.Changeset.for_create(
+      :issue,
+      %{
+        name: "agent-#{System.unique_integer([:positive])}",
+        group: "content",
+        read_only: read_only
+      },
+      actor: user,
+      tenant: site.id
+    )
+    |> Ash.create!()
+  end
+
+  defp signed_in(site, key) do
+    Plug.Test.conn(:post, "/mcp/content")
+    |> Plug.Conn.assign(:current_site, site)
+    |> Plug.Conn.put_req_header("authorization", "Bearer " <> key.__metadata__.token)
+    |> Auth.caller("content")
+  end
 
   defp ids(answer), do: for(%{"id" => id} <- answer["records"], do: id)
 
@@ -198,6 +224,136 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
         do: assert({:refused, :not_found} = Call.run(caller(stranger, ctx.site.id), name, %{}))
   end
 
+  describe "every runtime write" do
+    @runtime ~w(admin:dashboard:runtime:page admin:dashboard:runtime:layout
+                admin:dashboard:runtime:component admin:dashboard:runtime:redirect)
+
+    defp writes,
+      do:
+        for(
+          %{name: "runtime:" <> _, risk: risk} = tool <- Catalog.tools(),
+          risk != :read,
+          do: tool.name
+        )
+
+    defp inputs(kind) do
+      n = System.unique_integer([:positive])
+      page = "<div><h1>Page #{n}</h1></div>"
+      layout = "<html><head><title>T</title></head><body><%= @content %></body></html>"
+
+      case kind do
+        "page" ->
+          %{
+            "name" => "Page #{n}",
+            "title" => "Page #{n}",
+            "path" => "/hub-#{n}",
+            "template" => page
+          }
+
+        "page_draft" ->
+          %{
+            "name" => "Draft #{n}",
+            "title" => "Draft #{n}",
+            "path" => "/draft-#{n}",
+            "template" => page
+          }
+
+        "layout" ->
+          %{"name" => "Layout #{n}", "path" => "/layout-#{n}", "template" => layout}
+
+        "layout_draft" ->
+          %{"name" => "Layout draft #{n}", "path" => "/ldraft-#{n}", "template" => layout}
+
+        "component" ->
+          %{"name" => "Component #{n}", "template" => "<div>Part #{n}</div>"}
+
+        "redirect" ->
+          %{"from_path" => "/old-#{n}", "to" => "/new-#{n}", "status" => 301}
+      end
+    end
+
+    defp changed("redirect"), do: %{"to" => "/changed"}
+    defp changed("component"), do: %{"description" => "Changed by an agent"}
+    defp changed(_kind), do: %{"description" => "Changed by an agent"}
+
+    defp kind(name), do: name |> String.split(":") |> Enum.at(1)
+
+    # Each write of the catalogue, run through the door as `user` on `site_id`: every create,
+    # then an update of what it made, then a publish of each draft. Answers the ids it made.
+    defp wrote_all!(user, site_id) do
+      hub = caller(user, site_id)
+      names = writes()
+
+      made =
+        for name <- names, String.ends_with?(name, ":create"), into: %{} do
+          kind = kind(name)
+
+          assert {:ok, %{"id" => id}} = Call.run(hub, name, %{"input" => inputs(kind)}),
+                 "#{name} did not run for #{user.email}"
+
+          {kind, id}
+        end
+
+      for name <- names, String.ends_with?(name, ":update") do
+        kind = kind(name)
+
+        assert {:ok, %{"id" => _id}} =
+                 Call.run(hub, name, %{"id" => made[kind], "input" => changed(kind)}),
+               "#{name} did not run for #{user.email}"
+      end
+
+      for name <- names, String.ends_with?(name, ":publish") do
+        assert {:ok, _published} = Call.run(hub, name, %{"id" => made[kind(name)]}),
+               "#{name} did not run for #{user.email}"
+      end
+
+      made
+    end
+
+    setup ctx do
+      for name <- writes(), site_id <- [ctx.site.id, ctx.other.id], do: alone!(ctx, site_id, name)
+      :ok
+    end
+
+    test "the catalogue holds the runtime's writes, each callable", _ctx do
+      names = writes()
+
+      for kind <- ~w(page page_draft layout layout_draft component redirect),
+          action <- ~w(create update),
+          do: assert("runtime:#{kind}:#{action}" in names)
+
+      assert "runtime:page_draft:publish" in names and "runtime:layout_draft:publish" in names
+      assert length(names) >= 13
+    end
+
+    test "a site admin and a master run each on the key's site", ctx do
+      admin = create_user_with_permissions!(@runtime, site_id: ctx.site.id)
+
+      for user <- [admin, ctx.master] do
+        made = wrote_all!(user, ctx.site.id)
+        assert map_size(made) == 6
+      end
+    end
+
+    test "a user of another site changes nothing of this site, on its own key or on this site's",
+         ctx do
+      admin = create_user_with_permissions!(@runtime, site_id: ctx.site.id)
+      made = wrote_all!(admin, ctx.site.id)
+      stranger = create_user_with_permissions!(@runtime, site_id: ctx.other.id)
+
+      for name <- writes(), not String.ends_with?(name, ":create") do
+        kind = kind(name)
+        args = %{"id" => made[kind], "input" => changed(kind)}
+        args = if String.ends_with?(name, ":publish"), do: Map.delete(args, "input"), else: args
+
+        assert {:failed, _sentence} = Call.run(caller(stranger, ctx.other.id), name, args),
+               "#{name} reached another site's record"
+
+        assert {:refused, :not_found} = Call.run(caller(stranger, ctx.site.id), name, args)
+      end
+    end
+  end
+
   describe "the builder" do
     defp read!(caller, page, more \\ %{}) do
       assert {:ok, document} =
@@ -259,6 +415,63 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
 
       assert Ash.get!(Page, ctx.page.id, action: :master_get, authorize?: false).template ==
                ctx.page.template
+    end
+
+    test "a site admin's own write key saves a template and edits their page; a read-only key does neither",
+         ctx do
+      alone!(ctx, ctx.site.id, "builder:template:create")
+      alone!(ctx, ctx.site.id, "builder:document:apply")
+      editor = create_user_with_permissions!([@pages, @keys], site_id: ctx.site.id)
+      writer = own_key!(editor, ctx.site, false)
+      reader = own_key!(editor, ctx.site, true)
+
+      {:ok, hub} = signed_in(ctx.site, writer)
+      refute hub.read_only
+
+      assert {:ok, %{"id" => template_id}} =
+               Call.run(hub, "builder:template:create", %{
+                 "input" => %{
+                   "name" => "Agent hero",
+                   "heex" => "<section>Hi</section>",
+                   "section" => "page"
+                 }
+               })
+
+      assert Ash.get!(MishkaCmsBuilder.Snippet, template_id,
+               authorize?: false,
+               tenant: ctx.site.id
+             ).site_id ==
+               ctx.site.id
+
+      assert {:ok, %{"draft_id" => draft_id}} =
+               heading(hub, ctx.page, read!(hub, ctx.page), "By my agent")
+
+      assert draft(draft_id, editor) =~ "By my agent"
+
+      {:ok, read_only} = signed_in(ctx.site, reader)
+      document = read!(read_only, ctx.page)
+
+      assert {:refused, :not_found} =
+               Call.run(read_only, "builder:template:create", %{
+                 "input" => %{"name" => "Nope", "heex" => "<div>x</div>", "section" => "page"}
+               })
+
+      assert {:refused, :not_found} = heading(read_only, ctx.page, document, "Never")
+    end
+
+    test "a site admin's write key reaches no other site: not its page, and not its address",
+         ctx do
+      alone!(ctx, ctx.site.id, "builder:document:apply")
+      editor = create_user_with_permissions!([@pages, @keys], site_id: ctx.site.id)
+      writer = own_key!(editor, ctx.site, false)
+
+      {:ok, hub} = signed_in(ctx.site, writer)
+      document = read!(caller(ctx.stranger, ctx.other.id), ctx.theirs)
+      assert {:failed, _sentence} = heading(hub, ctx.theirs, document, "Taken")
+      assert {:error, :unauthorized} = signed_in(ctx.other, writer)
+
+      assert Ash.get!(Page, ctx.theirs.id, action: :master_get, authorize?: false).template ==
+               ctx.theirs.template
     end
 
     test "a user of another site cannot read or change the page", ctx do
