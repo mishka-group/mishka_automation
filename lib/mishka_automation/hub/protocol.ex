@@ -5,10 +5,15 @@
 defmodule MishkaAutomation.Hub.Protocol do
   @moduledoc """
   How the MCP hub speaks to an agent once `MishkaAutomation.Hub.Auth` knows who it is: one module
-  answers a signed-in request of a group. Today it is `MishkaAutomation.Hub.Protocol.AshAi`, Ash
-  AI's MCP server in search mode (ADR 0021); another protocol (a group's full tool list, #185)
-  is one more module, picked by the group's `mode`, and every call it makes still passes
-  `MishkaAutomation.Hub.Call`.
+  answers a signed-in request of a group, picked by the group's `mode`:
+
+    * `:search`: `MishkaAutomation.Hub.Protocol.AshAi`, Ash AI's MCP server with the fixed tools
+      only (ADR 0021);
+    * `:full`: `MishkaAutomation.Hub.Protocol.Full`, the same server with the caller's own tools
+      added to its list (#185).
+
+  Every call either makes still passes `MishkaAutomation.Hub.Call`. Another library can stand
+  behind this behaviour later without touching the door.
   """
 
   alias MishkaAutomation.Hub.{Caller, Group}
@@ -18,5 +23,6 @@ defmodule MishkaAutomation.Hub.Protocol do
 
   @doc "The protocol that answers `group`."
   @spec for(Group.t()) :: module()
+  def for(%Group{mode: :full}), do: MishkaAutomation.Hub.Protocol.Full
   def for(%Group{}), do: MishkaAutomation.Hub.Protocol.AshAi
 end

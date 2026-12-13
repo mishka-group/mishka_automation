@@ -11,24 +11,31 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       Facts.read(user, site_id, "https://example.com")
       #=> {:ok, %{address: "https://example.com/mcp/all", tools: 64, sources: 5, numbers: %{…}, …}}
 
-  `read/3` is four queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`),
-  two counts of the clients the reader may see and one read of the outside servers (a count on
-  All sites); the catalogue is in memory, from the installed extensions. `tools` and `sources`
-  count what the Library counts (`MishkaAutomation.Hub.Catalog.count/1`): the tools that can be
-  called, the site's outside servers' among them. A master on All sites (`site_id` nil) has no day's
-  numbers: they are per site.
+  `read/3` is five queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`),
+  two counts of the clients the reader may see, one read of the outside servers (a count on All
+  sites) and the full groups' read of them as the reader (none on All sites); the catalogue is in
+  memory, from the installed extensions. `tools` and `sources` count what the Library counts
+  (`MishkaAutomation.Hub.Catalog.count/1`): the tools that can be called, the site's outside
+  servers' among them. A master on All sites (`site_id` nil) has no day's numbers: they are per
+  site.
 
   ## What the tool list costs a model
 
   A group's cost is an estimate, about a quarter of the bytes of what the hub hands a model for it:
   in `:search` mode the fixed tools of the door (`MishkaAutomation.HubDoor`), which never grow; in
-  `:full` mode every tool it holds, by name and summary. The page says it is an estimate.
+  `:full` mode the very definitions `tools/list` adds for the person on the page (name,
+  description and input schema, `MishkaAutomation.Hub.Protocol.Full.definitions/1`), as a key of
+  theirs that may change things would get them; on All sites every tool the group holds. The
+  page says it is an estimate. The full groups add one read of the site's outside servers for
+  them all (`MishkaAutomation.Hub.Catalog.for_each/2`).
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Catalog, Group, Numbers, Servers}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Servers}
+  alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.{HubClient, HubServer}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   @outside_fields [:id, :site_id, :name, :prefix, :group, :first_rule, :tools]
   @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
@@ -77,7 +84,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          tools: counted.tools,
          sources: counted.sources,
          server_rows: server_rows,
-         groups: groups(tools),
+         groups: groups(tools, page_caller(actor, site_id)),
          workflow_tools: workflow_tools(tools),
          numbers: numbers,
          connected: clients.connected,
@@ -149,14 +156,19 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @spec command(String.t()) :: String.t()
   def command(address), do: "claude mcp add --transport http mishka " <> address
 
-  @doc "Every tool group with its tools and the estimated cost of its list (see the moduledoc)."
-  @spec groups([MishkaAutomation.Hub.Tool.t()]) :: [group()]
-  def groups(tools \\ Catalog.tools()) do
+  @doc """
+  Every tool group with its tools and the estimated cost of its list (see the moduledoc); a full
+  group's cost as `caller` would be handed it, every tool it holds when there is no caller.
+  """
+  @spec groups([MishkaAutomation.Hub.Tool.t()], Caller.t() | nil) :: [group()]
+  def groups(tools \\ Catalog.tools(), caller \\ nil) do
     door = door_bytes()
+    groups = Catalog.groups()
+    listed = listed(groups, caller)
 
-    for %Group{} = group <- Catalog.groups() do
+    for %Group{} = group <- groups do
       held = Enum.filter(tools, &Group.holds?(group, &1))
-      tokens = tokens(group.mode, held, door)
+      tokens = tokens(group.mode, Map.get(listed, group.key, held), door)
 
       %{
         key: group.key,
@@ -198,13 +210,33 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   defp tokens(:search, _held, door), do: max(div(door, 4), 1)
 
-  defp tokens(:full, held, _door) do
-    held
-    |> Enum.map(&%{name: &1.name, description: &1.summary || ""})
+  defp tokens(:full, tools, _door) do
+    tools
+    |> Full.definitions()
     |> JSON.encode!()
     |> byte_size()
     |> div(4)
     |> max(1)
+  end
+
+  # The tools each full group hands `caller`, with one read of the outside servers for them all.
+  defp listed(_groups, nil), do: %{}
+
+  defp listed(groups, caller),
+    do: Catalog.for_each(caller, for(%Group{mode: :full, key: key} <- groups, do: key))
+
+  defp page_caller(_actor, nil), do: nil
+
+  defp page_caller(actor, site_id) do
+    case Caller.builder(%{
+           user: AccessPermissions.with_permissions(actor),
+           site_id: site_id,
+           group: "all",
+           read_only: false
+         }) do
+      {:ok, caller} -> caller
+      {:error, _not_a_person} -> nil
+    end
   end
 
   defp door_bytes do

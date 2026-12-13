@@ -7,14 +7,14 @@ defmodule MishkaAutomation.Hooks.HubGroups do
   Automation's own tool groups of the MCP hub, on `"hub:groups"` like any extension's
   (`MishkaAutomation.Hub.Group`):
 
-    * `all`: every tool, for staff;
-    * `read`: every tool that only reads, for staff;
+    * `all`: every tool, for staff, in search mode (too many to list);
+    * `read`: every tool that only reads, for staff, every one listed (`mode: :full`, #185);
     * `content`: the pages, posts and documents of the CMS (the core, Blog, Document and the page
-      builder), for staff;
-    * `dev`: Automation's own tools (workflows, runs, decisions), for staff;
+      builder), for staff, every one listed;
+    * `dev`: Automation's own tools (workflows, runs, decisions), for staff, every one listed;
     * `account`: the tools an extension opens to every signed-in user of a site (their own
       orders, their own downloads), for site users when the site allows them (#176); only the
-      ones that read (`reads_only`), so a buyer's key never changes anything.
+      ones that read (`reads_only`), so a buyer's key never changes anything; in search mode.
 
   Their labels are translated where they are drawn.
   """
@@ -40,18 +40,21 @@ defmodule MishkaAutomation.Hooks.HubGroups do
       },
       %{
         key: "read",
+        mode: :full,
         label: gettext_noop("Read only"),
         summary: gettext_noop("Every tool that only reads."),
         holds: :reads
       },
       %{
         key: "content",
+        mode: :full,
         label: gettext_noop("Content"),
         summary: gettext_noop("Pages, posts and documents."),
         apps: [:mishka_cms_core, :mishka_blog, :mishka_document, :mishka_cms_builder]
       },
       %{
         key: "dev",
+        mode: :full,
         label: gettext_noop("Automation"),
         summary: gettext_noop("Workflows, runs and decisions."),
         apps: [:mishka_automation]

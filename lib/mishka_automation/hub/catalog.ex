@@ -36,7 +36,8 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   ## Telemetry
 
-    * `[:mishka_cms, :automation_hub, :catalog]` after each `for/2`, `find/3` and `describe/3`,
+    * `[:mishka_cms, :automation_hub, :catalog]` after each `for/2` (each group of `for_each/2`),
+      `find/3` and `describe/3`,
       with the measurement `:count` (the tools it answered) and the metadata `:op` (`:for`,
       `:find`, `:describe`), `:group`, `:site_id`, `:client_id` and `:user_id`.
   """
@@ -149,6 +150,19 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   @doc """
+  The tools of each group of `keys` that `caller` may find, by key, as `for/2` answers each: the
+  outside servers are read once for them all (the hub page's cost of each full group).
+  """
+  @spec for_each(Caller.t(), [String.t()]) :: %{String.t() => [Tool.t()]}
+  def for_each(%Caller{} = caller, keys) when is_list(keys) do
+    outside = if Caller.on_own_site?(caller), do: Servers.tools(caller), else: []
+
+    Map.new(keys, fn key ->
+      {key, caller |> offered(key, outside) |> told(:for, caller, key)}
+    end)
+  end
+
+  @doc """
   The tools of the group `key` that `caller` may find whose words match `text`, the best first, at
   most #{@found}: a word of the name counts twice a word of the summary. An empty `text` finds the
   first #{@found} by name.
@@ -181,7 +195,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     {:error, :not_found}
   end
 
-  defp offered(caller, key) do
+  defp offered(caller, key, outside \\ nil) do
     with true <- Caller.on_own_site?(caller),
          %Group{} = group <- group(key),
          true <- group.open_to == :site_user or Caller.staff?(caller) do
@@ -192,7 +206,10 @@ defmodule MishkaAutomation.Hub.Catalog do
         installable: MapSet.new(Extensions.installable(), & &1.app)
       }
 
-      Enum.filter(tools() ++ Servers.tools(caller), &offered?(&1, group, caller, choices))
+      Enum.filter(
+        tools() ++ (outside || Servers.tools(caller)),
+        &offered?(&1, group, caller, choices)
+      )
     else
       _not_here -> []
     end

@@ -8,7 +8,8 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   `MishkaAutomation.HubDoor`'s six fixed tools, however many tools its group holds, or four on a
   site that turned Lua off (no `lua_docs` and `lua_eval`, `MishkaAutomation.Script.enabled?/1`). The caller's person is the actor, the site
   the tenant, and the caller itself is in the context (`:hub_caller`) with the hub facts under
-  `shared.hub`, so each door action knows whom it serves.
+  `shared.hub`, so each door action knows whom it serves. A full group
+  (`MishkaAutomation.Hub.Protocol.Full`) is answered here too, with its own instructions.
   """
 
   @behaviour MishkaAutomation.Hub.Protocol
@@ -41,10 +42,18 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
       actions: [{MishkaAutomation.HubDoor, :*}],
       tools: tools(caller.site_id),
       mcp_name: "Mishka #{group.label}",
-      instructions:
-        "Find a tool with find_tools, read its arguments with describe_tool, run it with call_tool. A tool that asks a person first answers asked; look again with decision_status."
+      instructions: instructions(group)
     )
   end
+
+  # Sent to the agent as it is: no page's isolate marks.
+  defp instructions(%{mode: :full}),
+    do:
+      "Call a tool by its name; a tool that asks a person answers asked, look again with decision_status."
+
+  defp instructions(_search),
+    do:
+      "Find a tool with find_tools, read its arguments with describe_tool, run it with call_tool. A tool that asks a person first answers asked; look again with decision_status."
 
   defp tools(site_id) do
     case MishkaAutomation.Script.enabled?(site_id) do

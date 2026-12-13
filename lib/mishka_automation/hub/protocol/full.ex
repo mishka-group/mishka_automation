@@ -1,0 +1,161 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Protocol.Full do
+  @moduledoc """
+  Full mode (#185): a group whose `mode` is `:full` lists every tool its caller may use, so an
+  agent sees them without a search. It wraps search mode (`MishkaAutomation.Hub.Protocol.AshAi`):
+  Ash AI still answers every message, and the fixed tools stay in the list, so `find_tools` and
+  `decision_status` work as before.
+
+    * `tools/list`: Ash AI answers its fixed tools, and before the answer is sent
+      (`Plug.Conn.register_before_send/2`) the caller's own tools are added
+      (`MishkaAutomation.Hub.Catalog.for/2`), each with its wire name, summary and input schema
+      (`definitions/1`), sorted by name. The list is read again on every request, and Ash AI's
+      `ttlMs` (2026-07-28 revision) tells a client when to read it again, so a tool turned off
+      leaves it without a pushed `notifications/tools/list_changed`.
+    * `tools/call` with a name that is not a fixed tool: the name is looked up in the caller's own
+      list by its wire name, and the message becomes a `call_tool` of the real tool before Ash AI
+      reads it, so the call passes the same door (`MishkaAutomation.Hub.Call.run/4`) with one log
+      row under the real name. A name not in that list goes to the door as it came, which refuses
+      and logs it.
+    * A batch body (2025-03-26 only) is answered as search mode: the fixed tools.
+
+  ## Names on the wire
+
+  A tool's name is written `:` as `__` and `.` as `-` (`wire_name/1`, ADR 0021 point 7), the
+  letters every client takes (`^[a-zA-Z0-9_-]{1,64}$`). The real name is never rebuilt from the
+  wire name: it is found in the caller's own list. A tool whose wire name passes 64 letters, or
+  that two tools share, is left out of the list and stays reachable through `call_tool`.
+
+  ## Queries
+
+  A `tools/list` reads what a `find_tools` reads (the catalogue's outside servers, one query, two
+  when a server needs each person's sign-in), and a `tools/call` by wire name the same once more
+  before the door's own reads.
+  """
+
+  @behaviour MishkaAutomation.Hub.Protocol
+
+  alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.Protocol.AshAi
+
+  @fixed ~w(find_tools describe_tool call_tool decision_status lua_docs lua_eval)
+  @wire ~r/^[a-zA-Z0-9_-]{1,64}$/
+
+  @impl true
+  def handle(conn, %Caller{} = caller, group) do
+    case conn.body_params do
+      %{"method" => "tools/list"} ->
+        conn
+        |> Plug.Conn.register_before_send(&listed(&1, caller))
+        |> AshAi.handle(caller, group)
+
+      %{"method" => "tools/call", "params" => %{"name" => name} = params} = message
+      when is_binary(name) and name not in @fixed ->
+        conn
+        |> called(message, params, real_name(caller, name))
+        |> AshAi.handle(caller, group)
+
+      _batch_or_other ->
+        AshAi.handle(conn, caller, group)
+    end
+  end
+
+  @doc """
+  The list definitions of the tools `caller` may use in the group `key`, as `tools/list` adds
+  them (see `definitions/1`).
+  """
+  @spec definitions(Caller.t(), String.t()) :: [map()]
+  def definitions(%Caller{} = caller, key), do: caller |> Catalog.for(key) |> definitions()
+
+  @doc """
+  The list definitions of `tools`: each `%{"name", "description", "inputSchema"}`, its wire name,
+  its summary (its name when it has none) and `MishkaAutomation.Hub.Tool.schema/1`, sorted by
+  name. A tool whose wire name is not one every client takes, or that two tools share, is left
+  out. The hub page counts the same definitions (`MishkaAutomation.Hub.Page.Facts`).
+  """
+  @spec definitions([Tool.t()]) :: [map()]
+  def definitions(tools) when is_list(tools) do
+    tools
+    |> listable()
+    |> Enum.map(fn {wire, tool} ->
+      %{
+        "name" => wire,
+        "description" => tool.summary || tool.name,
+        "inputSchema" => Tool.schema(tool)
+      }
+    end)
+  end
+
+  @doc """
+  The name of `tool` on the wire: `:` written as `__`, `.` as `-`.
+
+      Full.wire_name(%Hub.Tool{name: "blog:blog_post:read"})  #=> "blog__blog_post__read"
+  """
+  @spec wire_name(Tool.t() | String.t()) :: String.t()
+  def wire_name(%Tool{name: name}), do: wire_name(name)
+
+  def wire_name(name) when is_binary(name),
+    do: name |> String.replace(":", "__") |> String.replace(".", "-")
+
+  defp listable(tools) do
+    tools
+    |> Enum.map(&{wire_name(&1), &1})
+    |> Enum.filter(fn {wire, _tool} -> Regex.match?(@wire, wire) end)
+    |> Enum.group_by(&elem(&1, 0))
+    |> Enum.flat_map(fn
+      {_wire, [one]} -> [one]
+      {_wire, _shared} -> []
+    end)
+    |> Enum.sort_by(&elem(&1, 0))
+  end
+
+  defp real_name(caller, wire) do
+    caller
+    |> Catalog.for(caller.group)
+    |> listable()
+    |> Enum.find_value(wire, fn
+      {^wire, tool} -> tool.name
+      _other -> nil
+    end)
+  end
+
+  defp called(conn, message, params, name) do
+    call =
+      params
+      |> Map.take(["_meta"])
+      |> Map.merge(%{
+        "name" => "call_tool",
+        "arguments" => %{
+          "input" => %{"name" => name, "arguments" => params["arguments"] || %{}}
+        }
+      })
+
+    %{conn | body_params: Map.put(message, "params", call)}
+    |> named(params["name"])
+  end
+
+  # The 2026-07-28 revision asks for an `Mcp-Name` header equal to the body's name: it is moved
+  # with the body when it named the tool the agent called, and left as it came otherwise.
+  defp named(conn, wire) do
+    case Plug.Conn.get_req_header(conn, "mcp-name") do
+      [^wire] -> Plug.Conn.put_req_header(conn, "mcp-name", "call_tool")
+      _none_or_other -> conn
+    end
+  end
+
+  defp listed(%Plug.Conn{status: 200} = conn, caller) do
+    case Jason.decode(IO.iodata_to_binary(conn.resp_body)) do
+      {:ok, %{"result" => %{"tools" => fixed} = result} = answer} when is_list(fixed) ->
+        tools = Enum.sort_by(fixed ++ definitions(caller, caller.group), & &1["name"])
+        %{conn | resp_body: Jason.encode!(%{answer | "result" => %{result | "tools" => tools}})}
+
+      _not_a_list ->
+        conn
+    end
+  end
+
+  defp listed(conn, _caller), do: conn
+end

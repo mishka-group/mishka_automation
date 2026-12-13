@@ -409,6 +409,27 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {String.to_integer(tools), String.to_integer(sources)}
     end
 
+    test "a full group's cost is counted from what tools/list answers the same person", ctx do
+      key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
+
+      wire =
+        build_conn_for_host()
+        |> MishkaAutomation.Test.Hub.call_hub(key.__metadata__.token, "content", "tools/list")
+        |> MishkaAutomation.Test.Hub.hub_answer()
+        |> then(fn {200, %{"tools" => tools}} -> tools end)
+        |> Enum.reject(
+          &(&1["name"] in ~w(call_tool decision_status describe_tool find_tools lua_docs lua_eval))
+        )
+
+      assert wire != []
+
+      {:ok, %{groups: groups}} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      content = Enum.find(groups, &(&1.key == "content"))
+
+      assert content.mode == :full
+      assert content.tokens == max(div(byte_size(JSON.encode!(wire)), 4), 1)
+    end
+
     test "the hub and the Library count the same tools that can be called, from the same sources",
          ctx do
       {:ok, hub, _html} = open_hub(ctx.master_conn)
