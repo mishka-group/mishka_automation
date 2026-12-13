@@ -137,7 +137,7 @@ defmodule MishkaAutomation.HubClientTest do
         HubClient
         |> Ash.Changeset.for_create(
           :master_issue,
-          %{site_id: ctx.site.id, name: "deploy", group: "dev", read_only: false},
+          %{site_id: ctx.site.id, name: "master-deploy", group: "dev", read_only: false},
           actor: ctx.master
         )
         |> Ash.create()
@@ -263,7 +263,7 @@ defmodule MishkaAutomation.HubClientTest do
     test "a person sees their own; the manage area sees the site's; no one sees another site's",
          ctx do
       mine = issue!(ctx.maker, ctx.site)
-      theirs = issue!(ctx.manager, ctx.site)
+      theirs = issue!(ctx.manager, ctx.site, %{name: "theirs"})
       other_manager = create_user_with_permissions!([@manage], site_id: ctx.other.id)
 
       assert [mine.id] == Enum.map(read(ctx.maker, ctx.site), & &1.id)
@@ -368,6 +368,50 @@ defmodule MishkaAutomation.HubClientTest do
                update(client, :change_scope, %{read_only: false, why: "x"}, other_manager)
 
       assert Ash.get!(HubClient, client.id, authorize?: false, tenant: ctx.site.id).read_only
+    end
+  end
+
+  describe "a key's name" do
+    test "is one live key's on a site: the same name again is refused there", ctx do
+      issue!(ctx.maker, ctx.site, %{name: "deploy"})
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :name} = error]}} =
+               issue(ctx.manager, ctx.site, %{name: "deploy"})
+
+      assert Exception.message(error) =~ "A key with this name exists."
+    end
+
+    test "may be another site's, a revoked key's, or an agent's sign-in's", ctx do
+      first = issue!(ctx.maker, ctx.site, %{name: "deploy"})
+      elsewhere = create_user_with_permissions!([@keys], site_id: ctx.other.id)
+
+      assert issue!(elsewhere, ctx.other, %{name: "deploy"}).name == "deploy"
+
+      {:ok, _revoked} = update(first, :revoke, %{why: "laptop lost"}, ctx.maker)
+      assert issue!(ctx.maker, ctx.site, %{name: "deploy"}).name == "deploy"
+
+      assert {:ok, %{kind: :agent}} =
+               HubClient
+               |> Ash.Changeset.for_create(
+                 :sign_in,
+                 %{
+                   name: "deploy",
+                   group: "read",
+                   read_only: true,
+                   sign_in: Ash.UUIDv7.generate(),
+                   oauth_client: "https://agent.example.com/client.json",
+                   user_id: ctx.maker.id,
+                   made_by_id: ctx.maker.id
+                 },
+                 authorize?: false,
+                 tenant: ctx.site.id
+               )
+               |> Ash.create()
+    end
+
+    test "stays a rotated key's own", ctx do
+      client = issue!(ctx.maker, ctx.site, %{name: "deploy"})
+      assert {:ok, %{name: "deploy"}} = update(client, :rotate, %{}, ctx.maker)
     end
   end
 

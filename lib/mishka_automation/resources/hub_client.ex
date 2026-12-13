@@ -14,7 +14,8 @@ defmodule MishkaAutomation.HubClient do
   `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`), shown once: `:issue` and
   `:master_issue` answer it in the record's metadata, `token`. The row keeps only its SHA-256
   digest (`key_hash`, private, unique over every site) and its first 12 letters (`prefix`), so no
-  key can be rebuilt from a stolen row. It ends `ends_in_days` days after it is made (90 unless
+  key can be rebuilt from a stolen row. Its name is one live key's on its site (`:unique_name`):
+  a revoked key leaves its name free, and an agent's sign-in is named apart. It ends `ends_in_days` days after it is made (90 unless
   given, never more than 180), and 14 days before that its maker is told in the bell (the
   `:remind_end` trigger). `:rotate` gives it a new key and the old one stops at once; `:revoke`
   ends it for good, with a reason, and is never undone.
@@ -101,6 +102,8 @@ defmodule MishkaAutomation.HubClient do
   postgres do
     table "mishka_automation_hub_clients"
     repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    identity_wheres_to_sql unique_name: "kind = 'key' AND revoked_at IS NULL"
 
     references do
       reference :site, on_delete: :delete
@@ -451,6 +454,13 @@ defmodule MishkaAutomation.HubClient do
   identities do
     identity :unique_key_hash, [:key_hash], all_tenants?: true
     identity :unique_sign_in, [:sign_in]
+
+    identity :unique_name, [:name] do
+      where expr(kind == :key and is_nil(revoked_at))
+      message "A key with this name exists."
+
+      description "One live key of a name on a site; a revoked key and an agent's sign-in keep theirs."
+    end
   end
 
   @doc "When an agent's sign-in made now ends: in 90 days."
