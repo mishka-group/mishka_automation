@@ -393,4 +393,55 @@ defmodule MishkaAutomationWeb.HubRealTest do
       assert drawer =~ ~r/Tracker 7.?000 tokens/
     end
   end
+
+  describe "a tool group's drawer" do
+    defp open_group(conn, key) do
+      {:ok, view, _html} = open_hub(conn)
+      view |> element("[data-testid=hub-group-#{key}]") |> render_click()
+      render_async(view)
+      view
+    end
+
+    test "a searched group names the door's fixed tools and the servers its tools come from",
+         ctx do
+      {:ok, %{groups: groups}} = Facts.read(ctx.master, ctx.site.id, "http://localhost")
+      all = Enum.find(groups, &(&1.key == "all"))
+      assert all.mode == :search and length(all.sources) > 1
+
+      drawer = ctx.master_conn |> open_group("all") |> text("[data-testid=hub-drawer-group]")
+      door = Facts.door()
+
+      assert door == ~w(find_tools describe_tool call_tool decision_status lua_docs lua_eval)
+      assert drawer =~ "gets #{length(door)} fixed tools (#{Enum.join(door, ", ")})"
+
+      for source <- all.sources do
+        assert drawer =~ ~r/#{source.name} #{source.tools} tools?/
+      end
+    end
+
+    test "who may connect to a group open to site users follows the site's switch", ctx do
+      view = open_group(ctx.site_admin_conn, "account")
+      assert text(view, "[data-testid=hub-drawer-group-who]") =~ "Site users may not"
+
+      {:ok, _} =
+        MishkaCmsCore.Settings.put(MishkaAutomation.Hub.Settings.keys().site_users, true,
+          site_id: ctx.site.id
+        )
+
+      view = open_group(ctx.site_admin_conn, "account")
+
+      assert text(view, "[data-testid=hub-drawer-group-who]") =~
+               "Every signed-in user of the site"
+    end
+
+    test "Clients on it now lists the group's clients that call, and no other group's", ctx do
+      now = DateTime.utc_now()
+      Ash.Seed.update!(ctx.key, %{last_used_at: now})
+      ctx |> hub_key!(name: "dev-key", group: "dev") |> Ash.Seed.update!(%{last_used_at: now})
+
+      view = open_group(ctx.site_admin_conn, "read")
+      assert has_element?(view, "#hub-group-clients-read [data-testid=hub-client-row]", "ci-read")
+      refute has_element?(view, "#hub-group-clients-read [data-testid=hub-client-row]", "dev-key")
+    end
+  end
 end

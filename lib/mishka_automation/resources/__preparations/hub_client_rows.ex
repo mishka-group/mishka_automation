@@ -57,6 +57,13 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   def of_kind(query, "agent"), do: Ash.Query.filter(query, kind == :agent)
   def of_kind(query, _any), do: query
 
+  @doc "`query` kept to the clients of the tool group `key`; no key keeps it as it is."
+  @spec of_group(Ash.Query.t(), String.t() | nil) :: Ash.Query.t()
+  def of_group(query, key) when is_binary(key) and key != "",
+    do: Ash.Query.filter(query, group == ^key)
+
+  def of_group(query, _none), do: query
+
   @counted [connected: "connected", active: "active", revoked: "revoked"]
 
   @doc """

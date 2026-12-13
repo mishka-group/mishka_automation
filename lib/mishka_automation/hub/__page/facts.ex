@@ -78,6 +78,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           mode: :search | :full,
           open_to: :staff | :site_user,
           tools: non_neg_integer(),
+          sources: [%{name: String.t(), tools: pos_integer()}],
           tokens: pos_integer(),
           share: non_neg_integer()
         }
@@ -291,11 +292,27 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         mode: group.mode,
         open_to: group.open_to,
         tools: length(held),
+        sources: sources(held),
         tokens: tokens,
         share: min(100, div(tokens * 100, @context))
       }
     end
   end
+
+  # The servers a group's tools come from, the most tools first: its drawer's "Servers in it".
+  defp sources(tools) do
+    tools
+    |> Enum.frequencies_by(&(&1.source || gettext("Other")))
+    |> Enum.map(fn {name, count} -> %{name: name, tools: count} end)
+    |> Enum.sort_by(&{-&1.tools, &1.name})
+  end
+
+  @doc """
+  The names of the fixed tools of the door (`MishkaAutomation.HubDoor`) that a client of a
+  searched group gets instead of the whole list.
+  """
+  @spec door() :: [String.t()]
+  def door, do: Enum.map(@door, &Atom.to_string/1)
 
   @doc """
   The groups of the hub that hold the tool `name`, each `%{key, label, path, open_to}`, in the

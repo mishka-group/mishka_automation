@@ -38,7 +38,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       outside servers where each person signs in, each with how many did and a link to it; the
       most records a read hands an agent (`MishkaAutomation.Hub.Call.limit/0`) and each outside
       server's own limit.
-    * A tool group opens its drawer: its address with Copy, what it is for and what its list costs.
+    * A tool group opens its drawer: its address with Copy, what it is for (the door's fixed tools by
+      name for a searched group), what its list costs, the servers its tools come from, who may
+      connect (site users only while the site opens the group to them,
+      `MishkaAutomation.Hub.Settings.open_to_site_users?/2`) and its clients connected now.
     * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
     * The servers' All / Inside / Outside are in the address (`servers=out`), and so are the
       Clients card's Connected now / All (`clients=all`): the card shows four clients of its tab,
@@ -74,6 +77,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   alias MishkaAutomation.Hub.Call
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubCall, HubClient, HubServer, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, Sections}
@@ -587,14 +591,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       <Components.drawer_section title={gettext("What it is for")}>
         <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
           {@group.summary}
-          {(@group.mode == :search &&
-              gettext(
-                "A client that connects here gets a few fixed tools (find, describe, call) and searches the {$count} by words.",
-                count: @group.tools
-              )) ||
-            gettext("A client that connects here gets the full list of its {$count} tools.",
-              count: @group.tools
-            )}
+          {group_text(@group)}
         </p>
       </Components.drawer_section>
       <Components.drawer_section title={gettext("What the list costs a model")}>
@@ -606,12 +603,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
              gettext("with every request of the agent")}
         ]} />
       </Components.drawer_section>
+      <Components.drawer_section title={gettext("Servers in it")}>
+        <Components.drawer_rows
+          :if={@group.sources != []}
+          rows={for source <- @group.sources, do: {source.name, tools_text(source.tools)}}
+        />
+        <span :if={@group.sources == []} class="text-[12px] font-medium text-[#6f6d68]">
+          {gettext("No tool of this group is offered to you on this site.")}
+        </span>
+      </Components.drawer_section>
       <Components.drawer_section title={gettext("Who may connect")}>
-        <p class="m-0 text-[12.5px] font-medium text-[#3a382f]">
-          {(@group.open_to == :site_user &&
-              gettext("Every signed-in user of the site, for their own things.")) ||
-            gettext("People who work in this site's admin, and masters.")}
+        <p class="m-0 text-[12.5px] font-medium text-[#3a382f]" data-testid="hub-drawer-group-who">
+          {who_text(@group, @actor.site_id)}
         </p>
+      </Components.drawer_section>
+      <Components.drawer_section title={gettext("Clients on it now")}>
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={"hub-group-clients-" <> @group.key}
+          resource={HubClient}
+          current_user={@actor}
+          fixed_filters={%{group: @group.key, state: "connected", first: "4"}}
+        />
       </Components.drawer_section>
     </div>
     """
@@ -679,6 +692,47 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     ~H"""
     """
   end
+
+  defp group_text(%{mode: :search} = group) do
+    door = Facts.door()
+
+    gettext(
+      "A client that connects here gets {$count} fixed tools ({$names}) and searches the {$tools} by words.",
+      count: length(door),
+      names: Enum.join(door, ", "),
+      tools: group.tools
+    )
+  end
+
+  defp group_text(group),
+    do:
+      gettext("A client that connects here gets the full list of its {$count} tools.",
+        count: group.tools
+      )
+
+  defp tools_text(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+        count: count
+      )
+
+  # Who may connect: staff always; site users only while the site lets them use this group.
+  defp who_text(%{open_to: :site_user, key: key}, site_id) do
+    case HubSettings.open_to_site_users?(site_id, key) do
+      true ->
+        gettext(
+          "Every signed-in user of the site, for their own things, and its staff and masters."
+        )
+
+      false ->
+        gettext(
+          "People who work in this site's admin, and masters. Site users may not until the site lets them, in Settings, Limits."
+        )
+    end
+  end
+
+  defp who_text(_group, _site_id),
+    do: gettext("People who work in this site's admin, and masters.")
 
   defp kept_rows(map) do
     map
