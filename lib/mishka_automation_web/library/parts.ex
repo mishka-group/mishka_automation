@@ -27,7 +27,15 @@ defmodule MishkaAutomationWeb.Library.Parts do
   @muted "text-xs font-medium text-[#6f6d68]"
   @b2 "mk-b2 inline-flex h-9 cursor-pointer items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
   @chip "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#ecebe6] bg-[#faf9f6] px-2 py-[3px] text-[11px] font-semibold text-[#3a382f] no-underline"
-  @tgrid "grid grid-cols-[minmax(0,1.7fr)_150px_120px_290px_150px_84px] items-center gap-3 max-[1180px]:grid-cols-[minmax(0,1.5fr)_130px_110px_250px_84px] max-[980px]:grid-cols-1 max-[980px]:gap-2"
+  # The tools table's columns follow the width of its card, not the screen: the sidebar takes its
+  # share. Over 1040px all six; below it Used by goes; below 760px the From goes too (a phone's
+  # cards, under 980px of screen, show each in its line). The Tool column takes what is left.
+  @tgrid "grid grid-cols-[minmax(0,1.7fr)_130px_90px_230px_120px_84px] items-center gap-3 " <>
+           "min-[981px]:@max-[1039px]:grid-cols-[minmax(0,1.5fr)_130px_90px_230px_84px] " <>
+           "min-[981px]:@max-[759px]:grid-cols-[minmax(0,1.5fr)_90px_230px_84px] " <>
+           "max-[980px]:grid-cols-1 max-[980px]:gap-2"
+  @used_hidden "@max-[1039px]:hidden"
+  @from_hidden "min-[981px]:@max-[759px]:hidden"
 
   @tiles %{
     l: "bg-[#eeedfb] text-[#4f4bcc]",
@@ -306,7 +314,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
               </span>
             </span>
           </div>
-          <div class="grid grid-cols-6 gap-1.5 max-[1180px]:grid-cols-4 max-[980px]:grid-cols-3 max-[640px]:grid-cols-2">
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-1.5">
             <.link
               :for={type <- shelf.items}
               navigate={Routes.step_type_path(type.key)}
@@ -494,6 +502,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
     assigns =
       assign(assigns,
+        used_hidden: @used_hidden,
+        from_hidden: @from_hidden,
         items: items,
         pages: pages,
         page: page,
@@ -507,7 +517,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
       )
 
     ~H"""
-    <section id="tools" class={[card(), "scroll-mt-20 overflow-hidden"]} data-testid="library-tools">
+    <section
+      id="tools"
+      class={[card(), "@container scroll-mt-20 overflow-hidden"]}
+      data-testid="library-tools"
+    >
       <div class="flex flex-col items-start gap-2.5 px-5 pt-[18px] pb-3">
         <div class="min-w-0">
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Tools")}</h2>
@@ -551,7 +565,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           />
           <div
             class={[
-              "[&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
+              "relative [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
               "[&_select]:h-9 [&_select]:rounded-[10px] [&_select]:border-[#ecebe6] [&_select]:bg-white [&_select]:py-0 [&_select]:pl-2 [&_select]:text-xs [&_select]:font-bold [&_select]:text-[#3a382f]"
             ]}
             data-testid="library-source"
@@ -572,10 +586,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
         "border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54] max-[980px]:hidden"
       ]}>
         <span>{gettext("Tool")}</span>
-        <span>{gettext("From")}</span>
+        <span class={@from_hidden}>{gettext("From")}</span>
         <span>{gettext("Risk")}</span>
         <span>{gettext("What it may do by default")}</span>
-        <span class="max-[1180px]:hidden">{gettext("Used by")}</span>
+        <span class={@used_hidden}>{gettext("Used by")}</span>
         <span class="text-right">{gettext("Calls today")}</span>
       </div>
       <div data-testid="library-tool-rows">
@@ -653,7 +667,15 @@ defmodule MishkaAutomationWeb.Library.Parts do
 
   defp tool_row(assigns) do
     {risk, risk_class} = Page.risk_pill(assigns.tool.risk)
-    assigns = assign(assigns, use: assigns.tool.use, risk: risk, risk_class: risk_class)
+
+    assigns =
+      assign(assigns,
+        use: assigns.tool.use,
+        risk: risk,
+        risk_class: risk_class,
+        used_hidden: @used_hidden,
+        from_hidden: @from_hidden
+      )
 
     ~H"""
     <div
@@ -680,7 +702,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           {@tool.summary}{if @tool.off?, do: gettext(" · turned off")}
         </span>
       </span>
-      <span class="min-w-0 max-[980px]:inline-flex max-[980px]:gap-2">
+      <span class={["min-w-0 max-[980px]:inline-flex max-[980px]:gap-2", @from_hidden]}>
         <.link
           :if={@tool.server_id}
           navigate={Routes.hub_server_path(@tool.server_id)}
@@ -734,7 +756,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         </button>
       </span>
       <span
-        class="text-xs font-semibold text-[#5c5a54] max-[1180px]:hidden"
+        class={["text-xs font-semibold text-[#5c5a54]", @used_hidden]}
         data-testid="library-tool-used"
       >
         {used_text(@use.workflows)}
@@ -828,7 +850,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           testid="library-cat"
         />
       </div>
-      <div class="mt-3.5 grid grid-cols-4 gap-3 max-[1180px]:grid-cols-3 max-[980px]:grid-cols-2 max-[640px]:grid-cols-1">
+      <div class="mt-3.5 grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-3">
         <button
           :for={skill <- @shown}
           type="button"

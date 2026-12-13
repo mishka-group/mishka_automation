@@ -133,6 +133,25 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert has_element?(view, "[data-testid=library-missing-none]")
     end
 
+    test "the tiles of a shelf fill the width the card has and the tools table follows its card",
+         ctx do
+      {:ok, view, html} = open(ctx.site_conn, @path)
+
+      assert has_element?(view, "[data-testid=library-shelf]")
+      # a tile is 104px wide at least, so its key and its name are not cut to a few letters
+      assert html =~ "grid-cols-[repeat(auto-fill,minmax(104px,1fr))]"
+      refute html =~ "grid-cols-6"
+
+      # the tools table is a container: it drops Used by below 1040px and From below 760px of its own
+      # width, and keeps the Tool column the room the board gives it
+      assert html =~ ~s(id="tools")
+      assert html =~ "@container"
+      assert html =~ "@max-[1039px]:hidden"
+      assert html =~ "min-[981px]:@max-[759px]:hidden"
+      # the label of the source pick is read by a screen reader and takes no room of the page
+      assert html =~ "relative [&amp;_label]:sr-only"
+    end
+
     test "the core's own steps are on their shelves: Write to the log, Notify people, Wait",
          ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path)
