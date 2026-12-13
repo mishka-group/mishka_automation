@@ -268,6 +268,32 @@ defmodule MishkaAutomation.PluginPointsTest do
     assert sections == ["probe.waits"]
   end
 
+  test "a plugin replaces the Messages family by its key, and what it no longer claims falls to Actions" do
+    :ok = plug_in(:step_families, MishkaAutomation.Test.Hooks.ProbeMessagesReplaced)
+
+    assert %{label: "Notices"} = Enum.find(Plugins.infos(:step_families), &(&1.key == "messages"))
+
+    assert %{"cms.send_email" => {"messages", "Notices"}, "cms.notify" => {"actions", "Actions"}} =
+             sections_of(~w(cms.send_email cms.notify))
+  end
+
+  test "a plugin drops the Messages family, and its steps fall back to Actions, never to Engine" do
+    :ok = plug_in(:step_families, MishkaAutomation.Test.Hooks.ProbeMessagesDropped)
+
+    refute Enum.any?(Plugins.infos(:step_families), &(&1.key == "messages"))
+
+    assert %{"cms.send_email" => {"actions", _label}, "cms.notify" => {"actions", _same}} =
+             sections_of(~w(cms.send_email cms.notify))
+  end
+
+  defp sections_of(types) do
+    for %{type: type, section: section, section_label: label} <-
+          MishkaAutomationWeb.Builder.Library.steps(%{}),
+        type in types,
+        into: %{},
+        do: {type, {section, label}}
+  end
+
   test "a risk class on automation:risk_classes classifies the tools it claims" do
     tool = %{tool: %{name: "probe:wallet:send"}}
     assert RiskClass.classify(tool) == nil

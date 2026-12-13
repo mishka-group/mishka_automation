@@ -70,6 +70,25 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     |> LazyHTML.attribute("data-name")
   end
 
+  defp shelves(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=library-shelf]")
+    |> LazyHTML.attribute("data-shelf")
+  end
+
+  defp shelf(view, key) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(
+      ~s([data-testid=library-shelf][data-shelf="#{key}"] [data-testid=library-step-type])
+    )
+    |> LazyHTML.attribute("data-key")
+    |> Enum.sort()
+  end
+
   defp ours(view), do: Enum.filter(tools(view), &String.starts_with?(&1, "automation_test:"))
 
   defp used(view, key) do
@@ -163,6 +182,51 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
           ] do
         assert has_element?(view, ~s([data-testid=library-step-type][data-key="#{key}"]), label)
       end
+    end
+
+    test "Send an email and Notify people are on the Messages shelf, after Actions", ctx do
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+
+      assert ~w(logic actions messages people engine) == shelves(view)
+      assert ~w(cms.notify cms.send_email) == shelf(view, "messages")
+      refute "cms.notify" in shelf(view, "actions")
+      assert "http" in shelf(view, "actions")
+
+      assert attribute_words(
+               view,
+               "[data-shelf=messages] [data-testid=library-shelf-label]",
+               "title"
+             ) == ["Tell a person or a chat something. Most steps here reach outside the site."]
+
+      assert view
+             |> element("[data-testid=library-step-types-sub]")
+             |> render()
+             |> unmarked() =~ "on 5 shelves"
+
+      {:ok, outside, _html} = open(ctx.site_conn, @path <> "?risk=outside")
+      assert ["cms.send_email"] == shelf(outside, "messages")
+
+      {:ok, change, _html} = open(ctx.site_conn, @path <> "?risk=change")
+      assert ["cms.notify"] == shelf(change, "messages")
+    end
+
+    test "a plugin that drops the Messages family puts its steps back on Actions, never on Engine",
+         ctx do
+      :ok = plug_in(:step_families, MishkaAutomation.Test.Hooks.ProbeMessagesDropped)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+
+      refute "messages" in shelves(view)
+      assert ~w(cms.notify cms.send_email) -- shelf(view, "actions") == []
+      assert shelf(view, "engine") -- ~w(caught recover) == []
+    end
+
+    test "a plugin's own messages family takes the shelf by its key, with its own name", ctx do
+      :ok = plug_in(:step_families, MishkaAutomation.Test.Hooks.ProbeMessagesReplaced)
+      {:ok, view, _html} = open(ctx.site_conn, @path)
+
+      assert ["cms.send_email"] == shelf(view, "messages")
+      assert has_element?(view, "[data-testid=library-shelf][data-shelf=messages]", "Notices")
+      assert "cms.notify" in shelf(view, "actions")
     end
 
     test "Used the most counts the site's workflows, never another site's", ctx do

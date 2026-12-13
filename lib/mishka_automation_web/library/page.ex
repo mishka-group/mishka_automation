@@ -56,9 +56,9 @@ defmodule MishkaAutomationWeb.Library.Page do
   @doc """
   The step types of `site_id` (nil: every site): `%{types: [step_type], shelves: [shelf],
   top: [step_type], missing: [step_type], workflows: count}`. A shelf is
-  `%{key:, label:, tone:, count:}`; `top` the six held by the most workflows; `missing` the keys
-  workflows hold that no plugin brings; `workflows` how many workflows were read (archived ones
-  left out).
+  `%{key:, label:, tone:, count:}`, a family's with its `summary` (the shelf's tooltip); `top` the
+  six held by the most workflows; `missing` the keys workflows hold that no plugin brings;
+  `workflows` how many workflows were read (archived ones left out).
   """
   @spec step_types(String.t() | nil) :: map()
   def step_types(site_id) do
@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   defp families do
     for module <- Plugins.all(:step_families) |> Enum.reverse() do
       info = module.info()
-      %{module: module, key: info.key, label: info.label, tone: info.tone}
+      %{module: module, key: info.key, label: info.label, summary: info.summary, tone: info.tone}
     end
   end
 
@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Library.Page do
 
     ordered =
       for family <- Enum.reverse(families),
-          do: %{key: family.key, label: family.label, tone: family.tone}
+          do: Map.take(family, [:key, :label, :summary, :tone])
 
     (ordered ++
        [
@@ -216,6 +216,7 @@ defmodule MishkaAutomationWeb.Library.Page do
   def shelf_tile(:cms), do: {"bg-[#fbf0e3] text-[#8a5a00]", "doc"}
   def shelf_tile(:ai), do: {"bg-[#eeedfb] text-[#4f4bcc]", "spark"}
   def shelf_tile(:checks), do: {"bg-[#eef1fb] text-[#3d55b8]", "beaker"}
+  def shelf_tile(:message), do: {"bg-[#eef1fb] text-[#3d55b8]", "chat"}
   def shelf_tile(:missing), do: {"bg-[#fbeef1] text-[#a23a52]", "warn"}
   def shelf_tile(:engine), do: {"bg-[#f2f1ec] text-[#5c5a54]", "grid"}
   def shelf_tile(_action), do: {"bg-[#f2f1ec] text-[#5c5a54]", "flow"}

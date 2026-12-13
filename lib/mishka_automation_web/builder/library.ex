@@ -60,6 +60,7 @@ defmodule MishkaAutomationWeb.Builder.Library do
     action: {"var(--pb-fill)", "var(--pb-text-3)"},
     ai: {"var(--pb-focus-soft-2)", "var(--pb-focus)"},
     checks: {"var(--pb-focus-cool-soft)", "var(--pb-focus-cool)"},
+    message: {"var(--pb-focus-cool-soft)", "var(--pb-focus-cool)"},
     human: {"var(--pb-warning-soft-5)", "var(--pb-warning-6)"},
     cms: {"var(--pb-warning-soft-6)", "var(--pb-warning-6)"}
   }

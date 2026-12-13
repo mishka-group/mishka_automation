@@ -16,15 +16,25 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     entries = Library.steps(%{})
     sections = entries |> Enum.map(& &1.section) |> Enum.dedup()
 
-    assert sections == Enum.filter(~w(triggers ai logic actions people), &(&1 in sections))
+    assert sections ==
+             Enum.filter(~w(triggers ai logic actions messages people), &(&1 in sections))
 
     assert %{section: "actions", section_label: "Actions"} =
              Enum.find(entries, &(&1[:type] == "http"))
 
+    assert %{section: "messages", section_label: "Messages", icon: "mail"} =
+             Enum.find(entries, &(&1[:type] == "cms.send_email"))
+
     assert %{section: "people"} = Enum.find(entries, &(&1[:type] == "approval"))
     assert %{section: "logic"} = Enum.find(entries, &(&1[:type] == "condition"))
     assert %{section: "logic", icon: "doc"} = Enum.find(entries, &(&1[:type] == "flow.log"))
-    assert %{section: "actions", icon: "bell"} = Enum.find(entries, &(&1[:type] == "cms.notify"))
+    assert %{section: "messages", icon: "bell"} = Enum.find(entries, &(&1[:type] == "cms.notify"))
+
+    assert ~w(cms.notify cms.send_email) ==
+             entries
+             |> Enum.filter(&(&1.section == "messages"))
+             |> Enum.map(& &1.type)
+             |> Enum.sort()
   end
 
   test "the Triggers family sets how the workflow starts, pressed at once, never a step" do
@@ -87,8 +97,8 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
     refute Map.has_key?(offered, :pick)
   end
 
-  test "the families are plugins, the core's five first" do
-    assert ~w(triggers ai logic actions people) ==
+  test "the families are plugins, the core's six first" do
+    assert ~w(triggers ai logic actions messages people) ==
              :step_families |> Plugins.core() |> Enum.map(&Plugins.key(&1))
   end
 

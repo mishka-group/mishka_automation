@@ -52,9 +52,10 @@ defmodule MishkaAutomation.StepTypes.NotifyTest do
     |> Ash.read!(authorize?: false)
   end
 
-  test "is a core step type of the Actions shelf that changes the site" do
+  test "is a core step type of the Messages shelf that changes the site" do
     assert {:ok, Notify} = Plugins.fetch(:step_types, "cms.notify")
     assert %{kind: :tool, effect: :undoable, outcomes: ["sent"]} = Plugins.values(Notify)
+    assert MishkaAutomation.StepFamily.Messages.member?(Notify.info())
   end
 
   test "settings name people as a card does, a title and a text" do

@@ -97,6 +97,9 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert has_element?(view, "[data-testid=step-type-key]", "http")
     assert has_element?(view, "[data-testid=step-type-shelf]", "Actions")
 
+    {:ok, email, _html} = live(ctx.site_conn, "#{@root}/cms.send_email")
+    assert has_element?(email, "[data-testid=step-type-shelf]", "Messages")
+
     for key <- ~w(try turn_off new_workflow),
         do: assert(has_element?(view, "[data-testid=step-type-header-#{key}]"))
 

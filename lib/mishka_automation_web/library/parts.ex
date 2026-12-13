@@ -297,7 +297,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
           data-testid="library-shelf"
           data-shelf={shelf.key}
         >
-          <div class="flex items-center gap-2 pt-1">
+          <div
+            class="flex items-center gap-2 pt-1"
+            title={shelf[:summary]}
+            data-testid="library-shelf-label"
+          >
             <span class={[
               "flex h-7 w-7 flex-none items-center justify-center rounded-lg",
               shelf.tone |> Page.shelf_tile() |> elem(0)
