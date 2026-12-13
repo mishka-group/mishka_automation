@@ -26,6 +26,8 @@ defmodule MishkaAutomation.StepType.Net do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   @typedoc "What `request/1` asks."
   @type request :: %{
           required(:method) => String.t(),
@@ -164,8 +166,12 @@ defmodule MishkaAutomation.StepType.Net do
           do: address
 
     case addresses do
-      [] -> {:error, gettext("The host %{host} could not be found.", host: host)}
-      found -> {:ok, found}
+      [] ->
+        {:error,
+         plain("default", gettext_noop("The host {$host} could not be found."), host: host)}
+
+      found ->
+        {:ok, found}
     end
   end
 

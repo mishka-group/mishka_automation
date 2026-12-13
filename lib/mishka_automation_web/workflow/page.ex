@@ -277,10 +277,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   @spec version_fact(Workflow.t()) :: String.t()
   def version_fact(%{live_version: %{number: number}} = workflow),
     do:
-      gettext("v%{n} · changed %{when}", n: number, when: WorkflowParts.ago(workflow.updated_at))
+      gettext("v{$n} · changed {$when}", n: number, when: WorkflowParts.ago(workflow.updated_at))
 
   def version_fact(workflow),
-    do: gettext("draft · changed %{when}", when: WorkflowParts.ago(workflow.updated_at))
+    do: gettext("draft · changed {$when}", when: WorkflowParts.ago(workflow.updated_at))
 
   @doc "Who answers its cards, as the workflow names them, or \"Nobody named yet\"."
   @spec answers(Workflow.t()) :: String.t()
@@ -290,8 +290,14 @@ defmodule MishkaAutomationWeb.Workflow.Page do
            "cards",
            "answered_by"
          ]) do
-      [_ | _] = people -> ngettext("One person", "%{count} people", length(people))
-      _none -> gettext("As each step names them")
+      [_ | _] = people ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{One person}}\n* {{{$count} people}}",
+          count: length(people)
+        )
+
+      _none ->
+        gettext("As each step names them")
     end
   end
 
@@ -527,13 +533,13 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   @doc ~s(The version chip: "v14 live", or "never published".)
   @spec version_chip(Workflow.t()) :: String.t()
-  def version_chip(%{live_version: %{number: number}}), do: gettext("v%{n} live", n: number)
+  def version_chip(%{live_version: %{number: number}}), do: gettext("v{$n} live", n: number)
   def version_chip(_workflow), do: gettext("never published")
 
   @doc ~s(The words of the publish button: "Publish version 1", or "Publish v15" after a live one.)
   @spec publish_label(Workflow.t()) :: String.t()
   def publish_label(%{live_version: %{number: number}}),
-    do: gettext("Publish v%{n}", n: number + 1)
+    do: gettext("Publish v{$n}", n: number + 1)
 
   def publish_label(_workflow), do: gettext("Publish version 1")
 
@@ -561,12 +567,12 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     %{
       kind: :skipping,
       title:
-        gettext(~s(Skipping runs: the connection "%{name}" is refused.),
+        gettext("Skipping runs: the connection \"{$name}\" is refused.",
           name: workflow.skipping_name
         ),
       text:
         gettext(
-          "Test it or save a new secret. Until then each start of its triggers is kept as a skipped run, since %{when}.",
+          "Test it or save a new secret. Until then each start of its triggers is kept as a skipped run, since {$when}.",
           when: Words.clock(workflow.skipping_since)
         ),
       connection: loaded(workflow.skipping_connection)
@@ -581,7 +587,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     %{
       kind: :failing,
       title:
-        gettext("Failing: stopped at \"%{step}\" · %{when}",
+        gettext("Failing: stopped at \"{$step}\" · {$when}",
           step: step || run.current_step_name || gettext("a step"),
           when: Words.clock(run.finished_at || run.updated_at)
         ),
@@ -600,7 +606,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
     %{
       kind: :waiting,
-      title: gettext("A run waits for a person at \"%{step}\"", step: step),
+      title: gettext("A run waits for a person at \"{$step}\"", step: step),
       text: card_text(card, step),
       until: card && card.until,
       card: card,
@@ -615,7 +621,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     %{
       kind: :running,
       title:
-        gettext("Run %{number} is at step %{at} of %{total}: %{step}",
+        gettext("Run {$number} is at step {$at} of {$total}: {$step}",
           number: Words.number(run),
           at: at,
           total: total,
@@ -631,11 +637,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       kind: :healthy,
       title: healthy_title(workflow.latest_run),
       text:
-        ngettext(
-          "%{count} run today · %{share} of the last 20 finished well",
-          "%{count} runs today · %{share} of the last 20 finished well",
-          workflow.runs_today || 0,
-          share: WorkflowParts.well(workflow)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} run today · {$share} of the last 20 finished well}}\n* {{{$count} runs today · {$share} of the last 20 finished well}}",
+          share: WorkflowParts.well(workflow),
+          count: workflow.runs_today || 0
         )
     }
   end
@@ -673,7 +678,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
           do: gettext("Everything is ready. Publish it to make it live."),
           else: gettext("Finish the list, then publish it. A draft costs nothing.")
         ),
-      count: gettext("%{done} of %{total} done", done: done, total: length(items)),
+      count: gettext("{$done} of {$total} done", done: done, total: length(items)),
       items: items
     }
   end
@@ -721,21 +726,21 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       case call do
         %{outcome: :refused, status: status} ->
           gettext(
-            ~s(The connection "%{name}" was refused with %{status} at %{at}. Its key or token may have ended.),
+            "The connection \"{$name}\" was refused with {$status} at {$at}. Its key or token may have ended.",
             name: name,
             status: status,
             at: at
           )
 
         %{status: status} when is_integer(status) ->
-          gettext(~s(The connection "%{name}" answered %{status} at %{at}.),
+          gettext("The connection \"{$name}\" answered {$status} at {$at}.",
             name: name,
             status: status,
             at: at
           )
 
         _unreached ->
-          gettext(~s(The connection "%{name}" could not be reached at %{at}.), name: name, at: at)
+          gettext("The connection \"{$name}\" could not be reached at {$at}.", name: name, at: at)
       end
 
     said <> " " <> gettext("Open the connection to check it, then run it again.")
@@ -743,7 +748,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp error_line(nil, nil), do: nil
   defp error_line(nil, error), do: error
-  defp error_line(step, nil), do: gettext("%{step}: The step reported an error", step: step)
+  defp error_line(step, nil), do: gettext("{$step}: The step reported an error", step: step)
   defp error_line(step, error), do: "#{step}: #{error}"
 
   defp card_text(%{decision: %{"prompt" => prompt} = decision}, step) when is_binary(prompt) do
@@ -759,10 +764,10 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   # Who asked: the person a card names (a level card is asked for by someone), else its step.
   defp asked_by(%{"asked_by" => who}, _step) when is_binary(who) and who != "",
-    do: gettext("Asked by %{who}.", who: who)
+    do: gettext("Asked by {$who}.", who: who)
 
   defp asked_by(decision, step),
-    do: gettext("Asked by the step \"%{step}\".", step: decision["step_name"] || step)
+    do: gettext("Asked by the step \"{$step}\".", step: decision["step_name"] || step)
 
   # A card's title as a sentence: its own end mark, or a full stop.
   defp sentence(text) do
@@ -774,7 +779,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
 
   defp healthy_title(run),
     do:
-      gettext("Healthy. Run %{number} finished %{when}.",
+      gettext("Healthy. Run {$number} finished {$when}.",
         number: Words.number(run),
         when: WorkflowParts.ago(run.finished_at || run.updated_at)
       )
@@ -847,7 +852,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
     do: gettext("It can't ask to go up while its latest run failed. Fix it, then run it again.")
 
   defp held(_why, workflow),
-    do: gettext("It can't ask for level %{next} yet.", next: workflow.level + 1)
+    do: gettext("It can't ask for level {$next} yet.", next: workflow.level + 1)
 
   @doc """
   Each part of the rule for the next level, `%{met?:, text:}`: the runs at this level, the days
@@ -865,15 +870,19 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp spread_check(_numbers, %{spread_days: need}) when need <= 1, do: []
 
   defp spread_check(%{days: days}, %{spread_days: need}) when days >= need,
-    do: [%{met?: true, text: gettext("Its runs spread over %{days} days.", days: days)}]
+    do: [%{met?: true, text: gettext("Its runs spread over {$days} days.", days: days)}]
 
   defp spread_check(%{days: days}, %{spread_days: need}),
     do: [
       %{
         met?: false,
         text:
-          gettext("Its runs spread over %{days} (needs %{need}): it needs runs on more days.",
-            days: ngettext("1 day", "%{count} days", days),
+          gettext("Its runs spread over {$days} (needs {$need}): it needs runs on more days.",
+            days:
+              gettext(
+                ".input {$count :number}\n.match $count\none {{1 day}}\n* {{{$count} days}}",
+                count: days
+              ),
             need: need
           )
       }
@@ -882,7 +891,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp runs_check(%{runs: runs}, %{runs: need}) when runs >= need,
     do: %{
       met?: true,
-      text: gettext("%{runs} runs at this level (needs %{need}).", runs: runs, need: need)
+      text: gettext("{$runs} runs at this level (needs {$need}).", runs: runs, need: need)
     }
 
   defp runs_check(%{runs: runs}, %{runs: need}),
@@ -890,8 +899,11 @@ defmodule MishkaAutomationWeb.Workflow.Page do
       met?: false,
       text:
         gettext(
-          "%{runs} at this level (needs %{need}): %{left} more to go. Sandbox runs and runs still going do not count.",
-          runs: ngettext("1 run", "%{count} runs", runs),
+          "{$runs} at this level (needs {$need}): {$left} more to go. Sandbox runs and runs still going do not count.",
+          runs:
+            gettext(".input {$count :number}\n.match $count\none {{1 run}}\n* {{{$count} runs}}",
+              count: runs
+            ),
           need: need,
           left: need - runs
         )
@@ -900,25 +912,24 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp row_check(%{clean: clean}, %{in_a_row: need}) when clean >= need,
     do: %{
       met?: true,
-      text: gettext("The last %{clean} runs in a row finished well.", clean: clean)
+      text: gettext("The last {$clean} runs in a row finished well.", clean: clean)
     }
 
   defp row_check(%{clean: clean} = numbers, %{in_a_row: need}) do
     %{
       met?: false,
       text:
-        ngettext(
-          "1 run in a row finished well (needs %{need}).",
-          "%{count} runs in a row finished well (needs %{need}).",
-          clean,
-          need: need
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 run in a row finished well (needs {$need}).}}\n* {{{$count} runs in a row finished well (needs {$need}).}}",
+          need: need,
+          count: clean
         ) <>
           " " <> broken(numbers)
     }
   end
 
   defp broken(%{bad_number: number, bad_state: state, bad_at: at}) when is_integer(number) do
-    gettext("Run #%{number} %{ended} %{ago}, so the count starts again after it.",
+    gettext("Run \#{$number} {$ended} {$ago}, so the count starts again after it.",
       number: WorkflowChrome.number(number),
       ended: ended(state),
       ago: ago(at)
@@ -942,25 +953,24 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp failed_check(%{failed_week: 0}, %{days: days}),
     do: %{
       met?: true,
-      text: gettext("No run failed in the last %{days} days.", days: days)
+      text: gettext("No run failed in the last {$days} days.", days: days)
     }
 
   defp failed_check(%{failed_week: failed}, %{days: days}),
     do: %{
       met?: false,
       text:
-        ngettext(
-          "1 run failed in the last %{days} days. It waits until %{days} days pass with none.",
-          "%{count} runs failed in the last %{days} days. It waits until %{days} days pass with none.",
-          failed,
-          days: days
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 run failed in the last {$days} days. It waits until {$days} days pass with none.}}\n* {{{$count} runs failed in the last {$days} days. It waits until {$days} days pass with none.}}",
+          days: days,
+          count: failed
         )
     }
 
   defp ready(level, numbers),
     do:
       gettext(
-        "Evidence for level %{next}: %{runs} runs at this level, the last %{clean} in a row finished well, and no run failed in the last %{days} days.",
+        "Evidence for level {$next}: {$runs} runs at this level, the last {$clean} in a row finished well, and no run failed in the last {$days} days.",
         next: level + 1,
         runs: numbers.runs,
         clean: numbers.clean,
@@ -970,7 +980,7 @@ defmodule MishkaAutomationWeb.Workflow.Page do
   defp not_ready(:top, %{level_until: %DateTime{} = until}, _numbers),
     do:
       gettext(
-        "It stands on the highest level. Its raise ends on %{day}, then it drops one level by itself.",
+        "It stands on the highest level. Its raise ends on {$day}, then it drops one level by itself.",
         day: Words.day(until)
       )
 

@@ -55,6 +55,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
     failures: ["rejected"],
     settings: MishkaAutomation.StepType.ToolCall.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Engine.Origin
   alias MishkaAutomation.Hub.{Call, Caller, Servers}
   alias MishkaAutomation.Settings.StandIns
@@ -157,7 +159,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
   end
 
   defp declared(%{missing?: true, name: name}),
-    do: refused(gettext("No installed extension has the tool %{name}.", name: name))
+    do:
+      refused(
+        plain("default", gettext_noop("No installed extension has the tool {$name}."), name: name)
+      )
 
   defp declared(_tool), do: :ok
 
@@ -179,7 +184,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
     Human.decision(
       "approval",
       %{
-        prompt: gettext("May this workflow use the tool %{name}?", name: tool.name),
+        prompt:
+          plain("default", gettext_noop("May this workflow use the tool {$name}?"),
+            name: tool.name
+          ),
         answered_by: answerers(settings.answered_by, context[:actor]),
         form: nil,
         timeout_hours: nil
@@ -259,8 +267,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp ok(output, tool, id) do
     made =
       Made.line(
-        gettext("The tool %{name} ran", name: tool.name),
-        id && gettext("record %{id}", id: id)
+        plain("default", gettext_noop("The tool {$name} ran"), name: tool.name),
+        id && plain("default", gettext_noop("record {$id}"), id: id)
       )
 
     {:ok, %{outcome: "ok", output: Map.put(output, "made", [made])}}

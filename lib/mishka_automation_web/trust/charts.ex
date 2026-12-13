@@ -151,7 +151,7 @@ defmodule MishkaAutomationWeb.Trust.Charts do
 
   defp day_title(day),
     do:
-      gettext("%{day}: %{raised} raised, %{dropped} lowered, %{refused} refused",
+      gettext("{$day}: {$raised} raised, {$dropped} lowered, {$refused} refused",
         day: Calendar.strftime(day.day, "%-d %b"),
         raised: day.raised,
         dropped: day.dropped,
@@ -161,7 +161,7 @@ defmodule MishkaAutomationWeb.Trust.Charts do
   defp days_label(days) do
     sum = fn key -> days |> Enum.map(&Map.fetch!(&1, key)) |> Enum.sum() end
 
-    gettext("The last %{count} days: %{raised} raised, %{dropped} lowered, %{refused} refused",
+    gettext("The last {$count} days: {$raised} raised, {$dropped} lowered, {$refused} refused",
       count: length(days),
       raised: sum.(:raised),
       dropped: sum.(:dropped),

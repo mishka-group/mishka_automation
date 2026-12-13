@@ -162,8 +162,12 @@ defmodule MishkaAutomation.Settings.Sample do
   def provider_sub(%{on?: false}), do: gettext("no address yet")
 
   def provider_sub(%{models: models, default?: default?}) do
-    count = ngettext("1 model", "%{count} models", length(models))
-    if default?, do: gettext("%{models} · the default", models: count), else: count
+    count =
+      gettext(".input {$count :number}\n.match $count\none {{1 model}}\n* {{{$count} models}}",
+        count: length(models)
+      )
+
+    if default?, do: gettext("{$models} · the default", models: count), else: count
   end
 
   @doc "Every model a job may pick: the models of the providers that are on."
@@ -925,7 +929,7 @@ defmodule MishkaAutomation.Settings.Sample do
       [
         name: "checks_#{level}",
         type: :select,
-        label: gettext("A person checks before level %{n}", n: level),
+        label: gettext("A person checks before level {$n}", n: level),
         options: Trust.check_options(),
         default: Trust.check_value(Trust.defaults().checks[level]),
         span: 2

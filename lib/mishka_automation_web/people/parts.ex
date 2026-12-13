@@ -160,11 +160,20 @@ defmodule MishkaAutomationWeb.People.Parts do
   # card, so they are said once, not counted.
   defp waiting_note(%{waiting: 0}), do: gettext("nothing waits")
   defp waiting_note(%{on: 0, full: full}) when full > 0, do: gettext("on every full admin")
-  defp waiting_note(%{on: on, full: 0}), do: ngettext("on 1 person", "on %{count} people", on)
+
+  defp waiting_note(%{on: on, full: 0}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{on 1 person}}\n* {{on {$count} people}}",
+        count: on
+      )
 
   defp waiting_note(%{on: on}),
     do:
-      ngettext("on 1 person and every full admin", "on %{count} people and every full admin", on)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{on 1 person and every full admin}}\n* {{on {$count} people and every full admin}}",
+        count: on
+      )
 
   ## People: the table
 
@@ -326,7 +335,7 @@ defmodule MishkaAutomationWeb.People.Parts do
                   >
                     <Components.site_label :if={@all_sites and row.site} name={row.site} class="mr-1" />
                     {(row.masked? &&
-                        gettext("%{role} · last seen %{seen}", role: row.role_text, seen: row.seen)) ||
+                        gettext("{$role} · last seen {$seen}", role: row.role_text, seen: row.seen)) ||
                       row.role_text}
                     <.permission_chip key={row[:permission]} />
                   </span>
@@ -385,7 +394,11 @@ defmodule MishkaAutomationWeb.People.Parts do
                 ]}
                 data-role="waiting"
               >
-                {(row.waiting > 0 && ngettext("1 waiting", "%{count} waiting", row.waiting)) ||
+                {(row.waiting > 0 &&
+                    gettext(
+                      ".input {$count :number}\n.match $count\none {{1 waiting}}\n* {{{$count} waiting}}",
+                      count: row.waiting
+                    )) ||
                   gettext("none waiting")}
               </span>
             </span>
@@ -456,7 +469,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp foot_text(shown, matched, total) when is_integer(matched) and matched != total,
     do:
       gettext(
-        "%{shown} of %{matched} match · %{total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
+        "{$shown} of {$matched} match · {$total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
         shown: shown,
         matched: matched,
         total: total
@@ -465,24 +478,35 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp foot_text(shown, _matched, total),
     do:
       gettext(
-        "%{shown} of %{total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
+        "{$shown} of {$total} people. Answered counts the last 7 days. Spend counts the runs a person started and the steps their own agent did.",
         shown: shown,
         total: total
       )
 
   # A person whose roles send them no card still answers a card that names them (`user:<id>`).
   defp answered_text(%{approver?: true, answered: answered}),
-    do: ngettext("1 answered", "%{count} answered", answered)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 answered}}\n* {{{$count} answered}}",
+        count: answered
+      )
 
   defp answered_text(%{waiting: waiting}) when waiting > 0, do: gettext("only cards naming them")
   defp answered_text(_row), do: gettext("cannot answer")
 
   # TODO: add the person's bots and notes beside their workflows once Automation has bots and notes
   defp made_chips(%{made: 0}), do: [gettext("nothing yet")]
-  defp made_chips(%{made: made}), do: [ngettext("1 workflow", "%{count} workflows", made)]
+
+  defp made_chips(%{made: made}),
+    do: [
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+        count: made
+      )
+    ]
 
   defp empty_text(q) when is_binary(q),
-    do: gettext(~s(Nobody fits "%{q}". Try a first name, a last name or a role.), q: q)
+    do: gettext("Nobody fits \"{$q}\". Try a first name, a last name or a role.", q: q)
 
   defp empty_text(_q), do: gettext("Nobody in this project has this kind of work.")
 
@@ -520,7 +544,9 @@ defmodule MishkaAutomationWeb.People.Parts do
           ]}
           data-testid="people-waits-count"
         >
-          {ngettext("1 card", "%{count} cards", length(@waits))}
+          {gettext(".input {$count :number}\n.match $count\none {{1 card}}\n* {{{$count} cards}}",
+            count: length(@waits)
+          )}
         </span>
       </div>
       <div :if={@loading?} class="mt-3 flex flex-col gap-[7px]" data-testid="people-waits-loading">
@@ -584,10 +610,9 @@ defmodule MishkaAutomationWeb.People.Parts do
           class={[link_class(), "mt-1 self-start"]}
           data-testid="people-waits-more"
         >
-          {ngettext(
-            "1 more card in the decisions",
-            "%{count} more cards in the decisions",
-            length(@waits) - @shown
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 more card in the decisions}}\n* {{{$count} more cards in the decisions}}",
+            count: length(@waits) - @shown
           )}
         </.link>
         <div
@@ -623,7 +648,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           </div>
         </div>
         <span class={link_class()}>
-          {gettext("All %{count} bots", count: Sample.bot_count())}
+          {gettext("All {$count} bots", count: Sample.bot_count())}
         </span>
       </div>
       <div class="mt-3 flex flex-col gap-[7px]">
@@ -640,7 +665,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           </span>
           <span
             :if={bot.owner}
-            title={gettext("Owner: %{name}", name: bot.owner.name)}
+            title={gettext("Owner: {$name}", name: bot.owner.name)}
             class={[
               "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold",
               DecisionParts.avatar_class(bot.owner.name)
@@ -687,7 +712,10 @@ defmodule MishkaAutomationWeb.People.Parts do
             class={["ml-auto flex-none text-[10.5px] text-[#5c5a54]", Components.mono_font()]}
             data-role="count"
           >
-            {ngettext("1 person", "%{count} people", role.count)}
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
+              count: role.count
+            )}
           </span>
           <span
             :if={@loading?}
@@ -719,7 +747,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       <span class="h-2 w-2 flex-none rounded-full bg-[#c8546d]"></span>
       <span class="flex-[1_1_320px] text-[12.5px] font-semibold text-[#3a382f]">
         {gettext(
-          "%{name} has no role in Automation any more. What they made stays, and it now belongs to the first publisher of each project.",
+          "{$name} has no role in Automation any more. What they made stays, and it now belongs to the first publisher of each project.",
           name: @name
         )}
       </span>
@@ -792,7 +820,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">
         <div>
           <h2 class={[title_class(), Components.space_font()]}>
-            {gettext("What %{name} may do", name: @first)}
+            {gettext("What {$name} may do", name: @first)}
           </h2>
           <div class={["mt-[3px]", muted()]}>
             {gettext("A role is given for one project and takes effect at once.")}
@@ -1061,7 +1089,7 @@ defmodule MishkaAutomationWeb.People.Parts do
             <DecisionParts.time_left
               id={"person-card-left-" <> card.id}
               until={card.until}
-              text={gettext("%{time} left", time: "%{left}")}
+              text={gettext("{$time} left", time: "%{left}")}
             />
           </span>
         </.link>
@@ -1075,8 +1103,8 @@ defmodule MishkaAutomationWeb.People.Parts do
         class="py-1 text-xs font-medium text-[#6f6d68]"
         data-testid="person-no-cards"
       >
-        {(@person.approver? && gettext("Nothing waits for %{name}.", name: @first)) ||
-          gettext("No role sends cards to %{name}. Turn it on in a role.", name: @first)}
+        {(@person.approver? && gettext("Nothing waits for {$name}.", name: @first)) ||
+          gettext("No role sends cards to {$name}. Turn it on in a role.", name: @first)}
       </div>
       <button
         :if={@more? and !@failed}
@@ -1108,7 +1136,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   defp cards_sub(_person, _shown, nil), do: gettext("No card answered in the last 30 days.")
 
   defp cards_sub(_person, _shown, seconds),
-    do: gettext("Usual answer time: %{time}.", time: Page.duration(seconds))
+    do: gettext("Usual answer time: {$time}.", time: Page.duration(seconds))
 
   @doc """
   Usage this month (a sample until spend is recorded). It offers no Change until budgets are
@@ -1133,7 +1161,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           {Sample.money(@usage.spend.spent)}
         </span>
         <span class="text-[13px] font-semibold text-[#5c5a54]">
-          {gettext("of %{cap} this month", cap: Sample.money(@usage.spend.cap))}
+          {gettext("of {$cap} this month", cap: Sample.money(@usage.spend.cap))}
         </span>
       </div>
       <div class="mt-2.5 h-2 overflow-hidden rounded bg-[#f0efea]">
@@ -1273,7 +1301,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3 max-[980px]:px-0">
         <div>
           <h2 class={[title_class(), Components.space_font()]}>
-            {gettext("Made by %{name}", name: @first)}
+            {gettext("Made by {$name}", name: @first)}
           </h2>
           <div class={["mt-[3px]", muted()]}>
             {(@total > 0 && gettext("Workflows. Press one to open it.")) || gettext("Nothing yet.")}
@@ -1364,7 +1392,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           <div class="text-sm font-bold text-[#17161a]">{gettext("Nothing made yet")}</div>
           <div class={muted()}>
             {(@person.me? && gettext("You have not made a workflow yet.")) ||
-              gettext("%{name} has not made a workflow, or none you may see.", name: @first)}
+              gettext("{$name} has not made a workflow, or none you may see.", name: @first)}
           </div>
         </div>
       </div>
@@ -1390,14 +1418,14 @@ defmodule MishkaAutomationWeb.People.Parts do
 
   defp made_foot(shown, total, owned) when total < owned,
     do:
-      gettext("%{shown} of the %{total} you may see. They own %{owned}.",
+      gettext("{$shown} of the {$total} you may see. They own {$owned}.",
         shown: shown,
         total: total,
         owned: owned
       )
 
   defp made_foot(shown, total, _owned) when shown < total,
-    do: gettext("%{shown} of %{total} workflows are shown here.", shown: shown, total: total)
+    do: gettext("{$shown} of {$total} workflows are shown here.", shown: shown, total: total)
 
   defp made_foot(_shown, _total, _owned), do: gettext("Everything they made is shown.")
 
@@ -1424,7 +1452,7 @@ defmodule MishkaAutomationWeb.People.Parts do
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div>
           <h2 class={[title_class(), Components.space_font()]}>
-            {gettext("What %{name} did", name: @first)}
+            {gettext("What {$name} did", name: @first)}
           </h2>
           <div class={["mt-[3px]", muted()]}>
             {gettext("Automation's own records of the last 30 days. The counts are of the same days.")}

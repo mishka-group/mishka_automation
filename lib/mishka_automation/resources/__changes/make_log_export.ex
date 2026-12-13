@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLogExport do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Run.LogFile
@@ -155,10 +156,12 @@ defmodule MishkaAutomation.Resources.Changes.MakeLogExport do
         type: "automation:control:log_export_ready",
         title: gettext("The log is exported"),
         body:
-          ngettext(
-            "A file with %{count} event. The link works for 7 days.",
-            "A file with %{count} events. The link works for 7 days.",
-            export.count
+          plain(
+            "default",
+            gettext_noop(
+              ".input {$count :number}\n.match $count\none {{A file with {$count} event. The link works for 7 days.}}\n* {{A file with {$count} events. The link works for 7 days.}}"
+            ),
+            count: export.count
           ),
         icon: "hero-arrow-down-tray",
         link: MishkaAutomationWeb.Routes.log_export_path(export.id),

@@ -148,7 +148,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           key="tools"
           label={gettext("Tools")}
           value={@facts && @facts.tools}
-          note={@facts && ngettext("from 1 server", "from %{count} servers", @facts.servers)}
+          note={
+            @facts &&
+              gettext(
+                ".input {$count :number}\n.match $count\none {{from 1 server}}\n* {{from {$count} servers}}",
+                count: @facts.servers
+              )
+          }
           tone="text-[#a5a1ff]"
         />
         <.number
@@ -203,7 +209,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   defp calls_note(%{numbers: %{calls: 0}}, true), do: gettext("none yet")
 
   defp calls_note(%{numbers: %{calls: calls, answered: answered}}, true),
-    do: gettext("%{share}% answered", share: div(answered * 100, calls))
+    do: gettext("{$share}% answered", share: div(answered * 100, calls))
 
   defp steps do
     [
@@ -317,7 +323,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             {group.label}
           </span>
           <span class="rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]">
-            {ngettext("1 tool", "%{count} tools", group.tools)}
+            {gettext(".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+              count: group.tools
+            )}
           </span>
         </span>
         <span class={[Components.mono_font(), "mt-1 block text-[11.5px] text-[#6f6d68]"]}>
@@ -337,7 +345,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           Components.mono_font(),
           "mt-[5px] flex justify-between text-[11px] text-[#6f6d68]"
         ]}>
-          <span>{gettext("about %{count} tokens", count: group.tokens)}</span>
+          <span>{gettext("about {$count} tokens", count: group.tokens)}</span>
           <span>{mode_text(group.mode)}</span>
         </span>
         <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
@@ -404,7 +412,10 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             class="whitespace-nowrap text-xs font-extrabold text-[#4f4bcc] no-underline"
             data-testid="hub-servers-all-tools"
           >
-            {ngettext("The 1 tool", "All %{count} tools", @tools)}
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{The 1 tool}}\n* {{All {$count} tools}}",
+              count: @tools
+            )}
           </.link>
           <Components.segmented
             options={@options}
@@ -638,10 +649,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         class="mt-3 inline-block text-[11.5px] font-bold text-[#f0b453] no-underline"
         data-testid="hub-calls-asked"
       >
-        {ngettext(
-          "1 call asked a person today",
-          "%{count} calls asked a person today",
-          @asked
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{1 call asked a person today}}\n* {{{$count} calls asked a person today}}",
+          count: @asked
         )}
       </.link>
     </section>

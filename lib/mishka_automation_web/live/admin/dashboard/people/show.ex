@@ -424,7 +424,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     name = (socket.assigns.found && socket.assigns.found.person.name) || gettext("They")
 
     socket
-    |> put_flash(:info, gettext("%{name} has no part in Automation here any more.", name: name))
+    |> put_flash(:info, gettext("{$name} has no part in Automation here any more.", name: name))
     |> push_navigate(to: Routes.people_path())
   end
 
@@ -497,7 +497,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         %{assigns: %{found: %{person: %{removed?: true} = person}}} = socket
       ) do
     text =
-      gettext("%{name} has no role any more. Give the roles back first.", name: person.name)
+      gettext("{$name} has no role any more. Give the roles back first.", name: person.name)
 
     {:noreply, Toast.push(socket, :warn, text)}
   end
@@ -523,7 +523,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           }
 
           title =
-            gettext("Role of %{name} in %{project}",
+            gettext("Role of {$name} in {$project}",
               name: found.person.name,
               project: member.project || gettext("a project")
             )
@@ -557,7 +557,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         |> Windows.close(@full_window)
         |> Toast.push(
           :ok,
-          gettext("%{name} no longer holds all of Automation. Give them a role now.",
+          gettext("{$name} no longer holds all of Automation. Give them a role now.",
             name: person.name
           ),
           undo: {:full_back, person.id, ids}
@@ -585,7 +585,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
         true ->
           confirm = [
-            title: gettext("Remove %{name} from Automation?", name: person.name),
+            title: gettext("Remove {$name} from Automation?", name: person.name),
             body:
               gettext(
                 "They lose every role here. What they made stays and goes to the first publisher of each project. Their account and their permissions in the CMS are not changed: a permission that opens Automation stays until it is taken on the CMS's Users page."
@@ -616,7 +616,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           socket
           |> Toast.push(
             :ok,
-            gettext("%{name} has no role in Automation any more.", name: found.person.name),
+            gettext("{$name} has no role in Automation any more.", name: found.person.name),
             undo: {:give_back, removal.id}
           )
           |> refresh(now: true)
@@ -670,7 +670,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         name = (socket.assigns.found && socket.assigns.found.person.name) || gettext("They")
 
         socket
-        |> Toast.push(:ok, gettext("%{name} has the roles back.", name: name))
+        |> Toast.push(:ok, gettext("{$name} has the roles back.", name: name))
         |> refresh(now: true)
 
       {:error, error} ->
@@ -907,7 +907,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         </:pill>
         <:sub>
           <span data-testid="person-sub">
-            {gettext("%{role} · last seen %{seen}", role: @person.role_text, seen: @person.seen)}
+            {gettext("{$role} · last seen {$seen}", role: @person.role_text, seen: @person.seen)}
             <Parts.permission_chip key={@person[:permission]} />
           </span>
         </:sub>
@@ -1116,7 +1116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         label: gettext("Runs started"),
         value: person.runs,
         note:
-          gettext("this month, since %{day}",
+          gettext("this month, since {$day}",
             day: Calendar.strftime(Date.beginning_of_month(Date.utc_today()), "%-d %b")
           ),
         class: "bg-[#f2f1fc] text-[#4f4bcc]"
@@ -1146,7 +1146,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
         key: "spend",
         label: gettext("Spend this month"),
         value: Sample.money(spend.spent),
-        note: gettext("of %{cap}", cap: Sample.money(spend.cap)),
+        note: gettext("of {$cap}", cap: Sample.money(spend.cap)),
         class: "bg-[#f2f1ec] text-[#5c5a54]",
         sample: Sample.why(:spend)
       }
@@ -1161,16 +1161,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   defp answered_note(%{approver?: true}, waiting),
     do:
-      ngettext("last 7 days · 1 card waits now", "last 7 days · %{count} cards wait now", waiting)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{last 7 days · 1 card waits now}}\n* {{last 7 days · {$count} cards wait now}}",
+        count: waiting
+      )
 
   defp answered_note(_person, 0), do: gettext("no role sends them cards")
 
   defp answered_note(_person, waiting),
     do:
-      ngettext(
-        "no role sends them cards · 1 names them",
-        "no role sends them cards · %{count} name them",
-        waiting
+      gettext(
+        ".input {$count :number}\n.match $count\none {{no role sends them cards · 1 names them}}\n* {{no role sends them cards · {$count} name them}}",
+        count: waiting
       )
 
   defp drawer_icon(%{kind: "card"}), do: "checkc"
@@ -1211,7 +1213,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     <UIAdapter.window
       id="person-full-window"
       icon="shield"
-      title={gettext("Access of %{name} in Automation", name: @person.name)}
+      title={gettext("Access of {$name} in Automation", name: @person.name)}
       sub={gettext("It is a permission of the CMS. It changes at once.")}
       request_close={Windows.ask_close("person-full-window")}
       class="sm:w-[min(560px,calc(100vw-48px))]"
@@ -1222,7 +1224,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       >
         <p class="m-0">
           {gettext(
-            "%{name} holds %{permission} in the CMS: every part of Automation in every project, every card, and raising levels.",
+            "{$name} holds {$permission} in the CMS: every part of Automation in every project, every card, and raising levels.",
             name: @person.name,
             permission: @names
           )}

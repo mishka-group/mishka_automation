@@ -334,7 +334,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     numbers = Trust.numbers(evidence)
 
     gettext(
-      "The last %{clean} runs in a row finished well (needs %{need}). %{approved} cards approved as they were, %{changes} sent back and %{rejected} rejected in 30 days.",
+      "The last {$clean} runs in a row finished well (needs {$need}). {$approved} cards approved as they were, {$changes} sent back and {$rejected} rejected in 30 days.",
       clean: numbers.clean,
       need: rule.in_a_row,
       approved: numbers.approved,
@@ -347,7 +347,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
     numbers = Trust.numbers(evidence)
 
     gettext(
-      "%{runs} runs at this level (needs %{need}), over %{days} days. %{failed} failed in the last %{week} days.",
+      "{$runs} runs at this level (needs {$need}), over {$days} days. {$failed} failed in the last {$week} days.",
       runs: numbers.runs,
       need: rule.runs,
       days: numbers.days,
@@ -357,7 +357,7 @@ defmodule MishkaAutomationWeb.Trust.Page do
   end
 
   defp line_text("remain", _on?, %{to: to}),
-    do: gettext("At level %{n}: %{rule}", n: to, rule: level_text(min(to, 4)))
+    do: gettext("At level {$n}: {$rule}", n: to, rule: level_text(min(to, 4)))
 
   defp line_text("expiry", false, _request),
     do: gettext("Not set. A gate without a date cannot open.")

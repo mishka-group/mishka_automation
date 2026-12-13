@@ -200,7 +200,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           |> load()
           |> Toast.push(
             :ok,
-            gettext(~s("%{name}" is revoked. Its next call is refused.), name: revoked.name)
+            gettext("\"{$name}\" is revoked. Its next call is refused.", name: revoked.name)
           )
 
         {:error, _error} ->
@@ -338,7 +338,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
         </:pill>
         <:sub>
-          {Cells.kind_text(@client)} · {gettext("as %{who}", who: Cells.who(@client))} · {@client.group}
+          {Cells.kind_text(@client)} · {gettext("as {$who}", who: Cells.who(@client))} · {@client.group}
         </:sub>
         <:actions>
           <Components.action_button
@@ -460,7 +460,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
     <UIAdapter.window
       id="hub-scope-window"
       icon="sliders"
-      title={gettext(~s(Change the access of "%{name}"), name: @client.name)}
+      title={gettext("Change the access of \"{$name}\"", name: @client.name)}
       sub={gettext("Its next call uses what you save. The reason is kept with it.")}
       request_close={Windows.ask_close("hub-scope-window")}
       class="sm:w-[min(640px,calc(100vw-48px))]"

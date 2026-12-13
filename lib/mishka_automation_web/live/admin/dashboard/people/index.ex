@@ -333,7 +333,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     text =
       case {saved.created?, socket.assigns.top} do
         {false, %{members: members}} -> Page.saved_text(saved, name, members)
-        _given -> gettext("%{name} has a role in Automation now.", name: name)
+        _given -> gettext("{$name} has a role in Automation now.", name: name)
       end
 
     new_socket =
@@ -500,9 +500,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
     others =
       Enum.filter(
         [
-          stats.removed > 0 && ngettext("1 removed", "%{count} removed", stats.removed),
+          stats.removed > 0 &&
+            gettext(
+              ".input {$count :number}\n.match $count\none {{1 removed}}\n* {{{$count} removed}}",
+              count: stats.removed
+            ),
           stats.without > 0 &&
-            ngettext("1 without access", "%{count} without access", stats.without)
+            gettext(
+              ".input {$count :number}\n.match $count\none {{1 without access}}\n* {{{$count} without access}}",
+              count: stats.without
+            )
         ],
         & &1
       )
@@ -514,7 +521,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
 
   defp listed(stats, others) do
     [
-      gettext("%{count} in the list, with %{others}",
+      gettext("{$count} in the list, with {$others}",
         count: stats.access + stats.removed + stats.without,
         others: Enum.join(others, gettext(" and "))
       )

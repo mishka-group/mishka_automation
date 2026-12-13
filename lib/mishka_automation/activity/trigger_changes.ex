@@ -77,7 +77,7 @@ defmodule MishkaAutomation.Activity.TriggerChanges do
       link: MishkaAutomationWeb.Routes.workflow_path(row["source_id"], "triggers"),
       message:
         gettext(
-          "%{title}: a new secret was made. The old address and signature stopped.",
+          "{$title}: a new secret was made. The old address and signature stopped.",
           title: payload["title"]
         )
     }

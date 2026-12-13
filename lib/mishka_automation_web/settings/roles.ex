@@ -385,7 +385,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   defp who(%{count: 0}), do: [gettext("Nobody yet")]
 
   defp who(%{count: count, names: names}) when count > length(names),
-    do: names ++ [gettext("%{count} more", count: count - length(names))]
+    do: names ++ [gettext("{$count} more", count: count - length(names))]
 
   defp who(%{names: names}), do: names
 
@@ -407,7 +407,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   end
 
   defp window_title({:role, role}),
-    do: gettext(~s(What the role "%{role}" may do), role: role_name(role))
+    do: gettext("What the role \"{$role}\" may do", role: role_name(role))
 
   defp window_title(nil), do: gettext("Who may use it")
 
@@ -417,7 +417,7 @@ defmodule MishkaAutomationWeb.Settings.Roles do
   defp window_sub(nil), do: nil
 
   defp saved_text("role:" <> role, _site_id),
-    do: gettext(~s(The role "%{role}" was saved.), role: role_name(role))
+    do: gettext("The role \"{$role}\" was saved.", role: role_name(role))
 
   defp saved_text(_setting, _site_id), do: gettext("Saved.")
 end

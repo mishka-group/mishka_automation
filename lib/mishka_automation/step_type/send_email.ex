@@ -31,6 +31,8 @@ defmodule MishkaAutomation.StepType.SendEmail do
     outcomes: ["sent"],
     settings: MishkaAutomation.StepType.SendEmail.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Helpers.Email
   alias MishkaAutomation.StepType.{Helpers, Made}
   alias MishkaCmsCore.Mail
@@ -96,7 +98,11 @@ defmodule MishkaAutomation.StepType.SendEmail do
            output: %{
              "to" => email["to"],
              "subject" => email["subject"],
-             "made" => [Made.line(gettext("An email was sent to %{to}", to: email["to"]))]
+             "made" => [
+               Made.line(
+                 plain("default", gettext_noop("An email was sent to {$to}"), to: email["to"])
+               )
+             ]
            },
            effects: [%{payload: Map.put(email, "actor_id", actor_id(context[:actor]))}]
          }}

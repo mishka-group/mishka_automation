@@ -43,6 +43,8 @@ defmodule MishkaAutomation.Memory.Run do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Engine.Piece
   alias MishkaAutomation.Memory
   alias MishkaAutomation.Memory.Plan
@@ -165,7 +167,9 @@ defmodule MishkaAutomation.Memory.Run do
 
       false ->
         {:final,
-         gettext("A memory run waits at most %{ms} ms, and never past its own time.",
+         plain(
+           "default",
+           gettext_noop("A memory run waits at most {$ms} ms, and never past its own time."),
            ms: state.ctx.max_delay_ms
          )}
     end
@@ -241,7 +245,10 @@ defmodule MishkaAutomation.Memory.Run do
         {:failed,
          %{
            error:
-             gettext("The loop from %{from} to %{to} reached its limit.", from: from, to: edge.to),
+             plain("default", gettext_noop("The loop from {$from} to {$to} reached its limit."),
+               from: from,
+               to: edge.to
+             ),
            step: from
          }}
     end

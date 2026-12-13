@@ -59,6 +59,8 @@ defmodule MishkaAutomation.Hub.Call do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
@@ -212,11 +214,14 @@ defmodule MishkaAutomation.Hub.Call do
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
     people = ["user:" <> caller.user.id]
-    title = gettext("An agent asks to use %{name}", name: tool.name)
+    title = plain("default", gettext_noop("An agent asks to use {$name}"), name: tool.name)
 
     decision = %{
       "kind" => "approval",
-      "prompt" => gettext("May an agent use the tool %{name} as you?", name: tool.name),
+      "prompt" =>
+        plain("default", gettext_noop("May an agent use the tool {$name} as you?"),
+          name: tool.name
+        ),
       "title" => String.slice(title, 0, 160),
       "subject" => tool.summary || tool.name,
       "body" => args |> kept() |> Enum.map_join("\n", fn {key, value} -> "#{key}: #{value}" end),
@@ -357,8 +362,14 @@ defmodule MishkaAutomation.Hub.Call do
   defp made(answer, tool, id) do
     line =
       case id do
-        nil -> gettext("The tool %{name} ran", name: tool.name)
-        id -> gettext("The tool %{name} ran, record %{id}", name: tool.name, id: id)
+        nil ->
+          plain("default", gettext_noop("The tool {$name} ran"), name: tool.name)
+
+        id ->
+          plain("default", gettext_noop("The tool {$name} ran, record {$id}"),
+            name: tool.name,
+            id: id
+          )
       end
 
     Map.put(answer, "made", [line])

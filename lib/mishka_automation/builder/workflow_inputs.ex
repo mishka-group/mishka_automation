@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Builder.WorkflowInputs do
           readonly &WorkflowInputs.looking?/1
 
           row_label fn _field, index ->
-            dgettext("mishka_gervaz", "Field %{n}", n: index + 1)
+            dgettext("mishka_gervaz", "Field {$n}", n: index + 1)
           end
 
           ui do

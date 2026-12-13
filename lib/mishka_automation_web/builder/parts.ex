@@ -146,26 +146,34 @@ defmodule MishkaAutomationWeb.Builder.Parts do
   @spec change_line(%{kind: atom(), names: [String.t()]}) :: String.t()
   def change_line(%{kind: :steps_added, names: names}),
     do:
-      ngettext("Adds 1 step: %{names}", "Adds %{count} steps: %{names}", length(names),
-        names: joined(names)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Adds 1 step: {$names}}}\n* {{Adds {$count} steps: {$names}}}",
+        names: joined(names),
+        count: length(names)
       )
 
   def change_line(%{kind: :steps_removed, names: names}),
     do:
-      ngettext("Removes 1 step: %{names}", "Removes %{count} steps: %{names}", length(names),
-        names: joined(names)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Removes 1 step: {$names}}}\n* {{Removes {$count} steps: {$names}}}",
+        names: joined(names),
+        count: length(names)
       )
 
   def change_line(%{kind: :steps_changed, names: names}),
     do:
-      ngettext("Changes 1 step: %{names}", "Changes %{count} steps: %{names}", length(names),
-        names: joined(names)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Changes 1 step: {$names}}}\n* {{Changes {$count} steps: {$names}}}",
+        names: joined(names),
+        count: length(names)
       )
 
   def change_line(%{kind: :groups_changed, names: names}),
     do:
-      ngettext("Changes 1 group: %{names}", "Changes %{count} groups: %{names}", length(names),
-        names: joined(names)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Changes 1 group: {$names}}}\n* {{Changes {$count} groups: {$names}}}",
+        names: joined(names),
+        count: length(names)
       )
 
   def change_line(%{kind: :trigger_changed}), do: gettext("Changes how it starts")

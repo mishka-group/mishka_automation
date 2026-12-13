@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.LevelRequestEnded do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias MishkaAutomation.Engine.Signals
@@ -86,15 +87,19 @@ defmodule MishkaAutomation.Resources.Changes.LevelRequestEnded do
     %{
       kind: :expired,
       reason:
-        ngettext(
-          "Expired: nobody answered it in a day.",
-          "Expired: nobody answered it in %{count} days.",
-          days
+        plain(
+          "default",
+          gettext_noop(
+            ".input {$count :number}\n.match $count\none {{Expired: nobody answered it in a day.}}\n* {{Expired: nobody answered it in {$count} days.}}"
+          ),
+          count: days
         )
     }
   end
 
   defp reason(:archived, _level), do: gettext("Closed: the workflow was archived.")
   defp reason(:paused, _level), do: gettext("Closed: the workflow was paused.")
-  defp reason(_state, level), do: gettext("Closed: the workflow moved to level %{n}.", n: level)
+
+  defp reason(_state, level),
+    do: plain("default", gettext_noop("Closed: the workflow moved to level {$n}."), n: level)
 end

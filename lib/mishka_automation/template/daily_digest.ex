@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
 
   @impl true
   def describe(answers) do
-    gettext("%{when} it sends %{to} the day's records in one email.",
+    gettext("{$when} it sends {$to} the day's records in one email.",
       when: Questions.schedule_words(answers),
       to: answers.to
     )
@@ -151,7 +151,7 @@ defmodule MishkaAutomation.Template.DailyDigest do
             "to" => answers.to,
             "subject" => gettext("Today on the site"),
             "body" =>
-              gettext("Records today: {{steps.sum.output.count}}") <>
+              gettext("Records today: \\{\\{steps.sum.output.count\\}\\}") <>
                 "\n\n{{steps.sum.output.titles}}"
           }
         }

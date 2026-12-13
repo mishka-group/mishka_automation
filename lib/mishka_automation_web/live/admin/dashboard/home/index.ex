@@ -397,21 +397,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   defp pulse_runs(_data), do: nil
 
   defp head(_floor, total, %{all_sites: true}) do
-    ngettext(
-      "1 workflow on %{sites} sites. You decide what may run on its own.",
-      "%{count} workflows on %{sites} sites. You decide what may run on its own.",
-      total,
+    gettext(
+      ".input {$count :number}\n.match $count\none {{1 workflow on {$sites} sites. You decide what may run on its own.}}\n* {{{$count} workflows on {$sites} sites. You decide what may run on its own.}}",
       count: Parts.number(total),
-      sites: Page.site_count()
+      sites: Page.site_count(),
+      count: total
     )
   end
 
   defp head(floor, total, _one_site) do
     projects = floor |> MapSet.new(& &1.project_id) |> MapSet.size()
 
-    gettext("%{workflows} across %{projects}. You decide what may run on its own.",
-      workflows: ngettext("1 workflow", "%{count} workflows", total, count: Parts.number(total)),
-      projects: ngettext("1 project", "%{count} projects", projects)
+    gettext("{$workflows} across {$projects}. You decide what may run on its own.",
+      workflows:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+          count: Parts.number(total),
+          count: total
+        ),
+      projects:
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 project}}\n* {{{$count} projects}}",
+          count: projects
+        )
     )
   end
 
@@ -424,7 +432,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         key: "workflows",
         label: gettext("Workflows"),
         value: Parts.number(total),
-        note: gettext("%{count} healthy", count: Parts.number(counts.healthy)),
+        note: gettext("{$count} healthy", count: Parts.number(counts.healthy)),
         fg: "text-[#4fd39f]",
         dot: "bg-[#4fd39f]",
         navigate: Routes.workflows_path(),
@@ -467,8 +475,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         phone_label: gettext("Failing"),
         value: Parts.number(runs.failed),
         note:
-          ngettext("In 1 workflow", "In %{count} workflows", runs.failed_workflows,
-            count: Parts.number(runs.failed_workflows)
+          gettext(
+            ".input {$count :number}\n.match $count\none {{In 1 workflow}}\n* {{In {$count} workflows}}",
+            count: Parts.number(runs.failed_workflows),
+            count: runs.failed_workflows
           ),
         fg: "text-[#f08aa0]",
         dot: "bg-[#f08aa0]",
@@ -478,7 +488,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
         key: "spend",
         label: gettext("Spend this month"),
         value: "$" <> Integer.to_string(trunc(month.used)),
-        note: gettext("of $%{cap} · stops at the limit", cap: month.cap),
+        note: gettext("of ${$cap} · stops at the limit", cap: month.cap),
         fg: "text-[#a5a1ff]",
         dot: "bg-[#a5a1ff]",
         navigate: Routes.trust_path(),
@@ -491,7 +501,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   defp waiting_note(%{count: 0}), do: gettext("All answered")
 
   defp waiting_note(%{soonest_until: %DateTime{}}),
-    do: gettext("Soonest: %{time} left", time: "%{left}")
+    do: gettext("Soonest: {$time} left", time: "%{left}")
 
   defp waiting_note(_waiting), do: gettext("No end time")
 
@@ -499,10 +509,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   defp today_note(%{total: 0}, _size), do: gettext("None yet today")
 
   defp today_note(runs, :phone),
-    do: gettext("%{share} well", share: Parts.share(runs.well / runs.total))
+    do: gettext("{$share} well", share: Parts.share(runs.well / runs.total))
 
   defp today_note(runs, _wide),
-    do: gettext("%{share} finished well", share: Parts.share(runs.well / runs.total))
+    do: gettext("{$share} finished well", share: Parts.share(runs.well / runs.total))
 
   defp failing(%{lanes: [%{shown_state: :failing} = first | _rest]} = lanes, counts) do
     %{

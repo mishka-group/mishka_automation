@@ -89,11 +89,16 @@ defmodule MishkaAutomation.Trust.ExpiryForm do
   end
 
   defp label(day, 3),
-    do: dgettext("mishka_gervaz", "%{day} · 3 months, the longest", day: day)
+    do: dgettext("mishka_gervaz", "{$day} · 3 months, the longest", day: day)
 
   defp label(day, months),
     do:
-      dngettext("mishka_gervaz", "%{day} · 1 month", "%{day} · %{count} months", months, day: day)
+      dgettext(
+        "mishka_gervaz",
+        ".input {$count :number}\n.match $count\none {{{$day} · 1 month}}\n* {{{$day} · {$count} months}}",
+        day: day,
+        count: months
+      )
 
   defmodule Save do
     @moduledoc "Puts the day the raise ends on the request's record as the person on the page."

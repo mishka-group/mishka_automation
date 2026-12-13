@@ -346,9 +346,9 @@ defmodule MishkaAutomation.Triggers.Events do
     }
   end
 
-  defp any_way_label(:create, thing), do: gettext("%{thing}: created (any way)", thing: thing)
-  defp any_way_label(:update, thing), do: gettext("%{thing}: changed (any way)", thing: thing)
-  defp any_way_label(:destroy, thing), do: gettext("%{thing}: removed (any way)", thing: thing)
+  defp any_way_label(:create, thing), do: gettext("{$thing}: created (any way)", thing: thing)
+  defp any_way_label(:update, thing), do: gettext("{$thing}: changed (any way)", thing: thing)
+  defp any_way_label(:destroy, thing), do: gettext("{$thing}: removed (any way)", thing: thing)
 
   defp offered_key?(key), do: hd(String.split(key, ":")) not in @own
 
@@ -359,13 +359,13 @@ defmodule MishkaAutomation.Triggers.Events do
     do: Gettext.gettext(MishkaCmsCore.Gettext, label)
 
   defp label([_app, thing, "after_save"], nil, resource) when not is_nil(resource),
-    do: gettext("%{thing}: created or changed (any way)", thing: humanise(thing))
+    do: gettext("{$thing}: created or changed (any way)", thing: humanise(thing))
 
   defp label([_app, thing, "after_" <> action] = parts, nil, resource)
        when not is_nil(resource) do
     case Enum.any?(Info.actions(resource), &(Atom.to_string(&1.name) == action)) do
       true ->
-        gettext("%{thing}: after %{action} (one action)", thing: humanise(thing), action: action)
+        gettext("{$thing}: after {$action} (one action)", thing: humanise(thing), action: action)
 
       false ->
         label(parts, nil, nil)

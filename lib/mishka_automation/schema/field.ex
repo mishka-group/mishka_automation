@@ -20,6 +20,7 @@ defmodule MishkaAutomation.Schema.Field do
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Schema.Option
   alias MishkaAutomation.Shapes
@@ -188,7 +189,13 @@ defmodule MishkaAutomation.Schema.Field do
   defp nested(true, fields), do: build_list(fields)
 
   defp nested(false, _fields),
-    do: error(:fields, gettext("Groups and lists nest at most %{depth} deep.", depth: @max_depth))
+    do:
+      error(
+        :fields,
+        plain("default", gettext_noop("Groups and lists nest at most {$depth} deep."),
+          depth: @max_depth
+        )
+      )
 
   @doc """
   Builds a list of fields, as given by a form or an import, with this module's `builder/1`, and
@@ -237,7 +244,8 @@ defmodule MishkaAutomation.Schema.Field do
   defp unique_names(fields, []), do: {:ok, fields}
 
   defp unique_names(_fields, [name | _]),
-    do: error(:fields, gettext("Two fields are named %{name}.", name: name))
+    do:
+      error(:fields, plain("default", gettext_noop("Two fields are named {$name}."), name: name))
 
   defp numbered({:ok, built}), do: {:ok, built}
 
@@ -247,7 +255,13 @@ defmodule MishkaAutomation.Schema.Field do
   end
 
   defp number_message(error, n),
-    do: Map.update(error, :message, "", &gettext("Field %{n}: %{message}", n: n, message: &1))
+    do:
+      Map.update(
+        error,
+        :message,
+        "",
+        &plain("default", gettext_noop("Field {$n}: {$message}"), n: n, message: &1)
+      )
 
   defp error(field, message),
     do: {:error, [%{field: field, action: :main_validator, message: message}]}

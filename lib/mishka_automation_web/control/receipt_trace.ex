@@ -62,22 +62,22 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
   """
   @spec message(map()) :: String.t()
   def message(%{status: :verified, operation: operation}),
-    do: gettext("%{operation} verified", operation: operation)
+    do: gettext("{$operation} verified", operation: operation)
 
   def message(%{status: :failed, operation: operation} = receipt) do
     stage = Enum.find(receipt.stages || [], &(field(&1, "status") == "failed"))
-    gettext("%{operation} failed at %{stage}", operation: operation, stage: stage_word(stage))
+    gettext("{$operation} failed at {$stage}", operation: operation, stage: stage_word(stage))
   end
 
   def message(%{status: :partial, operation: operation} = receipt) do
-    gettext("%{operation} partly verified: %{stage}",
+    gettext("{$operation} partly verified: {$stage}",
       operation: operation,
       stage: stage_word(stopped(receipt))
     )
   end
 
   def message(%{operation: operation} = receipt) do
-    gettext("%{operation} not verified: %{stage}",
+    gettext("{$operation} not verified: {$stage}",
       operation: operation,
       stage: stage_word(stopped(receipt))
     )
@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
   defp who(receipt) do
     case {actor_word(receipt), source_word(receipt.source)} do
       {same, same} -> same
-      {who, source} -> gettext("%{who} · %{source}", who: who, source: source)
+      {who, source} -> gettext("{$who} · {$source}", who: who, source: source)
     end
   end
 
@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptTrace do
       {gettext("Started"), receipt.started_at && Trace.clock(receipt.started_at, zone)},
       {gettext("Took"), took(receipt.elapsed_us)},
       {gettext("Stages"),
-       gettext("%{verified} of %{total} verified", verified: verified, total: length(stages))},
+       gettext("{$verified} of {$total} verified", verified: verified, total: length(stages))},
       {gettext("Site"), site},
       {gettext("Who"), actor_word(receipt)},
       {gettext("Source"), source_word(receipt.source)},

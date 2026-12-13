@@ -293,7 +293,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
         %{assigns: %{rule_read: %{ok?: true, result: rule}}} = socket
       ) do
     confirm = [
-      title: gettext(~s(Lift "%{rule}"?), rule: rule.pattern),
+      title: gettext("Lift \"{$rule}\"?", rule: rule.pattern),
       body:
         gettext("Workflows may run this kind of step again, as far as their level lets them."),
       tone: :danger,
@@ -311,7 +311,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
            :ok <- Scope.destroy(rule, :destroy, user) do
         socket
         |> Windows.close(@rule_drawer)
-        |> Toast.push(:ok, gettext(~s("%{rule}" is lifted.), rule: rule.pattern))
+        |> Toast.push(:ok, gettext("\"{$rule}\" is lifted.", rule: rule.pattern))
       else
         _refused -> Toast.push(socket, :error, gettext("The rule could not be lifted."))
       end
@@ -461,7 +461,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
       |> assign(:blocking?, false)
       |> Toast.push(
         :ok,
-        gettext(~s("%{rule}" is never allowed now, at any level.), rule: pattern)
+        gettext("\"{$rule}\" is never allowed now, at any level.", rule: pattern)
       )
 
     {:noreply, new_socket}
@@ -556,10 +556,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
     unfollow(id)
 
     text =
-      ngettext(
-        "The history is exported: 1 entry as a CSV file. A link is in your notifications.",
-        "The history is exported: %{count} entries as a CSV file. A link is in your notifications.",
-        count
+      gettext(
+        ".input {$count :number}\n.match $count\none {{The history is exported: 1 entry as a CSV file. A link is in your notifications.}}\n* {{The history is exported: {$count} entries as a CSV file. A link is in your notifications.}}",
+        count: count
       )
 
     socket
@@ -710,7 +709,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Trust.Index do
             class="px-5 text-[12px] font-semibold text-[#3b37a8]"
             data-testid="trust-export-writing"
           >
-            {gettext("Writing the file: %{written} of %{count} entries…",
+            {gettext("Writing the file: {$written} of {$count} entries…",
               written: @writing.written,
               count: @writing.count
             )}

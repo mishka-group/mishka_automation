@@ -48,7 +48,7 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
 
         field :rules, :nested do
           row_label fn _rule, index ->
-            dgettext("mishka_gervaz", "Rule %{n}", n: index + 1)
+            dgettext("mishka_gervaz", "Rule {$n}", n: index + 1)
           end
 
           ui do
@@ -102,10 +102,10 @@ defmodule MishkaAutomation.Builder.ConditionSetup do
   def starts_words(%{defaults: %{starts: [_ | _] = starts}}) do
     named =
       Enum.map_join(starts, ", ", fn {key, name} ->
-        dgettext("mishka_gervaz", "%{key} for %{name}", key: key, name: name)
+        dgettext("mishka_gervaz", "{$key} for {$name}", key: key, name: name)
       end)
 
-    dgettext("mishka_gervaz", "trigger.start is the start a run began at: %{starts}.",
+    dgettext("mishka_gervaz", "trigger.start is the start a run began at: {$starts}.",
       starts: named
     )
   end

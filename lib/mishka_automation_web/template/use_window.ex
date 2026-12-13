@@ -64,7 +64,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
       <UIAdapter.window
         id={@id}
         icon="spark"
-        title={gettext(~s(Use "%{name}"), name: @entry.name)}
+        title={gettext("Use \"{$name}\"", name: @entry.name)}
         sub={
           gettext(
             "It is made as a draft at level 1: every step asks you. The builder opens with its steps."
@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Template.UseWindow do
             data-testid="template-use-need"
           >
             {gettext(
-              "%{name} is not connected yet. The workflow is made anyway and asks for it before its first run.",
+              "{$name} is not connected yet. The workflow is made anyway and asks for it before its first run.",
               name: need.name
             )}
           </p>

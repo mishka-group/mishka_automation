@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -92,7 +93,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   defp restored({:ok, %Version{} = version}, changeset) do
     note =
       Changeset.get_argument(changeset, :note) ||
-        gettext("Restored from version %{number}.", number: version.number)
+        plain("default", gettext_noop("Restored from version {$number}."), number: version.number)
 
     {:ok, version.definition, note}
   end
@@ -181,7 +182,7 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
       )
 
   defp finding(%{step: step, message: message}) when is_binary(step),
-    do: gettext("Step %{step}: %{message}", step: step, message: message)
+    do: plain("default", gettext_noop("Step {$step}: {$message}"), step: step, message: message)
 
   defp finding(%{message: message}), do: message
 
@@ -195,14 +196,17 @@ defmodule MishkaAutomation.Resources.Changes.Publish do
   defp names(_draft), do: %{}
 
   defp message(%{"step" => step, "message" => message}, _names),
-    do: gettext("Step %{step}: %{message}", step: step, message: message)
+    do: plain("default", gettext_noop("Step {$step}: {$message}"), step: step, message: message)
 
   defp message(%{"group" => group, "message" => message}, names),
     do:
-      gettext("Group %{group}: %{message}", group: Map.get(names, group, group), message: message)
+      plain("default", gettext_noop("Group {$group}: {$message}"),
+        group: Map.get(names, group, group),
+        message: message
+      )
 
   defp message(%{"pipe" => pipe, "message" => message}, _names),
-    do: gettext("Pipe %{pipe}: %{message}", pipe: pipe, message: message)
+    do: plain("default", gettext_noop("Pipe {$pipe}: {$message}"), pipe: pipe, message: message)
 
   defp message(%{"message" => message}, _names), do: message
 

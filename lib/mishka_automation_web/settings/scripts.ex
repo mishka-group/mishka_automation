@@ -50,10 +50,9 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
   defp heard(socket, {:form_saved, _mode, %SitesForm{list: "script:" <> key, site_ids: ids}}) do
     Toast.send_toast(
       :ok,
-      ngettext(
-        "One site may write it now.",
-        "%{count} sites may write it now.",
-        length(ids)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One site may write it now.}}\n* {{{$count} sites may write it now.}}",
+        count: length(ids)
       )
     )
 
@@ -145,10 +144,9 @@ defmodule MishkaAutomationWeb.Settings.Scripts do
                 :if={not language.default? and @site_id == nil}
                 tone={(language.ids != [] && :ok) || :mute}
                 label={
-                  ngettext(
-                    "One site may write it",
-                    "%{count} sites may write it",
-                    length(language.ids)
+                  gettext(
+                    ".input {$count :number}\n.match $count\none {{One site may write it}}\n* {{{$count} sites may write it}}",
+                    count: length(language.ids)
                   )
                 }
               />

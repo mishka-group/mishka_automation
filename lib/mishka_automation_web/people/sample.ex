@@ -36,7 +36,7 @@ defmodule MishkaAutomationWeb.People.Sample do
   @doc ~s("$12.40 of $40": the spend cell of the table.)
   @spec spend_text(map()) :: String.t()
   def spend_text(%{spent: spent, cap: cap}),
-    do: gettext("%{spent} of %{cap}", spent: money(spent), cap: TrustSample.money(cap, 0))
+    do: gettext("{$spent} of {$cap}", spent: money(spent), cap: TrustSample.money(cap, 0))
 
   @doc "A sum in dollars, with cents."
   @spec money(number()) :: String.t()

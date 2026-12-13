@@ -365,10 +365,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       {:ok, project} ->
         confirm = [
           title:
-            gettext("Move \"%{name}\" to %{project}?", name: workflow.name, project: project.name),
+            gettext("Move \"{$name}\" to {$project}?", name: workflow.name, project: project.name),
           body:
             gettext(
-              "People who have a role only in %{old} lose access to it. Its runs and versions stay.",
+              "People who have a role only in {$old} lose access to it. Its runs and versions stay.",
               old: workflow.project.name
             ),
           tone: :warn,
@@ -408,7 +408,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
     name = new_socket.assigns.workflow && new_socket.assigns.workflow.name
 
     new_socket
-    |> Toast.push(:ok, gettext("The settings of \"%{name}\" are saved.", name: name))
+    |> Toast.push(:ok, gettext("The settings of \"{$name}\" are saved.", name: name))
     |> settings_clean()
   end
 
@@ -423,10 +423,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
 
   defp ask_roll_back(socket, id, number) do
     confirm = [
-      title: gettext("Roll back to v%{n}?", n: number),
+      title: gettext("Roll back to v{$n}?", n: number),
       body:
         gettext(
-          "The live version becomes a copy of v%{n}, as a new version. Runs that are going now finish on the version they started with.",
+          "The live version becomes a copy of v{$n}, as a new version. Runs that are going now finish on the version they started with.",
           n: number
         ),
       tone: :warn,
@@ -452,7 +452,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       socket
       |> Toast.push(
         :ok,
-        gettext("Rolled back: v%{old} is live again as v%{new}.", old: old.number, new: number)
+        gettext("Rolled back: v{$old} is live again as v{$new}.", old: old.number, new: number)
       )
       |> reload()
     else
@@ -481,7 +481,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         |> Windows.close(Parts.publish_drawer_id())
         |> Toast.push(
           :ok,
-          gettext("\"%{name}\" is live as version %{n}.", name: live.name, n: number)
+          gettext("\"{$name}\" is live as version {$n}.", name: live.name, n: number)
         )
         |> reload()
 
@@ -515,7 +515,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
       |> Windows.close(Parts.lower_window_id())
       |> Toast.push(
         :ok,
-        gettext("\"%{name}\" is at level %{n} now.", name: socket.assigns.workflow.name, n: level)
+        gettext("\"{$name}\" is at level {$n} now.", name: socket.assigns.workflow.name, n: level)
       )
       |> reload()
 
@@ -654,7 +654,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Show do
         <:pill>
           <Components.state_pill state={@workflow.shown_state} />
           <Components.chip testid="workflow-level-chip">
-            {gettext("Level %{level}", level: @workflow.level)}
+            {gettext("Level {$level}", level: @workflow.level)}
           </Components.chip>
           <Components.chip testid="workflow-version-chip">
             {Page.version_chip(@workflow)}

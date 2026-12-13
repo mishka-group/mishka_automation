@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias MishkaAutomation.Workflow.Trust
@@ -94,7 +95,11 @@ defmodule MishkaAutomation.Resources.Changes.PutEvidence do
     |> Map.merge(%{
       "until" => DateTime.to_iso8601(until),
       "text" =>
-        gettext("The raise ends on %{day}. Then it drops back until someone looks at it again.",
+        plain(
+          "default",
+          gettext_noop(
+            "The raise ends on {$day}. Then it drops back until someone looks at it again."
+          ),
           day: Calendar.strftime(until, "%-d %b %Y")
         )
     })

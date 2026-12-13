@@ -76,6 +76,8 @@ defmodule MishkaAutomation.Script do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Logger
 
   alias Lua.AST.{Expr, Walker}
@@ -422,7 +424,10 @@ defmodule MishkaAutomation.Script do
          %{
            failure
            | reason: :compile,
-             message: gettext("The script does not compile: %{message}", message: line)
+             message:
+               plain("default", gettext_noop("The script does not compile: {$message}"),
+                 message: line
+               )
          }}
     end
   end
@@ -450,7 +455,9 @@ defmodule MishkaAutomation.Script do
          reason: :memory,
          limit: :memory,
          message:
-           gettext("The script used more than its %{mb} MB of memory and was stopped.",
+           plain(
+             "default",
+             gettext_noop("The script used more than its {$mb} MB of memory and was stopped."),
              mb: limits.mb
            )
        }}
@@ -462,7 +469,9 @@ defmodule MishkaAutomation.Script do
       reason: :time,
       limit: limit,
       message:
-        gettext("The script ran past its limit of %{time} and was stopped.",
+        plain(
+          "default",
+          gettext_noop("The script ran past its limit of {$time} and was stopped."),
           time: duration(limits.ms)
         )
     }
@@ -489,7 +498,9 @@ defmodule MishkaAutomation.Script do
           reason: :memory,
           limit: :memory,
           message:
-            gettext("The script built a text too large for its %{mb} MB of memory.",
+            plain(
+              "default",
+              gettext_noop("The script built a text too large for its {$mb} MB of memory."),
               mb: limits.mb
             )
         }
@@ -518,7 +529,7 @@ defmodule MishkaAutomation.Script do
   defp script_sentence(nil), do: gettext("The script answered an error.")
 
   defp script_sentence(line),
-    do: gettext("The script failed: %{message}", message: line)
+    do: plain("default", gettext_noop("The script failed: {$message}"), message: line)
 
   defp first_line(nil), do: nil
 
@@ -536,8 +547,10 @@ defmodule MishkaAutomation.Script do
     |> Enum.map(&String.slice(&1, 0, @line_bytes))
   end
 
-  defp duration(ms) when rem(ms, 1000) == 0, do: gettext("%{n} s", n: div(ms, 1000))
-  defp duration(ms), do: gettext("%{n} ms", n: ms)
+  defp duration(ms) when rem(ms, 1000) == 0,
+    do: plain("default", gettext_noop("{$n} s"), n: div(ms, 1000))
+
+  defp duration(ms), do: plain("default", gettext_noop("{$n} ms"), n: ms)
 
   defp outcome({:ok, _done}), do: :ok
   defp outcome({:error, _failure}), do: :failed

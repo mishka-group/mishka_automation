@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Run.Page do
   @doc "A gate's counts: \"7 of 10 branches\"."
   @spec gate_counts(map()) :: String.t()
   def gate_counts(%{branches_ok: ok, branches_failed: failed, branches_total: total}),
-    do: gettext("%{done} of %{total} branches", done: ok + failed, total: total)
+    do: gettext("{$done} of {$total} branches", done: ok + failed, total: total)
 
   @doc "The time a step run took: its own run time, else from its start to its end."
   @spec took(map() | nil) :: String.t() | nil
@@ -244,9 +244,9 @@ defmodule MishkaAutomationWeb.Run.Page do
 
   @doc ~s(Milliseconds as the pages say them: "640 ms", "2.4 s", "3m 5s".)
   @spec ms(non_neg_integer()) :: String.t()
-  def ms(ms) when ms < 1000, do: gettext("%{n} ms", n: ms)
-  def ms(ms) when ms < 60_000, do: gettext("%{n} s", n: Float.round(ms / 1000, 1))
-  def ms(ms), do: gettext("%{m}m %{s}s", m: div(ms, 60_000), s: div(rem(ms, 60_000), 1000))
+  def ms(ms) when ms < 1000, do: gettext("{$n} ms", n: ms)
+  def ms(ms) when ms < 60_000, do: gettext("{$n} s", n: Float.round(ms / 1000, 1))
+  def ms(ms), do: gettext("{$m}m {$s}s", m: div(ms, 60_000), s: div(rem(ms, 60_000), 1000))
 
   ## The step the record shows
 
@@ -349,24 +349,39 @@ defmodule MishkaAutomationWeb.Run.Page do
   end
 
   defp card_end(:approved, count),
-    do: ngettext("One step was approved.", "%{count} steps were approved.", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One step was approved.}}\n* {{{$count} steps were approved.}}",
+        count: count
+      )
 
   defp card_end(:answered, count),
-    do: ngettext("One question was answered.", "%{count} questions were answered.", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One question was answered.}}\n* {{{$count} questions were answered.}}",
+        count: count
+      )
 
   defp card_end(:changes, count),
     do:
-      ngettext(
-        "One step was sent back for changes.",
-        "%{count} steps were sent back for changes.",
-        count
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One step was sent back for changes.}}\n* {{{$count} steps were sent back for changes.}}",
+        count: count
       )
 
   defp card_end(:rejected, count),
-    do: ngettext("One step was rejected.", "%{count} steps were rejected.", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One step was rejected.}}\n* {{{$count} steps were rejected.}}",
+        count: count
+      )
 
   defp card_end(nil, count),
-    do: ngettext("One card ended with no answer.", "%{count} cards ended with no answer.", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One card ended with no answer.}}\n* {{{$count} cards ended with no answer.}}",
+        count: count
+      )
 
   defp asked?(%{asked: true}), do: true
   defp asked?(run), do: Enum.any?(step_runs(run), &(Library.kind(&1.type) == :human))
@@ -416,9 +431,9 @@ defmodule MishkaAutomationWeb.Run.Page do
 
     cond do
       seconds < 60 -> gettext("just now")
-      seconds < 3600 -> gettext("%{n} min ago", n: div(seconds, 60))
-      seconds < 86_400 -> gettext("%{n} h ago", n: div(seconds, 3600))
-      true -> gettext("%{n} days ago", n: div(seconds, 86_400))
+      seconds < 3600 -> gettext("{$n} min ago", n: div(seconds, 60))
+      seconds < 86_400 -> gettext("{$n} h ago", n: div(seconds, 3600))
+      true -> gettext("{$n} days ago", n: div(seconds, 86_400))
     end
   end
 
@@ -453,13 +468,13 @@ defmodule MishkaAutomationWeb.Run.Page do
         nil
 
       [one] ->
-        gettext("%{name} can answer this", name: one)
+        gettext("{$name} can answer this", name: one)
 
       [one, two] ->
-        gettext("%{one} or %{two} can answer this", one: one, two: two)
+        gettext("{$one} or {$two} can answer this", one: one, two: two)
 
       [one, two | more] ->
-        gettext("%{one}, %{two} and %{n} more can answer this",
+        gettext("{$one}, {$two} and {$n} more can answer this",
           one: one,
           two: two,
           n: length(more)

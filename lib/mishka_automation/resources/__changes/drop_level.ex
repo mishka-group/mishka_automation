@@ -16,6 +16,7 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
@@ -23,7 +24,11 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
   @impl true
   def change(%{data: %{level: level}} = changeset, [why: :failures], _context) when level > 1 do
     failed = Changeset.get_argument(changeset, :failed)
-    drop(changeset, gettext("By itself: %{n} runs in a row failed.", n: failed))
+
+    drop(
+      changeset,
+      plain("default", gettext_noop("By itself: {$n} runs in a row failed."), n: failed)
+    )
   end
 
   def change(
@@ -35,7 +40,7 @@ defmodule MishkaAutomation.Resources.Changes.DropLevel do
       do:
         drop(
           changeset,
-          gettext("By itself: the raise ended on %{day}.",
+          plain("default", gettext_noop("By itself: the raise ended on {$day}."),
             day: until |> in_zone(changeset.data.site_id) |> Calendar.strftime("%-d %b")
           )
         )

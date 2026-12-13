@@ -138,7 +138,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
     ~H"""
     <p class="m-0 mt-1.5 font-medium text-(--pb-text-2)" data-testid="automation-insights-runs">
       {gettext(
-        "Of its last %{n} finished runs, %{share} went well; usually %{usual}, the slowest %{slowest}.",
+        "Of its last {$n} finished runs, {$share} went well; usually {$usual}, the slowest {$slowest}.",
         n: @recent["finished"],
         share: Page.share(@recent),
         usual: Page.ms(@recent["usual_ms"]),
@@ -163,7 +163,7 @@ defmodule MishkaAutomationWeb.Builder.Insights do
   defp untaken(assigns) do
     ~H"""
     <p class="m-0 mt-1.5 font-medium text-(--pb-text-2)" data-testid="automation-insights-untaken">
-      {gettext("Not reached by its last runs: %{steps}.", steps: Enum.join(@names, ", "))}
+      {gettext("Not reached by its last runs: {$steps}.", steps: Enum.join(@names, ", "))}
     </p>
     """
   end
@@ -192,16 +192,14 @@ defmodule MishkaAutomationWeb.Builder.Insights do
 
     [
       outside > 0 &&
-        ngettext(
-          "One step reaches outside this app.",
-          "%{count} steps reach outside this app.",
-          outside
+        gettext(
+          ".input {$count :number}\n.match $count\none {{One step reaches outside this app.}}\n* {{{$count} steps reach outside this app.}}",
+          count: outside
         ),
       permanent > 0 &&
-        ngettext(
-          "One step does what cannot be undone.",
-          "%{count} steps do what cannot be undone.",
-          permanent
+        gettext(
+          ".input {$count :number}\n.match $count\none {{One step does what cannot be undone.}}\n* {{{$count} steps do what cannot be undone.}}",
+          count: permanent
         )
     ]
     |> Enum.filter(&is_binary/1)

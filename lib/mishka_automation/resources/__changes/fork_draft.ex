@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.ForkDraft do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -58,8 +59,13 @@ defmodule MishkaAutomation.Resources.Changes.ForkDraft do
       |> Ash.read!(tenant: changeset.tenant, authorize?: false)
       |> MapSet.new(& &1.name)
 
-    [gettext("%{name} copy", name: source.name)]
-    |> Stream.concat(Stream.map(2..99, &gettext("%{name} copy %{n}", name: source.name, n: &1)))
+    [plain("default", gettext_noop("{$name} copy"), name: source.name)]
+    |> Stream.concat(
+      Stream.map(
+        2..99,
+        &plain("default", gettext_noop("{$name} copy {$n}"), name: source.name, n: &1)
+      )
+    )
     |> Enum.find(&(not MapSet.member?(taken, &1)))
     |> Kernel.||(Ash.UUID.generate())
     |> String.slice(0, 60)

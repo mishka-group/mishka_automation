@@ -46,6 +46,8 @@ defmodule MishkaAutomation.Connection.Skips do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
 
   alias MishkaAutomation.{Connection, RefusedStreak, Workflow}
@@ -200,10 +202,12 @@ defmodule MishkaAutomation.Connection.Skips do
   @spec note(map()) :: String.t()
   def note(%{skipping_name: name, skipping_count: count}),
     do:
-      ngettext(
-        ~s(The connection "%{name}" was refused once, so this start was skipped.),
-        ~s(The connection "%{name}" was refused %{count} times in a row, so this start was skipped.),
-        count || 1,
-        name: name
+      plain(
+        "default",
+        gettext_noop(
+          ~s(.input {$count :number}\n.match $count\none {{The connection "{$name}" was refused once, so this start was skipped.}}\n* {{The connection "{$name}" was refused {$count} times in a row, so this start was skipped.}})
+        ),
+        name: name,
+        count: count || 1
       )
 end

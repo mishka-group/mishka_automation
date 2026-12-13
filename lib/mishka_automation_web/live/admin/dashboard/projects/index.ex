@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
     new_socket =
       with {:ok, project} <- project(socket.assigns, id),
            :ok <- destroy(socket.assigns.current_user, project) do
-        Toast.push(socket, :ok, gettext(~s("%{name}" was deleted.), name: project.name))
+        Toast.push(socket, :ok, gettext("\"{$name}\" was deleted.", name: project.name))
       else
         _refused -> Toast.push(socket, :error, gettext("The project could not be deleted."))
       end
@@ -151,7 +151,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       case project(socket.assigns, id) do
         {:ok, project} ->
           confirm = [
-            title: gettext(~s(Delete "%{name}"?), name: project.name),
+            title: gettext("Delete \"{$name}\"?", name: project.name),
             body:
               gettext(
                 "It holds no workflow. Its people lose their role in it. This cannot be undone."
@@ -176,7 +176,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       |> update(:form_round, &(&1 + 1))
       |> Toast.push(
         :ok,
-        gettext(~s("%{name}" was made. You are its first publisher.), name: name)
+        gettext("\"{$name}\" was made. You are its first publisher.", name: name)
       )
 
     {:noreply, new_socket}
@@ -188,7 +188,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       |> Windows.close(@window)
       |> assign(:editing, nil)
       |> update(:form_round, &(&1 + 1))
-      |> Toast.push(:ok, gettext(~s("%{name}" was saved.), name: name))
+      |> Toast.push(:ok, gettext("\"{$name}\" was saved.", name: name))
 
     {:noreply, new_socket}
   end
@@ -200,7 +200,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
       Toast.push(
         socket,
         :ok,
-        ngettext("They have a role in it now.", "%{count} people have a role in it now.", added)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{They have a role in it now.}}\n* {{{$count} people have a role in it now.}}",
+          count: added
+        )
       )
 
     {:noreply, new_socket}
@@ -283,7 +286,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Projects.Index do
 
   @doc false
   def window_title(nil), do: gettext("New project")
-  def window_title(%Project{name: name}), do: gettext(~s(Rename "%{name}"), name: name)
+  def window_title(%Project{name: name}), do: gettext("Rename \"{$name}\"", name: name)
 
   @doc false
   def part_label(part), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)

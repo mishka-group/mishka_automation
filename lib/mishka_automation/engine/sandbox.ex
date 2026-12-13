@@ -51,6 +51,8 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Engine.Lines
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Shapes
@@ -132,7 +134,7 @@ defmodule MishkaAutomation.Engine.Sandbox do
 
           false ->
             {:error,
-             gettext("Its sandbox answer must be one of: %{outcomes}.",
+             plain("default", gettext_noop("Its sandbox answer must be one of: {$outcomes}."),
                outcomes: Enum.join(answers, ", ")
              )}
         end

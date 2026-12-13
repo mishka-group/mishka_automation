@@ -17,6 +17,8 @@ defmodule MishkaAutomation.Fallback.Ask do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.Parts
 
@@ -30,11 +32,17 @@ defmodule MishkaAutomation.Fallback.Ask do
 
     ask =
       group
-      |> Parts.made_step("ask", "recover", gettext("%{group}: ask a person", group: group.name))
+      |> Parts.made_step(
+        "ask",
+        "recover",
+        plain("default", gettext_noop("{$group}: ask a person"), group: group.name)
+      )
       |> Map.merge(%{
         settings: %{
           "prompt" =>
-            gettext("Group %{group} failed. Try it again, carry on, or stop the run?",
+            plain(
+              "default",
+              gettext_noop("Group {$group} failed. Try it again, carry on, or stop the run?"),
               group: group.name
             ),
           "answered_by" => @answered_by,

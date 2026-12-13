@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
@@ -103,8 +104,11 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
       "card" => card,
       "calls" => calls,
       "message" =>
-        gettext(
-          "The script stopped at %{tool}: a person decides first. The calls before it ran; ask decision_status with this call once they answer.",
+        plain(
+          "default",
+          gettext_noop(
+            "The script stopped at {$tool}: a person decides first. The calls before it ran; ask decision_status with this call once they answer."
+          ),
           tool: tool
         )
     }

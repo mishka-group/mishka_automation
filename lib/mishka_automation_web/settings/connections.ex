@@ -56,7 +56,7 @@ defmodule MishkaAutomationWeb.Settings.Connections do
     do: {:ok, Frame.given(socket, assigns)}
 
   defp heard(socket, {:form_saved, :create, %Connection{name: name}}) do
-    Toast.send_toast(:ok, gettext(~s("%{name}" was saved.), name: to_string(name)))
+    Toast.send_toast(:ok, gettext("\"{$name}\" was saved.", name: to_string(name)))
     closed(socket)
   end
 

@@ -591,7 +591,7 @@ defmodule MishkaAutomationWeb.Control.Page do
   """
   @spec all_sites() :: String.t()
   def all_sites,
-    do: gettext("All %{count} sites", count: length(SiteState.get_active_sites()))
+    do: gettext("All {$count} sites", count: length(SiteState.get_active_sites()))
 
   @doc "What a row of the log loads beside the line itself."
   @spec log_loads() :: [atom()]

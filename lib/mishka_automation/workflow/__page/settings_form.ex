@@ -147,7 +147,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         field :remind_after_minutes, :select do
           options fn state ->
             [
-              {dgettext("mishka_gervaz", "The site default, %{time}",
+              {dgettext("mishka_gervaz", "The site default, {$time}",
                  time: site_default(site(state), :remind_after_minutes)
                ), ""},
               {dgettext("mishka_gervaz", "15 minutes"), "15"},
@@ -171,7 +171,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         field :card_wait_hours, :select do
           options fn state ->
             [
-              {dgettext("mishka_gervaz", "The site default, %{time}",
+              {dgettext("mishka_gervaz", "The site default, {$time}",
                  time: site_default(site(state), :card_wait_hours)
                ), ""},
               {dgettext("mishka_gervaz", "1 hour"), "1"},
@@ -284,7 +284,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
         field :refused_before_skip, :select do
           options fn state ->
             [
-              {dgettext("mishka_gervaz", "The site default, %{count} in a row",
+              {dgettext("mishka_gervaz", "The site default, {$count} in a row",
                  count: site(state)[:refused_before_skip] || 3
                ), ""},
               {dgettext("mishka_gervaz", "1, at the first refusal"), "1"},
@@ -377,7 +377,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
     case {picked(state, :max_run_seconds), site(state)[:site_limit]} do
       {own, limit}
       when is_integer(own) and is_integer(limit) and limit > 0 and (own == 0 or own > limit) ->
-        dgettext("mishka_gervaz", "Your site stops runs after %{time}, so runs end then.",
+        dgettext("mishka_gervaz", "Your site stops runs after {$time}, so runs end then.",
           time: Tab.duration(limit)
         )
 
@@ -403,7 +403,7 @@ defmodule MishkaAutomation.Workflow.Page.SettingsForm do
       true ->
         dgettext(
           "mishka_gervaz",
-          "Your site counts time waiting for a person, so a card ends when its run's %{time} runs out.",
+          "Your site counts time waiting for a person, so a card ends when its run's {$time} runs out.",
           time: Tab.duration(limit)
         )
 

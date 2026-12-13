@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
           >
             <span class="text-xs font-medium text-[#6f6d68]" data-testid="versions-foot">
               {gettext(
-                "Showing the newest %{n} of %{total} versions. Every published version is kept.",
+                "Showing the newest {$n} of {$total} versions. Every published version is kept.",
                 n: length(found.versions),
                 total: found.total
               )}
@@ -187,7 +187,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
             class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[7px] border border-[#cfe9dc] bg-[#edf7f1] px-2 py-[3px] text-[11px] font-semibold text-[#177a53]"
             data-testid="version-evals"
           >
-            {gettext("evals: %{result}", result: @evals)}
+            {gettext("evals: {$result}", result: @evals)}
           </span>
         </div>
         <div class="flex gap-1.5">
@@ -238,7 +238,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
     <div class="flex flex-wrap gap-1.5" data-testid="version-changes">
       <Components.chip :for={change <- @changes}>{change_words(change)}</Components.chip>
       <Components.chip :if={@total}>
-        {ngettext("%{count} step", "%{count} steps", @total)}
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{{$count} step}}\n* {{{$count} steps}}",
+          count: @total
+        )}
       </Components.chip>
     </div>
     """
@@ -247,13 +250,25 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Versions do
   @doc ~s(The words of one change: "1 step added", "the trigger changed".)
   @spec change_words(map()) :: String.t()
   def change_words(%{kind: :steps_added, count: n}),
-    do: ngettext("%{count} step added", "%{count} steps added", n)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} step added}}\n* {{{$count} steps added}}",
+        count: n
+      )
 
   def change_words(%{kind: :steps_removed, count: n}),
-    do: ngettext("%{count} step removed", "%{count} steps removed", n)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} step removed}}\n* {{{$count} steps removed}}",
+        count: n
+      )
 
   def change_words(%{kind: :steps_changed, count: n}),
-    do: ngettext("%{count} step changed", "%{count} steps changed", n)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} step changed}}\n* {{{$count} steps changed}}",
+        count: n
+      )
 
   def change_words(%{kind: :trigger_changed}), do: gettext("the trigger changed")
   def change_words(%{kind: :pipes_changed}), do: gettext("its pipes changed")

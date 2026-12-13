@@ -182,7 +182,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
     do: gettext("The site's limit. Give this workflow its own where the main trigger is set up.")
 
   defp limit_note(%{held: :capped, words: words}),
-    do: gettext("Your site stops runs after %{time}, so runs end then.", time: words)
+    do: gettext("Your site stops runs after {$time}, so runs end then.", time: words)
 
   defp counts(graph) do
     %{
@@ -201,11 +201,15 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
           class="m-0 text-[11.5px] font-semibold text-(--pb-text-hint)"
           data-testid="workflow-rail-counts"
         >
-          {ngettext("1 group", "%{count} groups", @counts.groups)} · {ngettext(
-            "1 step",
-            "%{count} steps",
-            @counts.steps
-          )} · {ngettext("1 pipe", "%{count} pipes", @counts.pipes)}
+          {gettext(".input {$count :number}\n.match $count\none {{1 group}}\n* {{{$count} groups}}",
+            count: @counts.groups
+          )} · {gettext(
+            ".input {$count :number}\n.match $count\none {{1 step}}\n* {{{$count} steps}}",
+            count: @counts.steps
+          )} · {gettext(
+            ".input {$count :number}\n.match $count\none {{1 pipe}}\n* {{{$count} pipes}}",
+            count: @counts.pipes
+          )}
         </p>
       </div>
 
@@ -237,7 +241,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
                     class="block truncate text-[10.5px] font-bold text-(--pb-text-muted-3)"
                     data-testid="workflow-rail-start-name"
                   >
-                    {(start.main? && gettext("%{start} · main", start: start.name)) || start.name}
+                    {(start.main? && gettext("{$start} · main", start: start.name)) || start.name}
                   </span>
                   <span class="block truncate text-[12.5px] font-bold text-(--pb-ink)">
                     {TriggerPart.label(start.trigger["type"])}
@@ -327,7 +331,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
                 phx-value-at={at}
                 phx-value-by="-1"
                 phx-target={@myself}
-                aria-label={gettext("Move %{name} up", name: name)}
+                aria-label={gettext("Move {$name} up", name: name)}
                 class="h-6 rounded-md border border-(--pb-border) bg-(--pb-float) px-2 text-[11px] font-bold hover:bg-(--pb-subtle) disabled:opacity-40"
               >
                 ↑
@@ -340,7 +344,7 @@ defmodule MishkaAutomationWeb.Builder.WorkflowRail do
                 phx-value-at={at}
                 phx-value-by="1"
                 phx-target={@myself}
-                aria-label={gettext("Move %{name} down", name: name)}
+                aria-label={gettext("Move {$name} down", name: name)}
                 class="h-6 rounded-md border border-(--pb-border) bg-(--pb-float) px-2 text-[11px] font-bold hover:bg-(--pb-subtle) disabled:opacity-40"
               >
                 ↓

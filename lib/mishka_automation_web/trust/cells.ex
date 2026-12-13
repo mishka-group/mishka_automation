@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.Trust.Cells do
         />
       </svg>
       <.level_chip level={@to} size={@size} />
-      <span class="sr-only">{gettext("Level %{from} → %{to}", from: @from, to: @to)}</span>
+      <span class="sr-only">{gettext("Level {$from} → {$to}", from: @from, to: @to)}</span>
     </span>
     """
   end
@@ -420,7 +420,11 @@ defmodule MishkaAutomationWeb.Trust.Cells do
   def refused_text(count) when count in [0, nil], do: gettext("never tried this month")
 
   def refused_text(count),
-    do: ngettext("refused 1 time this month", "refused %{count} times this month", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{refused 1 time this month}}\n* {{refused {$count} times this month}}",
+        count: count
+      )
 
   @doc "When the rule was added, in the site's time zone."
   @spec rule_added(map()) :: Phoenix.LiveView.Rendered.t()

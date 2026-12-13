@@ -81,6 +81,7 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -268,7 +269,10 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
 
     case count >= limit do
       true ->
-        {:skipped, gettext("Over %{count} starts a minute; it waits for the next.", count: limit)}
+        {:skipped,
+         plain("default", gettext_noop("Over {$count} starts a minute; it waits for the next."),
+           count: limit
+         )}
 
       false ->
         :ok
@@ -390,8 +394,11 @@ defmodule MishkaAutomation.Resources.Actions.Fire do
   @spec held_note(map()) :: String.t()
   def held_note(%{held_for: :site, site_id: site_id}),
     do:
-      gettext(
-        "The site runs at most %{count} at once (Settings, Limits); this run waits its turn.",
+      plain(
+        "default",
+        gettext_noop(
+          "The site runs at most {$count} at once (Settings, Limits); this run waits its turn."
+        ),
         count: Defaults.at_once(site_id)
       )
 

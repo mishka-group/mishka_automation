@@ -149,10 +149,9 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         <div class="min-w-0 flex-[1_1_320px]">
           <h2 class={[title_class(), Components.space_font()]}>{gettext("The ladder")}</h2>
           <p class={["m-0 mt-[3px]", muted()]}>
-            {ngettext(
-              "1 workflow by the level it holds today. Press a level to see its workflows, an arrow to see who asks to climb.",
-              "%{count} workflows by the level they hold today. Press a level to see its workflows, an arrow to see who asks to climb.",
-              @total
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 workflow by the level it holds today. Press a level to see its workflows, an arrow to see who asks to climb.}}\n* {{{$count} workflows by the level they hold today. Press a level to see its workflows, an arrow to see who asks to climb.}}",
+              count: @total
             )}
           </p>
         </div>
@@ -205,7 +204,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         <div :for={level <- 1..4} class="relative">
           <.link
             navigate={Routes.workflows_path(level: level)}
-            title={gettext("Show the workflows at level %{n}", n: level)}
+            title={gettext("Show the workflows at level {$n}", n: level)}
             class={[
               "mk-card flex flex-col rounded-2xl border px-4 py-4 no-underline",
               level_box(level),
@@ -215,7 +214,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           >
             <span class="flex items-center justify-between gap-2">
               <span class={[Components.mono_font(), "text-[11px] font-semibold", dim(level)]}>
-                {gettext("LEVEL %{n}", n: level)}
+                {gettext("LEVEL {$n}", n: level)}
               </span>
               <.stair level={level} />
             </span>
@@ -243,7 +242,9 @@ defmodule MishkaAutomationWeb.Trust.Parts do
                 {Map.get(@ladder, level, 0)}
               </span>
               <span :if={@read?} class={["text-[11.5px] font-semibold", dim(level)]}>
-                {ngettext("workflow", "workflows", Map.get(@ladder, level, 0))}
+                {gettext(".input {$count :number}\n.match $count\none {{workflow}}\n* {{workflows}}",
+                  count: Map.get(@ladder, level, 0)
+                )}
               </span>
               <span :if={@read?} class={["ml-auto text-[11.5px] font-bold", dim(level)]}>
                 {share(Map.get(@ladder, level, 0), @total)}
@@ -254,7 +255,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             :if={level < 4 and @read?}
             patch={Routes.trust_path(move: level, tab: "requests")}
             title={
-              gettext("Show the requests to go from level %{from} to %{to}",
+              gettext("Show the requests to go from level {$from} to {$to}",
                 from: level,
                 to: level + 1
               )
@@ -282,7 +283,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
             </svg>
             <b class="text-[13px] font-extrabold text-[#17161a]">{Map.get(@moves, level, 0)}</b>
             <span class="text-[9.5px] font-semibold text-[#8a877f]">
-              {gettext("ask %{from}→%{to}", from: level, to: level + 1)}
+              {gettext("ask {$from}→{$to}", from: level, to: level + 1)}
             </span>
           </.link>
         </div>
@@ -312,7 +313,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
           :if={Map.get(@ladder, level, 0) > 0}
           class={["block h-full", Design.level(level).dot]}
           style={"flex: #{Map.get(@ladder, level, 0)} 0 0"}
-          title={gettext("Level %{n}: %{count}", n: level, count: Map.get(@ladder, level, 0))}
+          title={gettext("Level {$n}: {$count}", n: level, count: Map.get(@ladder, level, 0))}
         ></span>
       </div>
 
@@ -352,14 +353,18 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     ladder
     |> Enum.sort()
     |> Enum.map_join(", ", fn {level, count} ->
-      gettext("level %{n}: %{count}", n: level, count: count)
+      gettext("level {$n}: {$count}", n: level, count: count)
     end)
   end
 
   defp asking_text(0), do: gettext("Nobody asks to go up.")
 
   defp asking_text(count) when is_integer(count),
-    do: ngettext("1 workflow asks to go up.", "%{count} workflows ask to go up.", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow asks to go up.}}\n* {{{$count} workflows ask to go up.}}",
+        count: count
+      )
 
   defp asking_text(_unread), do: ""
 
@@ -368,7 +373,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
       {rule.runs, gettext("runs at the level"), :plain},
       {rule.in_a_row, gettext("in a row finished well"), :plain},
       {rule.spread_days, gettext("days or more"), :plain},
-      {0, gettext("failed in %{days} days", days: rule.days), :plain},
+      {0, gettext("failed in {$days} days", days: rule.days), :plain},
       {rule.drop_after, gettext("failed in a row drop a level"), :bad},
       {rule.request_days, gettext("days, then a request closes"), :plain}
     ]
@@ -743,7 +748,11 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   defp asked_of(_month, _key), do: ""
 
   defp asked_text(count),
-    do: ngettext("asked 1 time this month", "asked %{count} times this month", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{asked 1 time this month}}\n* {{asked {$count} times this month}}",
+        count: count
+      )
 
   @doc "The body of How levels work's drawer: a kind of step or a risk class."
   attr(:drawer, :map, required: true)
@@ -777,7 +786,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         <Components.drawer_rows rows={
           for {cell, level} <- Enum.with_index(@kind.cells, 1),
               do:
-                {gettext("Level %{n} · %{name}", n: level, name: Page.level_name(level)),
+                {gettext("Level {$n} · {$name}", n: level, name: Page.level_name(level)),
                  cell_word(cell)}
         } />
       </Components.drawer_section>
@@ -824,7 +833,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
   def head(%{what: :kind, kind: kind}),
     do: %{
       title: kind.name,
-      sub: gettext("A kind of step · %{eg}", eg: kind.eg),
+      sub: gettext("A kind of step · {$eg}", eg: kind.eg),
       icon: kind.icon,
       tone: :info,
       chips: []

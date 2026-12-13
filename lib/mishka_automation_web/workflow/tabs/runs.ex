@@ -100,7 +100,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
                   do: gettext("It has not run yet."),
                   else:
                     gettext(
-                      "%{n} runs in all. Runs that failed in the last day, wait for a person or are running come first, then the newest.",
+                      "{$n} runs in all. Runs that failed in the last day, wait for a person or are running come first, then the newest.",
                       n: @workflow.run_count
                     )}
               </div>
@@ -146,11 +146,11 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Runs do
 
   # The rows the table shows, counted by the table: the latest it read, and every run that came in
   # at the top while the tab was open.
-  defp foot(0, days), do: gettext("Older runs are kept for %{days} days.", days: days)
+  defp foot(0, days), do: gettext("Older runs are kept for {$days} days.", days: days)
 
   defp foot(shown, days),
     do:
-      gettext("Showing the latest %{n}. Older runs are kept for %{days} days.",
+      gettext("Showing the latest {$n}. Older runs are kept for {$days} days.",
         n: shown,
         days: days
       )

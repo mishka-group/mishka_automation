@@ -107,6 +107,8 @@ defmodule MishkaAutomation.Engine.Walk do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
   alias MishkaAutomation.Plugins
 
   require Ash.Query
@@ -212,7 +214,11 @@ defmodule MishkaAutomation.Engine.Walk do
          {:done,
           state.owner.ended(
             state,
-            gettext("A step this run needs, \"%{step}\", is missing from its version.", step: id)
+            plain(
+              "default",
+              gettext_noop("A step this run needs, \"{$step}\", is missing from its version."),
+              step: id
+            )
           )}
 
   defp held(_state), do: :go
@@ -473,7 +479,8 @@ defmodule MishkaAutomation.Engine.Walk do
       Map.merge(look, %{
         kind: "approval",
         level_gate: true,
-        title: gettext(~s(Let "%{step}" run?), step: step_name(piece.step)),
+        title:
+          plain("default", gettext_noop("Let \"{$step}\" run?"), step: step_name(piece.step)),
         prompt: asked_why(review(piece.step), piece.step),
         answered_by: ["role:publisher"],
         may_send_back: false,
@@ -505,13 +512,19 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp asked_why("before", step),
     do:
-      gettext(~s("%{step}" waits for a person before it runs, as its Guard says, at every level.),
+      plain(
+        "default",
+        gettext_noop(
+          "\"{$step}\" waits for a person before it runs, as its Guard says, at every level."
+        ),
         step: step_name(step)
       )
 
   defp asked_why(_review, step),
     do:
-      gettext(~s(At this workflow's level, "%{step}" waits for a person before it runs.),
+      plain(
+        "default",
+        gettext_noop("At this workflow's level, \"{$step}\" waits for a person before it runs."),
         step: step_name(step)
       )
 
@@ -527,7 +540,7 @@ defmodule MishkaAutomation.Engine.Walk do
   # The site's blocklist refuses the step: it never runs, and the run stops with the rule's why.
   defp blocked_to_run(step_run, piece, state, rule) do
     reason =
-      gettext(~s("%{step}" is blocked on this site: %{why}),
+      plain("default", gettext_noop("\"{$step}\" is blocked on this site: {$why}"),
         step: step_name(piece.step),
         why: String.trim_trailing(rule.why, ".")
       )
@@ -546,18 +559,21 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp not_let(step, %{"timeout" => true}),
     do:
-      gettext(~s(Nobody let "%{step}" run in time, and an ended card is never approved),
+      plain(
+        "default",
+        gettext_noop("Nobody let \"{$step}\" run in time, and an ended card is never approved"),
         step: step_name(step)
       )
 
   defp not_let(step, %{"note" => note}) when is_binary(note) and note != "",
     do:
-      gettext(~s("%{step}" was not let run: %{note}),
+      plain("default", gettext_noop("\"{$step}\" was not let run: {$note}"),
         step: step_name(step),
         note: String.trim_trailing(note, ".")
       )
 
-  defp not_let(step, _answer), do: gettext(~s("%{step}" was not let run), step: step_name(step))
+  defp not_let(step, _answer),
+    do: plain("default", gettext_noop("\"{$step}\" was not let run"), step: step_name(step))
 
   # The plugins before the step may change what it is set to, for this call only.
   defp set_by_plugins(piece, :go), do: piece
@@ -780,9 +796,11 @@ defmodule MishkaAutomation.Engine.Walk do
     %{
       kind: "approval",
       review: "result",
-      title: gettext(~s(Go on after "%{step}"?), step: step_name(step)),
+      title: plain("default", gettext_noop("Go on after \"{$step}\"?"), step: step_name(step)),
       prompt:
-        gettext(~s("%{step}" ran. Look at its result before the run goes on.),
+        plain(
+          "default",
+          gettext_noop("\"{$step}\" ran. Look at its result before the run goes on."),
           step: step_name(step)
         ),
       why: gettext("Its Guard asks a person to look at its result, at every level."),
@@ -796,9 +814,9 @@ defmodule MishkaAutomation.Engine.Walk do
     %{
       kind: "approval",
       review: "error",
-      title: gettext(~s(Try "%{step}" once more?), step: step_name(step)),
+      title: plain("default", gettext_noop("Try \"{$step}\" once more?"), step: step_name(step)),
       prompt:
-        gettext(~s("%{step}" failed after its tries: %{message}),
+        plain("default", gettext_noop("\"{$step}\" failed after its tries: {$message}"),
           step: step_name(step),
           message: String.trim_trailing(message, ".")
         ),
@@ -846,20 +864,26 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp not_let_on(step, %{"note" => note}) when is_binary(note) and note != "",
     do:
-      gettext(~s(The result of "%{step}" was not let through: %{note}),
+      plain("default", gettext_noop("The result of \"{$step}\" was not let through: {$note}"),
         step: step_name(step),
         note: String.trim_trailing(note, ".")
       )
 
   defp not_let_on(step, %{"timeout" => true}),
     do:
-      gettext(
-        ~s(Nobody looked at the result of "%{step}" in time, and an ended card is never approved),
+      plain(
+        "default",
+        gettext_noop(
+          "Nobody looked at the result of \"{$step}\" in time, and an ended card is never approved"
+        ),
         step: step_name(step)
       )
 
   defp not_let_on(step, _answer),
-    do: gettext(~s(The result of "%{step}" was not let through), step: step_name(step))
+    do:
+      plain("default", gettext_noop("The result of \"{$step}\" was not let through"),
+        step: step_name(step)
+      )
 
   # How a person's step woke, as its journal line says it: a card nobody answered in time says
   # what followed (its wait's card, read once, only then); an answer says the step's outcome.
@@ -924,7 +948,10 @@ defmodule MishkaAutomation.Engine.Walk do
           exhausted_to: nil
         })
 
-        {:error, gettext("The run was sent back %{cap} times, its limit.", cap: cap)}
+        {:error,
+         plain("default", gettext_noop("The run was sent back {$cap} times, its limit."),
+           cap: cap
+         )}
     end
   end
 
@@ -957,7 +984,13 @@ defmodule MishkaAutomation.Engine.Walk do
   defp failed_on(state, %{"id" => id} = step, message) do
     case edge(state, id, "error") do
       nil ->
-        fail(state, gettext("%{step} failed: %{error}", step: step_name(step), error: message))
+        fail(
+          state,
+          plain("default", gettext_noop("{$step} failed: {$error}"),
+            step: step_name(step),
+            error: message
+          )
+        )
 
       _edge ->
         state |> put_step(id, "error", %{"error" => message}) |> follow("error")
@@ -996,17 +1029,19 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp refused(step, "rejected", %{"note" => note}) when is_binary(note) and note != "",
     do:
-      gettext("\"%{step}\" was rejected: %{note}",
+      plain("default", gettext_noop("\"{$step}\" was rejected: {$note}"),
         step: step_name(step),
         note: String.trim_trailing(note, ".")
       )
 
   defp refused(step, "rejected", _output),
-    do: gettext("\"%{step}\" was rejected", step: step_name(step))
+    do: plain("default", gettext_noop("\"{$step}\" was rejected"), step: step_name(step))
 
   defp ended_card(step),
     do:
-      gettext("Nobody answered \"%{step}\" in time, and an ended card is never approved",
+      plain(
+        "default",
+        gettext_noop("Nobody answered \"{$step}\" in time, and an ended card is never approved"),
         step: step_name(step)
       )
 
@@ -1023,7 +1058,7 @@ defmodule MishkaAutomation.Engine.Walk do
 
   defp over(true, %{exhausted_to: nil} = edge, _key, _taken, state) do
     message =
-      gettext("The loop from %{from} to %{to} reached its limit.",
+      plain("default", gettext_noop("The loop from {$from} to {$to} reached its limit."),
         from: step_name(state.steps, edge.from),
         to: step_name(state.steps, edge.to)
       )

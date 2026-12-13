@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Schema do
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias GuardedStruct.Validate
   alias MishkaAutomation.Schema.Field
@@ -81,7 +82,12 @@ defmodule MishkaAutomation.Schema do
   defp default_error({:ok, _value}, _field), do: nil
 
   defp default_error({:error, [%{message: message} | _]}, field) do
-    text = gettext("The default of %{name}: %{message}", name: field.name, message: message)
+    text =
+      plain("default", gettext_noop("The default of {$name}: {$message}"),
+        name: field.name,
+        message: message
+      )
+
     {:error, [%{field: :fields, action: :main_validator, message: text}]}
   end
 
@@ -192,7 +198,12 @@ defmodule MishkaAutomation.Schema do
   defp cast_field(field, raw, path), do: cast_field(field, raw, path, blank?(raw))
 
   defp cast_field(%{required: true, default: nil, label: label}, _raw, path, true),
-    do: fail(path, :required_fields, gettext("%{label} is required.", label: label))
+    do:
+      fail(
+        path,
+        :required_fields,
+        plain("default", gettext_noop("{$label} is required."), label: label)
+      )
 
   defp cast_field(field, _raw, _path, true), do: {:ok, empty(field)}
 
@@ -348,11 +359,27 @@ defmodule MishkaAutomation.Schema do
 
   defp check_content(%{type: type, min: min} = field, value, path)
        when type in ~w(integer float) and is_number(min) and value < min,
-       do: fail(path, :min, gettext("%{label} is at least %{min}.", label: field.label, min: min))
+       do:
+         fail(
+           path,
+           :min,
+           plain("default", gettext_noop("{$label} is at least {$min}."),
+             label: field.label,
+             min: min
+           )
+         )
 
   defp check_content(%{type: type, max: max} = field, value, path)
        when type in ~w(integer float) and is_number(max) and value > max,
-       do: fail(path, :max, gettext("%{label} is at most %{max}.", label: field.label, max: max))
+       do:
+         fail(
+           path,
+           :max,
+           plain("default", gettext_noop("{$label} is at most {$max}."),
+             label: field.label,
+             max: max
+           )
+         )
 
   defp check_content(_field, value, _path), do: {:ok, value}
 
@@ -383,7 +410,9 @@ defmodule MishkaAutomation.Schema do
       fail(
         path,
         :type,
-        gettext("Each entry of %{label} must be a group of fields.", label: label)
+        plain("default", gettext_noop("Each entry of {$label} must be a group of fields."),
+          label: label
+        )
       )
 
   defp collected_list({acc, []}) do
@@ -408,22 +437,38 @@ defmodule MishkaAutomation.Schema do
   defp not_type(%{label: label} = field, path),
     do: fail(path, :type, expected(field.type, label))
 
-  defp expected("integer", label), do: gettext("%{label} must be a whole number.", label: label)
-  defp expected("float", label), do: gettext("%{label} must be a number.", label: label)
-  defp expected("boolean", label), do: gettext("%{label} must be true or false.", label: label)
+  defp expected("integer", label),
+    do: plain("default", gettext_noop("{$label} must be a whole number."), label: label)
+
+  defp expected("float", label),
+    do: plain("default", gettext_noop("{$label} must be a number."), label: label)
+
+  defp expected("boolean", label),
+    do: plain("default", gettext_noop("{$label} must be true or false."), label: label)
 
   defp expected("date", label),
-    do: gettext("%{label} must be a date, such as 2026-12-01.", label: label)
+    do:
+      plain("default", gettext_noop("{$label} must be a date, such as 2026-12-01."), label: label)
 
   defp expected("datetime", label),
-    do: gettext("%{label} must be a date and time, such as 2026-12-01T09:00:00Z.", label: label)
+    do:
+      plain(
+        "default",
+        gettext_noop("{$label} must be a date and time, such as 2026-12-01T09:00:00Z."),
+        label: label
+      )
 
   defp expected("multi_select", label),
-    do: gettext("%{label} must be a list of choices.", label: label)
+    do: plain("default", gettext_noop("{$label} must be a list of choices."), label: label)
 
-  defp expected("group", label), do: gettext("%{label} must be a group of fields.", label: label)
-  defp expected("list", label), do: gettext("%{label} must be a list of entries.", label: label)
-  defp expected(_text, label), do: gettext("%{label} must be text.", label: label)
+  defp expected("group", label),
+    do: plain("default", gettext_noop("{$label} must be a group of fields."), label: label)
+
+  defp expected("list", label),
+    do: plain("default", gettext_noop("{$label} must be a list of entries."), label: label)
+
+  defp expected(_text, label),
+    do: plain("default", gettext_noop("{$label} must be text."), label: label)
 
   defp fail(path, action, message),
     do: {:error, [%{field: path, action: action, message: message}]}

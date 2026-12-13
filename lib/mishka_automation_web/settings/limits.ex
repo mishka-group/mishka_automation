@@ -119,14 +119,14 @@ defmodule MishkaAutomationWeb.Settings.Limits do
   defp defaults_text(nil, count),
     do:
       gettext(
-        "All %{count} limits go back to the values Automation ships with. A run that is going keeps the time limit it started with.",
+        "All {$count} limits go back to the values Automation ships with. A run that is going keeps the time limit it started with.",
         count: count
       )
 
   defp defaults_text(_site_id, count),
     do:
       gettext(
-        "All %{count} limits of this site go back to every site's limits. A run that is going keeps the time limit it started with.",
+        "All {$count} limits of this site go back to every site's limits. A run that is going keeps the time limit it started with.",
         count: count
       )
 

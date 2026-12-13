@@ -96,9 +96,9 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
   end
 
   defp choice(%{number: number, note: note}) when is_binary(note) and note != "",
-    do: gettext("v%{n} · %{note}", n: number, note: note)
+    do: gettext("v{$n} · {$note}", n: number, note: note)
 
-  defp choice(%{number: number}), do: gettext("v%{n}", n: number)
+  defp choice(%{number: number}), do: gettext("v{$n}", n: number)
 
   # The two versions the pickers hold: the ones last compared, so the form keeps what the person
   # picked; before the first compare, the version before the newest and the newest.
@@ -154,10 +154,10 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
 
   defp refusal(record, reason) when is_binary(reason),
     do:
-      gettext("%{said} The canvas kept your draft: %{reason}", said: record.said, reason: reason)
+      gettext("{$said} The canvas kept your draft: {$reason}", said: record.said, reason: reason)
 
   defp refusal(record, _reason),
-    do: gettext("%{said} The canvas kept your draft.", said: record.said)
+    do: gettext("{$said} The canvas kept your draft.", said: record.said)
 
   @impl true
   def handle_event("ask_why", %{"id" => id}, socket),
@@ -238,7 +238,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
         </div>
         <div :if={@compared} class="mt-2" data-testid="builder-versions-compared">
           <p class="m-0 mb-1 text-[11.5px] font-bold text-(--pb-text-2)">
-            {gettext("From v%{older} to v%{newer}",
+            {gettext("From v{$older} to v{$newer}",
               older: @compared.older_number,
               newer: @compared.newer_number
             )}
@@ -248,7 +248,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
             class="m-0 mb-1 text-[11.5px] font-medium text-(--pb-text-hint)"
             data-testid="builder-versions-backwards"
           >
-            {gettext("v%{older} is newer than v%{newer}, so this reads the changes backwards.",
+            {gettext("v{$older} is newer than v{$newer}, so this reads the changes backwards.",
               older: @compared.older_number,
               newer: @compared.newer_number
             )}
@@ -256,7 +256,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
           <Parts.changes
             changes={@compared.changes}
             same={
-              gettext("v%{older} and v%{newer} are the same.",
+              gettext("v{$older} and v{$newer} are the same.",
                 older: @compared.older_number,
                 newer: @compared.newer_number
               )
@@ -288,7 +288,7 @@ defmodule MishkaAutomationWeb.Builder.VersionsTab do
     <span class="flex min-w-0 flex-col" data-testid="builder-version-row">
       <span class="flex items-center gap-1.5">
         <span class="text-[12.5px] font-bold text-(--pb-ink)">
-          {gettext("v%{n}", n: @record.number)}
+          {gettext("v{$n}", n: @record.number)}
         </span>
         <span
           :if={@record.live?}

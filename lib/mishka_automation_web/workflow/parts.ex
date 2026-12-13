@@ -165,7 +165,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       <span class={["h-2.5 w-2.5 flex-none rounded-full", @look.dot]}></span>
       <span class="min-w-0 flex-auto">
         <span class="block text-[13px] font-extrabold text-[#17161a]">
-          {@look.label} · {gettext("Level %{level}", level: @workflow.level)}
+          {@look.label} · {gettext("Level {$level}", level: @workflow.level)}
         </span>
         <span class="block truncate text-xs font-medium text-[#6f6d68]">
           {MishkaAutomationWeb.Templates.WorkflowParts.latest_line(@workflow, @user)}
@@ -346,7 +346,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         ]}
         data-testid="workflow-card-left"
       >
-        {gettext("%{left} left", left: MishkaAutomationWeb.Decisions.Parts.left(@banner.until))}
+        {gettext("{$left} left", left: MishkaAutomationWeb.Decisions.Parts.left(@banner.until))}
       </span>
       <Components.action_button
         variant={:primary}
@@ -603,7 +603,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     <UIAdapter.window
       id={@run_window}
       icon="play"
-      title={@workflow && gettext("Run \"%{name}\" now", name: @workflow.name)}
+      title={@workflow && gettext("Run \"{$name}\" now", name: @workflow.name)}
       sub={gettext("It starts by hand, as you, with the input below.")}
       request_close={Windows.ask_close(@run_window)}
       class="sm:w-[min(640px,calc(100vw-48px))]"
@@ -676,12 +676,12 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     ~H"""
     <Windows.drawer
       id={@id}
-      title={gettext("Before \"%{name}\" can be published", name: @workflow.name)}
+      title={gettext("Before \"{$name}\" can be published", name: @workflow.name)}
       sub={
         if @open == 0,
           do: gettext("Everything is ready"),
           else:
-            gettext("%{open} of %{total} things are still open", open: @open, total: length(@items))
+            gettext("{$open} of {$total} things are still open", open: @open, total: length(@items))
       }
       icon="upload"
     >
@@ -716,7 +716,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
         data-testid="publish-note"
       >
         {if @open == 0,
-          do: gettext("Publishing makes version %{n} live. Its triggers start to fire.", n: @next),
+          do: gettext("Publishing makes version {$n} live. Its triggers start to fire.", n: @next),
           else:
             gettext(
               "Finish the open things from the box on its page. A workflow without a first try or someone who answers its cards cannot go live."
@@ -760,7 +760,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       title={(@it && @it.name) || gettext("A step")}
       sub={
         @it &&
-          gettext("Step %{i} of %{n} · %{kind}",
+          gettext("Step {$i} of {$n} · {$kind}",
             i: @it.index,
             n: length(@lane),
             kind: Design.step_kind(@it.kind).label
@@ -922,10 +922,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   end
 
   defp version_title(%{version: %{number: n}}, workflow),
-    do: gettext("v%{n} of \"%{name}\"", n: n, name: workflow.name)
+    do: gettext("v{$n} of \"{$name}\"", n: n, name: workflow.name)
 
   defp version_title(%{version: nil}, workflow),
-    do: gettext("The draft of \"%{name}\"", name: workflow.name)
+    do: gettext("The draft of \"{$name}\"", name: workflow.name)
 
   defp version_title(_open, _workflow), do: gettext("A version")
 
@@ -947,7 +947,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     %{
       workflow_id: id,
       level: to_string(max(level - 1, 1)),
-      levels: for(n <- 1..max(level - 1, 1), do: {gettext("Level %{n}", n: n), to_string(n)})
+      levels: for(n <- 1..max(level - 1, 1), do: {gettext("Level {$n}", n: n), to_string(n)})
     }
   end
 
@@ -963,7 +963,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
     <UIAdapter.window
       id={@id}
       icon="shield"
-      title={gettext("Lower the level of \"%{name}\"", name: @workflow.name)}
+      title={gettext("Lower the level of \"{$name}\"", name: @workflow.name)}
       sub={gettext("It takes effect at once. Going up again needs evidence.")}
       request_close={Windows.ask_close(@id)}
       class="sm:w-[min(640px,calc(100vw-48px))]"
@@ -1022,11 +1022,11 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   end
 
   defp raiser_label(%{site_id: nil, email: email}),
-    do: gettext("%{name} · master", name: MishkaAutomation.People.display(email))
+    do: gettext("{$name} · master", name: MishkaAutomation.People.display(email))
 
   defp raiser_label(%{email: email, __metadata__: %{raise_to: to}}) when to < 4,
     do:
-      gettext("%{name} · may raise to level %{n}",
+      gettext("{$name} · may raise to level {$n}",
         name: MishkaAutomation.People.display(email),
         n: to
       )
@@ -1034,10 +1034,10 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
   defp raiser_label(%{email: email} = person) do
     case MishkaAutomation.Workflow.Trust.raiser?(person) do
       true ->
-        gettext("%{name} · site owner", name: MishkaAutomation.People.display(email))
+        gettext("{$name} · site owner", name: MishkaAutomation.People.display(email))
 
       false ->
-        gettext("%{name} · may raise to level 4", name: MishkaAutomation.People.display(email))
+        gettext("{$name} · may raise to level 4", name: MishkaAutomation.People.display(email))
     end
   end
 
@@ -1059,7 +1059,7 @@ defmodule MishkaAutomationWeb.Workflow.Parts do
       id={@id}
       icon="shield"
       title={
-        gettext("Ask to raise \"%{name}\" to level %{n}",
+        gettext("Ask to raise \"{$name}\" to level {$n}",
           name: @workflow.name,
           n: @workflow.level + 1
         )

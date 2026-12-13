@@ -16,7 +16,7 @@
 
   <RecordPage.frame
     :if={@run}
-    title={gettext("Run %{number}", number: Words.number(@run))}
+    title={gettext("Run {$number}", number: Words.number(@run))}
     title_class={Components.serif_font()}
     trail={[
       %{label: gettext("Automation"), navigate: "/admin/dashboard/automation"},
@@ -190,10 +190,10 @@
   <UIAdapter.window
     id={run_window()}
     icon="play"
-    title={@run && gettext("Run \"%{name}\" now", name: @run.workflow.name)}
+    title={@run && gettext("Run \"{$name}\" now", name: @run.workflow.name)}
     sub={
       gettext(
-        "It starts by hand, as you, with the input of run %{number}. Change any value before it starts.",
+        "It starts by hand, as you, with the input of run {$number}. Change any value before it starts.",
         number: @run && Words.number(@run)
       )
     }

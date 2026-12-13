@@ -314,7 +314,7 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     empty =
       case inherited_label(kind, (state.defaults[:inherited] || %{})[kind]) do
         nil -> dgettext("mishka_gervaz", "The workflow's default")
-        label -> dgettext("mishka_gervaz", "The workflow's default (%{label})", label: label)
+        label -> dgettext("mishka_gervaz", "The workflow's default ({$label})", label: label)
       end
 
     [{empty, ""} | choices(kind)]
@@ -361,9 +361,9 @@ defmodule MishkaAutomation.Builder.GroupSetup do
     top = state.defaults[:workflow_level] || 4
 
     same =
-      {dgettext("mishka_gervaz", "Same as the workflow (%{level})", level: top), ""}
+      {dgettext("mishka_gervaz", "Same as the workflow ({$level})", level: top), ""}
 
-    [same | Enum.map(1..top//1, &{dgettext("mishka_gervaz", "Level %{n}", n: &1), to_string(&1)})]
+    [same | Enum.map(1..top//1, &{dgettext("mishka_gervaz", "Level {$n}", n: &1), to_string(&1)})]
   end
 
   @doc "Whether the join rule `key` takes the group's count (\"How many must succeed\")."

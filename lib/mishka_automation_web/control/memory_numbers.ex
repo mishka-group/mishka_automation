@@ -84,19 +84,21 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
         </span>
         <span :if={@started > 0 or @refused > 0 or @spilled > 0} class="flex flex-wrap gap-x-2">
           <span :if={@started > 0 or @refused > 0}>
-            {ngettext("1 ended", "%{count} ended", @started)}
+            {gettext(".input {$count :number}\n.match $count\none {{1 ended}}\n* {{{$count} ended}}",
+              count: @started
+            )}
           </span>
           <span :if={@started > 0 or @refused > 0} class="text-[#15803d]">
-            {gettext("%{count} well", count: @ok)}
+            {gettext("{$count} well", count: @ok)}
           </span>
           <span :if={@failed > 0} class="text-[#be123c]">
-            {gettext("%{count} failed", count: @failed)}
+            {gettext("{$count} failed", count: @failed)}
           </span>
           <span :if={@refused > 0} class="text-[#b45309]">
-            {gettext("%{count} refused", count: @refused)}
+            {gettext("{$count} refused", count: @refused)}
           </span>
           <span :if={@spilled > 0} data-testid={"memory-spilled-#{@workflow_id}"}>
-            {gettext("%{count} ran durable", count: @spilled)}
+            {gettext("{$count} ran durable", count: @spilled)}
           </span>
         </span>
         <span
@@ -104,7 +106,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
           class={["mt-0.5 block text-[11px] text-[#6f6d68]", Components.mono_font()]}
           data-testid={"memory-time-#{@workflow_id}"}
         >
-          {gettext("p50 %{p50} · p99 %{p99}", p50: time(@p50), p99: time(@p99))}
+          {gettext("p50 {$p50} · p99 {$p99}", p50: time(@p50), p99: time(@p99))}
         </span>
       </span>
     </span>
@@ -113,9 +115,9 @@ defmodule MishkaAutomationWeb.Control.MemoryNumbers do
 
   @doc ~s(A run time percentile in words: "≤ 25 ms", "≤ 2.5 s", or past the last bound.)
   @spec time(pos_integer() | :over) :: String.t()
-  def time(:over), do: gettext("over %{s} s", s: div(List.last(Stats.bounds()), 1000))
-  def time(ms) when ms >= 1000, do: gettext("≤ %{s} s", s: seconds(ms))
-  def time(ms), do: gettext("≤ %{ms} ms", ms: ms)
+  def time(:over), do: gettext("over {$s} s", s: div(List.last(Stats.bounds()), 1000))
+  def time(ms) when ms >= 1000, do: gettext("≤ {$s} s", s: seconds(ms))
+  def time(ms), do: gettext("≤ {$ms} ms", ms: ms)
 
   defp seconds(ms) when rem(ms, 1000) == 0, do: div(ms, 1000)
   defp seconds(ms), do: ms / 1000

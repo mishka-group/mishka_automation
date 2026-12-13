@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.Template.RenameWindow do
       <UIAdapter.window
         id={@id}
         icon="edit"
-        title={gettext(~s(Rename and describe "%{name}"), name: @entry.name)}
+        title={gettext("Rename and describe \"{$name}\"", name: @entry.name)}
         sub={gettext("Workflows already made from it keep their own name.")}
         request_close={Windows.ask_close(@id)}
       >

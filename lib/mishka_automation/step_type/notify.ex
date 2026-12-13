@@ -45,6 +45,8 @@ defmodule MishkaAutomation.StepType.Notify do
     outcomes: ["sent"],
     settings: MishkaAutomation.StepType.Notify.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
 
   alias MishkaAutomation.Decisions.Notices
@@ -122,7 +124,9 @@ defmodule MishkaAutomation.StepType.Notify do
 
     made =
       MishkaAutomation.StepType.Made.line(
-        gettext("A notification was put in the bell: %{title}", title: output["title"])
+        plain("default", gettext_noop("A notification was put in the bell: {$title}"),
+          title: output["title"]
+        )
       )
 
     {:ok,

@@ -184,7 +184,7 @@ defmodule MishkaAutomation.Memory.Plan do
   defp waits_message(%{"type" => "delay"}, limits),
     do:
       gettext(
-        "A memory run waits at most %{seconds} s: wait less, or make this workflow durable.",
+        "A memory run waits at most {$seconds} s: wait less, or make this workflow durable.",
         seconds: div(limits.max_delay_ms, 1000)
       )
 
@@ -205,7 +205,7 @@ defmodule MishkaAutomation.Memory.Plan do
             "memory_asks",
             step,
             gettext(
-              "At level %{level} a person is asked before this step, and nobody is there in a memory run: raise the level.",
+              "At level {$level} a person is asked before this step, and nobody is there in a memory run: raise the level.",
               level: level
             )
           )
@@ -259,7 +259,7 @@ defmodule MishkaAutomation.Memory.Plan do
             "memory_retry",
             step,
             gettext(
-              "It waits %{seconds} s before trying again; a memory run tries again at once, at most twice.",
+              "It waits {$seconds} s before trying again; a memory run tries again at once, at most twice.",
               seconds: pause
             )
           )
@@ -280,7 +280,7 @@ defmodule MishkaAutomation.Memory.Plan do
         edge: {edge["from"], edge["to"]},
         step: edge["from"],
         message:
-          gettext("A memory run goes round a loop at most %{cap} times.", cap: limits.max_loops)
+          gettext("A memory run goes round a loop at most {$cap} times.", cap: limits.max_loops)
       }
     end
   end

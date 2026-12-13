@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
 
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -105,16 +106,26 @@ defmodule MishkaAutomation.Resources.Validations.MayDelete do
   defp decide(workflow, _runs, _master?), do: refused(archive_first(workflow.site_id))
 
   defp waits(runs, date) do
-    ngettext("It has 1 run.", "It has %{count} runs.", runs) <>
+    plain(
+      "default",
+      gettext_noop(
+        ".input {$count :number}\n.match $count\none {{It has 1 run.}}\n* {{It has {$count} runs.}}"
+      ),
+      count: runs
+    ) <>
       " " <>
-      gettext("It can be deleted on %{date}.", date: Calendar.strftime(date, "%-d %b"))
+      plain("default", gettext_noop("It can be deleted on {$date}."),
+        date: Calendar.strftime(date, "%-d %b")
+      )
   end
 
   defp archive_first(site_id) do
-    ngettext(
-      "It has runs, so it must be archived first. It can be deleted 1 day after that.",
-      "It has runs, so it must be archived first. It can be deleted %{count} days after that.",
-      days(site_id)
+    plain(
+      "default",
+      gettext_noop(
+        ".input {$count :number}\n.match $count\none {{It has runs, so it must be archived first. It can be deleted 1 day after that.}}\n* {{It has runs, so it must be archived first. It can be deleted {$count} days after that.}}"
+      ),
+      count: days(site_id)
     )
   end
 

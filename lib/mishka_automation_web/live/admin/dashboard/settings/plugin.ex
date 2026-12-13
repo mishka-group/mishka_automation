@@ -270,13 +270,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
         _some ->
           gettext(
-            ~s(%{used} use what it adds. They show "missing step type" and cannot be published until it is back on. Runs that are going now finish.),
+            "{$used} use what it adds. They show \"missing step type\" and cannot be published until it is back on. Runs that are going now finish.",
             used: String.capitalize(used_text)
           )
       end
 
     confirm = [
-      title: gettext(~s(Turn off "%{plugin}" for this site?), plugin: plugin.title),
+      title: gettext("Turn off \"{$plugin}\" for this site?", plugin: plugin.title),
       body: body <> " " <> gettext("Nothing is deleted, and the other sites are not touched."),
       tone: (count == 0 && :warn) || :danger,
       confirm_label: gettext("Turn it off"),
@@ -359,12 +359,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       {:ok, _off} when on? ->
         socket
         |> fresh()
-        |> Toast.push(:ok, gettext(~s("%{plugin}" is on for this site.), plugin: plugin.title))
+        |> Toast.push(:ok, gettext("\"{$plugin}\" is on for this site.", plugin: plugin.title))
 
       {:ok, _off} ->
         socket
         |> fresh()
-        |> Toast.push(:warn, gettext(~s("%{plugin}" is off for this site.), plugin: plugin.title),
+        |> Toast.push(:warn, gettext("\"{$plugin}\" is off for this site.", plugin: plugin.title),
           undo: :plugin_on
         )
 
@@ -385,7 +385,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       |> fresh()
       |> Toast.push(
         :ok,
-        gettext(~s(The settings of "%{plugin}" are saved.), plugin: socket.assigns.plugin.title)
+        gettext("The settings of \"{$plugin}\" are saved.", plugin: socket.assigns.plugin.title)
       )
 
     {:noreply, new_socket}
@@ -486,7 +486,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           />
           <Components.chip><span class={Components.mono_font()}>{@plugin.id}</span></Components.chip>
           <Components.chip :if={PluginsPart.version(@plugin) != ""}>
-            {gettext("version %{version}", version: PluginsPart.version(@plugin))}
+            {gettext("version {$version}", version: PluginsPart.version(@plugin))}
           </Components.chip>
           <Components.sample_chip
             :if={@plugin[:sample?]}
@@ -839,7 +839,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             status={:empty}
             title={(@q && gettext("No workflow fits this search")) || gettext("No workflow uses it")}
             text={
-              (@q && gettext(~s(Nothing that uses it is named "%{q}".), q: @q)) ||
+              (@q && gettext("Nothing that uses it is named \"{$q}\".", q: @q)) ||
                 gettext("Pick one of its step types in the builder to use it.")
             }
             testid="plugin-used-empty"
@@ -887,7 +887,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             data-testid="plugin-used-foot"
           >
             <span>
-              {gettext("%{first}–%{last} of %{count}",
+              {gettext("{$first}–{$last} of {$count}",
                 first: Frame.number((@used_page - 1) * per() + min(1, length(found.workflows))),
                 last: Frame.number((@used_page - 1) * per() + length(found.workflows)),
                 count: Frame.number(found.count)
@@ -922,7 +922,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
         :if={@plugin.settings != []}
         id={@window}
         icon="sliders"
-        title={gettext(~s(Settings of "%{plugin}"), plugin: @plugin.title)}
+        title={gettext("Settings of \"{$plugin}\"", plugin: @plugin.title)}
         sub={gettext("For this site only. Other sites keep their own.")}
         request_close={Windows.ask_close(@window)}
         class="sm:w-[min(680px,calc(100vw-48px))]"
@@ -1007,7 +1007,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp off_text(_plugin, _count, used),
     do:
       gettext(
-        ~s(%{used} use what it adds. They show "missing step type" and cannot be published until it is back on. Nothing crashes, and nothing was deleted.),
+        "{$used} use what it adds. They show \"missing step type\" and cannot be published until it is back on. Nothing crashes, and nothing was deleted.",
         used: String.capitalize(used)
       )
 
@@ -1274,10 +1274,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp uses_text(%{core?: true}, workflow),
     do:
-      ngettext(
-        "1 step and its trigger",
-        "%{count} steps and its trigger",
-        workflow.step_count || 0
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 step and its trigger}}\n* {{{$count} steps and its trigger}}",
+        count: workflow.step_count || 0
       )
 
   defp uses_text(%{used: :all}, _workflow), do: gettext("Each of its runs")
@@ -1285,9 +1284,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp uses_text(plugin, workflow) do
     [
       workflow.plugin_step_count > 0 &&
-        ngettext("1 step", "%{count} steps", workflow.plugin_step_count),
+        gettext(".input {$count :number}\n.match $count\none {{1 step}}\n* {{{$count} steps}}",
+          count: workflow.plugin_step_count
+        ),
       workflow.plugin_trigger_count > 0 &&
-        ngettext("1 trigger", "%{count} triggers", workflow.plugin_trigger_count)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 trigger}}\n* {{{$count} triggers}}",
+          count: workflow.plugin_trigger_count
+        )
     ]
     |> Enum.filter(&is_binary/1)
     |> case do

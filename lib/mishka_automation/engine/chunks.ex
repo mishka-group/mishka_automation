@@ -48,6 +48,8 @@ defmodule MishkaAutomation.Engine.Chunks do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
   alias MishkaAutomation.Plugins
 
   alias Jido.Flow.Ref
@@ -364,7 +366,9 @@ defmodule MishkaAutomation.Engine.Chunks do
       cursor
       | status: :failed,
         error:
-          gettext("%{step} waited, which a chunk cannot do.", step: step_name(state.steps, id))
+          plain("default", gettext_noop("{$step} waited, which a chunk cannot do."),
+            step: step_name(state.steps, id)
+          )
     }
 
   defp moved(cursor, %{status: :error, error: error}, state, id),
@@ -372,7 +376,7 @@ defmodule MishkaAutomation.Engine.Chunks do
       cursor
       | status: :failed,
         error:
-          gettext("%{step} failed: %{error}",
+          plain("default", gettext_noop("{$step} failed: {$error}"),
             step: step_name(state.steps, id),
             error: error_message(error)
           )

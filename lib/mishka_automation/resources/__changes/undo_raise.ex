@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoRaise do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
@@ -31,7 +32,7 @@ defmodule MishkaAutomation.Resources.Changes.UndoRaise do
 
   defp refusal(%{level: current}, level, _until) when level != current - 1,
     do:
-      gettext("A raise is taken back one level, from %{from} to %{to}.",
+      plain("default", gettext_noop("A raise is taken back one level, from {$from} to {$to}."),
         from: current,
         to: current - 1
       )

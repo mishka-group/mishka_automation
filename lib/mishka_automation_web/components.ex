@@ -1246,7 +1246,7 @@ defmodule MishkaAutomationWeb.Components do
 
   defp step_bar_label(steps) do
     done = Enum.count(steps, &(&1 == :done))
-    gettext("%{done} of %{total} steps done", done: done, total: length(steps))
+    gettext("{$done} of {$total} steps done", done: done, total: length(steps))
   end
 
   @doc """

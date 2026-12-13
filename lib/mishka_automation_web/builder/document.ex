@@ -126,6 +126,8 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Helpers.Value
   alias MishkaAutomation.Hooks.SaveTemplate
   alias MishkaAutomation.{PipeKind, Plugins, Shapes, StepType, Workflow}
@@ -377,7 +379,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   def renamed_words(renamed) do
     Enum.map_join(renamed, " ", fn {key, new_key} ->
       gettext(
-        ~s(The group "%{key}" is now "%{new_key}": a step or a start already has the id "%{key}", and every part of the canvas needs its own.),
+        ~s(The group "{$key}" is now "{$new_key}": a step or a start already has the id "{$key}", and every part of the canvas needs its own.),
         key: key,
         new_key: new_key
       )
@@ -843,7 +845,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
 
       true ->
         {:error,
-         gettext(~s(The step before this pipe has no outcome for "%{kind}".),
+         gettext("The step before this pipe has no outcome for \"{$kind}\".",
            kind: kind.info().label
          )}
     end
@@ -935,8 +937,11 @@ defmodule MishkaAutomationWeb.Builder.Document do
   @spec pipe_label(map()) :: String.t() | nil
   def pipe_label(%{"max_visits" => cap} = pipe) when is_integer(cap) do
     case pipe["label"] do
-      name when name in [nil, ""] -> gettext("At most %{cap} runs", cap: cap)
-      name -> gettext("%{name}, at most %{cap} runs", name: name, cap: cap)
+      name when name in [nil, ""] ->
+        plain("default", gettext_noop("At most {$cap} runs"), cap: cap)
+
+      name ->
+        plain("default", gettext_noop("{$name}, at most {$cap} runs"), name: name, cap: cap)
     end
   end
 
@@ -1186,7 +1191,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
         is_binary(line_key(lines, Helpers.field(edge, :to))),
         reduce: %{} do
       marks ->
-        mark = %{text: gettext("%{start} joins here", start: names[key]), target: groups[key]}
+        mark = %{text: gettext("{$start} joins here", start: names[key]), target: groups[key]}
         Map.update(marks, landing(draft, Helpers.field(edge, :to)), [mark], &(&1 ++ [mark]))
     end
   end
@@ -1265,18 +1270,16 @@ defmodule MishkaAutomationWeb.Builder.Document do
     case {held(document, id), start?} do
       {%{steps: n}, _start?} when n > 0 ->
         {:error,
-         ngettext(
-           "Move its step to another group first. A group with steps cannot be removed.",
-           "Move its %{count} steps to another group first. A group with steps cannot be removed.",
-           n
+         gettext(
+           ".input {$count :number}\n.match $count\none {{Move its step to another group first. A group with steps cannot be removed.}}\n* {{Move its {$count} steps to another group first. A group with steps cannot be removed.}}",
+           count: n
          )}
 
       {%{groups: n}, _start?} when n > 0 ->
         {:error,
-         ngettext(
-           "Take its inner group out first. A group holding groups cannot be removed.",
-           "Take its %{count} inner groups out first. A group holding groups cannot be removed.",
-           n
+         gettext(
+           ".input {$count :number}\n.match $count\none {{Take its inner group out first. A group holding groups cannot be removed.}}\n* {{Take its {$count} inner groups out first. A group holding groups cannot be removed.}}",
+           count: n
          )}
 
       {_held, true} ->
@@ -1524,7 +1527,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
          gettext("The group the workflow starts in stays on the canvas. Its trigger is there.")}
 
       deepest > max ->
-        {:error, gettext("Groups may sit at most %{max} deep.", max: max)}
+        {:error, gettext("Groups may sit at most {$max} deep.", max: max)}
 
       true ->
         :ok
@@ -1693,7 +1696,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
       )
 
     gettext(
-      "A line joins another line from its last group, and %{group} has other pipes onwards.",
+      "A line joins another line from its last group, and {$group} has other pipes onwards.",
       group: name
     )
   end
@@ -1762,7 +1765,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
   defp at_most(text, max) do
     case String.length(text) <= max do
       true -> :ok
-      false -> {:error, gettext("At most %{max} characters.", max: max)}
+      false -> {:error, gettext("At most {$max} characters.", max: max)}
     end
   end
 
@@ -1892,7 +1895,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
             &Helpers.field(&1, :id)
           )
 
-        label = gettext("%{name} copy", name: node["label"] || node["id"])
+        label = plain("default", gettext_noop("{$name} copy"), name: node["label"] || node["id"])
 
         copied =
           node
@@ -2032,7 +2035,7 @@ defmodule MishkaAutomationWeb.Builder.Document do
             }
           ]
 
-      {:ops, ops, gettext(~s(Put "%{step}" on the pipe), step: step["label"] || key)}
+      {:ops, ops, gettext("Put \"{$step}\" on the pipe", step: step["label"] || key)}
     end
   end
 

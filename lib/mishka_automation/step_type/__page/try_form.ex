@@ -202,7 +202,7 @@ defmodule MishkaAutomation.StepType.Page.TryForm do
           built(Plugins.values(module).settings, settings)
 
         :error ->
-          {:error, field: :key, message: gettext("There is no step type %{type}.", type: key)}
+          {:error, field: :key, message: gettext("There is no step type {$type}.", type: key)}
       end
     end
 

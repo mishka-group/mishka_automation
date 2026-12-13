@@ -109,7 +109,7 @@ defmodule MishkaAutomation.Template.NightlyCveCheck do
 
   @impl true
   def describe(answers) do
-    gettext("%{when} it asks the advisory feed, and tells a person when a package is listed.",
+    gettext("{$when} it asks the advisory feed, and tells a person when a package is listed.",
       when: Questions.schedule_words(answers)
     )
   end
@@ -165,7 +165,7 @@ defmodule MishkaAutomation.Template.NightlyCveCheck do
             "title" => gettext("A package of the site is listed in an advisory"),
             "text" =>
               gettext(
-                "The advisory feed lists {{steps.count.output.count}} for the site's packages."
+                "The advisory feed lists \\{\\{steps.count.output.count\\}\\} for the site's packages."
               )
           }
         }

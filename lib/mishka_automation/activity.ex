@@ -119,7 +119,7 @@ defmodule MishkaAutomation.Activity do
       user_id: row["user_id"],
       link: MishkaAutomationWeb.Routes.run_path(row["source_id"]),
       message:
-        gettext("%{workflow}, run #%{number}: %{line}",
+        gettext("{$workflow}, run \#{$number}: {$line}",
           workflow: payload["workflow"],
           number: payload["number"],
           line: payload["line"]

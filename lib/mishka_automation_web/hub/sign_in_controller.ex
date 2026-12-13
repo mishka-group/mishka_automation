@@ -46,7 +46,7 @@ defmodule MishkaAutomationWeb.Hub.SignInController do
     case OAuthSignIn.finish(params, user) do
       {:ok, server} ->
         conn
-        |> put_flash(:info, gettext("You are signed in at %{name}.", name: server.name))
+        |> put_flash(:info, gettext("You are signed in at {$name}.", name: server.name))
         |> redirect(to: Routes.hub_server_path(server.id))
 
       {:error, reason} ->

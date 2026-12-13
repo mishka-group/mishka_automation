@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Resources.Validations.HubOwnKey do
 
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -73,7 +74,8 @@ defmodule MishkaAutomation.Resources.Validations.HubOwnKey do
       false ->
         {:error,
          field: :ends_in_days,
-         message: gettext("A key here lasts at most %{days} days.", days: most)}
+         message:
+           plain("default", gettext_noop("A key here lasts at most {$days} days."), days: most)}
     end
   end
 
@@ -94,7 +96,11 @@ defmodule MishkaAutomation.Resources.Validations.HubOwnKey do
       false ->
         {:error,
          message:
-           gettext("You have %{count} keys already, the most this site allows.", count: most)}
+           plain(
+             "default",
+             gettext_noop("You have {$count} keys already, the most this site allows."),
+             count: most
+           )}
     end
   end
 end

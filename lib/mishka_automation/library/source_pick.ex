@@ -73,7 +73,7 @@ defmodule MishkaAutomation.Library.SourcePick do
     sources = Tools.sources(Tools.all())
 
     [
-      {dgettext("default", "All %{count} sources", count: length(sources)), "all"}
+      {dgettext("default", "All {$count} sources", count: length(sources)), "all"}
       | for({source, count} <- sources, do: {"#{source} · #{count}", source})
     ]
   end

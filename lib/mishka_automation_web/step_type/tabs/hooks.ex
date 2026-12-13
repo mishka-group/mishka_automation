@@ -98,13 +98,13 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
         hook: hook,
         title: hook.label,
         where:
-          gettext("%{place}, %{n} of %{total}",
+          gettext("{$place}, {$n} of {$total}",
             place: place.title,
             n: index + 1,
             total: length(hooks)
           ),
         place: place.title,
-        order: gettext("%{n} of %{total}", n: index + 1, total: length(hooks)),
+        order: gettext("{$n} of {$total}", n: index + 1, total: length(hooks)),
         can: can(key, hook),
         does: does(key, hook),
         note: place.text,
@@ -120,7 +120,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
   defp can("error", _hook), do: gettext("Only tells")
   defp can(_place, _hook), do: gettext("Only records")
 
-  defp does("step", hook), do: gettext("It runs the step type itself: %{name}.", name: hook.label)
+  defp does("step", hook), do: gettext("It runs the step type itself: {$name}.", name: hook.label)
   defp does(_place, %{own?: true} = hook), do: hook.label
 
   defp does(_place, hook) do
@@ -187,7 +187,9 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Hooks do
               <div class="text-xs font-medium text-[#6f6d68]">{place.text}</div>
             </div>
             <Components.chip>
-              {ngettext("1 hook", "%{count} hooks", length(place.hooks))}
+              {gettext(".input {$count :number}\n.match $count\none {{1 hook}}\n* {{{$count} hooks}}",
+                count: length(place.hooks)
+              )}
             </Components.chip>
           </li>
         </ol>

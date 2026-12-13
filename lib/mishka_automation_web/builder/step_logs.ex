@@ -99,7 +99,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
         <.number label={gettext("Finished well")} value={"#{@counts.well}/#{@counts.finished}"} />
         <.number
           label={gettext("Usual time")}
-          value={@counts.usual && gettext("%{s} s", s: @counts.usual)}
+          value={@counts.usual && gettext("{$s} s", s: @counts.usual)}
         />
         <.number label={gettext("Cost a run")} value={nil} />
       </div>
@@ -120,7 +120,7 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
           <span class="min-w-0 flex-1">
             <span class="block truncate text-[12px] font-bold text-(--pb-ink)">{what(row)}</span>
             <span class="block text-[11px] font-medium text-(--pb-text-hint)">
-              {gettext("run %{id} · %{time} · attempt %{n}",
+              {gettext("run {$id} · {$time} · attempt {$n}",
                 id: String.slice(row.run_id, 0, 8),
                 time: Calendar.strftime(row.inserted_at, "%d %b %H:%M"),
                 n: row.attempt
@@ -169,10 +169,10 @@ defmodule MishkaAutomationWeb.Builder.StepLogs do
   defp dot(_row), do: "bg-(--pb-danger-solid-2)"
 
   defp what(%{state: :succeeded, outcome: outcome}),
-    do: gettext("Finished: %{outcome}", outcome: outcome || "ok")
+    do: gettext("Finished: {$outcome}", outcome: outcome || "ok")
 
   defp what(%{state: :failed, error: error}) when is_binary(error),
-    do: gettext("Stopped: %{error}", error: error)
+    do: gettext("Stopped: {$error}", error: error)
 
   defp what(%{state: :running}), do: gettext("Running")
 

@@ -108,22 +108,22 @@ defmodule MishkaAutomation.Activity.ToolChanges do
     what =
       case action do
         :tool_policy ->
-          gettext("%{tool}: %{from} to %{to}.",
+          gettext("{$tool}: {$from} to {$to}.",
             tool: payload["tool"],
             from: label(payload["from"]),
             to: label(payload["to"])
           )
 
         :tool_off ->
-          gettext("%{tool} was turned off.", tool: payload["tool"])
+          gettext("{$tool} was turned off.", tool: payload["tool"])
 
         :tool_on ->
-          gettext("%{tool} was turned on.", tool: payload["tool"])
+          gettext("{$tool} was turned on.", tool: payload["tool"])
       end
 
     case payload["reason"] do
       reason when is_binary(reason) and reason != "" ->
-        what <> " " <> gettext("Why: %{reason}", reason: reason)
+        what <> " " <> gettext("Why: {$reason}", reason: reason)
 
       _none ->
         what

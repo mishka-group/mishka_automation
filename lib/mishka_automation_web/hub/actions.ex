@@ -83,7 +83,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   @spec ask_rotate(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_rotate(%{assigns: %{client: client}} = socket, _params) do
     confirm = [
-      title: gettext(~s(Rotate the key of "%{name}"?), name: client.name),
+      title: gettext("Rotate the key of \"{$name}\"?", name: client.name),
       body:
         gettext(
           "It gets a new key, shown once. The old key stops at once: whatever uses it must take the new one."
@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   @spec ask_revoke(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_revoke(%{assigns: %{client: client}} = socket, _params) do
     confirm = [
-      title: gettext(~s(Revoke "%{name}"?), name: client.name),
+      title: gettext("Revoke \"{$name}\"?", name: client.name),
       body:
         gettext(
           "It ends for good and cannot be undone. Its next call is refused. Its calls stay in the log."
@@ -152,7 +152,11 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   defp answered(:check, _server), do: gettext("It answers.")
 
   defp answered(:refresh, server),
-    do: ngettext("It has 1 tool.", "It has %{count} tools.", length(server.tools))
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{It has 1 tool.}}\n* {{It has {$count} tools.}}",
+        count: length(server.tools)
+      )
 
   @doc "The window that changes the page's server."
   @spec edit_server(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
@@ -167,7 +171,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   @spec ask_pause(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_pause(%{assigns: %{server: server}} = socket, _params) do
     confirm = [
-      title: gettext(~s(Pause "%{name}"?), name: server.name),
+      title: gettext("Pause \"{$name}\"?", name: server.name),
       body:
         gettext(
           "Its tools leave the hub and every call to one is refused, until you turn it on again."
@@ -202,7 +206,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   @spec ask_remove(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_remove(%{assigns: %{server: server}} = socket, _params) do
     confirm = [
-      title: gettext(~s(Remove "%{name}"?), name: server.name),
+      title: gettext("Remove \"{$name}\"?", name: server.name),
       body:
         gettext(
           "Its tools leave the hub at once, for every agent and workflow. Its key and every person's sign-in there are deleted. Its calls stay in the log. It cannot be undone."

@@ -292,6 +292,6 @@ defmodule MishkaAutomation.Template.Page.AnswersForm do
     defp named(%{field: nil, message: message}), do: message
 
     defp named(%{field: field, message: message}),
-      do: gettext("%{question}: %{message}", question: field, message: message)
+      do: gettext("{$question}: {$message}", question: field, message: message)
   end
 end

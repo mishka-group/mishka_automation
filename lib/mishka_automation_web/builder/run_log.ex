@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog do
   def text(nil), do: gettext("no run yet · try it in the sandbox to see one here")
 
   def text(run),
-    do: gettext("run %{id}", id: String.slice(run.id, 0, 8)) <> " · " <> Live.line(run)
+    do: gettext("run {$id}", id: String.slice(run.id, 0, 8)) <> " · " <> Live.line(run)
 end
 
 defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
@@ -315,7 +315,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp input(step_run), do: RunParts.json(step_run.input)
 
   defp output(%{state: :failed, error: error}) when is_binary(error),
-    do: gettext("Nothing. It failed: %{error}", error: error)
+    do: gettext("Nothing. It failed: {$error}", error: error)
 
   defp output(step_run), do: RunParts.json(step_run.output)
 
@@ -575,7 +575,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
         class="min-w-0 truncate text-[11px] font-medium text-(--pb-code-text-muted)"
         data-testid="run-panel-by"
       >
-        {gettext("started by %{who} · %{when}", who: facts.by, when: started_at(@run))}
+        {gettext("started by {$who} · {$when}", who: facts.by, when: started_at(@run))}
       </span>
     </.async_result>
     <span class="flex-1" />
@@ -590,19 +590,19 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   end
 
   defp version(%{sandbox: true}, %{version: nil}), do: gettext("draft, not a version")
-  defp version(_run, %{version: n}) when is_integer(n), do: gettext("pinned to v%{n}", n: n)
+  defp version(_run, %{version: n}) when is_integer(n), do: gettext("pinned to v{$n}", n: n)
   defp version(_run, _facts), do: gettext("draft, not a version")
 
   defp started_at(%{started_at: %DateTime{} = at}), do: Calendar.strftime(at, "%-d %b %H:%M")
   defp started_at(_run), do: ""
 
   defp chip(%{state: :succeeded, seconds: s}) when is_integer(s),
-    do: gettext("Finished well · %{n} s", n: s)
+    do: gettext("Finished well · {$n} s", n: s)
 
   defp chip(%{state: :succeeded}), do: gettext("Finished well")
 
   defp chip(%{state: :failed, seconds: s}) when is_integer(s),
-    do: gettext("Failed · %{n} s", n: s)
+    do: gettext("Failed · {$n} s", n: s)
 
   defp chip(%{state: :failed}), do: gettext("Failed")
   defp chip(%{state: :cancelled}), do: gettext("Stopped")
@@ -630,15 +630,13 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Panel do
   defp held(%{effects: effects, people: people}) do
     [
       gettext("In the sandbox"),
-      ngettext(
-        "1 step that changes something was written down, not done",
-        "%{count} steps that change something were written down, not done",
-        effects
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 step that changes something was written down, not done}}\n* {{{$count} steps that change something were written down, not done}}",
+        count: effects
       ),
-      ngettext(
-        "1 step that asks a person was answered by the sandbox, no card sent",
-        "%{count} steps that ask a person were answered by the sandbox, no card sent",
-        people
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 step that asks a person was answered by the sandbox, no card sent}}\n* {{{$count} steps that ask a person were answered by the sandbox, no card sent}}",
+        count: people
       ),
       gettext("reads, conditions and waits ran as in a real run.")
     ]
@@ -961,7 +959,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
   @impl true
   def update(%{saved: %{level: level}}, socket) do
     send(self(), {:automation_level, level})
-    KindHost.flash(:info, gettext("The level is %{n} now.", n: level))
+    KindHost.flash(:info, gettext("The level is {$n} now.", n: level))
 
     new_socket =
       socket
@@ -1051,7 +1049,7 @@ defmodule MishkaAutomationWeb.Builder.RunLog.Level do
 
       <section data-testid="builder-level-may">
         <h3 class="m-0 mb-2 text-[13px] font-bold text-(--pb-ink)">
-          {gettext("At level %{n} this workflow", n: @level)}
+          {gettext("At level {$n} this workflow", n: @level)}
         </h3>
         <div class="flex flex-col gap-2">
           <div

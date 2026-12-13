@@ -249,19 +249,19 @@ defmodule MishkaAutomation.Workflow.Trust do
     named =
       Enum.map(lines, fn line ->
         case line in @person_lines do
-          true -> gettext("%{line} (to put on record)", line: name(line))
-          false -> gettext("%{line} (counted from its runs)", line: name(line))
+          true -> gettext("{$line} (to put on record)", line: name(line))
+          false -> gettext("{$line} (counted from its runs)", line: name(line))
         end
       end)
 
-    gettext("Still missing: %{lines}.", lines: joined(named))
+    gettext("Still missing: {$lines}.", lines: joined(named))
   end
 
   defp joined([one]), do: one
 
   defp joined(many) do
     {head, [last]} = Enum.split(many, -1)
-    gettext("%{head} and %{last}", head: Enum.join(head, ", "), last: last)
+    gettext("{$head} and {$last}", head: Enum.join(head, ", "), last: last)
   end
 
   @doc "The lines a person puts on record; the others are measured."
@@ -539,7 +539,7 @@ defmodule MishkaAutomation.Workflow.Trust do
 
       to ->
         {:error,
-         gettext("You may raise a workflow up to level %{to}. This request asks for level %{n}.",
+         gettext("You may raise a workflow up to level {$to}. This request asks for level {$n}.",
            to: to,
            n: level
          )}
@@ -590,7 +590,7 @@ defmodule MishkaAutomation.Workflow.Trust do
 
       true ->
         {:error,
-         gettext("A promotion without evidence is refused. Not on record yet: %{lines}.",
+         gettext("A promotion without evidence is refused. Not on record yet: {$lines}.",
            lines: Enum.map_join(missing, ", ", &name/1)
          )}
     end

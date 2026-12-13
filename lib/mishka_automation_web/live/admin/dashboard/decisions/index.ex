@@ -399,7 +399,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           d = card.decision || %{}
 
           body =
-            gettext("%{risk} This cannot be undone from here.",
+            gettext("{$risk} This cannot be undone from here.",
               risk: Parts.risk(d) || d["why"] || ""
             )
 
@@ -570,7 +570,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp tell_new(socket, []), do: socket
 
   defp tell_new(socket, [card | _]) do
-    Toast.push(socket, :warn, gettext("A new decision waits: %{title}", title: card.title),
+    Toast.push(socket, :warn, gettext("A new decision waits: {$title}", title: card.title),
       patch: address(socket.assigns.picks, %{"tab" => "waiting", "card" => card.id}),
       link_label: gettext("Open it")
     )
@@ -667,7 +667,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         |> Windows.close(@give)
         |> Toast.push(
           :info,
-          gettext("Given to %{name}. It stays in your deck until someone answers.",
+          gettext("Given to {$name}. It stays in your deck until someone answers.",
             name: Parts.person(given.given_to)
           ),
           undo: {:take_back, given.id}
@@ -735,7 +735,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
           Enum.map_join(form, ", ", fn {_key, value} -> to_string(value) end)
       end
 
-    gettext("Answered: \"%{option}\". The run goes on.", option: label)
+    gettext("Answered: \"{$option}\". The run goes on.", option: label)
   end
 
   ## Helpers
@@ -852,19 +852,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp none_title(%{key: "expired"}, deck),
     do:
-      ngettext(
-        "%{n} card ended without an answer",
-        "%{n} cards ended without an answer",
-        deck.counts.expired,
-        n: count_words(deck.counts.expired)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$n} card ended without an answer}}\n* {{{$n} cards ended without an answer}}",
+        n: count_words(deck.counts.expired),
+        count: deck.counts.expired
       )
 
   defp none_title(%{key: "answered"}, deck),
     do:
-      ngettext(
-        "%{count} card was answered",
-        "%{count} cards were answered",
-        deck.counts.answered
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} card was answered}}\n* {{{$count} cards were answered}}",
+        count: deck.counts.answered
       )
 
   defp none_title(_tab, _deck), do: gettext("The deck is empty")
@@ -878,7 +876,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp none_text(%{key: "answered"}, %{summary: %{kinds: kinds, half: half}}) do
     counts =
       gettext(
-        "%{approved} were approved, %{changes} went back for changes and %{rejected} were rejected.",
+        "{$approved} were approved, {$changes} went back for changes and {$rejected} were rejected.",
         approved: Map.get(kinds, :approved, 0) + Map.get(kinds, :answered, 0),
         changes: Map.get(kinds, :changes, 0),
         rejected: Map.get(kinds, :rejected, 0)
@@ -886,7 +884,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     within =
       if half,
-        do: " " <> gettext("Half of them were answered within %{time}.", time: within(half)),
+        do: " " <> gettext("Half of them were answered within {$time}.", time: within(half)),
         else: ""
 
     counts <>
@@ -922,12 +920,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp count_words(count), do: to_string(count)
 
-  defp within(seconds) when seconds < 60, do: ngettext("1 second", "%{count} seconds", seconds)
+  defp within(seconds) when seconds < 60,
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 second}}\n* {{{$count} seconds}}",
+        count: seconds
+      )
 
   defp within(seconds) when seconds < 3600,
-    do: ngettext("1 minute", "%{count} minutes", div(seconds, 60))
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 minute}}\n* {{{$count} minutes}}",
+        count: div(seconds, 60)
+      )
 
-  defp within(seconds), do: ngettext("1 hour", "%{count} hours", div(seconds, 3600))
+  defp within(seconds),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 hour}}\n* {{{$count} hours}}",
+        count: div(seconds, 3600)
+      )
 
   defp lately_cols,
     do: "grid-cols-[minmax(0,1.5fr)_minmax(0,1.1fr)_150px_170px_70px_minmax(0,1.4fr)]"
@@ -978,7 +987,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp drawer_sub({:look, card}, _me), do: card.title
 
   defp drawer_sub({:card, %{state: :answered, answered_by_id: me} = card}, me),
-    do: gettext("Answered by you %{ago}", ago: Parts.ago(card.answered_at))
+    do: gettext("Answered by you {$ago}", ago: Parts.ago(card.answered_at))
 
   defp drawer_sub({:card, card}, _me) do
     d = card.decision || %{}
@@ -1044,7 +1053,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     <div class="flex flex-col gap-[18px]" data-testid="drawer-expired">
       <Components.drawer_section title={gettext("What happened")}>
         <p class="m-0 text-[12.5px] font-medium leading-5 text-[#3a382f]">
-          {gettext("Nobody answered in time: it ended %{ago}, after %{waited}.",
+          {gettext("Nobody answered in time: it ended {$ago}, after {$waited}.",
             ago: Parts.ago(@card.until),
             waited: Parts.waited(@card.until && DateTime.diff(@card.until, @card.inserted_at))
           )}
@@ -1130,7 +1139,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
         {gettext("Back to the list")}
       </.link>
       <span :if={@at} class="text-[12px] font-bold text-[#6f6d68]" data-testid="phone-pos">
-        {gettext("Card %{n} of %{total}", n: elem(@at, 0), total: elem(@at, 1))}
+        {gettext("Card {$n} of {$total}", n: elem(@at, 0), total: elem(@at, 1))}
       </span>
     </div>
     """
@@ -1346,7 +1355,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             class="mt-0.5 text-[12px] font-semibold text-[#6f6d68]"
             data-testid="chosen-site"
           >
-            {gettext("Site: %{site}", site: @site)}
+            {gettext("Site: {$site}", site: @site)}
           </div>
         </div>
         <Components.action_button
@@ -1391,7 +1400,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
             :if={@card.until}
             id={"chosen-left-" <> @card.id}
             until={@card.until}
-            text={gettext("Waiting · %{left} left", left: "%{left}")}
+            text={gettext("Waiting · {$left} left", left: "%{left}")}
           />
           <span :if={!@card.until}>{gettext("Waiting")}</span>
         </span>
@@ -1614,7 +1623,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               />
               <span class="flex-[1_1_240px] text-[12.5px] font-semibold text-[#3a382f]">
                 {gettext(
-                  "You gave this card to %{name} %{ago}. They were told in the admin. You can still answer it until they do.",
+                  "You gave this card to {$name} {$ago}. They were told in the admin. You can still answer it until they do.",
                   name: Parts.person(@card.given_to),
                   ago: Parts.ago(@card.given_at)
                 )}
@@ -1709,7 +1718,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
               {People.who(@card)}
             </div>
             <div :if={@d["workflow_name"]} class="mt-[3px] text-[11.5px] font-medium text-[#6f6d68]">
-              {gettext("Asked by %{name}", name: @d["workflow_name"])}
+              {gettext("Asked by {$name}", name: @d["workflow_name"])}
             </div>
           </div>
 
@@ -1742,7 +1751,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
     case Trust.until((card.decision || %{})["evidence"]) do
       %DateTime{} = until ->
         gettext(
-          "Approving raises it one level until %{day}. Refusing keeps the reason in the ledger.",
+          "Approving raises it one level until {$day}. Refusing keeps the reason in the ledger.",
           day: TrustPage.day(until)
         )
 
@@ -1756,16 +1765,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp tired(card, streak) do
     rule =
       gettext(
-        "Tired of this card? When its last %{n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
+        "Tired of this card? When its last {$n} runs in a row finish well, the workflow can ask for a higher level, with the record as its evidence.",
         n: Trust.rule(card.site_id).in_a_row
       )
 
     case streak do
       n when is_integer(n) and n > 0 ->
-        ngettext(
-          "Its last card was approved.",
-          "Its last %{count} cards were approved in a row.",
-          n
+        gettext(
+          ".input {$count :number}\n.match $count\none {{Its last card was approved.}}\n* {{Its last {$count} cards were approved in a row.}}",
+          count: n
         ) <> " " <> rule
 
       _none ->

@@ -564,7 +564,7 @@ defmodule MishkaAutomation.Settings.SiteLimits do
        when (is_integer(min) and number < min) or (is_integer(max) and number > max),
        do:
          {:error,
-          gettext("Between %{min} and %{max} %{unit}.",
+          gettext("Between {$min} and {$max} {$unit}.",
             min: min,
             max: max,
             unit: text(row.unit)

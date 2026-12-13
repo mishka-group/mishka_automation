@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -70,7 +71,10 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
            &(&1.id == to_id)
          ) do
       nil ->
-        {:error, :to_id, gettext("Choose a person who may raise it to level %{n}.", n: to_level)}
+        {:error, :to_id,
+         plain("default", gettext_noop("Choose a person who may raise it to level {$n}."),
+           n: to_level
+         )}
 
       person ->
         {:ok, person}
@@ -89,18 +93,29 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
       "kind" => "approval",
       "prompt" => reason,
       "title" =>
-        gettext("Raise \"%{name}\" to level %{n}", name: workflow.name, n: to_level)
+        plain("default", gettext_noop("Raise \"{$name}\" to level {$n}"),
+          name: workflow.name,
+          n: to_level
+        )
         |> String.slice(0, 160),
       "subject" => reason,
       "body" => body(numbers),
-      "chips" => [gettext("Level %{from} › %{to}", from: workflow.level, to: to_level)],
+      "chips" => [
+        plain("default", gettext_noop("Level {$from} › {$to}"),
+          from: workflow.level,
+          to: to_level
+        )
+      ],
       "proof" => proof(numbers, workflow.site_id),
       "next" => [],
       "back_to" => [],
       "may_send_back" => false,
       "why" =>
-        gettext(
-          "Going up needs a person who may raise levels, and a gate with all %{n} lines on record.",
+        plain(
+          "default",
+          gettext_noop(
+            "Going up needs a person who may raise levels, and a gate with all {$n} lines on record."
+          ),
           n: length(Trust.required_lines(Trust.rule(workflow.site_id), to_level))
         ),
       "card_class" => "level",
@@ -151,8 +166,11 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   end
 
   defp body(numbers) do
-    gettext(
-      "%{runs} runs at this level, the last %{clean} in a row finished well, %{failed} failed runs and %{steps} failed steps in the last 7 days.",
+    plain(
+      "default",
+      gettext_noop(
+        "{$runs} runs at this level, the last {$clean} in a row finished well, {$failed} failed runs and {$steps} failed steps in the last 7 days."
+      ),
       runs: numbers.runs,
       clean: numbers.clean,
       failed: numbers.failed_week,
@@ -211,8 +229,11 @@ defmodule MishkaAutomation.Resources.Changes.AskLevel do
   def refusal(why, site_id) when why in [:runs, :spread, :in_a_row, :failed] do
     rule = Trust.rule(site_id)
 
-    gettext(
-      "To ask for the next level it needs %{runs} runs at this level over at least %{spread} days, the last %{in_a_row} in a row finished well, and no failed run in the last %{days} days.",
+    plain(
+      "default",
+      gettext_noop(
+        "To ask for the next level it needs {$runs} runs at this level over at least {$spread} days, the last {$in_a_row} in a row finished well, and no failed run in the last {$days} days."
+      ),
       runs: rule.runs,
       spread: rule.spread_days,
       in_a_row: rule.in_a_row,

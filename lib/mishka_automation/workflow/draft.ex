@@ -100,6 +100,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
   import MishkaAutomation.Workflow.Helpers, only: [checked: 2, error: 2, error: 3, found: 1]
 
   alias MishkaAutomation.{PipeKind, Plugins}
@@ -384,7 +385,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         :ok
 
       [key | _] ->
-        error(:groups, gettext("Two groups have the key %{key}.", key: key), group: key)
+        error(
+          :groups,
+          plain("default", gettext_noop("Two groups have the key {$key}."), key: key),
+          group: key
+        )
     end
   end
 
@@ -411,7 +416,11 @@ defmodule MishkaAutomation.Workflow.Draft do
       found(
         error(
           :groups,
-          gettext("This group runs %{times} times; its items limit allows at most %{max}.",
+          plain(
+            "default",
+            gettext_noop(
+              "This group runs {$times} times; its items limit allows at most {$max}."
+            ),
             times: times,
             max: max
           ),
@@ -452,16 +461,16 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp nesting_message(:missing, group, _max),
     do:
-      gettext("Group %{name} sits in %{parent}, which is not a group.",
+      plain("default", gettext_noop("Group {$name} sits in {$parent}, which is not a group."),
         name: group.name,
         parent: group.parent
       )
 
   defp nesting_message(:cycle, group, _max),
-    do: gettext("Group %{name} sits inside itself.", name: group.name)
+    do: plain("default", gettext_noop("Group {$name} sits inside itself."), name: group.name)
 
   defp nesting_message(depth, _group, max) when depth > max,
-    do: gettext("Groups may sit at most %{max} deep.", max: max)
+    do: plain("default", gettext_noop("Groups may sit at most {$max} deep."), max: max)
 
   defp nesting_message(_depth, _group, _max), do: nil
 
@@ -504,8 +513,13 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp rule_error({kind, key}, group) do
     case Plugins.fetch(kind, key) do
-      {:ok, _module} -> nil
-      :error -> error(:groups, gettext("There is no rule %{key}.", key: key), group: group.key)
+      {:ok, _module} ->
+        nil
+
+      :error ->
+        error(:groups, plain("default", gettext_noop("There is no rule {$key}."), key: key),
+          group: group.key
+        )
     end
   end
 
@@ -520,7 +534,9 @@ defmodule MishkaAutomation.Workflow.Draft do
       if value && value > max do
         error(
           :groups,
-          gettext("This group asks for %{value}; this app allows at most %{max}.",
+          plain(
+            "default",
+            gettext_noop("This group asks for {$value}; this app allows at most {$max}."),
             value: value,
             max: max
           ),
@@ -537,7 +553,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp group_error(:error, group, _members),
     do:
-      error(:groups, gettext("There is no group mode %{mode}.", mode: group.mode),
+      error(
+        :groups,
+        plain("default", gettext_noop("There is no group mode {$mode}."), mode: group.mode),
         group: group.key
       )
 
@@ -558,11 +576,15 @@ defmodule MishkaAutomation.Workflow.Draft do
         error(:steps, gettext("A step id may not hold two underscores in a row."), step: id)
 
       is_nil(step.group) ->
-        error(:steps, gettext("Put step %{name} in a group.", name: step.name), step: id)
+        error(
+          :steps,
+          plain("default", gettext_noop("Put step {$name} in a group."), name: step.name),
+          step: id
+        )
 
       not Map.has_key?(by_key, step.group) ->
         message =
-          gettext("Step %{name} is in %{group}, which is not a group.",
+          plain("default", gettext_noop("Step {$name} is in {$group}, which is not a group."),
             name: step.name,
             group: step.group
           )
@@ -570,7 +592,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         error(:steps, message, step: id)
 
       step.fallback not in [nil, ""] and Plugins.fetch(:fallbacks, step.fallback) == :error ->
-        error(:steps, gettext("There is no rule %{key}.", key: step.fallback), step: id)
+        error(
+          :steps,
+          plain("default", gettext_noop("There is no rule {$key}."), key: step.fallback),
+          step: id
+        )
 
       true ->
         nil
@@ -607,7 +633,12 @@ defmodule MishkaAutomation.Workflow.Draft do
   defp start_error(%{group: nil, place: 1}, _by_key), do: nil
 
   defp start_error(%{group: nil, place: n}, _by_key),
-    do: error(:triggers, gettext("Trigger %{n} names no group to start in.", n: n), trigger: n)
+    do:
+      error(
+        :triggers,
+        plain("default", gettext_noop("Trigger {$n} names no group to start in."), n: n),
+        trigger: n
+      )
 
   defp start_error(%{group: group, place: n}, by_key) do
     case by_key[group] do
@@ -616,7 +647,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
       _not_top ->
         message =
-          gettext("Trigger %{n} starts in %{group}, which is not a top-level group.",
+          plain(
+            "default",
+            gettext_noop("Trigger {$n} starts in {$group}, which is not a top-level group."),
             n: n,
             group: group_name(by_key[group], group)
           )
@@ -636,7 +669,9 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Enum.uniq()
     |> Enum.flat_map(fn group ->
       message =
-        gettext("Two triggers start in group %{name}.", name: group_name(by_key[group], group))
+        plain("default", gettext_noop("Two triggers start in group {$name}."),
+          name: group_name(by_key[group], group)
+        )
 
       found(error(:triggers, message, group: group))
     end)
@@ -656,8 +691,11 @@ defmodule MishkaAutomation.Workflow.Draft do
     |> Enum.uniq_by(&elem(&1, 0))
     |> Enum.flat_map(fn {group, a, b} ->
       message =
-        gettext(
-          "Group %{group} is in the lines of %{a} and %{b}. To go on in another trigger's line, use a pipe that joins another line.",
+        plain(
+          "default",
+          gettext_noop(
+            "Group {$group} is in the lines of {$a} and {$b}. To go on in another trigger's line, use a pipe that joins another line."
+          ),
           group: by_key[group].name,
           a: by_key[a.group].name,
           b: by_key[b.group].name
@@ -713,8 +751,11 @@ defmodule MishkaAutomation.Workflow.Draft do
     case Enum.any?(pipes, &onwards?(&1, pipe)) do
       true ->
         message =
-          gettext(
-            "A line joins another line from its last group, and %{group} has other pipes onwards.",
+          plain(
+            "default",
+            gettext_noop(
+              "A line joins another line from its last group, and {$group} has other pipes onwards."
+            ),
             group: by_key[pipe.from].name
           )
 
@@ -727,7 +768,9 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp once_error({_pipe, n, from, _to}, by_key) do
     message =
-      gettext("A line leaves to another line once, and the line of %{line} already does.",
+      plain(
+        "default",
+        gettext_noop("A line leaves to another line once, and the line of {$line} already does."),
         line: by_key[from.group].name
       )
 
@@ -794,7 +837,9 @@ defmodule MishkaAutomation.Workflow.Draft do
       for group <- groups, is_map(group), into: %{}, do: {field(group, :key), field(group, :name)}
 
     for start <- starts(%{triggers: triggers, groups: groups}),
-        do: {start.key, names[start.group] || gettext("trigger %{n}", n: start.place)}
+        do:
+          {start.key,
+           names[start.group] || plain("default", gettext_noop("trigger {$n}"), n: start.place)}
   end
 
   defp start_in(group, 1, groups) when group in [nil, ""], do: start_group(groups)
@@ -861,7 +906,12 @@ defmodule MishkaAutomation.Workflow.Draft do
         fields_error(kind, module, pipe, n)
 
       :error ->
-        pipe_kind_error(gettext(~s(This pipe's kind "%{kind}" is not installed.), kind: kind), n)
+        pipe_kind_error(
+          plain("default", gettext_noop("This pipe's kind \"{$kind}\" is not installed."),
+            kind: kind
+          ),
+          n
+        )
     end
   end
 
@@ -910,8 +960,11 @@ defmodule MishkaAutomation.Workflow.Draft do
   @spec loop_words(pos_integer()) :: String.t()
   def loop_words(max),
     do:
-      gettext(
-        "A loop runs its group from 2 to %{max} times, the first run counted: 4 means 4 runs.",
+      plain(
+        "default",
+        gettext_noop(
+          "A loop runs its group from 2 to {$max} times, the first run counted: 4 means 4 runs."
+        ),
         max: max
       )
 
@@ -927,7 +980,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         )
 
       empty = pipe |> joined(start) |> Enum.find(&stopped?(&1, filled, pipes)) ->
-        message = gettext("Group %{name} has no steps yet.", name: by_key[empty].name)
+        message =
+          plain("default", gettext_noop("Group {$name} has no steps yet."),
+            name: by_key[empty].name
+          )
+
         error(:pipes, message, pipe: n, group: empty, rule: "empty_group")
 
       unanswered?(pipe.condition) ->
@@ -1099,7 +1156,9 @@ defmodule MishkaAutomation.Workflow.Draft do
       true ->
         :triggers
         |> error(
-          gettext("This workflow has %{count} starts; this site allows at most %{max}.",
+          plain(
+            "default",
+            gettext_noop("This workflow has {$count} starts; this site allows at most {$max}."),
             count: count,
             max: max
           )
@@ -1134,14 +1193,20 @@ defmodule MishkaAutomation.Workflow.Draft do
     message =
       case outermost(group, groups, MapSet.new()) do
         ^group ->
-          gettext(
-            "Nothing leads to the group %{group}. Draw a pipe into it from the start group or another group.",
+          plain(
+            "default",
+            gettext_noop(
+              "Nothing leads to the group {$group}. Draw a pipe into it from the start group or another group."
+            ),
             group: name
           )
 
         top ->
-          gettext(
-            "Nothing leads to the group %{group}. It runs inside %{top}, so draw a pipe into %{top} from the start group or another group.",
+          plain(
+            "default",
+            gettext_noop(
+              "Nothing leads to the group {$group}. It runs inside {$top}, so draw a pipe into {$top} from the start group or another group."
+            ),
             group: name,
             top: groups[top]["name"]
           )
@@ -1221,8 +1286,11 @@ defmodule MishkaAutomation.Workflow.Draft do
         group: group.key,
         step: step.id,
         message:
-          gettext(
-            "Group %{group} starts over when it fails, and runs %{step} again, which cannot be undone.",
+          plain(
+            "default",
+            gettext_noop(
+              "Group {$group} starts over when it fails, and runs {$step} again, which cannot be undone."
+            ),
             group: group.name,
             step: step.name
           )
@@ -1554,7 +1622,11 @@ defmodule MishkaAutomation.Workflow.Draft do
 
     step =
       group
-      |> Parts.made_step("failed", "caught", gettext("%{group}: failed", group: group.name))
+      |> Parts.made_step(
+        "failed",
+        "caught",
+        plain("default", gettext_noop("{$group}: failed"), group: group.name)
+      )
       |> Map.merge(%{
         settings: %{"group" => group.name, "times" => times},
         retry: %{"max_attempts" => 1}
@@ -1614,7 +1686,7 @@ defmodule MishkaAutomation.Workflow.Draft do
 
   defp own_fallback(group, {step, at}, key, next, targets) do
     {:ok, fallback} = Plugins.fetch(:fallbacks, key)
-    name = gettext("%{group}: %{step}", group: group.name, step: step.name)
+    name = plain("default", gettext_noop("{$group}: {$step}"), group: group.name, step: step.name)
     own = %{group | key: "#{group.key}#{@made}s#{at + 1}", name: name}
 
     fall =
@@ -1874,12 +1946,15 @@ defmodule MishkaAutomation.Workflow.Draft do
   # The name of a pipe's check on the run page: the pipe's label (or "Pipe 2") and where the pipe
   # leads in the builder's words, "Score again (loop back to Score)" for a pipe back.
   defp check_name(pipe, n, names) do
-    label = pipe.label || gettext("Pipe %{n}", n: n)
+    label = pipe.label || plain("default", gettext_noop("Pipe {$n}"), n: n)
     to = Map.get(names, pipe.to, pipe.to)
 
     case back?(pipe) do
-      true -> gettext("%{pipe} (loop back to %{group})", pipe: label, group: to)
-      false -> gettext("%{pipe} (the pipe to %{group})", pipe: label, group: to)
+      true ->
+        plain("default", gettext_noop("{$pipe} (loop back to {$group})"), pipe: label, group: to)
+
+      false ->
+        plain("default", gettext_noop("{$pipe} (the pipe to {$group})"), pipe: label, group: to)
     end
   end
 

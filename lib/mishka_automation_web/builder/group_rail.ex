@@ -141,17 +141,23 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
 
   defp held_words(%{steps: steps, groups: 0}),
     do:
-      ngettext(
-        "1 step · a group is one stage of the pipeline",
-        "%{count} steps · a group is one stage of the pipeline",
-        steps
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 step · a group is one stage of the pipeline}}\n* {{{$count} steps · a group is one stage of the pipeline}}",
+        count: steps
       )
 
   defp held_words(%{steps: steps, groups: groups}),
     do:
-      gettext("%{groups} · %{steps} · a group is one stage of the pipeline",
-        groups: ngettext("1 group", "%{count} groups", groups),
-        steps: ngettext("1 step", "%{count} steps", steps)
+      gettext("{$groups} · {$steps} · a group is one stage of the pipeline",
+        groups:
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 group}}\n* {{{$count} groups}}",
+            count: groups
+          ),
+        steps:
+          gettext(".input {$count :number}\n.match $count\none {{1 step}}\n* {{{$count} steps}}",
+            count: steps
+          )
       )
 
   defp group_form_id(id, 0), do: "group-setup-#{id}"
@@ -262,7 +268,7 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
       >
         <div>
           <p class="text-[12.5px] font-bold text-(--pb-danger)">
-            {gettext(~s(Remove the group "%{name}"?), name: @group.label)}
+            {gettext("Remove the group \"{$name}\"?", name: @group.label)}
           </p>
           <p class="mt-1 text-[11.5px] font-medium text-(--pb-danger-6)">
             {gettext("The group and its pipes leave the draft.")}
@@ -305,10 +311,10 @@ defmodule MishkaAutomationWeb.Builder.GroupRail do
           class="mt-1 mb-0 text-[11px] font-semibold text-(--pb-text-3)"
           data-testid="group-own-rules"
         >
-          {gettext("Its own rules: %{rules}.", rules: @own)}
+          {gettext("Its own rules: {$rules}.", rules: @own)}
         </p>
         <p class="mt-1 text-[11px] font-medium text-(--pb-text-hint)" data-testid="group-inherited">
-          {gettext("Left empty, a rule takes the workflow's or the app's: %{rules}.",
+          {gettext("Left empty, a rule takes the workflow's or the app's: {$rules}.",
             rules: @inherited
           )}
         </p>

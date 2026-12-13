@@ -68,7 +68,7 @@ defmodule MishkaAutomationWeb.Builder.Guard do
       class="mb-3 rounded-[12px] border border-(--pb-focus-line-5) bg-(--pb-focus-soft) px-3 py-2.5"
     >
       <p class="m-0 text-[12.5px] font-bold text-(--pb-focus)">
-        {gettext("At level %{level} this step: %{way}", level: @level, way: way_words(@way))}
+        {gettext("At level {$level} this step: {$way}", level: @level, way: way_words(@way))}
       </p>
       <p class="m-0 mt-0.5 text-[11.5px] font-medium text-(--pb-text-3)">{@reason}</p>
       <p class="m-0 mt-1 text-[11px] font-semibold text-(--pb-text-hint)">

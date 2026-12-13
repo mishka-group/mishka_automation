@@ -129,13 +129,13 @@ defmodule MishkaAutomation.Script.Help do
   end
 
   defp action_words(%{action: %{type: :read}, resource: resource}),
-    do: gettext("Lists the site's %{record} records.", record: record_words(resource))
+    do: gettext("Lists the site's {$record} records.", record: record_words(resource))
 
   defp action_words(%{action: %{type: :action}, resource: resource}),
-    do: gettext("Runs an action on %{record} records.", record: record_words(resource))
+    do: gettext("Runs an action on {$record} records.", record: record_words(resource))
 
   defp action_words(%{resource: resource}),
-    do: gettext("Writes %{record} records.", record: record_words(resource))
+    do: gettext("Writes {$record} records.", record: record_words(resource))
 
   defp records(manifest) do
     manifest.entrypoints
@@ -271,10 +271,10 @@ defmodule MishkaAutomation.Script.Help do
   end
 
   def doc(%__MODULE__{kind: :function, ref: {module, _name}} = entry) do
-    from = gettext("From %{module}.", module: inspect(module))
+    from = gettext("From {$module}.", module: inspect(module))
 
     case entry.summary do
-      nil -> gettext("%{name}: no description.", name: entry.name) <> "\n\n" <> from
+      nil -> gettext("{$name}: no description.", name: entry.name) <> "\n\n" <> from
       summary -> entry.name <> "\n\n" <> summary <> "\n\n" <> from
     end
   end

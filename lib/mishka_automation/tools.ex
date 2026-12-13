@@ -48,6 +48,8 @@ defmodule MishkaAutomation.Tools do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.{Events, RiskClass}
   alias MishkaCmsCore.Agent.Operation
 
@@ -270,7 +272,7 @@ defmodule MishkaAutomation.Tools do
     |> String.replace("_", " ")
   end
 
-  defp article(thing), do: gettext("a %{thing}", thing: thing)
+  defp article(thing), do: plain("default", gettext_noop("a {$thing}"), thing: thing)
 
   defp takes(_resource, nil), do: []
 
@@ -295,12 +297,13 @@ defmodule MishkaAutomation.Tools do
   defp gives(_resource, nil), do: nil
 
   defp gives(resource, %{type: :read}),
-    do: gettext("the %{thing} rows it may read", thing: thing(resource))
+    do: plain("default", gettext_noop("the {$thing} rows it may read"), thing: thing(resource))
 
   defp gives(resource, %{type: :destroy}),
-    do: gettext("the %{thing} as it was", thing: thing(resource))
+    do: plain("default", gettext_noop("the {$thing} as it was"), thing: thing(resource))
 
-  defp gives(resource, _action), do: gettext("the %{thing} as it is now", thing: thing(resource))
+  defp gives(resource, _action),
+    do: plain("default", gettext_noop("the {$thing} as it is now"), thing: thing(resource))
 
   defp undo(%Operation{name: name, action: action}, names) when is_atom(action) do
     stem = name |> String.split(":") |> Enum.drop(-1) |> Enum.join(":")

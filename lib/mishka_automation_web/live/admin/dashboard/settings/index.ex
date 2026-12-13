@@ -153,10 +153,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     %{site_id: site_id, site_name: name} = socket.assigns.context
 
     confirm = [
-      title: gettext("Switch Automation off on %{site}?", site: name),
+      title: gettext("Switch Automation off on {$site}?", site: name),
       body:
         gettext(
-          "No trigger starts a run on this site and nobody can start one by hand. The %{count} runs that are going now finish. Nothing is deleted, and the other sites are not touched.",
+          "No trigger starts a run on this site and nobody can start one by hand. The {$count} runs that are going now finish. Nothing is deleted, and the other sites are not touched.",
           count: going(site_id)
         ),
       tone: :danger,
@@ -182,7 +182,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         {:ok, _why} ->
           socket
           |> switch_state()
-          |> Toast.push(:warn, gettext("Automation is off on %{site}.", site: name),
+          |> Toast.push(:warn, gettext("Automation is off on {$site}.", site: name),
             undo: {:switch_on, site_id}
           )
 
@@ -203,7 +203,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       :ok ->
         socket
         |> switch_state()
-        |> Toast.push(:ok, gettext("Automation is on again on %{site}.", site: name))
+        |> Toast.push(:ok, gettext("Automation is on again on {$site}.", site: name))
 
       {:error, _refused} ->
         Toast.push(socket, :error, gettext("You may not switch Automation on on this site."))
@@ -222,7 +222,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         socket
         |> put_flash(
           :info,
-          gettext("These are the settings of %{site} now.", site: picked(chosen))
+          gettext("These are the settings of {$site} now.", site: picked(chosen))
         )
         |> push_navigate(to: section_path(socket.assigns.section && socket.assigns.section.key))
 
@@ -369,7 +369,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
         </span>
         <div class="min-w-0 flex-[1_1_380px]">
           <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-            {gettext("Automation is off on %{site}", site: @context.site_name)}
+            {gettext("Automation is off on {$site}", site: @context.site_name)}
           </div>
           <div class="mt-[3px] text-[12.5px] font-medium text-[#5c5a54]">
             {gettext(
@@ -562,8 +562,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
 
   defp why_line(%{"reason" => reason} = why) do
     case why["by"] do
-      by when by in [nil, ""] -> gettext("Why: %{reason}", reason: reason)
-      by -> gettext("Switched off by %{by}: %{reason}", by: by, reason: reason)
+      by when by in [nil, ""] -> gettext("Why: {$reason}", reason: reason)
+      by -> gettext("Switched off by {$by}: {$reason}", by: by, reason: reason)
     end
   end
 

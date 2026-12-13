@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Decisions.Card
 
@@ -53,7 +54,7 @@ defmodule MishkaAutomation.Resources.Changes.KeepAnswer do
   defp reason(_kind, _answer), do: nil
 
   defp then_text(%{purpose: :level, decision: decision}, :approved, _answer),
-    do: gettext("Raised to level %{n}", n: (decision || %{})["to"])
+    do: plain("default", gettext_noop("Raised to level {$n}"), n: (decision || %{})["to"])
 
   defp then_text(%{purpose: :alert}, _kind, _answer), do: gettext("The alert's card is closed")
 

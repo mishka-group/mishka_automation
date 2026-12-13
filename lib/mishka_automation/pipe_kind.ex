@@ -243,7 +243,7 @@ defmodule MishkaAutomation.PipeKind do
   @spec make_words(module()) :: String.t()
   def make_words(kind) do
     case kind.info() do
-      %{make_words: nil, label: label} -> gettext("Make it: %{kind}", kind: label)
+      %{make_words: nil, label: label} -> gettext("Make it: {$kind}", kind: label)
       %{make_words: words} -> words
     end
   end
@@ -252,7 +252,7 @@ defmodule MishkaAutomation.PipeKind do
   @spec made_words(module()) :: String.t()
   def made_words(kind) do
     case kind.info() do
-      %{made_words: nil, label: label} -> gettext("Made it: %{kind}", kind: label)
+      %{made_words: nil, label: label} -> gettext("Made it: {$kind}", kind: label)
       %{made_words: words} -> words
     end
   end
@@ -304,7 +304,7 @@ defmodule MishkaAutomation.PipeKind do
   def words(nil, _labels), do: gettext("If it works")
 
   def words(outcome, _labels),
-    do: gettext("If %{outcome}", outcome: String.replace(outcome, "_", " "))
+    do: gettext("If {$outcome}", outcome: String.replace(outcome, "_", " "))
 
   @doc "The outcomes of a pipe's place that mean its step went well, in the step type's order."
   @spec good(map()) :: [String.t()]
@@ -370,7 +370,7 @@ defmodule MishkaAutomation.PipeKind do
         {:ok, on}
 
       false ->
-        {:error, gettext("Choose one of: %{outcomes}.", outcomes: Enum.join(allowed, ", "))}
+        {:error, gettext("Choose one of: {$outcomes}.", outcomes: Enum.join(allowed, ", "))}
     end
   end
 

@@ -264,7 +264,10 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
         data-testid="connection-used"
       >
         <Components.card_label>{gettext("Used by")}</Components.card_label>
-        {ngettext("1 workflow", "%{count} workflows", @used)}
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+          count: @used
+        )}
       </span>
       <span class={Components.card_mode(:cell)}>
         <Components.card_label>{gettext("Secret")}</Components.card_label>
@@ -346,5 +349,5 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   def empty_text(nil, _look), do: gettext("No connection is in this state now.")
 
   def empty_text(q, _look),
-    do: gettext("Nothing fits \"%{search}\". Try a name, or a kind such as API key.", search: q)
+    do: gettext("Nothing fits \"{$search}\". Try a name, or a kind such as API key.", search: q)
 end

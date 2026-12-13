@@ -232,13 +232,13 @@ defmodule MishkaAutomation.Builder.PipeRule do
       ["steps", id | _rest] ->
         case id in step_ids do
           true -> :ok
-          false -> {:error, gettext(~s(There is no step "%{id}" in this workflow.), id: id)}
+          false -> {:error, gettext("There is no step \"{$id}\" in this workflow.", id: id)}
         end
 
       _other ->
         {:error,
          gettext(
-           "A rule reads %{path}; a path starts with input, which holds what the trigger brought, steps, or trigger (trigger.start, trigger.type).",
+           "A rule reads {$path}; a path starts with input, which holds what the trigger brought, steps, or trigger (trigger.start, trigger.type).",
            path: value
          )}
     end

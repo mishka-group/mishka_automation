@@ -33,7 +33,7 @@ defmodule MishkaAutomation.TriggerType.Schedule do
 
   defp words(["*/" <> step, "*", "*", "*", "*"], cron) do
     case Integer.parse(step) do
-      {minutes, ""} when minutes in 2..59 -> gettext("Every %{n} minutes", n: minutes)
+      {minutes, ""} when minutes in 2..59 -> gettext("Every {$n} minutes", n: minutes)
       _other -> words(:cron, cron)
     end
   end
@@ -41,19 +41,19 @@ defmodule MishkaAutomation.TriggerType.Schedule do
   defp words([minute, hour, "*", "*", "*"], cron) do
     case {clock(hour, minute), Integer.parse(hour)} do
       {nil, _hour} -> words(:cron, cron)
-      {at, {h, ""}} when h < 5 -> gettext("Every night at %{at}", at: at)
-      {at, _hour} -> gettext("Every day at %{at}", at: at)
+      {at, {h, ""}} when h < 5 -> gettext("Every night at {$at}", at: at)
+      {at, _hour} -> gettext("Every day at {$at}", at: at)
     end
   end
 
   defp words([minute, hour, "*", "*", day], cron) when day in @weekdays do
     case clock(hour, minute) do
       nil -> words(:cron, cron)
-      at -> gettext("Every %{day} at %{at}", day: day_name(day), at: at)
+      at -> gettext("Every {$day} at {$at}", day: day_name(day), at: at)
     end
   end
 
-  defp words(_fields, cron), do: gettext("On a schedule: %{cron}", cron: cron)
+  defp words(_fields, cron), do: gettext("On a schedule: {$cron}", cron: cron)
 
   defp clock(hour, minute) do
     with {h, ""} when h in 0..23 <- Integer.parse(hour),

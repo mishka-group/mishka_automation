@@ -47,10 +47,9 @@ defmodule MishkaAutomationWeb.Settings.Memory do
   defp heard(socket, {:form_saved, _mode, %SitesForm{list: "memory", site_ids: ids}}) do
     Toast.send_toast(
       :ok,
-      ngettext(
-        "One site may run workflows in memory now.",
-        "%{count} sites may run workflows in memory now.",
-        length(ids)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One site may run workflows in memory now.}}\n* {{{$count} sites may run workflows in memory now.}}",
+        count: length(ids)
       )
     )
 
@@ -96,12 +95,12 @@ defmodule MishkaAutomationWeb.Settings.Memory do
 
   defp cap_done(nil),
     do:
-      gettext("Each server holds at most %{count} memory runs at once, the app's ceiling.",
+      gettext("Each server holds at most {$count} memory runs at once, the app's ceiling.",
         count: NodeCap.ceiling()
       )
 
   defp cap_done(cap),
-    do: gettext("Each server holds at most %{count} memory runs at once.", count: cap)
+    do: gettext("Each server holds at most {$count} memory runs at once.", count: cap)
 
   @impl true
   def render(assigns) do
@@ -147,7 +146,12 @@ defmodule MishkaAutomationWeb.Settings.Memory do
             <Frame.pill
               :if={@site_id == nil}
               tone={(@ids != [] && :ok) || :mute}
-              label={ngettext("One site may", "%{count} sites may", length(@ids))}
+              label={
+                gettext(
+                  ".input {$count :number}\n.match $count\none {{One site may}}\n* {{{$count} sites may}}",
+                  count: length(@ids)
+                )
+              }
             />
             <span
               :if={@master != nil and @dirty?}
@@ -225,7 +229,7 @@ defmodule MishkaAutomationWeb.Settings.Memory do
             />
             <p class="m-0 mt-2 text-[11.5px] font-medium text-[#6f6d68]">
               {gettext(
-                "The app's ceiling is %{count}. A lower cap holds from the next start; the runs in flight finish.",
+                "The app's ceiling is {$count}. A lower cap holds from the next start; the runs in flight finish.",
                 count: NodeCap.ceiling()
               )}
             </p>

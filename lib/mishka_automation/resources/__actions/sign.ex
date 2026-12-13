@@ -44,6 +44,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -160,19 +161,27 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
       _none ->
         {:error, :missing,
-         gettext(~s(The connection "%{name}" is not on this site any more.), name: name)}
+         plain(
+           "default",
+           gettext_noop("The connection \"{$name}\" is not on this site any more."),
+           name: name
+         )}
     end
   end
 
   defp usable(%Connection{health: :paused} = connection),
     do:
       {:error, :paused,
-       gettext(~s(The connection "%{name}" is paused.), name: to_string(connection.name))}
+       plain("default", gettext_noop("The connection \"{$name}\" is paused."),
+         name: to_string(connection.name)
+       )}
 
   defp usable(%Connection{health: :ended} = connection),
     do:
       {:error, :ended,
-       gettext(~s(The connection "%{name}" has ended.), name: to_string(connection.name))}
+       plain("default", gettext_noop("The connection \"{$name}\" has ended."),
+         name: to_string(connection.name)
+       )}
 
   defp usable(%Connection{kind: key} = connection) do
     name = to_string(connection.name)
@@ -183,7 +192,11 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
       :error ->
         {:error, :not_sent,
-         gettext(~s(The connection "%{name}" signs in a way no plugin knows now.), name: name)}
+         plain(
+           "default",
+           gettext_noop("The connection \"{$name}\" signs in a way no plugin knows now."),
+           name: name
+         )}
     end
   end
 
@@ -200,7 +213,11 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
     case for_workflow(connection, workflow) do
       :ok ->
         {:error, :unattended,
-         gettext(~s(The connection "%{name}" may not be used by a run that started by itself.),
+         plain(
+           "default",
+           gettext_noop(
+             "The connection \"{$name}\" may not be used by a run that started by itself."
+           ),
            name: to_string(connection.name)
          )}
 
@@ -247,8 +264,11 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   @spec busy(Connection.t()) :: {:error, :busy, String.t()}
   def busy(connection) do
     {:error, :busy,
-     gettext(
-       ~s(The connection "%{name}" made its %{count} calls of this minute. The step tries again after it.),
+     plain(
+       "default",
+       gettext_noop(
+         "The connection \"{$name}\" made its {$count} calls of this minute. The step tries again after it."
+       ),
        name: to_string(connection.name),
        count: connection.calls_per_minute
      )}
@@ -273,7 +293,9 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
   defp sent(_kind, false, name),
     do:
       {:error, :not_sent,
-       gettext(~s(The connection "%{name}" checks what comes in; a step cannot send it.),
+       plain(
+         "default",
+         gettext_noop("The connection \"{$name}\" checks what comes in; a step cannot send it."),
          name: name
        )}
 
@@ -294,7 +316,7 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
       _elsewhere ->
         {:error, :other_host,
-         gettext(~s(The connection "%{name}" may be sent only to %{host}.),
+         plain("default", gettext_noop("The connection \"{$name}\" may be sent only to {$host}."),
            name: to_string(connection.name),
            host: base_uri.host
          )}
@@ -308,8 +330,11 @@ defmodule MishkaAutomation.Resources.Actions.Sign do
 
       _unreadable ->
         {:error, :unreadable,
-         gettext(
-           ~s(The secret of "%{name}" cannot be opened: the server's key changed. Type it again in Settings.),
+         plain(
+           "default",
+           gettext_noop(
+             "The secret of \"{$name}\" cannot be opened: the server's key changed. Type it again in Settings."
+           ),
            name: to_string(connection.name)
          )}
     end

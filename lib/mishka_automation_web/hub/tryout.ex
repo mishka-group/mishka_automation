@@ -127,7 +127,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       title: gettext("call_tool · it waits for a person"),
       body:
         gettext(
-          "A decision card went to you in Decisions. The call %{id} goes on when it is approved.",
+          "A decision card went to you in Decisions. The call {$id} goes on when it is approved.",
           id: call
         )
     }
@@ -143,7 +143,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   defp refused({:check, sentence}), do: sentence
 
   defp refused({:slow_down, ms}),
-    do: gettext("Too many calls a minute. Try again in %{s} s.", s: div(ms, 1000) + 1)
+    do: gettext("Too many calls a minute. Try again in {$s} s.", s: div(ms, 1000) + 1)
 
   defp refused(other), do: inspect(other)
 
@@ -205,7 +205,10 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         {gettext(
           "An agent on /mcp/all does not get every tool. It gets a few and searches by words. Try it as an agent would, as you, read only."
         )}
-        <span :if={@tools}>{ngettext("1 tool here.", "%{count} tools here.", @tools)}</span>
+        <span :if={@tools}>{gettext(
+          ".input {$count :number}\n.match $count\none {{1 tool here.}}\n* {{{$count} tools here.}}",
+          count: @tools
+        )}</span>
       </p>
 
       <div
@@ -270,7 +273,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
           data-testid="hub-tryout-none"
         >
           <div class="text-[12.5px] font-bold text-[#17161a]">
-            {(@searched? && gettext(~s(No tool fits "%{q}"), q: @q)) ||
+            {(@searched? && gettext("No tool fits \"{$q}\"", q: @q)) ||
               gettext("Say what you want to do")}
           </div>
           <div class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">

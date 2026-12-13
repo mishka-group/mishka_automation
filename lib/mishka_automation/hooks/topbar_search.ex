@@ -132,7 +132,7 @@ defmodule MishkaAutomation.Hooks.TopbarSearch do
         |> read(Scope.master?(user), user)
         |> Enum.map(
           &%{
-            title: gettext("Run #%{number}", number: &1.number),
+            title: gettext("Run \#{$number}", number: &1.number),
             detail: &1.workflow.name,
             link: Routes.run_path(&1.id),
             icon: "hero-play"

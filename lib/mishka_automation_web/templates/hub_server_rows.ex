@@ -156,10 +156,9 @@ defmodule MishkaAutomationWeb.Templates.HubServerRows do
         ]}
         data-testid="hub-server-tools"
       >
-        {ServerCells.health_text(@record.health)} · {ngettext(
-          "1 tool",
-          "%{count} tools",
-          length(@record.tools || [])
+        {ServerCells.health_text(@record.health)} · {gettext(
+          ".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+          count: length(@record.tools || [])
         )}
       </span>
     </.link>

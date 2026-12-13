@@ -76,7 +76,7 @@ defmodule MishkaAutomationWeb.Builder.Preview do
         {:ok,
          %{
            topics: Topics.run(run.id),
-           said: gettext("Sandbox run #%{n} started.", n: run.number)
+           said: gettext("Sandbox run \#{$n} started.", n: run.number)
          }}
 
       {:error, error} ->

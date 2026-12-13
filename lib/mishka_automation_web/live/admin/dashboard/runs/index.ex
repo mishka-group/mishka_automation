@@ -187,10 +187,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
 
   defp exported(socket, %{state: :ready} = export) do
     text =
-      ngettext(
-        "The file with %{count} run is ready.",
-        "The file with %{count} runs is ready.",
-        export.count
+      gettext(
+        ".input {$count :number}\n.match $count\none {{The file with {$count} run is ready.}}\n* {{The file with {$count} runs is ready.}}",
+        count: export.count
       )
 
     socket
@@ -279,7 +278,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   defp tile_look(%{state: "failed"}, counts),
     do: %{
       note:
-        ngettext("in %{count} workflow", "in %{count} workflows", counts["failed_workflows"] || 0),
+        gettext(
+          ".input {$count :number}\n.match $count\none {{in {$count} workflow}}\n* {{in {$count} workflows}}",
+          count: counts["failed_workflows"] || 0
+        ),
       tone: :bad,
       live: false
     }
@@ -291,14 +293,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
     do: %{note: gettext("nothing left the site"), tone: :blue, live: false}
 
   defp waiting_note(waiting, %DateTime{} = until) when waiting > 0,
-    do: gettext("the soonest has %{time} left", time: DecisionParts.left(until))
+    do: gettext("the soonest has {$time} left", time: DecisionParts.left(until))
 
   defp waiting_note(_waiting, _until), do: gettext("nothing waits")
 
   defp share(nil), do: gettext("none yet")
 
   defp share(share),
-    do: gettext("%{share}% of all", share: :erlang.float_to_binary(share * 100, decimals: 1))
+    do: gettext("{$share}% of all", share: :erlang.float_to_binary(share * 100, decimals: 1))
 
   @doc false
   def count(number), do: String.trim_leading(Words.number(%{number: number}), "#")
@@ -306,28 +308,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Index do
   @doc false
   def sub(counts, "week"),
     do:
-      gettext("%{count} in the last 7 days across %{workflows} workflows",
+      gettext("{$count} in the last 7 days across {$workflows} workflows",
         count: count(counts[""] || 0),
         workflows: count(counts["workflows"] || 0)
       )
 
   def sub(counts, "24h"),
     do:
-      gettext("%{count} in the last 24 hours across %{workflows} workflows",
+      gettext("{$count} in the last 24 hours across {$workflows} workflows",
         count: count(counts[""] || 0),
         workflows: count(counts["workflows"] || 0)
       )
 
   def sub(counts, "month"),
     do:
-      gettext("%{count} in the last 30 days across %{workflows} workflows",
+      gettext("{$count} in the last 30 days across {$workflows} workflows",
         count: count(counts[""] || 0),
         workflows: count(counts["workflows"] || 0)
       )
 
   def sub(counts, _today),
     do:
-      gettext("%{count} today across %{workflows} workflows",
+      gettext("{$count} today across {$workflows} workflows",
         count: count(counts[""] || 0),
         workflows: count(counts["workflows"] || 0)
       )

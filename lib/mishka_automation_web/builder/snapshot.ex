@@ -86,7 +86,7 @@ defmodule MishkaAutomationWeb.Builder.Snapshot do
   defp versioned(version) do
     case Definition.builder(version.definition) do
       {:ok, definition} ->
-        {:ok, Draft.of(definition), gettext("v%{n}", n: version.number)}
+        {:ok, Draft.of(definition), gettext("v{$n}", n: version.number)}
 
       {:error, _errors} ->
         {:error, gettext("This version could not be read.")}

@@ -226,7 +226,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
   defp empty_text(q),
     do:
       gettext(
-        "Nothing fits \"%{word}\" with these filters. Try fewer words or clear the filters.",
+        "Nothing fits \"{$word}\" with these filters. Try fewer words or clear the filters.",
         word: q
       )
 
@@ -288,7 +288,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
         <Components.card_label>{gettext("Workflow")}</Components.card_label>
         <span class="flex w-full min-w-0 items-center gap-[9px]">
           <span
-            title={gettext("Owner: %{name}", name: @owner)}
+            title={gettext("Owner: {$name}", name: @owner)}
             class={[
               "inline-flex h-6 w-6 flex-none items-center justify-center rounded-full text-[9.5px] font-extrabold",
               Parts.avatar_class(@owner)
@@ -412,17 +412,15 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
     rest =
       case MayDelete.skips_wait?(actor) do
         true ->
-          ngettext(
-            "One with runs can be deleted 1 day later; you can delete it at once, with its runs.",
-            "One with runs can be deleted %{count} days later; you can delete it at once, with its runs.",
-            days
+          gettext(
+            ".input {$count :number}\n.match $count\none {{One with runs can be deleted 1 day later; you can delete it at once, with its runs.}}\n* {{One with runs can be deleted {$count} days later; you can delete it at once, with its runs.}}",
+            count: days
           )
 
         false ->
-          ngettext(
-            "One with runs can be deleted 1 day later; one that never ran, at once.",
-            "One with runs can be deleted %{count} days later; one that never ran, at once.",
-            days
+          gettext(
+            ".input {$count :number}\n.match $count\none {{One with runs can be deleted 1 day later; one that never ran, at once.}}\n* {{One with runs can be deleted {$count} days later; one that never ran, at once.}}",
+            count: days
           )
       end
 
@@ -448,7 +446,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowLanes do
       assigns
       |> assign(
         :archived_line,
-        gettext("%{when} by %{who}", when: Parts.ago(record.archived_at), who: who)
+        gettext("{$when} by {$who}", when: Parts.ago(record.archived_at), who: who)
       )
       |> assign(
         :sub,

@@ -70,10 +70,10 @@ defmodule MishkaAutomation.Builder.Publishing do
     do:
       Scope.update(workflow, :restore, %{version_id: args.version_id, note: args[:reason]}, actor)
 
-  defp said(:publish, number), do: gettext("v%{n} is live. New runs use it.", n: number)
+  defp said(:publish, number), do: gettext("v{$n} is live. New runs use it.", n: number)
 
   defp said(:restore, number),
-    do: gettext("Rolled back: it is live again as v%{n}.", n: number)
+    do: gettext("Rolled back: it is live again as v{$n}.", n: number)
 
   @doc """
   Publishes the workflow the builder has open (`ctx.id`) with what changed (`params["note"]`):
@@ -111,11 +111,10 @@ defmodule MishkaAutomation.Builder.Publishing do
 
       open ->
         {:error,
-         ngettext(
-           "Fix 1 thing first: %{things}.",
-           "Fix %{count} things first: %{things}.",
-           length(open),
-           things: Enum.map_join(open, ", ", &translated(&1.label))
+         gettext(
+           ".input {$count :number}\n.match $count\none {{Fix 1 thing first: {$things}.}}\n* {{Fix {$count} things first: {$things}.}}",
+           things: Enum.map_join(open, ", ", &translated(&1.label)),
+           count: length(open)
          )}
     end
   end
@@ -210,7 +209,7 @@ defmodule MishkaAutomation.Builder.Publishing do
   def label(ctx) do
     case stage(ctx) do
       %{changed?: false} -> gettext("Published")
-      %{next: next} -> gettext("Publish v%{n}", n: next)
+      %{next: next} -> gettext("Publish v{$n}", n: next)
     end
   end
 
@@ -222,10 +221,10 @@ defmodule MishkaAutomation.Builder.Publishing do
         gettext("Draft, never published")
 
       %{changed?: false, live: live} ->
-        gettext("v%{live} live", live: live)
+        gettext("v{$live} live", live: live)
 
       %{next: next, live: live} ->
-        gettext("v%{next} draft · v%{live} live", next: next, live: live)
+        gettext("v{$next} draft · v{$live} live", next: next, live: live)
     end
   end
 

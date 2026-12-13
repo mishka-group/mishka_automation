@@ -435,7 +435,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.StepType do
       id={@id}
       icon="edit"
       class="sm:w-[min(720px,calc(100vw-48px))]"
-      title={gettext("%{title}: its settings", title: @record.label)}
+      title={gettext("{$title}: its settings", title: @record.label)}
       sub={
         gettext(
           "This is the form the builder shows for a step of this type. It is built from the schema of the step."

@@ -46,7 +46,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
   def usual_cost(%{cost: cost} = assigns) when is_binary(cost) do
     ~H"""
     <Components.soft class="px-[11px] py-[9px] text-[12.5px] font-bold text-[#17161a]">
-      <span data-testid="template-cost">{gettext("Usual cost: %{cost}", cost: @cost)}</span>
+      <span data-testid="template-cost">{gettext("Usual cost: {$cost}", cost: @cost)}</span>
     </Components.soft>
     """
   end
@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
       class={["m-0 text-xs font-semibold text-[#6f6d68]", @class]}
       data-testid="template-site"
     >
-      {gettext("On %{site}", site: @name)}
+      {gettext("On {$site}", site: @name)}
     </p>
     """
   end
@@ -478,7 +478,7 @@ defmodule MishkaAutomationWeb.Template.Parts do
 
     ~H"""
     <p class="m-0 mt-2.5 text-[11.5px] font-semibold text-[#3a382f]" data-testid="template-next-start">
-      {gettext("Once published, it starts on its own next at %{at} (%{zone}).", at: @at, zone: @zone)}
+      {gettext("Once published, it starts on its own next at {$at} ({$zone}).", at: @at, zone: @zone)}
     </p>
     """
   end

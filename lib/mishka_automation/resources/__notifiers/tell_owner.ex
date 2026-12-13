@@ -43,6 +43,7 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
 
   use Ash.Notifier
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -145,7 +146,7 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
 
   defp body(:failed, %{error: error} = run, workflow) when is_binary(error) and error != "",
     do:
-      gettext("Run #%{number} of \"%{workflow}\" stopped: %{error}",
+      plain("default", gettext_noop("Run \#{$number} of \"{$workflow}\" stopped: {$error}"),
         number: run.number,
         workflow: workflow.name,
         error: error
@@ -153,14 +154,14 @@ defmodule MishkaAutomation.Resources.Notifiers.TellOwner do
 
   defp body(:failed, run, workflow),
     do:
-      gettext("Run #%{number} of \"%{workflow}\" failed.",
+      plain("default", gettext_noop("Run \#{$number} of \"{$workflow}\" failed."),
         number: run.number,
         workflow: workflow.name
       )
 
   defp body(:held, run, workflow),
     do:
-      gettext("Run #%{number} of \"%{workflow}\" waits: %{why}",
+      plain("default", gettext_noop("Run \#{$number} of \"{$workflow}\" waits: {$why}"),
         number: run.number,
         workflow: workflow.name,
         why: Fire.held_note(run)

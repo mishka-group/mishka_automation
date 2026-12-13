@@ -223,11 +223,24 @@ defmodule MishkaAutomationWeb.Live do
     """
   end
 
-  defp newer_words(:runs, count), do: ngettext("1 newer run", "%{count} newer runs", count)
+  defp newer_words(:runs, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 newer run}}\n* {{{$count} newer runs}}",
+        count: count
+      )
 
   defp newer_words(:workflows, count),
-    do: ngettext("1 newer workflow", "%{count} newer workflows", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 newer workflow}}\n* {{{$count} newer workflows}}",
+        count: count
+      )
 
   defp newer_words(:entries, count),
-    do: ngettext("1 newer entry", "%{count} newer entries", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 newer entry}}\n* {{{$count} newer entries}}",
+        count: count
+      )
 end

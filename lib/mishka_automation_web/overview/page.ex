@@ -570,17 +570,17 @@ defmodule MishkaAutomationWeb.Overview.Page do
     line =
       case failed do
         [] ->
-          gettext("Its newest run stopped at \"%{step}\".", step: step)
+          gettext("Its newest run stopped at \"{$step}\".", step: step)
 
         [_one] = runs ->
-          gettext("Failing since %{time}. Its newest run stopped at \"%{step}\".",
+          gettext("Failing since {$time}. Its newest run stopped at \"{$step}\".",
             time: since(List.last(runs), now, zone),
             step: step
           )
 
         runs ->
           gettext(
-            "Failing since %{time}. %{count} runs in a row failed, the newest at \"%{step}\".",
+            "Failing since {$time}. {$count} runs in a row failed, the newest at \"{$step}\".",
             time: since(List.last(runs), now, zone),
             count: length(runs),
             step: step
@@ -595,7 +595,7 @@ defmodule MishkaAutomationWeb.Overview.Page do
 
   defp dropped(%{from: from, level: level}) when is_integer(from) and is_integer(level),
     do: [
-      gettext("It dropped from level %{from} to level %{to} by itself.", from: from, to: level)
+      gettext("It dropped from level {$from} to level {$to} by itself.", from: from, to: level)
     ]
 
   defp dropped(_drop), do: []

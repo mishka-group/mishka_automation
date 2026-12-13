@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     %{tool: tool, site: site} = socket.assigns
 
     confirm = [
-      title: gettext(~s(Turn "%{name}" on on %{site}?), name: tool.name, site: site),
+      title: gettext("Turn \"{$name}\" on on {$site}?", name: tool.name, site: site),
       body:
         gettext(
           "Steps, bots and agents can call it again, as its policy says. Say why: it is kept in the activity log."
@@ -244,10 +244,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     %{tool: tool, used: used, site: site} = socket.assigns
 
     confirm = [
-      title: gettext(~s(Turn "%{name}" off on %{site}?), name: tool.name, site: site),
+      title: gettext("Turn \"{$name}\" off on {$site}?", name: tool.name, site: site),
       body:
         gettext(
-          "No step, bot or agent can call it until it is turned on again. Used by %{who}: a run that reaches it stops there and tells its owner. Nothing is deleted.",
+          "No step, bot or agent can call it until it is turned on again. Used by {$who}: a run that reaches it stops there and tells its owner. Nothing is deleted.",
           who: Parts.used_text(used.count)
         ),
       tone: :danger,
@@ -299,14 +299,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     lead =
       if Helpers.rank(policy) < Helpers.rank(before),
         do:
-          gettext("This gives every step and bot that uses it more freedom, on %{site}.",
+          gettext("This gives every step and bot that uses it more freedom, on {$site}.",
             site: site
           ),
         else: gettext("This is stricter. Steps and bots that use it follow at once.")
 
     confirm = [
       title:
-        gettext(~s(Set "%{name}" to "%{policy}"?),
+        gettext(~s(Set "{$name}" to "{$policy}"?),
           name: tool.name,
           policy: Tools.default_label(policy)
         ),
@@ -315,7 +315,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           [
             lead,
             Page.policy_text(policy),
-            gettext("Used by %{who} now.", who: Parts.used_text(used.count))
+            gettext("Used by {$who} now.", who: Parts.used_text(used.count))
           ],
           " "
         ),
@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         read = reread(socket)
 
         text =
-          gettext(~s("%{name}" is set to "%{policy}" on %{site}.),
+          gettext(~s("{$name}" is set to "{$policy}" on {$site}.),
             name: tool.name,
             policy: Tools.default_label(read.assigns.policy),
             site: site
@@ -367,8 +367,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
         {tone, text} =
           if read.assigns.off?,
-            do: {:warn, gettext(~s("%{name}" is off on %{site}.), name: tool.name, site: site)},
-            else: {:ok, gettext(~s("%{name}" is on again.), name: tool.name)}
+            do: {:warn, gettext("\"{$name}\" is off on {$site}.", name: tool.name, site: site)},
+            else: {:ok, gettext("\"{$name}\" is on again.", name: tool.name)}
 
         opts = if undo?, do: [undo: {:tool_on, own_on(before)}], else: []
         Toast.push(read, tone, text, opts)
@@ -438,7 +438,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           <.link
             :if={@blocked}
             navigate={blocked_path()}
-            title={gettext("Never allowed: %{rule}", rule: @blocked)}
+            title={gettext("Never allowed: {$rule}", rule: @blocked)}
             class="no-underline"
             data-testid="tool-blocked"
           >
@@ -460,7 +460,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </:pill>
         <:sub>
           {@tool.summary}
-          <span :if={@tool.source}>· {gettext("from %{source}", source: @tool.source)}</span>
+          <span :if={@tool.source}>· {gettext("from {$source}", source: @tool.source)}</span>
         </:sub>
         <:actions>
           <MishkaAutomationWeb.Live.switch held={@live_held} />
@@ -503,7 +503,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-used"
             label={gettext("Used by")}
-            value={ngettext("1 workflow", "%{count} workflows", @used.count)}
+            value={
+              gettext(
+                ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+                count: @used.count
+              )
+            }
             note={gettext("whose steps call it")}
           />
           <Frame.stat
@@ -573,7 +578,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       <Windows.drawer
         id="tool-call-drawer"
         title={(@call && @call.workflow_name) || gettext("Call")}
-        sub={@call && gettext("%{name} · %{when}", name: @tool.name, when: clock(@call.at))}
+        sub={@call && gettext("{$name} · {$when}", name: @tool.name, when: clock(@call.at))}
         icon="beaker"
         tone={@call && call_tone(@call.result)}
         ui={UIAdapter}
@@ -629,14 +634,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp calls_note(false, _policy, %{usual_ms: nil}), do: gettext("none answered in 7 days")
 
   defp calls_note(false, _policy, use),
-    do: gettext("usually answered in %{ms} ms", ms: use.usual_ms)
+    do: gettext("usually answered in {$ms} ms", ms: use.usual_ms)
 
   defp run_text(%{run_number: nil}), do: "—"
   defp run_text(%{run_number: number}), do: "##{number}"
 
   defp acts_as(email) when is_binary(email), do: email
   defp acts_as(nil), do: gettext("nobody: no person started its run")
-  defp acts_as(kind), do: gettext("nobody: started by a %{kind}", kind: kind)
+  defp acts_as(kind), do: gettext("nobody: started by a {$kind}", kind: kind)
 
   defp took(%{ms: nil, result: :asked}), do: gettext("waiting for a person")
   defp took(%{ms: nil}), do: gettext("running")
@@ -709,7 +714,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       </span>
       <div class="min-w-0 flex-[1_1_380px]">
         <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("Turned off on %{site}", site: @site)}
+          {gettext("Turned off on {$site}", site: @site)}
         </div>
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
           {gettext(
@@ -787,7 +792,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
                   (hour == 23 && "bg-[#6d69e6]") || "bg-[#c9c7f2]"
                 ]}
                 style={"height: #{round(count / @peak * 58)}px"}
-                title={ngettext("1 call", "%{count} calls", count)}
+                title={
+                  gettext(
+                    ".input {$count :number}\n.match $count\none {{1 call}}\n* {{{$count} calls}}",
+                    count: count
+                  )
+                }
                 data-testid="tool-bar"
                 data-count={count}
               ></span>
@@ -828,8 +838,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         <.way
           name={gettext("A step in the builder")}
           where={
-            gettext(~s(As a "Use a CMS tool" step, in %{workflows}),
-              workflows: ngettext("1 workflow", "%{count} workflows", @used.count)
+            gettext("As a \"Use a CMS tool\" step, in {$workflows}",
+              workflows:
+                gettext(
+                  ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+                  count: @used.count
+                )
             )
           }
           link={gettext("Open the step type")}
@@ -838,9 +852,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         <.way
           name={gettext("A tool of an AI step or a bot")}
           where={
-            gettext("%{steps} and %{bots} may call it",
-              steps: ngettext("1 AI step", "%{count} AI steps", @ai.steps),
-              bots: ngettext("1 bot", "%{count} bots", @ai.bots)
+            gettext("{$steps} and {$bots} may call it",
+              steps:
+                gettext(
+                  ".input {$count :number}\n.match $count\none {{1 AI step}}\n* {{{$count} AI steps}}",
+                  count: @ai.steps
+                ),
+              bots:
+                gettext(".input {$count :number}\n.match $count\none {{1 bot}}\n* {{{$count} bots}}",
+                  count: @ai.bots
+                )
             )
           }
           link={gettext("Open the Library")}
@@ -1074,7 +1095,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       </div>
       <p class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
         {gettext(
-          "Showing the latest %{n} calls; %{total} today. Secrets are hidden before a call is kept.",
+          "Showing the latest {$n} calls; {$total} today. Secrets are hidden before a call is kept.",
           n: length(@calls),
           total: Frame.number(@use.calls)
         )}
@@ -1195,7 +1216,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         </div>
       </div>
       <p :if={@users != []} class="m-0 px-5 py-3 text-[11.5px] font-medium text-[#6f6d68]">
-        {gettext("Showing %{n} of %{count} workflows.", n: length(@users), count: @used.count)}
+        {gettext("Showing {$n} of {$count} workflows.", n: length(@users), count: @used.count)}
       </p>
     </Frame.part>
     """
@@ -1217,7 +1238,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4 max-[980px]:grid-cols-1" data-testid="tool-policy">
       <Frame.part
-        title={gettext("What it may do by default on %{site}", site: @site)}
+        title={gettext("What it may do by default on {$site}", site: @site)}
         sub={
           if @tool.locked?,
             do:
@@ -1297,7 +1318,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       >
         <div class="mt-3 flex flex-col">
           <.safe
-            title={gettext(~s(The caller needs "%{needs}"), needs: needs(@tool.needs))}
+            title={gettext("The caller needs \"{$needs}\"", needs: needs(@tool.needs))}
             note={gettext("A caller without it does not even see the tool in its list")}
             tone={:ok}
           />
@@ -1318,7 +1339,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           />
           <.safe
             title={gettext("Its receipt is checked")}
-            note={gettext("It worked only when %{checks} pass", checks: checks(@tool.checks))}
+            note={gettext("It worked only when {$checks} pass", checks: checks(@tool.checks))}
             tone={:ok}
           />
         </div>
@@ -1364,7 +1385,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
     for {{rule, mode}, n} <- Enum.with_index(Enum.zip(rules, here), 1) do
       {label, tone} = mode(mode)
-      {gettext("Level %{n}", n: n), rule, label, tone}
+      {gettext("Level {$n}", n: n), rule, label, tone}
     end
   end
 

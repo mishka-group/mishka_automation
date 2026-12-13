@@ -249,7 +249,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   def handle_event("trust_do_raise", %{"id" => id} = params, socket) do
     new_socket =
       answer(socket, id, %{"answer" => "approved"}, anyway(params), fn request ->
-        gettext(~s("%{name}" is at level %{n} until %{day}.),
+        gettext("\"{$name}\" is at level {$n} until {$day}.",
           name: request.name,
           n: request.to,
           day: Page.day(request.ends)
@@ -264,7 +264,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
     new_socket =
       answer(socket, id, answer, %{}, fn request ->
-        gettext(~s(Refused. "%{name}" stays at level %{n}.), name: request.name, n: request.from)
+        gettext("Refused. \"{$name}\" stays at level {$n}.", name: request.name, n: request.from)
       end)
 
     {:noreply, new_socket}
@@ -294,7 +294,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
            {:ok, card} <- Trust.request(request.id, user),
            {:ok, _put} <- Scope.update(card, :put_evidence, %{line: line, off: true}, user) do
         socket
-        |> Toast.push(:warn, gettext(~s("%{name}" is off the record.), name: name(line)))
+        |> Toast.push(:warn, gettext("\"{$name}\" is off the record.", name: name(line)))
         |> read_panel()
         |> socket.assigns.trust_after.()
       else
@@ -314,10 +314,10 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   defp ask_raise(socket, request) do
     confirm = [
-      title: gettext(~s(Raise "%{name}" to level %{n}?), name: request.name, n: request.to),
+      title: gettext("Raise \"{$name}\" to level {$n}?", name: request.name, n: request.to),
       body:
         gettext(
-          "It is written to the history with your name and what was measured. The raise ends on %{day}; then it goes back to level %{from} until someone looks at it again.",
+          "It is written to the history with your name and what was measured. The raise ends on {$day}; then it goes back to level {$from} until someone looks at it again.",
           day: Page.day(request.ends),
           from: request.from
         ),
@@ -331,13 +331,13 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   defp ask_raise_anyway(socket, request) do
     confirm = [
       title:
-        gettext(~s(Raise "%{name}" to level %{n} without full evidence?),
+        gettext("Raise \"{$name}\" to level {$n} without full evidence?",
           name: request.name,
           n: request.to
         ),
       body:
         gettext(
-          "Not on record yet: %{lines}. The history keeps your reason and these lines. The raise ends on %{day}.",
+          "Not on record yet: {$lines}. The history keeps your reason and these lines. The raise ends on {$day}.",
           lines: Enum.map_join(request.missing, ", ", &name/1),
           day: Page.day(request.ends)
         ),
@@ -364,17 +364,17 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   defp ask_refuse(socket, request) do
     confirm = [
-      title: gettext(~s(Refuse the raise of "%{name}"?), name: request.name),
+      title: gettext("Refuse the raise of \"{$name}\"?", name: request.name),
       body:
         gettext(
-          "It stays at level %{from}. %{who} sees your reason and can ask again when the evidence is better.",
+          "It stays at level {$from}. {$who} sees your reason and can ask again when the evidence is better.",
           from: request.from,
           who: request.asked_by
         ),
       tone: :danger,
       confirm_label: gettext("Refuse it"),
       reason: [
-        label: gettext("Why (shown to %{who} and kept in the history)", who: request.asked_by),
+        label: gettext("Why (shown to {$who} and kept in the history)", who: request.asked_by),
         placeholder: gettext("The undo was never tried since the template changed"),
         required: true
       ]
@@ -385,11 +385,11 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   defp not_ready(%{status: {:checks, _count}, checks: checks}) do
     missing = for %{done?: false, name: name} <- checks, do: name
-    gettext("Check these first: %{lines}.", lines: Enum.join(missing, ", "))
+    gettext("Check these first: {$lines}.", lines: Enum.join(missing, ", "))
   end
 
   defp not_ready(%{status: status}),
-    do: gettext("It is not ready yet: %{status}.", status: Request.status_text(status))
+    do: gettext("It is not ready yet: {$status}.", status: Request.status_text(status))
 
   defp answer(socket, id, answer, extra, said) do
     user = socket.assigns.current_user
@@ -442,7 +442,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       socket
       |> Windows.close(open.id)
       |> assign(:trust_form, nil)
-      |> Toast.push(:ok, gettext(~s("%{name}" is on record.), name: name(open.line)))
+      |> Toast.push(:ok, gettext("\"{$name}\" is on record.", name: name(open.line)))
       |> read_panel()
       |> socket.assigns.trust_after.()
 
@@ -520,13 +520,13 @@ defmodule MishkaAutomationWeb.Trust.Decide do
 
   defp undone(:approved, request),
     do:
-      gettext(~s(Taken back. "%{name}" is at level %{n} again, and its request is open.),
+      gettext("Taken back. \"{$name}\" is at level {$n} again, and its request is open.",
         name: request.name,
         n: request.from
       )
 
   defp undone(_rejected, request),
-    do: gettext(~s(Taken back. The request of "%{name}" is open again.), name: request.name)
+    do: gettext("Taken back. The request of \"{$name}\" is open again.", name: request.name)
 
   defp refusal(error) do
     case CardForm.refused(error, RecordForm) do
@@ -759,7 +759,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       data-testid="trust-request-raise"
       data-ready={to_string(@shown.ready?)}
     >
-      {gettext("Raise to level %{n}", n: @shown.to)}
+      {gettext("Raise to level {$n}", n: @shown.to)}
     </Components.action_button>
     """
   end
@@ -800,7 +800,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
             {@request.name}
           </.link>
           <div class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">
-            {gettext("%{move} · asked by %{who} %{when}",
+            {gettext("{$move} · asked by {$who} {$when}",
               move: Request.move_text(@request),
               who: @request.asked_by,
               when: When.text(@request.asked_at, @request.site_id)
@@ -854,7 +854,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       </Components.drawer_section>
 
       <Components.drawer_section
-        title={gettext("Your checklist for level %{n}", n: @request.to)}
+        title={gettext("Your checklist for level {$n}", n: @request.to)}
         testid="trust-checklist"
       >
         <div
@@ -873,7 +873,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
             ></span>
           </span>
           <span class="flex-none text-[11px] font-bold text-[#5c5a54]">
-            {gettext("%{done} of %{all} on record",
+            {gettext("{$done} of {$all} on record",
               done: @request.checks_done,
               all: length(@request.checks)
             )}
@@ -933,12 +933,12 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         class="m-0 rounded-[11px] bg-[#faf9f6] px-3 py-2.5 text-[11.5px] leading-[1.5] font-medium text-[#5c5a54]"
         data-testid="trust-request-ends"
       >
-        {gettext("Raised now, it holds level %{n} until %{day}.",
+        {gettext("Raised now, it holds level {$n} until {$day}.",
           n: @request.to,
           day: When.text(@request.ends, @request.site_id)
         )}
         <span :if={@request.expires_at}>
-          {gettext("Unanswered, this request closes by itself on %{day}.",
+          {gettext("Unanswered, this request closes by itself on {$day}.",
             day: When.text(@request.expires_at, @request.site_id)
           )}
         </span>
@@ -1014,7 +1014,11 @@ defmodule MishkaAutomationWeb.Trust.Decide do
         key: "failed",
         name: gettext("Failed runs, last 7 days"),
         text: gettext("None may fail before it goes up."),
-        value: ngettext("1 failed run", "%{count} failed runs", request.failed),
+        value:
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 failed run}}\n* {{{$count} failed runs}}",
+            count: request.failed
+          ),
         have: request.failed,
         need: 0,
         ok?: request.failed == 0
@@ -1023,7 +1027,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
   end
 
   defp check_text(%{key: "expiry", done?: true}, %{until: until, site_id: site_id}),
-    do: gettext("The raise ends on %{day}.", day: When.text(until, site_id))
+    do: gettext("The raise ends on {$day}.", day: When.text(until, site_id))
 
   defp check_text(%{done?: true, entry: %{"text" => text}}, _request), do: text
   defp check_text(%{key: "expiry"}, _request), do: gettext("Not set: a raise needs an end date.")
@@ -1071,7 +1075,7 @@ defmodule MishkaAutomationWeb.Trust.Decide do
       id={@form.id}
       icon="checkc"
       title={(@form.line == "expiry" && gettext("When does the raise end?")) || @name}
-      sub={gettext("%{line} · %{name}", line: @name, name: @form.request.name)}
+      sub={gettext("{$line} · {$name}", line: @name, name: @form.request.name)}
       request_close={Windows.ask_close(@form.id)}
       class="sm:w-[min(600px,calc(100vw-48px))]"
     >

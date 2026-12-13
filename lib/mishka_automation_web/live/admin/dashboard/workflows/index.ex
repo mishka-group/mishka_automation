@@ -252,7 +252,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     new_socket =
       socket
       |> Windows.close(@new_window)
-      |> put_flash(:info, gettext("\"%{name}\" was created as a draft.", name: workflow.name))
+      |> put_flash(:info, gettext("\"{$name}\" was created as a draft.", name: workflow.name))
       |> Routes.open_editor(workflow.id)
 
     {:noreply, new_socket}
@@ -353,7 +353,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       0 ->
         text =
           gettext(
-            "All %{total} are paused or drafts, so nothing can run. Turn them on or publish them first.",
+            "All {$total} are paused or drafts, so nothing can run. Turn them on or publish them first.",
             total: total
           )
 
@@ -365,10 +365,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
             skipped_sentence(idle, total)
 
         confirm = [
-          title: gettext("Run %{count} workflows now?", count: runnable),
+          title: gettext("Run {$count} workflows now?", count: runnable),
           body: body,
           tone: :info,
-          confirm_label: gettext("Start %{count} runs", count: runnable)
+          confirm_label: gettext("Start {$count} runs", count: runnable)
         ]
 
         socket
@@ -379,7 +379,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp ask_bulk(socket, "pause", workflows) do
     confirm = [
-      title: gettext("Pause %{count} workflows?", count: length(workflows)),
+      title: gettext("Pause {$count} workflows?", count: length(workflows)),
       body: gettext("New runs will not start. Runs that are going now finish."),
       tone: :warn,
       confirm_label: gettext("Pause them")
@@ -398,7 +398,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
 
   defp ask_bulk(socket, "archive", workflows) do
     confirm = [
-      title: gettext("Archive %{count} workflows?", count: length(workflows)),
+      title: gettext("Archive {$count} workflows?", count: length(workflows)),
       body:
         gettext(
           "They leave this list and start nothing. Their runs are kept, and you can restore them."
@@ -420,7 +420,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp ask_bulk(socket, "budget", workflows) do
     text =
       gettext(
-        "A budget is set on each workflow for now. Pick one of the %{count} to change its budget.",
+        "A budget is set on each workflow for now. Pick one of the {$count} to change its budget.",
         count: length(workflows)
       )
 
@@ -453,7 +453,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp skipped_sentence(idle, total),
     do:
       " " <>
-        gettext("%{idle} of the %{total} are paused or drafts and are skipped.",
+        gettext("{$idle} of the {$total} are paused or drafts and are skipped.",
           idle: idle,
           total: total
         )
@@ -475,7 +475,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
       end)
 
     text =
-      ngettext("%{count} run started.", "%{count} runs started.", started) <>
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} run started.}}\n* {{{$count} runs started.}}",
+        count: started
+      ) <>
         skipped_runs(length(idle)) <> failed_runs(length(runnable) - started)
 
     socket
@@ -491,7 +494,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     done = Actions.each(socket, active, :pause)
 
     text =
-      ngettext("%{count} workflow is paused.", "%{count} workflows are paused.", length(done))
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} workflow is paused.}}\n* {{{$count} workflows are paused.}}",
+        count: length(done)
+      )
 
     socket
     |> ran("pause", length(workflows), length(done))
@@ -504,7 +510,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     done = Actions.each(socket, paused, :resume)
 
     text =
-      ngettext("%{count} workflow is on.", "%{count} workflows are on.", length(done)) <>
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} workflow is on.}}\n* {{{$count} workflows are on.}}",
+        count: length(done)
+      ) <>
         drafts_skipped(length(drafts))
 
     socket
@@ -516,10 +525,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     done = Actions.each(socket, workflows, :archive, %{reason: reason})
 
     text =
-      ngettext(
-        "%{count} workflow was archived.",
-        "%{count} workflows were archived.",
-        length(done)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} workflow was archived.}}\n* {{{$count} workflows were archived.}}",
+        count: length(done)
       )
 
     socket
@@ -533,7 +541,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     done = Actions.each(socket, lower, :lower_level, %{level: level, reason: reason})
 
     text =
-      gettext("%{count} workflows are at level %{level} or lower now.",
+      gettext("{$count} workflows are at level {$level} or lower now.",
         count: length(workflows),
         level: level
       )
@@ -549,7 +557,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     name = project && project.name
 
     text =
-      gettext("%{count} workflows moved to %{project}.", count: length(done), project: name)
+      gettext("{$count} workflows moved to {$project}.", count: length(done), project: name)
 
     socket
     |> ran("move", length(workflows), length(done))
@@ -575,19 +583,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp skipped_runs(0), do: ""
 
   defp skipped_runs(count),
-    do: " " <> gettext("%{count} were skipped: paused or a draft.", count: count)
+    do: " " <> gettext("{$count} were skipped: paused or a draft.", count: count)
 
   defp failed_runs(0), do: ""
 
   defp failed_runs(count),
-    do: " " <> gettext("%{count} could not start: open them to see why.", count: count)
+    do: " " <> gettext("{$count} could not start: open them to see why.", count: count)
 
   defp drafts_skipped(0), do: ""
 
   defp drafts_skipped(count),
     do:
       " " <>
-        gettext("%{count} drafts were skipped: a draft is published from its own page.",
+        gettext("{$count} drafts were skipped: a draft is published from its own page.",
           count: count
         )
 
@@ -691,10 +699,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
   defp project_label(project, _user), do: project.name
 
   defp bulk_title(%{kind: "lower_level", workflows: workflows}),
-    do: gettext("Lower the level of %{count} workflows", count: length(workflows))
+    do: gettext("Lower the level of {$count} workflows", count: length(workflows))
 
   defp bulk_title(%{kind: "move", workflows: workflows}),
-    do: gettext("Move %{count} workflows to a project", count: length(workflows))
+    do: gettext("Move {$count} workflows to a project", count: length(workflows))
 
   defp bulk_title(_picked), do: nil
 
@@ -724,7 +732,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Workflows.Index do
     levels =
       for level <- 1..4,
           do:
-            {gettext("Level %{level}", level: level) <> " · " <> Design.level(level).rule, level}
+            {gettext("Level {$level}", level: level) <> " · " <> Design.level(level).rule, level}
 
     %{levels: levels, level: 1}
   end

@@ -267,7 +267,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp led(found, name, %{lead?: true}),
     do:
-      Map.put(found, :message, gettext("%{part}: %{message}", part: name, message: found.message))
+      Map.put(found, :message, gettext("{$part}: {$message}", part: name, message: found.message))
 
   defp led(found, _name, _at), do: found
 
@@ -330,7 +330,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     fixes =
       case found[:edge] do
         nil -> []
-        _edge -> [%{fix: "cap", label: gettext("Cap it at %{n}", n: loop_cap())}]
+        _edge -> [%{fix: "cap", label: gettext("Cap it at {$n}", n: loop_cap())}]
       end
 
     found
@@ -491,7 +491,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp described(found, "inputs", _problem, _at),
     do:
       Map.merge(found, %{
-        message: gettext("What a run starts with: %{message}", message: found.message),
+        message: gettext("What a run starts with: {$message}", message: found.message),
         group: publish_group(),
         detail:
           gettext(
@@ -569,7 +569,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp unreached_suggestion(document, _group, top),
     do:
       gettext(
-        "Draw a pipe into %{top}, the group on the canvas it runs inside, or remove what is not needed.",
+        "Draw a pipe into {$top}, the group on the canvas it runs inside, or remove what is not needed.",
         top: label(document, top)
       )
 
@@ -709,7 +709,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
           ),
         suggestion:
           gettext(
-            "Try it once, mark its receiver as honouring the key, or add a question before it. How to check a receiver: %{guide}",
+            "Try it once, mark its receiver as honouring the key, or add a question before it. How to check a receiver: {$guide}",
             guide: StepType.repeat_guide()
           ),
         fixes: [%{fix: "once", label: gettext("Try it once")}]
@@ -921,7 +921,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       rule: "script",
       level: :warning,
       message:
-        gettext("Calls %{call} on line %{line}, which is not allowed", call: call, line: line),
+        gettext("Calls {$call} on line {$line}, which is not allowed", call: call, line: line),
       fixes: []
     }
 
@@ -929,7 +929,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     do: %{
       rule: "script",
       level: :warning,
-      message: gettext("Calls %{call}, which is not allowed", call: call),
+      message: gettext("Calls {$call}, which is not allowed", call: call),
       fixes: []
     }
 
@@ -958,14 +958,14 @@ defmodule MishkaAutomationWeb.Builder.Audit do
        gettext("This site turned Lua scripts off, so this step fails every time it runs."),
        gettext("Turn \"Run Lua scripts\" on in Settings, or remove the step.")},
       {on? and is_nil(asked_ms) and is_nil(asked_mb), gettext("No limits of its own"),
-       gettext("It runs with the site's limits: %{time} ms and %{mb} MB.",
+       gettext("It runs with the site's limits: {$time} ms and {$mb} MB.",
          time: site.ms,
          mb: site.mb
        ), gettext("Set a time and a memory limit that fit what the script does.")},
       {on? and (above?(asked_ms, site.ms) or above?(asked_mb, site.mb)),
        gettext("Asks for more than the site allows"),
        gettext(
-         "It asks for more time or memory than this site allows, so it runs with %{time} ms and %{mb} MB.",
+         "It asks for more time or memory than this site allows, so it runs with {$time} ms and {$mb} MB.",
          time: site.ms,
          mb: site.mb
        ), gettext("Lower its limits, or raise the site's in Settings.")}
@@ -1037,7 +1037,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       rule: "script",
       level: :note,
       group: groups_group(),
-      message: gettext("Runs as %{language}", language: label),
+      message: gettext("Runs as {$language}", language: label),
       detail: isolation_words(MishkaAutomation.Plugins.values(module).isolation),
       suggestion: gettext("Nothing to do: this says where the code runs."),
       fixes: []
@@ -1047,13 +1047,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       rule: "script",
       level: :error,
       group: groups_group(),
-      message: gettext("%{language} is not on for this site", language: label),
+      message: gettext("{$language} is not on for this site", language: label),
       detail:
-        gettext("A master turns %{language} on for a site; until then it cannot be saved here.",
+        gettext("A master turns {$language} on for a site; until then it cannot be saved here.",
           language: label
         ),
       suggestion:
-        gettext("Write it in Lua, or ask a master to turn %{language} on.", language: label),
+        gettext("Write it in Lua, or ask a master to turn {$language} on.", language: label),
       fixes: []
     }
 
@@ -1111,7 +1111,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       level: :warning,
       message:
         gettext(
-          "Reads %{name}, which a Done when does not have; it is nil when the group checks it.",
+          "Reads {$name}, which a Done when does not have; it is nil when the group checks it.",
           name: name
         ),
       fixes: []
@@ -1181,7 +1181,7 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       field: "script",
       message:
         gettext(
-          "Reads %{name}, which a loop does not have; it is nil when the run reaches it.",
+          "Reads {$name}, which a loop does not have; it is nil when the run reaches it.",
           name: name
         ),
       detail:
@@ -1198,12 +1198,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     case lua?(language) do
       true ->
         gettext(
-          "A Lua loop's expression is at most %{count} characters, with no Lua comment (--).",
+          "A Lua loop's expression is at most {$count} characters, with no Lua comment (--).",
           count: ScriptLanguages.longest(language)
         )
 
       false ->
-        gettext("A loop's expression is at most %{count} characters.",
+        gettext("A loop's expression is at most {$count} characters.",
           count: ScriptLanguages.longest(language)
         )
     end
@@ -1211,12 +1211,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp loop_unfit(:unreadable, language),
     do:
-      gettext("The loop's expression is not one %{language} expression.",
+      gettext("The loop's expression is not one {$language} expression.",
         language: ScriptLanguages.label(language)
       )
 
   defp loop_unfit(:unknown_language, language),
-    do: gettext("No script language %{language} is installed.", language: language)
+    do: gettext("No script language {$language} is installed.", language: language)
 
   defp loop_suggestion,
     do: gettext("Write one expression over round and the run's data, like round < 3.")
@@ -1310,10 +1310,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp checked(row, {_holds, held_back, _passed}, count) do
     detail =
-      ngettext(
-        "One finding below holds it back.",
-        "%{count} findings below hold it back.",
-        count
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One finding below holds it back.}}\n* {{{$count} findings below hold it back.}}",
+        count: count
       )
 
     Map.merge(row, %{level: :note, message: held_back, detail: detail})
@@ -1353,10 +1352,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       |> Enum.map(&%{kind: :remove_container, id: &1})
 
     label =
-      ngettext(
-        "Fixed: removed an empty group",
-        "Fixed: removed %{count} empty groups",
-        length(ops)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: removed an empty group}}\n* {{Fixed: removed {$count} empty groups}}",
+        count: length(ops)
       )
 
     {:ops, ops, label}
@@ -1375,10 +1373,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       )
 
     label =
-      ngettext(
-        "Fixed: you answer its cards",
-        "Fixed: you answer the cards of %{count} steps",
-        length(ops)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: you answer its cards}}\n* {{Fixed: you answer the cards of {$count} steps}}",
+        count: length(ops)
       )
 
     {:ops, ops, label}
@@ -1392,7 +1389,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       )
 
     label =
-      ngettext("Fixed: a step is tried once", "Fixed: %{count} steps are tried once", length(ops))
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: a step is tried once}}\n* {{Fixed: {$count} steps are tried once}}",
+        count: length(ops)
+      )
 
     {:ops, ops, label}
   end
@@ -1411,7 +1411,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
         %{kind: :set_data, id: node, path: ["settings", key], value: default}
       end)
 
-    label = ngettext("Fixed: filled a default", "Fixed: filled %{count} defaults", length(ops))
+    label =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: filled a default}}\n* {{Fixed: filled {$count} defaults}}",
+        count: length(ops)
+      )
+
     {:ops, ops, label}
   end
 
@@ -1425,10 +1430,9 @@ defmodule MishkaAutomationWeb.Builder.Audit do
       end)
 
     label =
-      ngettext(
-        "Fixed: added an answer field",
-        "Fixed: added %{count} answer fields",
-        length(ops)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: added an answer field}}\n* {{Fixed: added {$count} answer fields}}",
+        count: length(ops)
       )
 
     {:ops, ops, label}
@@ -1436,7 +1440,13 @@ defmodule MishkaAutomationWeb.Builder.Audit do
 
   defp fixed("step_type", "remove", found, _document, _ctx) do
     ops = Enum.map(found, &%{kind: :remove_node, id: &1.node})
-    label = ngettext("Fixed: removed a step", "Fixed: removed %{count} steps", length(ops))
+
+    label =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: removed a step}}\n* {{Fixed: removed {$count} steps}}",
+        count: length(ops)
+      )
+
     {:ops, ops, label}
   end
 
@@ -1445,11 +1455,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     ops = Enum.flat_map(found, &loop_ops(document, &1.edge, %{"max_visits" => cap}, ctx))
 
     label =
-      ngettext(
-        "Fixed: capped a loop at %{n}",
-        "Fixed: capped %{count} loops at %{n}",
-        length(found),
-        n: cap
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: capped a loop at {$n}}}\n* {{Fixed: capped {$count} loops at {$n}}}",
+        n: cap,
+        count: length(found)
       )
 
     {:ops, ops, label}
@@ -1460,7 +1469,10 @@ defmodule MishkaAutomationWeb.Builder.Audit do
     ops = Enum.flat_map(found, &always_ops(document, at.edges[&1.edge], ctx))
 
     label =
-      ngettext("Fixed: made a pipe always", "Fixed: made %{count} pipes always", length(found))
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: made a pipe always}}\n* {{Fixed: made {$count} pipes always}}",
+        count: length(found)
+      )
 
     {:ops, ops, label}
   end
@@ -1484,7 +1496,12 @@ defmodule MishkaAutomationWeb.Builder.Audit do
   defp connected(sentence) when is_binary(sentence), do: {:error, sentence}
 
   defp connected(ops) do
-    label = ngettext("Fixed: connected a group", "Fixed: connected %{count} groups", length(ops))
+    label =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Fixed: connected a group}}\n* {{Fixed: connected {$count} groups}}",
+        count: length(ops)
+      )
+
     {:ops, Enum.reverse(ops), label}
   end
 

@@ -19,6 +19,7 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
@@ -57,7 +58,8 @@ defmodule MishkaAutomation.Resources.Changes.Duplicate do
   end
 
   defp copy(changeset, source) do
-    name = String.slice(gettext("%{name} (copy)", name: source.name), 0, 120)
+    name =
+      String.slice(plain("default", gettext_noop("{$name} (copy)"), name: source.name), 0, 120)
 
     draft =
       (source.draft || %{})

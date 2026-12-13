@@ -122,9 +122,9 @@ defmodule MishkaAutomationWeb.Triggers.Words do
     zone = settings["timezone"] || "Etc/UTC"
 
     case settings["missed"] do
-      "skip" -> gettext("%{zone} · a missed time is skipped", zone: zone)
-      "each" -> gettext("%{zone} · every missed time runs", zone: zone)
-      _once -> gettext("%{zone} · a missed time runs once", zone: zone)
+      "skip" -> gettext("{$zone} · a missed time is skipped", zone: zone)
+      "each" -> gettext("{$zone} · every missed time runs", zone: zone)
+      _once -> gettext("{$zone} · a missed time runs once", zone: zone)
     end
   end
 
@@ -145,7 +145,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def detail(%{type: type}), do: module(type).info().summary
 
   defp event_when(%{"only_when" => only}) when is_binary(only) and only != "",
-    do: gettext("Only when %{condition}", condition: only)
+    do: gettext("Only when {$condition}", condition: only)
 
   defp event_when(_settings), do: gettext("Every time the event happens.")
 
@@ -162,7 +162,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def last(trigger) do
     case [trigger.last_fired_at, last_run_at(trigger)] |> Enum.reject(&is_nil/1) do
       [] -> gettext("last: never")
-      times -> gettext("last: %{when}", when: Localized.ago(Enum.max(times, DateTime)))
+      times -> gettext("last: {$when}", when: Localized.ago(Enum.max(times, DateTime)))
     end
   end
 
@@ -181,11 +181,10 @@ defmodule MishkaAutomationWeb.Triggers.Words do
       when is_integer(count) and count > 0 do
     case Date.compare(on, today) do
       :eq ->
-        ngettext(
-          "Stopped once today: the chain was deeper than the site allows. Last %{when}.",
-          "Stopped %{count} times today: the chain was deeper than the site allows. Last %{when}.",
-          count,
-          when: Localized.ago(at)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{Stopped once today: the chain was deeper than the site allows. Last {$when}.}}\n* {{Stopped {$count} times today: the chain was deeper than the site allows. Last {$when}.}}",
+          when: Localized.ago(at),
+          count: count
         )
 
       _other_day ->
@@ -200,7 +199,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def next(%{on: false}), do: gettext("off: it starts nothing")
 
   def next(%{type: "schedule", next_at: %DateTime{} = at}),
-    do: gettext("next: %{when}", when: Localized.ago(at))
+    do: gettext("next: {$when}", when: Localized.ago(at))
 
   def next(%{type: "webhook", settings: %{"verify" => "hmac_sha256"}}),
     do: gettext("signed with a header")

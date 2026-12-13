@@ -122,7 +122,7 @@ defmodule MishkaAutomation.Builder.RenameWorkflow.Write do
          workflow_id: id,
          name: renamed.name,
          description: description,
-         said: gettext(~s(The workflow is called "%{name}" now.), name: renamed.name)
+         said: gettext("The workflow is called \"{$name}\" now.", name: renamed.name)
        )}
     end
   end

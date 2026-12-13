@@ -62,6 +62,8 @@ defmodule MishkaAutomation.Engine.Piece do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias Jido.Durable
 
   defmodule Busy do
@@ -245,7 +247,8 @@ defmodule MishkaAutomation.Engine.Piece do
   defp answer({:ok, %{state: :uncertain}}, id), do: {:uncertain, id |> result() |> failure()}
 
   defp answer({:ok, %{state: state}}, _id),
-    do: {:uncertain, gettext("The step stopped as %{state}.", state: state)}
+    do:
+      {:uncertain, plain("default", gettext_noop("The step stopped as {$state}."), state: state)}
 
   defp answer({:error, :execution_busy}, id), do: raise(Busy, id: id)
   defp answer({:error, reason}, _id), do: {:failed, message(reason)}

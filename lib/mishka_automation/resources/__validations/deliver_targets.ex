@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Resources.Validations.DeliverTargets do
 
   use Ash.Resource.Validation
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Alert.Deliver
 
@@ -35,11 +36,13 @@ defmodule MishkaAutomation.Resources.Validations.DeliverTargets do
         {:error,
          field: :deliver,
          message:
-           ngettext(
-             "Nothing delivers %{targets} now: no installed plugin adds it.",
-             "Nothing delivers %{targets} now: no installed plugin adds them.",
-             length(missing),
-             targets: Enum.join(missing, ", ")
+           plain(
+             "default",
+             gettext_noop(
+               ".input {$count :number}\n.match $count\none {{Nothing delivers {$targets} now: no installed plugin adds it.}}\n* {{Nothing delivers {$targets} now: no installed plugin adds them.}}"
+             ),
+             targets: Enum.join(missing, ", "),
+             count: length(missing)
            )}
     end
   end

@@ -266,7 +266,7 @@ defmodule MishkaAutomation.Provision do
 
   defp missing_message(names),
     do:
-      gettext("Setting Automation up needs these permissions: %{names}",
+      gettext("Setting Automation up needs these permissions: {$names}",
         names: Enum.join(names, ", ")
       )
 end

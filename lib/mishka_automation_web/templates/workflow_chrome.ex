@@ -163,7 +163,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
 
   defp result(state, :board) do
     total = Enum.reduce(Lanes.states(), 0, &(count(state, &1) + &2))
-    ngettext("%{count} workflow", "%{count} workflows", total, count: number(total))
+
+    gettext(
+      ".input {$count :number}\n.match $count\none {{{$count} workflow}}\n* {{{$count} workflows}}",
+      count: number(total),
+      count: total
+    )
   end
 
   defp result(state, :lanes) do
@@ -171,7 +176,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     shown = Shared.table_counts(state).shown
 
     cond do
-      archived?(state) -> gettext("%{count} archived", count: number(total))
+      archived?(state) -> gettext("{$count} archived", count: number(total))
       total == 0 -> gettext("Nothing to show")
       true -> showing(state, total, shown)
     end
@@ -182,7 +187,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     from = (state.page - 1) * per + 1
     to = min(total, from + max(shown, 1) - 1)
 
-    gettext("Showing %{from} to %{to} of %{total}",
+    gettext("Showing {$from} to {$to} of {$total}",
       from: number(from),
       to: number(to),
       total: number(total)
@@ -219,8 +224,8 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
     >
       <span class="text-[12.5px] font-bold" data-testid="workflows-selection-count">
         {if @all_match?,
-          do: gettext("All %{count} that match are selected", count: number(@count)),
-          else: gettext("%{count} selected", count: number(@count))}
+          do: gettext("All {$count} that match are selected", count: number(@count)),
+          else: gettext("{$count} selected", count: number(@count))}
       </span>
       <button
         :if={@offer_all?}
@@ -230,7 +235,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         data-testid="workflows-select-all-match"
         class="cursor-pointer border-0 bg-transparent p-0 text-xs font-extrabold text-[#b9b6ff] underline"
       >
-        {gettext("Select all %{count} that match", count: number(@total))}
+        {gettext("Select all {$count} that match", count: number(@total))}
       </button>
       <span class="h-[18px] w-px bg-white/20"></span>
       <button

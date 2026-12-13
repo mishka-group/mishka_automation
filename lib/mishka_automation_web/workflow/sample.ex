@@ -112,7 +112,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   def prompt(workflow, %{kind: :ai, name: name}),
     do:
       gettext(
-        "You are the %{step} step of \"%{workflow}\".\nUse only what the earlier steps gave you.\nAnswer in the output schema. If something is missing, say so.",
+        "You are the {$step} step of \"{$workflow}\".\nUse only what the earlier steps gave you.\nAnswer in the output schema. If something is missing, say so.",
         step: String.downcase(name),
         workflow: workflow.name
       )
@@ -251,7 +251,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   # Knowledge page (Projects until then)
   defp knowledge(%{project: %{name: name}}) when is_binary(name),
     do: [
-      %{label: gettext("%{project} project notes", project: name), href: Routes.projects_path()},
+      %{label: gettext("{$project} project notes", project: name), href: Routes.projects_path()},
       %{label: gettext("Lessons of this workflow"), href: Routes.projects_path()}
     ]
 
@@ -450,7 +450,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
 
       %{passed: passed, total: total} ->
         passed = version_passed(index, passed, total)
-        gettext("%{passed} of %{total} passed", passed: passed, total: total)
+        gettext("{$passed} of {$total} passed", passed: passed, total: total)
     end
   end
 
@@ -467,7 +467,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
   @spec usual_cost([map()]) :: String.t()
   def usual_cost(steps) do
     case Enum.sum_by(steps, &step_cost(&1[:kind])) do
-      cost when cost > 0 -> gettext("about %{cost} a run", cost: money(cost))
+      cost when cost > 0 -> gettext("about {$cost} a run", cost: money(cost))
       _free -> gettext("nothing, it calls no model")
     end
   end
@@ -522,7 +522,11 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
         key: "model",
         label: gettext("Model calls"),
         value: to_string(calls),
-        note: ngettext("%{count} token", "%{count} tokens", calls * tokens(kind))
+        note:
+          gettext(
+            ".input {$count :number}\n.match $count\none {{{$count} token}}\n* {{{$count} tokens}}",
+            count: calls * tokens(kind)
+          )
       },
       %{
         key: "tools",
@@ -534,13 +538,16 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
         key: "tries",
         label: gettext("Attempts"),
         value: to_string(tries),
-        note: ngettext("1 try", "%{count} tries", tries)
+        note:
+          gettext(".input {$count :number}\n.match $count\none {{1 try}}\n* {{{$count} tries}}",
+            count: tries
+          )
       },
       %{
         key: "cost",
         label: gettext("Cost"),
         value: cents(spent(step)),
-        note: gettext("of %{cap} for the run", cap: money(@run_cap))
+        note: gettext("of {$cap} for the run", cap: money(@run_cap))
       }
     ]
   end
@@ -575,7 +582,7 @@ defmodule MishkaAutomationWeb.Workflow.Sample do
           },
           %{
             key: "evals",
-            label: gettext("Run its %{n} eval cases once", n: total),
+            label: gettext("Run its {$n} eval cases once", n: total),
             done: false,
             action: "go",
             href: Routes.workflow_path(workflow.id, "checks"),

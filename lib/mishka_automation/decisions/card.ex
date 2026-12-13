@@ -65,6 +65,7 @@ defmodule MishkaAutomation.Decisions.Card do
 
   use GuardedStruct
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.CardClass
   alias MishkaAutomation.Engine.Walk
@@ -335,8 +336,11 @@ defmodule MishkaAutomation.Decisions.Card do
   end
 
   defp why(true, _class, level) do
-    gettext(
-      "This workflow is at level %{level}, and at this level this step waits for a person before it runs.",
+    plain(
+      "default",
+      gettext_noop(
+        "This workflow is at level {$level}, and at this level this step waits for a person before it runs."
+      ),
       level: level
     )
   end
@@ -493,17 +497,26 @@ defmodule MishkaAutomation.Decisions.Card do
   def reject_text(decision) do
     case on_reject(decision) do
       {"fail", to, _rule} when is_binary(to) ->
-        gettext("The failure goes on: the run takes its error path, to \"%{step}\".", step: to)
+        plain(
+          "default",
+          gettext_noop("The failure goes on: the run takes its error path, to \"{$step}\"."),
+          step: to
+        )
 
       {"fail", nil, _rule} ->
         gettext("The failure goes on: the run fails.")
 
       {"path", to, _rule} ->
-        gettext("The run takes its path for a rejection, to \"%{step}\".", step: to)
+        plain("default", gettext_noop("The run takes its path for a rejection, to \"{$step}\"."),
+          step: to
+        )
 
       {"group", _to, rule} ->
-        gettext(
-          "Only this branch ends. The group counts the rejection, and its rule, %{rule}, decides whether the run goes on.",
+        plain(
+          "default",
+          gettext_noop(
+            "Only this branch ends. The group counts the rejection, and its rule, {$rule}, decides whether the run goes on."
+          ),
           rule: rule
         )
 
@@ -526,17 +539,26 @@ defmodule MishkaAutomation.Decisions.Card do
   def rejected_text(decision) do
     case on_reject(decision) do
       {"fail", to, _rule} when is_binary(to) ->
-        gettext("The failure went on: the run took its error path, to \"%{step}\".", step: to)
+        plain(
+          "default",
+          gettext_noop("The failure went on: the run took its error path, to \"{$step}\"."),
+          step: to
+        )
 
       {"fail", nil, _rule} ->
         gettext("The failure went on: the run failed.")
 
       {"path", to, _rule} ->
-        gettext("The run took its path for a rejection, to \"%{step}\".", step: to)
+        plain("default", gettext_noop("The run took its path for a rejection, to \"{$step}\"."),
+          step: to
+        )
 
       {"group", _to, rule} ->
-        gettext(
-          "The group counted the rejection. Its rule, %{rule}, decides whether the run goes on.",
+        plain(
+          "default",
+          gettext_noop(
+            "The group counted the rejection. Its rule, {$rule}, decides whether the run goes on."
+          ),
           rule: rule
         )
 
@@ -557,7 +579,11 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp answered({"fail", to, _rule}, :rejected) when is_binary(to),
     do:
-      gettext("Rejected. The failure goes on: the run takes its error path, to \"%{step}\".",
+      plain(
+        "default",
+        gettext_noop(
+          "Rejected. The failure goes on: the run takes its error path, to \"{$step}\"."
+        ),
         step: to
       )
 
@@ -568,12 +594,20 @@ defmodule MishkaAutomation.Decisions.Card do
     do: gettext("Rejected. The run was stopped and the reason was kept.")
 
   defp answered({"path", to, _rule}, :rejected),
-    do: gettext("Rejected. The run took its path for a rejection, to \"%{step}\".", step: to)
+    do:
+      plain(
+        "default",
+        gettext_noop("Rejected. The run took its path for a rejection, to \"{$step}\"."),
+        step: to
+      )
 
   defp answered({"group", _to, rule}, :rejected),
     do:
-      gettext(
-        "Rejected. The group counted it, and its rule, %{rule}, decides whether the run goes on.",
+      plain(
+        "default",
+        gettext_noop(
+          "Rejected. The group counted it, and its rule, {$rule}, decides whether the run goes on."
+        ),
         rule: rule
       )
 
@@ -616,12 +650,18 @@ defmodule MishkaAutomation.Decisions.Card do
   def expired_text(decision), do: decision |> on_expire() |> expired_line()
 
   defp expired_line({"path", to, _rule}),
-    do: gettext("The run took its path for no answer, to \"%{step}\"", step: to)
+    do:
+      plain("default", gettext_noop("The run took its path for no answer, to \"{$step}\""),
+        step: to
+      )
 
   defp expired_line({"group", _to, rule}),
     do:
-      gettext(
-        "Only its branch ended. The group counts it as refused, and its rule, %{rule}, decides",
+      plain(
+        "default",
+        gettext_noop(
+          "Only its branch ended. The group counts it as refused, and its rule, {$rule}, decides"
+        ),
         rule: rule
       )
 
@@ -633,8 +673,11 @@ defmodule MishkaAutomation.Decisions.Card do
 
   defp expired_line({"fail", to, _rule}) when is_binary(to),
     do:
-      gettext(
-        "Failed, as the step is set for no answer. Once its tries are used up, the run takes its failure path, to \"%{step}\"",
+      plain(
+        "default",
+        gettext_noop(
+          "Failed, as the step is set for no answer. Once its tries are used up, the run takes its failure path, to \"{$step}\""
+        ),
         step: to
       )
 

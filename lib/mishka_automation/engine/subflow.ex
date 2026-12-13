@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Engine.Subflow do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
   require Logger
 
@@ -165,7 +167,7 @@ defmodule MishkaAutomation.Engine.Subflow do
   end
 
   defp label(%{number: number}) when is_integer(number),
-    do: gettext("Run #%{number}", number: number)
+    do: plain("default", gettext_noop("Run \#{$number}"), number: number)
 
   defp label(_run), do: gettext("Another run")
 

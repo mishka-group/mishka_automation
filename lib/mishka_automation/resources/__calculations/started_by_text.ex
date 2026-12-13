@@ -40,11 +40,11 @@ defmodule MishkaAutomation.Resources.Calculations.StartedByText do
     do: gettext("you, by hand")
 
   def text(%{started_by_kind: :person} = run, _me, name),
-    do: gettext("%{who}, by hand", who: name || who(run))
+    do: gettext("{$who}, by hand", who: name || who(run))
 
   def text(%{started_by_kind: :chat, started_by_label: chat} = run, _me, name)
       when is_binary(chat),
-      do: gettext("%{who} in %{chat}", who: name || who(run), chat: chat)
+      do: gettext("{$who} in {$chat}", who: name || who(run), chat: chat)
 
   def text(run, _me, _name), do: what(run)
 

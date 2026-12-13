@@ -58,38 +58,38 @@ defmodule MishkaAutomationWeb.Trust.History do
   @doc ~s(What an entry did: "Raised from level 2 to level 3", "Closed: the workflow changed".)
   @spec title(map()) :: String.t()
   def title(%{kind: :refused, level: level}),
-    do: gettext("Asked for level %{n}, refused", n: level)
+    do: gettext("Asked for level {$n}, refused", n: level)
 
   def title(%{kind: :undone, from: level, level: level}),
     do: gettext("The refusal was taken back")
 
   def title(%{kind: :undone, from: from}),
-    do: gettext("The raise to level %{n} was taken back", n: from)
+    do: gettext("The raise to level {$n} was taken back", n: from)
 
   def title(%{kind: :closed, level: level}),
-    do: gettext("The request for level %{n} was closed", n: level)
+    do: gettext("The request for level {$n} was closed", n: level)
 
   def title(%{kind: :expired, level: level}),
-    do: gettext("The request for level %{n} expired", n: level)
+    do: gettext("The request for level {$n} expired", n: level)
 
   def title(%{kind: :raised, anyway: anyway, from: from, level: level})
       when is_binary(anyway) and anyway != "",
       do:
-        gettext("Raised from level %{from} to level %{to} without full evidence",
+        gettext("Raised from level {$from} to level {$to} without full evidence",
           from: from,
           to: level
         )
 
-  def title(%{kind: :created, level: level}), do: gettext("Created at level %{n}", n: level)
-  def title(%{from: nil, level: level}), do: gettext("Created at level %{n}", n: level)
+  def title(%{kind: :created, level: level}), do: gettext("Created at level {$n}", n: level)
+  def title(%{from: nil, level: level}), do: gettext("Created at level {$n}", n: level)
 
   def title(%{from: from, level: level}) when is_integer(from) and level > from,
-    do: gettext("Raised from level %{from} to level %{to}", from: from, to: level)
+    do: gettext("Raised from level {$from} to level {$to}", from: from, to: level)
 
   def title(%{from: from, level: level}) when is_integer(from) and level < from,
-    do: gettext("Lowered from level %{from} to level %{to}", from: from, to: level)
+    do: gettext("Lowered from level {$from} to level {$to}", from: from, to: level)
 
-  def title(%{level: level}), do: gettext("Level %{n}", n: level)
+  def title(%{level: level}), do: gettext("Level {$n}", n: level)
 
   @doc """
   Why and by whom, under an entry (its `by_text` loaded), for the reader `me` (their id, or nil):
@@ -112,7 +112,7 @@ defmodule MishkaAutomationWeb.Trust.History do
 
   def note(%{kind: :raised, anyway: anyway} = entry, me)
       when is_binary(anyway) and anyway != "" do
-    gettext("Raised without full evidence: %{reason}. Not on record: %{lines}. By %{who}.",
+    gettext("Raised without full evidence: {$reason}. Not on record: {$lines}. By {$who}.",
       reason: anyway,
       lines: missing_text(Map.get(entry, :evidence)),
       who: anyway_who(entry, me)
@@ -126,13 +126,13 @@ defmodule MishkaAutomationWeb.Trust.History do
   defp inferred(%{from: from, level: level}) when is_integer(from) and level < from, do: :dropped
   defp inferred(_entry), do: :created
 
-  defp their_note(%{from: nil} = entry), do: gettext("By %{who}", who: who(entry))
-  defp their_note(%{kind: :undone} = entry), do: gettext("Taken back by %{who}", who: who(entry))
+  defp their_note(%{from: nil} = entry), do: gettext("By {$who}", who: who(entry))
+  defp their_note(%{kind: :undone} = entry), do: gettext("Taken back by {$who}", who: who(entry))
 
   defp their_note(%{kind: :refused} = entry) do
     case entry.reason do
-      reason when reason in [nil, ""] -> gettext("Refused by %{who}", who: who(entry))
-      reason -> gettext("Refused by %{who}: %{reason}", who: who(entry), reason: reason)
+      reason when reason in [nil, ""] -> gettext("Refused by {$who}", who: who(entry))
+      reason -> gettext("Refused by {$who}: {$reason}", who: who(entry), reason: reason)
     end
   end
 
@@ -141,7 +141,7 @@ defmodule MishkaAutomationWeb.Trust.History do
 
     case entry.reason do
       reason when reason in [nil, ""] -> approved
-      reason -> gettext("%{approved}. %{reason}", approved: approved, reason: reason)
+      reason -> gettext("{$approved}. {$reason}", approved: approved, reason: reason)
     end
   end
 
@@ -149,8 +149,8 @@ defmodule MishkaAutomationWeb.Trust.History do
     who = who(entry)
 
     case entry.reason do
-      reason when reason in [nil, ""] -> gettext("By %{who}", who: who)
-      reason -> gettext("%{reason} · %{who}", reason: reason, who: who)
+      reason when reason in [nil, ""] -> gettext("By {$who}", who: who)
+      reason -> gettext("{$reason} · {$who}", reason: reason, who: who)
     end
   end
 
@@ -161,7 +161,7 @@ defmodule MishkaAutomationWeb.Trust.History do
     after_runs =
       case Map.get(entry, :evidence) do
         %{"clean" => clean} when is_integer(clean) ->
-          gettext("By you, after %{n} clean runs", n: clean)
+          gettext("By you, after {$n} clean runs", n: clean)
 
         _none ->
           gettext("By you")
@@ -169,21 +169,21 @@ defmodule MishkaAutomationWeb.Trust.History do
 
     case entry.reason do
       reason when reason in [nil, ""] -> after_runs
-      reason -> gettext("%{approved}. %{reason}", approved: after_runs, reason: reason)
+      reason -> gettext("{$approved}. {$reason}", approved: after_runs, reason: reason)
     end
   end
 
   defp your_note(entry) do
     case entry.reason do
       reason when reason in [nil, ""] -> gettext("By you")
-      reason -> gettext("By you: %{reason}", reason: reason)
+      reason -> gettext("By you: {$reason}", reason: reason)
     end
   end
 
   defp approved(entry, %{"clean" => clean}) when is_integer(clean),
-    do: gettext("Approved by %{who} after %{n} clean runs", who: who(entry), n: clean)
+    do: gettext("Approved by {$who} after {$n} clean runs", who: who(entry), n: clean)
 
-  defp approved(entry, _evidence), do: gettext("Approved by %{who}", who: who(entry))
+  defp approved(entry, _evidence), do: gettext("Approved by {$who}", who: who(entry))
 
   defp anyway_who(%{by_id: id}, id) when is_binary(id), do: gettext("you")
   defp anyway_who(entry, _me), do: who(entry)
@@ -211,7 +211,7 @@ defmodule MishkaAutomationWeb.Trust.History do
   @spec evidence_text(map() | nil) :: String.t()
   def evidence_text(%{"runs" => runs, "clean" => clean}) when is_integer(runs),
     do:
-      gettext("%{runs} runs at that level, the last %{clean} in a row finished well.",
+      gettext("{$runs} runs at that level, the last {$clean} in a row finished well.",
         runs: runs,
         clean: clean
       )

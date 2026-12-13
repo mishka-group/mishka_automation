@@ -47,6 +47,8 @@ defmodule MishkaAutomation.StepType.Signal do
     outcomes: ["sent"],
     settings: MishkaAutomation.StepType.Signal.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Resources.Actions.SignalTriggers
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.StepType.Helpers
@@ -107,8 +109,11 @@ defmodule MishkaAutomation.StepType.Signal do
   @impl MishkaAutomation.StepType
   def sandbox_warnings(%{name: name}, _context) do
     [
-      gettext(
-        ~s(The workflows that listen for "%{name}" do not start in the sandbox. Try each of them on its own.),
+      plain(
+        "default",
+        gettext_noop(
+          "The workflows that listen for \"{$name}\" do not start in the sandbox. Try each of them on its own."
+        ),
         name: name
       )
     ]
@@ -143,11 +148,13 @@ defmodule MishkaAutomation.StepType.Signal do
            "heard" => Enum.map(heard, &heard/1),
            "made" => [
              MishkaAutomation.StepType.Made.line(
-               gettext("The signal %{name} was sent", name: settings.name),
-               ngettext(
-                 "%{count} workflow heard it",
-                 "%{count} workflows heard it",
-                 length(heard)
+               plain("default", gettext_noop("The signal {$name} was sent"), name: settings.name),
+               plain(
+                 "default",
+                 gettext_noop(
+                   ".input {$count :number}\n.match $count\none {{{$count} workflow heard it}}\n* {{{$count} workflows heard it}}"
+                 ),
+                 count: length(heard)
                )
              )
            ]
@@ -214,8 +221,11 @@ defmodule MishkaAutomation.StepType.Signal do
         })
 
         {:error,
-         gettext(
-           "The signal %{name} was not sent: it would be signal %{depth} in a chain of workflows, and the site stops at %{limit}.",
+         plain(
+           "default",
+           gettext_noop(
+             "The signal {$name} was not sent: it would be signal {$depth} in a chain of workflows, and the site stops at {$limit}."
+           ),
            name: name,
            depth: depth,
            limit: limit

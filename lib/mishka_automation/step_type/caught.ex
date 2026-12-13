@@ -26,6 +26,8 @@ defmodule MishkaAutomation.StepType.Caught do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Caught.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   defmodule Settings do
     @moduledoc "The group a made catch step belongs to, its retries, and whether it fails the run."
     use GuardedStruct
@@ -43,7 +45,7 @@ defmodule MishkaAutomation.StepType.Caught do
   @impl Jido.Action
   def run(%{settings: %{fail: true} = settings}, context) do
     report(:fell_back, settings, context)
-    {:error, gettext("Group %{group} failed.", group: settings.group)}
+    {:error, plain("default", gettext_noop("Group {$group} failed."), group: settings.group)}
   end
 
   def run(%{settings: settings}, context) do

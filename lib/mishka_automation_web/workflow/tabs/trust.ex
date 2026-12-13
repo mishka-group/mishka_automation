@@ -76,7 +76,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
                 data-testid="trust-level"
               >
-                {gettext("Level %{n}: %{rule}",
+                {gettext("Level {$n}: {$rule}",
                   n: @workflow.level,
                   rule: Design.level(@workflow.level).rule
                 )}
@@ -182,7 +182,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                 class="rounded-lg border border-[#ecebe6] bg-[#f7f6f3] px-2.5 py-1 text-xs font-semibold text-[#3a382f]"
                 data-testid="trust-group-level"
               >
-                {gettext("%{group} · level %{n}", group: name, n: level)}
+                {gettext("{$group} · level {$n}", group: name, n: level)}
               </li>
             </ul>
           </div>
@@ -230,7 +230,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Trust do
                     :for={level <- Design.levels()}
                     class={["px-2 py-2.5 font-semibold", level == @workflow.level && "text-[#4f4bcc]"]}
                   >
-                    {gettext("Level %{n}", n: level)}
+                    {gettext("Level {$n}", n: level)}
                   </th>
                 </tr>
               </thead>

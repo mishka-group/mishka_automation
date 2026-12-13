@@ -366,7 +366,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         socket
         |> Toast.push(
           :ok,
-          gettext(~s("%{name}" was updated from its workflow.), name: entry.name)
+          gettext("\"{$name}\" was updated from its workflow.", name: entry.name)
         )
         |> changed(key)
 
@@ -381,7 +381,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     case changeable(socket, key) do
       {:ok, entry} ->
         confirm = [
-          title: gettext(~s(Remove "%{name}"?), name: entry.name),
+          title: gettext("Remove \"{$name}\"?", name: entry.name),
           body:
             gettext(
               "It leaves the Templates page. Workflows already made from it stay as they are."
@@ -403,7 +403,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
            Scope.destroy(Template.saved_row(entry), :destroy, socket.assigns.context.actor) do
       new_socket =
         socket
-        |> Toast.push(:info, gettext(~s("%{name}" was removed.), name: entry.name))
+        |> Toast.push(:info, gettext("\"{$name}\" was removed.", name: entry.name))
         |> removed(key)
 
       {:noreply, new_socket}
@@ -437,9 +437,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
   defp why(_error), do: gettext("You may not change this template.")
 
   defp featured_word(true, name),
-    do: gettext(~s("%{name}" is featured for everyone on this site.), name: name)
+    do: gettext("\"{$name}\" is featured for everyone on this site.", name: name)
 
-  defp featured_word(false, name), do: gettext(~s("%{name}" is no longer featured.), name: name)
+  defp featured_word(false, name), do: gettext("\"{$name}\" is no longer featured.", name: name)
 
   defp changed(socket, key) do
     new_socket = read_gallery(socket)
@@ -488,7 +488,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
       |> Windows.close(UseWindow.window())
       |> put_flash(
         :info,
-        gettext(~s("%{name}" was created as a draft from the template.), name: name)
+        gettext("\"{$name}\" was created as a draft from the template.", name: name)
       )
       |> Routes.open_editor(workflow_id)
 
@@ -499,7 +499,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
     new_socket =
       socket
       |> Windows.close(RenameWindow.window())
-      |> Toast.push(:ok, gettext(~s("%{name}" was renamed.), name: name))
+      |> Toast.push(:ok, gettext("\"{$name}\" was renamed.", name: name))
       |> changed("saved." <> id)
 
     {:noreply, new_socket}
@@ -754,7 +754,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Templates.Index do
         </Components.card>
         <div :if={@can_more} class="mt-3.5 flex justify-center">
           <Components.action_button phx-click="more" data-testid="templates-more">
-            {gettext("Show %{n} more of %{total}", n: @total - 9, total: @total)}
+            {gettext("Show {$n} more of {$total}", n: @total - 9, total: @total)}
           </Components.action_button>
         </div>
       </div>

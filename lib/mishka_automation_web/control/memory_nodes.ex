@@ -100,15 +100,15 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
   defp undo_toast(_kind, _name), do: []
 
   defp done(:closed, name, _count),
-    do: gettext("%{node} takes no new memory runs; those in flight finish.", node: name)
+    do: gettext("{$node} takes no new memory runs; those in flight finish.", node: name)
 
-  defp done(:opened, name, _count), do: gettext("%{node} takes memory runs again.", node: name)
+  defp done(:opened, name, _count), do: gettext("{$node} takes memory runs again.", node: name)
 
   defp done(:cancelled, name, count) when is_integer(count),
-    do: gettext("Stopped %{count} memory runs on %{node}.", count: count, node: name)
+    do: gettext("Stopped {$count} memory runs on {$node}.", count: count, node: name)
 
   defp done(:cancelled, name, _count),
-    do: gettext("%{node} was told to stop its memory runs in flight.", node: name)
+    do: gettext("{$node} was told to stop its memory runs in flight.", node: name)
 
   defp blank(reason) do
     case String.trim(to_string(reason || "")) do
@@ -119,7 +119,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
 
   defp question("closed", name),
     do: [
-      title: gettext("Stop taking memory runs on %{node}?", node: name),
+      title: gettext("Stop taking memory runs on {$node}?", node: name),
       body:
         gettext(
           "Its new memory starts are refused, or run durable where a workflow says so; its runs in flight finish. It is not saved: the server takes them again when it restarts."
@@ -131,7 +131,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
 
   defp question("opened", name),
     do: [
-      title: gettext("Take memory runs again on %{node}?", node: name),
+      title: gettext("Take memory runs again on {$node}?", node: name),
       body: gettext("It takes new memory starts again."),
       tone: :info,
       confirm_label: gettext("Take them again"),
@@ -140,7 +140,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
 
   defp question("cancelled", name),
     do: [
-      title: gettext("Stop every memory run in flight on %{node}?", node: name),
+      title: gettext("Stop every memory run in flight on {$node}?", node: name),
       body:
         gettext(
           "Every memory run in flight on it stops now, of every site, and nothing of it is kept: it cannot be undone. It takes new starts as before."
@@ -184,7 +184,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
 
     ~H"""
     <span class="text-[12px] font-medium text-[#3a382f]">
-      {gettext("%{count} of %{cap}", count: @record.in_flight, cap: @record.cap)}
+      {gettext("{$count} of {$cap}", count: @record.in_flight, cap: @record.cap)}
     </span>
     """
   end
@@ -197,7 +197,7 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
     <span class="flex flex-col text-[12px] font-medium text-[#3a382f]">
       <span>{@record.per_second}</span>
       <span :if={@record.refused > 0} class="text-[11px] text-[#be123c]">
-        {gettext("%{count} refused", count: @record.refused)}
+        {gettext("{$count} refused", count: @record.refused)}
       </span>
     </span>
     """
@@ -211,7 +211,10 @@ defmodule MishkaAutomationWeb.Control.MemoryNodes do
     <span class="flex flex-col text-[12px] font-medium text-[#3a382f]">
       <span>{@record.schedulers}</span>
       <span class="text-[11px] text-[#6f6d68]">
-        {ngettext("1 plan kept", "%{count} plans kept", @record.plans)}
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{1 plan kept}}\n* {{{$count} plans kept}}",
+          count: @record.plans
+        )}
       </span>
     </span>
     """

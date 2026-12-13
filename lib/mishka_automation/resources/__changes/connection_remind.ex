@@ -27,6 +27,7 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionRemind do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
 
@@ -117,14 +118,19 @@ defmodule MishkaAutomation.Resources.Changes.ConnectionRemind do
     body =
       case DateTime.after?(connection.ends_at, now) do
         true ->
-          gettext(~s("%{name}" ends on %{day}. Replace its secret before then.),
+          plain(
+            "default",
+            gettext_noop("\"{$name}\" ends on {$day}. Replace its secret before then."),
             name: name,
             day: day
           )
 
         false ->
-          gettext(
-            ~s("%{name}" ended on %{day}. Every call is refused until its secret is replaced.),
+          plain(
+            "default",
+            gettext_noop(
+              "\"{$name}\" ended on {$day}. Every call is refused until its secret is replaced."
+            ),
             name: name,
             day: day
           )

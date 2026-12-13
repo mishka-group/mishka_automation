@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Builder.DraftsTab do
       {:ok, copy} ->
         KindHost.flash(
           :info,
-          gettext(~s(Saved a copy as "%{name}".), name: copy.name)
+          gettext("Saved a copy as \"{$name}\".", name: copy.name)
         )
 
       {:error, error} ->

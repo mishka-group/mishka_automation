@@ -40,6 +40,8 @@ defmodule MishkaAutomation.Engine.Lines do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Logger
 
   alias MishkaAutomation.Engine.Journal
@@ -56,8 +58,8 @@ defmodule MishkaAutomation.Engine.Lines do
 
     message =
       case run.sandbox do
-        true -> gettext("Run started by %{who}, in the sandbox", who: who)
-        false -> gettext("Run started by %{who}", who: who)
+        true -> plain("default", gettext_noop("Run started by {$who}, in the sandbox"), who: who)
+        false -> plain("default", gettext_noop("Run started by {$who}"), who: who)
       end
 
     write(
@@ -77,7 +79,7 @@ defmodule MishkaAutomation.Engine.Lines do
       write(
         run,
         "step_started",
-        gettext("%{step}: started", step: step_name(step)),
+        plain("default", gettext_noop("{$step}: started"), step: step_name(step)),
         step_run,
         at(step_run),
         once("step_started", step_run)
@@ -85,7 +87,10 @@ defmodule MishkaAutomation.Engine.Lines do
 
   def step_started(run, step, step_run) do
     message =
-      gettext("%{step}: try %{try} started", step: step_name(step), try: step_run.attempt)
+      plain("default", gettext_noop("{$step}: try {$try} started"),
+        step: step_name(step),
+        try: step_run.attempt
+      )
 
     write(run, "step_started", message, step_run, at(step_run), once("step_started", step_run))
   end
@@ -108,7 +113,10 @@ defmodule MishkaAutomation.Engine.Lines do
       level = level(line_value(line, :level))
 
       message =
-        gettext("%{step}: %{line}", step: step_name(step), line: line_value(line, :message))
+        plain("default", gettext_noop("{$step}: {$line}"),
+          step: step_name(step),
+          line: line_value(line, :message)
+        )
 
       meta = Map.put(at(step_run), "level", level)
       line("log_" <> level, message, step_run, meta, once("log_#{index}", step_run))
@@ -148,19 +156,19 @@ defmodule MishkaAutomation.Engine.Lines do
     message =
       case {recorded?, step_run.output} do
         {true, %{"stand_in" => true}} ->
-          gettext("%{step}: answered by its stand-in: %{outcome}",
+          plain("default", gettext_noop("{$step}: answered by its stand-in: {$outcome}"),
             step: step_name(step),
             outcome: outcome
           )
 
         {true, %{"answered_by" => "sandbox"}} ->
-          gettext("%{step}: answered by the sandbox: %{outcome}",
+          plain("default", gettext_noop("{$step}: answered by the sandbox: {$outcome}"),
             step: step_name(step),
             outcome: outcome
           )
 
         {true, _output} ->
-          gettext("%{step}: recorded, not done", step: step_name(step))
+          plain("default", gettext_noop("{$step}: recorded, not done"), step: step_name(step))
 
         {false, _output} ->
           done_sentence(step, answer)
@@ -175,39 +183,45 @@ defmodule MishkaAutomation.Engine.Lines do
 
   defp done_sentence(step, {:expired, then}) when is_binary(then),
     do:
-      gettext("%{step}: the card ended with no answer. %{then}.",
+      plain("default", gettext_noop("{$step}: the card ended with no answer. {$then}."),
         step: step_name(step),
         then: trim(then)
       )
 
   defp done_sentence(step, {:expired, nil}),
-    do: gettext("%{step}: the card ended with no answer", step: step_name(step))
+    do:
+      plain("default", gettext_noop("{$step}: the card ended with no answer"),
+        step: step_name(step)
+      )
 
   defp done_sentence(step, {:answered, "approved"}),
-    do: gettext("%{step}: approved", step: step_name(step))
+    do: plain("default", gettext_noop("{$step}: approved"), step: step_name(step))
 
   defp done_sentence(step, {:answered, "rejected"}),
-    do: gettext("%{step}: rejected", step: step_name(step))
+    do: plain("default", gettext_noop("{$step}: rejected"), step: step_name(step))
 
   defp done_sentence(step, {:answered, "answered"}),
-    do: gettext("%{step}: answered", step: step_name(step))
+    do: plain("default", gettext_noop("{$step}: answered"), step: step_name(step))
 
   defp done_sentence(step, {:answered, "changes"}),
-    do: gettext("%{step}: changes asked", step: step_name(step))
+    do: plain("default", gettext_noop("{$step}: changes asked"), step: step_name(step))
 
-  defp done_sentence(step, _answer), do: gettext("%{step}: done", step: step_name(step))
+  defp done_sentence(step, _answer),
+    do: plain("default", gettext_noop("{$step}: done"), step: step_name(step))
 
   @doc "A step failed and its next attempt starts after `seconds`."
   @spec step_retried(map(), map(), map(), String.t(), non_neg_integer()) :: :ok
   def step_retried(run, step, step_run, error, seconds) do
     message =
-      ngettext(
-        "%{step} failed: %{error}. Try %{try} starts in %{count} second.",
-        "%{step} failed: %{error}. Try %{try} starts in %{count} seconds.",
-        seconds,
+      plain(
+        "default",
+        gettext_noop(
+          ".input {$count :number}\n.match $count\none {{{$step} failed: {$error}. Try {$try} starts in {$count} second.}}\n* {{{$step} failed: {$error}. Try {$try} starts in {$count} seconds.}}"
+        ),
         step: step_name(step),
         error: trim(error),
-        try: step_run.attempt + 1
+        try: step_run.attempt + 1,
+        count: seconds
       )
 
     write(run, "step_retried", message, step_run, at(step_run), once("step_retried", step_run))
@@ -216,7 +230,12 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc "A step failed for good: the cursor follows its error path, or the run ends."
   @spec step_failed(map(), map(), map(), String.t()) :: :ok
   def step_failed(run, step, step_run, error) do
-    message = gettext("%{step} failed: %{error}", step: step_name(step), error: error)
+    message =
+      plain("default", gettext_noop("{$step} failed: {$error}"),
+        step: step_name(step),
+        error: error
+      )
+
     write(run, "step_failed", message, step_run, at(step_run), once("step_failed", step_run))
   end
 
@@ -227,14 +246,20 @@ defmodule MishkaAutomation.Engine.Lines do
   @spec waiting(map(), map(), map(), :timer | :decision | :subflow, DateTime.t() | map() | nil) ::
           :ok
   def waiting(run, step, step_run, :decision, until) do
-    message = gettext("%{step}: a card was sent. The run is parked.", step: step_name(step))
+    message =
+      plain("default", gettext_noop("{$step}: a card was sent. The run is parked."),
+        step: step_name(step)
+      )
+
     meta = Map.put(at(step_run), "until", until)
     write(run, "wait_opened", message, step_run, meta, once("wait_opened", step_run))
   end
 
   def waiting(run, step, step_run, :subflow, wait) do
     message =
-      gettext("%{step}: started another workflow's run and waits for it to end",
+      plain(
+        "default",
+        gettext_noop("{$step}: started another workflow's run and waits for it to end"),
         step: step_name(step)
       )
 
@@ -244,7 +269,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   def waiting(run, step, step_run, :timer, until) do
     message =
-      gettext("%{step}: waits until %{time}",
+      plain("default", gettext_noop("{$step}: waits until {$time}"),
         step: step_name(step),
         time: Calendar.strftime(until, "%H:%M:%S")
       )
@@ -257,7 +282,7 @@ defmodule MishkaAutomation.Engine.Lines do
   @spec gate_opened(map(), map(), map()) :: :ok
   def gate_opened(run, step, gate) do
     message =
-      gettext("%{step}: %{total} branches started",
+      plain("default", gettext_noop("{$step}: {$total} branches started"),
         step: step_name(step),
         total: gate.branches_total
       )
@@ -284,7 +309,9 @@ defmodule MishkaAutomation.Engine.Lines do
 
   defp gate_sentence(step, %{branches_refused: refused} = gate) when refused > 0,
     do:
-      gettext("%{step}: %{approved} of %{total} branches approved, %{refused} refused",
+      plain(
+        "default",
+        gettext_noop("{$step}: {$approved} of {$total} branches approved, {$refused} refused"),
         step: step_name(step),
         approved: gate.branches_ok - refused,
         refused: refused,
@@ -293,7 +320,7 @@ defmodule MishkaAutomation.Engine.Lines do
 
   defp gate_sentence(step, gate),
     do:
-      gettext("%{step}: %{ok} of %{total} branches ended well",
+      plain("default", gettext_noop("{$step}: {$ok} of {$total} branches ended well"),
         step: step_name(step),
         ok: gate.branches_ok,
         total: gate.branches_total
@@ -303,7 +330,9 @@ defmodule MishkaAutomation.Engine.Lines do
   @spec chunk_step(map(), map(), map(), non_neg_integer(), non_neg_integer()) :: :ok
   def chunk_step(run, step, branch, count, failed) do
     message =
-      gettext("%{step}: %{count} items of chunk %{chunk}, %{failed} failed",
+      plain(
+        "default",
+        gettext_noop("{$step}: {$count} items of chunk {$chunk}, {$failed} failed"),
         step: step_name(step),
         count: count,
         chunk: branch.key,
@@ -323,7 +352,7 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc "A person sent the run back to `step`."
   @spec run_resumed(map(), map(), pos_integer()) :: :ok
   def run_resumed(run, step, round) do
-    message = gettext("Sent back to %{step}", step: step_name(step))
+    message = plain("default", gettext_noop("Sent back to {$step}"), step: step_name(step))
     meta = %{"step_id" => step["id"], "round" => round}
     write(run, "run_resumed", message, nil, meta, "run_resumed:#{round}")
   end
@@ -331,7 +360,7 @@ defmodule MishkaAutomation.Engine.Lines do
   @doc "A new run begins at `step` (\"Run again from this step\"): no round, no person's send-back."
   @spec run_restarted(map(), map()) :: :ok
   def run_restarted(run, step) do
-    message = gettext("Started again from %{step}", step: step_name(step))
+    message = plain("default", gettext_noop("Started again from {$step}"), step: step_name(step))
     write(run, "run_restarted", message, nil, %{"step_id" => step["id"]}, "run_restarted")
   end
 
@@ -345,7 +374,7 @@ defmodule MishkaAutomation.Engine.Lines do
       write(
         run,
         "run_failed",
-        gettext("%{reason}. The run stopped.", reason: trim(error)),
+        plain("default", gettext_noop("{$reason}. The run stopped."), reason: trim(error)),
         nil,
         %{},
         "run_ended"
@@ -358,7 +387,9 @@ defmodule MishkaAutomation.Engine.Lines do
   @spec card_passed(map(), map(), String.t()) :: :ok
   def card_passed(wait, person, rule) do
     message =
-      gettext("Nobody answered \"%{card}\" in time: it went to %{who}, until %{time}",
+      plain(
+        "default",
+        gettext_noop("Nobody answered \"{$card}\" in time: it went to {$who}, until {$time}"),
         card: wait.title || wait.step_id,
         who: to_string(person.email),
         time: Calendar.strftime(wait.until, "%Y-%m-%d %H:%M")
@@ -389,7 +420,7 @@ defmodule MishkaAutomation.Engine.Lines do
       write(
         run,
         "run_cancelled",
-        gettext("%{reason}. The run was stopped.", reason: trim(reason)),
+        plain("default", gettext_noop("{$reason}. The run was stopped."), reason: trim(reason)),
         nil,
         %{"by" => "answer"},
         "run_ended"
@@ -402,7 +433,7 @@ defmodule MishkaAutomation.Engine.Lines do
       write(
         run,
         "run_cancelled",
-        gettext("%{reason}. The run stopped.", reason: trim(reason)),
+        plain("default", gettext_noop("{$reason}. The run stopped."), reason: trim(reason)),
         nil,
         %{},
         "run_ended"
@@ -470,7 +501,9 @@ defmodule MishkaAutomation.Engine.Lines do
   defp started_by(%{started_by_kind: :person, started_by_id: id}) when is_binary(id) do
     case Ash.get(MishkaCmsCore.Accounts.User, id, authorize?: false) do
       {:ok, %{email: _email} = person} ->
-        gettext("%{who}, by hand", who: MishkaAutomation.People.display(person))
+        plain("default", gettext_noop("{$who}, by hand"),
+          who: MishkaAutomation.People.display(person)
+        )
 
       _gone ->
         gettext("someone, by hand")

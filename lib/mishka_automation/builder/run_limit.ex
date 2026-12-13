@@ -36,7 +36,7 @@ defmodule MishkaAutomation.Builder.RunLimit do
             description fn state ->
               dgettext(
                 "mishka_gervaz",
-                "Empty or 0 takes the site's: %{site}. Its own may only be shorter. At most 30 days (2592000).",
+                "Empty or 0 takes the site's: {$site}. Its own may only be shorter. At most 30 days (2592000).",
                 site: state.defaults[:site_limit]
               )
             end

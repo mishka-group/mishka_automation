@@ -62,7 +62,7 @@ defmodule MishkaAutomation.Decisions.ChangesForm do
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "A workflow allows at most %{n} rounds of changes. After that it asks you to decide.",
+                "A workflow allows at most {$n} rounds of changes. After that it asks you to decide.",
                 n: MishkaAutomation.Settings.Defaults.get().loops.default
               )
             end

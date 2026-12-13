@@ -64,11 +64,10 @@ defmodule MishkaAutomationWeb.Control.Export do
   @doc ~S(The toast once the file is written: "The file is ready: automation-events.csv with 12 events.")
   @spec ready_text(map()) :: String.t()
   def ready_text(%{format: format, count: count}) do
-    ngettext(
-      "The file is ready: %{name} with 1 event.",
-      "The file is ready: %{name} with %{count} events.",
-      count,
-      name: file_name(format)
+    gettext(
+      ".input {$count :number}\n.match $count\none {{The file is ready: {$name} with 1 event.}}\n* {{The file is ready: {$name} with {$count} events.}}",
+      name: file_name(format),
+      count: count
     )
   end
 
@@ -119,7 +118,7 @@ defmodule MishkaAutomationWeb.Control.Export do
         >
           {if @writing,
             do:
-              gettext("Writing the file: %{written} of %{count} events.",
+              gettext("Writing the file: {$written} of {$count} events.",
                 written: OverviewParts.number(@writing.written),
                 count: OverviewParts.number(@writing.count)
               ),

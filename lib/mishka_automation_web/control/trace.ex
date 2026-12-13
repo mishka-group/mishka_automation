@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
       id: Log.trace_id(run.id),
       run_id: run.id,
       title:
-        gettext("Run #%{number} · %{name}",
+        gettext("Run \#{$number} · {$name}",
           number: MishkaAutomationWeb.Overview.Parts.number(run.number),
           name: name(run)
         ),
@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
         kind: :held,
         icon: "clock",
         state: if(state in [:held, :queued], do: :wait, else: :held),
-        note: gettext("waited %{time}", time: RunPage.ms(held)),
+        note: gettext("waited {$time}", time: RunPage.ms(held)),
         href: RunPage.path(run.id, %{}),
         child?: false
       })
@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp step_end(_state, _last, _finish), do: nil
 
   defp tries_note(note, tries) when tries > 1,
-    do: gettext("%{note} · %{count} tries", note: note, count: tries)
+    do: gettext("{$note} · {$count} tries", note: note, count: tries)
 
   defp tries_note(note, _tries), do: note
 
@@ -177,7 +177,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
   defp step_note(%{state: :fail}, last) do
     case RunPage.took(last) do
       nil -> gettext("failed")
-      took -> gettext("failed after %{time}", time: took)
+      took -> gettext("failed after {$time}", time: took)
     end
   end
 
@@ -193,7 +193,7 @@ defmodule MishkaAutomationWeb.Control.Trace do
       to = attempt.finished_at || if(attempt.state in [:running, :waiting], do: finish)
 
       Map.merge(span.(attempt.inserted_at, to || attempt.inserted_at), %{
-        name: gettext("Try %{try}", try: attempt.attempt),
+        name: gettext("Try {$try}", try: attempt.attempt),
         kind: :try,
         icon: "refresh",
         state: try_state(attempt.state),
@@ -265,13 +265,13 @@ defmodule MishkaAutomationWeb.Control.Trace do
          %{state: :answered, kind: :subflow, answer: %{"child" => %{"state" => state}}},
          _to
        ),
-       do: gettext("it ended: %{state}", state: state)
+       do: gettext("it ended: {$state}", state: state)
 
   defp wait_note(%{state: :expired, kind: :subflow}, _to),
     do: gettext("it did not end before the time limit")
 
   defp wait_note(%{state: :answered} = wait, to),
-    do: gettext("answered after %{time}", time: RunPage.ms(gap(wait.inserted_at, to)))
+    do: gettext("answered after {$time}", time: RunPage.ms(gap(wait.inserted_at, to)))
 
   defp wait_note(%{state: :expired}, _to), do: gettext("nobody answered in time")
   defp wait_note(_wait, _to), do: gettext("ended")
@@ -343,8 +343,8 @@ defmodule MishkaAutomationWeb.Control.Trace do
     so_far = RunPage.ms(DateTime.diff(finish, run.inserted_at, :millisecond))
 
     case usual_ms(run) do
-      nil -> gettext("%{time} so far", time: so_far)
-      usual -> gettext("%{time} of about %{usual}", time: so_far, usual: RunPage.ms(usual))
+      nil -> gettext("{$time} so far", time: so_far)
+      usual -> gettext("{$time} of about {$usual}", time: so_far, usual: RunPage.ms(usual))
     end
   end
 

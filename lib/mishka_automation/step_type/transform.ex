@@ -36,6 +36,8 @@ defmodule MishkaAutomation.StepType.Transform do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Transform.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.StepType.{Condition, Helpers}
 
   defmodule Settings do
@@ -121,7 +123,8 @@ defmodule MishkaAutomation.StepType.Transform do
 
   defp more(text, shown, total, with)
        when is_binary(text) and is_integer(shown) and is_integer(total) and total > shown,
-       do: text <> with <> gettext("and %{count} more", count: total - shown)
+       do:
+         text <> with <> plain("default", gettext_noop("and {$count} more"), count: total - shown)
 
   defp more(text, _shown, _total, _with), do: text
 

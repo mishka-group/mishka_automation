@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         </p>
       </Components.drawer_section>
       <Components.drawer_note :if={@record.revoked_at} tone={:danger} testid="hub-client-revoked">
-        {gettext("Revoked %{when}: %{why}",
+        {gettext("Revoked {$when}: {$why}",
           when: day(@record.revoked_at),
           why: @record.revoked_why || "—"
         )}
@@ -184,7 +184,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   defp access(client) do
     [
       %{
-        title: gettext("Acts as %{who}", who: Cells.who(client)),
+        title: gettext("Acts as {$who}", who: Cells.who(client)),
         note: gettext("It can never do more than this person may."),
         tone: :info
       },
@@ -197,8 +197,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         tone: (client.read_only && :ok) || :warn
       },
       %{
-        title: gettext("Only the tool group %{group}", group: client.group),
-        note: gettext("At most %{count} calls a minute.", count: client.calls_a_minute),
+        title: gettext("Only the tool group {$group}", group: client.group),
+        note: gettext("At most {$count} calls a minute.", count: client.calls_a_minute),
         tone: :mute
       }
     ]

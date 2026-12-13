@@ -59,7 +59,9 @@ defmodule MishkaAutomationWeb.Projects.Cells do
 
     ~H"""
     <span class="text-[12.5px] font-semibold text-[#3a382f]" data-testid="project-workflows">
-      {ngettext("1 workflow", "%{count} workflows", @count)}
+      {gettext(".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+        count: @count
+      )}
     </span>
     """
   end
@@ -71,7 +73,9 @@ defmodule MishkaAutomationWeb.Projects.Cells do
 
     ~H"""
     <span class="text-[12.5px] font-semibold text-[#3a382f]" data-testid="project-people">
-      {ngettext("1 person", "%{count} people", @count)}
+      {gettext(".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
+        count: @count
+      )}
     </span>
     """
   end

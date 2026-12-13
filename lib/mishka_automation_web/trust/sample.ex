@@ -28,10 +28,10 @@ defmodule MishkaAutomationWeb.Trust.Sample do
     %{
       used: 412.60,
       cap: 600,
-      forecast: gettext("On track for $571 by %{day}", day: day(last)),
+      forecast: gettext("On track for $571 by {$day}", day: day(last)),
       limit: gettext("daily limit $20"),
       start: day(first),
-      today: gettext("today, %{day}", day: day(today)),
+      today: gettext("today, {$day}", day: day(today)),
       end: day(last),
       days: days(first, today.day - 1, Date.days_in_month(today))
     }
@@ -58,8 +58,8 @@ defmodule MishkaAutomationWeb.Trust.Sample do
     tip =
       if over,
         do:
-          gettext("%{day}: $%{spent}, over the daily limit", day: day(date), spent: spent(value)),
-        else: gettext("%{day}: $%{spent}", day: day(date), spent: spent(value))
+          gettext("{$day}: ${$spent}, over the daily limit", day: day(date), spent: spent(value)),
+        else: gettext("{$day}: ${$spent}", day: day(date), spent: spent(value))
 
     %{h: value, tone: if(over, do: :over, else: :past), tip: tip}
   end

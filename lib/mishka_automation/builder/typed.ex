@@ -686,7 +686,7 @@ defmodule MishkaAutomation.Builder.Typed do
       {level, top} when is_integer(top) and level > top ->
         KindHost.flash(
           :error,
-          gettext("A group's level is the workflow's (%{level}) or lower.", level: top)
+          gettext("A group's level is the workflow's ({$level}) or lower.", level: top)
         )
 
         []

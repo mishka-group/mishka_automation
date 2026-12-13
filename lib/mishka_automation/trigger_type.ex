@@ -23,7 +23,7 @@ defmodule MishkaAutomation.TriggerType do
         use Gettext, backend: MishkaCmsCore.Gettext
 
         @impl true
-        def title(%{"address" => address}), do: gettext("Mail to %{address}", address: address)
+        def title(%{"address" => address}), do: gettext("Mail to {$address}", address: address)
 
         @impl true
         def code(%{"address" => address}, _context), do: address

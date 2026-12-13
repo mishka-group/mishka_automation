@@ -17,6 +17,7 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
@@ -43,8 +44,11 @@ defmodule MishkaAutomation.Resources.Changes.StepTypesOn do
   end
 
   defp sentence(step) do
-    gettext(
-      ~s(Step %{step}: "%{type}" is turned off on this site. A new version with it cannot be published until it is on again.),
+    plain(
+      "default",
+      gettext_noop(
+        "Step {$step}: \"{$type}\" is turned off on this site. A new version with it cannot be published until it is on again."
+      ),
       step: step.name,
       type: step.type
     )

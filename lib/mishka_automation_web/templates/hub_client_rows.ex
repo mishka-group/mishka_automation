@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
           data-testid="hub-client-as"
         >
           {(@client_state in [:revoked, :ended] && Cells.state_text(@client_state)) ||
-            Cells.kind_text(@record)} · {gettext("as %{who}", who: Cells.who(@record))}
+            Cells.kind_text(@record)} · {gettext("as {$who}", who: Cells.who(@record))}
         </span>
       </span>
       <Components.site_label :if={@site} name={@site} testid="hub-client-site" />

@@ -381,7 +381,7 @@ defmodule MishkaAutomation.Triggers.TriggerForm do
   def event_fields(state) do
     dgettext(
       "mishka_gervaz",
-      "This event hands the run: %{fields}. A step reads them under input.",
+      "This event hands the run: {$fields}. A step reads them under input.",
       fields: Enum.join(picked_fields(state), ", ")
     )
   end

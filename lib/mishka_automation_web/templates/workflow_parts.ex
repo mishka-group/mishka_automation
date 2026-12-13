@@ -158,24 +158,24 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   def latest_line(%{shown_state: :paused} = workflow, viewer, now) do
     who = person(workflow.paused_by_id, viewer, paused_by(workflow))
-    gettext("Paused by %{who} %{when}", who: who, when: ago(workflow.paused_at, now))
+    gettext("Paused by {$who} {$when}", who: who, when: ago(workflow.paused_at, now))
   end
 
   def latest_line(%{shown_state: :running, latest_run: run}, _viewer, _now),
-    do: gettext("Running \"%{step}\"", step: step_name(run))
+    do: gettext("Running \"{$step}\"", step: step_name(run))
 
   def latest_line(%{shown_state: :waiting, latest_run: run}, _viewer, _now),
-    do: gettext("Waiting for you at \"%{step}\"", step: step_name(run))
+    do: gettext("Waiting for you at \"{$step}\"", step: step_name(run))
 
   def latest_line(%{shown_state: :failing, latest_run: run}, _viewer, now),
     do:
-      gettext("Failed at \"%{step}\" · %{time}",
+      gettext("Failed at \"{$step}\" · {$time}",
         step: step_name(run),
         time: Words.clock(run.finished_at || run.updated_at, now)
       )
 
   def latest_line(%{shown_state: :draft, latest_run: run}, _viewer, now),
-    do: gettext("Tried in the sandbox %{when}", when: ago(run.inserted_at, now))
+    do: gettext("Tried in the sandbox {$when}", when: ago(run.inserted_at, now))
 
   def latest_line(%{latest_run: nil, paused_at: %DateTime{}}, _viewer, _now),
     do: gettext("On again. It waits for its next run.")
@@ -192,12 +192,16 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   end
 
   def latest_line(%{runs_today: today}, _viewer, _now) when is_integer(today) and today > 1,
-    do: ngettext("%{count} run today", "%{count} runs today", today)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} run today}}\n* {{{$count} runs today}}",
+        count: today
+      )
 
   def latest_line(%{latest_run: run}, _viewer, _now), do: finished(run)
 
   defp finished(run),
-    do: gettext("Finished %{when}", when: ago(run.finished_at || run.updated_at))
+    do: gettext("Finished {$when}", when: ago(run.finished_at || run.updated_at))
 
   @doc ~s(The step a run is at, by its name, else its id, else "its first step" for a run not started.)
   @spec step_name(map() | nil) :: String.t()
@@ -260,7 +264,12 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   @doc "How it starts and its steps: \"On a schedule · 0 2 * * * · 4 steps\", with `starts/1`."
   @spec where(map()) :: String.t()
   def where(workflow) do
-    steps = ngettext("%{count} step", "%{count} steps", workflow.step_count || 0)
+    steps =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} step}}\n* {{{$count} steps}}",
+        count: workflow.step_count || 0
+      )
+
     starts(workflow) <> " · " <> steps
   end
 
@@ -273,7 +282,10 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
     do:
       Design.trigger_text(workflow.trigger) <>
         " " <>
-        ngettext("+1 start", "+%{count} starts", count - 1)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{+1 start}}\n* {{+{$count} starts}}",
+          count: count - 1
+        )
 
   def starts(workflow), do: Design.trigger_text(workflow.trigger)
 
@@ -340,10 +352,10 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def ago(at, now) do
     case DateTime.diff(now, at) do
       seconds when seconds < 5 -> gettext("just now")
-      seconds when seconds < 90 -> gettext("%{n} s ago", n: seconds)
-      seconds when seconds < 5400 -> gettext("%{n} min ago", n: div(seconds, 60))
-      seconds when seconds < 86_400 -> gettext("%{n} h ago", n: div(seconds, 3600))
-      _days -> gettext("on %{day}", day: Calendar.strftime(at, "%-d %b"))
+      seconds when seconds < 90 -> gettext("{$n} s ago", n: seconds)
+      seconds when seconds < 5400 -> gettext("{$n} min ago", n: div(seconds, 60))
+      seconds when seconds < 86_400 -> gettext("{$n} h ago", n: div(seconds, 3600))
+      _days -> gettext("on {$day}", day: Calendar.strftime(at, "%-d %b"))
     end
   end
 
@@ -432,7 +444,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   def new_level_options do
     for level <- 1..4 do
       [
-        label: gettext("Level %{level}", level: level),
+        label: gettext("Level {$level}", level: level),
         value: to_string(level),
         description:
           if(level <= 2, do: Design.level(level).rule, else: gettext("Needs evidence first")),

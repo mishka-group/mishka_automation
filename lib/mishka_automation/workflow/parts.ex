@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Workflow.Parts do
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
+
+  import MishkaCmsCore.Localized, only: [plain: 3]
   alias MishkaAutomation.Plugins
 
   @made "__"
@@ -72,7 +74,9 @@ defmodule MishkaAutomation.Workflow.Parts do
         group,
         "together",
         "fan_out",
-        gettext("%{group}: start the branches at the same time", group: group.name)
+        plain("default", gettext_noop("{$group}: start the branches at the same time"),
+          group: group.name
+        )
       )
 
     join =
@@ -111,7 +115,7 @@ defmodule MishkaAutomation.Workflow.Parts do
       |> made_step(
         "each",
         "for_each",
-        gettext("%{group}: one run for each item", group: group.name)
+        plain("default", gettext_noop("{$group}: one run for each item"), group: group.name)
       )
       |> Map.put(:settings, each_settings(source))
 
@@ -147,15 +151,21 @@ defmodule MishkaAutomation.Workflow.Parts do
   defp join_name(group, settings, mode) do
     case Plugins.fetch(:join_rules, Map.get(settings, "join") || "all") do
       {:ok, module} when module != MishkaAutomation.JoinRule.All ->
-        gettext("%{group}: Done when (%{rule})", group: group.name, rule: module.info().label)
+        plain("default", gettext_noop("{$group}: Done when ({$rule})"),
+          group: group.name,
+          rule: module.info().label
+        )
 
       _all ->
         every(group, mode)
     end
   end
 
-  defp every(group, :together), do: gettext("%{group}: all branches finished", group: group.name)
-  defp every(group, :for_each), do: gettext("%{group}: all items finished", group: group.name)
+  defp every(group, :together),
+    do: plain("default", gettext_noop("{$group}: all branches finished"), group: group.name)
+
+  defp every(group, :for_each),
+    do: plain("default", gettext_noop("{$group}: all items finished"), group: group.name)
 
   defp settings(step, settings) when settings == %{}, do: step
   defp settings(step, settings), do: Map.put(step, :settings, settings)
@@ -173,7 +183,11 @@ defmodule MishkaAutomation.Workflow.Parts do
   def stop(group, _context) do
     step =
       group
-      |> made_step("stop", "caught", gettext("%{group}: stop", group: group.name))
+      |> made_step(
+        "stop",
+        "caught",
+        plain("default", gettext_noop("{$group}: stop"), group: group.name)
+      )
       |> Map.merge(%{
         settings: %{"group" => group.name, "fail" => true},
         retry: %{"max_attempts" => 1}

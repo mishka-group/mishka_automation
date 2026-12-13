@@ -96,7 +96,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
       >
         {label}
         <span class={[Components.mono_font(), "text-[10.5px] text-[#4f4bcc]"]}>
-          {if @q, do: gettext("%{shown} of %{all}", shown: shown, all: all), else: all}
+          {if @q, do: gettext("{$shown} of {$all}", shown: shown, all: all), else: all}
         </span>
       </a>
       <button
@@ -249,14 +249,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Step types")}</h2>
           <div class={["mt-[3px]", muted()]} data-testid="library-step-types-sub">
             <%= if @shown == @all do %>
-              {ngettext(
-                "1 kind of step on %{shelves} shelves. The strip on the left of each tile is its risk class. Press one to open it.",
-                "%{count} kinds of step on %{shelves} shelves. The strip on the left of each tile is its risk class. Press one to open it.",
-                @all,
-                shelves: @families
+              {gettext(
+                ".input {$count :number}\n.match $count\none {{1 kind of step on {$shelves} shelves. The strip on the left of each tile is its risk class. Press one to open it.}}\n* {{{$count} kinds of step on {$shelves} shelves. The strip on the left of each tile is its risk class. Press one to open it.}}",
+                shelves: @families,
+                count: @all
               )}
             <% else %>
-              {gettext("Showing %{shown} of %{all}.", shown: @shown, all: @all)}
+              {gettext("Showing {$shown} of {$all}.", shown: @shown, all: @all)}
             <% end %>
           </div>
         </div>
@@ -299,7 +298,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
             <span class="min-w-0">
               <span class="block text-xs font-bold text-[#17161a]">{shelf.label}</span>
               <span class="block text-[10.5px] font-medium text-[#6f6d68]">
-                {ngettext("1 step", "%{count} steps", shelf.count)}
+                {gettext(
+                  ".input {$count :number}\n.match $count\none {{1 step}}\n* {{{$count} steps}}",
+                  count: shelf.count
+                )}
               </span>
             </span>
           </div>
@@ -346,7 +348,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <div class="text-sm font-bold text-[#17161a]">{gettext("No step type matches")}</div>
           <div class={["max-w-[420px]", muted()]}>{no_steps_text(@q, @risk)}</div>
           <button type="button" phx-click="clear_steps" class={[b2(), "mt-1.5"]}>
-            {gettext("Show all %{count}", count: @all)}
+            {gettext("Show all {$count}", count: @all)}
           </button>
         </div>
       </div>
@@ -362,8 +364,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
   defp chip?(_risk, _held, _picked), do: true
 
   defp no_steps_text(nil, _risk), do: gettext("No step type has this risk class.")
-  defp no_steps_text(q, "all"), do: gettext(~s(Nothing fits "%{q}".), q: q)
-  defp no_steps_text(q, _risk), do: gettext(~s(Nothing fits "%{q}" in this risk class.), q: q)
+  defp no_steps_text(q, "all"), do: gettext("Nothing fits \"{$q}\".", q: q)
+  defp no_steps_text(q, _risk), do: gettext("Nothing fits \"{$q}\" in this risk class.", q: q)
 
   @doc "Used the most: the step types held by the most workflows, each a bar of the first one's count."
   attr(:top, :list, required: true)
@@ -388,7 +390,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <span class="flex items-baseline justify-between gap-2">
           <span class="text-[12.5px] font-bold text-[#17161a]">{type.label}</span>
           <span class={[Components.mono_font(), "text-[10.5px] text-[#5c5a54]"]}>
-            {ngettext("1 workflow", "%{count} workflows", type.used)}
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+              count: type.used
+            )}
           </span>
         </span>
         <span class="mt-1.5 block h-[5px] rounded-[3px] bg-[#f0efea]">
@@ -442,15 +447,17 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <Components.glyph name="warn" size={15} />
         </span>
         <span class="text-[13px] font-bold text-[#17161a]">
-          {ngettext("1 step type is missing", "%{count} step types are missing", length(@missing))}
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 step type is missing}}\n* {{{$count} step types are missing}}",
+            count: length(@missing)
+          )}
         </span>
       </div>
       <div class="mt-2 text-xs font-medium leading-[1.55] text-[#5c5a54]">
         <span class={[Components.mono_font(), "font-semibold text-[#a23a52]"]}>{@first.key}</span>
-        {ngettext(
-          "comes from a plugin that is not installed. 1 workflow cannot publish a new version. Nothing crashes.",
-          "comes from a plugin that is not installed. %{count} workflows cannot publish a new version. Nothing crashes.",
-          @held
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{comes from a plugin that is not installed. 1 workflow cannot publish a new version. Nothing crashes.}}\n* {{comes from a plugin that is not installed. {$count} workflows cannot publish a new version. Nothing crashes.}}",
+          count: @held
         )}
       </div>
       <div class="mt-2 text-xs font-extrabold text-[#a23a52]">{gettext("Open it →")}</div>
@@ -497,12 +504,11 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <div class="min-w-0">
           <h2 class={[title_class(), Components.space_font()]}>{gettext("Tools")}</h2>
           <div class={["mt-[3px]", muted()]} data-testid="library-tools-sub">
-            {ngettext(
-              "What an AI step or a bot may call. 1 tool from %{sources} sources, set for %{site}. Press a name to open it.",
-              "What an AI step or a bot may call. %{count} tools from %{sources} sources, set for %{site}. Press a name to open it.",
-              length(@tools),
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{What an AI step or a bot may call. 1 tool from {$sources} sources, set for {$site}. Press a name to open it.}}\n* {{What an AI step or a bot may call. {$count} tools from {$sources} sources, set for {$site}. Press a name to open it.}}",
               sources: @sources,
-              site: @site
+              site: @site,
+              count: length(@tools)
             )}
           </div>
         </div>
@@ -561,7 +567,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <div class="text-sm font-bold text-[#17161a]">{gettext("No tool matches")}</div>
           <div class={["max-w-[420px]", muted()]}>{no_tools_text(@q, @tools)}</div>
           <button type="button" phx-click="clear_tools" class={[b2(), "mt-1.5"]}>
-            {gettext("Show all %{count}", count: length(@tools))}
+            {gettext("Show all {$count}", count: length(@tools))}
           </button>
         </div>
       </div>
@@ -569,7 +575,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <span class="text-[11.5px] font-medium text-[#6f6d68]" data-testid="library-tools-foot">
           <%= if @total > 0 do %>
             {gettext(
-              "Showing %{first} to %{last} of %{total}. A tool that deletes stays with a person, at every level.",
+              "Showing {$first} to {$last} of {$total}. A tool that deletes stays with a person, at every level.",
               first: @first,
               last: @last,
               total: @total
@@ -592,7 +598,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
   defp no_tools_text(nil, _tools), do: gettext("No tool from this source has this default.")
 
   defp no_tools_text(q, _tools),
-    do: gettext(~s(Nothing fits "%{q}" with these filters.), q: q)
+    do: gettext("Nothing fits \"{$q}\" with these filters.", q: q)
 
   attr(:label, :string, required: true)
   attr(:to, :integer, required: true)
@@ -673,7 +679,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
           @tool.locked? && "opacity-60"
         ]}
         role="group"
-        aria-label={gettext("What %{name} may do by default", name: @tool.name)}
+        aria-label={gettext("What {$name} may do by default", name: @tool.name)}
       >
         <button
           :for={policy <- [:alone, :ask, :never]}
@@ -720,7 +726,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
   @doc "Who uses a tool, in words: the workflows whose steps call it."
   @spec used_text(non_neg_integer()) :: String.t()
   def used_text(0), do: gettext("nobody")
-  def used_text(workflows), do: ngettext("1 workflow", "%{count} workflows", workflows)
+
+  def used_text(workflows),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+        count: workflows
+      )
 
   ## Skills
 
@@ -810,7 +822,9 @@ defmodule MishkaAutomationWeb.Library.Parts do
           <div class="mt-[9px] flex items-center justify-between gap-1.5">
             <span class="text-[10.5px] font-bold text-[#6f6d68]">{gettext("Loads when")}</span>
             <span class="text-[10.5px] font-medium text-[#6f6d68]">
-              {ngettext("1 file", "%{count} files", skill.files)} · {gettext("%{n} tokens",
+              {gettext(".input {$count :number}\n.match $count\none {{1 file}}\n* {{{$count} files}}",
+                count: skill.files
+              )} · {gettext("{$n} tokens",
                 n: num(skill.tokens)
               )}
             </span>
@@ -826,15 +840,22 @@ defmodule MishkaAutomationWeb.Library.Parts do
               "whitespace-nowrap text-[10.5px] text-[#5c5a54]",
               Components.mono_font()
             ]}>
-              {gettext("in %{pct}% of %{where}", pct: skill.pct, where: skill.where)}
+              {gettext("in {$pct}% of {$where}", pct: skill.pct, where: skill.where)}
             </span>
           </div>
           <div class="mt-2.5 flex flex-wrap gap-[5px] border-t border-[#f0efea] pt-2.5">
-            <span class={chip()}>{ngettext("1 step", "%{count} steps", skill.steps)}</span>
+            <span class={chip()}>{gettext(
+              ".input {$count :number}\n.match $count\none {{1 step}}\n* {{{$count} steps}}",
+              count: skill.steps
+            )}</span>
             <span class={chip()}>
               {if skill.bots == 0,
                 do: gettext("no bot"),
-                else: ngettext("1 bot", "%{count} bots", skill.bots)}
+                else:
+                  gettext(
+                    ".input {$count :number}\n.match $count\none {{1 bot}}\n* {{{$count} bots}}",
+                    count: skill.bots
+                  )}
             </span>
           </div>
         </button>
@@ -863,7 +884,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
       >
         <div class="text-sm font-bold text-[#17161a]">{gettext("No skill matches")}</div>
         <div class={muted()}>
-          {gettext(~s(Nothing fits "%{q}" in this category.), q: @q || "")}
+          {gettext("Nothing fits \"{$q}\" in this category.", q: @q || "")}
         </div>
         <button type="button" phx-click="clear_skills" class={[b2(), "mt-1.5"]}>
           {gettext("Show all skills")}
@@ -873,7 +894,7 @@ defmodule MishkaAutomationWeb.Library.Parts do
         <button type="button" phx-click="all_skills" class={b2()} data-testid="library-skills-more">
           {if @all?,
             do: gettext("Show fewer"),
-            else: gettext("Show all %{count} skills", count: length(@hits))}
+            else: gettext("Show all {$count} skills", count: length(@hits))}
         </button>
       </div>
     </section>

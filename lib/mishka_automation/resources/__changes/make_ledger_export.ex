@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Logger
 
@@ -136,10 +137,12 @@ defmodule MishkaAutomation.Resources.Changes.MakeLedgerExport do
         type: "automation:trust:ledger_export_ready",
         title: gettext("The level history is exported"),
         body:
-          ngettext(
-            "A file with %{count} entry. The link works for 7 days.",
-            "A file with %{count} entries. The link works for 7 days.",
-            export.count
+          plain(
+            "default",
+            gettext_noop(
+              ".input {$count :number}\n.match $count\none {{A file with {$count} entry. The link works for 7 days.}}\n* {{A file with {$count} entries. The link works for 7 days.}}"
+            ),
+            count: export.count
           ),
         icon: "hero-arrow-down-tray",
         link: MishkaAutomationWeb.Routes.ledger_export_path(export.id),

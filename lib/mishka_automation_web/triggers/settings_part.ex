@@ -296,13 +296,13 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   defp counts_line(nil, count),
     do:
-      gettext("The numbers are workflows of every site by their first trigger: %{count} in all.",
+      gettext("The numbers are workflows of every site by their first trigger: {$count} in all.",
         count: count
       )
 
   defp counts_line(_site_id, count),
     do:
-      gettext("The numbers are workflows of this site by their first trigger: %{count} in all.",
+      gettext("The numbers are workflows of this site by their first trigger: {$count} in all.",
         count: count
       )
 
@@ -424,7 +424,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
                 class={["text-[10.5px] text-[#8a877f]", Components.mono_font()]}
                 data-testid="settings-signals-today"
               >
-                {gettext("%{count} today", count: @today)}
+                {gettext("{$count} today", count: @today)}
               </span>
               <button
                 :if={!@held?}
@@ -617,7 +617,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
       <Windows.drawer
         id={@line_drawer}
         title={(@line && line_text(@line)) || gettext("A signal")}
-        sub={@line && gettext("A signal · %{at}", at: time(@line.inserted_at))}
+        sub={@line && gettext("A signal · {$at}", at: time(@line.inserted_at))}
         icon={line_icon(@line, @kinds)}
         tone={line_tone(@line)}
         chips={line_chips(@line, @kinds)}
@@ -657,7 +657,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
             navigate={Routes.workflow_path(@line.workflow_id)}
             data-testid="settings-signal-open-workflow"
           >
-            {gettext("Open \"%{name}\"", name: name(@line.workflow) || gettext("the workflow"))}
+            {gettext("Open \"{$name}\"", name: name(@line.workflow) || gettext("the workflow"))}
           </Components.action_button>
         </:footer>
       </Windows.drawer>
@@ -667,9 +667,14 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPart do
 
   defp kind_sub(kind),
     do:
-      gettext("A kind of trigger · %{workflows} start this way", workflows: workflows(kind.count))
+      gettext("A kind of trigger · {$workflows} start this way", workflows: workflows(kind.count))
 
-  defp workflows(count), do: ngettext("1 workflow", "%{count} workflows", count || 0)
+  defp workflows(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+        count: count || 0
+      )
 
   defp checks do
     [

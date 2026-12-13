@@ -131,7 +131,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
         class="text-[11.5px] font-extrabold text-[#4f4bcc] no-underline"
         data-testid="lane-runs-more"
       >
-        {ngettext("%{count} more not ended", "%{count} more not ended", @runs.more)}
+        {gettext(".input {$count :number}\n.match $count\n* {{{$count} more not ended}}",
+          count: @runs.more
+        )}
       </.link>
     </div>
     """
@@ -155,10 +157,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 {gettext("The lane")}
               </h2>
               <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
-                {ngettext(
-                  "%{count} step. Press a step to see what it does and how it did.",
-                  "%{count} steps. Press a step to see what it does and how it did.",
-                  length(@lane)
+                {gettext(
+                  ".input {$count :number}\n.match $count\none {{{$count} step. Press a step to see what it does and how it did.}}\n* {{{$count} steps. Press a step to see what it does and how it did.}}",
+                  count: length(@lane)
                 )}
               </div>
             </div>
@@ -210,10 +211,10 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                     {step.note}
                   </span>
                   <Components.chip :if={step.round} testid={"lane-round-#{step.id}"}>
-                    {gettext("round %{n}", n: step.round)}
+                    {gettext("round {$n}", n: step.round)}
                   </Components.chip>
                   <Components.chip :if={step.try} testid={"lane-try-#{step.id}"}>
-                    {gettext("try %{n}", n: step.try)}
+                    {gettext("try {$n}", n: step.try)}
                   </Components.chip>
                   <Components.chip :if={step.branches} testid={"lane-branches-#{step.id}"}>
                     {step.branches}
@@ -266,7 +267,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
               <.tile
                 label={gettext("Runs today")}
                 value={@workflow.runs_today || 0}
-                note={gettext("%{n} in all", n: @workflow.run_count || 0)}
+                note={gettext("{$n} in all", n: @workflow.run_count || 0)}
                 testid="activity-today"
               />
               <.tile
@@ -279,7 +280,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 label={gettext("Usual time")}
                 value={Page.ms(@workflow.recent["usual_ms"])}
                 note={
-                  gettext("slowest of 20: %{time}", time: Page.ms(@workflow.recent["slowest_ms"]))
+                  gettext("slowest of 20: {$time}", time: Page.ms(@workflow.recent["slowest_ms"]))
                 }
                 testid="activity-time"
               />
@@ -287,10 +288,9 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 label={gettext("Cost a run")}
                 value={WorkflowParts.cost(@workflow)}
                 note={
-                  ngettext(
-                    "asked a person once",
-                    "asked a person %{count} times",
-                    @workflow.recent["asked"] || 0
+                  gettext(
+                    ".input {$count :number}\n.match $count\none {{asked a person once}}\n* {{asked a person {$count} times}}",
+                    count: @workflow.recent["asked"] || 0
                   )
                 }
                 testid="activity-cost"
@@ -304,7 +304,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
                 :for={{day, index} <- Enum.with_index(activity)}
                 class="flex h-full flex-[1_1_0] flex-col-reverse gap-px"
                 title={
-                  gettext("%{day}: %{runs} runs, %{failed} failed",
+                  gettext("{$day}: {$runs} runs, {$failed} failed",
                     day: day["day"],
                     runs: day["runs"],
                     failed: day["failed"]
@@ -639,12 +639,12 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Overview do
   defp budget_text(nil), do: gettext("no model spend")
 
   defp budget_text(%{used: used, cap: cap}),
-    do: gettext("%{used} of %{cap}", used: Sample.money(used), cap: Sample.money(cap))
+    do: gettext("{$used} of {$cap}", used: Sample.money(used), cap: Sample.money(cap))
 
   defp suite_text(nil), do: gettext("none")
 
   defp suite_text(%{passed: passed, total: total}),
-    do: gettext("%{passed} of %{total}", passed: passed, total: total)
+    do: gettext("{$passed} of {$total}", passed: passed, total: total)
 
   defp suite_class(%{passed: passed, total: total}) when passed < total,
     do: %{bg: "bg-[#fbeef1]", fg: "text-[#a23a52]"}

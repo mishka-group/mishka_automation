@@ -102,6 +102,6 @@ defmodule MishkaAutomation.Hooks.PipeMenu do
 
   defp already(key) do
     {:ok, kind} = Plugins.fetch(:pipe_kinds, key)
-    gettext(~s(This pipe is "%{kind}" already.), kind: kind.info().label)
+    gettext("This pipe is \"{$kind}\" already.", kind: kind.info().label)
   end
 end

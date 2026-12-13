@@ -46,6 +46,7 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Logger
 
@@ -140,8 +141,12 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
         Changeset.get_attribute(changeset, :start_key) || Trigger.main_key()
 
     case Definition.start(definition, key) do
-      %{} = entry -> {:ok, key, entry}
-      nil -> {:error, :start_key, gettext("This workflow has no start %{key}.", key: key)}
+      %{} = entry ->
+        {:ok, key, entry}
+
+      nil ->
+        {:error, :start_key,
+         plain("default", gettext_noop("This workflow has no start {$key}."), key: key)}
     end
   end
 
@@ -255,23 +260,36 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
          true <- outcome in outcomes || {:error, no_outcome(id, outcomes)},
          true <-
            is_map(output) ||
-             {:error, gettext("The stand-in output of %{step} must be a map.", step: id)} do
+             {:error,
+              plain("default", gettext_noop("The stand-in output of {$step} must be a map."),
+                step: id
+              )} do
       {:ok, %{"outcome" => outcome, "output" => output}}
     end
   end
 
   defp stand_in(id, _answer, _definition),
-    do: {:error, gettext("The stand-in of %{step} must give an outcome and an output.", step: id)}
+    do:
+      {:error,
+       plain(
+         "default",
+         gettext_noop("The stand-in of {$step} must give an outcome and an output."),
+         step: id
+       )}
 
   defp given(answer, key), do: Map.get(answer, Atom.to_string(key), Map.get(answer, key))
 
   defp outcomes(step), do: {:ok, Definition.step_type_info(step).outcomes ++ ["error"]}
 
-  defp no_step(id), do: gettext("This workflow has no step %{step} to stand in for.", step: id)
+  defp no_step(id),
+    do:
+      plain("default", gettext_noop("This workflow has no step {$step} to stand in for."),
+        step: id
+      )
 
   defp no_outcome(id, outcomes),
     do:
-      gettext("The stand-in of %{step} must answer one of: %{outcomes}.",
+      plain("default", gettext_noop("The stand-in of {$step} must answer one of: {$outcomes}."),
         step: id,
         outcomes: Enum.join(outcomes, ", ")
       )
@@ -282,8 +300,11 @@ defmodule MishkaAutomation.Resources.Changes.StartRun do
     case missing_type(errors, stored) do
       %{} = step ->
         message =
-          gettext(
-            "Step %{step} uses the step type %{type}, which no installed extension runs. Install it again, or remove the step in the builder.",
+          plain(
+            "default",
+            gettext_noop(
+              "Step {$step} uses the step type {$type}, which no installed extension runs. Install it again, or remove the step in the builder."
+            ),
             step: step["name"] || step["id"],
             type: step["type"]
           )

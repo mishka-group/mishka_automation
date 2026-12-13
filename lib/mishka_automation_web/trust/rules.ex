@@ -117,9 +117,9 @@ defmodule MishkaAutomationWeb.Trust.Rules do
       for %{module: module} <- Plugins.infos(:step_types),
           values = Plugins.values(module),
           is_binary(values.key),
-          do: {gettext("Step type: %{key}", key: values.key), values.key}
+          do: {gettext("Step type: {$key}", key: values.key), values.key}
 
-    tools = for tool <- Tools.all(), do: {gettext("Tool: %{name}", name: tool.name), tool.name}
+    tools = for tool <- Tools.all(), do: {gettext("Tool: {$name}", name: tool.name), tool.name}
 
     Enum.sort(types) ++ Enum.sort(tools)
   end
@@ -166,12 +166,12 @@ defmodule MishkaAutomationWeb.Trust.Rules do
   defp hit(step) do
     workflow = (step.run && step.run.workflow && step.run.workflow.name) || gettext("A workflow")
 
-    {gettext(~s|%{workflow} tried "%{step}" (%{type})|,
+    {gettext("{$workflow} tried \"{$step}\" ({$type})",
        workflow: workflow,
        step: step.step_id,
        type: step.type
      ),
-     gettext("run #%{number} · %{day}",
+     gettext("run \#{$number} · {$day}",
        number: step.run && step.run.number,
        day: When.text(step.inserted_at, step.site_id)
      )}
@@ -214,32 +214,29 @@ defmodule MishkaAutomationWeb.Trust.Rules do
 
   defp month_text(calls, 0, _refused),
     do:
-      ngettext(
-        "1 call this month, none asked a person",
-        "%{n} calls this month, none asked a person",
-        calls,
-        n: number(calls)
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call this month, none asked a person}}\n* {{{$n} calls this month, none asked a person}}",
+        n: number(calls),
+        count: calls
       )
 
   defp month_text(calls, asked, 0),
     do:
-      ngettext(
-        "1 call this month, %{asked} asked a person first",
-        "%{n} calls this month, %{asked} asked a person first",
-        calls,
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call this month, {$asked} asked a person first}}\n* {{{$n} calls this month, {$asked} asked a person first}}",
         n: number(calls),
-        asked: number(asked)
+        asked: number(asked),
+        count: calls
       )
 
   defp month_text(calls, asked, refused),
     do:
-      ngettext(
-        "1 call this month, %{asked} asked a person first, %{refused} refused",
-        "%{n} calls this month, %{asked} asked a person first, %{refused} refused",
-        calls,
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call this month, {$asked} asked a person first, {$refused} refused}}\n* {{{$n} calls this month, {$asked} asked a person first, {$refused} refused}}",
         n: number(calls),
         asked: number(asked),
-        refused: number(refused)
+        refused: number(refused),
+        count: calls
       )
 
   # The step types and tools of each kind, those of a risk class left to their class.

@@ -59,11 +59,11 @@ defmodule MishkaAutomationWeb.Run.Words do
   def progress(_run), do: ""
 
   defp at(:held, _step), do: gettext("waits its turn")
-  defp at(:wait, step), do: gettext("waits at \"%{step}\"", step: step)
-  defp at(:timer, step), do: gettext("waits at \"%{step}\" until its time", step: step)
-  defp at(:stopped, step), do: gettext("stopped at \"%{step}\"", step: step)
-  defp at(:fail, step), do: gettext("failed at \"%{step}\"", step: step)
-  defp at(_running, step), do: gettext("at \"%{step}\"", step: step)
+  defp at(:wait, step), do: gettext("waits at \"{$step}\"", step: step)
+  defp at(:timer, step), do: gettext("waits at \"{$step}\" until its time", step: step)
+  defp at(:stopped, step), do: gettext("stopped at \"{$step}\"", step: step)
+  defp at(:fail, step), do: gettext("failed at \"{$step}\"", step: step)
+  defp at(_running, step), do: gettext("at \"{$step}\"", step: step)
 
   @doc """
   A moment as a head says it: its time when it is today, "09:41", else `day_at/3`; in `zone` when
@@ -94,9 +94,9 @@ defmodule MishkaAutomationWeb.Run.Words do
     time = Calendar.strftime(at, "%H:%M")
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
-      0 -> gettext("today at %{time}", time: time)
-      1 -> gettext("yesterday at %{time}", time: time)
-      _older -> gettext("%{date} at %{time}", date: Calendar.strftime(at, "%-d %b"), time: time)
+      0 -> gettext("today at {$time}", time: time)
+      1 -> gettext("yesterday at {$time}", time: time)
+      _older -> gettext("{$date} at {$time}", date: Calendar.strftime(at, "%-d %b"), time: time)
     end
   end
 
@@ -117,8 +117,8 @@ defmodule MishkaAutomationWeb.Run.Words do
     time = Calendar.strftime(at, "%H:%M")
 
     case Date.diff(DateTime.to_date(now), DateTime.to_date(at)) do
-      0 -> gettext("today %{time}", time: time)
-      1 -> gettext("yesterday %{time}", time: time)
+      0 -> gettext("today {$time}", time: time)
+      1 -> gettext("yesterday {$time}", time: time)
       _older -> Calendar.strftime(at, "%-d %b")
     end
   end
@@ -134,7 +134,7 @@ defmodule MishkaAutomationWeb.Run.Words do
     finish = Map.get(run, :finished_at) || now
 
     case max(DateTime.diff(finish, start, :millisecond), 0) do
-      ms when ms < 1000 -> gettext("%{n} ms", n: ms)
+      ms when ms < 1000 -> gettext("{$n} ms", n: ms)
       ms -> span(div(ms, 1000))
     end
   end

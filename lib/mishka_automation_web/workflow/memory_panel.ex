@@ -302,7 +302,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanel do
     do: gettext("At most at once in memory: the site's limit.")
 
   defp cap_words(cap),
-    do: gettext("At most %{count} at once in memory, on each server.", count: cap)
+    do: gettext("At most {$count} at once in memory, on each server.", count: cap)
 
   defp full_words("spill"), do: gettext("a start past a limit runs durable.")
   defp full_words(_reject), do: gettext("a start past a limit is refused with 429.")

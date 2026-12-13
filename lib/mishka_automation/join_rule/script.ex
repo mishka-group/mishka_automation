@@ -34,6 +34,8 @@ defmodule MishkaAutomation.JoinRule.Script do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.ScriptLanguages
 
   @counts [:total, :needed, :ok, :refused, :failed, :open]
@@ -63,25 +65,33 @@ defmodule MishkaAutomation.JoinRule.Script do
 
       {:error, :unreadable} ->
         {:error,
-         gettext("The Done when expression is not one %{language} expression.",
+         plain(
+           "default",
+           gettext_noop("The Done when expression is not one {$language} expression."),
            language: ScriptLanguages.label(language)
          )}
 
       {:error, :unknown_language} ->
-        {:error, gettext("No script language %{language} is installed.", language: language)}
+        {:error,
+         plain("default", gettext_noop("No script language {$language} is installed."),
+           language: language
+         )}
     end
   end
 
   defp too_long(language) do
     case ScriptLanguages.key(language) == ScriptLanguages.default() do
       true ->
-        gettext(
-          "A Done when expression is at most %{count} characters, with no Lua comment (--).",
+        plain(
+          "default",
+          gettext_noop(
+            "A Done when expression is at most {$count} characters, with no Lua comment (--)."
+          ),
           count: ScriptLanguages.longest(language)
         )
 
       false ->
-        gettext("A Done when expression is at most %{count} characters.",
+        plain("default", gettext_noop("A Done when expression is at most {$count} characters."),
           count: ScriptLanguages.longest(language)
         )
     end

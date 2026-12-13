@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.People.Page do
   """
   @spec saved_text(struct(), String.t(), [map()]) :: String.t()
   def saved_text(%{created?: true, role: role}, _name, _members),
-    do: gettext("The role is given: %{role}.", role: role_name(role))
+    do: gettext("The role is given: {$role}.", role: role_name(role))
 
   def saved_text(%{was_role: was, role: role} = saved, name, members)
       when not is_nil(was) and was != role do
@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.People.Page do
         _unknown -> gettext("the project")
       end
 
-    gettext("Changed %{name} from %{was} to %{role} in %{project}.",
+    gettext("Changed {$name} from {$was} to {$role} in {$project}.",
       name: name,
       was: role_name(was),
       role: role_name(role),
@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.People.Page do
   end
 
   def saved_text(%{role: role}, _name, _members),
-    do: gettext("The role is saved: %{role}.", role: role_name(role))
+    do: gettext("The role is saved: {$role}.", role: role_name(role))
 
   ## The top of People
 
@@ -215,16 +215,16 @@ defmodule MishkaAutomationWeb.People.Page do
 
     case Map.get(askers, card[:asked_by_id]) do
       nil ->
-        gettext("%{workflow} · asks to go up a level", workflow: workflow)
+        gettext("{$workflow} · asks to go up a level", workflow: workflow)
 
       who ->
-        gettext("%{workflow} · go up a level · asked by %{who}", workflow: workflow, who: who)
+        gettext("{$workflow} · go up a level · asked by {$who}", workflow: workflow, who: who)
     end
   end
 
   def card_from(%{look: look} = card, _askers) when is_binary(look),
     do:
-      gettext("%{workflow} · %{look}",
+      gettext("{$workflow} · {$look}",
         workflow: card.workflow || gettext("A workflow"),
         look: look
       )
@@ -232,7 +232,7 @@ defmodule MishkaAutomationWeb.People.Page do
   def card_from(card, _askers) do
     case card.asked_by do
       by when is_binary(by) and by != "" ->
-        gettext("%{workflow} · asked by %{who}",
+        gettext("{$workflow} · asked by {$who}",
           workflow: card.workflow || gettext("A workflow"),
           who: by
         )
@@ -271,7 +271,7 @@ defmodule MishkaAutomationWeb.People.Page do
   defp project_label(project, nil) do
     case site_name(project.site_id) do
       nil -> project.name
-      site -> gettext("%{project} · %{site}", project: project.name, site: site)
+      site -> gettext("{$project} · {$site}", project: project.name, site: site)
     end
   end
 
@@ -365,10 +365,9 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp role_words(%{made: made}, _roles, true),
     do:
-      ngettext(
-        "A master of every site · 1 workflow",
-        "A master of every site · %{count} workflows",
-        made
+      gettext(
+        ".input {$count :number}\n.match $count\none {{A master of every site · 1 workflow}}\n* {{A master of every site · {$count} workflows}}",
+        count: made
       )
 
   defp role_words(%{removed?: true}, _roles, _master?), do: gettext("Removed from Automation")
@@ -379,7 +378,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
   defp role_words(_person, [top | rest], _master?) do
     first =
-      gettext("%{role} in %{project}",
+      gettext("{$role} in {$project}",
         role: role_name(top.role),
         project: top.project || gettext("a project")
       )
@@ -389,7 +388,11 @@ defmodule MishkaAutomationWeb.People.Page do
         first
 
       rest ->
-        ngettext("%{first} · 1 more", "%{first} · %{count} more", length(rest), first: first)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{{$first} · 1 more}}\n* {{{$first} · {$count} more}}",
+          first: first,
+          count: length(rest)
+        )
     end
   end
 
@@ -496,10 +499,9 @@ defmodule MishkaAutomationWeb.People.Page do
 
         n ->
           [
-            ngettext(
-              "Answers the cards of 1 project",
-              "Answers the cards of %{count} projects",
-              n
+            gettext(
+              ".input {$count :number}\n.match $count\none {{Answers the cards of 1 project}}\n* {{Answers the cards of {$count} projects}}",
+              count: n
             )
           ]
       end
@@ -508,7 +510,7 @@ defmodule MishkaAutomationWeb.People.Page do
       for %{raise_to: to} = role <- person.roles,
           is_integer(to),
           do:
-            gettext("Raises %{project} up to level %{n}",
+            gettext("Raises {$project} up to level {$n}",
               project: role.project || gettext("a project"),
               n: to
             )
@@ -669,7 +671,7 @@ defmodule MishkaAutomationWeb.People.Page do
       id: workflow.id,
       name: workflow.name,
       sub:
-        gettext("%{project} · %{starts}",
+        gettext("{$project} · {$starts}",
           project: (workflow.project && workflow.project.name) || gettext("No project"),
           starts: WorkflowParts.starts(workflow)
         ),
@@ -778,8 +780,8 @@ defmodule MishkaAutomationWeb.People.Page do
         id: "card-" <> card.id,
         kind: "card",
         tone: answer_tone(card.answer_kind),
-        text: gettext(~s(Answered "%{title}"), title: card.title || gettext("a decision")),
-        ref: gettext("Card: %{title}", title: card.title || gettext("a decision")),
+        text: gettext("Answered \"{$title}\"", title: card.title || gettext("a decision")),
+        ref: gettext("Card: {$title}", title: card.title || gettext("a decision")),
         note: answer_note(card),
         at: card.answered_at,
         when: when_text(card.answered_at, now),
@@ -803,7 +805,7 @@ defmodule MishkaAutomationWeb.People.Page do
         kind: "change",
         tone: level_tone(entry.kind),
         text: level_text(entry, name),
-        ref: gettext(~s(Level of "%{name}"), name: name),
+        ref: gettext("Level of \"{$name}\"", name: name),
         note: entry.reason,
         at: entry.inserted_at,
         when: when_text(entry.inserted_at, now),
@@ -826,11 +828,11 @@ defmodule MishkaAutomationWeb.People.Page do
         kind: "change",
         tone: :info,
         text:
-          gettext(~s(Published v%{n} of "%{name}"),
+          gettext("Published v{$n} of \"{$name}\"",
             n: version.number,
             name: (version.workflow && version.workflow.name) || gettext("a workflow")
           ),
-        ref: gettext("Version %{n}", n: version.number),
+        ref: gettext("Version {$n}", n: version.number),
         note: version.note,
         at: version.published_at,
         when: when_text(version.published_at, now),
@@ -853,11 +855,11 @@ defmodule MishkaAutomationWeb.People.Page do
         kind: "run",
         tone: run_tone(run.state),
         text:
-          gettext(~s(Started run #%{n} of "%{name}"),
+          gettext("Started run \#{$n} of \"{$name}\"",
             n: run.number,
             name: (run.workflow && run.workflow.name) || gettext("a workflow")
           ),
-        ref: gettext("Run #%{n}", n: run.number),
+        ref: gettext("Run \#{$n}", n: run.number),
         note: run.sandbox && gettext("In the sandbox"),
         at: run.inserted_at,
         when: when_text(run.inserted_at, now),
@@ -882,7 +884,7 @@ defmodule MishkaAutomationWeb.People.Page do
 
     case card.waited_seconds do
       nil -> words
-      seconds -> gettext("%{words} after %{time}", words: words, time: duration(seconds))
+      seconds -> gettext("{$words} after {$time}", words: words, time: duration(seconds))
     end
   end
 
@@ -891,15 +893,15 @@ defmodule MishkaAutomationWeb.People.Page do
   defp level_tone(_other), do: :mute
 
   defp level_text(%{kind: :raised, from: from, level: level}, name),
-    do: gettext(~s(Raised "%{name}" from %{from} to %{to}), name: name, from: from, to: level)
+    do: gettext("Raised \"{$name}\" from {$from} to {$to}", name: name, from: from, to: level)
 
   defp level_text(%{kind: :dropped, from: from, level: level}, name),
-    do: gettext(~s(Lowered "%{name}" from %{from} to %{to}), name: name, from: from, to: level)
+    do: gettext("Lowered \"{$name}\" from {$from} to {$to}", name: name, from: from, to: level)
 
   defp level_text(%{kind: :refused, level: level}, name),
-    do: gettext(~s(Refused to raise "%{name}" to %{n}), name: name, n: level)
+    do: gettext("Refused to raise \"{$name}\" to {$n}", name: name, n: level)
 
-  defp level_text(_undone, name), do: gettext(~s(Took back an answer on "%{name}"), name: name)
+  defp level_text(_undone, name), do: gettext("Took back an answer on \"{$name}\"", name: name)
 
   defp run_tone(:failed), do: :bad
   defp run_tone(state) when state in [:running, :queued, :held], do: :info

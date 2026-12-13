@@ -26,6 +26,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   one (`remove_start/2`), naming first the lines that meet into it (`meeting/2`).
   """
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Settings.Defaults
   alias MishkaAutomation.Workflow.{Draft, Trigger}
@@ -194,10 +195,10 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   defp set_words(node, document, type) do
     case main?(node) do
       true ->
-        gettext("The workflow starts: %{how}", how: label(type))
+        gettext("The workflow starts: {$how}", how: label(type))
 
       false ->
-        gettext(~s("%{start}" starts: %{how}),
+        gettext("\"{$start}\" starts: {$how}",
           start: start_name(document, node),
           how: label(type)
         )
@@ -269,10 +270,9 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
 
       false ->
         {:error,
-         ngettext(
-           "This site allows one start in a workflow.",
-           "This site allows at most %{count} starts in a workflow. Remove one to add another.",
-           max
+         gettext(
+           ".input {$count :number}\n.match $count\none {{This site allows one start in a workflow.}}\n* {{This site allows at most {$count} starts in a workflow. Remove one to add another.}}",
+           count: max
          )}
     end
   end
@@ -292,7 +292,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
         "kind" => "add_container",
         "item" => %{
           "id" => group,
-          "label" => gettext("Start %{n}", n: n),
+          "label" => plain("default", gettext_noop("Start {$n}"), n: n),
           "badge" => Document.mode_label("in_order"),
           "x" => x,
           "y" => y,
@@ -389,7 +389,7 @@ defmodule MishkaAutomationWeb.Builder.TriggerPart do
   end
 
   defp removed_words(document, node),
-    do: gettext(~s(Removed the start "%{start}"), start: start_name(document, node))
+    do: gettext("Removed the start \"{$start}\"", start: start_name(document, node))
 
   @doc """
   The names of the other starts whose lines meet into the line of the start `id` (a pipe that

@@ -28,6 +28,8 @@ defmodule MishkaAutomation.Engine.Advance do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Engine.{Branches, Data, Lines, Walk}
   alias MishkaAutomation.Workflow.Definition
 
@@ -111,7 +113,7 @@ defmodule MishkaAutomation.Engine.Advance do
 
   defp step_of(definition, step_id) do
     case Enum.find(Definition.dump(definition)["steps"], &(&1["id"] == step_id)) do
-      nil -> {:error, gettext("The run has no step %{id}.", id: step_id)}
+      nil -> {:error, plain("default", gettext_noop("The run has no step {$id}."), id: step_id)}
       step -> {:ok, step}
     end
   end
@@ -156,7 +158,12 @@ defmodule MishkaAutomation.Engine.Advance do
 
   @impl Walk
   def check(%{steps_done: done, limits: %{max_steps: max}} = state) when done >= max,
-    do: {:stop, Walk.fail(state, gettext("The run reached its limit of %{max} steps.", max: max))}
+    do:
+      {:stop,
+       Walk.fail(
+         state,
+         plain("default", gettext_noop("The run reached its limit of {$max} steps."), max: max)
+       )}
 
   def check(_state), do: :go
 

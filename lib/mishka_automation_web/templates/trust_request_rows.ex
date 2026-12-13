@@ -275,7 +275,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
             value={to_string(from)}
             on?={@move == to_string(from)}
             count={count(@move_counts, to_string(from))}
-            title={gettext("Keep the list to the requests from level %{n}", n: from)}
+            title={gettext("Keep the list to the requests from level {$n}", n: from)}
             testid={"trust-by-move-#{from}"}
           >
             <Cells.move_chips from={from} to={from + 1} />
@@ -405,7 +405,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
         data-role="gervaz-row-button"
         class="absolute inset-0 z-0 cursor-pointer rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#5b57d6]"
       >
-        <span class="sr-only">{gettext("Open the request of %{name}", name: @request.name)}</span>
+        <span class="sr-only">{gettext("Open the request of {$name}", name: @request.name)}</span>
       </button>
       <span class="pointer-events-none relative flex min-w-0 flex-col gap-0.5 min-[641px]:max-[980px]:col-span-full">
         <span

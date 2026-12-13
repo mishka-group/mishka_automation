@@ -65,7 +65,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
     <div data-testid="run-panel" data-panel={@kind}>
       <.panel_box :if={@kind == :running} tone={:info} icon="play">
         <:title>
-          {gettext("Step %{n} of %{total}: %{step}",
+          {gettext("Step {$n} of {$total}: {$step}",
             n: min(@run.steps_done + 1, max(@run.steps_total, 1)),
             total: @run.steps_total,
             step: @at_name
@@ -90,7 +90,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
       <.panel_box :if={@kind == :waiting} tone={:warn} icon="user">
         <:title>
-          {gettext("Waiting for a person: %{step}", step: Helpers.lower_first(@at_name))}
+          {gettext("Waiting for a person: {$step}", step: Helpers.lower_first(@at_name))}
         </:title>
         <div :if={@card} class="mt-1" data-testid="run-card">
           <div class="text-[13px] font-bold text-[#17161a]">{card_title(@card)}</div>
@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
               :if={@card.until}
               id={"run-card-left-" <> @card.id}
               until={@card.until}
-              text={gettext("%{left} left.", left: "%{left}")}
+              text={gettext("{$left} left.", left: "%{left}")}
             />
           </div>
         </div>
@@ -152,7 +152,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
       <.panel_box :if={@kind == :timer} tone={:info} icon="clock">
         <:title>
-          {gettext("Waits until its time: %{step}", step: Helpers.lower_first(@at_name))}
+          {gettext("Waits until its time: {$step}", step: Helpers.lower_first(@at_name))}
         </:title>
         <div class="mt-1 text-[12px] font-semibold" data-testid="run-timer">
           {gettext("It goes on by itself in")}
@@ -167,10 +167,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <.panel_box :if={@kind == :failed} tone={:bad} icon="warn">
         <:title>
           {(@at_name == "" && gettext("It failed")) ||
-            gettext("Failed at \"%{step}\"", step: @at_name)}
+            gettext("Failed at \"{$step}\"", step: @at_name)}
         </:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium">
-          {gettext("%{error}. The steps before it are kept, so a new run can start from here.",
+          {gettext("{$error}. The steps before it are kept, so a new run can start from here.",
             error: String.trim_trailing(Errors.readable(@run.error) || gettext("It stopped"), ".")
           )}
         </p>
@@ -250,13 +250,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
       </.panel_box>
 
       <.panel_box :if={@kind == :stopped} tone={:mute} icon="pause">
-        <:title>{gettext("Stopped at \"%{step}\"", step: @at_name)}</:title>
+        <:title>{gettext("Stopped at \"{$step}\"", step: @at_name)}</:title>
         <p class="m-0 mt-1 text-[12.5px] font-medium" data-testid="run-stopped-text">
-          {gettext("%{reason} %{ago}. What ran before is kept, and nothing after it happened.",
+          {gettext("{$reason} {$ago}. What ran before is kept, and nothing after it happened.",
             reason: stopped_why(@run, @user),
             ago: Page.ago(@run.finished_at)
           )}
-          <span :if={@run.error}>{gettext("Why: %{reason}", reason: Errors.readable(@run.error))}</span>
+          <span :if={@run.error}>{gettext("Why: {$reason}", reason: Errors.readable(@run.error))}</span>
         </p>
         <:actions :if={@may.run}>
           <Components.action_button icon="play" phx-click="run_again" data-testid="run-again-panel">
@@ -340,17 +340,16 @@ defmodule MishkaAutomationWeb.Run.Parts do
 
   defp finished_title(%{newer_count: count}) when is_integer(count) and count > 0,
     do:
-      ngettext(
-        "Finished well. %{count} newer run started since.",
-        "Finished well. %{count} newer runs started since.",
-        count
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Finished well. {$count} newer run started since.}}\n* {{Finished well. {$count} newer runs started since.}}",
+        count: count
       )
 
   defp finished_title(%{finished_at: at}),
-    do: gettext("Finished well %{ago}", ago: Page.ago(at))
+    do: gettext("Finished well {$ago}", ago: Page.ago(at))
 
   defp finished_text(run, lane) do
-    gettext("It took %{took} and cost %{cost}. %{asked}",
+    gettext("It took {$took} and cost {$cost}. {$asked}",
       took: Page.took_all(run),
       cost: Sample.run_budget(lane).spent,
       asked: Page.asked_text(run)
@@ -365,7 +364,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def held_text(%{held_for: :site, site_id: site_id}),
     do:
       gettext(
-        "This site runs at most %{count} at once (Settings, Limits). This run starts by itself when one of them ends, oldest first.",
+        "This site runs at most {$count} at once (Settings, Limits). This run starts by itself when one of them ends, oldest first.",
         count: MishkaAutomation.Settings.Defaults.at_once(site_id)
       )
 
@@ -381,7 +380,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
     do: gettext("You stopped it")
 
   def stopped_why(%{stopped_by: %{email: email} = person}, _user) when not is_nil(email),
-    do: gettext("Stopped by %{name}", name: MishkaAutomation.People.display(person))
+    do: gettext("Stopped by {$name}", name: MishkaAutomation.People.display(person))
 
   def stopped_why(_run, _user), do: gettext("It was stopped")
 
@@ -418,7 +417,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
       <Components.kind_tile kind={@kind} size={38} />
       <div class="min-w-0 flex-[1_1_240px]">
         <div class="text-[11px] font-bold uppercase tracking-[0.08em] text-[#6f6d68]">
-          {gettext("Step %{n} of %{total}", n: @step.number, total: @total)}
+          {gettext("Step {$n} of {$total}", n: @step.number, total: @total)}
           <span :if={!@picked}>· {gettext("follows the run")}</span>
           <span :if={@picked}>· {gettext("you picked this step")}</span>
         </div>
@@ -523,7 +522,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
         data-testid="run-log-working"
       >
         <span class="size-3 animate-spin rounded-full border-2 border-[#dcdaf7] border-t-[#6d69e6]" />
-        {gettext("working on \"%{step}\"", step: @record.step.name)}<span class="mk-caret">▍</span>
+        {gettext("working on \"{$step}\"", step: @record.step.name)}<span class="mk-caret">▍</span>
       </div>
     </div>
     """
@@ -548,10 +547,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
   def dot(_kind), do: "bg-[#a8a5a0]"
 
   defp line_meta(%{meta: %{"attempt" => attempt}}) when is_integer(attempt) and attempt > 1,
-    do: gettext("try %{n}", n: attempt)
+    do: gettext("try {$n}", n: attempt)
 
   defp line_meta(%{meta: %{"visit" => visit}}) when is_integer(visit) and visit > 1,
-    do: gettext("round %{n}", n: visit)
+    do: gettext("round {$n}", n: visit)
 
   defp line_meta(%{meta: %{"ms" => ms}}) when is_integer(ms), do: Page.ms(ms)
   defp line_meta(%{meta: %{"real" => false}}), do: gettext("recorded, not done")
@@ -564,13 +563,13 @@ defmodule MishkaAutomationWeb.Run.Parts do
   defp would(%{step_run: step_run, name: name}) do
     case stand_in?(step_run) do
       true ->
-        gettext("\"%{step}\" answered its stand-in: %{outcome}",
+        gettext("\"{$step}\" answered its stand-in: {$outcome}",
           step: name,
           outcome: step_run.outcome
         )
 
       false ->
-        gettext("\"%{step}\" would have run: recorded, not done", step: name)
+        gettext("\"{$step}\" would have run: recorded, not done", step: name)
     end
   end
 
@@ -715,7 +714,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
     timeout =
       case step["timeout_seconds"] || step["timeout"] do
         nil -> []
-        seconds -> [{gettext("Time limit"), gettext("%{n} s", n: seconds)}]
+        seconds -> [{gettext("Time limit"), gettext("{$n} s", n: seconds)}]
       end
 
     setting_rows(step["type"], settings, context) ++ retry ++ timeout
@@ -860,10 +859,10 @@ defmodule MishkaAutomationWeb.Run.Parts do
                 {name(@names, row.step_id)}
               </span>
               <Components.chip :if={row.visit > 1} testid="run-step-round">
-                {gettext("round %{n}", n: row.visit)}
+                {gettext("round {$n}", n: row.visit)}
               </Components.chip>
               <Components.chip :if={row.attempt > 1} testid="run-step-try">
-                {gettext("try %{n}", n: row.attempt)}
+                {gettext("try {$n}", n: row.attempt)}
               </Components.chip>
             </span>
             <span class="text-[12px] font-medium text-[#3a382f]">
@@ -975,7 +974,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
   # A person's answer comes first, so a sandbox approval reads "Approved (sandbox)".
   defp result(%{state: :succeeded} = row, _newest?) do
     case {Page.answer(row), Map.get(row, :recorded) == true} do
-      {%{label: label}, true} -> gettext("%{answer} (sandbox)", answer: label)
+      {%{label: label}, true} -> gettext("{$answer} (sandbox)", answer: label)
       {%{label: label}, false} -> label
       {nil, true} -> gettext("Recorded, not done")
       {nil, false} -> gettext("Handed on its result")
@@ -1045,8 +1044,8 @@ defmodule MishkaAutomationWeb.Run.Parts do
           "mt-1.5 flex justify-between text-[11px] text-[#6f6d68]",
           Components.mono_font()
         ]}>
-          <span data-testid="run-budget-spent">{gettext("%{spent} spent", spent: @budget.spent)}</span>
-          <span>{gettext("stops at %{cap}", cap: @budget.cap)}</span>
+          <span data-testid="run-budget-spent">{gettext("{$spent} spent", spent: @budget.spent)}</span>
+          <span>{gettext("stops at {$cap}", cap: @budget.cap)}</span>
         </div>
       </div>
       <div
@@ -1088,7 +1087,7 @@ defmodule MishkaAutomationWeb.Run.Parts do
           {gettext("Journal")}
         </h2>
         <span class="text-[11px] font-medium text-[#a9a6c9]" data-testid="run-journal-zone">
-          {gettext("Times in %{zone}", zone: @zone)}
+          {gettext("Times in {$zone}", zone: @zone)}
         </span>
         <button
           type="button"

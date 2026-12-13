@@ -173,7 +173,7 @@ defmodule MishkaAutomationWeb.Design do
   @spec level(1..4) :: entry()
   def level(1) do
     %{
-      label: gettext("Level %{n}", n: 1),
+      label: gettext("Level {$n}", n: 1),
       rule: gettext("Asks every time"),
       text: gettext("Every step waits for a person."),
       bg: "bg-[#f6efe1]",
@@ -185,7 +185,7 @@ defmodule MishkaAutomationWeb.Design do
 
   def level(2) do
     %{
-      label: gettext("Level %{n}", n: 2),
+      label: gettext("Level {$n}", n: 2),
       rule: gettext("Asks before outside actions"),
       text:
         gettext(
@@ -200,7 +200,7 @@ defmodule MishkaAutomationWeb.Design do
 
   def level(3) do
     %{
-      label: gettext("Level %{n}", n: 3),
+      label: gettext("Level {$n}", n: 3),
       rule: gettext("Asks only when unsure"),
       text: gettext("Waits only on low confidence, a risky path or a failed check."),
       bg: "bg-[#eeedfb]",
@@ -212,7 +212,7 @@ defmodule MishkaAutomationWeb.Design do
 
   def level(4) do
     %{
-      label: gettext("Level %{n}", n: 4),
+      label: gettext("Level {$n}", n: 4),
       rule: gettext("Runs alone, reports after"),
       text: gettext("Runs on its own and reports after. Risk classes still wait for a person."),
       bg: "bg-[#17161a]",

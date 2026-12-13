@@ -27,6 +27,8 @@ defmodule MishkaAutomation.StepType.Condition do
     outcomes: ["true", "false"],
     settings: MishkaAutomation.StepType.Condition.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Logger
 
   alias MishkaAutomation.ScriptLanguages
@@ -170,22 +172,29 @@ defmodule MishkaAutomation.StepType.Condition do
 
   defp failed(:off, _script, language),
     do:
-      gettext("%{language} is not on for this site: a master turns it on.",
+      plain("default", gettext_noop("{$language} is not on for this site: a master turns it on."),
         language: ScriptLanguages.label(language)
       )
 
   defp failed(:empty, _script, language),
-    do: gettext("The %{language} expression is empty.", language: ScriptLanguages.label(language))
+    do:
+      plain("default", gettext_noop("The {$language} expression is empty."),
+        language: ScriptLanguages.label(language)
+      )
 
   defp failed(:too_long, _script, language) do
     case ScriptLanguages.key(language) == ScriptLanguages.default() do
       true ->
-        gettext("A Lua expression is at most %{count} characters, with no Lua comment (--).",
+        plain(
+          "default",
+          gettext_noop(
+            "A Lua expression is at most {$count} characters, with no Lua comment (--)."
+          ),
           count: ScriptLanguages.longest(language)
         )
 
       false ->
-        gettext("A %{language} expression is at most %{count} characters.",
+        plain("default", gettext_noop("A {$language} expression is at most {$count} characters."),
           language: ScriptLanguages.label(language),
           count: ScriptLanguages.longest(language)
         )
@@ -194,15 +203,23 @@ defmodule MishkaAutomation.StepType.Condition do
 
   defp failed(:unreadable, _script, language),
     do:
-      gettext("The %{language} expression is not one %{language} expression.",
+      plain(
+        "default",
+        gettext_noop("The {$language} expression is not one {$language} expression."),
         language: ScriptLanguages.label(language)
       )
 
   defp failed(:unknown_language, _script, language),
-    do: gettext("No script language %{language} is installed.", language: language)
+    do:
+      plain("default", gettext_noop("No script language {$language} is installed."),
+        language: language
+      )
 
   defp failed(:no_expression, _script, language),
-    do: gettext("%{language} runs no expression.", language: ScriptLanguages.label(language))
+    do:
+      plain("default", gettext_noop("{$language} runs no expression."),
+        language: ScriptLanguages.label(language)
+      )
 
   defp failed(%{message: message} = failure, _script, _language)
        when is_binary(message) and not is_exception(failure),
@@ -214,13 +231,17 @@ defmodule MishkaAutomation.StepType.Condition do
 
     case ScriptLanguages.refused_calls(language, script) do
       {:ok, [%{call: call} | _rest]} ->
-        gettext("The %{language} expression calls %{call}, which it may not call.",
+        plain(
+          "default",
+          gettext_noop("The {$language} expression calls {$call}, which it may not call."),
           language: words,
           call: call
         )
 
       _none ->
-        gettext("The %{language} expression could not run.", language: words)
+        plain("default", gettext_noop("The {$language} expression could not run."),
+          language: words
+        )
     end
   end
 

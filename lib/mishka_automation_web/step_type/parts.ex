@@ -98,10 +98,9 @@ defmodule MishkaAutomationWeb.StepType.Parts do
         )}
       </span>
       <span :if={(@record.used_by || 0) > 0} class="block font-medium">
-        {ngettext(
-          "1 workflow uses it and cannot publish a new version. Nothing crashes: its live version keeps running, and the step shows in rose in the builder.",
-          "%{count} workflows use it and cannot publish a new version. Nothing crashes: their live versions keep running, and the step shows in rose in the builder.",
-          @record.used_by || 0
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{1 workflow uses it and cannot publish a new version. Nothing crashes: its live version keeps running, and the step shows in rose in the builder.}}\n* {{{$count} workflows use it and cannot publish a new version. Nothing crashes: their live versions keep running, and the step shows in rose in the builder.}}",
+          count: @record.used_by || 0
         )}
       </span>
       <:actions :if={package(@record.key)}>
@@ -127,7 +126,7 @@ defmodule MishkaAutomationWeb.StepType.Parts do
         )}
       </span>
       <span :if={@record.switch && @record.switch.reason} class="block font-medium">
-        {gettext("Why: %{reason}", reason: @record.switch.reason)}
+        {gettext("Why: {$reason}", reason: @record.switch.reason)}
       </span>
       <:actions :if={@may_switch}>
         <Components.action_button
@@ -160,7 +159,11 @@ defmodule MishkaAutomationWeb.StepType.Parts do
         compact
         label={gettext("Used by")}
         value={@record.used_by || 0}
-        note={ngettext("workflow", "workflows", @record.used_by || 0)}
+        note={
+          gettext(".input {$count :number}\n.match $count\none {{workflow}}\n* {{workflows}}",
+            count: @record.used_by || 0
+          )
+        }
         testid="step-type-used-by"
       />
       <Frame.stat
@@ -194,8 +197,8 @@ defmodule MishkaAutomationWeb.StepType.Parts do
 
   defp usual(%Record{missing?: true}, _ms), do: gettext("n/a")
   defp usual(_record, nil), do: gettext("n/a")
-  defp usual(_record, ms) when ms < 1000, do: gettext("%{ms} ms", ms: ms)
-  defp usual(_record, ms), do: gettext("%{s} s", s: Float.round(ms / 1000, 1))
+  defp usual(_record, ms) when ms < 1000, do: gettext("{$ms} ms", ms: ms)
+  defp usual(_record, ms), do: gettext("{$s} s", s: Float.round(ms / 1000, 1))
 
   defp failed(%Record{missing?: true}, _share), do: gettext("n/a")
   defp failed(_record, nil), do: gettext("n/a")

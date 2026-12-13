@@ -386,7 +386,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       <UIAdapter.drawer
         id="hub-key-drawer"
         title={
-          (@new_key && gettext(~s(The key "%{name}"), name: @new_key.name)) || gettext("The key")
+          (@new_key && gettext("The key \"{$name}\"", name: @new_key.name)) || gettext("The key")
         }
         sub={gettext("Shown once. Copy it now.")}
         icon="key"
@@ -611,10 +611,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           {@group.summary}
           {(@group.mode == :search &&
               gettext(
-                "A client that connects here gets a few fixed tools (find, describe, call) and searches the %{count} by words.",
+                "A client that connects here gets a few fixed tools (find, describe, call) and searches the {$count} by words.",
                 count: @group.tools
               )) ||
-            gettext("A client that connects here gets the full list of its %{count} tools.",
+            gettext("A client that connects here gets the full list of its {$count} tools.",
               count: @group.tools
             )}
         </p>
@@ -622,7 +622,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       <Components.drawer_section title={gettext("What the list costs a model")}>
         <Components.drawer_rows rows={[
           {gettext("Tokens for the tool list, estimated"), to_string(@group.tokens)},
-          {gettext("Share of a %{count}-token window", count: Facts.context()), "#{@group.share}%"},
+          {gettext("Share of a {$count}-token window", count: Facts.context()), "#{@group.share}%"},
           {gettext("Sent"),
            (@group.mode == :search && gettext("once, and it never grows")) ||
              gettext("with every request of the agent")}
@@ -687,7 +687,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     <div class="flex flex-col gap-4" data-testid={"hub-drawer-" <> @more.key}>
       <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">{@more.text}</p>
       <Components.drawer_note :if={@more[:issue]} tone={:info}>
-        {gettext("Planned in issue #%{number}.", number: @more.issue)}
+        {gettext("Planned in issue \#{$number}.", number: @more.issue)}
         <a
           href={Sections.issue(@more.issue)}
           target="_blank"
@@ -752,7 +752,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       group ->
         %{
           title: group.label,
-          sub: ngettext("1 tool", "%{count} tools", group.tools),
+          sub:
+            gettext(
+              ".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+              count: group.tools
+            ),
           icon: "layers",
           copy: Facts.address(origin || "", group.path)
         }

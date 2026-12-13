@@ -409,7 +409,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp cap_done(nil), do: gettext("It runs at most the site's limit at once in memory.")
 
   defp cap_done(cap),
-    do: gettext("It runs at most %{count} at once in memory, on each server.", count: cap)
+    do: gettext("It runs at most {$count} at once in memory, on each server.", count: cap)
 
   # A press of the state already kept (a window left open in another tab after the state
   # changed) writes nothing.
@@ -501,7 +501,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp site_question("paused", site_id),
     do: [
-      title: gettext("Pause memory runs on %{site}?", site: site_name(site_id)),
+      title: gettext("Pause memory runs on {$site}?", site: site_name(site_id)),
       body:
         gettext(
           "New memory starts are refused: a webhook answers 503 and its caller tries again later. Runs in flight finish. A reason, when you give one, is kept in the activity log."
@@ -516,7 +516,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp site_question("durable", site_id),
     do: [
-      title: gettext("Move %{site}'s memory runs to durable runs?", site: site_name(site_id)),
+      title: gettext("Move {$site}'s memory runs to durable runs?", site: site_name(site_id)),
       body:
         gettext(
           "New starts run as durable runs: each one is written down and can wait, retry and be traced, but answers slower. Runs in flight finish in memory."
@@ -531,7 +531,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp site_question("on", site_id),
     do: [
-      title: gettext("Turn memory runs on again on %{site}?", site: site_name(site_id)),
+      title: gettext("Turn memory runs on again on {$site}?", site: site_name(site_id)),
       body: gettext("New starts run in memory again, each workflow as its own state says."),
       tone: :info,
       confirm_label: gettext("Turn on again"),
@@ -540,7 +540,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp site_question("cancelled", site_id),
     do: [
-      title: gettext("Stop every memory run in flight on %{site}?", site: site_name(site_id)),
+      title: gettext("Stop every memory run in flight on {$site}?", site: site_name(site_id)),
       body:
         gettext(
           "Every run in flight on every node stops now, and nothing of it is kept: it cannot be undone. New starts are taken as before."
@@ -552,7 +552,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp row_question("paused", workflow),
     do: [
-      title: gettext("Pause memory runs of %{workflow}?", workflow: workflow.name),
+      title: gettext("Pause memory runs of {$workflow}?", workflow: workflow.name),
       body:
         gettext(
           "Its new starts are refused (a webhook answers 503); its runs in flight finish. The workflow itself stays live."
@@ -564,7 +564,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp row_question("durable", workflow),
     do: [
-      title: gettext("Move %{workflow} to durable runs?", workflow: workflow.name),
+      title: gettext("Move {$workflow} to durable runs?", workflow: workflow.name),
       body:
         gettext(
           "Its new starts run as durable runs, written down and traced; its runs in flight finish in memory."
@@ -579,7 +579,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp row_question("on", workflow),
     do: [
-      title: gettext("Run %{workflow} in memory again?", workflow: workflow.name),
+      title: gettext("Run {$workflow} in memory again?", workflow: workflow.name),
       body: gettext("Its new starts run in memory again."),
       tone: :info,
       confirm_label: gettext("Turn on again"),
@@ -588,7 +588,7 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp row_question("cancelled", workflow),
     do: [
-      title: gettext("Stop %{workflow}'s memory runs in flight?", workflow: workflow.name),
+      title: gettext("Stop {$workflow}'s memory runs in flight?", workflow: workflow.name),
       body:
         gettext(
           "Every run of it in flight on every node stops now, and nothing of it is kept: it cannot be undone. New starts are taken as before."
@@ -609,27 +609,30 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp site_done(:cancelled, action), do: stopped(Node.list(), action.count || 0)
 
   defp stopped([], count),
-    do: ngettext("Stopped 1 memory run.", "Stopped %{count} memory runs.", count)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Stopped 1 memory run.}}\n* {{Stopped {$count} memory runs.}}",
+        count: count
+      )
 
   defp stopped(_nodes, count),
     do:
-      ngettext(
-        "Stopped 1 memory run on this node; the other nodes stop theirs now.",
-        "Stopped %{count} memory runs on this node; the other nodes stop theirs now.",
-        count
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Stopped 1 memory run on this node; the other nodes stop theirs now.}}\n* {{Stopped {$count} memory runs on this node; the other nodes stop theirs now.}}",
+        count: count
       )
 
   defp row_done(:paused, workflow),
-    do: gettext("Memory runs of %{workflow} are paused.", workflow: workflow.name)
+    do: gettext("Memory runs of {$workflow} are paused.", workflow: workflow.name)
 
   defp row_done(:durable, workflow),
-    do: gettext("%{workflow} runs durable now.", workflow: workflow.name)
+    do: gettext("{$workflow} runs durable now.", workflow: workflow.name)
 
   defp row_done(:on, workflow),
-    do: gettext("%{workflow} runs in memory again.", workflow: workflow.name)
+    do: gettext("{$workflow} runs in memory again.", workflow: workflow.name)
 
   defp row_done(:cancelled, workflow),
-    do: gettext("%{workflow}'s memory runs in flight are stopping.", workflow: workflow.name)
+    do: gettext("{$workflow}'s memory runs in flight are stopping.", workflow: workflow.name)
 
   ## The part
 
@@ -869,11 +872,11 @@ defmodule MishkaAutomationWeb.Control.Memory do
 
   defp merged(counts), do: Enum.reduce(counts, %{}, &Map.merge(&2, &1, fn _k, a, b -> a + b end))
 
-  defp ended_note(%{p50: nil} = vitals), do: gettext("%{count} failed", count: vitals.failed)
+  defp ended_note(%{p50: nil} = vitals), do: gettext("{$count} failed", count: vitals.failed)
 
   defp ended_note(vitals),
     do:
-      gettext("%{count} failed · p50 %{p50} · p99 %{p99}",
+      gettext("{$count} failed · p50 {$p50} · p99 {$p99}",
         count: vitals.failed,
         p50: MemoryNumbers.time(vitals.p50),
         p99: MemoryNumbers.time(vitals.p99)
@@ -882,10 +885,10 @@ defmodule MishkaAutomationWeb.Control.Memory do
   defp sum(counts, keys),
     do: Enum.sum(for one <- counts, key <- keys, do: Map.get(one, key, 0))
 
-  defp cap_note(cap, 1), do: gettext("of %{cap} at once", cap: cap)
+  defp cap_note(cap, 1), do: gettext("of {$cap} at once", cap: cap)
 
   defp cap_note(cap, nodes),
-    do: gettext("of %{cap} at once on each of %{nodes} nodes", cap: cap, nodes: nodes)
+    do: gettext("of {$cap} at once on each of {$nodes} nodes", cap: cap, nodes: nodes)
 
   defp state(%{site_id: nil}), do: nil
   defp state(memory), do: Map.get(memory.states, memory.site_id, :on)

@@ -208,8 +208,8 @@ defmodule MishkaAutomationWeb.Builder.Nodes do
 
     [
       summary,
-      inside && gettext("Runs as one step of %{group}.", group: inside),
-      rules != "" && gettext("Its rules: %{rules}.", rules: rules)
+      inside && gettext("Runs as one step of {$group}.", group: inside),
+      rules != "" && gettext("Its rules: {$rules}.", rules: rules)
     ]
     |> Enum.reject(&(&1 in [nil, false]))
     |> Enum.join(" ")

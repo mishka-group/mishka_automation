@@ -914,7 +914,7 @@ defmodule MishkaAutomation.Dev.DesignSamples do
       event
       |> changes(ids, run_id, shift, labels)
       |> Map.merge(%{
-        message: gettext("Run started by %{who}", who: who),
+        message: gettext("Run started by {$who}", who: who),
         meta: Map.put(event.meta, "started_by_kind", Atom.to_string(kind))
       })
     )

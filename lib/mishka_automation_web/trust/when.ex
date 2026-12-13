@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Trust.When do
 
     cond do
       DateTime.to_date(local) == DateTime.to_date(today) ->
-        gettext("today %{time}", time: Calendar.strftime(local, "%H:%M"))
+        gettext("today {$time}", time: Calendar.strftime(local, "%H:%M"))
 
       local.year == today.year ->
         Calendar.strftime(local, "%-d %b %H:%M")

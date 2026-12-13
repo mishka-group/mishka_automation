@@ -315,7 +315,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp replaced_tone(_passed_or_untested), do: :ok
 
   defp replaced_why(%{outcome: :refused, status: status}),
-    do: gettext("The service answered %{status} and does not take this secret.", status: status)
+    do: gettext("The service answered {$status} and does not take this secret.", status: status)
 
   defp replaced_why(test), do: tested_text(test)
 
@@ -326,12 +326,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp tested_text(%{outcome: :answered, status: nil, message: message}), do: message
 
   defp tested_text(%{outcome: :answered, ms: ms, status: status}),
-    do: gettext("The test passed. It answered %{status} in %{ms} ms.", status: status, ms: ms)
+    do: gettext("The test passed. It answered {$status} in {$ms} ms.", status: status, ms: ms)
 
   defp tested_text(%{outcome: :refused, message: message}), do: message
 
   defp tested_text(%{message: message}),
-    do: gettext("Nothing came back: %{why}", why: message)
+    do: gettext("Nothing came back: {$why}", why: message)
 
   defp refused_text(%Ash.Error.Invalid{errors: [%{message: message} | _rest]})
        when is_binary(message),
@@ -399,10 +399,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     %{connection: connection, used: used} = socket.assigns
 
     confirm = [
-      title: gettext(~s(Pause "%{name}"?), name: to_string(connection.name)),
+      title: gettext("Pause \"{$name}\"?", name: to_string(connection.name)),
       body:
         gettext(
-          "No step and no bot can use it until you resume it. %{used} workflows use it: each one waits at its step and asks a person. The secret stays sealed, nothing is deleted.",
+          "No step and no bot can use it until you resume it. {$used} workflows use it: each one waits at its step and asks a person. The secret stays sealed, nothing is deleted.",
           used: used.count
         ),
       tone: :warn,
@@ -425,10 +425,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     %{connection: connection, used: used} = socket.assigns
 
     confirm = [
-      title: gettext(~s(Remove "%{name}"?), name: to_string(connection.name)),
+      title: gettext("Remove \"{$name}\"?", name: to_string(connection.name)),
       body:
         gettext(
-          "Its secret is destroyed and cannot be brought back. %{used} workflows use it. Each one stops at its step and asks, until you give it another connection.",
+          "Its secret is destroyed and cannot be brought back. {$used} workflows use it. Each one stops at its step and asks, until you give it another connection.",
           used: used.count
         ),
       tone: :danger,
@@ -526,12 +526,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       {:ok, changed} when on? ->
         socket
         |> put(changed)
-        |> Toast.push(:warn, gettext(~s("%{name}" is paused.), name: name), undo: :resume)
+        |> Toast.push(:warn, gettext("\"{$name}\" is paused.", name: name), undo: :resume)
 
       {:ok, changed} ->
         socket
         |> put(changed)
-        |> Toast.push(:ok, gettext(~s("%{name}" is on again.), name: name))
+        |> Toast.push(:ok, gettext("\"{$name}\" is on again.", name: name))
 
       {:error, _refused} ->
         Toast.push(socket, :error, gettext("You may not change this connection."))
@@ -546,7 +546,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         socket
         |> put_flash(
           :info,
-          gettext(~s("%{name}" was removed.), name: to_string(connection.name))
+          gettext("\"{$name}\" was removed.", name: to_string(connection.name))
         )
         |> push_navigate(to: Routes.settings_path("connections"))
 
@@ -575,7 +575,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         gettext("You hear again in 3 days. The page of the connection keeps the warning.")
 
       false ->
-        gettext("You hear again on %{day}. The page of the connection keeps the warning.",
+        gettext("You hear again on {$day}. The page of the connection keeps the warning.",
           day: day(at, zone)
         )
     end
@@ -586,7 +586,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
     case ConnectionRemind.in_three_days?(at, ends_at) do
       true -> gettext("Remind me in 3 days")
-      false -> gettext("Remind me on %{day}", day: day(at, zone))
+      false -> gettext("Remind me on {$day}", day: day(at, zone))
     end
   end
 
@@ -605,7 +605,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       |> update(:round, &(&1 + 1))
       |> assign(:dirty_inline, MapSet.new())
       |> reload()
-      |> Toast.push(:ok, gettext(~s(The settings of "%{name}" are saved.), name: to_string(name)))
+      |> Toast.push(:ok, gettext("The settings of \"{$name}\" are saved.", name: to_string(name)))
 
     {:noreply, new_socket}
   end
@@ -619,7 +619,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       |> reload()
       |> Toast.push(
         replaced_tone(test),
-        gettext(~s(The new secret of "%{name}" is sealed.),
+        gettext("The new secret of \"{$name}\" is sealed.",
           name: to_string(socket.assigns.connection.name)
         )
       )
@@ -743,7 +743,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         </:pill>
         <:sub>
           {gettext(
-            "%{kind} · added on %{date}. Named credentials of this site. The secret is sealed and never shown again.",
+            "{$kind} · added on {$date}. Named credentials of this site. The secret is sealed and never shown again.",
             kind: @kind,
             date: day(@connection.inserted_at, @zone)
           )}
@@ -809,7 +809,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         <Frame.stat
           label={gettext("Used by")}
           value={@used.count}
-          note={ngettext("workflow", "workflows", @used.count)}
+          note={
+            gettext(".input {$count :number}\n.match $count\none {{workflow}}\n* {{workflows}}",
+              count: @used.count
+            )
+          }
         />
         <Frame.stat
           label={gettext("Last used")}
@@ -864,7 +868,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       <UIAdapter.window
         id={@secret}
         icon="key"
-        title={gettext(~s(Replace the secret of "%{name}"), name: @name)}
+        title={gettext("Replace the secret of \"{$name}\"", name: @name)}
         sub={
           gettext(
             "The old secret stops working here at once. The new one is sealed and never shown again."
@@ -885,7 +889,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         <:footer>
           <p class="m-0 flex-[1_1_200px] text-[11.5px] leading-[1.45] font-semibold text-[#6f6d68]">
             {gettext(
-              "%{used} workflows use this connection. They go on with the new secret from their next step.",
+              "{$used} workflows use this connection. They go on with the new secret from their next step.",
               used: @used.count
             )}
           </p>
@@ -987,7 +991,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     ~H"""
     <div class="flex flex-wrap items-center gap-2.5" data-testid="connection-came-from">
       <span class="text-xs font-medium text-[#6f6d68]">
-        {gettext("You came from something that uses %{count} connections:",
+        {gettext("You came from something that uses {$count} connections:",
           count: length(@came_from.connections)
         )}
       </span>
@@ -1067,7 +1071,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         title={gettext("The new secret is sealed, but the check failed")}
         text={
           gettext(
-            "%{why} The new secret is kept, as you gave it. Check it at the service, then test it again or replace it.",
+            "{$why} The new secret is kept, as you gave it. Check it at the service, then test it again or replace it.",
             why: replaced_why(@test)
           )
         }
@@ -1111,7 +1115,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           </div>
           <div class="mt-[3px] text-[12.5px] leading-[1.55] font-medium text-[#5c5a54]">
             {gettext(
-              "The other side said no to its secret at %{time}. Make a new one at the service and replace it here. Nothing else has to change.",
+              "The other side said no to its secret at {$time}. Make a new one at the service and replace it here. Nothing else has to change.",
               time: clock(@connection.refused_at, @zone)
             )}
           </div>
@@ -1131,7 +1135,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
           "mt-1.5 text-[11.5px] leading-[1.6] text-[#e8e6f0] [overflow-wrap:anywhere]",
           Components.mono_font()
         ]}>
-          {gettext("Refused with 401 or 403 at %{time}. The answer itself is not kept.",
+          {gettext("Refused with 401 or 403 at {$time}. The answer itself is not kept.",
             time: clock(@connection.refused_at, @zone)
           )}
         </div>
@@ -1145,7 +1149,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     <.plain
       tone={:bad}
       icon="clock"
-      title={gettext("Its secret ended on %{date}", date: day(@connection.ends_at, @zone))}
+      title={gettext("Its secret ended on {$date}", date: day(@connection.ends_at, @zone))}
       text={
         gettext(
           "Every call is refused now. Make a new one at the service and replace it here. Nothing else has to change."
@@ -1175,7 +1179,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
     <.plain
       tone={:warn}
       icon="clock"
-      title={gettext("Its secret ends %{when}", when: ends(@connection.ends_at))}
+      title={gettext("Its secret ends {$when}", when: ends(@connection.ends_at))}
       text={
         gettext(
           "After that every call is refused. Make a new one at the service and replace it here. Nothing else has to change."
@@ -1190,7 +1194,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         class="text-[12px] font-semibold whitespace-nowrap text-[#5c5a54]"
         data-testid="connection-reminder"
       >
-        {gettext("Reminder set for %{day}", day: day(@connection.remind_at, @zone))}
+        {gettext("Reminder set for {$day}", day: day(@connection.remind_at, @zone))}
       </span>
       <Components.action_button :if={@connection.remind_at} phx-click="forget_reminder">
         {gettext("Cancel it")}
@@ -1382,7 +1386,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
                     class="text-[11.5px] font-medium break-words text-[#3a382f]"
                     data-testid="connection-change-reason"
                   >
-                    {gettext("Why: %{reason}", reason: change.reason)}
+                    {gettext("Why: {$reason}", reason: change.reason)}
                   </span>
                 </span>
               </span>
@@ -1472,7 +1476,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
         class="px-5 py-3 text-xs font-medium text-[#6f6d68]"
         data-testid="connection-used-more"
       >
-        {gettext("And %{count} more. The list shows the ones that used it last.",
+        {gettext("And {$count} more. The list shows the ones that used it last.",
           count: Frame.number(@used.count - length(@used.workflows))
         )}
       </div>
@@ -1759,7 +1763,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp change_tone(_change), do: :n
 
   defp who(%{by_id: id}, %{id: id}) when not is_nil(id), do: gettext("by you")
-  defp who(%{by_text: text}, _user) when is_binary(text), do: gettext("by %{who}", who: text)
+  defp who(%{by_text: text}, _user) when is_binary(text), do: gettext("by {$who}", who: text)
   defp who(_change, _user), do: gettext("by itself")
 
   defp dot(:ok), do: "bg-[#1f9d6b]"
@@ -1778,15 +1782,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp last_note(%{last_used_at: nil}, _used), do: gettext("nothing yet")
 
   defp last_note(_connection, %{workflows: [%{last_call_at: %DateTime{}, name: name} | _rest]}),
-    do: gettext("by %{name}", name: name)
+    do: gettext("by {$name}", name: name)
 
   defp last_note(_connection, _used), do: nil
 
   defp refused_note(%{health: :refused, refused_at: at}, _numbers, zone),
-    do: gettext("refused since %{time}", time: clock(at, zone))
+    do: gettext("refused since {$time}", time: clock(at, zone))
 
   defp refused_note(_connection, %{refused_today: refused}, _zone) when refused > 0,
-    do: ngettext("1 refused today", "%{count} refused today", refused)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 refused today}}\n* {{{$count} refused today}}",
+        count: refused
+      )
 
   defp refused_note(_connection, _numbers, _zone), do: gettext("none refused")
 
@@ -1795,14 +1803,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp call_title(_call), do: gettext("A step")
 
   defp who_text(%{source: :test, by_email: email}) when is_binary(email),
-    do: gettext("A test by %{who}", who: MishkaAutomation.People.display(email))
+    do: gettext("A test by {$who}", who: MishkaAutomation.People.display(email))
 
   defp who_text(%{source: :test}), do: gettext("A test")
 
   defp who_text(%{workflow_name: name, run_number: number}) when is_binary(name) do
     case number do
       nil -> name
-      number -> gettext("%{name}, run #%{number}", name: name, number: number)
+      number -> gettext("{$name}, run \#{$number}", name: name, number: number)
     end
   end
 
@@ -1814,15 +1822,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   defp result_text(%{outcome: :answered, status: nil}), do: gettext("it opens")
 
   defp result_text(%{outcome: :answered, status: status, ms: ms}) when is_integer(ms),
-    do: gettext("%{status}, %{ms} ms", status: status, ms: ms)
+    do: gettext("{$status}, {$ms} ms", status: status, ms: ms)
 
   defp result_text(%{outcome: :answered, status: status}), do: to_string(status)
 
   defp result_text(%{outcome: :refused, status: status}),
-    do: gettext("%{status}, refused", status: status)
+    do: gettext("{$status}, refused", status: status)
 
   defp result_text(%{outcome: :failed, status: status}) when is_integer(status),
-    do: gettext("%{status}, failed", status: status)
+    do: gettext("{$status}, failed", status: status)
 
   defp result_text(%{outcome: :failed}), do: gettext("no answer")
 
@@ -1840,9 +1848,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp ends(at) do
     case DateTime.diff(at, DateTime.utc_now(), :day) do
-      days when days < 0 -> gettext("ended")
-      0 -> gettext("today")
-      days -> ngettext("in 1 day", "in %{count} days", days)
+      days when days < 0 ->
+        gettext("ended")
+
+      0 ->
+        gettext("today")
+
+      days ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{in 1 day}}\n* {{in {$count} days}}",
+          count: days
+        )
     end
   end
 
@@ -1853,10 +1869,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
 
   defp ago(at) do
     case DateTime.diff(DateTime.utc_now(), at, :minute) do
-      minutes when minutes < 1 -> gettext("just now")
-      minutes when minutes < 60 -> ngettext("1 min ago", "%{count} min ago", minutes)
-      minutes when minutes < 1440 -> ngettext("1 h ago", "%{count} h ago", div(minutes, 60))
-      minutes -> ngettext("1 day ago", "%{count} days ago", div(minutes, 1440))
+      minutes when minutes < 1 ->
+        gettext("just now")
+
+      minutes when minutes < 60 ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 min ago}}\n* {{{$count} min ago}}",
+          count: minutes
+        )
+
+      minutes when minutes < 1440 ->
+        gettext(".input {$count :number}\n.match $count\none {{1 h ago}}\n* {{{$count} h ago}}",
+          count: div(minutes, 60)
+        )
+
+      minutes ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
+          count: div(minutes, 1440)
+        )
     end
   end
 

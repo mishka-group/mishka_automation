@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
     mine = Enum.filter(jobs, &(&1.model in model_ids(provider)))
 
     confirm = [
-      title: gettext("Turn %{provider} off?", provider: provider.name),
+      title: gettext("Turn {$provider} off?", provider: provider.name),
       body: off_text(mine),
       tone: (mine == [] && :warn) || :danger,
       confirm_label: gettext("Turn it off"),
@@ -201,7 +201,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
         users = Enum.filter(socket.assigns.jobs, &(&1.model == model.id))
 
         confirm = [
-          title: gettext("Turn %{model} off?", model: model.name),
+          title: gettext("Turn {$model} off?", model: model.name),
           body: model_off_text(users),
           tone: (users == [] && :warn) || :danger,
           confirm_label: gettext("Turn it off"),
@@ -253,7 +253,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
 
   defp price_text(model),
     do:
-      gettext("$%{in} in · $%{out} out",
+      gettext("${$in} in · ${$out} out",
         in: to_string(model.price_in),
         out: to_string(model.price_out)
       )
@@ -297,7 +297,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp off_text(jobs),
     do:
       gettext(
-        "These jobs use its models: %{jobs}. Each one uses its fallback until you change it. Its key stays sealed and nothing is deleted.",
+        "These jobs use its models: {$jobs}. Each one uses its fallback until you change it. Its key stays sealed and nothing is deleted.",
         jobs: Enum.map_join(jobs, ", ", & &1.name)
       )
 
@@ -309,7 +309,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp model_off_text(jobs),
     do:
       gettext(
-        "The job %{jobs} uses it. From the next call it uses its fallback. No step can pick it until you turn it on again.",
+        "The job {$jobs} uses it. From the next call it uses its fallback. No step can pick it until you turn it on again.",
         jobs: Enum.map_join(jobs, " and ", &~s("#{&1.name}"))
       )
 
@@ -320,12 +320,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {:ok, _off} when on? ->
         socket
         |> fresh()
-        |> Toast.push(:ok, gettext("%{model} can be picked again.", model: model.name))
+        |> Toast.push(:ok, gettext("{$model} can be picked again.", model: model.name))
 
       {:ok, _off} ->
         socket
         |> fresh()
-        |> Toast.push(:warn, gettext("%{model} is off.", model: model.name),
+        |> Toast.push(:warn, gettext("{$model} is off.", model: model.name),
           undo: {:model_on, model.id}
         )
 
@@ -341,14 +341,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       {:ok, _off} when on? ->
         socket
         |> fresh()
-        |> Toast.push(:ok, gettext("%{provider} is on again.", provider: provider.name))
+        |> Toast.push(:ok, gettext("{$provider} is on again.", provider: provider.name))
 
       {:ok, _off} ->
         socket
         |> fresh()
         |> Toast.push(
           :warn,
-          gettext("%{provider} is off for this site.", provider: provider.name),
+          gettext("{$provider} is off for this site.", provider: provider.name),
           undo: :provider_on
         )
 
@@ -378,7 +378,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       |> fresh()
       |> Toast.push(
         :ok,
-        gettext("The limits of %{provider} are saved.", provider: socket.assigns.provider.name)
+        gettext("The limits of {$provider} are saved.", provider: socket.assigns.provider.name)
       )
 
     {:noreply, new_socket}
@@ -389,7 +389,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       socket
       |> Windows.close(@key_window)
       |> fresh()
-      |> Toast.push(:ok, gettext(~s("%{name}" was saved.), name: to_string(name)))
+      |> Toast.push(:ok, gettext("\"{$name}\" was saved.", name: to_string(name)))
 
     {:noreply, new_socket}
   end
@@ -529,7 +529,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
           testid="provider-stat-spend"
           value={(@provider.on? && @provider.spend) || "$0.00"}
           note={
-            (@provider.on? && gettext("of %{cap} for all models", cap: @provider.cap)) ||
+            (@provider.on? && gettext("of {$cap} for all models", cap: @provider.cap)) ||
               gettext("nothing yet")
           }
         />
@@ -618,7 +618,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
               {job.model}
             </span>
             <span class="text-xs font-medium text-[#6f6d68]">
-              {gettext("effort %{effort}", effort: Sample.effort(job.effort))}
+              {gettext("effort {$effort}", effort: Sample.effort(job.effort))}
             </span>
             <span class={[
               "text-right text-[13px] font-semibold tracking-[-0.02em] text-[#17161a]",
@@ -734,8 +734,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
                   role="switch"
                   aria-checked={to_string(model.id not in @models_off)}
                   aria-label={
-                    (model.id in @models_off && gettext("Turn on %{model}", model: model.name)) ||
-                      gettext("Turn off %{model}", model: model.name)
+                    (model.id in @models_off && gettext("Turn on {$model}", model: model.name)) ||
+                      gettext("Turn off {$model}", model: model.name)
                   }
                   phx-click={(model.id in @models_off && "model_on") || "model_off"}
                   phx-value-id={model.id}
@@ -921,7 +921,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
       <UIAdapter.window
         id={@key_window}
         icon="key"
-        title={gettext("A key for %{provider}", provider: @provider.name)}
+        title={gettext("A key for {$provider}", provider: @provider.name)}
         sub={gettext("It is sealed when it is saved and never shown again.")}
         request_close={Windows.ask_close(@key_window)}
         class="sm:w-[min(780px,calc(100vw-48px))]"
@@ -1098,11 +1098,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider do
   defp sub(%{on?: true} = provider, false) do
     count = length(provider.models)
 
-    ngettext(
-      "1 model · %{address}. A model provider of this site: its models, its keys and its limits.",
-      "%{count} models · %{address}. A model provider of this site: its models, its keys and its limits.",
-      count,
-      address: provider.address
+    gettext(
+      ".input {$count :number}\n.match $count\none {{1 model · {$address}. A model provider of this site: its models, its keys and its limits.}}\n* {{{$count} models · {$address}. A model provider of this site: its models, its keys and its limits.}}",
+      address: provider.address,
+      count: count
     )
   end
 

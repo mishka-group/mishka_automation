@@ -256,34 +256,34 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def line(nil), do: nil
 
   def line(%{state: :succeeded, seconds: seconds}) when is_integer(seconds),
-    do: gettext("It finished well in %{n} s", n: seconds)
+    do: gettext("It finished well in {$n} s", n: seconds)
 
   def line(%{state: :succeeded}), do: gettext("It finished well")
 
   def line(%{state: :failed, step_name: step, error: error}) when is_binary(error),
-    do: gettext(~s(It failed at "%{step}": %{error}), step: step, error: error)
+    do: gettext("It failed at \"{$step}\": {$error}", step: step, error: error)
 
   def line(%{state: :failed, step_name: step}),
-    do: gettext(~s(It failed at "%{step}"), step: step)
+    do: gettext("It failed at \"{$step}\"", step: step)
 
   def line(%{state: :cancelled}), do: gettext("It was stopped")
   def line(%{state: :skipped, error: error}) when is_binary(error), do: error
 
   def line(%{state: :waiting, waits_for: :person, step_name: step} = run),
-    do: gettext(~s(%{run} · waits for an answer at "%{step}"), run: run_name(run), step: step)
+    do: gettext("{$run} · waits for an answer at \"{$step}\"", run: run_name(run), step: step)
 
   def line(%{state: :waiting, step_name: step} = run),
-    do: gettext(~s(%{run} · waits at "%{step}"), run: run_name(run), step: step)
+    do: gettext("{$run} · waits at \"{$step}\"", run: run_name(run), step: step)
 
-  def line(%{step_name: nil} = run), do: gettext("%{run} · starting", run: run_name(run))
+  def line(%{step_name: nil} = run), do: gettext("{$run} · starting", run: run_name(run))
 
   def line(%{step_name: step} = run),
-    do: gettext(~s(%{run} · running "%{step}"), run: run_name(run), step: step)
+    do: gettext("{$run} · running \"{$step}\"", run: run_name(run), step: step)
 
   @doc ~s(A drawn run's name: "Sandbox run #12" or "Run #12".)
   @spec run_name(map()) :: String.t()
-  def run_name(%{sandbox: true, number: n}), do: gettext("Sandbox run #%{n}", n: n)
-  def run_name(%{number: n}), do: gettext("Run #%{n}", n: n)
+  def run_name(%{sandbox: true, number: n}), do: gettext("Sandbox run \#{$n}", n: n)
+  def run_name(%{number: n}), do: gettext("Run \#{$n}", n: n)
 
   # A waiting run waits for a person only when the step it waits at asks one (a step of the
   # `:human` kind); a delay, a retry's pause or a group's join waits for its time.
@@ -361,7 +361,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def level_label(state) do
     case level(state) do
       nil -> gettext("Level")
-      level -> gettext("L%{n} · %{what}", n: level, what: level_words(level))
+      level -> gettext("L{$n} · {$what}", n: level, what: level_words(level))
     end
   end
 
@@ -370,7 +370,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   def level_title(state) do
     case level(state) do
       nil -> gettext("Level")
-      level -> gettext("Level %{n} · %{what}", n: level, what: level_words(level))
+      level -> gettext("Level {$n} · {$what}", n: level, what: level_words(level))
     end
   end
 
@@ -426,7 +426,7 @@ defmodule MishkaAutomationWeb.Builder.Live do
   @spec stage_label(map()) :: String.t()
   def stage_label(ctx) do
     case Publishing.stage(ctx) do
-      %{changed?: false, live: live} when is_integer(live) -> gettext("v%{n} is live", n: live)
+      %{changed?: false, live: live} when is_integer(live) -> gettext("v{$n} is live", n: live)
       _changes -> Publishing.label(ctx)
     end
   end

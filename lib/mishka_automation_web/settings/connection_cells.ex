@@ -85,11 +85,26 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
     days = Date.diff(DateTime.to_date(now), DateTime.to_date(at))
 
     cond do
-      minutes < 1 -> gettext("just now")
-      minutes < 60 -> ngettext("1 min ago", "%{count} min ago", minutes)
-      days == 0 -> Calendar.strftime(at, "%H:%M")
-      days == 1 -> gettext("yesterday")
-      true -> ngettext("1 day ago", "%{count} days ago", days)
+      minutes < 1 ->
+        gettext("just now")
+
+      minutes < 60 ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 min ago}}\n* {{{$count} min ago}}",
+          count: minutes
+        )
+
+      days == 0 ->
+        Calendar.strftime(at, "%H:%M")
+
+      days == 1 ->
+        gettext("yesterday")
+
+      true ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
+          count: days
+        )
     end
   end
 
@@ -99,7 +114,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   """
   @spec health_entry(map()) :: map()
   def health_entry(%{health: :refused, refused_at: %DateTime{} = at}),
-    do: entry(:bad, gettext("Refused since %{time}", time: Calendar.strftime(at, "%H:%M")))
+    do: entry(:bad, gettext("Refused since {$time}", time: Calendar.strftime(at, "%H:%M")))
 
   def health_entry(%{health: health, ends_at: ends_at}), do: health_entry(health, ends_at)
 
@@ -112,7 +127,14 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   def health_entry(:ends_soon, ends_at) do
     days = max(DateTime.diff(ends_at, DateTime.utc_now(), :day), 0)
-    entry(:warn, ngettext("Ends in 1 day", "Ends in %{count} days", days))
+
+    entry(
+      :warn,
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Ends in 1 day}}\n* {{Ends in {$count} days}}",
+        count: days
+      )
+    )
   end
 
   def health_entry(_unknown, _ends_at), do: entry(:mute, gettext("Unknown"))

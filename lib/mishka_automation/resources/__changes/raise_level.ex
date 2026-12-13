@@ -21,6 +21,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias MishkaAutomation.Resources.Changes.Draft
@@ -47,7 +48,7 @@ defmodule MishkaAutomation.Resources.Changes.RaiseLevel do
 
   defp refusal(%{level: current}, level, _until) when level != current + 1,
     do:
-      gettext("A level goes up one step at a time, from %{from} to %{to}.",
+      plain("default", gettext_noop("A level goes up one step at a time, from {$from} to {$to}."),
         from: current,
         to: current + 1
       )

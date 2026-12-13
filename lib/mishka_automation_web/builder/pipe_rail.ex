@@ -254,7 +254,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
             phx-value-id={id}
             class="h-7 rounded-[8px] border border-(--pb-border) bg-(--pb-float) px-2.5 text-[11px] font-bold text-(--pb-text-2) hover:bg-(--pb-subtle)"
           >
-            {gettext(~s(Open "%{group}"), group: @names[id] || id)}
+            {gettext("Open \"{$group}\"", group: @names[id] || id)}
           </button>
         </div>
       </div>
@@ -338,7 +338,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   defp own_colours(_workflow_tone), do: nil
 
   defp pill_words(%{max_visits: cap}, %{"name" => name}) when is_integer(cap) and is_binary(name),
-    do: gettext("%{name} (loop)", name: name)
+    do: gettext("{$name} (loop)", name: name)
 
   defp pill_words(_edge, %{"name" => name}) when is_binary(name), do: name
   defp pill_words(%{label: words}, _data) when is_binary(words) and words != "", do: words
@@ -353,7 +353,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
   """
   @spec rule_words(map()) :: String.t() | nil
   def rule_words(%{"script" => script}) when is_binary(script) and script != "",
-    do: gettext("while: %{expression}", expression: PipeKind.fit(String.trim(script)))
+    do: gettext("while: {$expression}", expression: PipeKind.fit(String.trim(script)))
 
   def rule_words(%{"condition" => %{"value" => _value} = condition}), do: PipeRule.text(condition)
   def rule_words(_none), do: nil
@@ -365,7 +365,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRail do
       text <>
         " · " <>
         gettext(
-          "runs the group at most %{cap} times, the first run counted, then takes the other pipe",
+          "runs the group at most {$cap} times, the first run counted, then takes the other pipe",
           cap: cap
         )
 

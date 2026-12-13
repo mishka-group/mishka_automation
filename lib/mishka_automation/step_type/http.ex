@@ -74,6 +74,8 @@ defmodule MishkaAutomation.StepType.Http do
     outcomes: ["ok"],
     settings: MishkaAutomation.StepType.Http.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Connection.{Calls, Skips}
   alias MishkaAutomation.Engine.{Lines, Origin}
   alias MishkaAutomation.StepType.{Helpers, Net}
@@ -213,8 +215,11 @@ defmodule MishkaAutomation.StepType.Http do
            field: :headers,
            action: :headers,
            message:
-             gettext(
-               ~s(The header "%{name}" carries a secret. Save it as a connection in Settings and pick the connection here.),
+             plain(
+               "default",
+               gettext_noop(
+                 "The header \"{$name}\" carries a secret. Save it as a connection in Settings and pick the connection here."
+               ),
                name: name
              )
          }}
@@ -255,8 +260,11 @@ defmodule MishkaAutomation.StepType.Http do
   def sandbox_warnings(%{method: method, receiver: "unknown"}, _context)
       when method not in ["GET", "HEAD"],
       do: [
-        gettext(
-          "Nobody said whether its receiver honours the step's key: a step tried again may reach it twice. Set Receiver of its key; how to check it: %{guide}",
+        plain(
+          "default",
+          gettext_noop(
+            "Nobody said whether its receiver honours the step's key: a step tried again may reach it twice. Set Receiver of its key; how to check it: {$guide}"
+          ),
           guide: MishkaAutomation.StepType.repeat_guide()
         )
       ]
@@ -383,8 +391,11 @@ defmodule MishkaAutomation.StepType.Http do
        when method not in ["GET", "HEAD"] do
     line =
       MishkaAutomation.StepType.Made.line(
-        gettext("A %{method} request was answered by %{host}", method: method, host: host(url)),
-        gettext("status %{status}", status: output["status"])
+        plain("default", gettext_noop("A {$method} request was answered by {$host}"),
+          method: method,
+          host: host(url)
+        ),
+        plain("default", gettext_noop("status {$status}"), status: output["status"])
       )
 
     {:ok, %{answer | output: Map.put(output, "made", [line])}}
@@ -530,7 +541,9 @@ defmodule MishkaAutomation.StepType.Http do
   end
 
   defp answered(response, false),
-    do: {:error, gettext("The server answered %{status}.", status: response.status)}
+    do:
+      {:error,
+       plain("default", gettext_noop("The server answered {$status}."), status: response.status)}
 
   defp idempotency(%{method: method, headers: headers}, %{key: key})
        when method not in ["GET", "HEAD"] and is_binary(key),

@@ -87,12 +87,11 @@ defmodule MishkaAutomation.Activity.ScriptSitesChanges do
 
   defp message(payload) do
     head =
-      ngettext(
-        "%{language}: one site may write it (was %{from}).",
-        "%{language}: %{count} sites may write it (was %{from}).",
-        payload["to"] || 0,
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$language}: one site may write it (was {$from}).}}\n* {{{$language}: {$count} sites may write it (was {$from}).}}",
         language: ScriptLanguages.label(payload["language"]),
-        from: payload["from"] || 0
+        from: payload["from"] || 0,
+        count: payload["to"] || 0
       )
 
     Enum.join([head | Lines.sites_words(payload)], " ")

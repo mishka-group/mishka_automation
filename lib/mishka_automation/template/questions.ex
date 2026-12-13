@@ -161,7 +161,7 @@ defmodule MishkaAutomation.Template.Questions do
   """
   @spec schedule_words(map()) :: String.t()
   def schedule_words(%{how_often: "cron", cron: cron}) when is_binary(cron) and cron != "",
-    do: gettext("On the cron line %{cron}", cron: cron)
+    do: gettext("On the cron line {$cron}", cron: cron)
 
   def schedule_words(%{how_often: how_often}) do
     Enum.find_value(

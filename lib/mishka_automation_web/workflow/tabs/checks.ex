@@ -190,16 +190,16 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Checks do
   defp suite_sub(nil, _workflow), do: gettext("Proof that its AI parts still work.")
 
   defp suite_sub(%{run?: false, total: total}, _workflow),
-    do: gettext("%{total} cases, not run yet.", total: total)
+    do: gettext("{$total} cases, not run yet.", total: total)
 
   defp suite_sub(%{passed: passed, total: total}, %{live_version: %{number: number}}),
     do:
-      gettext("%{passed} of %{total} cases pass. Last run: when v%{n} was published.",
+      gettext("{$passed} of {$total} cases pass. Last run: when v{$n} was published.",
         passed: passed,
         total: total,
         n: number
       )
 
   defp suite_sub(%{passed: passed, total: total}, _workflow),
-    do: gettext("%{passed} of %{total} cases pass.", passed: passed, total: total)
+    do: gettext("{$passed} of {$total} cases pass.", passed: passed, total: total)
 end

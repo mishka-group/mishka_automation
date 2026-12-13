@@ -125,7 +125,7 @@ defmodule MishkaAutomation.Triggers.Defaults do
       {:ok, number}
     else
       _refused ->
-        {:error, gettext("Between %{min} and %{max}.", min: range.first, max: range.last)}
+        {:error, gettext("Between {$min} and {$max}.", min: range.first, max: range.last)}
     end
   end
 

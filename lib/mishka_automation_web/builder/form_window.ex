@@ -153,8 +153,8 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
 
   defp value_of(node) do
     case TriggerPart.trigger?(node) do
-      true -> {gettext("%{trigger} · what it started with", trigger: node.label), "input"}
-      false -> {gettext("%{step} · result", step: node.label), "steps.#{node.id}.output"}
+      true -> {gettext("{$trigger} · what it started with", trigger: node.label), "input"}
+      false -> {gettext("{$step} · result", step: node.label), "steps.#{node.id}.output"}
     end
   end
 
@@ -408,7 +408,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
   defp head(:move_step, item) do
     %{
       icon: "route",
-      title: gettext(~s(Move "%{step}" to another group), step: item && item.label),
+      title: gettext("Move \"{$step}\" to another group", step: item && item.label),
       sub: gettext("It goes to the end of that group. You can also drag it in the canvas view."),
       button: gettext("Move it")
     }
@@ -419,7 +419,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow do
       icon: "plus",
       title: gettext("Value from a step"),
       sub:
-        gettext(~s("%{step}" reads it when it runs, from what a step before it gave.),
+        gettext("\"{$step}\" reads it when it runs, from what a step before it gave.",
           step: item && item.label
         ),
       button: gettext("Add the value")
@@ -514,13 +514,12 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RemoveStart do
               id={@id <> "-title"}
               class="m-0 text-[19px] leading-[1.45] font-semibold text-(--pb-ink)"
             >
-              {gettext(~s(Remove the start "%{start}"?), start: @start)}
+              {gettext("Remove the start \"{$start}\"?", start: @start)}
             </h2>
             <p class="m-0 text-[12.5px] font-medium text-(--pb-text-hint)">
-              {ngettext(
-                "This line meets into its line and loses its way in:",
-                "These lines meet into its line and lose their way in:",
-                length(@lines)
+              {gettext(
+                ".input {$count :number}\n.match $count\none {{This line meets into its line and loses its way in:}}\n* {{These lines meet into its line and lose their way in:}}",
+                count: length(@lines)
               )}
             </p>
           </div>
@@ -736,16 +735,15 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
   """
   @spec flight(non_neg_integer(), map()) :: String.t()
   def flight(0, %{next: next}),
-    do: gettext("No run is in flight. New runs use v%{n} at once.", n: next)
+    do: gettext("No run is in flight. New runs use v{$n} at once.", n: next)
 
   def flight(running, %{live: live, next: next}),
     do:
-      ngettext(
-        "One run is in flight. It finishes on v%{live}. New runs use v%{next}.",
-        "%{count} runs are in flight. They finish on v%{live}. New runs use v%{next}.",
-        running,
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One run is in flight. It finishes on v{$live}. New runs use v{$next}.}}\n* {{{$count} runs are in flight. They finish on v{$live}. New runs use v{$next}.}}",
         live: live || 0,
-        next: next
+        next: next,
+        count: running
       )
 
   @impl true
@@ -757,33 +755,32 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.Publish do
       <Frame.frame
         id={"#{@id}-frame"}
         icon="check"
-        title={gettext("Publish v%{n}", n: @stage.next)}
+        title={gettext("Publish v{$n}", n: @stage.next)}
         sub={
           gettext(
             "The draft becomes the next version. A version is never edited after it is published; every version is in History, under Versions."
           )
         }
         form_id={@form_id}
-        button={gettext("Publish v%{n}", n: @stage.next)}
+        button={gettext("Publish v{$n}", n: @stage.next)}
         note={flight(@running, @stage)}
         data-flight={@running}
       >
         <section class="mb-3" data-testid="publish-changes">
           <h3 class="m-0 mb-1 text-[12px] font-bold text-(--pb-ink)">
-            {(@stage.live && gettext("Since v%{n}", n: @stage.live)) ||
+            {(@stage.live && gettext("Since v{$n}", n: @stage.live)) ||
               gettext("Nothing is live yet")}
           </h3>
           <Parts.changes
             changes={@changes}
-            same={gettext("The draft is the same as v%{n}.", n: @stage.live)}
+            same={gettext("The draft is the same as v{$n}.", n: @stage.live)}
           />
         </section>
         <section :if={@warnings != []} class="mb-3" data-testid="publish-warnings">
           <h3 class="m-0 mb-1 text-[12px] font-bold text-(--pb-warning)">
-            {ngettext(
-              "1 warning from the Audit",
-              "%{count} warnings from the Audit",
-              length(@warnings)
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 warning from the Audit}}\n* {{{$count} warnings from the Audit}}",
+              count: length(@warnings)
             )}
           </h3>
           <ul class="m-0 flex list-none flex-col gap-1 p-0">
@@ -822,6 +819,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
   """
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Workflow
   alias MishkaAutomationWeb.Builder.FormWindow.Frame
@@ -832,7 +830,7 @@ defmodule MishkaAutomationWeb.Builder.FormWindow.RenameWorkflow do
   def update(%{saved: record}, socket) do
     DocumentSession.note(
       socket.assigns.session.token,
-      gettext("Renamed to %{name}", name: record.name)
+      plain("default", gettext_noop("Renamed to {$name}"), name: record.name)
     )
 
     KindHost.flash(:info, record.said)

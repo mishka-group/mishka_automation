@@ -325,15 +325,19 @@ defmodule MishkaAutomationWeb.Overview.Parts do
             class="inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f]"
             data-testid="overview-floor-more-groups"
           >
-            {ngettext("Show 1 more group", "Show %{count} more groups", @next_groups,
-              count: number(@next_groups)
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{Show 1 more group}}\n* {{Show {$count} more groups}}",
+              count: number(@next_groups),
+              count: @next_groups
             )}
             <span
               :if={@hidden_groups > @next_groups}
               class={[Components.mono_font(), "text-[10.5px] font-medium text-[#6f6d68]"]}
             >
-              {ngettext("of 1 hidden group", "of %{count} hidden groups", @hidden_groups,
-                count: number(@hidden_groups)
+              {gettext(
+                ".input {$count :number}\n.match $count\none {{of 1 hidden group}}\n* {{of {$count} hidden groups}}",
+                count: number(@hidden_groups),
+                count: @hidden_groups
               )}
             </span>
           </button>
@@ -380,10 +384,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           class="text-xs font-bold text-[#a23a52] no-underline"
           data-testid="overview-failing-more"
         >
-          {ngettext(
-            "1 more is failing. See them all",
-            "%{count} more are failing. See them all",
-            @failing.more
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 more is failing. See them all}}\n* {{{$count} more are failing. See them all}}",
+            count: @failing.more
           )}
         </.link>
       </div>
@@ -432,12 +435,12 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         class="mt-1.5 inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[7px] border border-[#ecebe6] bg-white px-2 text-[11px] font-bold text-[#3a382f]"
         data-testid="overview-floor-more"
       >
-        {gettext("Show %{count} more", count: number(@group.next))}
+        {gettext("Show {$count} more", count: number(@group.next))}
         <span
           :if={@group.left > @group.next}
           class={[Components.mono_font(), "text-[10px] font-medium text-[#6f6d68]"]}
         >
-          {gettext("%{count} left", count: number(@group.left))}
+          {gettext("{$count} left", count: number(@group.left))}
         </span>
       </button>
     </div>
@@ -517,8 +520,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
   defp square_class(state), do: Map.get(@square, state, "bg-[#e4e2dc]")
   defp share_class(state), do: Map.fetch!(@share, state)
 
-  defp flag(%{failing: failing}) when failing > 0, do: gettext("%{n} failing", n: failing)
-  defp flag(%{waiting: waiting}) when waiting > 0, do: gettext("%{n} waiting", n: waiting)
+  defp flag(%{failing: failing}) when failing > 0, do: gettext("{$n} failing", n: failing)
+  defp flag(%{waiting: waiting}) when waiting > 0, do: gettext("{$n} waiting", n: waiting)
   defp flag(%{total: 0}), do: gettext("none")
   defp flag(_group), do: gettext("all well")
 
@@ -786,7 +789,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         {false, _day} -> clock(bar.at)
       end
 
-    gettext("%{at}: %{ok} finished well, %{asked} asked a person, %{failed} failed",
+    gettext("{$at}: {$ok} finished well, {$asked} asked a person, {$failed} failed",
       at: at,
       ok: bar.ok,
       asked: bar.asked,
@@ -893,10 +896,9 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
   defp waiting_sub(count),
     do:
-      ngettext(
-        "1 decision only a person can make",
-        "%{count} decisions only a person can make",
-        count
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 decision only a person can make}}\n* {{{$count} decisions only a person can make}}",
+        count: count
       )
 
   ## The lanes
@@ -943,7 +945,11 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           class="mk-b2 inline-flex h-[34px] cursor-pointer items-center justify-center gap-[7px] rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f] no-underline"
           data-testid="overview-lanes-all"
         >
-          {ngettext("All %{n} workflow", "All %{n} workflows", @total, n: number(@total))}
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{All {$n} workflow}}\n* {{All {$n} workflows}}",
+            n: number(@total),
+            count: @total
+          )}
         </.link>
       </div>
 
@@ -1019,7 +1025,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
 
       <div class="flex flex-wrap items-center justify-between gap-2 px-5 py-3 text-xs font-medium text-[#6f6d68]">
         <span class="inline-flex items-center gap-1.5" data-testid="overview-lanes-foot">
-          {gettext("Showing %{shown} of %{total}",
+          {gettext("Showing {$shown} of {$total}",
             shown: length(@lanes),
             total: number(@total)
           )}
@@ -1146,15 +1152,24 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           class="font-extrabold text-[#4f4bcc] no-underline"
           data-testid="overview-ladder-asks"
         >
-          {ngettext("1 asks to move up", "%{count} ask to move up", @trust.asks)}
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 asks to move up}}\n* {{{$count} ask to move up}}",
+            count: @trust.asks
+          )}
         </.link>
-        {ngettext("with its evidence.", "with their evidence.", @trust.asks)}
+        {gettext(
+          ".input {$count :number}\n.match $count\none {{with its evidence.}}\n* {{with their evidence.}}",
+          count: @trust.asks
+        )}
         <.link
           navigate={Routes.trust_path(tab: "history", kind: "dropped", by_itself: "today")}
           class="font-extrabold text-[#a23a52] no-underline"
           data-testid="overview-ladder-dropped"
         >
-          {ngettext("1 dropped", "%{count} dropped", @trust.dropped)}
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{1 dropped}}\n* {{{$count} dropped}}",
+            count: @trust.dropped
+          )}
         </.link>
         {gettext("by itself today, when its raise ended or its runs failed in a row.")}
       </div>
@@ -1186,7 +1201,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
     ~H"""
     <section class={[@card, "p-5 max-[640px]:hidden"]} data-testid="overview-fuel">
       <h2 class={[@title, Components.space_font(), "flex flex-wrap items-center gap-2"]}>
-        {gettext("Fuel for %{month}", month: @name)}
+        {gettext("Fuel for {$month}", month: @name)}
         <Components.sample_chip title={Sample.why(:spend)} testid="overview-fuel-sample" />
       </h2>
       <div class="mt-[3px] text-xs font-medium text-[#6f6d68]">
@@ -1200,7 +1215,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           {Sample.money(@month.used)}
         </span>
         <span class="text-[13px] font-semibold text-[#5c5a54]">
-          {gettext("of %{cap}", cap: Sample.money(@month.cap))}
+          {gettext("of {$cap}", cap: Sample.money(@month.cap))}
         </span>
       </div>
       <div class="relative mt-3 h-3.5 overflow-hidden rounded-[7px] bg-[#f0efea]">
@@ -1213,8 +1228,8 @@ defmodule MishkaAutomationWeb.Overview.Parts do
       </div>
       <div class={["mt-[5px] flex justify-between text-[10px] text-[#6f6d68]", Components.mono_font()]}>
         <span>{@month.start}</span>
-        <span>{gettext("today, day %{day}", day: @month.day)}</span>
-        <span>{gettext("projected %{sum}", sum: @month.projected)}</span>
+        <span>{gettext("today, day {$day}", day: @month.day)}</span>
+        <span>{gettext("projected {$sum}", sum: @month.projected)}</span>
       </div>
       <div class="mt-3.5 grid grid-cols-3 gap-2">
         <div

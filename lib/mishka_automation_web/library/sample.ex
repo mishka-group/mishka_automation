@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Library.Sample do
   @doc "The Evals button of the head: `{text, look}`."
   # TODO: count the Library's eval cases once eval suites exist
   @spec evals() :: String.t()
-  def evals, do: gettext("Evals: %{pass} of %{all} pass", pass: 58, all: 62)
+  def evals, do: gettext("Evals: {$pass} of {$all} pass", pass: 58, all: 62)
 
   @doc """
   "How one step is put together": the sample AI step and its five parts, each

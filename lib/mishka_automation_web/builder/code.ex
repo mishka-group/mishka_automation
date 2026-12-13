@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   defp decode(text) do
     case Jason.decode(text) do
       {:ok, %{} = data} -> {:ok, data}
-      {:ok, _other} -> {:error, [finding(gettext("The code is one JSON object, in { }."), 1)]}
+      {:ok, _other} -> {:error, [finding(gettext("The code is one JSON object, in \\{ \\}."), 1)]}
       {:error, %Jason.DecodeError{} = error} -> {:error, [not_json(text, error)]}
     end
   end
@@ -111,7 +111,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
           gettext("This is not JSON from here on. A word needs quotes, or a value is missing.")
 
         {token, _inside} ->
-          gettext("A comma or a closing bracket is missing before %{token}.", token: token)
+          gettext("A comma or a closing bracket is missing before {$token}.", token: token)
       end
 
     finding(message, line)
@@ -145,7 +145,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
     item = part_of(data, "steps", step, "id")
     id = item["id"] || to_string(step)
     name = item["name"] || id
-    message = gettext(~s(Step "%{name}": %{message}), name: name, message: problem["message"])
+    message = gettext("Step \"{$name}\": {$message}", name: name, message: problem["message"])
     finding(message, line_of(text, "id", id), {:node, id})
   end
 
@@ -156,12 +156,12 @@ defmodule MishkaAutomationWeb.Builder.Code do
     item = part_of(data, "groups", group, "key")
     key = item["key"] || to_string(group)
     name = item["name"] || key
-    message = gettext(~s(Group "%{name}": %{message}), name: name, message: problem["message"])
+    message = gettext("Group \"{$name}\": {$message}", name: name, message: problem["message"])
     finding(message, line_of(text, "key", key), {:container, key})
   end
 
   defp located(%{"pipe" => n} = problem, data, text) when is_integer(n) do
-    message = gettext("Pipe %{n}: %{message}", n: n, message: problem["message"])
+    message = gettext("Pipe {$n}: {$message}", n: n, message: problem["message"])
     finding(message, pipe_line(text, n), {:edge, pipe_id(data, n)})
   end
 
@@ -217,7 +217,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
           not MapSet.member?(types, to_string(type)),
           do:
             finding(
-              gettext(~s(Step "%{name}": a %{type} step cannot be added here.),
+              gettext("Step \"{$name}\": a {$type} step cannot be added here.",
                 name: step["name"] || step["id"],
                 type: type
               ),
@@ -247,7 +247,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
     case Plugins.fetch(:step_types, type) do
       :error ->
-        gettext(~s(Step "%{name}": the step type "%{type}" is not installed.),
+        gettext(~s(Step "{$name}": the step type "{$type}" is not installed.),
           name: name,
           type: type
         )
@@ -268,7 +268,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
   defp settings_problem(module, settings, name) do
     case Plugins.values(module).settings do
       nil ->
-        gettext(~s(Step "%{name}": this step type takes no settings.), name: name)
+        gettext("Step \"{$name}\": this step type takes no settings.", name: name)
 
       settings_module ->
         case settings_module.builder(settings) do
@@ -279,7 +279,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
             settings_module
             |> Fields.refused(errors)
             |> Enum.map_join(" ", &refused_sentence(&1, labels(module)))
-            |> then(&gettext(~s(Step "%{name}": %{message}), name: name, message: &1))
+            |> then(&gettext("Step \"{$name}\": {$message}", name: name, message: &1))
         end
     end
   end
@@ -318,7 +318,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
       {pipe, n} ->
         message =
           gettext(
-            ~s(Pipe %{n}: it goes back to "%{to}" and makes a loop with no cap. Give it "max_visits" from 2 to %{max}: the runs of its group, the first one counted.),
+            ~s(Pipe {$n}: it goes back to "{$to}" and makes a loop with no cap. Give it "max_visits" from 2 to {$max}: the runs of its group, the first one counted.),
             n: n,
             to: pipe["to"],
             max: Defaults.loop_ceiling()
@@ -555,7 +555,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
       :error ->
         message =
-          gettext(~s(The step type "%{type}" is not installed.), type: node.type)
+          gettext("The step type \"{$type}\" is not installed.", type: node.type)
 
         {:error, [finding(message, 1)]}
     end
@@ -636,7 +636,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
       false ->
         {:error,
-         [finding(gettext(~s(There is no way to start called "%{type}".), type: type), 1)]}
+         [finding(gettext("There is no way to start called \"{$type}\".", type: type), 1)]}
     end
   end
 
@@ -649,7 +649,7 @@ defmodule MishkaAutomationWeb.Builder.Code do
 
       false ->
         message =
-          gettext(~s("%{key}" stays "%{value}" here. Other parts name it by it.),
+          gettext(~s("{$key}" stays "{$value}" here. Other parts name it by it.),
             key: key,
             value: current[key] || value
           )

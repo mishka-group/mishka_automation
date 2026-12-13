@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.StepType.Tabs.Overview do
       class="text-[#4f4bcc] underline decoration-[#d9d7d0] underline-offset-2"
       data-testid="step-type-connection-link"
     >
-      {gettext("One that is sent: %{kinds}", kinds: Enum.join(@kinds, ", "))}
+      {gettext("One that is sent: {$kinds}", kinds: Enum.join(@kinds, ", "))}
     </.link>
     """
   end

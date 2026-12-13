@@ -665,21 +665,25 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   def empty_text(q),
     do:
       gettext(
-        "Nothing fits \"%{search}\". Try a workflow name, or a run number such as 48214.",
+        "Nothing fits \"{$search}\". Try a workflow name, or a run number such as 48214.",
         search: q
       )
 
   defp title(false, _counts), do: gettext("All runs")
 
   defp title(true, %{total: total, shown: shown}),
-    do: ngettext("%{count} run matches", "%{count} runs match", total || shown)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{{$count} run matches}}\n* {{{$count} runs match}}",
+        count: total || shown
+      )
 
   defp foot(%{shown: shown, total: total}, state) do
     total = total || shown
 
     case Enum.any?(@filters, &Helpers.filter_value(state, &1)) do
       true ->
-        gettext("Showing the newest %{shown} of %{total} that match.", shown: shown, total: total)
+        gettext("Showing the newest {$shown} of {$total} that match.", shown: shown, total: total)
 
       false ->
         foot_in_range(Helpers.filter_value(state, :range), shown, total)
@@ -690,25 +694,29 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   # set for every site.
   defp kept(state) do
     days = state.current_user |> Map.get(:site_id) |> SiteLimits.journal_days()
-    ngettext("Run records are kept for 1 day.", "Run records are kept for %{count} days.", days)
+
+    gettext(
+      ".input {$count :number}\n.match $count\none {{Run records are kept for 1 day.}}\n* {{Run records are kept for {$count} days.}}",
+      count: days
+    )
   end
 
   defp foot_in_range("week", shown, total),
     do:
-      gettext("Showing the newest %{shown} of %{total} in the last 7 days.",
+      gettext("Showing the newest {$shown} of {$total} in the last 7 days.",
         shown: shown,
         total: total
       )
 
   defp foot_in_range("month", shown, total),
     do:
-      gettext("Showing the newest %{shown} of %{total} in the last 30 days.",
+      gettext("Showing the newest {$shown} of {$total} in the last 30 days.",
         shown: shown,
         total: total
       )
 
   defp foot_in_range(_today, shown, total),
-    do: gettext("Showing the newest %{shown} of %{total} today.", shown: shown, total: total)
+    do: gettext("Showing the newest {$shown} of {$total} today.", shown: shown, total: total)
 
   defp line_class(:fail), do: "text-[#a23a52]"
   defp line_class(:wait), do: "text-[#a5691a]"
@@ -718,10 +726,20 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
   @doc false
   def ago(%DateTime{} = at, now \\ DateTime.utc_now()) do
     case DateTime.diff(now, at) do
-      seconds when seconds < 60 -> gettext("now")
-      seconds when seconds < 3600 -> gettext("%{count} min ago", count: div(seconds, 60))
-      seconds when seconds < 86_400 -> gettext("%{count} h ago", count: div(seconds, 3600))
-      seconds -> ngettext("1 day ago", "%{count} days ago", div(seconds, 86_400))
+      seconds when seconds < 60 ->
+        gettext("now")
+
+      seconds when seconds < 3600 ->
+        gettext("{$count} min ago", count: div(seconds, 60))
+
+      seconds when seconds < 86_400 ->
+        gettext("{$count} h ago", count: div(seconds, 3600))
+
+      seconds ->
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
+          count: div(seconds, 86_400)
+        )
     end
   end
 
@@ -734,7 +752,7 @@ defmodule MishkaAutomationWeb.Templates.RunRows do
 
   def time(%{shown_state: state, updated_at: %DateTime{} = since}) when state in [:wait, :timer],
     do:
-      gettext("waits %{time}",
+      gettext("waits {$time}",
         time: MishkaAutomationWeb.Decisions.Parts.waited(DateTime.diff(DateTime.utc_now(), since))
       )
 

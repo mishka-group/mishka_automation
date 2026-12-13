@@ -238,31 +238,28 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   defp delete_text(%{run_count: count} = workflow, actor) when is_integer(count) and count > 0 do
     case {workflow.state, MayDelete.check(workflow, actor), MayDelete.skips_wait?(actor)} do
       {:archived, :ok, true} ->
-        ngettext(
-          "It has 1 run. You can delete it now, with its run.",
-          "It has %{count} runs. You can delete it now, with its runs.",
-          count
+        gettext(
+          ".input {$count :number}\n.match $count\none {{It has 1 run. You can delete it now, with its run.}}\n* {{It has {$count} runs. You can delete it now, with its runs.}}",
+          count: count
         )
 
       {:archived, :ok, false} ->
-        ngettext(
-          "It has 1 run. It can be deleted now, with its run.",
-          "It has %{count} runs. It can be deleted now, with its runs.",
-          count
+        gettext(
+          ".input {$count :number}\n.match $count\none {{It has 1 run. It can be deleted now, with its run.}}\n* {{It has {$count} runs. It can be deleted now, with its runs.}}",
+          count: count
         )
 
       {:archived, {:error, error}, _master?} ->
         error[:message]
 
       {_state, _may?, true} ->
-        ngettext(
-          "It has 1 run. Archive it first; then you can delete it at once, with its run.",
-          "It has %{count} runs. Archive it first; then you can delete it at once, with its runs.",
-          count
+        gettext(
+          ".input {$count :number}\n.match $count\none {{It has 1 run. Archive it first; then you can delete it at once, with its run.}}\n* {{It has {$count} runs. Archive it first; then you can delete it at once, with its runs.}}",
+          count: count
         )
 
       {_state, _may?, false} ->
-        gettext("It has %{n} runs. Archive it first; it can be deleted %{days} days later.",
+        gettext("It has {$n} runs. Archive it first; it can be deleted {$days} days later.",
           n: count,
           days: MayDelete.days(workflow.site_id)
         )
@@ -314,7 +311,7 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   @spec run_limits(non_neg_integer() | nil, non_neg_integer() | nil) :: [{String.t(), String.t()}]
   def run_limits(own, site) do
     choices = [
-      {gettext("The site default (%{time})", time: duration(site)), ""},
+      {gettext("The site default ({$time})", time: duration(site)), ""},
       {gettext("2 minutes"), "120"},
       {gettext("10 minutes"), "600"},
       {gettext("1 hour"), "3600"},
@@ -332,8 +329,28 @@ defmodule MishkaAutomationWeb.Workflow.Tabs.Settings do
   @spec duration(non_neg_integer() | nil) :: String.t()
   def duration(nil), do: gettext("no limit")
   def duration(0), do: gettext("no limit")
-  def duration(s) when rem(s, 86_400) == 0, do: ngettext("1 day", "%{count} days", div(s, 86_400))
-  def duration(s) when rem(s, 3600) == 0, do: ngettext("1 hour", "%{count} hours", div(s, 3600))
-  def duration(s) when rem(s, 60) == 0, do: ngettext("1 minute", "%{count} minutes", div(s, 60))
-  def duration(s), do: ngettext("1 second", "%{count} seconds", s)
+
+  def duration(s) when rem(s, 86_400) == 0,
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 day}}\n* {{{$count} days}}",
+        count: div(s, 86_400)
+      )
+
+  def duration(s) when rem(s, 3600) == 0,
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 hour}}\n* {{{$count} hours}}",
+        count: div(s, 3600)
+      )
+
+  def duration(s) when rem(s, 60) == 0,
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 minute}}\n* {{{$count} minutes}}",
+        count: div(s, 60)
+      )
+
+  def duration(s),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 second}}\n* {{{$count} seconds}}",
+        count: s
+      )
 end

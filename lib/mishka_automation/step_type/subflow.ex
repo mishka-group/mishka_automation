@@ -67,6 +67,8 @@ defmodule MishkaAutomation.StepType.Subflow do
     outcomes: ["succeeded", "failed"],
     settings: MishkaAutomation.StepType.Subflow.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
 
   alias MishkaAutomation.Engine.Origin
@@ -238,8 +240,11 @@ defmodule MishkaAutomation.StepType.Subflow do
         })
 
         refused(
-          gettext(
-            "The workflow was not run: it would be workflow %{depth} in a chain of workflows that start each other, and the site stops at %{limit}.",
+          plain(
+            "default",
+            gettext_noop(
+              "The workflow was not run: it would be workflow {$depth} in a chain of workflows that start each other, and the site stops at {$limit}."
+            ),
             depth: depth,
             limit: limit
           )

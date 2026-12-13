@@ -197,7 +197,7 @@ SPDX-License-Identifier: Apache-2.0
               data-testid="deck-foot"
             >
               <span class="text-[11.5px] font-medium text-[#6f6d68]">
-                {gettext("The newest %{n} of %{total}",
+                {gettext("The newest {$n} of {$total}",
                   n: length(deck.cards),
                   total: deck.counts.answered
                 )}
@@ -220,7 +220,7 @@ SPDX-License-Identifier: Apache-2.0
               data-testid="deck-more-foot"
             >
               <span class="text-[11.5px] font-medium text-[#6f6d68]">
-                {gettext("%{n} of %{total} cards shown",
+                {gettext("{$n} of {$total} cards shown",
                   n: length(deck.cards),
                   total: open_total(deck.counts, @tab.key)
                 )}

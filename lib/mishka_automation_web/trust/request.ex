@@ -149,30 +149,50 @@ defmodule MishkaAutomationWeb.Trust.Request do
   def status_text(:ready), do: gettext("Ready")
 
   def status_text({:runs, n}),
-    do: ngettext("Needs 1 more run", "Needs %{count} more runs", n)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Needs 1 more run}}\n* {{Needs {$count} more runs}}",
+        count: n
+      )
 
   def status_text({:days, n}),
-    do: ngettext("Needs runs on 1 more day", "Needs runs on %{count} more days", n)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Needs runs on 1 more day}}\n* {{Needs runs on {$count} more days}}",
+        count: n
+      )
 
   def status_text({:in_a_row, n}),
-    do: ngettext("Needs 1 more good run in a row", "Needs %{count} more good runs in a row", n)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Needs 1 more good run in a row}}\n* {{Needs {$count} more good runs in a row}}",
+        count: n
+      )
 
   def status_text({:failed, n}),
-    do: ngettext("1 run failed this week", "%{count} runs failed this week", n)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 run failed this week}}\n* {{{$count} runs failed this week}}",
+        count: n
+      )
 
   def status_text({:checks, n}),
-    do: ngettext("Needs 1 more check", "Needs %{count} more checks", n)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{Needs 1 more check}}\n* {{Needs {$count} more checks}}",
+        count: n
+      )
 
   @doc ~s(When a request expires unanswered, in the site's time zone: "Expires 4 Jan", or nil.)
   @spec expires_text(t()) :: String.t() | nil
   def expires_text(%{expires_at: %DateTime{} = at, site_id: site_id}),
-    do: gettext("Expires %{day}", day: MishkaAutomationWeb.Trust.When.text(at, site_id))
+    do: gettext("Expires {$day}", day: MishkaAutomationWeb.Trust.When.text(at, site_id))
 
   def expires_text(_request), do: nil
 
   @doc ~s(The move of a request: "Level 2 → 3".)
   @spec move_text(map()) :: String.t()
-  def move_text(%{from: from, to: to}), do: gettext("Level %{from} → %{to}", from: from, to: to)
+  def move_text(%{from: from, to: to}), do: gettext("Level {$from} → {$to}", from: from, to: to)
 
   @doc """
   One measured number with its unit and what the rule needs, which reads right also past the
@@ -181,16 +201,26 @@ defmodule MishkaAutomationWeb.Trust.Request do
   @spec of_text(%{have: non_neg_integer(), need: pos_integer()}, :runs | :days | :in_a_row) ::
           String.t()
   def of_text(%{have: have, need: need}, unit),
-    do: gettext("%{have} (needs %{need})", have: amount(have, unit), need: need)
+    do: gettext("{$have} (needs {$need})", have: amount(have, unit), need: need)
 
-  defp amount(n, :runs), do: ngettext("1 run", "%{count} runs", n)
-  defp amount(n, :days), do: ngettext("1 day", "%{count} days", n)
-  defp amount(n, :in_a_row), do: gettext("%{count} in a row", count: n)
+  defp amount(n, :runs),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 run}}\n* {{{$count} runs}}",
+        count: n
+      )
+
+  defp amount(n, :days),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 day}}\n* {{{$count} days}}",
+        count: n
+      )
+
+  defp amount(n, :in_a_row), do: gettext("{$count} in a row", count: n)
 
   @doc ~s{The checks recorded against those needed: "3 done (needs 5)", or "None needed".}
   @spec checks_text(map()) :: String.t()
   def checks_text(%{checks: []}), do: gettext("None needed")
 
   def checks_text(%{checks: checks, checks_done: done}),
-    do: gettext("%{have} done (needs %{need})", have: done, need: length(checks))
+    do: gettext("{$have} done (needs {$need})", have: done, need: length(checks))
 end

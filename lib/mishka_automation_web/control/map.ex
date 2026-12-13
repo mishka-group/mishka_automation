@@ -218,7 +218,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         col: 1,
         more: true,
         kind: gettext("More workflows"),
-        name: gettext("+%{count} more", count: OverviewParts.number(more)),
+        name: gettext("+{$count} more", count: OverviewParts.number(more)),
         n: "",
         state: :idle,
         note: project.name,
@@ -243,8 +243,10 @@ defmodule MishkaAutomationWeb.Control.Map do
         more: true,
         kind: gettext("More projects"),
         name:
-          ngettext("+1 more project", "+%{count} more projects", more,
-            count: OverviewParts.number(more)
+          gettext(
+            ".input {$count :number}\n.match $count\none {{+1 more project}}\n* {{+{$count} more projects}}",
+            count: OverviewParts.number(more),
+            count: more
           ),
         n: "",
         state: :idle,
@@ -349,8 +351,8 @@ defmodule MishkaAutomationWeb.Control.Map do
           n: team_level(team.key),
           sub:
             if(held?,
-              do: gettext("held · %{count} bots", count: length(team.bots)),
-              else: gettext("%{awake} of %{count} awake", awake: awake, count: length(team.bots))
+              do: gettext("held · {$count} bots", count: length(team.bots)),
+              else: gettext("{$awake} of {$count} awake", awake: awake, count: length(team.bots))
             ),
           state: team_state(held?, awake),
           held?: held?,
@@ -583,7 +585,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         kind: gettext("Checks"),
         name: gettext("Checks"),
         n: to_string(sample.checks.findings),
-        sub: gettext("%{count} new findings", count: sample.checks.new),
+        sub: gettext("{$count} new findings", count: sample.checks.new),
         state: if(sample.checks.new > 0, do: :fail, else: :ok),
         note: gettext("Rules, verifiers and judges on every AI step."),
         rows: [
@@ -601,7 +603,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         kind: gettext("Evals"),
         name: gettext("Evals"),
         n: "#{round(sample.evals.passing / sample.evals.cases * 100)}%",
-        sub: gettext("%{count} suites pass", count: sample.evals.suites),
+        sub: gettext("{$count} suites pass", count: sample.evals.suites),
         state: if(sample.evals.worse > 0, do: :warn, else: :ok),
         note: gettext("Proof that every AI part still works."),
         rows: [
@@ -619,7 +621,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         kind: gettext("People"),
         name: gettext("People"),
         n: OverviewParts.number(data.people),
-        sub: gettext("%{count} own workflows", count: OverviewParts.number(owners)),
+        sub: gettext("{$count} own workflows", count: OverviewParts.number(owners)),
         state: :ok,
         note: gettext("Who made what and who answers."),
         rows: [

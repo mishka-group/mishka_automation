@@ -27,6 +27,8 @@ defmodule MishkaAutomation.StepType.HealthCheck do
     failures: ["unhealthy"],
     settings: MishkaAutomation.StepType.HealthCheck.Settings
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.StepType.Net
 
   defmodule Settings do
@@ -117,8 +119,11 @@ defmodule MishkaAutomation.StepType.HealthCheck do
 
   defp address(%{url_from: from}, input) when is_binary(from) and from != "" do
     case get_in(input, String.split(from, ".")) do
-      url when is_binary(url) and url != "" -> {:ok, url}
-      _missing -> {:error, gettext("There is no address at %{path}.", path: from)}
+      url when is_binary(url) and url != "" ->
+        {:ok, url}
+
+      _missing ->
+        {:error, plain("default", gettext_noop("There is no address at {$path}."), path: from)}
     end
   end
 
@@ -150,13 +155,15 @@ defmodule MishkaAutomation.StepType.HealthCheck do
   defp status(_status, true, :checked), do: :ok
 
   defp status(status, false, :checked),
-    do: gettext("The server answered %{status}.", status: status)
+    do: plain("default", gettext_noop("The server answered {$status}."), status: status)
 
   defp expected?(status, []), do: status in 200..399
   defp expected?(status, expected), do: status in expected
 
   defp speed(latency, most) when latency <= most, do: :ok
-  defp speed(latency, _most), do: gettext("The answer took %{ms} ms.", ms: latency)
+
+  defp speed(latency, _most),
+    do: plain("default", gettext_noop("The answer took {$ms} ms."), ms: latency)
 
   defp body(_body, nil), do: :ok
   defp body(body, text), do: holds(body_has?(body, text))

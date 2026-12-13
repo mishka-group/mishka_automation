@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias Ash.Error.Changes.InvalidArgument
@@ -155,12 +156,16 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
   defp failed_text(%{outcome: :refused, status: status}),
     do:
-      gettext("The check failed: the service answered %{status} and does not take this secret.",
+      plain(
+        "default",
+        gettext_noop(
+          "The check failed: the service answered {$status} and does not take this secret."
+        ),
         status: status
       )
 
   defp failed_text(%{message: message}),
-    do: gettext("The check failed: %{why}", why: message)
+    do: plain("default", gettext_noop("The check failed: {$why}"), why: message)
 
   defp failed(changeset, sentence),
     do:
@@ -223,7 +228,9 @@ defmodule MishkaAutomation.Resources.Changes.TestConnection do
 
   defp refused_text(status),
     do:
-      gettext("Refused again: %{status}. The other side does not take its secret.",
+      plain(
+        "default",
+        gettext_noop("Refused again: {$status}. The other side does not take its secret."),
         status: status
       )
 

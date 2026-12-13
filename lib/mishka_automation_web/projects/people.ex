@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Projects.People do
     target = {__MODULE__, socket.assigns.id}
 
     confirm = [
-      title: gettext("Take %{person} out of %{project}?", person: person, project: project.name),
+      title: gettext("Take {$person} out of {$project}?", person: person, project: project.name),
       body:
         gettext(
           "They lose what their role gave them in this project at once. What they made stays."
@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.Projects.People do
 
     remove = fn page ->
       case remove_it.(member) do
-        :ok -> Toast.send_toast(:ok, gettext("%{person} has no role in it now.", person: person))
+        :ok -> Toast.send_toast(:ok, gettext("{$person} has no role in it now.", person: person))
         {:error, _error} -> Toast.send_toast(:error, gettext("They could not be taken out."))
       end
 

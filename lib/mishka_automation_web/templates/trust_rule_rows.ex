@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRuleRows do
         data-role="gervaz-row-button"
         class="absolute inset-0 z-0 cursor-pointer rounded-[inherit] border-0 bg-transparent p-0 outline-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#b9b6f5]"
       >
-        <span class="sr-only">{gettext("Open the rule %{rule}", rule: @record.pattern)}</span>
+        <span class="sr-only">{gettext("Open the rule {$rule}", rule: @record.pattern)}</span>
       </button>
       <span class="pointer-events-none relative flex min-w-0 flex-[1_1_220px] flex-col">
         <span

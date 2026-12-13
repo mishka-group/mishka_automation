@@ -76,7 +76,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   def sentence(label, message) do
     case String.ends_with?(message, [".", "?", "!"]) do
       true -> message
-      false -> gettext("%{label} %{rule}.", label: label, rule: message)
+      false -> gettext("{$label} {$rule}.", label: label, rule: message)
     end
   end
 
@@ -102,7 +102,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
 
     case range(found[:ops] || [], measure(found[:ops] || [])) do
       nil -> [%{field: field, message: gettext("is out of range")}]
-      rule -> [%{field: field, message: gettext("must be %{rule}", rule: lower(rule))}]
+      rule -> [%{field: field, message: gettext("must be {$rule}", rule: lower(rule))}]
     end
   end
 
@@ -124,7 +124,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
 
   defp refusal(%{action: :authorized_fields, field: field}, _ops),
     do: [
-      %{field: nil, message: gettext(~s("%{field}" is not one of its settings.), field: field)}
+      %{field: nil, message: gettext("\"{$field}\" is not one of its settings.", field: field)}
     ]
 
   defp refusal(%{field: field, message: message}, _ops) when is_binary(message),
@@ -192,23 +192,23 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   defp range(ops, :number) do
     case {find(ops, :min_len), find(ops, :max_len)} do
       {nil, nil} -> nil
-      {min, nil} -> gettext("At least %{min}", min: min)
-      {nil, max} -> gettext("At most %{max}", max: max)
-      {min, max} -> gettext("From %{min} to %{max}", min: min, max: max)
+      {min, nil} -> gettext("At least {$min}", min: min)
+      {nil, max} -> gettext("At most {$max}", max: max)
+      {min, max} -> gettext("From {$min} to {$max}", min: min, max: max)
     end
   end
 
   defp range(ops, :items) do
     case find(ops, :max_len) do
       nil -> nil
-      max -> gettext("At most %{max} items", max: max)
+      max -> gettext("At most {$max} items", max: max)
     end
   end
 
   defp range(ops, :text) do
     case find(ops, :max_len) do
       nil -> nil
-      max -> gettext("At most %{max} characters", max: max)
+      max -> gettext("At most {$max} characters", max: max)
     end
   end
 
@@ -220,7 +220,7 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   end
 
   defp choice([_ | _] = options),
-    do: gettext("One of: %{list}", list: Enum.map_join(options, ", ", &option/1))
+    do: gettext("One of: {$list}", list: Enum.map_join(options, ", ", &option/1))
 
   defp choice(_options), do: nil
 
@@ -231,5 +231,5 @@ defmodule MishkaAutomation.StepType.Page.Fields do
   defp shown_default(value), do: to_string(value)
 
   defp default(value) when value in [nil, "", "%{}", "[]"], do: nil
-  defp default(value), do: gettext("By default %{value}", value: value)
+  defp default(value), do: gettext("By default {$value}", value: value)
 end

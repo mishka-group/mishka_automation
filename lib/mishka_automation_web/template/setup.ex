@@ -208,7 +208,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
     Toast.send_toast(
       :ok,
-      gettext("%{name} is connected. The check passed.", name: to_string(name))
+      gettext("{$name} is connected. The check passed.", name: to_string(name))
     )
 
     assign(socket, needs: needs(socket, socket.assigns.answers), connecting: nil)
@@ -336,7 +336,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
 
   defp finish_first(socket) do
     name = Enum.at(Parts.mark_names(), socket.assigns.step - 1)
-    Toast.send_toast(:info, gettext(~s(Finish "%{step}" first.), step: name))
+    Toast.send_toast(:info, gettext("Finish \"{$step}\" first.", step: name))
     socket
   end
 
@@ -377,7 +377,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
     case Try.create(workflow, opts(socket)) do
       {:ok, kept} ->
         message =
-          gettext(~s("%{name}" was created as a draft from the template.), name: entry.name)
+          gettext("\"{$name}\" was created as a draft from the template.", name: entry.name)
 
         socket
         |> assign(workflow: kept, created: true)
@@ -431,7 +431,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
       data-step={@step}
     >
       <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-        {gettext("Set up · step %{n} of 4", n: @step)}
+        {gettext("Set up · step {$n} of 4", n: @step)}
       </div>
       <h2 class={[
         "m-0 mt-1.5 text-lg font-semibold tracking-[-0.01em] text-[#17161a]",
@@ -505,10 +505,9 @@ defmodule MishkaAutomationWeb.Template.Setup do
           class="mt-2.5 rounded-[10px] border border-[#f3e3b8] bg-[#fdf8ea] px-[11px] py-2 text-[11.5px] font-semibold leading-normal text-[#6b4a00]"
           data-testid="template-needs-warning"
         >
-          {ngettext(
-            "One connection is missing. Connect it now, or go on: the workflow is created as a draft and asks again before its first run.",
-            "%{count} connections are missing. Connect them now, or go on: the workflow is created as a draft and asks again before its first run.",
-            @missing
+          {gettext(
+            ".input {$count :number}\n.match $count\none {{One connection is missing. Connect it now, or go on: the workflow is created as a draft and asks again before its first run.}}\n* {{{$count} connections are missing. Connect them now, or go on: the workflow is created as a draft and asks again before its first run.}}",
+            count: @missing
           )}
         </div>
       </div>
@@ -786,7 +785,7 @@ defmodule MishkaAutomationWeb.Template.Setup do
     <UIAdapter.window
       id={@id}
       icon="plug"
-      title={gettext("Connect %{name}", name: @name)}
+      title={gettext("Connect {$name}", name: @name)}
       sub={gettext("The secret is sealed when you save it and is never shown again.")}
       request_close={Windows.ask_close(@id)}
       class="sm:w-[min(560px,calc(100vw-48px))]"

@@ -271,7 +271,7 @@ defmodule MishkaAutomation.Memory.Connections do
 
       _passed ->
         {:error, :ended,
-         gettext(~s(The connection "%{name}" has ended.), name: to_string(connection.name))}
+         gettext("The connection \"{$name}\" has ended.", name: to_string(connection.name))}
     end
   end
 

@@ -48,12 +48,11 @@ defmodule MishkaAutomationWeb.StepType.Actions do
     used = record.used_by || 0
 
     confirm = [
-      title: gettext(~s(Turn "%{title}" off on this site?), title: record.label),
+      title: gettext("Turn \"{$title}\" off on this site?", title: record.label),
       body:
-        ngettext(
-          "It leaves the library of the builder. 1 workflow uses it: it keeps running on its live version, and a new version with this step cannot be published until it is on again.",
-          "It leaves the library of the builder. %{count} workflows use it: they keep running on their live version, and a new version with this step cannot be published until it is on again.",
-          used
+        gettext(
+          ".input {$count :number}\n.match $count\none {{It leaves the library of the builder. 1 workflow uses it: it keeps running on its live version, and a new version with this step cannot be published until it is on again.}}\n* {{It leaves the library of the builder. {$count} workflows use it: they keep running on their live version, and a new version with this step cannot be published until it is on again.}}",
+          count: used
         ),
       tone: :danger,
       confirm_label: gettext("Turn it off"),
@@ -77,7 +76,7 @@ defmodule MishkaAutomationWeb.StepType.Actions do
           Toast.push(
             socket,
             :warn,
-            gettext(~s("%{title}" is off on this site.), title: record.label),
+            gettext("\"{$title}\" is off on this site.", title: record.label),
             undo: {:turn_on, [record.key]}
           )
 
@@ -93,7 +92,7 @@ defmodule MishkaAutomationWeb.StepType.Actions do
   def turn_on(%{assigns: %{record: record}} = socket, _params) do
     case MishkaAutomation.turn_step_type_on(record.key, opts(socket)) do
       {:ok, _switch} ->
-        Toast.push(socket, :ok, gettext(~s("%{title}" can be used again.), title: record.label))
+        Toast.push(socket, :ok, gettext("\"{$title}\" can be used again.", title: record.label))
 
       {:error, error} ->
         refused(socket, error)

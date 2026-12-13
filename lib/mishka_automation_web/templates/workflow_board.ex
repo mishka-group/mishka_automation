@@ -150,14 +150,14 @@ defmodule MishkaAutomationWeb.Templates.WorkflowBoard do
               >
                 <span :if={column.reading?}>{gettext("Loading…")}</span>
                 <span :if={!column.reading?} class="max-[640px]:hidden">
-                  {gettext("%{count} more", count: Chrome.number(column.left))}
+                  {gettext("{$count} more", count: Chrome.number(column.left))}
                 </span>
                 <span
                   :if={!column.reading?}
                   class="hidden max-[640px]:inline"
                   data-testid={"board-more-phone-#{column.key}"}
                 >
-                  {gettext("%{count} more: %{column}",
+                  {gettext("{$count} more: {$column}",
                     count: Chrome.number(column.left),
                     column: column.name
                   )}

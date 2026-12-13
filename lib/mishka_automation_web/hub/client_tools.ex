@@ -161,7 +161,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
           class="py-4 text-center text-[12.5px] font-medium text-[#6f6d68]"
           data-testid="hub-client-tools-none"
         >
-          {(@q != "" && gettext(~s(No tool it may call fits "%{q}".), q: @q)) ||
+          {(@q != "" && gettext("No tool it may call fits \"{$q}\".", q: @q)) ||
             gettext("It may call no tool: it finds nothing at its address.")}
         </div>
       </div>
@@ -182,7 +182,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
         >
           {gettext("Back")}
         </button>
-        <span>{gettext("Page %{at} of %{pages}", at: @at, pages: @pages)}</span>
+        <span>{gettext("Page {$at} of {$pages}", at: @at, pages: @pages)}</span>
         <button
           type="button"
           phx-click="page"
@@ -215,11 +215,14 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   defp count_text(%{ok?: false}, _count, _client), do: gettext("Reading what it may call…")
 
   defp count_text(_read, count, %{group: group, read_only: read_only}) do
-    tools = ngettext("1 tool", "%{count} tools", count)
+    tools =
+      gettext(".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+        count: count
+      )
 
     case read_only do
-      true -> gettext("%{tools} at /mcp/%{path}, read only", tools: tools, path: path(group))
-      false -> gettext("%{tools} at /mcp/%{path}", tools: tools, path: path(group))
+      true -> gettext("{$tools} at /mcp/{$path}, read only", tools: tools, path: path(group))
+      false -> gettext("{$tools} at /mcp/{$path}", tools: tools, path: path(group))
     end
   end
 end

@@ -28,6 +28,8 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Plugins
 
   @typedoc "One line: the step it is about (nil for the whole workflow), how strong, its words."
@@ -91,15 +93,20 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     case Enum.any?(pipes, &error_path?(&1, step)) do
       true ->
         info(
-          gettext("%{step} answers error in the sandbox: the run takes its error path.",
+          plain(
+            "default",
+            gettext_noop("{$step} answers error in the sandbox: the run takes its error path."),
             step: quoted(step)
           )
         )
 
       false ->
         warning(
-          gettext(
-            "%{step} answers error in the sandbox, and nothing follows its error path: the run fails there.",
+          plain(
+            "default",
+            gettext_noop(
+              "{$step} answers error in the sandbox, and nothing follows its error path: the run fails there."
+            ),
             step: quoted(step)
           )
         )
@@ -114,7 +121,11 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   defp own({:run, _info}, step, _type, _choice, _steps, _pipes),
     do:
       warning(
-        gettext("%{step} really runs in the sandbox: what it sends reaches outside for real.",
+        plain(
+          "default",
+          gettext_noop(
+            "{$step} really runs in the sandbox: what it sends reaches outside for real."
+          ),
           step: quoted(step)
         )
       )
@@ -122,8 +133,11 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   defp own({:person, %{outcomes: [first | _]}}, step, _type, _choice, _steps, _pipes),
     do:
       info(
-        gettext(
-          "%{step} asks a person; the sandbox answers \"%{outcome}\" at once, unless you pick Ask me under Answer people's steps. Give it a sandbox answer to try another path.",
+        plain(
+          "default",
+          gettext_noop(
+            "{$step} asks a person; the sandbox answers \"{$outcome}\" at once, unless you pick Ask me under Answer people's steps. Give it a sandbox answer to try another path."
+          ),
           step: quoted(step),
           outcome: first
         )
@@ -132,8 +146,11 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   defp own({:timer, _info}, step, _type, _choice, _steps, _pipes),
     do:
       info(
-        gettext(
-          "%{step} waits for real in the sandbox. Give it a sandbox answer to go on at once.",
+        plain(
+          "default",
+          gettext_noop(
+            "{$step} waits for real in the sandbox. Give it a sandbox answer to go on at once."
+          ),
           step: quoted(step)
         )
       )
@@ -151,7 +168,11 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
   defp answered(step, choice),
     do:
       info(
-        gettext("%{step} answers \"%{outcome}\" in the sandbox, with the output you gave.",
+        plain(
+          "default",
+          gettext_noop(
+            "{$step} answers \"{$outcome}\" in the sandbox, with the output you gave."
+          ),
           step: quoted(step),
           outcome: choice["outcome"]
         )
@@ -163,14 +184,21 @@ defmodule MishkaAutomation.Engine.Sandbox.Ready do
     case read? and not sample?(module_info) do
       true ->
         warning(
-          gettext(
-            "%{step} is only written down, and a later step reads its output, which is empty in the sandbox. Give it a sandbox answer with the output they read.",
+          plain(
+            "default",
+            gettext_noop(
+              "{$step} is only written down, and a later step reads its output, which is empty in the sandbox. Give it a sandbox answer with the output they read."
+            ),
             step: quoted(step)
           )
         )
 
       false ->
-        info(gettext("%{step} is only written down: nothing is sent.", step: quoted(step)))
+        info(
+          plain("default", gettext_noop("{$step} is only written down: nothing is sent."),
+            step: quoted(step)
+          )
+        )
     end
   end
 

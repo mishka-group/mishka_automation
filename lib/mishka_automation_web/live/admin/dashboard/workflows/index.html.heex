@@ -23,10 +23,9 @@ SPDX-License-Identifier: Apache-2.0
     <:sub>
       {if @all_sites,
         do:
-          ngettext(
-            "Every workflow of the %{count} site in one list, each with its site. Filter, select many and change them together. Press one to open it.",
-            "Every workflow of the %{count} sites in one list, each with its site. Filter, select many and change them together. Press one to open it.",
-            @site_count
+          gettext(
+            ".input {$count :number}\n.match $count\none {{Every workflow of the {$count} site in one list, each with its site. Filter, select many and change them together. Press one to open it.}}\n* {{Every workflow of the {$count} sites in one list, each with its site. Filter, select many and change them together. Press one to open it.}}",
+            count: @site_count
           ),
         else:
           gettext(
@@ -41,7 +40,7 @@ SPDX-License-Identifier: Apache-2.0
         data-testid="workflows-evals"
       >
         <Components.glyph name="check" size={14} />
-        {gettext("Evals: %{passed} of %{total} pass",
+        {gettext("Evals: {$passed} of {$total} pass",
           passed: evals(@choices).passed,
           total: evals(@choices).total
         )}
@@ -182,7 +181,7 @@ SPDX-License-Identifier: Apache-2.0
   <UIAdapter.window
     id={window_ids().run}
     icon="play"
-    title={@run_workflow && gettext("Run \"%{name}\" now", name: @run_workflow.name)}
+    title={@run_workflow && gettext("Run \"{$name}\" now", name: @run_workflow.name)}
     sub={gettext("It starts by hand, as you, with the input below.")}
     request_close={Windows.ask_close(window_ids().run)}
     class="sm:w-[min(640px,calc(100vw-48px))]"

@@ -196,36 +196,36 @@ defmodule MishkaAutomation.Template.Page.Try do
   end
 
   defp detail(_status, %{output: %{"stand_in" => true}, outcome: outcome}, _settings),
-    do: gettext("Answered by its stand-in: %{outcome}.", outcome: outcome)
+    do: gettext("Answered by its stand-in: {$outcome}.", outcome: outcome)
 
   defp detail(:answered, _step_run, %{"prompt" => prompt} = settings) do
-    gettext("The card: \"%{prompt}\" It would ask %{who}.",
+    gettext("The card: \"{$prompt}\" It would ask {$who}.",
       prompt: prompt,
       who: Enum.join(settings["answered_by"] || [], ", ")
     )
   end
 
   defp detail(:written, %{output: %{"would" => %{"method" => method, "url" => url}}}, _settings),
-    do: gettext("It would send %{method} %{url}.", method: method, url: url)
+    do: gettext("It would send {$method} {$url}.", method: method, url: url)
 
   defp detail(_status, %{output: %{"latency_ms" => ms} = output}, _settings)
        when is_integer(ms) do
     case output do
       %{"status" => code, "reason" => reason} when is_binary(reason) and reason != "" ->
-        gettext("Status %{code} in %{ms} ms: %{reason}",
+        gettext("Status {$code} in {$ms} ms: {$reason}",
           code: code || "none",
           ms: ms,
           reason: reason
         )
 
       %{"status" => code} when is_integer(code) ->
-        gettext("Status %{code} in %{ms} ms.", code: code, ms: ms)
+        gettext("Status {$code} in {$ms} ms.", code: code, ms: ms)
 
       %{"reason" => reason} when is_binary(reason) and reason != "" ->
-        gettext("No answer after %{ms} ms: %{reason}", ms: ms, reason: reason)
+        gettext("No answer after {$ms} ms: {$reason}", ms: ms, reason: reason)
 
       _no_status ->
-        gettext("No answer after %{ms} ms.", ms: ms)
+        gettext("No answer after {$ms} ms.", ms: ms)
     end
   end
 

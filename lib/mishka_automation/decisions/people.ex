@@ -16,6 +16,8 @@ defmodule MishkaAutomation.Decisions.People do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
   import Ash.Expr
 
@@ -77,10 +79,11 @@ defmodule MishkaAutomation.Decisions.People do
   end
 
   defp name("role:" <> role),
-    do: gettext("Anyone in the project who is at least %{role}", role: role)
+    do:
+      plain("default", gettext_noop("Anyone in the project who is at least {$role}"), role: role)
 
   defp name("permission:" <> permission),
-    do: gettext("Anyone with %{permission}", permission: permission)
+    do: plain("default", gettext_noop("Anyone with {$permission}"), permission: permission)
 
   defp name("user:" <> _id), do: gettext("One named person")
   defp name(_other), do: nil

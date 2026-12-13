@@ -12,6 +12,8 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Logger
 
   alias Ash.Changeset
@@ -91,13 +93,18 @@ defmodule MishkaAutomation.Resources.Changes.Draft do
 
   defp sentence(%{action: :authorized_fields, field: field} = error, _path) do
     Logger.info("automation draft refused: #{inspect(error)}")
-    gettext(~s("%{field}" is not part of a workflow. Remove it from the draft.), field: field)
+
+    plain(
+      "default",
+      gettext_noop("\"{$field}\" is not part of a workflow. Remove it from the draft."),
+      field: field
+    )
   end
 
   defp sentence(%{action: action, field: field} = error, _path)
        when action in [:required_fields, :not_empty] do
     Logger.info("automation draft refused: #{inspect(error)}")
-    gettext("%{field} is required.", field: label(field))
+    plain("default", gettext_noop("{$field} is required."), field: label(field))
   end
 
   defp sentence(error, _path), do: Map.get(error, :message, "")

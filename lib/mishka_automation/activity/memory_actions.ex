@@ -128,7 +128,7 @@ defmodule MishkaAutomation.Activity.MemoryActions do
 
     case payload["reason"] do
       reason when is_binary(reason) and reason != "" ->
-        what <> " " <> gettext("Why: %{reason}", reason: reason)
+        what <> " " <> gettext("Why: {$reason}", reason: reason)
 
       _none ->
         what
@@ -138,21 +138,21 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   defp what(:memory_paused, "site", _payload), do: gettext("Paused memory runs on this site.")
 
   defp what(:memory_paused, _workflow, payload),
-    do: gettext("Paused memory runs of %{workflow}.", workflow: payload["workflow"])
+    do: gettext("Paused memory runs of {$workflow}.", workflow: payload["workflow"])
 
   defp what(:memory_durable, "site", _payload),
     do: gettext("Moved this site's memory runs to durable runs.")
 
   defp what(:memory_durable, _workflow, payload),
-    do: gettext("Moved %{workflow} to durable runs.", workflow: payload["workflow"])
+    do: gettext("Moved {$workflow} to durable runs.", workflow: payload["workflow"])
 
   defp what(:memory_on, "site", _payload), do: gettext("Memory runs on this site are on again.")
 
   defp what(:memory_on, _workflow, payload),
-    do: gettext("Memory runs of %{workflow} are on again.", workflow: payload["workflow"])
+    do: gettext("Memory runs of {$workflow} are on again.", workflow: payload["workflow"])
 
   defp what(:memory_cap, _workflow, payload) do
-    gettext("%{workflow} runs at most %{to} at once in memory (was %{from}).",
+    gettext("{$workflow} runs at most {$to} at once in memory (was {$from}).",
       workflow: payload["workflow"],
       to: payload["to"] || gettext("the site's"),
       from: payload["from"] || gettext("the site's")
@@ -161,14 +161,14 @@ defmodule MishkaAutomation.Activity.MemoryActions do
 
   defp what(:memory_limits, _workflow, payload) do
     gettext(
-      "Changed the memory limits of %{workflow}: %{limits}. They hold from its next publish.",
+      "Changed the memory limits of {$workflow}: {$limits}. They hold from its next publish.",
       workflow: payload["workflow"],
       limits: limits_words(payload["to"])
     )
   end
 
   defp what(:memory_node_cap, _global, payload) do
-    gettext("Each server holds at most %{to} memory runs at once (was %{from}).",
+    gettext("Each server holds at most {$to} memory runs at once (was {$from}).",
       to: payload["to"] || gettext("the app's ceiling"),
       from: payload["from"] || gettext("the app's ceiling")
     )
@@ -176,38 +176,37 @@ defmodule MishkaAutomation.Activity.MemoryActions do
 
   defp what(:memory_sites, _global, payload) do
     head =
-      ngettext(
-        "One site may run workflows in memory (was %{from}).",
-        "%{count} sites may run workflows in memory (was %{from}).",
-        String.to_integer(payload["to"] || "0"),
-        from: payload["from"] || 0
+      gettext(
+        ".input {$count :number}\n.match $count\none {{One site may run workflows in memory (was {$from}).}}\n* {{{$count} sites may run workflows in memory (was {$from}).}}",
+        from: payload["from"] || 0,
+        count: String.to_integer(payload["to"] || "0")
       )
 
     Enum.join([head | Lines.sites_words(payload)], " ")
   end
 
   defp what(:memory_closed, _node, payload),
-    do: gettext("Server %{node} stopped taking memory runs.", node: payload["node"])
+    do: gettext("Server {$node} stopped taking memory runs.", node: payload["node"])
 
   defp what(:memory_opened, _node, payload),
-    do: gettext("Server %{node} takes memory runs again.", node: payload["node"])
+    do: gettext("Server {$node} takes memory runs again.", node: payload["node"])
 
   defp what(:memory_cancelled, "node", %{"count" => count} = payload) when is_integer(count),
     do:
-      gettext("Stopped %{count} memory runs on server %{node}.",
+      gettext("Stopped {$count} memory runs on server {$node}.",
         count: count,
         node: payload["node"]
       )
 
   defp what(:memory_cancelled, "node", payload),
-    do: gettext("Stopped the memory runs in flight on server %{node}.", node: payload["node"])
+    do: gettext("Stopped the memory runs in flight on server {$node}.", node: payload["node"])
 
   defp what(:memory_cancelled, "site", payload),
-    do: gettext("Stopped %{count} memory runs on this site.", count: payload["count"] || 0)
+    do: gettext("Stopped {$count} memory runs on this site.", count: payload["count"] || 0)
 
   defp what(:memory_cancelled, _workflow, payload),
     do:
-      gettext("Stopped %{count} memory runs of %{workflow}.",
+      gettext("Stopped {$count} memory runs of {$workflow}.",
         count: payload["count"] || 0,
         workflow: payload["workflow"]
       )
@@ -220,7 +219,7 @@ defmodule MishkaAutomation.Activity.MemoryActions do
           [
             full_words(on_full),
             keep_words(keep, input),
-            gettext("writes one run in %{every}", every: every)
+            gettext("writes one run in {$every}", every: every)
           ],
           "; "
         )
@@ -236,8 +235,8 @@ defmodule MishkaAutomation.Activity.MemoryActions do
   defp full_words(_reject), do: gettext("when full, a start is refused")
 
   defp keep_words(keep, "input"),
-    do: gettext("keeps its last %{count} failures with their input", count: keep)
+    do: gettext("keeps its last {$count} failures with their input", count: keep)
 
   defp keep_words(keep, _no_input),
-    do: gettext("keeps its last %{count} failures", count: keep)
+    do: gettext("keeps its last {$count} failures", count: keep)
 end

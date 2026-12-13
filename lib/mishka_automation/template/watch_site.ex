@@ -119,7 +119,7 @@ defmodule MishkaAutomation.Template.WatchSite do
   @impl true
   def describe(answers) do
     gettext(
-      "%{when} it checks %{address}. When the answer is slow or wrong, a person is asked to look.",
+      "{$when} it checks {$address}. When the answer is slow or wrong, a person is asked to look.",
       when: Questions.schedule_words(answers),
       address: answers.address
     )
@@ -130,7 +130,7 @@ defmodule MishkaAutomation.Template.WatchSite do
     info = info()
 
     prompt =
-      gettext("%{address} does not answer well. Look at it, then approve to close this.",
+      gettext("{$address} does not answer well. Look at it, then approve to close this.",
         address: answers.address
       )
 

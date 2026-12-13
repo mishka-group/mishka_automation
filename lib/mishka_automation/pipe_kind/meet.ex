@@ -38,6 +38,8 @@ defmodule MishkaAutomation.PipeKind.Meet do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.PipeKind
 
   @impl true
@@ -55,7 +57,7 @@ defmodule MishkaAutomation.PipeKind.Meet do
   """
   @spec words(String.t() | nil) :: String.t()
   def words(target) when is_binary(target) and target != "",
-    do: gettext("Joins %{group}", group: target)
+    do: plain("default", gettext_noop("Joins {$group}"), group: target)
 
   def words(_target), do: gettext("Joins another line")
 end

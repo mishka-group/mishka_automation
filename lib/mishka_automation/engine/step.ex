@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Engine.Step do
   use Jido.Action, name: "automation_step", schema: Jido.Joi.map()
   alias MishkaAutomation.Plugins
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.{Actor, Sandbox}
 
@@ -82,7 +83,7 @@ defmodule MishkaAutomation.Engine.Step do
   defp step_type({:ok, module}, _type), do: {:ok, module}
 
   defp step_type(:error, type),
-    do: {:error, gettext("There is no step type %{type}.", type: type)}
+    do: {:error, plain("default", gettext_noop("There is no step type {$type}."), type: type)}
 
   defp settings(nil, _stored), do: {:ok, nil}
 

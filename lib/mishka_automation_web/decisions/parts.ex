@@ -109,7 +109,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     step =
       case {d["step_number"], d["steps_total"]} do
         {n, total} when is_integer(n) and is_integer(total) ->
-          gettext("step %{n} of %{total}", n: n, total: total)
+          gettext("step {$n} of {$total}", n: n, total: total)
 
         _none ->
           nil
@@ -132,9 +132,9 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   @doc "A duration in words, as the design says how long a run waited: 45 s, 6 min, 2 h, 72 h."
   @spec waited(integer() | nil) :: String.t()
   def waited(nil), do: "—"
-  def waited(seconds) when seconds < 60, do: gettext("%{n} s", n: seconds)
-  def waited(seconds) when seconds < 3600, do: gettext("%{n} min", n: div(seconds, 60))
-  def waited(seconds), do: gettext("%{n} h", n: div(seconds, 3600))
+  def waited(seconds) when seconds < 60, do: gettext("{$n} s", n: seconds)
+  def waited(seconds) when seconds < 3600, do: gettext("{$n} min", n: div(seconds, 60))
+  def waited(seconds), do: gettext("{$n} h", n: div(seconds, 3600))
 
   @doc """
   How long ago `at` was, in the design's words: "just now" within a minute, "12 min ago" and "3 h
@@ -150,10 +150,13 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         gettext("just now")
 
       seconds when seconds < 86_400 ->
-        gettext("%{time} ago", time: waited(seconds))
+        gettext("{$time} ago", time: waited(seconds))
 
       seconds when seconds < 604_800 ->
-        ngettext("1 day ago", "%{count} days ago", div(seconds, 86_400))
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 day ago}}\n* {{{$count} days ago}}",
+          count: div(seconds, 86_400)
+        )
 
       _older ->
         Calendar.strftime(at, "%-d %b")
@@ -246,7 +249,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
             class={["text-[11px] font-semibold leading-[1.32] text-[#5c5a54]", Components.mono_font()]}
             data-testid="card-left"
           >
-            {gettext("waited %{time}", time: waited(@card.waited_seconds))}
+            {gettext("waited {$time}", time: waited(@card.waited_seconds))}
           </span>
           <span
             :if={@card.state == :expired}
@@ -301,11 +304,11 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   defp card_tag(card), do: class_entry(card.card_class)
 
   defp deck_from(%{state: :open, given_to_id: given} = card, _me) when not is_nil(given),
-    do: gettext("Given to %{name}", name: person(card.given_to)) <> " · " <> from(card)
+    do: gettext("Given to {$name}", name: person(card.given_to)) <> " · " <> from(card)
 
   defp deck_from(%{state: :answered} = card, me) do
     who = if card.answered_by_id == me, do: gettext("you"), else: person(card.answered_by)
-    workflow_name(card) <> " · " <> gettext("by %{name}", name: who)
+    workflow_name(card) <> " · " <> gettext("by {$name}", name: who)
   end
 
   defp deck_from(%{state: :expired} = card, _me), do: workflow_name(card)
@@ -368,7 +371,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         {done_title(@card, @me)}
       </div>
       <div class="mt-[3px] text-[12.5px] font-medium text-[#3a382f]">
-        <span :if={note(@card)}>{gettext("Your words: \"%{note}\".", note: note(@card))}</span>
+        <span :if={note(@card)}>{gettext("Your words: \"{$note}\".", note: note(@card))}</span>
         {done_text(@card)}
       </div>
     </div>
@@ -383,10 +386,10 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
     title =
       case card.answer_kind do
-        :approved -> gettext("%{who} approved it %{ago}", who: who, ago: ago(card.answered_at))
-        :rejected -> gettext("%{who} rejected it %{ago}", who: who, ago: ago(card.answered_at))
-        :changes -> gettext("%{who} sent it back %{ago}", who: who, ago: ago(card.answered_at))
-        _answered -> gettext("%{who} answered %{ago}", who: who, ago: ago(card.answered_at))
+        :approved -> gettext("{$who} approved it {$ago}", who: who, ago: ago(card.answered_at))
+        :rejected -> gettext("{$who} rejected it {$ago}", who: who, ago: ago(card.answered_at))
+        :changes -> gettext("{$who} sent it back {$ago}", who: who, ago: ago(card.answered_at))
+        _answered -> gettext("{$who} answered {$ago}", who: who, ago: ago(card.answered_at))
       end
 
     {first, rest} = String.split_at(title, 1)
@@ -421,13 +424,13 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   def risk(%{"next" => [_ | _] = next}) do
     Enum.find_value(next, fn
       %{"effect" => "public", "text" => step} ->
-        gettext("If you approve, \"%{step}\" makes it public.", step: step)
+        gettext("If you approve, \"{$step}\" makes it public.", step: step)
 
       %{"effect" => "risky", "text" => step} ->
-        gettext("If you approve, \"%{step}\" cannot be taken back.", step: step)
+        gettext("If you approve, \"{$step}\" cannot be taken back.", step: step)
 
       %{"effect" => "outside", "text" => step} ->
-        gettext("If you approve, \"%{step}\" reaches outside the site.", step: step)
+        gettext("If you approve, \"{$step}\" reaches outside the site.", step: step)
 
       _own ->
         nil
@@ -452,13 +455,15 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         left_words(:hours, h: div(seconds, 3600), m: div(rem(seconds, 3600), 60))
 
       seconds ->
-        ngettext("1 day", "%{count} days", div(seconds, 86_400))
+        gettext(".input {$count :number}\n.match $count\none {{1 day}}\n* {{{$count} days}}",
+          count: div(seconds, 86_400)
+        )
     end
   end
 
-  defp left_words(:seconds, bindings), do: gettext("%{n} s", bindings)
-  defp left_words(:minutes, bindings), do: gettext("%{n} min", bindings)
-  defp left_words(:hours, bindings), do: gettext("%{h} h %{m} min", bindings)
+  defp left_words(:seconds, bindings), do: gettext("{$n} s", bindings)
+  defp left_words(:minutes, bindings), do: gettext("{$n} min", bindings)
+  defp left_words(:hours, bindings), do: gettext("{$h} h {$m} min", bindings)
 
   @doc """
   The time left until `until` that counts down in the browser, in the words of `left/2`: the
@@ -473,7 +478,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   the new end is read on the next patch.
 
   `text` is the translated sentence the time sits in, with `%{left}` where it goes
-  (`gettext("Soonest: %{time} left", time: "%{left}")`); only the time ticks. `warn` is a number
+  (`gettext("Soonest: {$time} left", time: "%{left}")`); only the time ticks. `warn` is a number
   of seconds: while less is left the element carries `data-warning` (its `data-[warning]:`
   classes turn on as it ticks).
 

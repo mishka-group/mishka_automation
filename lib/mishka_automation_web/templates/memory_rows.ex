@@ -237,7 +237,7 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
           </.link>
           <span
             :if={@record.site_name not in [nil, ""]}
-            title={gettext("Site: %{name}", name: @record.site_name)}
+            title={gettext("Site: {$name}", name: @record.site_name)}
             class="mt-0.5 block truncate"
           >
             <Components.site_label name={@record.site_name} testid="memory-site" />
@@ -365,5 +365,5 @@ defmodule MishkaAutomationWeb.Templates.MemoryRows do
       )
 
   def empty_text(q),
-    do: gettext("Nothing fits \"%{search}\". Try another workflow name.", search: q)
+    do: gettext("Nothing fits \"{$search}\". Try another workflow name.", search: q)
 end

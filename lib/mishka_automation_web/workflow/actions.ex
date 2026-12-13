@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   @spec ask_pause(Phoenix.LiveView.Socket.t(), Workflow.t()) :: Phoenix.LiveView.Socket.t()
   def ask_pause(socket, workflow) do
     confirm = [
-      title: gettext("Pause \"%{name}\"?", name: workflow.name),
+      title: gettext("Pause \"{$name}\"?", name: workflow.name),
       body:
         gettext(
           "New runs will not start. A run that is going now finishes. Its triggers stay as they are, and you can turn it on again at any time."
@@ -91,7 +91,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     with_workflow(socket, id, fn workflow ->
       case Scope.update(workflow, :pause, %{reason: Value.blank(reason)}, actor(socket)) do
         {:ok, paused} ->
-          toast(socket, :ok, gettext("\"%{name}\" is paused.", name: paused.name),
+          toast(socket, :ok, gettext("\"{$name}\" is paused.", name: paused.name),
             undo: {:resume, [paused.id]}
           )
 
@@ -106,7 +106,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   def resume(socket, id) do
     with_workflow(socket, id, fn workflow ->
       case Scope.update(workflow, :resume, actor(socket)) do
-        {:ok, on} -> toast(socket, :ok, gettext("\"%{name}\" is on again.", name: on.name))
+        {:ok, on} -> toast(socket, :ok, gettext("\"{$name}\" is on again.", name: on.name))
         {:error, error} -> refused(socket, error)
       end
     end)
@@ -116,12 +116,11 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   @spec ask_archive(Phoenix.LiveView.Socket.t(), Workflow.t()) :: Phoenix.LiveView.Socket.t()
   def ask_archive(socket, workflow) do
     confirm = [
-      title: gettext("Archive \"%{name}\"?", name: workflow.name),
+      title: gettext("Archive \"{$name}\"?", name: workflow.name),
       body:
-        ngettext(
-          "It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.",
-          "It leaves this list and starts nothing. Its %{count} runs are kept. You can restore it from the Archived view.",
-          workflow.run_count || 0
+        gettext(
+          ".input {$count :number}\n.match $count\none {{It leaves this list and starts nothing. Its run is kept. You can restore it from the Archived view.}}\n* {{It leaves this list and starts nothing. Its {$count} runs are kept. You can restore it from the Archived view.}}",
+          count: workflow.run_count || 0
         ),
       tone: :danger,
       confirm_label: gettext("Archive it"),
@@ -142,7 +141,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     with_workflow(socket, id, fn workflow ->
       case Scope.update(workflow, :archive, %{reason: reason}, actor(socket)) do
         {:ok, archived} ->
-          toast(socket, :ok, gettext("\"%{name}\" was archived.", name: archived.name),
+          toast(socket, :ok, gettext("\"{$name}\" was archived.", name: archived.name),
             undo: {:unarchive, [archived.id]}
           )
 
@@ -177,7 +176,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     case MayDelete.check(workflow, actor(socket)) do
       :ok ->
         confirm = [
-          title: gettext("Delete \"%{name}\" for good?", name: workflow.name),
+          title: gettext("Delete \"{$name}\" for good?", name: workflow.name),
           body: delete_body(workflow.run_count || 0),
           tone: :danger,
           answer: workflow.name,
@@ -197,10 +196,9 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   defp delete_body(runs),
     do:
-      ngettext(
-        "This cannot be undone. Its 1 run is deleted with it, with its steps and journal, and so are the draft, its versions and its settings.",
-        "This cannot be undone. Its %{count} runs are deleted with it, with their steps and journals, and so are the draft, its versions and its settings.",
-        runs
+      gettext(
+        ".input {$count :number}\n.match $count\none {{This cannot be undone. Its 1 run is deleted with it, with its steps and journal, and so are the draft, its versions and its settings.}}\n* {{This cannot be undone. Its {$count} runs are deleted with it, with their steps and journals, and so are the draft, its versions and its settings.}}",
+        count: runs
       )
 
   @doc """
@@ -215,7 +213,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     case Scope.destroy(workflow, :destroy, actor(socket)) do
       :ok ->
         deleted =
-          toast(socket, :ok, gettext("\"%{name}\" was deleted.", name: workflow.name), toast_opts)
+          toast(socket, :ok, gettext("\"{$name}\" was deleted.", name: workflow.name), toast_opts)
 
         {:ok, deleted}
 
@@ -225,10 +223,10 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
   end
 
   defp restored_words(%Workflow{state: :draft, name: name}),
-    do: gettext("\"%{name}\" is back in the list, as a draft.", name: name)
+    do: gettext("\"{$name}\" is back in the list, as a draft.", name: name)
 
   defp restored_words(%Workflow{name: name}),
-    do: gettext("\"%{name}\" is back in the list, paused.", name: name)
+    do: gettext("\"{$name}\" is back in the list, paused.", name: name)
 
   @doc """
   Undoes a toast's action on the workflows `ids`: `:resume`, `:pause` or `:unarchive`, each one the
@@ -334,7 +332,7 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
 
   def run_note(level),
     do:
-      gettext("Level %{level}: it asks before outside actions it is unsure about.", level: level)
+      gettext("Level {$level}: it asks before outside actions it is unsure about.", level: level)
 
   @doc """
   The toast after a run of `name` started, with the way to follow it; a run over the workflow's
@@ -345,23 +343,23 @@ defmodule MishkaAutomationWeb.Workflow.Actions do
     text =
       cond do
         run.sandbox ->
-          gettext("A sandbox run of \"%{name}\" started.", name: name)
+          gettext("A sandbox run of \"{$name}\" started.", name: name)
 
         run.state == :held and run.held_for == :site ->
           gettext(
-            "A run of \"%{name}\" waits its turn: the site runs at most %{count} at once (Settings, Limits). It starts by itself.",
+            "A run of \"{$name}\" waits its turn: the site runs at most {$count} at once (Settings, Limits). It starts by itself.",
             name: name,
             count: MishkaAutomation.Settings.Defaults.at_once(run.site_id)
           )
 
         run.state == :held ->
           gettext(
-            "A run of \"%{name}\" waits its turn: as many runs as it may have at once are going. It starts by itself.",
+            "A run of \"{$name}\" waits its turn: as many runs as it may have at once are going. It starts by itself.",
             name: name
           )
 
         true ->
-          gettext("A run of \"%{name}\" started.", name: name)
+          gettext("A run of \"{$name}\" started.", name: name)
       end
 
     Toast.push(socket, :ok, text,

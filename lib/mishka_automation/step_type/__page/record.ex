@@ -126,5 +126,5 @@ defmodule MishkaAutomation.StepType.Page.Record do
   def in_builder(%__MODULE__{shelf: nil}), do: gettext("Not offered: the engine adds it itself")
 
   def in_builder(%__MODULE__{shelf: shelf}),
-    do: gettext(~s(On the "%{shelf}" shelf), shelf: shelf)
+    do: gettext("On the \"{$shelf}\" shelf", shelf: shelf)
 end

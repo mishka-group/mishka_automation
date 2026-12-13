@@ -84,7 +84,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           </div>
           <select
             name={"#{@name}[#{row.job.id}][model]"}
-            aria-label={gettext("Model of the job %{job}", job: row.job.name)}
+            aria-label={gettext("Model of the job {$job}", job: row.job.name)}
             disabled={@disabled}
             class={[
               "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] font-semibold text-[#17161a] outline-none",
@@ -100,7 +100,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
             <span class="flex gap-0.5" role="radiogroup" aria-label={gettext("Effort")}>
               <label
                 :for={level <- 1..4}
-                title={gettext("Effort %{word}", word: Sample.effort(level))}
+                title={gettext("Effort {$word}", word: Sample.effort(level))}
                 class={[
                   "relative block h-4 w-[9px] cursor-pointer rounded-[2px]",
                   (level <= row.effort && "bg-[#5b57d6]") || "bg-[#e4e2dc]"
@@ -112,7 +112,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
                   value={level}
                   checked={level == row.effort}
                   disabled={@disabled}
-                  aria-label={gettext("Effort %{word}", word: Sample.effort(level))}
+                  aria-label={gettext("Effort {$word}", word: Sample.effort(level))}
                   class="absolute inset-0 m-0 cursor-pointer appearance-none opacity-0"
                   data-testid={"settings-job-" <> row.job.id <> "-effort-#{level}"}
                 />
@@ -122,7 +122,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           </span>
           <select
             name={"#{@name}[#{row.job.id}][fallback]"}
-            aria-label={gettext("Fallback of the job %{job}", job: row.job.name)}
+            aria-label={gettext("Fallback of the job {$job}", job: row.job.name)}
             disabled={@disabled}
             class={[
               "h-8 w-full min-w-0 rounded-[9px] border border-[#ecebe6] bg-white px-1.5 text-[11px] text-[#3a382f] outline-none",

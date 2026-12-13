@@ -312,11 +312,15 @@ defmodule MishkaAutomationWeb.Settings.Models do
   defp state_word(_provider), do: gettext("Add a key")
 
   defp machines_text(%{connected: connected, idle: idle}) do
-    count = ngettext("1 machine is connected", "%{count} machines are connected", connected)
+    count =
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 machine is connected}}\n* {{{$count} machines are connected}}",
+        count: connected
+      )
 
     case idle do
       0 -> count <> "."
-      idle -> gettext("%{connected}, %{idle} is idle.", connected: count, idle: idle)
+      idle -> gettext("{$connected}, {$idle} is idle.", connected: count, idle: idle)
     end
   end
 

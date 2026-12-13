@@ -62,16 +62,25 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   @doc "Who uses a plugin, in words: every workflow, a number of them (or of what it counts, such as bots), or nothing yet."
   @spec used(map(), non_neg_integer()) :: String.t()
   def used(%{used: :all}, workflows),
-    do: gettext("all %{count} workflows", count: Frame.number(workflows))
+    do: gettext("all {$count} workflows", count: Frame.number(workflows))
 
   def used(%{used: {count, :bots}}, _workflows),
-    do: ngettext("1 bot", "%{count} bots", count, count: Frame.number(count))
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 bot}}\n* {{{$count} bots}}",
+        count: Frame.number(count),
+        count: count
+      )
 
   def used(%{used: 0}, _workflows), do: gettext("no workflow yet")
   def used(%{used: nil}, _workflows), do: gettext("no workflow yet")
 
   def used(%{used: count}, _workflows),
-    do: ngettext("1 workflow", "%{count} workflows", count, count: Frame.number(count))
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+        count: Frame.number(count),
+        count: count
+      )
 
   @impl true
   def handle_event("filter", %{"value" => value}, socket) when value in ~w(all on off),
@@ -138,22 +147,22 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   end
 
   defp off_title(nil, plugin),
-    do: gettext(~s(Turn off "%{plugin}" for every site?), plugin: plugin.title)
+    do: gettext("Turn off \"{$plugin}\" for every site?", plugin: plugin.title)
 
   defp off_title(_site_id, plugin),
-    do: gettext(~s(Turn off "%{plugin}" for this site?), plugin: plugin.title)
+    do: gettext("Turn off \"{$plugin}\" for this site?", plugin: plugin.title)
 
   defp off_toast(nil, plugin),
-    do: gettext(~s("%{plugin}" is off for every site.), plugin: plugin.title)
+    do: gettext("\"{$plugin}\" is off for every site.", plugin: plugin.title)
 
   defp off_toast(_site_id, plugin),
-    do: gettext(~s("%{plugin}" is off for this site.), plugin: plugin.title)
+    do: gettext("\"{$plugin}\" is off for this site.", plugin: plugin.title)
 
   defp on_toast(nil, plugin),
-    do: gettext(~s("%{plugin}" is on for every site.), plugin: plugin.title)
+    do: gettext("\"{$plugin}\" is on for every site.", plugin: plugin.title)
 
   defp on_toast(_site_id, plugin),
-    do: gettext(~s("%{plugin}" is on for this site.), plugin: plugin.title)
+    do: gettext("\"{$plugin}\" is on for this site.", plugin: plugin.title)
 
   defp off_text(nil, %{used: 0}),
     do: gettext("Nothing uses it yet. Nothing is deleted. A site that set its own keeps its own.")
@@ -161,7 +170,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   defp off_text(nil, plugin),
     do:
       gettext(
-        ~s(%{used} use what it adds, on every site. They show "missing step type" and cannot be published until it is back on. Runs that are going now finish. Nothing is deleted. A site that set its own keeps its own.),
+        "{$used} use what it adds, on every site. They show \"missing step type\" and cannot be published until it is back on. Runs that are going now finish. Nothing is deleted. A site that set its own keeps its own.",
         used: String.capitalize(plugin.used_text)
       )
 
@@ -171,7 +180,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   defp off_text(_site_id, plugin),
     do:
       gettext(
-        ~s(%{used} use what it adds. They show "missing step type" and cannot be published until it is back on. Runs that are going now finish. Nothing is deleted, and the other sites are not touched.),
+        "{$used} use what it adds. They show \"missing step type\" and cannot be published until it is back on. Runs that are going now finish. Nothing is deleted, and the other sites are not touched.",
         used: String.capitalize(plugin.used_text)
       )
 
@@ -225,7 +234,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
             testid="settings-plugins-filter"
           />
           <Components.chip testid="settings-plugins-count">
-            {gettext("%{on} of %{total} on", on: @on, total: @total)}
+            {gettext("{$on} of {$total} on", on: @on, total: @total)}
           </Components.chip>
         </:tools>
 
@@ -237,7 +246,7 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
           <Components.glyph name="warn" size={15} class="mt-0.5 flex-none" />
           <span>
             {gettext(
-              ~s(Off: %{names}. Workflows that use their steps show "missing step type" and cannot be published until the plugin is back on. Nothing crashes.),
+              "Off: {$names}. Workflows that use their steps show \"missing step type\" and cannot be published until the plugin is back on. Nothing crashes.",
               names: Enum.map_join(@missing, ", ", & &1.title)
             )}
           </span>
@@ -342,8 +351,8 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   def version(%{version: version}) when is_binary(version), do: version
   def version(_plugin), do: ""
 
-  defp flip_label(%{on?: true, title: title}), do: gettext("Turn off %{plugin}", plugin: title)
-  defp flip_label(%{title: title}), do: gettext("Turn on %{plugin}", plugin: title)
+  defp flip_label(%{on?: true, title: title}), do: gettext("Turn off {$plugin}", plugin: title)
+  defp flip_label(%{title: title}), do: gettext("Turn on {$plugin}", plugin: title)
 
   defp empty_title("off"), do: gettext("No plugin is off")
   defp empty_title(_on), do: gettext("No plugin is on")

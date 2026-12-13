@@ -236,7 +236,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def group_options do
     for group <- groups() do
       [
-        label: gettext("%{group} · %{count} tools", group: group.label, count: group.tools),
+        label: gettext("{$group} · {$count} tools", group: group.label, count: group.tools),
         value: group.key,
         description: group.summary
       ]

@@ -137,7 +137,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp heard(socket, {:form_saved, :create, %TriggerForm{} = saved}) do
     Toast.send_toast(
       :ok,
-      gettext("The trigger \"%{kind}\" is saved.", kind: Words.module(saved.kind).info().label)
+      gettext("The trigger \"{$kind}\" is saved.", kind: Words.module(saved.kind).info().label)
     )
 
     socket
@@ -152,7 +152,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
     with %Trigger{} = trigger <- removed(socket, id),
          {:ok, back} <-
            Scope.update(trigger, :bring_back, socket.assigns.context.actor) do
-      Toast.send_toast(:ok, gettext("The trigger \"%{title}\" is back.", title: back.title))
+      Toast.send_toast(:ok, gettext("The trigger \"{$title}\" is back.", title: back.title))
     end
 
     read(socket)
@@ -256,7 +256,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       {:ok, removed} ->
         Toast.send_toast(
           :info,
-          gettext("The trigger \"%{title}\" was removed.", title: removed.title),
+          gettext("The trigger \"{$title}\" was removed.", title: removed.title),
           undo: %{trigger_back: removed.id}
         )
 
@@ -281,7 +281,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         {:ok, %Trigger{__metadata__: %{secret: secret}} = renewed} ->
           Toast.send_toast(
             :warn,
-            gettext("\"%{title}\" has a new secret. The old address and signature stopped.",
+            gettext("\"{$title}\" has a new secret. The old address and signature stopped.",
               title: renewed.title
             )
           )
@@ -302,13 +302,13 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp find(socket, id), do: Enum.find(socket.assigns.triggers || [], &(&1.id == id))
 
   defp switched_toast(%{on: true} = trigger),
-    do: Toast.send_toast(:ok, gettext("The trigger \"%{title}\" is on.", title: trigger.title))
+    do: Toast.send_toast(:ok, gettext("The trigger \"{$title}\" is on.", title: trigger.title))
 
   defp switched_toast(trigger),
     do:
       Toast.send_toast(
         :warn,
-        gettext("The trigger \"%{title}\" is off. It starts nothing now.", title: trigger.title)
+        gettext("The trigger \"{$title}\" is off. It starts nothing now.", title: trigger.title)
       )
 
   defp tested({:ok, %Trigger{__metadata__: %{signal: signal}}}, workflow),
@@ -323,7 +323,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
   defp told(%{outcome: :started, run_id: run_id}, workflow) do
     Toast.send_toast(
       :ok,
-      gettext("A test was sent. A sandbox run of \"%{name}\" started.", name: workflow.name),
+      gettext("A test was sent. A sandbox run of \"{$name}\" started.", name: workflow.name),
       navigate: Routes.run_path(run_id),
       link_label: gettext("Follow it")
     )
@@ -482,7 +482,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
               :if={trigger.from_draft and is_binary(@starts[trigger.start_key])}
               testid="trigger-start"
             >
-              {gettext("Start: %{start}", start: @starts[trigger.start_key])}
+              {gettext("Start: {$start}", start: @starts[trigger.start_key])}
             </Components.chip>
           </.head>
           <span class="text-right text-xs font-medium text-[#6f6d68]" data-testid="trigger-last">
@@ -691,7 +691,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       id={@window}
       icon="bolt"
       title={@title}
-      sub={gettext("What starts \"%{name}\".", name: @record.name)}
+      sub={gettext("What starts \"{$name}\".", name: @record.name)}
       request_close={Windows.ask_close(@window)}
       class="sm:w-[min(720px,calc(100vw-48px))]"
     >
@@ -738,7 +738,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
         {gettext("Remove this trigger?")}
       </h2>
       <p class="m-0 mt-2 text-[13px] font-medium text-[#3a382f]">
-        {gettext("\"%{title}\" will start nothing any more. The workflow keeps its other triggers.",
+        {gettext("\"{$title}\" will start nothing any more. The workflow keeps its other triggers.",
           title: @removing.title
         )}
       </p>
@@ -776,7 +776,7 @@ defmodule MishkaAutomationWeb.Triggers.Tab do
       </h2>
       <p class="m-0 mt-2 text-[13px] font-medium text-[#3a382f]">
         {gettext(
-          "The address and the signature of \"%{title}\" stop at once. Every service that calls it needs the new ones, which are shown once.",
+          "The address and the signature of \"{$title}\" stop at once. Every service that calls it needs the new ones, which are shown once.",
           title: @renewing.title
         )}
       </p>

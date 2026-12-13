@@ -262,7 +262,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
         socket,
         :warn,
         gettext(
-          ~s("%{name}" is locked to "Never". A tool that deletes stays with a person and cannot be opened to bots.),
+          ~s("{$name}" is locked to "Never". A tool that deletes stays with a person and cannot be opened to bots.),
           name: tool.name
         ),
         ms: 6000
@@ -275,14 +275,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     lead =
       if looser?,
         do:
-          gettext("This gives every step and bot that uses it more freedom, on %{site}.",
+          gettext("This gives every step and bot that uses it more freedom, on {$site}.",
             site: socket.assigns.site
           ),
         else: gettext("This is stricter. Steps and bots that use it follow at once.")
 
     confirm = [
       title:
-        gettext(~s(Set "%{name}" to "%{policy}"?),
+        gettext(~s(Set "{$name}" to "{$policy}"?),
           name: tool.name,
           policy: Tools.default_label(policy)
         ),
@@ -303,7 +303,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   end
 
   defp use_line(use),
-    do: gettext("Used by %{who} now.", who: Parts.used_text(use.workflows))
+    do: gettext("Used by {$who} now.", who: Parts.used_text(use.workflows))
 
   defp set_policy(socket, nil, _policy, _reason, _undo?),
     do: Toast.push(socket, :warn, gettext("This tool is not installed any more."))
@@ -315,7 +315,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     case ToolChanges.policy(user, site_id, tool.tool, tool.policy, policy, reason) do
       :ok ->
         text =
-          gettext(~s("%{name}" is set to "%{policy}" on %{site}.),
+          gettext(~s("{$name}" is set to "{$policy}" on {$site}.),
             name: tool.name,
             policy: Tools.default_label(Page.policy(tool.tool, StandIns.tool_policies(site_id))),
             site: site

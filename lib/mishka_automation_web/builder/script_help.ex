@@ -159,7 +159,7 @@ defmodule MishkaAutomationWeb.Builder.ScriptHelp do
               {gettext("Previous")}
             </Parts.small>
             <span class="text-[11px] font-semibold text-(--pb-text-hint)">
-              {gettext("Page %{page} of %{pages}", page: @listed.page, pages: @listed.pages)}
+              {gettext("Page {$page} of {$pages}", page: @listed.page, pages: @listed.pages)}
             </span>
             <Parts.small
               id={"#{@id}-next"}

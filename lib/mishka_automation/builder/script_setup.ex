@@ -105,7 +105,7 @@ defmodule MishkaAutomation.Builder.ScriptSetup do
     words =
       dgettext(
         "mishka_gervaz",
-        "Read the run with input() and the step's settings with settings(), write a line with log(text), and call: %{actions}. Return the result the next step reads.",
+        "Read the run with input() and the step's settings with settings(), write a line with log(text), and call: {$actions}. Return the result the next step reads.",
         actions: actions
       )
 

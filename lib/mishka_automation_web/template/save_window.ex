@@ -80,7 +80,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   @doc "What saving `template` says: its name and the group it is in, in the reader's language."
   @spec said(SavedTemplate.t()) :: String.t()
   def said(%SavedTemplate{name: name, group: group}) do
-    gettext(~s(The template "%{name}" is saved. It is in the group "%{group}".),
+    gettext(~s(The template "{$name}" is saved. It is in the group "{$group}".),
       name: name,
       group: Template.group_label(group)
     )
@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
       <UIAdapter.window
         id={@window}
         icon="copy"
-        title={gettext(~s(Save "%{name}" as a template), name: @record.name)}
+        title={gettext("Save \"{$name}\" as a template", name: @record.name)}
         sub={
           gettext(
             "Its steps and settings are kept, never a secret. A step that signs in asks for its connection when the template is used."
@@ -168,7 +168,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow do
   end
 
   defp project_people(%{project: %{name: name}}) when is_binary(name),
-    do: gettext("People of the %{project} project", project: name)
+    do: gettext("People of the {$project} project", project: name)
 
   defp project_people(_workflow), do: gettext("People of its project")
 
@@ -254,7 +254,7 @@ defmodule MishkaAutomationWeb.Template.SaveWindow.Builder do
       <Frame.frame
         id={"#{@id}-frame"}
         icon="copy"
-        title={gettext(~s(Save "%{name}" as a template), name: @workflow.name)}
+        title={gettext("Save \"{$name}\" as a template", name: @workflow.name)}
         sub={
           gettext(
             "Its steps and settings are kept, never a secret. A step that signs in asks for its connection when the template is used."

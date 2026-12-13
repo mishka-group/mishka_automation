@@ -398,17 +398,21 @@ defmodule MishkaAutomation.LogExport do
   end
 
   defp shown_text(shown),
-    do: dngettext("mishka_gervaz", "1 event now", "%{count} events now", shown)
+    do:
+      dgettext(
+        "mishka_gervaz",
+        ".input {$count :number}\n.match $count\none {{1 event now}}\n* {{{$count} events now}}",
+        count: shown
+      )
 
   defp with_receipts(text, receipts) when is_integer(receipts) and receipts > 0 do
-    dgettext("mishka_gervaz", "%{events}. %{receipts}",
+    dgettext("mishka_gervaz", "{$events}. {$receipts}",
       events: text,
       receipts:
-        dngettext(
+        dgettext(
           "mishka_gervaz",
-          "The receipt in view is not in the file.",
-          "The %{count} receipts in view are not in the file.",
-          receipts
+          ".input {$count :number}\n.match $count\none {{The receipt in view is not in the file.}}\n* {{The {$count} receipts in view are not in the file.}}",
+          count: receipts
         )
     )
   end

@@ -11,6 +11,8 @@ defmodule MishkaAutomation.Fallback.CarryOn do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Workflow.Parts
 
   @impl true
@@ -19,7 +21,11 @@ defmodule MishkaAutomation.Fallback.CarryOn do
   def compile(group, _context) do
     done =
       group
-      |> Parts.made_step("done", "caught", gettext("%{group}: carry on", group: group.name))
+      |> Parts.made_step(
+        "done",
+        "caught",
+        plain("default", gettext_noop("{$group}: carry on"), group: group.name)
+      )
       |> Map.put(:settings, %{"group" => group.name})
 
     %{steps: [done], edges: [], entry: done.id}

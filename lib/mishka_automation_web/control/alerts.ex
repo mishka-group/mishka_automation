@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
       label = MishkaAutomation.Alert.Deliver.label(key)
 
       case key in missing do
-        true -> gettext("%{target} (Needs a plugin)", target: label)
+        true -> gettext("{$target} (Needs a plugin)", target: label)
         false -> label
       end
     end)
@@ -109,8 +109,8 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
     words =
       if muted?,
-        do: gettext(~s("%{name}" is muted: it tells nobody.), name: alert.name),
-        else: gettext(~s("%{name}" tells its people again.), name: alert.name)
+        do: gettext("\"{$name}\" is muted: it tells nobody.", name: alert.name),
+        else: gettext("\"{$name}\" tells its people again.", name: alert.name)
 
     set(socket, alert, %{muted: muted?}, user, words)
   end
@@ -120,8 +120,8 @@ defmodule MishkaAutomationWeb.Control.Alerts do
       {:ok, until} ->
         words =
           if until,
-            do: gettext(~s("%{name}" is snoozed.), name: alert.name),
-            else: gettext(~s("%{name}" is awake.), name: alert.name)
+            do: gettext("\"{$name}\" is snoozed.", name: alert.name),
+            else: gettext("\"{$name}\" is awake.", name: alert.name)
 
         set(socket, alert, %{snoozed_until: until}, user, words)
 
@@ -132,7 +132,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
   defp act("delete_alert", alert, _params, socket, _user) do
     confirm = [
-      title: gettext(~s(Delete the alert "%{name}"?), name: alert.name),
+      title: gettext("Delete the alert \"{$name}\"?", name: alert.name),
       body: gettext("Nobody is told about this pattern any more. The events stay in the log."),
       tone: :danger,
       confirm_label: gettext("Delete")
@@ -147,7 +147,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
         new_socket =
           socket
           |> Windows.close(@drawer)
-          |> Toast.push(:warn, gettext(~s(The alert "%{name}" is deleted.), name: alert.name),
+          |> Toast.push(:warn, gettext("The alert \"{$name}\" is deleted.", name: alert.name),
             undo: {:alert_back, Map.take(alert, @kept ++ @quiet), alert.site_id}
           )
 
@@ -188,11 +188,11 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
     with {:ok, alert} <- Scope.create(Alert, :create, made, user, site_id),
          {:ok, alert} <- quiet_again(alert, quiet, user) do
-      {:ok, Toast.push(socket, :ok, gettext(~s(The alert "%{name}" is back.), name: alert.name))}
+      {:ok, Toast.push(socket, :ok, gettext("The alert \"{$name}\" is back.", name: alert.name))}
     else
       {:error, refused} ->
         words =
-          gettext("The alert could not be made again: %{why}",
+          gettext("The alert could not be made again: {$why}",
             why: MishkaGervaz.Errors.extract_error_message(refused, Alert)
           )
 
@@ -230,8 +230,14 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     >
       <span data-testid="control-alerts-text">
         {case length(@alerts) do
-          0 -> gettext("No alert watches this log")
-          count -> ngettext("1 alert watches this log", "%{count} alerts watch this log", count)
+          0 ->
+            gettext("No alert watches this log")
+
+          count ->
+            gettext(
+              ".input {$count :number}\n.match $count\none {{1 alert watches this log}}\n* {{{$count} alerts watch this log}}",
+              count: count
+            )
         end}
       </span>
       <button
@@ -282,12 +288,12 @@ defmodule MishkaAutomationWeb.Control.Alerts do
     cond do
       entry.alert.muted -> gettext("muted")
       quiet?(entry.alert) -> gettext("snoozed")
-      true -> gettext("%{count} now", count: entry.count)
+      true -> gettext("{$count} now", count: entry.count)
     end
   end
 
   defp chip_title(entry) do
-    gettext("%{count} matching events in the last %{minutes} min; it tells at more than %{line}",
+    gettext("{$count} matching events in the last {$minutes} min; it tells at more than {$line}",
       count: entry.count,
       minutes: entry.alert.within,
       line: entry.alert.more_than
@@ -357,7 +363,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   defp sub(alert) do
     case Helpers.site_name(alert) do
       nil -> gettext("An alert on this log")
-      name -> gettext("An alert on the log of %{site}", site: name)
+      name -> gettext("An alert on the log of {$site}", site: name)
     end
   end
 
@@ -373,7 +379,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   defp maker_chip(%{user_id: id}, %{id: id}), do: {:mute, gettext("Made by you")}
 
   defp maker_chip(%{user: %{} = maker}, _user),
-    do: {:mute, gettext("Made by %{name}", name: maker.name || to_string(maker.email))}
+    do: {:mute, gettext("Made by {$name}", name: maker.name || to_string(maker.email))}
 
   defp maker_chip(_alert, _user), do: {:mute, gettext("Made by someone who left")}
 
@@ -395,11 +401,14 @@ defmodule MishkaAutomationWeb.Control.Alerts do
           {gettext("Contains"),
            (@alert.contains in [nil, ""] && gettext("anything")) || @alert.contains},
           {gettext("Tells at"),
-           gettext("more than %{line} in %{minutes} min",
+           gettext("more than {$line} in {$minutes} min",
              line: @alert.more_than,
              minutes: @alert.within
            )},
-          {gettext("Tells"), ngettext("1 person", "%{count} people", length(@alert.people))},
+          {gettext("Tells"),
+           gettext(".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
+             count: length(@alert.people)
+           )},
           {gettext("How"), ways(@alert)},
           {gettext("Quiet hours"), quiet_hours(@alert)}
         ]} />
@@ -407,7 +416,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
       <Components.drawer_section title={gettext("Right now")}>
         <Components.drawer_rows rows={[
           {gettext("Matching events"),
-           gettext("%{count} in the last %{minutes} min", count: @entry.count, minutes: @alert.within)},
+           gettext("{$count} in the last {$minutes} min", count: @entry.count, minutes: @alert.within)},
           {gettext("State"), (@entry.hot? && gettext("Over its line")) || gettext("Under its line")},
           {gettext("Last told"), told(@alert.told_at, @zone)}
         ]} />
@@ -473,7 +482,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
   defp quiet_hours(%{quiet: false} = alert), do: Watch.quiet_words(alert)
 
   defp quiet_hours(alert),
-    do: gettext("%{window}; sent in one message after", window: Watch.quiet_words(alert))
+    do: gettext("{$window}; sent in one message after", window: Watch.quiet_words(alert))
 
   defp told(nil, _zone), do: gettext("Never")
   defp told(at, zone), do: clock(at, zone)
@@ -482,7 +491,7 @@ defmodule MishkaAutomationWeb.Control.Alerts do
 
   defp wakes(alert, zone) do
     case quiet?(alert) do
-      true -> gettext("Snoozed until %{time}.", time: clock(alert.snoozed_until, zone))
+      true -> gettext("Snoozed until {$time}.", time: clock(alert.snoozed_until, zone))
       false -> gettext("It tells its people the next time the log goes over its line.")
     end
   end

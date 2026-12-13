@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Trust.AnswerNotice do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaCmsCore.Notify
 
   @type_key "automation:level:answered"
@@ -89,21 +91,21 @@ defmodule MishkaAutomation.Trust.AnswerNotice do
 
   defp body(:approved, workflow, decision, _answer),
     do:
-      gettext("\"%{workflow}\" now runs at level %{to}.",
+      plain("default", gettext_noop("\"{$workflow}\" now runs at level {$to}."),
         workflow: workflow.name,
         to: decision["to"] || workflow.level + 1
       )
 
   defp body(:rejected, workflow, _decision, answer) do
     stays =
-      gettext("\"%{workflow}\" stays at level %{level}.",
+      plain("default", gettext_noop("\"{$workflow}\" stays at level {$level}."),
         workflow: workflow.name,
         level: workflow.level
       )
 
     case answer["note"] do
       note when is_binary(note) and note != "" ->
-        stays <> " " <> gettext("Why: %{note}", note: note)
+        stays <> " " <> plain("default", gettext_noop("Why: {$note}"), note: note)
 
       _none ->
         stays

@@ -22,7 +22,7 @@ defmodule MishkaAutomation.TriggerType.Signal do
 
   @impl true
   def title(%{"name" => name}) when is_binary(name),
-    do: gettext("On the signal %{name}", name: name)
+    do: gettext("On the signal {$name}", name: name)
 
   def title(_settings), do: gettext("A signal")
   @impl true

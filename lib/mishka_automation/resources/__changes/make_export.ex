@@ -22,6 +22,7 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Run.Export
@@ -106,10 +107,12 @@ defmodule MishkaAutomation.Resources.Changes.MakeExport do
         type: "automation:runs:export_ready",
         title: gettext("Your export is ready"),
         body:
-          ngettext(
-            "A file with %{count} run. The link works for 7 days.",
-            "A file with %{count} runs. The link works for 7 days.",
-            export.count
+          plain(
+            "default",
+            gettext_noop(
+              ".input {$count :number}\n.match $count\none {{A file with {$count} run. The link works for 7 days.}}\n* {{A file with {$count} runs. The link works for 7 days.}}"
+            ),
+            count: export.count
           ),
         icon: "hero-arrow-down-tray",
         link: MishkaAutomationWeb.Routes.export_path(export.id),

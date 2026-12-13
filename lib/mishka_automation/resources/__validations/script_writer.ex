@@ -28,6 +28,7 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
   @typedoc "One piece of code: Lua's text, or `{language_key, text}` in another language."
   @type code :: String.t() | {String.t(), String.t()}
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.{Plugins, ScriptLanguages}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -70,12 +71,16 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
   defp language_refusal(key, actor, context, site_id) do
     case ScriptLanguages.fetch(key) do
       :error ->
-        gettext("No script language %{language} is installed.", language: key)
+        plain("default", gettext_noop("No script language {$language} is installed."),
+          language: key
+        )
 
       {:ok, language} ->
         cond do
           not ScriptLanguages.on?(language, site_id) ->
-            gettext("%{language} is not on for this site: a master turns it on.",
+            plain(
+              "default",
+              gettext_noop("{$language} is not on for this site: a master turns it on."),
               language: language.info().label
             )
 
@@ -148,7 +153,11 @@ defmodule MishkaAutomation.Resources.Validations.ScriptWriter do
         refusal()
 
       false ->
-        gettext("Writing or changing %{language} code needs the permission %{permission}.",
+        plain(
+          "default",
+          gettext_noop(
+            "Writing or changing {$language} code needs the permission {$permission}."
+          ),
           language: language.info().label,
           permission: hd(ScriptLanguages.permissions(language))
         )

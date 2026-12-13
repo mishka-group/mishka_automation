@@ -479,13 +479,13 @@ defmodule MishkaAutomationWeb.Control.Parts do
         <div class="flex items-center gap-2.5">
           <span class="text-[11.5px] font-semibold text-[#3a382f]" data-testid="control-lit">
             <%= if @focus do %>
-              {gettext("Focus on %{name}: %{lit} of %{count} boxes are lit",
+              {gettext("Focus on {$name}: {$lit} of {$count} boxes are lit",
                 name: @focus_label,
                 lit: @lit,
                 count: length(@map.nodes)
               )}
             <% else %>
-              {gettext("%{boxes} boxes, %{lines} lines", boxes: length(@map.nodes), lines: @links)}
+              {gettext("{$boxes} boxes, {$lines} lines", boxes: length(@map.nodes), lines: @links)}
             <% end %>
           </span>
           <Components.action_button
@@ -581,13 +581,25 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp focus_chips(counts, focus) do
     [
       {"", gettext("Everything"), counts.all, "#17161a", is_nil(focus),
-       ngettext("1 box on the map", "%{count} boxes on the map", counts.all)},
+       gettext(
+         ".input {$count :number}\n.match $count\none {{1 box on the map}}\n* {{{$count} boxes on the map}}",
+         count: counts.all
+       )},
       {"wait", gettext("Needs you"), counts.wait, "#e0a23a", focus == {:state, :wait},
-       ngettext("1 workflow needs you", "%{count} workflows need you", counts.wait)},
+       gettext(
+         ".input {$count :number}\n.match $count\none {{1 workflow needs you}}\n* {{{$count} workflows need you}}",
+         count: counts.wait
+       )},
       {"fail", gettext("Failing"), counts.fail, "#c8546d", focus == {:state, :fail},
-       ngettext("1 workflow failing", "%{count} workflows failing", counts.fail)},
+       gettext(
+         ".input {$count :number}\n.match $count\none {{1 workflow failing}}\n* {{{$count} workflows failing}}",
+         count: counts.fail
+       )},
       {"run", gettext("Running"), counts.run, "#6d69e6", focus == {:state, :run},
-       ngettext("1 workflow running", "%{count} workflows running", counts.run)}
+       gettext(
+         ".input {$count :number}\n.match $count\none {{1 workflow running}}\n* {{{$count} workflows running}}",
+         count: counts.run
+       )}
     ]
   end
 
@@ -647,7 +659,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         data-testid="control-phone-focus-on"
       >
         <span class="min-w-0 truncate text-xs font-semibold text-[#3a382f]">
-          {gettext("Focus on %{name}: %{lit} boxes lit", name: @label, lit: @lit)}
+          {gettext("Focus on {$name}: {$lit} boxes lit", name: @label, lit: @lit)}
         </span>
         <button
           type="button"
@@ -667,7 +679,10 @@ defmodule MishkaAutomationWeb.Control.Parts do
     focus_chips(counts, focus) ++
       [
         {"node:" <> id, label, lit, "#5b57d6", true,
-         ngettext("1 box lit", "%{count} boxes lit", lit)}
+         gettext(
+           ".input {$count :number}\n.match $count\none {{1 box lit}}\n* {{{$count} boxes lit}}",
+           count: lit
+         )}
       ]
   end
 
@@ -856,8 +871,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
               phx-value-focus={if @mine?, do: "", else: "node:" <> @node.id}
               aria-label={
                 if @mine?,
-                  do: gettext("Clear the focus on %{name}", name: @node.name),
-                  else: gettext("Focus the map on %{name}", name: @node.name)
+                  do: gettext("Clear the focus on {$name}", name: @node.name),
+                  else: gettext("Focus the map on {$name}", name: @node.name)
               }
               class={[
                 "!h-[30px] flex-1 !px-2 !text-[11px]",
@@ -875,8 +890,8 @@ defmodule MishkaAutomationWeb.Control.Parts do
               phx-value-box={if @events_on?, do: "", else: @node.id}
               aria-label={
                 if @events_on?,
-                  do: gettext("Show all events again, not only %{name}", name: @node.name),
-                  else: gettext("Show only the events of %{name}", name: @node.name)
+                  do: gettext("Show all events again, not only {$name}", name: @node.name),
+                  else: gettext("Show only the events of {$name}", name: @node.name)
               }
               class="!h-[30px] flex-1 !px-2 !text-[11px]"
               data-testid="control-tip-events"
@@ -885,7 +900,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             </Components.action_button>
           </div>
           <div :if={@node.href} class="mt-2 text-[10.5px] font-semibold text-[#8a877f]">
-            {gettext("Press the box to open %{page}.", page: @node.opens)}
+            {gettext("Press the box to open {$page}.", page: @node.opens)}
           </div>
         </div>
       </div>
@@ -1213,7 +1228,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
         class="mk-in inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-lg border border-[#c3c1f0] bg-[#f2f1fc] pr-[9px] pl-2.5 text-[11px] font-extrabold text-[#4f4bcc]"
         data-testid="control-events-chip"
       >
-        {gettext("Only: %{name}", name: @events_label)}
+        {gettext("Only: {$name}", name: @events_label)}
         <Components.glyph name="x" size={12} stroke="2.2" />
       </button>
     </div>
@@ -1264,7 +1279,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           :for={{bar, index} <- Enum.with_index(@bars)}
           class="flex flex-[1_1_0] flex-col-reverse"
           title={
-            gettext("%{time}: %{count} events, %{errors} errors",
+            gettext("{$time}: {$count} events, {$errors} errors",
               time: Trace.clock(bar.at, @zone),
               count: bar.info + bar.warn + bar.error,
               errors: bar.error
@@ -1291,7 +1306,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   end
 
   defp now_word(nil, _clock), do: gettext("now")
-  defp now_word(_held, clock), do: gettext("%{time} · paused", time: clock)
+  defp now_word(_held, clock), do: gettext("{$time} · paused", time: clock)
 
   @doc "The head row of the log's table; the Time column says on hover the zone its times are in."
   attr(:zone, :string, default: nil)
@@ -1307,7 +1322,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       <span class="grid flex-auto gap-3" style={"grid-template-columns: #{@grid}"}>
         <span
           :if={@zone}
-          title={gettext("Times in %{zone}", zone: @zone)}
+          title={gettext("Times in {$zone}", zone: @zone)}
           class="cursor-help"
           data-testid="control-log-zone"
         >
@@ -1334,7 +1349,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
   def line_site(assigns) do
     ~H"""
     <span
-      title={gettext("Site: %{name}", name: @name)}
+      title={gettext("Site: {$name}", name: @name)}
       class="inline-flex max-w-[150px] flex-none items-center gap-1 rounded-[6px] border border-[#dddbf5] bg-[#f4f3fd] px-1.5 py-px text-[10px] leading-[14px] font-semibold text-[#4f4bcc]"
       data-testid="control-line-site"
     >
@@ -1416,7 +1431,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             type="button"
             phx-click="trace"
             phx-value-run={@line.run_id}
-            aria-label={gettext("Open or close trace %{id}", id: @line.trace)}
+            aria-label={gettext("Open or close trace {$id}", id: @line.trace)}
             title={gettext("Open this run as a trace")}
             class={[
               "cr-tr cursor-pointer rounded-md border border-[#e2e0d9] bg-white px-1.5 py-0.5 text-[10px] !leading-[13px] font-semibold text-[#4f4bcc]",
@@ -1489,7 +1504,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
             icon="copy"
             icon_size={12}
             phx-click={LivePage.copy(@line.json)}
-            aria-label={gettext("Copy event %{seq} as JSON", seq: @line.seq)}
+            aria-label={gettext("Copy event {$seq} as JSON", seq: @line.seq)}
             class="!h-[30px] !px-2.5 !text-[11px] max-[640px]:!h-10 max-[640px]:!text-xs"
             data-testid="control-line-copy"
           >
@@ -1608,7 +1623,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
     >
       <div class="flex flex-wrap items-center gap-2 text-xs font-medium text-[#6f6d68]">
         <span :if={@shown > 0} data-testid="control-log-count">
-          {gettext("Showing %{shown} of %{matched} events · %{window} · %{total} before the filters",
+          {gettext("Showing {$shown} of {$matched} events · {$window} · {$total} before the filters",
             shown: min(@shown, @matched),
             matched: @matched,
             window: @window,
@@ -1621,7 +1636,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
           class="!h-7 !px-2.5 !text-[11px] max-[640px]:!h-10 max-[640px]:!text-xs"
           data-testid="control-log-more"
         >
-          {gettext("Show %{count} more", count: @page)}
+          {gettext("Show {$count} more", count: @page)}
         </Components.action_button>
         <Components.action_button
           :if={@older}
@@ -1728,7 +1743,7 @@ defmodule MishkaAutomationWeb.Control.Parts do
       ></button>
       <div
         role="region"
-        aria-label={gettext("Trace %{id}", id: @trace.id)}
+        aria-label={gettext("Trace {$id}", id: @trace.id)}
         phx-window-keydown="trace"
         phx-key="Escape"
         phx-value-run=""
@@ -1895,7 +1910,14 @@ defmodule MishkaAutomationWeb.Control.Parts do
   defp phone_line([started, took, _steps, calls, _tokens, cost | _rest]),
     do:
       Enum.join(
-        [started, took, ngettext("1 call", "%{count} calls", String.to_integer(calls)), cost],
+        [
+          started,
+          took,
+          gettext(".input {$count :number}\n.match $count\none {{1 call}}\n* {{{$count} calls}}",
+            count: String.to_integer(calls)
+          ),
+          cost
+        ],
         " · "
       )
 

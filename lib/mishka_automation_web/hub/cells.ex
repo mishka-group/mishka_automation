@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
 
   @doc ~s(When a client was last used: "used 3 min ago", or "not used yet".)
   @spec used_text(map()) :: String.t()
-  def used_text(%{last_used_at: %DateTime{} = at}), do: gettext("used %{ago}", ago: Parts.ago(at))
+  def used_text(%{last_used_at: %DateTime{} = at}), do: gettext("used {$ago}", ago: Parts.ago(at))
   def used_text(_client), do: gettext("not used yet")
 
   @doc ~s(A call's outcome in words: "answered", "waits for a person", "refused: never".)
@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   @doc "How long a call took, or that it waits."
   @spec ms_text(map()) :: String.t()
   def ms_text(%{outcome: :asked, ran_at: nil}), do: gettext("waiting")
-  def ms_text(%{ms: ms}) when is_integer(ms), do: gettext("%{ms} ms", ms: ms)
+  def ms_text(%{ms: ms}) when is_integer(ms), do: gettext("{$ms} ms", ms: ms)
   def ms_text(_call), do: ""
 
   @doc "The name of a call's client, or \"This page\" for a call made with Try it."

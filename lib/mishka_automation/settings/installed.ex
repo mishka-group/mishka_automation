@@ -165,10 +165,9 @@ defmodule MishkaAutomation.Settings.Installed do
       id: id,
       title: id |> String.replace("_", " ") |> String.capitalize(),
       adds:
-        ngettext(
-          "1 step type its workflows name",
-          "%{count} step types its workflows name",
-          length(keys)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 step type its workflows name}}\n* {{{$count} step types its workflows name}}",
+          count: length(keys)
         ),
       events: [],
       icon: "plug",
@@ -420,10 +419,19 @@ defmodule MishkaAutomation.Settings.Installed do
   defp adds(hooks, step_types, trigger_types) do
     [
       step_types != [] &&
-        ngettext("1 step type", "%{count} step types", length(step_types)),
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 step type}}\n* {{{$count} step types}}",
+          count: length(step_types)
+        ),
       trigger_types != [] &&
-        ngettext("1 trigger", "%{count} triggers", length(trigger_types)),
-      hooks != [] && ngettext("1 hook", "%{count} hooks", length(hooks))
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 trigger}}\n* {{{$count} triggers}}",
+          count: length(trigger_types)
+        ),
+      hooks != [] &&
+        gettext(".input {$count :number}\n.match $count\none {{1 hook}}\n* {{{$count} hooks}}",
+          count: length(hooks)
+        )
     ]
     |> Enum.filter(&is_binary/1)
     |> Enum.join(", ")

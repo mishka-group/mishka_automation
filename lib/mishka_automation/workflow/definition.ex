@@ -357,13 +357,13 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp entry_error(%{entry: nil}, n, _by_id),
-    do: error(:triggers, gettext("Trigger %{n} has no step to start at.", n: n), trigger: n)
+    do: error(:triggers, gettext("Trigger {$n} has no step to start at.", n: n), trigger: n)
 
   defp entry_error(%{entry: id}, n, by_id) when not is_map_key(by_id, id),
     do:
       error(
         :triggers,
-        gettext("Trigger %{n} starts at %{id}, which is not a step.", n: n, id: id),
+        gettext("Trigger {$n} starts at {$id}, which is not a step.", n: n, id: id),
         trigger: n
       )
 
@@ -402,7 +402,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp build_triggers(triggers) when is_list(triggers) and triggers != [],
-    do: error(:triggers, gettext("A workflow has at most %{max} triggers.", max: @max_triggers))
+    do: error(:triggers, gettext("A workflow has at most {$max} triggers.", max: @max_triggers))
 
   defp build_triggers(_triggers),
     do: error(:triggers, gettext("A workflow needs at least one trigger."))
@@ -426,16 +426,16 @@ defmodule MishkaAutomation.Workflow.Definition do
   def key_errors(_triggers), do: []
 
   defp key_error({nil, n}),
-    do: error(:triggers, gettext("Trigger %{n} has no key.", n: n), trigger: n)
+    do: error(:triggers, gettext("Trigger {$n} has no key.", n: n), trigger: n)
 
   defp key_error({key, 1}) when key != @main_key,
     do:
-      error(:triggers, gettext("The first trigger's key is %{key}.", key: @main_key), trigger: 1)
+      error(:triggers, gettext("The first trigger's key is {$key}.", key: @main_key), trigger: 1)
 
   defp key_error(_keyed), do: nil
 
   defp twice(key),
-    do: error(:triggers, gettext("Two triggers have the key %{key}.", key: key))
+    do: error(:triggers, gettext("Two triggers have the key {$key}.", key: key))
 
   defp starts(triggers), do: triggers |> key_errors() |> checked(triggers)
 
@@ -446,7 +446,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp build_steps(steps) when is_list(steps) and steps != [],
-    do: error(:steps, gettext("A workflow has at most %{max} steps.", max: @max_steps))
+    do: error(:steps, gettext("A workflow has at most {$max} steps.", max: @max_steps))
 
   defp build_steps(_steps), do: error(:steps, gettext("A workflow needs at least one step."))
 
@@ -491,7 +491,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         {:ok, module}
 
       :error ->
-        error(:steps, gettext("There is no step type %{type}.", type: step.type),
+        error(:steps, gettext("There is no step type {$type}.", type: step.type),
           step: step.id,
           rule: "step_type"
         )
@@ -540,7 +540,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp unique_ids(steps, []), do: {:ok, steps}
 
   defp unique_ids(_steps, [id | _]),
-    do: error(:steps, gettext("Two steps have the id %{id}.", id: id), step: id)
+    do: error(:steps, gettext("Two steps have the id {$id}.", id: id), step: id)
 
   defp build_edges(edges) when is_list(edges) do
     edges
@@ -572,7 +572,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp check_next_edge({%{exhausted_to: to} = edge, n}, {seen, errors}, by_id)
        when is_binary(to) and not is_map_key(by_id, to) do
     message =
-      gettext("Edge %{n} goes to %{id} when its loop is used up, which is not a step.",
+      gettext("Edge {$n} goes to {$id} when its loop is used up, which is not a step.",
         n: n,
         id: edge.exhausted_to
       )
@@ -594,11 +594,11 @@ defmodule MishkaAutomation.Workflow.Definition do
     do:
       edge_error(
         n,
-        gettext("Edge %{n} starts at %{id}, which is not a step.", n: n, id: edge.from)
+        gettext("Edge {$n} starts at {$id}, which is not a step.", n: n, id: edge.from)
       )
 
   defp check_edge(edge, n, _from, false, _seen),
-    do: edge_error(n, gettext("Edge %{n} goes to %{id}, which is not a step.", n: n, id: edge.to))
+    do: edge_error(n, gettext("Edge {$n} goes to {$id}, which is not a step.", n: n, id: edge.to))
 
   defp check_edge(edge, n, from, true, seen) do
     outcomes = outcomes(from)
@@ -611,7 +611,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       {true, true} ->
         edge_error(
           n,
-          gettext("%{step} already has a path for %{on}.", step: named(from), on: edge.on)
+          gettext("{$step} already has a path for {$on}.", step: named(from), on: edge.on)
         )
 
       {true, false} ->
@@ -621,7 +621,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp unknown_outcome(%{pipe: pipe} = edge, from, outcomes) when is_integer(pipe) do
     gettext(
-      "A pipe follows the outcome of its group's last step, %{step}, which never ends with %{on}. Set its on to one of: %{outcomes}.",
+      "A pipe follows the outcome of its group's last step, {$step}, which never ends with {$on}. Set its on to one of: {$outcomes}.",
       step: named(from),
       on: edge.on,
       outcomes: Enum.join(outcomes, ", ")
@@ -629,7 +629,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   end
 
   defp unknown_outcome(edge, from, outcomes) do
-    gettext("%{step} never ends with %{on}; it can end with %{outcomes}.",
+    gettext("{$step} never ends with {$on}; it can end with {$outcomes}.",
       step: named(from),
       on: edge.on,
       outcomes: Enum.join(outcomes, ", ")
@@ -661,7 +661,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp unreached(steps) do
     errors =
       Enum.flat_map(steps, fn step ->
-        message = gettext("Nothing leads to %{step}.", step: named(step))
+        message = gettext("Nothing leads to {$step}.", step: named(step))
         found(error(:steps, message, step: step.id, rule: "unreached"))
       end)
 
@@ -769,7 +769,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       end
 
     message =
-      gettext("%{step} reads input.%{path}, but %{event} hands no such field.",
+      gettext("{$step} reads input.{$path}, but {$event} hands no such field.",
         step: named(step),
         path: path,
         event: label
@@ -780,7 +780,7 @@ defmodule MishkaAutomation.Workflow.Definition do
 
   defp line_read(step, read, start) do
     message =
-      gettext("%{step} reads %{read}, but runs from %{start} never pass %{read}.",
+      gettext("{$step} reads {$read}, but runs from {$start} never pass {$read}.",
         step: named(step),
         read: named(read),
         start: start
@@ -851,7 +851,7 @@ defmodule MishkaAutomation.Workflow.Definition do
         Origin.own_address?(url, site_id) do
       message =
         gettext(
-          "%{step} calls this site's own address. A workflow it starts through the site's webhook counts as the next in its chain, but a change it makes through the site's API or pages starts a new chain that only the per-minute limit slows.",
+          "{$step} calls this site's own address. A workflow it starts through the site's webhook counts as the next in its chain, but a change it makes through the site's API or pages starts a new chain that only the per-minute limit slows.",
           step: step.name || step.id
         )
 
@@ -898,14 +898,14 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp loop_message(%{type: "signal"}, step),
     do:
       gettext(
-        "%{step} sends the signal this start listens on: every run starts another, until the site's limit of signals in a row stops it.",
+        "{$step} sends the signal this start listens on: every run starts another, until the site's limit of signals in a row stops it.",
         step: step.name || step.id
       )
 
   defp loop_message(_trigger, step),
     do:
       gettext(
-        "%{step} may change what this start listens on: its own change will not start this workflow again.",
+        "{$step} may change what this start listens on: its own change will not start this workflow again.",
         step: step.name || step.id
       )
 
@@ -916,7 +916,7 @@ defmodule MishkaAutomation.Workflow.Definition do
       %{
         trigger: n,
         rule: "trigger_event",
-        message: gettext("No code fires %{event}: this start will not fire.", event: event)
+        message: gettext("No code fires {$event}: this start will not fire.", event: event)
       }
     end
   end
@@ -985,7 +985,7 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp inner_read(step, inner, group, join) do
     message =
       gettext(
-        "%{step} reads %{read}, which runs once for each item of the group %{group}, so outside it there is no one answer to read. Read steps.%{join}.output instead: one entry per item, with what its last step handed on.",
+        "{$step} reads {$read}, which runs once for each item of the group {$group}, so outside it there is no one answer to read. Read steps.{$join}.output instead: one entry per item, with what its last step handed on.",
         step: named(step),
         read: named(inner),
         group: group,
@@ -1112,14 +1112,14 @@ defmodule MishkaAutomation.Workflow.Definition do
   defp path_error(["steps", id | _], _path, ids) do
     case MapSet.member?(ids, id) do
       true -> nil
-      false -> error(:steps, gettext("A rule reads step %{id}, which is not a step.", id: id))
+      false -> error(:steps, gettext("A rule reads step {$id}, which is not a step.", id: id))
     end
   end
 
   defp path_error(_parts, path, _ids) do
     message =
       gettext(
-        "A rule reads %{path}; a path starts with input, which holds what the trigger brought, steps, or trigger (trigger.start, trigger.type).",
+        "A rule reads {$path}; a path starts with input, which holds what the trigger brought, steps, or trigger (trigger.start, trigger.type).",
         path: path
       )
 

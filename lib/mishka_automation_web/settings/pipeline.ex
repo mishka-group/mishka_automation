@@ -133,7 +133,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
         {:refused, gettext("It is already the last one.")}
 
       %{pin?: true} = hook ->
-        {:refused, gettext(~s("%{hook}" always runs first.), hook: hook.name)}
+        {:refused, gettext("\"{$hook}\" always runs first.", hook: hook.name)}
 
       _hook ->
         moves(list, at, by)
@@ -143,7 +143,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   defp moves(_list, 0, -1), do: {:refused, gettext("It is already the first one.")}
 
   defp moves([%{pin?: true} = first | _rest], 1, -1),
-    do: {:refused, gettext(~s(Nothing may run before "%{hook}".), hook: first.name)}
+    do: {:refused, gettext("Nothing may run before \"{$hook}\".", hook: first.name)}
 
   defp moves(list, at, 1) when at == length(list) - 1,
     do: {:refused, gettext("It is already the last one.")}
@@ -157,7 +157,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
       %{lock?: true, name: name} ->
         Toast.send_toast(
           :info,
-          gettext(~s("%{hook}" is a hook of the engine. It cannot be switched off.), hook: name)
+          gettext("\"{$hook}\" is a hook of the engine. It cannot be switched off.", hook: name)
         )
 
         socket
@@ -165,7 +165,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
       %{plugin_off?: true, by: by} ->
         Toast.send_toast(
           :info,
-          gettext(~s(Its plugin "%{plugin}" is off on this site. Turn the plugin on first.),
+          gettext("Its plugin \"{$plugin}\" is off on this site. Turn the plugin on first.",
             plugin: by
           )
         )
@@ -229,7 +229,7 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
             {gettext("Order not saved")}
           </span>
           <Components.chip testid="settings-pipeline-count">
-            {gettext("%{hooks} hooks from %{plugins} plugins", hooks: @total, plugins: @plugins)}
+            {gettext("{$hooks} hooks from {$plugins} plugins", hooks: @total, plugins: @plugins)}
           </Components.chip>
           <Components.action_button
             phx-click="discard"

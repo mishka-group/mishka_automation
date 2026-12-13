@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRemind do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaCmsCore.Notify
 
@@ -22,7 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.HubRemind do
           type: "automation:hub:key_ending",
           title: gettext_noop("An MCP key ends soon"),
           body:
-            gettext("The MCP key %{name} (%{prefix}…) ends on %{date}.",
+            plain("default", gettext_noop("The MCP key {$name} ({$prefix}…) ends on {$date}."),
               name: client.name,
               prefix: client.prefix,
               date: Calendar.strftime(client.ends_at, "%Y-%m-%d")

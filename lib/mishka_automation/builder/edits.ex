@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Builder.Edits do
   def made(:rename_step, %{subject: id, name: name}) do
     %{
       op: %{"kind" => "rename", "id" => id, "label" => name},
-      said: gettext(~s(The step is called "%{name}" now.), name: name),
+      said: gettext("The step is called \"{$name}\" now.", name: name),
       select: {:node, id}
     }
   end
@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Builder.Edits do
   def made(:move_step, %{subject: id, to: to, name: name}) do
     %{
       op: %{"kind" => "move_node", "id" => id, "container" => to},
-      said: gettext(~s("%{step}" was moved.), step: name),
+      said: gettext("\"{$step}\" was moved.", step: name),
       select: {:node, id}
     }
   end
@@ -57,7 +57,7 @@ defmodule MishkaAutomation.Builder.Edits do
         "value" => (args[:was] || "") <> "{{" <> path <> "}}"
       },
       said:
-        gettext(~s({{%{path}}} was added to "%{field}".),
+        gettext("\\{\\{{$path}\\}\\} was added to \"{$field}\".",
           path: path,
           field: args[:label] || field
         ),
@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Builder.Edits do
   def made(:rename_group, %{subject: id, name: name}) do
     %{
       op: %{"kind" => "rename", "id" => id, "label" => name},
-      said: gettext(~s(The group is called "%{name}" now.), name: name),
+      said: gettext("The group is called \"{$name}\" now.", name: name),
       select: {:container, id}
     }
   end
@@ -91,7 +91,7 @@ defmodule MishkaAutomation.Builder.Edits do
     %{
       op: %{"kind" => "add_edge", "item" => item},
       said:
-        gettext(~s(The loop "%{name}" was added to the draft.),
+        gettext("The loop \"{$name}\" was added to the draft.",
           name: args[:name] || item["label"]
         ),
       select: {:container, args.from}
@@ -99,7 +99,7 @@ defmodule MishkaAutomation.Builder.Edits do
   end
 
   defp added(%{"label" => label}) when is_binary(label),
-    do: gettext(~s(The pipe "%{name}" was added to the draft.), name: label)
+    do: gettext("The pipe \"{$name}\" was added to the draft.", name: label)
 
   defp added(_item), do: gettext("The pipe was added to the draft.")
 

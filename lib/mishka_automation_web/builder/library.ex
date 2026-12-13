@@ -222,13 +222,18 @@ defmodule MishkaAutomationWeb.Builder.Library do
   def line(step) do
     case {installed?(step["type"]), set_up?(step), get_in(step, ["retry", "max_attempts"])} do
       {false, _set_up?, _attempts} ->
-        gettext("Missing step type: %{type}", type: step["type"])
+        gettext("Missing step type: {$type}", type: step["type"])
 
       {true, false, _attempts} ->
         gettext("new · not set up yet")
 
       {true, true, attempts} when is_integer(attempts) and attempts > 1 ->
-        step["type"] <> " · " <> ngettext("1 retry", "%{count} retries", attempts - 1)
+        step["type"] <>
+          " · " <>
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 retry}}\n* {{{$count} retries}}",
+            count: attempts - 1
+          )
 
       {true, true, _attempts} ->
         step["type"]

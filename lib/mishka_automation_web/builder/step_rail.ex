@@ -203,7 +203,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp usual(%{kind: :human, outcomes: [first | _]}),
-    do: gettext(~s(Answer "%{outcome}" at once), outcome: first)
+    do: gettext("Answer \"{$outcome}\" at once", outcome: first)
 
   defp usual(%{effect: :none, waits: true}), do: gettext("Wait for real")
   defp usual(%{effect: :none}), do: gettext("Run it as usual")
@@ -228,12 +228,22 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   def duration(0), do: gettext("no limit")
 
   def duration(seconds) when rem(seconds, 86_400) == 0,
-    do: ngettext("1 day", "%{count} days", div(seconds, 86_400))
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 day}}\n* {{{$count} days}}",
+        count: div(seconds, 86_400)
+      )
 
   def duration(seconds) when rem(seconds, 3600) == 0,
-    do: ngettext("1 hour", "%{count} hours", div(seconds, 3600))
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 hour}}\n* {{{$count} hours}}",
+        count: div(seconds, 3600)
+      )
 
-  def duration(seconds), do: ngettext("1 second", "%{count} seconds", seconds)
+  def duration(seconds),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 second}}\n* {{{$count} seconds}}",
+        count: seconds
+      )
 
   defp kept_key(%{type: "trigger"} = step, session),
     do: {step.id, TriggerPart.of_node(step)["type"], Snapshot.looked(session)}
@@ -327,9 +337,9 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
   end
 
   defp removed_words(%{emptied: nil}, step),
-    do: gettext(~s("%{step}" was removed from the draft.), step: step.label)
+    do: gettext("\"{$step}\" was removed from the draft.", step: step.label)
 
-  defp removed_words(%{label: label}, _step), do: gettext("%{change}.", change: label)
+  defp removed_words(%{label: label}, _step), do: gettext("{$change}.", change: label)
 
   @doc """
   Removes the start the Step tab shows, through the editor's session as one undo step
@@ -351,7 +361,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         Parts.say(
           socket,
           :info,
-          gettext(~s(The start "%{start}" was removed.),
+          gettext("The start \"{$start}\" was removed.",
             start: TriggerPart.start_name(session.document, step)
           ),
           undo: true
@@ -386,7 +396,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
     <div id={@id} data-testid="trigger-rail" class="flex flex-col">
       <div class="border-b border-(--pb-divider) px-4 py-3">
         <p class="m-0 truncate text-[11.5px] font-semibold text-(--pb-text-hint)">
-          {gettext(~s(Trigger · starts the workflow in "%{group}"), group: @group && @group.label)}
+          {gettext("Trigger · starts the workflow in \"{$group}\"", group: @group && @group.label)}
         </p>
         <div :if={not @main?} class="mt-2 flex flex-wrap gap-1.5">
           <Parts.small id="trigger-remove-start" click="remove_start" target={@myself} danger>
@@ -474,7 +484,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
               {(@info && @info.label) || @step.type}
             </MishkaAutomationWeb.StepType.Parts.type_link>
             <span :if={@step.type == "trigger"}>{(@info && @info.label) || @step.type}</span>
-            {gettext(~s(· in group "%{group}"), group: @group && @group.label)}
+            {gettext("· in group \"{$group}\"", group: @group && @group.label)}
           </p>
           <div class="mt-2 flex flex-wrap gap-1.5">
             <Parts.small id="step-rename" click={Parts.rename()}>
@@ -497,7 +507,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         class="m-3 rounded-[12px] border border-(--pb-warning-line) bg-(--pb-warning-soft-5) p-3 [&_p]:m-0"
       >
         <p class="text-[12.5px] font-bold text-(--pb-warning-6)">
-          {gettext("No installed extension runs the step type %{type}.", type: @step.type)}
+          {gettext("No installed extension runs the step type {$type}.", type: @step.type)}
         </p>
         <p class="mt-1 text-[11.5px] font-medium text-(--pb-text-3)">
           {gettext(
@@ -512,7 +522,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
         class="m-3 rounded-[12px] border border-(--pb-danger-line) bg-(--pb-danger-soft-6) p-3"
       >
         <p class="m-0 text-[12.5px] font-bold text-(--pb-danger)">
-          {gettext(~s(Remove the step "%{step}"?), step: @step.label)}
+          {gettext("Remove the step \"{$step}\"?", step: @step.label)}
         </p>
         <p class="mt-1 mb-2.5 text-[11.5px] font-medium text-(--pb-danger-6)">
           {gettext(
@@ -698,7 +708,7 @@ defmodule MishkaAutomationWeb.Builder.StepRail do
             {value.kind}
           </span>
           <span :if={value[:from]} class="text-[10.5px] font-medium text-(--pb-text-3)">
-            {gettext("from %{step}", step: value.from)}
+            {gettext("from {$step}", step: value.from)}
           </span>
         </li>
       </ul>

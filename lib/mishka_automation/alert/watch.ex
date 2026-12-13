@@ -32,6 +32,8 @@ defmodule MishkaAutomation.Alert.Watch do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
 
   alias MishkaAutomation.Run.Log
@@ -183,7 +185,7 @@ defmodule MishkaAutomation.Alert.Watch do
           gettext("Quiet all day")
 
         _apart ->
-          gettext("Quiet between %{from} and %{to}",
+          plain("default", gettext_noop("Quiet between {$from} and {$to}"),
             from: clock(window.from),
             to: clock(window.to)
           )
@@ -200,17 +202,26 @@ defmodule MishkaAutomation.Alert.Watch do
     picked = Enum.filter(@days, &(&1 in days))
 
     cond do
-      picked == @days -> nil
-      picked == ~w(mon tue wed thu fri) -> gettext("on weekdays")
-      picked == ~w(sat sun) -> gettext("on weekends")
-      true -> gettext("on %{days}", days: Enum.map_join(picked, ", ", &day_label/1))
+      picked == @days ->
+        nil
+
+      picked == ~w(mon tue wed thu fri) ->
+        gettext("on weekdays")
+
+      picked == ~w(sat sun) ->
+        gettext("on weekends")
+
+      true ->
+        plain("default", gettext_noop("on {$days}"),
+          days: Enum.map_join(picked, ", ", &day_label/1)
+        )
     end
   end
 
   defp until_words(nil), do: nil
 
   defp until_words(until),
-    do: gettext("until %{day}", day: Calendar.strftime(until, "%d %b %Y"))
+    do: plain("default", gettext_noop("until {$day}"), day: Calendar.strftime(until, "%d %b %Y"))
 
   @doc "A day of `days/0` in words, as the form's day picks and `quiet_words/1` say it."
   @spec day_label(String.t()) :: String.t()
@@ -232,7 +243,7 @@ defmodule MishkaAutomation.Alert.Watch do
   @spec tell(map(), :tell | :morning, non_neg_integer()) :: :ok
   def tell(alert, kind, count) do
     MishkaAutomation.Alert.Deliver.deliver(alert, %{
-      title: gettext("Alert: %{name}", name: alert.name),
+      title: plain("default", gettext_noop("Alert: {$name}"), name: alert.name),
       body: body(alert, kind, count),
       link: MishkaAutomationWeb.Routes.control_path(log_params(alert))
     })
@@ -243,29 +254,35 @@ defmodule MishkaAutomation.Alert.Watch do
       if alert.held > 0,
         do:
           " " <>
-            ngettext(
-              "It also went over once in the quiet hours.",
-              "It also went over %{count} times in the quiet hours.",
-              alert.held
+            plain(
+              "default",
+              gettext_noop(
+                ".input {$count :number}\n.match $count\none {{It also went over once in the quiet hours.}}\n* {{It also went over {$count} times in the quiet hours.}}"
+              ),
+              count: alert.held
             ),
         else: ""
 
-    ngettext(
-      "%{count} event in the last %{minutes} min, more than its line of %{line}.",
-      "%{count} events in the last %{minutes} min, more than its line of %{line}.",
-      count,
+    plain(
+      "default",
+      gettext_noop(
+        ".input {$count :number}\n.match $count\none {{{$count} event in the last {$minutes} min, more than its line of {$line}.}}\n* {{{$count} events in the last {$minutes} min, more than its line of {$line}.}}"
+      ),
       minutes: alert.within,
-      line: alert.more_than
+      line: alert.more_than,
+      count: count
     ) <> held
   end
 
   defp body(alert, :morning, _count) do
-    ngettext(
-      "It went over its line once in the quiet hours: more than %{line} events within %{minutes} min.",
-      "It went over its line %{count} times in the quiet hours: more than %{line} events within %{minutes} min.",
-      alert.held,
+    plain(
+      "default",
+      gettext_noop(
+        ".input {$count :number}\n.match $count\none {{It went over its line once in the quiet hours: more than {$line} events within {$minutes} min.}}\n* {{It went over its line {$count} times in the quiet hours: more than {$line} events within {$minutes} min.}}"
+      ),
       line: alert.more_than,
-      minutes: alert.within
+      minutes: alert.within,
+      count: alert.held
     )
   end
 

@@ -132,7 +132,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
     socket
     |> assign(
-      page_title: gettext("Run %{number}", number: Words.number(run)),
+      page_title: gettext("Run {$number}", number: Words.number(run)),
       run: run,
       zone: RunList.zone(run.site_id),
       context: context,
@@ -256,8 +256,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
     text =
       case run.sandbox do
-        true -> gettext("A sandbox run of \"%{name}\" started.", name: name)
-        false -> gettext("A run of \"%{name}\" started.", name: name)
+        true -> gettext("A sandbox run of \"{$name}\" started.", name: name)
+        false -> gettext("A run of \"{$name}\" started.", name: name)
       end
 
     new_socket =
@@ -356,7 +356,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   def handle_event("stay", _params, %{assigns: %{run: run}} = socket) do
     text =
-      gettext("Staying on run %{number}. Newer runs are not shown here.",
+      gettext("Staying on run {$number}. Newer runs are not shown here.",
         number: Words.number(run)
       )
 
@@ -370,7 +370,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   def handle_event("stop", _params, %{assigns: %{run: run}} = socket) do
     confirm = [
-      title: gettext("Stop run %{number}?", number: Words.number(run)),
+      title: gettext("Stop run {$number}?", number: Words.number(run)),
       body:
         gettext(
           "The step that is running now is stopped. What is done stays done: a post that was published stays public. The run is marked as stopped by you."
@@ -397,7 +397,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       case Scope.update(run, :cancel, args, socket.assigns.current_user) do
         {:ok, stopped} ->
           socket
-          |> Toast.push(:ok, gettext("Run %{number} was stopped.", number: Words.number(stopped)))
+          |> Toast.push(:ok, gettext("Run {$number} was stopped.", number: Words.number(stopped)))
           |> patch(%{"follow" => nil})
 
         {:error, error} ->
@@ -450,7 +450,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
            ) do
         {:ok, again} ->
           socket
-          |> Toast.push(:ok, gettext("A new run started from \"%{step}\".", step: name))
+          |> Toast.push(:ok, gettext("A new run started from \"{$step}\".", step: name))
           |> push_navigate(to: MishkaAutomationWeb.Routes.run_path(again.id))
 
         {:error, error} ->
@@ -512,7 +512,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
     confirm = [
       title: title,
       body:
-        gettext("%{risk} This cannot be undone from here.",
+        gettext("{$risk} This cannot be undone from here.",
           risk: (card.decision || %{})["why"] || ""
         ),
       tone: :danger,
@@ -555,12 +555,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
 
   defp ask_restart(socket, run, step, kept) do
     confirm = [
-      title: gettext("Run again from \"%{step}\"?", step: step.name),
+      title: gettext("Run again from \"{$step}\"?", step: step.name),
       body:
-        ngettext(
-          "A new run starts with the same input. The step before it is not run again: its result is reused.",
-          "A new run starts with the same input. The %{count} steps before it are not run again: their results are reused.",
-          kept
+        gettext(
+          ".input {$count :number}\n.match $count\none {{A new run starts with the same input. The step before it is not run again: its result is reused.}}\n* {{A new run starts with the same input. The {$count} steps before it are not run again: their results are reused.}}",
+          count: kept
         ),
       tone: :info,
       confirm_label: gettext("Start it")
@@ -594,7 +593,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       %{
         key: "level",
         label: gettext("Level at the start"),
-        value: gettext("Level %{n}", n: run.level_at_start)
+        value: gettext("Level {$n}", n: run.level_at_start)
       },
       %{key: "started_by", label: gettext("Started by"), value: Words.started_by(run)},
       %{key: "trigger", label: gettext("Trigger"), value: trigger(run)},
@@ -603,7 +602,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         key: "kept_until",
         label: gettext("Kept until"),
         value:
-          gettext("%{date}, %{days} days", date: Calendar.strftime(until, "%d %b"), days: days)
+          gettext("{$date}, {$days} days", date: Calendar.strftime(until, "%d %b"), days: days)
       },
       restarted(run),
       parent(run)
@@ -641,7 +640,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       navigate: MishkaAutomationWeb.Routes.projects_path()
     }
 
-  defp version(%{version: %{number: number}}), do: gettext("v%{n}", n: number)
+  defp version(%{version: %{number: number}}), do: gettext("v{$n}", n: number)
   defp version(_run), do: gettext("the draft, in the sandbox")
 
   defp trigger(%{started_by_kind: :person}), do: gettext("By hand")
@@ -669,7 +668,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       key: "parent_run",
       label: gettext("Started by the run"),
       value:
-        gettext("%{run} of %{workflow}",
+        gettext("{$run} of {$workflow}",
           run: Words.number(parent),
           workflow: parent.workflow.name
         ),
@@ -685,7 +684,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
         key: "child_run_" <> child.id,
         label: gettext("Started the run"),
         value:
-          gettext("%{run} of %{workflow}",
+          gettext("{$run} of {$workflow}",
             run: Words.number(child),
             workflow: child.workflow.name
           ),
@@ -702,7 +701,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       %{
         key: "child_runs_more",
         label: gettext("Started the run"),
-        value: ngettext("and %{count} more", "and %{count} more", count)
+        value:
+          gettext(".input {$count :number}\n.match $count\n* {{and {$count} more}}", count: count)
       }
     ]
 
@@ -722,11 +722,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
   def sub(run, zone) do
     version =
       case run.version do
-        %{number: number} -> gettext("version %{n}", n: number)
+        %{number: number} -> gettext("version {$n}", n: number)
         _draft -> gettext("the draft")
       end
 
-    gettext("%{workflow} · started %{when} by %{who} · %{version} · level %{level} at the start",
+    gettext("{$workflow} · started {$when} by {$who} · {$version} · level {$level} at the start",
       workflow: run.workflow.name,
       when: Words.day_at(run.inserted_at, DateTime.utc_now(), zone),
       who: Words.started_by(run),
@@ -746,7 +746,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Runs.Show do
       definition: Enum.find(Page.steps(assigns.run), &(&1["id"] == assigns.step.id)),
       config_note:
         gettext(
-          "The config this run used: %{version} of the workflow. A later edit does not change what a finished run shows.",
+          "The config this run used: {$version} of the workflow. A later edit does not change what a finished run shows.",
           version: version(assigns.run)
         )
     }

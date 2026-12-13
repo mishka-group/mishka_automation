@@ -24,6 +24,7 @@ defmodule MishkaAutomation.Resources.Changes.FromStepType do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias Ash.Changeset
   alias MishkaAutomation.Plugins
@@ -73,7 +74,9 @@ defmodule MishkaAutomation.Resources.Changes.FromStepType do
         {:ok, module}
 
       :error ->
-        {:error, field: :step_type, message: gettext("There is no step type %{type}.", type: key)}
+        {:error,
+         field: :step_type,
+         message: plain("default", gettext_noop("There is no step type {$type}."), type: key)}
     end
   end
 
@@ -92,7 +95,7 @@ defmodule MishkaAutomation.Resources.Changes.FromStepType do
     limit =
       Ash.Resource.Info.attribute(MishkaAutomation.Workflow, :name).constraints[:max_length]
 
-    String.slice(gettext("Try of %{step}", step: step_name), 0, limit)
+    String.slice(plain("default", gettext_noop("Try of {$step}"), step: step_name), 0, limit)
   end
 
   defp draft(changeset, key, module, name) do

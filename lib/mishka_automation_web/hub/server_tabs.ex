@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         <Components.stat_tile label={gettext("Tools")} value={length(@record.tools || [])} />
         <Components.stat_tile
           label={gettext("Last answer")}
-          value={(@record.last_ms && gettext("%{ms} ms", ms: @record.last_ms)) || "—"}
+          value={(@record.last_ms && gettext("{$ms} ms", ms: @record.last_ms)) || "—"}
         />
         <Components.stat_tile
           label={gettext("Failures in a row")}
@@ -65,10 +65,10 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         {@record.last_error}
       </Components.drawer_note>
       <Components.drawer_note :if={@record.removed_at} tone={:danger}>
-        {gettext("Removed %{when}: %{why}", when: day(@record.removed_at), why: @record.removed_why)}
+        {gettext("Removed {$when}: {$why}", when: day(@record.removed_at), why: @record.removed_why)}
       </Components.drawer_note>
       <Components.drawer_note :if={@record.health == :paused} tone={:warn}>
-        {gettext("Paused: %{why}", why: @record.paused_why || "—")}
+        {gettext("Paused: {$why}", why: @record.paused_why || "—")}
       </Components.drawer_note>
       <section class={[card(), "p-5"]} data-testid="hub-server-facts">
         <Components.drawer_section title={gettext("What it is")}>
@@ -224,16 +224,16 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       <Components.drawer_section title={gettext("Limits")}>
         <Components.drawer_rows rows={[
           {gettext("Calls a minute, for one caller"), to_string(@record.calls_a_minute)},
-          {gettext("Give up after"), gettext("%{count} seconds", count: @record.give_up_after)},
+          {gettext("Give up after"), gettext("{$count} seconds", count: @record.give_up_after)},
           {gettext("Shorten an answer longer than"),
-           gettext("%{count} tokens", count: @record.shorten_after)},
+           gettext("{$count} tokens", count: @record.shorten_after)},
           {gettext("Largest answer"), gettext("4 MiB")}
         ]} />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("The circuit breaker")}>
         <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
           {gettext(
-            "After %{stop} failures in a row the hub stops calling it and says it is unreachable. It tries again after %{wait} seconds; the first answer turns it back on.",
+            "After {$stop} failures in a row the hub stops calling it and says it is unreachable. It tries again after {$wait} seconds; the first answer turns it back on.",
             stop: @record.stop_after,
             wait: @record.try_again_after
           )}

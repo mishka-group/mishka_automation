@@ -28,7 +28,7 @@ defmodule MishkaAutomation.Workflow.States do
   end
 
   def message(%NoMatchingTransition{old_state: state, action: action}) do
-    gettext("It is %{state}, so it can't be %{done}.%{then}",
+    gettext("It is {$state}, so it can't be {$done}.{$then}",
       state: state_word(state),
       done: done_word(action),
       then: then(state)

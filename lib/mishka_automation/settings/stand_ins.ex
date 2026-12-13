@@ -107,16 +107,16 @@ defmodule MishkaAutomation.Settings.StandIns do
 
     cond do
       job = Enum.find(jobs, &(&1.model not in models)) ->
-        {:error, gettext(~s(The job "%{job}" names a model no provider offers.), job: job.name)}
+        {:error, gettext("The job \"{$job}\" names a model no provider offers.", job: job.name)}
 
       job = Enum.find(jobs, &(&1.fallback not in ["stop" | models])) ->
         {:error,
-         gettext(~s(The job "%{job}" falls back to a model no provider offers.), job: job.name)}
+         gettext("The job \"{$job}\" falls back to a model no provider offers.", job: job.name)}
 
       job = Enum.find(jobs, &(&1.fallback == &1.model)) ->
         {:error,
          gettext(
-           ~s(The job "%{job}" falls back to the same model it uses. Pick another model, or "stop".),
+           ~s(The job "{$job}" falls back to the same model it uses. Pick another model, or "stop".),
            job: job.name
          )}
 
@@ -292,7 +292,7 @@ defmodule MishkaAutomation.Settings.StandIns do
 
       _other ->
         {:error,
-         gettext("%{label}: a whole number between %{low} and %{high}.",
+         gettext("{$label}: a whole number between {$low} and {$high}.",
            label: label,
            low: low,
            high: high

@@ -27,6 +27,8 @@ defmodule MishkaAutomation.Tools.Run do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   require Ash.Query
 
   @type bounds :: %{optional(:since) => String.t() | nil, optional(:limit) => pos_integer()}
@@ -44,7 +46,10 @@ defmodule MishkaAutomation.Tools.Run do
         called(type, tool, args, opts)
 
       nil ->
-        {:error, gettext("The tool %{name} has no action to call.", name: tool.name)}
+        {:error,
+         plain("default", gettext_noop("The tool {$name} has no action to call."),
+           name: tool.name
+         )}
     end
   end
 
@@ -72,7 +77,7 @@ defmodule MishkaAutomation.Tools.Run do
          gettext("This tool's records keep no time they were made, so Since cannot be used.")}
 
       {:error, _bad} ->
-        {:error, gettext("Since is not a time: %{since}", since: text)}
+        {:error, plain("default", gettext_noop("Since is not a time: {$since}"), since: text)}
     end
   end
 

@@ -23,6 +23,7 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -82,7 +83,9 @@ defmodule MishkaAutomation.Resources.Changes.FromTemplate do
 
       String.length(given) > limit ->
         {:error,
-         field: :name, message: gettext("A name is %{limit} characters at most.", limit: limit)}
+         field: :name,
+         message:
+           plain("default", gettext_noop("A name is {$limit} characters at most."), limit: limit)}
 
       true ->
         {:ok, given}

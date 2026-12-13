@@ -28,8 +28,8 @@ defmodule MishkaAutomation.Activity.Helpers do
   @spec sites_words(map()) :: [String.t()]
   def sites_words(payload) do
     [
-      {payload["added"], &gettext("Put on: %{sites}.", sites: &1)},
-      {payload["removed"], &gettext("Taken off: %{sites}.", sites: &1)}
+      {payload["added"], &gettext("Put on: {$sites}.", sites: &1)},
+      {payload["removed"], &gettext("Taken off: {$sites}.", sites: &1)}
     ]
     |> Enum.flat_map(fn
       {[_ | _] = names, words} -> [words.(Enum.join(names, ", "))]

@@ -71,6 +71,8 @@ defmodule MishkaAutomation.Engine.Branches do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.Branch
   alias MishkaAutomation.Engine.{Advance, Chunks, Data, Lines, Piece, Walk}
   alias MishkaAutomation.Plugins
@@ -136,7 +138,10 @@ defmodule MishkaAutomation.Engine.Branches do
     |> Enum.find(&(&1["type"] == "join" and &1["group"] == step["group"]))
     |> case do
       nil ->
-        {:error, gettext("Step %{id} has no join step to gather its branches.", id: step["id"])}
+        {:error,
+         plain("default", gettext_noop("Step {$id} has no join step to gather its branches."),
+           id: step["id"]
+         )}
 
       join ->
         {:ok, join}
@@ -176,7 +181,10 @@ defmodule MishkaAutomation.Engine.Branches do
 
       _other ->
         {:error,
-         gettext("Step %{id} goes through %{path}, which is not a list.", id: id, path: path)}
+         plain("default", gettext_noop("Step {$id} goes through {$path}, which is not a list."),
+           id: id,
+           path: path
+         )}
     end
   end
 
@@ -215,7 +223,9 @@ defmodule MishkaAutomation.Engine.Branches do
     case count(starts) do
       count when count > max ->
         {:error,
-         gettext("Step %{id} has %{count} items, more than the limit of %{max}.",
+         plain(
+           "default",
+           gettext_noop("Step {$id} has {$count} items, more than the limit of {$max}."),
            id: id,
            count: count,
            max: max
@@ -238,7 +248,11 @@ defmodule MishkaAutomation.Engine.Branches do
 
       false ->
         {:error,
-         gettext("Step %{id} would make %{count} step runs, more than the limit of %{max}.",
+         plain(
+           "default",
+           gettext_noop(
+             "Step {$id} would make {$count} step runs, more than the limit of {$max}."
+           ),
            id: step["id"],
            count: budget,
            max: state.limits.max_steps
@@ -269,8 +283,11 @@ defmodule MishkaAutomation.Engine.Branches do
 
       false ->
         {:error,
-         gettext(
-           "Step %{id} would make the run's branches %{count}, more than the limit of %{max}.",
+         plain(
+           "default",
+           gettext_noop(
+             "Step {$id} would make the run's branches {$count}, more than the limit of {$max}."
+           ),
            id: step["id"],
            count: made + length(starts),
            max: max
@@ -572,12 +589,15 @@ defmodule MishkaAutomation.Engine.Branches do
   end
 
   defp failed_sentence(%{key: key, error: error}, _gate),
-    do: gettext("Branch %{key} failed: %{error}", key: key, error: error)
+    do: plain("default", gettext_noop("Branch {$key} failed: {$error}"), key: key, error: error)
 
   defp failed_sentence(nil, %{branches_refused: refused} = gate) when refused > 0,
     do:
-      gettext(
-        "Too few were approved: %{approved} of %{total} approved, %{needed} needed (%{refused} refused).",
+      plain(
+        "default",
+        gettext_noop(
+          "Too few were approved: {$approved} of {$total} approved, {$needed} needed ({$refused} refused)."
+        ),
         approved: gate.branches_ok - refused,
         total: gate.branches_total,
         needed: gate.branches_needed,

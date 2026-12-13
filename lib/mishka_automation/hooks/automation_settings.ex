@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         group: gettext_noop("Script languages"),
         validate: &site_ids?/1,
         visible: false,
-        label: {gettext_noop("Sites that may write %{language}"), language: label},
+        label: {gettext_noop("Sites that may write {$language}"), language: label},
         description:
           gettext_noop(
             "Only these sites may write workflow code in this language, each person also needing its permission; empty: no site. Picked on Automation's Settings page, Script languages."

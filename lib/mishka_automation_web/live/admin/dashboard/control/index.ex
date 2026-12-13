@@ -677,7 +677,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
       |> assign(:alerting?, false)
       |> MishkaGervaz.Toast.push(
         :ok,
-        gettext(~s(The alert "%{name}" watches the log now.), name: alert.name),
+        gettext("The alert \"{$name}\" watches the log now.", name: alert.name),
         undo: {:alert_gone, alert.id}
       )
       |> read_top()
@@ -1092,8 +1092,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     %{
       where: where,
       workflows:
-        ngettext("1 workflow", "%{count} workflows", data.work.total,
-          count: OverviewParts.number(data.work.total)
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 workflow}}\n* {{{$count} workflows}}",
+          count: OverviewParts.number(data.work.total),
+          count: data.work.total
         ),
       boxes: length(graph.nodes)
     }
@@ -1102,19 +1104,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   @doc false
   def head(words, nil, _window) do
     gettext(
-      "Everything that happens on %{where}, on one map and in one log. %{workflows}, %{boxes} boxes on the map.",
+      "Everything that happens on {$where}, on one map and in one log. {$workflows}, {$boxes} boxes on the map.",
       words
     )
   end
 
   def head(words, log, window) do
     events =
-      ngettext("1 event", "%{count} events", log.counts.total,
-        count: OverviewParts.number(log.counts.total)
+      gettext(".input {$count :number}\n.match $count\none {{1 event}}\n* {{{$count} events}}",
+        count: OverviewParts.number(log.counts.total),
+        count: log.counts.total
       )
 
     gettext(
-      "Everything that happens on %{where}, on one map and in one log. %{workflows}, %{boxes} boxes on the map, %{events} in %{window}.",
+      "Everything that happens on {$where}, on one map and in one log. {$workflows}, {$boxes} boxes on the map, {$events} in {$window}.",
       Map.merge(words, %{events: events, window: window_words(window)})
     )
   end
@@ -1124,7 +1127,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
     do: gettext("Events of every site, each with its site's name.")
 
   def export_where(%{current_user: user}),
-    do: gettext("Events of %{site}.", site: site_name(user.site_id))
+    do: gettext("Events of {$site}.", site: site_name(user.site_id))
 
   defp site_name(site_id) do
     case SiteState.get(site_id) do
@@ -1146,8 +1149,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         value: OverviewParts.number(runs.running),
         note: running_note(runs.running, pulse, assigns),
         phone_note:
-          ngettext("1 run today", "%{number} runs today", runs.total,
-            number: OverviewParts.number(runs.total)
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 run today}}\n* {{{$number} runs today}}",
+            number: OverviewParts.number(runs.total),
+            count: runs.total
           ),
         ink: "#6d69e6",
         fill: "rgba(109,105,230,0.12)",
@@ -1163,10 +1168,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         label: gettext("Runs today"),
         value: OverviewParts.number(runs.total),
         note:
-          ngettext(
-            "1 started in the last minute",
-            "%{count} started in the last minute",
-            pulse.last_minute
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 started in the last minute}}\n* {{{$count} started in the last minute}}",
+            count: pulse.last_minute
           ),
         ink: "#1f9d6b",
         fill: "rgba(31,157,107,0.12)",
@@ -1182,7 +1186,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         label: gettext("Model calls a minute"),
         short: gettext("Model calls a min"),
         value: to_string(calls.count),
-        note: gettext("%{tokens} tokens", tokens: OverviewParts.number(calls.tokens)),
+        note: gettext("{$tokens} tokens", tokens: OverviewParts.number(calls.tokens)),
         ink: "#6d69e6",
         fill: "rgba(109,105,230,0.12)",
         spark: calls.spans,
@@ -1197,7 +1201,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         label: gettext("Tool calls a minute"),
         short: gettext("Tool calls a min"),
         value: to_string(tools.count),
-        note: gettext("%{count} slow or failed", count: tools.bad),
+        note: gettext("{$count} slow or failed", count: tools.bad),
         ink: "#3d55b8",
         fill: "rgba(61,85,184,0.12)",
         spark: tools.spans,
@@ -1225,7 +1229,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         key: "spend",
         label: gettext("Spend this month"),
         value: "$" <> Integer.to_string(trunc(month.used)),
-        note: gettext("of $%{cap} · stops at the limit", cap: month.cap),
+        note: gettext("of ${$cap} · stops at the limit", cap: month.cap),
         ink: "#17161a",
         fill: "rgba(23,22,26,0.07)",
         spark: [3, 4, 3, 5, 4, 6, 5, 4, 6, 5, 7, 6],
@@ -1241,21 +1245,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp running_note(running, %{at_once: at_once, busy: busy}, %{all_sites: false})
        when is_integer(at_once),
        do:
-         ngettext(
-           "1 run, %{busy} of %{at_once} places in use",
-           "%{count} runs, %{busy} of %{at_once} places in use",
-           running,
+         gettext(
+           ".input {$count :number}\n.match $count\none {{1 run, {$busy} of {$at_once} places in use}}\n* {{{$count} runs, {$busy} of {$at_once} places in use}}",
            busy: busy,
-           at_once: at_once
+           at_once: at_once,
+           count: running
          )
 
   defp running_note(_running, %{held: held}, _assigns),
-    do: ngettext("1 waits for a free place", "%{count} wait for a free place", held)
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 waits for a free place}}\n* {{{$count} wait for a free place}}",
+        count: held
+      )
 
   defp waiting_note(%{waiting: 0}), do: gettext("All answered")
 
   defp waiting_note(%{soonest_until: %DateTime{} = until}),
-    do: gettext("Soonest: %{time} left", time: DecisionParts.left(until))
+    do: gettext("Soonest: {$time} left", time: DecisionParts.left(until))
 
   defp waiting_note(_deck), do: gettext("No end time")
 
@@ -1363,7 +1370,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
   @doc false
   def empty_text(filters, true) do
-    gettext("No run wrote an event in %{window}. A run's events show here as it goes.",
+    gettext("No run wrote an event in {$window}. A run's events show here as it goes.",
       window: window_words(filters.window)
     )
   end
@@ -1373,8 +1380,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
 
     first =
       case filters.q do
-        "" -> gettext("No event of %{window} passes these filters.", window: words)
-        q -> gettext("Nothing in %{window} holds \"%{q}\".", window: words, q: q)
+        "" -> gettext("No event of {$window} passes these filters.", window: words)
+        q -> gettext("Nothing in {$window} holds \"{$q}\".", window: words, q: q)
       end
 
     first <> " " <> gettext("New events keep arriving, so this can change by itself.")
@@ -1473,10 +1480,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   end
 
   defp run_link_label(nil, _step), do: gettext("Open the run")
-  defp run_link_label(number, nil), do: gettext("Open run #%{number}", number: number)
+  defp run_link_label(number, nil), do: gettext("Open run \#{$number}", number: number)
 
   defp run_link_label(number, step),
-    do: gettext("Open run #%{number} at %{step}", number: number, step: step)
+    do: gettext("Open run \#{$number} at {$step}", number: number, step: step)
 
   defp json(line) do
     %{

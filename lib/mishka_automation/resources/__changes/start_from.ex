@@ -26,6 +26,7 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
 
   use Ash.Resource.Change
   use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
   require Ash.Query
 
@@ -169,7 +170,8 @@ defmodule MishkaAutomation.Resources.Changes.StartFrom do
          {:ok, _line} <-
            Journal.write(run, "step_kept",
              step_run: row,
-             message: gettext("%{step}: kept from the run before", step: name),
+             message:
+               plain("default", gettext_noop("{$step}: kept from the run before"), step: name),
              meta: %{"from_run_id" => old_row.run_id}
            ) do
       :ok

@@ -103,7 +103,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
             type="button"
             phx-click="receipt_trace"
             phx-value-receipt={@line.receipt_id}
-            aria-label={gettext("Open or close the trace of receipt %{id}", id: @line.trace)}
+            aria-label={gettext("Open or close the trace of receipt {$id}", id: @line.trace)}
             title={gettext("Open this receipt as a trace")}
             class={[
               "cr-tr max-w-full cursor-pointer truncate rounded-md border border-[#e2e0d9] bg-white px-1.5 py-0.5 text-[10px] !leading-[13px] font-semibold text-[#4f4bcc]",
@@ -217,7 +217,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
             value={name}
             selected={@filters.op == name}
           >
-            {gettext("%{name} (%{count})", name: name, count: count)}
+            {gettext("{$name} ({$count})", name: name, count: count)}
           </option>
         </select>
       </form>
@@ -263,7 +263,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
     <div
       class="mk-in mx-5 mt-3.5 rounded-[14px] border border-[#ecebe6] bg-white px-4 py-3.5 max-[640px]:fixed max-[640px]:inset-x-0 max-[640px]:bottom-0 max-[640px]:z-40 max-[640px]:mx-0 max-[640px]:max-h-[85vh] max-[640px]:overflow-y-auto max-[640px]:rounded-b-none max-[640px]:shadow-[0_-8px_30px_rgba(0,0,0,0.18)]"
       role="region"
-      aria-label={gettext("Trace of receipt %{id}", id: @trace.receipt_id)}
+      aria-label={gettext("Trace of receipt {$id}", id: @trace.receipt_id)}
       data-testid="control-receipt-trace"
       data-status={@trace.status}
     >
@@ -355,7 +355,7 @@ defmodule MishkaAutomationWeb.Control.ReceiptParts do
               "cursor-pointer rounded-md border border-[#e2e0d9] bg-white px-1.5 py-0.5 text-[10.5px] font-semibold",
               Components.mono_font()
             ]}
-            aria-label={gettext("Copy the record id %{id}", id: @trace.subject_id)}
+            aria-label={gettext("Copy the record id {$id}", id: @trace.subject_id)}
           >
             {@trace.subject_id}
           </button>
