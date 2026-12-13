@@ -101,7 +101,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp read(socket, name) do
     site_id = socket.assigns.site_id
-    tool = Tools.of(name)
+    tool = Tools.of(name, site_id)
     policy = Page.policy(tool, StandIns.tool_policies(site_id))
     off? = MapSet.member?(StandIns.tools_off(site_id), tool.name)
     blocked = blocked_by(tool, site_id, socket.assigns.current_user)

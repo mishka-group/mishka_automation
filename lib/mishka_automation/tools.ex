@@ -102,6 +102,34 @@ defmodule MishkaAutomation.Tools do
     |> classed()
   end
 
+  @doc """
+  Every tool of `site_id`: `all/0` and the tools of the site's outside servers
+  (`MishkaAutomation.Hub.Servers.library/1`, one query), each server its own source. For All
+  sites (nil) it is `all/0`.
+  """
+  @spec all(String.t() | nil) :: [t()]
+  def all(nil), do: all()
+
+  def all(site_id),
+    do:
+      (all() ++ MishkaAutomation.Hub.Servers.library(site_id))
+      |> Enum.sort_by(&{&1.source, &1.name})
+
+  @doc """
+  The tool named `name` on `site_id`: a tool of an outside server (`outside:<prefix>:<tool>`) is
+  read from the site's servers (one query), any other is `of/1`; a name no server or extension
+  has is a missing one.
+  """
+  @spec of(String.t(), String.t() | nil) :: t()
+  def of("outside:" <> _rest = name, site_id) do
+    case MishkaAutomation.Hub.Servers.library_tool(site_id, name) do
+      %__MODULE__{} = tool -> tool
+      nil -> %__MODULE__{name: name, missing?: true, summary: missing_summary()}
+    end
+  end
+
+  def of(name, _site_id), do: of(name)
+
   @doc "The tool named `name`, or a missing one built from the name."
   @spec of(String.t()) :: t()
   def of(name) when is_binary(name) do

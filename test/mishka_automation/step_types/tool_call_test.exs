@@ -55,7 +55,9 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   end
 
   defp policy!(ctx, name, policy),
-    do: {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), policy)
+    do:
+      {:ok, _} =
+        StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name, ctx.site.id), policy)
 
   defp projects(ctx, name) do
     Project
@@ -198,5 +200,73 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
     run = Ash.get!(Run, run.id, opts(ctx))
     assert run.data["steps"]["use"]["outcome"] == "rejected"
     assert projects(ctx, "Refused") == []
+  end
+
+  describe "a tool of an outside server" do
+    setup ctx do
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(ctx.site.id, :mishka_automation, "0.0.1")
+
+      outside =
+        MishkaAutomation.Test.OutsideServer.start!(
+          tools: [MishkaAutomation.Test.OutsideServer.tool("Close Issue")],
+          answer: fn "Close Issue", %{"number" => n}, _headers -> {:ok, "closed #{n}"} end
+        )
+
+      MishkaAutomation.HubServer
+      |> Ash.Changeset.for_create(
+        :add,
+        %{name: "Issues", url: outside.url, auth: "none", prefix: "issues"},
+        opts(ctx)
+      )
+      |> Ash.create!()
+
+      drain()
+      %{outside: outside}
+    end
+
+    test "is in the site's Library as its own source", ctx do
+      assert %Tools{source: "Outside: Issues", default: :ask, missing?: false} =
+               Tools.of("outside:issues:close_issue", ctx.site.id)
+
+      assert Enum.any?(Tools.all(ctx.site.id), &(&1.name == "outside:issues:close_issue"))
+      refute Enum.any?(Tools.all(), &(&1.name == "outside:issues:close_issue"))
+      assert Tools.of("outside:issues:close_issue", nil).missing?
+    end
+
+    test "asks first, then runs through the hub's door once approved", ctx do
+      run = run!(ctx, "outside:issues:close_issue", %{"number" => "{{input.name}}"})
+      assert run.state == :waiting
+      refute_received {:outside_server, _port, %{method: "tools/call"}}
+
+      [card] = Ash.read!(MishkaAutomation.Wait, opts(ctx))
+
+      {:ok, _answered} =
+        MishkaAutomation.Scope.update(
+          card,
+          :answer,
+          %{answer: %{"answer" => "approved"}},
+          ctx.admin
+        )
+
+      drain()
+      run = Ash.get!(Run, run.id, opts(ctx))
+      assert run.state == :succeeded
+
+      assert %{"answer" => %{"text" => "closed From a run"}} =
+               run.data["steps"]["use"]["output"]["result"]
+
+      assert_received {:outside_server, _port, %{method: "tools/call"}}
+
+      assert [%MishkaAutomation.HubCall{tool: "outside:issues:close_issue", outcome: :ok}] =
+               Ash.read!(MishkaAutomation.HubCall, authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "set to run alone, it runs at once", ctx do
+      policy!(ctx, "outside:issues:close_issue", :alone)
+      run = run!(ctx, "outside:issues:close_issue", %{"number" => 3})
+      assert run.state == :succeeded
+      assert %{"answer" => %{"text" => "closed 3"}} = run.data["steps"]["use"]["output"]["result"]
+    end
   end
 end

@@ -227,14 +227,14 @@ defmodule MishkaAutomationWeb.Library.Page do
   @doc """
   The tools of `site_id`, each with what it may do there (`policy`), whether it is `off?` and how
   much it is used (`use`, its calls today and the workflows that call it,
-  `MishkaAutomation.Tools.Use.library/3`, two queries): the registry's tools with the site's own
-  choices.
+  `MishkaAutomation.Tools.Use.library/3`, two queries): the registry's tools and the site's
+  outside servers' (`MishkaAutomation.Tools.all/1`, one query) with the site's own choices.
   """
   @spec tools(String.t() | nil) :: [map()]
   def tools(site_id) do
     policies = StandIns.tool_policies(site_id)
     off = StandIns.tools_off(site_id)
-    tools = Tools.all()
+    tools = Tools.all(site_id)
     uses = tools |> Enum.map(& &1.name) |> Use.library(site_id)
 
     for tool <- tools do

@@ -20,7 +20,12 @@ defmodule MishkaAutomation.StepType.ToolCall do
       names) and calls the tool only once it is approved; refused, the step ends `rejected`;
     * "Without asking" calls it at once.
 
-  The call runs through `MishkaAutomation.Tools.Run` (the MCP hub runs the same action), as the
+  A tool of an outside server (`outside:<prefix>:<tool>`, #183) runs through the MCP hub's door
+  instead (`MishkaAutomation.Hub.Call.run/4` with `asked: true`, since this step already asked
+  when its policy says so), as the person the run acts as, behind the server's breaker and limits;
+  the door logs it like a hub call, and the answer is the step's `result`.
+
+  Any other call runs through `MishkaAutomation.Tools.Run` (the MCP hub runs the same action), as the
   run's person on the run's site (`actor`, `tenant`), so the CMS's policies
   hold for it as for them, and carries the run's origin (`MishkaAutomation.Engine.Origin.opts/2`),
   so the CMS event it fires does not start its own workflow again. It says it may change the
@@ -51,6 +56,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
     settings: MishkaAutomation.StepType.ToolCall.Settings
 
   alias MishkaAutomation.Engine.Origin
+  alias MishkaAutomation.Hub.{Call, Caller, Servers}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.{Helpers, Human, Made}
   alias MishkaAutomation.Tools
@@ -127,8 +133,8 @@ defmodule MishkaAutomation.StepType.ToolCall do
 
   @impl Jido.Action
   def run(%{settings: settings, input: data}, context) do
-    tool = Tools.of(settings.tool)
     site_id = context[:site_id]
+    tool = Tools.of(settings.tool, site_id)
 
     with :ok <- declared(tool), :ok <- on(tool, site_id) do
       case {policy(tool, site_id), context[:resume]} do
@@ -187,6 +193,26 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp answerers(_none, %{id: id}), do: ["user:" <> id]
   defp answerers(_none, _nobody), do: []
 
+  defp call(%{name: "outside:" <> _rest} = tool, settings, data, context) do
+    args = Helpers.filled(settings.args, data)
+
+    case Caller.builder(%{
+           user: context[:actor],
+           site_id: context[:site_id],
+           group: "all",
+           read_only: false,
+           origin: context[:origin]
+         }) do
+      {:ok, caller} ->
+        caller
+        |> Call.run(tool.name, args, asked: true)
+        |> outside(tool)
+
+      {:error, _errors} ->
+        refused(gettext("A tool of an outside server runs only as a person of this site."))
+    end
+  end
+
   defp call(tool, settings, data, context) do
     args = Helpers.filled(settings.args, data)
     opts = Origin.opts(context, tenant: context[:site_id], actor: context[:actor])
@@ -218,6 +244,17 @@ defmodule MishkaAutomation.StepType.ToolCall do
   defp answered({:ok, value}, tool), do: ok(%{"result" => plain(value)}, tool, nil)
   defp answered(:ok, tool), do: ok(%{}, tool, nil)
   defp answered({:error, error}, _tool), do: refused(sentence(error))
+
+  defp outside({:ok, answer}, tool), do: ok(%{"result" => answer}, tool, nil)
+  defp outside({:failed, sentence}, _tool) when is_binary(sentence), do: refused(sentence)
+
+  defp outside({:refused, {:slow_down, ms}}, _tool),
+    do: refused(Servers.sentence({:slow_down, ms}))
+
+  defp outside({:refused, {:check, sentence}}, _tool), do: refused(sentence)
+
+  defp outside(_refused, _tool),
+    do: refused(gettext("This tool is not offered to the person this run acts as."))
 
   defp ok(output, tool, id) do
     made =
