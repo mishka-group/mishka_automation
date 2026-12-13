@@ -9,13 +9,18 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   Each one counts against the caller's calls a minute (`MishkaAutomation.Hub.Call.room/2`), so a
   client in a tight loop of `find_tools` is told to wait as one of `call_tool` is.
   Every answer is a map with a `"status"`: `ok`, `asked`, `done`, `refused` or `failed`.
+
+  A refusal of a tool that is not open to the caller here (`"reason": "not_found"`) says where its
+  tools are, by how its group lists them (`MishkaAutomation.Hub.Group`'s `mode`): in `:search`
+  mode find them with `find_tools`; in `:full` mode, which lists no `find_tools`, they are the
+  ones `tools/list` names, read with `describe_tool`.
   """
 
   use Ash.Resource.Actions.Implementation
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
 
   @counted %{
@@ -28,7 +33,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   @impl true
   def run(input, opts, context) do
     case caller(context) do
-      %Caller{} = caller -> {:ok, counted(opts[:op], caller, input.arguments)}
+      %Caller{} = caller -> {:ok, opts[:op] |> counted(caller, input.arguments) |> hinted(caller)}
       nil -> {:error, Ash.Error.Forbidden.exception([])}
     end
   end
@@ -156,12 +161,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp refused({:check, sentence}),
     do: %{"status" => "refused", "reason" => "check", "message" => sentence}
 
-  defp refused(:not_found),
-    do: %{
-      "status" => "refused",
-      "reason" => "not_found",
-      "message" => gettext("No tool of this name is open to you here. Use find_tools.")
-    }
+  defp refused(:not_found), do: %{"status" => "refused", "reason" => "not_found"}
 
   defp refused(:call_not_found),
     do: %{
@@ -172,4 +172,29 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     }
 
   defp refused(reason), do: %{"status" => "refused", "reason" => to_string(reason)}
+
+  # A tool not found here: where the caller's tools are, by how its group lists them.
+  defp hinted(%{"reason" => "not_found"} = answer, caller),
+    do: Map.put(answer, "message", not_found(listing(caller)))
+
+  defp hinted(answer, _caller), do: answer
+
+  defp not_found(:full),
+    do:
+      gettext(
+        "No tool of this name is open to you here. Call one of the tools tools/list names; read one with describe_tool."
+      )
+
+  defp not_found(_search),
+    do: gettext("No tool of this name is open to you here. Use find_tools.")
+
+  # The group the door read for this caller, else read now (one read for a made MCP).
+  defp listing(%Caller{tool_group: %Group{mode: mode}}), do: mode
+
+  defp listing(%Caller{site_id: site_id, group: key}) do
+    case Catalog.group(site_id, key) do
+      %Group{mode: mode} -> mode
+      nil -> :search
+    end
+  end
 end
