@@ -11,7 +11,8 @@ in ADR 0021.
 |---|---|---|
 | `"hub:tools"` | tools that are not a Library tool, or facts about one | `MishkaAutomation.Hub.Tool` |
 | `"hub:groups"` | a tool group with its own address | `MishkaAutomation.Hub.Group` |
-| `"hub:checks"` | a rule that may refuse a call before it runs | `MishkaAutomation.Hub.Call` |
+| `"hub:rules"` | what an agent may do with a tool: ask first, read only, only a person, never | `MishkaAutomation.Hub.Rule` |
+| `"hub:checks"` | a rule that may refuse a call before it runs, or send it to a card | `MishkaAutomation.Hub.Call` |
 | `"hub:call_sinks"` | somewhere else each written call goes | `MishkaAutomation.Hub.Call` |
 | `"hub:sign_ins"` | another way an agent signs in | `MishkaAutomation.Hub.Auth` |
 | `"hub:server_kinds"` | a kind of outside server, or a way to sign in there | `MishkaAutomation.Hub.ServerKind`, `MishkaAutomation.Hub.ServerAuth` |
@@ -20,7 +21,8 @@ in ADR 0021.
 
 What a hook adds never widens what a caller may do: every call still runs the Ash action as the
 caller's person on the caller's site, a read-only key gets only reads, and the site's Never
-policy hides a tool whatever its plugin says.
+policy hides a tool whatever its plugin says. A rule only takes away and the strictest one holds
+(ADR 0023).
 
 ## A tool
 
@@ -101,9 +103,12 @@ key = hub_key!(group: "shop", user_id: buyer.id, actor: admin, tenant: site.id)
 
 ## A check
 
-A check is handed `%{caller:, tool:, args:, refused: nil}` before Ask first and before the
-action, and refuses a call by setting `refused` to one sentence the agent reads. It runs again
-when an asked call is approved, so a rule that changed in between still holds.
+A check is handed `%{caller:, tool:, args:, refused: nil, rule:, ask:}` before Ask first and
+before the action: `rule` is the hub's verdict so far (`MishkaAutomation.Hub.Rule`) and `ask`
+whether the call already waits for a person. It refuses a call by setting `refused` to one
+sentence the agent reads, or sends it to a decision card with `ask: true`. It cannot clear
+either: the door keeps what an earlier check or rule already made stricter. It runs again when an
+asked call is approved, so a rule that changed in between still holds.
 
 ```elixir
 defmodule MyShop.Hub.NoBigRefunds do
@@ -120,6 +125,165 @@ end
 
 Test it with `MishkaAutomation.Test.HubLua.caller/3` and `call_tool/3` of `HubToolCase`: the
 answer is `{:refused, {:check, sentence}}`.
+
+## Rules for agents
+
+What an agent may do with a tool is the strictest of every rule that covers it: the Library's
+choice for the site (runs alone, asks first, never), then any rule of an extension, of All sites
+(a master's, which no site can take away), of the site, of the MCP the agent uses, of its key, and
+of the tool's own Ash action. A rule has no value that allows, so no source can loosen another's
+(ADR 0023). One reader answers the hub's list, its door, its card, the Library, a tool's page,
+an MCP's and a key's page and the consent page: `MishkaAutomation.Hub.Rules.verdict/4`.
+
+A rule is a map, as `MishkaAutomation.Hub.Rule` builds it:
+
+- `tool`: a tool's name (`"shop:order:refund"`), a prefix ending in `*` (`"shop:*"`) or `"*"`;
+- `risks`: only tools of these risks (`[]`, the default, is every risk);
+- `cap`: `:ask` (a person answers a card first), `:read_only` (only the tools that read stay),
+  `:person` (taken from agents; `line` says what a person does) or `:never` (gone);
+- `line`: the sentence a person reads on the hub card and the agent is told for `:person`;
+- `scope`: where it holds: `site_id`, `group` (an MCP's key), `client_id` (one key), `who`
+  (`:any`, `:staff`, `:site_user`) and `via` (`:any`, `:outside` for an agent, `:workflow` for a
+  workflow's tool step); no scope is everywhere.
+
+An agent that calls a tool kept for a person gets its line ("Only a person may do this: Refund an
+order. Prepare it and ask them."), so it can prepare the work and ask; a tool it may never use,
+or one beyond its person's permissions, is `not_found`.
+
+### A plugin's rules
+
+A plugin of `"hub:rules"` is handed `%{rules: [...], site_id: site_id}` on every catalogue read
+and adds plain maps, so a package that does not depend on Automation writes it the same way:
+
+```elixir
+defmodule MyShop.Hub.Rules do
+  @moduledoc "What an agent may do with the shop's tools."
+  use MishkaInstaller.Event.Hook, event: "hub:rules", initial: %{priority: 50}
+
+  @rules [
+    %{tool: "shop:order:refund", cap: :person, line: "Refund an order"},
+    %{tool: "shop:*", risks: [:permanent], cap: :ask},
+    %{tool: "shop:*", cap: :read_only, scope: %{who: :site_user}},
+    %{tool: "shop:price:update", cap: :never, scope: %{via: :outside}}
+  ]
+
+  @impl true
+  def call(%{rules: rules} = data), do: {:reply, %{data | rules: rules ++ @rules}}
+end
+```
+
+Hand back every rule you were handed: the settings' and the actions' rules never pass through
+the event, so the only rules a plugin can drop are other plugins', and the contract refuses one
+that does. A map that does not build is dropped with one warning and the
+`[:mishka_cms, :automation_hub, :rule, :dropped]` event. Make no query: the plugin runs on every
+call. A plugin started or stopped reaches every open hub page, Library and tool page at once.
+
+### A refusal by its arguments
+
+A rule cannot read a call's arguments; a check of `"hub:checks"` can:
+
+```elixir
+defmodule MyShop.Hub.BigRefunds do
+  use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 50}
+
+  @impl true
+  def call(%{tool: %{name: "shop:order:credit"}, args: %{"input" => %{"amount" => amount}}} = data)
+      when amount > 500,
+      do: {:reply, %{data | ask: true}}
+
+  def call(%{tool: %{name: "shop:coupon:create"}, caller: %{read_only: false}} = data),
+    do: {:reply, %{data | refused: "Coupons are made on the shop's own page."}}
+
+  def call(data), do: {:reply, data}
+end
+```
+
+### An Ash action's rule
+
+An extension that depends on Automation declares the rule on the action itself, so it holds
+wherever the action runs for an agent, a nested action inside another tool included:
+
+```elixir
+defmodule MyShop.Order do
+  use Ash.Resource,
+    domain: MyShop,
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [MishkaAutomation.Hub.AgentRules]
+
+  agent_rules do
+    rule :refund, :person, line: "Refund an order"
+    rule [:cancel, :ship], :ask
+    rule :permanent_destroy, :never
+  end
+
+  policies do
+    policy action_type(:update) do
+      authorize_if {MishkaCmsCore.Accounts.Checks.AccessPermissions,
+                    permissions: ["admin:dashboard:shop:order"]}
+    end
+  end
+end
+```
+
+The extension adds, before every other policy, one that forbids the action for a call through
+the hub (`MishkaAutomation.Hub.Checks.Agent`): `:person` and `:never` always, `:ask` until a
+person approved the card. A person on a page is never stopped by it. Every action it names must
+also be covered by one of the resource's own policies (the verifier says so at compile time),
+because the added policy ends in `authorize_if always()`. Without the DSL, write the same policy
+by hand:
+
+```elixir
+policy action(:refund) do
+  forbid_if {MishkaAutomation.Hub.Checks.Agent, cap: :person}
+  authorize_if always()
+end
+```
+
+The DSL's reference is `documentation/dsls/DSL-MishkaAutomation.Hub.AgentRules.md`; after a
+change run `mix spark.formatter` and `mix spark.cheat_sheets`.
+
+### An admin's rules
+
+A master on All sites keeps rules for every site, a site's admin for their site, each on the hub
+card's "What an agent may do" (Add a rule, Take away with why), an MCP's and a key's on their
+page's Rules tab. In code:
+
+```elixir
+Hub.Rules.add(admin, site.id, %{tool: "runs.start", cap: :never, reason: "Runs are started by people here"})
+#=> {:ok, %Hub.Rule{source: :site}}     one line of the activity log, one message on the topic
+
+Hub.Rules.remove(admin, site.id, rule.id, "Agents may start runs again")
+#=> :ok                                taking a rule away needs why
+
+Hub.Rules.Row.add(admin, {:key, key.id}, [%{"tool" => "*", "cap" => "read_only"}])
+#=> {:ok, %MishkaAutomation.HubClient{}}   the key now finds and calls only tools that read
+```
+
+### Test it
+
+`MishkaAutomation.Test.HubRuleCase` runs the plugin's contract with one `use` line (every map
+builds, every named tool is a tool of the hub, it hands back what it was handed, no query, an
+answer within 20 ms), and imports `assert_capped/3`, `assert_listed/2` and `refute_listed/2`:
+
+```elixir
+defmodule MyShop.HubRulesTest do
+  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.HubRuleCase, module: MyShop.Hub.Rules
+
+  setup do
+    :ok = plug_in("hub:tools", MyShop.Hub.Tools)
+  end
+
+  test "an agent asks before a permanent change and never sets a price" do
+    site = create_site!()
+    admin = create_user_with_permissions!(["admin:dashboard:shop:order"], site_id: site.id)
+    caller = caller(admin, site.id, read_only: false)
+
+    assert_capped(caller, "shop:order:refund", :person)
+    refute_listed(caller, "shop:price:update")
+  end
+end
+```
 
 ## A call sink
 

@@ -41,7 +41,10 @@ defmodule MishkaAutomation.Test.Hub do
       (`MishkaAutomation.Hub.Settings`);
     * `hub_mcp!/1`: an MCP an admin makes on the hub page, its tools picked by name (#188), and
       `hub_mcp_person!/3` a person on its list;
-    * `call_hub/5` and `hub_answer/1`: one JSON-RPC message to `/mcp/<group>` and what came back.
+    * `call_hub/5` and `hub_answer/1`: one JSON-RPC message to `/mcp/<group>` and what came back;
+    * `assert_capped/3`, `assert_listed/2` and `refute_listed/2`: what the hub's rules leave a
+      caller (`MishkaAutomation.Test.HubLua.caller/3`) on its group, as the door answers it
+      (`MishkaAutomation.Hub.Catalog.verdict_of/3` and `for/2`, #193).
 
   Nothing here waits or sleeps: every helper returns once its rows are written.
   """
@@ -50,7 +53,9 @@ defmodule MishkaAutomation.Test.Hub do
 
   alias AshAuthentication.Oauth2Server.{Authorize, PKCE, Token}
   alias MishkaAutomation.Dev.Generator
-  alias MishkaAutomation.Hub.{OAuth, Settings}
+  import ExUnit.Assertions
+
+  alias MishkaAutomation.Hub.{Caller, Catalog, OAuth, Rule, Settings}
   alias MishkaAutomation.HubOAuthClient
   alias MishkaCmsCore.Settings, as: CoreSettings
 
@@ -233,4 +238,47 @@ defmodule MishkaAutomation.Test.Hub do
   def hub_answer(%Plug.Conn{status: status, resp_body: body}), do: {status, Jason.decode!(body)}
 
   defp endpoint, do: Application.fetch_env!(:mishka_cms_core, :endpoint)
+
+  ## What the rules leave
+
+  @doc """
+  Asserts the hub's verdict on the tool `name` for `caller` on its group is `cap` (`:alone`,
+  `:ask`, `:person` or `:never`) and answers the rule that holds, its `source` among its fields.
+  Fails when the group offers the caller no tool of that name at all.
+
+      assert_capped(caller, "shop.refund", :ask)
+      #=> %MishkaAutomation.Hub.Rule{cap: :ask, source: :plugin, ...}
+  """
+  @spec assert_capped(Caller.t(), String.t(), atom()) :: Rule.t()
+  def assert_capped(%Caller{} = caller, name, cap) when is_binary(name) and is_atom(cap) do
+    verdict =
+      case Catalog.verdict_of(caller, caller.group, name) do
+        {:ok, _tool, verdict} -> verdict
+        {:person, _tool, verdict} -> verdict
+        {:hidden, verdict} -> verdict
+        {:error, :not_found} -> flunk("#{name} is no tool the group #{caller.group} offers here")
+      end
+
+    assert verdict.cap == cap,
+           "#{name} is #{inspect(verdict.cap)} for this caller (a rule of #{inspect(verdict.source)}), not #{inspect(cap)}"
+
+    verdict
+  end
+
+  @doc "Asserts `caller` finds the tool `name` on its group: it is listed and may be called."
+  @spec assert_listed(Caller.t(), String.t()) :: :ok
+  def assert_listed(%Caller{} = caller, name) when is_binary(name) do
+    names = listed(caller)
+    assert name in names, "#{name} is not listed for this caller; it gets #{inspect(names)}"
+    :ok
+  end
+
+  @doc "Asserts `caller` does not find the tool `name` on its group, nor may call it."
+  @spec refute_listed(Caller.t(), String.t()) :: :ok
+  def refute_listed(%Caller{} = caller, name) when is_binary(name) do
+    refute name in listed(caller), "#{name} is listed for this caller"
+    :ok
+  end
+
+  defp listed(caller), do: caller |> Catalog.for(caller.group) |> Enum.map(& &1.name)
 end

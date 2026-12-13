@@ -54,8 +54,9 @@ defmodule MishkaAutomation.Test.HubLua do
   @doc """
   A caller of the hub: `user` on `site_id`. `opts`: `:group` (`"all"` unless given),
   `:read_only` (`true`, as a new key is), `:calls_a_minute` (60), `:client_id` and
-  `:client_name` (none: the calls are logged as the user's), and `:origin`, the run a call comes
-  from (`MishkaAutomation.Engine.Origin.of_run/1`; none for an agent outside).
+  `:client_name` (none: the calls are logged as the user's), `:origin`, the run a call comes
+  from (`MishkaAutomation.Engine.Origin.of_run/1`; none for an agent outside), and `:rules`, the
+  rules kept on its key (`MishkaAutomation.Hub.Rule` structs, source `:key`; none).
   """
   @spec caller(struct(), String.t(), keyword()) :: Caller.t()
   def caller(user, site_id, opts \\ []) do
@@ -68,7 +69,8 @@ defmodule MishkaAutomation.Test.HubLua do
         calls_a_minute: Keyword.get(opts, :calls_a_minute, 60),
         client_id: opts[:client_id],
         client_name: opts[:client_name],
-        origin: opts[:origin]
+        origin: opts[:origin],
+        rules: Keyword.get(opts, :rules, [])
       })
 
     caller

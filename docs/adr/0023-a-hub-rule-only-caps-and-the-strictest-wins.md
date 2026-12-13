@@ -37,7 +37,7 @@ only here", and the card could say one thing while the door did another.
    `HubMcp.rules`, a key's on `HubClient.rules`; an Ash action's in its resource, through the Spark
    extension `MishkaAutomation.Hub.AgentRules`. A key's `read_only`, an MCP's `reads_only` and a
    caller who is not staff become rules of the same shape when they are read.
-5. **One reader.** `MishkaAutomation.Hub.Rules.verdict/3` decides for the catalogue (`for/2`,
+5. **One reader.** `MishkaAutomation.Hub.Rules.verdict/4` decides for the catalogue (`for/2`,
    `find/3`, `describe/3`, `on_site/2`), the door and a workflow's tool step, and `box/2` for the
    hub card. A tool capped `:never`, or capped for a caller that could not see it anyway, answers
    `not_found`; a tool the caller could use but a rule keeps for a person answers
@@ -48,6 +48,20 @@ only here", and the card could say one thing while the door did another.
    no hub it does nothing (a person on a page is never capped); `:person` and `:never` forbid;
    `:ask` forbids unless the door marked the call approved (`hub.approved`, set after a person said
    yes, or for a workflow step that already asked).
+
+7. **The pages read the same reader.** The hub card's boxes (`Hub.Page.Agent`), a tool's "Rules on
+   this tool" (`Rules.on/2`, strictest first) and the Library's lock (`Rules.cap/2`: the strictest
+   rule that holds for every caller, so a looser Library choice is disabled, not saved and
+   ignored), an MCP's Tools tab and both Rules tabs, and the consent page's list
+   (`Catalog.for/2`): one verdict everywhere, so a tool is listed exactly when it may be called.
+   An admin's rule is added through one gervaz form (`MishkaAutomation.Hub.RuleForm`) for the
+   site, for All sites, or for one MCP or key (its `target`); a row's rules are saved through the
+   row's own update (`Hub.Rules.Row`), so its policies and its announcement hold.
+8. **The rule policy ends in `authorize_if always()`.** In Ash a policy that ends in an authorize
+   can pass the action on its own, so the extension's verifier refuses a rule on an action no
+   other policy of the resource covers: without that the rule's policy would be the only one, and
+   it would let the action run for anyone. A verifier's error is a compile warning in Spark, so
+   `--warnings-as-errors` fails the build.
 
 ## What the spike found (stage 0)
 
@@ -64,7 +78,9 @@ only here", and the card could say one thing while the door did another.
   the event's name after every rebuild. A page follows `"hub:rules"` there, with no process of ours
   forwarding it.
 - One `Hook.call` cannot tell which plugin of the chain added a map, so a plugin's rule has the
-  source `:plugin`, and the card says "A plugin".
+  source `:plugin`, and the card says "An extension".
+- A `"hub:checks"` plugin later in the chain can clear a `refused` an earlier one set; the door
+  keeps the strictest of what it handed in and what came back, so a check only ever adds.
 
 ## Not chosen
 

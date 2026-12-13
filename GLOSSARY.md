@@ -600,9 +600,32 @@ _Avoid_: token (the key is the secret, the client is the row), app, integration
 
 **Door**:
 The one path every hub tool call passes (`MishkaAutomation.Hub.Call`): its limit, the catalogue,
-the site's policy, the checks, Ask first, the action as the caller's person, and one log row
-(`MishkaAutomation.HubCall`).
+the hub's verdict (the Library's choice and every hub rule), the checks, Ask first, the action as
+the caller's person, and one log row (`MishkaAutomation.HubCall`).
 _Avoid_: gateway, proxy, dispatcher
+
+**Hub rule**:
+One cap on what an agent may do with the tools it covers (`MishkaAutomation.Hub.Rule`): a tool, a
+prefix or every tool, a cap and, for a person, a line. It comes from an extension (`"hub:rules"`),
+All sites, the site, an MCP, a key or an Ash action (`MishkaAutomation.Hub.AgentRules`); the
+strictest of all of them holds (`MishkaAutomation.Hub.Rules.verdict/4`, ADR 0023).
+_Avoid_: permission (a person's), policy (the Library's choice is the base, not a rule), priority
+
+**Cap**:
+What a hub rule does: Asks first, Read only, Only a person or Never. There is no cap that allows;
+the loosest a tool can be is its base, the Library's choice for the site.
+_Avoid_: level (an autonomy level is a workflow's), limit (calls a minute)
+
+**Master lock**:
+A hub rule a master keeps on All sites: it holds on every site, is shown locked there with "All
+sites", and only a master takes it away.
+_Avoid_: global rule, override
+
+**Only a person**:
+The cap that takes a tool from agents and says what a person does instead (its line): the hub card
+lists the line, the tool leaves every list, and an agent that calls it is told the line so it can
+prepare the work and ask. A key that may not see the tool still gets `not_found`.
+_Avoid_: blocked, human only, manual
 
 **Hub page**:
 The MCP hub's admin page (`/admin/dashboard/automation/hub`, `MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index`):
