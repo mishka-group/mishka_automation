@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   defp read_once(%{assigns: %{tools: _read}} = socket), do: socket
 
   defp read_once(%{assigns: %{record: client}} = socket) do
-    assign_async(socket, :tools, fn -> tools(client) end)
+    MishkaGervaz.Messages.assign_async(socket, :tools, fn -> tools(client) end)
   end
 
   defp tools(client) do

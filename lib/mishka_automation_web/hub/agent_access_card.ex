@@ -44,7 +44,9 @@ defmodule MishkaAutomationWeb.Hub.AgentAccessCard do
   defp read_once(%{assigns: %{path: _read}} = socket), do: socket
 
   defp read_once(%{assigns: %{context: %{site_id: site_id}}} = socket) when is_binary(site_id) do
-    assign_async(socket, :path, fn -> {:ok, %{path: Provision.agent_access_path(site_id)}} end)
+    MishkaGervaz.Messages.assign_async(socket, :path, fn ->
+      {:ok, %{path: Provision.agent_access_path(site_id)}}
+    end)
   end
 
   defp read_once(socket), do: assign(socket, :path, nil)

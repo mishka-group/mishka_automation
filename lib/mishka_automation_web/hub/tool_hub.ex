@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
 
     socket
     |> assign(groups: Facts.groups_of(name), origin: context[:origin] || "")
-    |> assign_async(:numbers, fn ->
+    |> MishkaGervaz.Messages.assign_async(:numbers, fn ->
       case Numbers.of(site_id, tool: name) do
         {:ok, numbers} -> {:ok, %{numbers: numbers}}
         {:error, reason} -> {:error, reason}
