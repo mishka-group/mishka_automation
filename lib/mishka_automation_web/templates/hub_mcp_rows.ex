@@ -35,7 +35,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
 
-  @grid "grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_56px_110px_92px_80px_84px_minmax(150px,auto)]"
+  @grid "grid-cols-[minmax(0,1.4fr)_minmax(0,1.3fr)_44px_96px_78px_66px_76px_minmax(150px,auto)]"
 
   @impl true
   def name, do: :hub_mcp_rows
@@ -81,7 +81,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           phx-target={@myself}
         >
           <fieldset
-            class="m-0 flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
+            class="relative m-0 flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
             data-testid="hub-mcp-segments"
           >
             <legend class="sr-only">{gettext("Show")}</legend>
@@ -89,7 +89,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
               :for={{value, label} <- @segments}
               data-testid={"hub-mcp-segment-" <> value}
               class={[
-                "flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-[11.5px] font-bold whitespace-nowrap transition-colors has-focus-visible:ring-2 has-focus-visible:ring-[#c3c1f0]",
+                "relative flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-[11.5px] font-bold whitespace-nowrap transition-colors max-[640px]:h-11 has-focus-visible:ring-2 has-focus-visible:ring-[#c3c1f0]",
                 (value == @shown && "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.1)]") ||
                   "text-[#6f6d68]"
               ]}
@@ -217,17 +217,28 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       data-state={(@paused? && "paused") || "on"}
     >
       <.link navigate={@page} class="min-w-0 no-underline max-[980px]:col-span-2">
-        <span class="block truncate text-[13px] font-bold text-[#17161a]" data-testid="hub-mcp-name">
+        <span
+          class="block truncate text-[13px] font-bold text-[#17161a]"
+          title={@record.name}
+          data-testid="hub-mcp-name"
+        >
           {@record.name}
         </span>
-        <span :if={@record.summary} class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+        <span
+          :if={@record.summary}
+          class="block truncate text-[11.5px] font-medium text-[#6f6d68]"
+          title={@record.summary}
+        >
           {@record.summary}
         </span>
         <Components.site_label :if={@site} name={@site} testid="hub-mcp-site" />
       </.link>
       <span class="flex min-w-0 items-center gap-1.5">
         <span
-          class={[Components.mono_font(), "truncate text-[11.5px] text-[#3a382f]"]}
+          class={[
+            Components.mono_font(),
+            "min-w-0 text-[11.5px] text-[#3a382f] [overflow-wrap:anywhere]"
+          ]}
           data-testid="hub-mcp-address"
         >
           {@path}

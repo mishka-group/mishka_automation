@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
     * a word finds a tool by its name and by what it does, every word of it;
     * the source chips (each extension, each outside server, with how many tools it has) and
-      "Only reads" narrow the list; 20 tools a page, with Back and Next;
+      "Only reads" narrow the list; 10 tools a page, with Back and Next, listed in full (the window scrolls, the list does not);
     * a tick keeps its pick across a search and a page; the picks are counted above the list
       ("3 picked"), each with one press that drops it.
 
@@ -51,7 +51,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   alias MishkaAutomationWeb.Library.Page
   alias Phoenix.LiveView.JS
 
-  @page 20
+  @page 10
 
   ## The field type
 
@@ -300,7 +300,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
         </div>
       </div>
 
-      <div :if={@site_id} class="max-h-[340px] overflow-y-auto" role="group">
+      <div :if={@site_id} role="group" data-testid="tools-pick-list">
         <button
           :for={tool <- @shown}
           type="button"
@@ -309,12 +309,13 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
           phx-click="tools_toggle"
           phx-value-tool={tool.name}
           phx-target={@myself}
-          class="mk-row flex w-full cursor-pointer items-center gap-3 border-0 border-b border-[#f4f3ef] bg-transparent px-3 py-2.5 text-left"
+          class="mk-row flex w-full cursor-pointer items-start gap-3 border-0 border-b border-[#f4f3ef] bg-transparent px-3 py-2.5 text-left"
+          title={tool.summary}
           data-testid="tools-pick-row"
           data-tool={tool.name}
         >
           <span class={[
-            "flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[5px] border",
+            "mt-0.5 flex h-[18px] w-[18px] flex-none items-center justify-center rounded-[5px] border",
             (tool.name in @picked && "border-[#4f4bcc] bg-[#4f4bcc] text-white") ||
               "border-[#cfcdc6] bg-white"
           ]}>
@@ -327,13 +328,13 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             ]}>
               {tool.name}
             </span>
-            <span :if={tool.summary} class="line-clamp-1 text-[11.5px] font-medium text-[#6f6d68]">
+            <span :if={tool.summary} class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]">
               {tool.summary}
             </span>
           </span>
           <span
             :if={tool.source}
-            class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54] max-[640px]:hidden"
+            class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54] max-[900px]:hidden"
           >
             {tool.source}
           </span>

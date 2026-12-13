@@ -152,7 +152,10 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
             ]}>
               {tool.name}
             </span>
-            <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+            <span
+              class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]"
+              title={tool.summary}
+            >
               {tool.summary ||
                 (!tool.here? && gettext("No extension or outside server offers it now")) || ""}
             </span>

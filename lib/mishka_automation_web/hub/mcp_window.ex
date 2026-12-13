@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
 
   require Ash.Query
 
-  alias MishkaAutomation.HubMcp
+  alias MishkaAutomation.{Helpers, HubMcp}
   alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
@@ -31,7 +31,11 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   @spec id() :: String.t()
   def id, do: @id
 
-  @doc "What the Address field says under it: the address the typed key gives."
+  @doc """
+  What the Address field says under it: the whole address the typed key gives on the form's site
+  ("Its address: https://shop.example.com/mcp/shop"), or its last part when the site has no host
+  known yet. One read of the site's state in memory, no query.
+  """
   @spec address_text(map()) :: String.t()
   def address_text(state) do
     case FormState.value(state, :key, "") do
@@ -39,11 +43,26 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
         gettext("Small letters, digits and _. It never changes once the MCP is made.")
 
       key ->
-        gettext("Its address ends in /mcp/{$key}. It never changes once the MCP is made.",
-          key: key
-        )
+        case address_of(Pickers.site_id(state), key) do
+          nil ->
+            gettext("Its address ends in /mcp/{$key}. It never changes once the MCP is made.",
+              key: key
+            )
+
+          url ->
+            gettext("Its address: {$url}. It never changes once the MCP is made.", url: url)
+        end
     end
   end
+
+  defp address_of(site_id, key) when is_binary(site_id) do
+    url =
+      Helpers.Email.address(MishkaCmsCore.Runtime.States.SiteState.get(site_id), "/mcp/" <> key)
+
+    if String.starts_with?(url, "http"), do: url
+  end
+
+  defp address_of(_no_site, _key), do: nil
 
   @doc "What the Tools field says under it: how an agent gets them, and how many are picked now."
   @spec tools_text(map()) :: String.t()
