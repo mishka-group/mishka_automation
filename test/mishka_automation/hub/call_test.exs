@@ -11,7 +11,7 @@ defmodule MishkaAutomation.Hub.CallTest do
   # The test's tools and checks are plugins on global events, and the settings cache is the node's.
   use MishkaAutomation.Test.Case, async: false
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Numbers}
+  alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Numbers}
   alias MishkaAutomation.{HubCall, HubClient, Project, Scope}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubRefusingCheck, HubSink, HubTools}
@@ -277,6 +277,101 @@ defmodule MishkaAutomation.Hub.CallTest do
       assert {:refused, :call_not_found} = Call.status(other, call_id)
       assert {:refused, :call_not_found} = Call.status(caller(ctx), Ecto.UUID.generate())
       assert projects(ctx) == []
+    end
+  end
+
+  describe "a site admin's own key that may change things" do
+    setup ctx do
+      writer =
+        HubClient
+        |> Ash.Changeset.for_create(:issue, %{name: "editor", group: "all", read_only: false},
+          actor: ctx.staff,
+          tenant: ctx.site.id
+        )
+        |> Ash.create!()
+
+      %{writer: writer, token: writer.__metadata__.token}
+    end
+
+    defp signed_in(ctx) do
+      Plug.Test.conn(:post, "/mcp/all")
+      |> Plug.Conn.assign(:current_site, ctx.site)
+      |> Plug.Conn.put_req_header("authorization", "Bearer " <> ctx.token)
+      |> Auth.caller("all")
+    end
+
+    defp holds!(user, names) do
+      user
+      |> Ash.Changeset.for_update(
+        :assign_permissions,
+        %{permission_ids: Enum.map(names, &named_permission!(&1).id)},
+        authorize?: false,
+        tenant: user.site_id
+      )
+      |> Ash.update!()
+    end
+
+    test "runs a change it holds, and refuses and logs one it does not hold", ctx do
+      {:ok, caller} = signed_in(ctx)
+      refute caller.read_only
+
+      assert {:ok, %{"name" => "By the editor"}} =
+               Call.run(caller, "hub_test:project:create", %{
+                 "input" => %{"name" => "By the editor"}
+               })
+
+      assert {:refused, :not_found} =
+               Call.run(caller, "runtime:layout:create", %{
+                 "input" => %{"name" => "x", "path" => "/x", "template" => "<div></div>"}
+               })
+
+      assert [%{name: "By the editor"}] = projects(ctx)
+
+      assert ctx |> calls() |> Enum.map(&{&1.tool, &1.outcome}) == [
+               {"hub_test:project:create", :ok},
+               {"runtime:layout:create", :refused}
+             ]
+    end
+
+    test "finds no record of another site", ctx do
+      other = create_site!()
+      :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+      theirs_admin = create_user_with_permissions!([@area], site_id: other.id)
+
+      theirs =
+        MishkaAutomation.Test.Factory.create_project!([name: "Theirs"],
+          actor: theirs_admin,
+          tenant: other.id
+        )
+
+      policy(ctx, "hub_test:project:update", :alone)
+      {:ok, caller} = signed_in(ctx)
+
+      assert {:failed, _sentence} =
+               Call.run(caller, "hub_test:project:update", %{
+                 "id" => theirs.id,
+                 "input" => %{"name" => "Taken"}
+               })
+
+      assert Ash.get!(Project, theirs.id, authorize?: false, tenant: other.id).name == "Theirs"
+    end
+
+    test "is refused the very next call once its person loses the permission, and signs in no more without staff",
+         ctx do
+      {:ok, caller} = signed_in(ctx)
+
+      assert {:ok, _made} =
+               Call.run(caller, "hub_test:project:create", %{"input" => %{"name" => "First"}})
+
+      holds!(ctx.staff, ["admin:dashboard:automation:hub:keys"])
+      {:ok, caller} = signed_in(ctx)
+
+      assert {:refused, :not_found} =
+               Call.run(caller, "hub_test:project:create", %{"input" => %{"name" => "Second"}})
+
+      holds!(ctx.staff, [])
+      assert {:error, :unauthorized} = signed_in(ctx)
+      assert [%{name: "First"}] = projects(ctx)
     end
   end
 
