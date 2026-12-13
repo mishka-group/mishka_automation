@@ -355,10 +355,13 @@ defmodule MishkaAutomationWeb.People.Parts do
             </span>
             <span class={["block", Components.card_mode(:cell)]}>
               <Components.card_label>{gettext("Runs this month")}</Components.card_label>
-              <span class={[
-                "block text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",
-                Components.space_font()
-              ]}>
+              <span
+                class={[
+                  "block text-[13.5px] font-semibold tracking-[-0.02em] text-[#17161a]",
+                  Components.space_font()
+                ]}
+                data-role="runs"
+              >
                 {row.runs}
               </span>
               <span class="mt-1 block h-1 w-full rounded-sm bg-[#f0efea]">

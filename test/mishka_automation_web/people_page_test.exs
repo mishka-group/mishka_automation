@@ -125,6 +125,49 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     |> Ash.create!()
   end
 
+  # The messages the page's process set a timer to send itself, from the trace in the mailbox.
+  defp timers_of(pid) do
+    receive do
+      {:trace, ^pid, :call, {:erlang, _timer, [_time, ^pid, message | _]}} ->
+        [message | timers_of(pid)]
+
+      {:trace, _other, :call, _call} ->
+        timers_of(pid)
+    after
+      0 -> []
+    end
+  end
+
+  # Opens `path` with every timer the new processes set traced, and waits until the page's own
+  # process has been told about all of them.
+  defp open_traced(conn, path) do
+    session = :trace.session_create(:people_timers, self(), [])
+    on_exit(fn -> :trace.session_destroy(session) end)
+    _ = :trace.function(session, {:erlang, :send_after, :_}, true, [])
+    _ = :trace.function(session, {:erlang, :start_timer, :_}, true, [])
+    _ = :trace.process(session, :new_processes, true, [:call])
+
+    {:ok, view, _html} = live(conn, path)
+    render_async(view)
+    render_async(view)
+    _ = render(view)
+
+    ref = :trace.delivered(session, view.pid)
+    assert_receive {:trace_delivered, _pid, ^ref}
+    view
+  end
+
+  defp countdown_of(view, selector) do
+    [time] =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> Enum.to_list()
+
+    {LazyHTML.attribute(time, "phx-hook"), LazyHTML.attribute(time, "datetime")}
+  end
+
   defp name(user), do: People.display(user.email)
 
   defp runs_shown(view) do
@@ -157,6 +200,37 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       assert has_element?(view, "[data-testid=people-wait] [phx-hook=Countdown]")
       assert has_element?(view, "[data-testid=people-stat-waiting] [data-role=value]", "1")
       assert has_element?(view, "[data-testid=people-role-viewer]", "1 person")
+    end
+
+    test "a waiting card's time left is the browser's countdown, drawn from its end and never ticked by the page",
+         ctx do
+      runner = person!(ctx, :runner, true)
+      card!(ctx, ["role:runner"])
+
+      view = open_traced(as(ctx.admin), @path)
+
+      assert {["Countdown"], [iso]} = countdown_of(view, "[data-testid=people-wait] time")
+      assert {:ok, _end, 0} = DateTime.from_iso8601(iso)
+      assert timers_of(view.pid) -- [:sidebar_status_tick] == []
+      assert has_element?(view, "[data-testid=people-row]", name(runner))
+    end
+
+    test "a run a person starts moves their active-now dot and their runs without a reload",
+         ctx do
+      runner = person!(ctx, :runner)
+      view = open(as(ctx.admin))
+      row = "[data-testid=people-row][data-person=\"#{runner.id}\"]"
+
+      refute has_element?(view, row <> " [title='active now']")
+      assert texts(view, row <> " [data-role=runs]") == ["0"]
+
+      ref = watch_telemetry([MishkaCmsCoreWeb.Live.Admin.LivePage.settled_event()])
+      start_run!(%{workflow_id: ctx.workflow.id}, actor: runner, tenant: ctx.site.id)
+      assert_receive {_event, ^ref, _measurements, _metadata}
+      render_async(view)
+
+      assert has_element?(view, row <> " [title='active now']")
+      assert texts(view, row <> " [data-role=runs]") == ["1"]
     end
 
     test "Waiting on people shows a skeleton while it reads, never a false zero", ctx do
@@ -621,6 +695,18 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       render_async(view)
 
       assert runs_shown(view) == before + 1
+    end
+
+    test "a card's time left on their page is the browser's countdown, never ticked by the page",
+         ctx do
+      runner = person!(ctx, :runner, true)
+      card!(ctx, ["role:runner"])
+
+      view = open_traced(as(ctx.admin), @path <> "/" <> runner.id)
+
+      assert {["Countdown"], [iso]} = countdown_of(view, "[data-testid=person-card] time")
+      assert {:ok, _end, 0} = DateTime.from_iso8601(iso)
+      assert timers_of(view.pid) -- [:sidebar_status_tick] == []
     end
 
     test "the reader's own page says You, and lists what they made and did", ctx do
