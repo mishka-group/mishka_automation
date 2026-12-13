@@ -310,6 +310,7 @@ defmodule MishkaAutomation.Run do
 
       change set_attribute(:started_by_kind, :person)
       change relate_actor(:started_by, allow_nil?: true)
+      change Changes.HubStart
       change Changes.StartRun
       change Changes.EnqueueAdvance
     end

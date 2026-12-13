@@ -31,6 +31,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
       change set_attribute(:started_by_kind, :person)
       change relate_actor(:started_by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.StartFrom
+      change MishkaAutomation.Resources.Changes.HubStart
       change MishkaAutomation.Resources.Changes.StartRun
       change MishkaAutomation.Resources.Changes.EnqueueAdvance
     end
@@ -45,6 +46,7 @@ defmodule MishkaAutomation.Resources.Fragments.RunPage do
       change set_attribute(:started_by_kind, :person)
       change relate_actor(:started_by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.StartFrom
+      change MishkaAutomation.Resources.Changes.HubStart
       change MishkaAutomation.Resources.Changes.StartRun
       change MishkaAutomation.Resources.Changes.EnqueueAdvance
     end

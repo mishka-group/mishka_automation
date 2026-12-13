@@ -5,9 +5,14 @@
 defmodule MishkaAutomation.Resources.Changes.HubStart do
   @moduledoc """
   A run an agent starts through the MCP hub (`runs.start`, `workflows.dry_run`,
-  `MishkaAutomation.Hooks.HubTools`) says so: it is started by a bot (`started_by_kind: :bot`)
-  named after the agent's client (`context.shared.hub.client_name`), still as the person the
-  agent acts for (`started_by`).
+  `MishkaAutomation.Hooks.HubTools`, and the derived `automation:run:start` and
+  `automation:run:start_from` of `MishkaAutomation.Hooks.AgentActions`) says so: it is started by
+  a bot (`started_by_kind: :bot`) named after the agent's client
+  (`context.shared.hub.client_name`), still as the person the agent acts for (`started_by`).
+
+  It is on every action that starts a run by hand, the master twins too (`Run :start`,
+  `:master_start`, `:start_from`, `:master_start_from`), since the hub runs a master's call
+  through the twin (ADR 0027).
 
   A call that comes from a run (`context.shared.automation_origin`,
   `MishkaAutomation.Hub.Caller`'s `origin`) holds to the loop guard of triggers
