@@ -236,8 +236,15 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       fr = notice!(ctx.site.id, %{language: "fr"})
       nobody = nobody(ctx)
 
-      records = assert_open_answers(nobody, "board.notices", %{"limit" => 500})
+      records = assert_open_answers(nobody, "board.notices", %{"limit" => 20})
       assert length(records) == 20
+
+      for paging <- [%{"limit" => 500}, %{"limit" => -1}, %{"offset" => 501}, %{"limit" => "5"}] do
+        assert {:failed, sentence} =
+                 MishkaAutomation.Hub.Call.run(nobody, "board.notices", paging)
+
+        assert sentence =~ paging |> Map.keys() |> hd()
+      end
 
       [only] =
         assert_open_answers(nobody, "board.notices", %{"input" => %{"language" => "fr"}})

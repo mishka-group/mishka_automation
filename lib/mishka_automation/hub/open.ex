@@ -45,8 +45,21 @@ defmodule MishkaAutomation.Hub.Open do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias Ash.Resource.Info
-  alias MishkaAutomation.Hub.{Caller, Group, Tool}
+  alias MishkaAutomation.Hub.{Caller, Group, Strict, Tool}
   alias MishkaCmsCore.Settings
+
+  defmodule Paging do
+    @moduledoc """
+    A stranger's `limit` (0 to #{20}) and `offset` (0 to #{500}), as
+    `MishkaAutomation.Hub.Open.schema/1` shows them.
+    """
+    use GuardedStruct
+
+    guardedstruct authorized_fields: true do
+      field :limit, integer(), derives: "validate(optional=[integer, min_len=0, max_len=20])"
+      field :offset, integer(), derives: "validate(optional=[integer, min_len=0, max_len=500])"
+    end
+  end
 
   @sites "automation.hub.open_sites"
   @timeout 5_000
@@ -214,11 +227,16 @@ defmodule MishkaAutomation.Hub.Open do
   take: `MishkaAutomation.Hub.Tool.arranged/2` first (the tool's own arguments under `"input"` or
   flat), then every key beside `"input"` must be one of `schema/1`'s and every key inside it one
   of the tool's `open_args`. A `filter`, a `sort`, a `load` or a `result_type` is named, never
-  dropped in silence, so the stranger knows the answer is not filtered.
+  dropped in silence, so the stranger knows the answer is not filtered; a `limit` over #{20} or an
+  `offset` over #{500}, or either not a whole number, answers `{:invalid, sentence}`.
   """
-  @spec arranged(Tool.t(), map()) :: {:ok, map()} | {:unknown, [String.t()], [String.t()]}
+  @spec arranged(Tool.t(), map()) ::
+          {:ok, map()}
+          | {:unknown, [String.t()], [String.t()]}
+          | {:beside, [String.t()]}
+          | {:invalid, String.t()}
   def arranged(%Tool{} = tool, args) do
-    with {:ok, arranged} <- Tool.arranged(tool, args) do
+    with {:ok, arranged} <- tool |> Tool.arranged(args) |> stranger(args) do
       properties = schema(tool)["properties"]
       allowed = Enum.map(tool.open_args, &Atom.to_string/1)
       input = if is_map(arranged["input"]), do: Map.keys(arranged["input"]), else: []
@@ -228,9 +246,21 @@ defmodule MishkaAutomation.Hub.Open do
           Enum.reject(input, &(&1 in allowed))
 
       case unknown do
-        [] -> {:ok, arranged}
+        [] -> paged(arranged)
         unknown -> {:unknown, Enum.sort(unknown), Map.keys(args)}
       end
+    end
+  end
+
+  # A key beside `"input"` is one a stranger's schema does not show either: said as such.
+  defp stranger({:beside, keys}, args), do: {:unknown, keys, Map.keys(args)}
+  defp stranger(arranged, _args), do: arranged
+
+  # A stranger's `limit` and `offset` are within what `schema/1` shows, else named.
+  defp paged(arranged) do
+    case arranged |> Map.take(["limit", "offset"]) |> Paging.builder() do
+      {:ok, _paging} -> {:ok, arranged}
+      {:error, errors} -> {:invalid, Strict.sentence(errors)}
     end
   end
 

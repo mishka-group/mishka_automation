@@ -53,7 +53,10 @@ defmodule MishkaAutomation.Hub.Call do
        may also send the tool's own arguments at the top level (`MishkaAutomation.Hub.Tool.arranged/2`
        puts them under `"input"` before the checks see them, and keeps a tool's own argument named
        `input`); a key the tool does not take fails with a sentence that names the keys sent and
-       the shape `describe_tool` shows, and runs nothing. It runs
+       the shape `describe_tool` shows, a key beside a proper `"input"` that is no option fails
+       with "… was sent beside input", and an option of the wrong type or out of range (`limit`,
+       `offset`, `filter`…, `MishkaAutomation.Hub.Tool.Options`) with what it takes; each runs
+       nothing and is logged once as a warning. It runs
        with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
        default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only,
        approved}}}`, so the CMS's events tell a hub call apart, the builder's History names the
@@ -122,7 +125,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Caller, Catalog, DryRun, Open, OpenLog, Tool}
+  alias MishkaAutomation.Hub.{Caller, Catalog, DoorInput, DryRun, Open, OpenLog, Strict, Tool}
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
@@ -496,16 +499,33 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   # Nobody sends only what the open schema names (`MishkaAutomation.Hub.Open.arranged/2`).
-  defp arranged(%Caller{open: true}, tool, args),
-    do: tool |> Open.arranged(args) |> arranged_or_said(tool, Open.schema(tool))
+  defp arranged(%Caller{open: true} = caller, tool, args),
+    do:
+      tool
+      |> Open.arranged(args)
+      |> arranged_or_said(tool, Open.schema(tool))
+      |> warned(caller, tool)
 
-  defp arranged(_caller, tool, args),
-    do: tool |> Tool.arranged(args) |> arranged_or_said(tool, nil)
+  defp arranged(caller, tool, args),
+    do: tool |> Tool.arranged(args) |> arranged_or_said(tool, nil) |> warned(caller, tool)
+
+  defp warned({:failed, sentence} = failed, caller, tool) do
+    Strict.warn(tool.name, sentence, %{site_id: caller.site_id, group: caller.group})
+    failed
+  end
+
+  defp warned(arranged, _caller, _tool), do: arranged
 
   defp arranged_or_said(arranged, tool, schema) do
     case arranged do
       {:ok, arranged} ->
         {:ok, arranged}
+
+      {:beside, keys} ->
+        {:failed, DoorInput.beside(keys)}
+
+      {:invalid, sentence} ->
+        {:failed, sentence}
 
       {:unknown, unknown, sent} ->
         schema = schema || Tool.schema(tool)

@@ -77,6 +77,64 @@ defmodule MishkaAutomation.Hub.Tool do
 
   use GuardedStruct
 
+  defmodule Options do
+    @moduledoc """
+    The options a call of a hub tool sends beside its own arguments, checked by
+    `MishkaAutomation.Hub.Tool.arranged/2` before anything runs: `limit` and `offset` are whole
+    numbers from 0 to #{10_000} (a read still hands at most `MishkaAutomation.Hub.Call.limit/0`
+    records and says how many were left out), `filter` an object or a list at most #{1024} KiB
+    and #{32} levels deep, `sort` a list of at most #{20}, `after` and `before` texts up to #{2048} letters,
+    `result_type` a text up to #{64} letters or a small object. A record's `id` and a tool's
+    `get_by` fields are the action's own, which Ash checks.
+    """
+    use GuardedStruct, derive_extensions: [MishkaAutomation.Hub.Strict]
+    use Gettext, backend: MishkaCmsCore.Gettext
+    import MishkaCmsCore.Localized, only: [plain: 3]
+
+    alias MishkaAutomation.Hub.Strict
+
+    guardedstruct do
+      field :limit, integer(), derives: "validate(optional=[integer, min_len=0, max_len=10000])"
+      field :offset, integer(), derives: "validate(optional=[integer, min_len=0, max_len=10000])"
+      field :filter, term(), derives: "validate(optional=[either=[map, list], tool_input])"
+      field :sort, list(), derives: "validate(optional=[list, max_len=20, tool_input])"
+      field :after, String.t(), derives: "validate(optional=[string, max_len=2048])"
+      field :before, String.t(), derives: "validate(optional=[string, max_len=2048])"
+      field :result_type, term(), validator: {__MODULE__, :result_type}
+    end
+
+    @doc "`arranged`, a call's arguments in the tool's shape, when its options are taken, else `{:invalid, sentence}`."
+    @spec check(map()) :: {:ok, map()} | {:invalid, String.t()}
+    def check(arranged) do
+      case arranged |> Map.drop(["input", "_meta"]) |> builder() do
+        {:ok, _options} -> {:ok, arranged}
+        {:error, errors} -> {:invalid, Strict.sentence(errors)}
+      end
+    end
+
+    @doc false
+    def result_type(:result_type, value)
+        when is_nil(value) or (is_binary(value) and byte_size(value) <= 64),
+        do: {:ok, :result_type, value}
+
+    def result_type(:result_type, %{} = value) do
+      case Strict.within?(value, :open_object) do
+        true -> {:ok, :result_type, value}
+        false -> {:error, :result_type, result_type_sentence()}
+      end
+    end
+
+    def result_type(:result_type, _value), do: {:error, :result_type, result_type_sentence()}
+
+    defp result_type_sentence,
+      do:
+        plain(
+          "default",
+          gettext_noop("{$key} is text up to 64 letters or a small object."),
+          key: "result_type"
+        )
+  end
+
   guardedstruct authorized_fields: true do
     field :name, String.t(),
       enforce: true,
@@ -242,27 +300,43 @@ defmodule MishkaAutomation.Hub.Tool do
   `"filter"`, `"limit"`…), or every one of them at the top level. `"input"` is the wrapper when
   the action has no argument of that name; when it has one, `"input"` is the wrapper only when
   every other key is an option and it holds at least one of the tool's own argument names (or
-  nothing), so the tool's own `input` is never swallowed. Beside the wrapper, the other keys pass
-  as they came, as Ash AI takes them. A key inside the wrapper that is not the tool's, or a flat
-  key that is neither the tool's nor an option, answers `{:unknown, unknown, sent}`, `sent`
-  naming each key as the client sent it (`"input.<key>"` inside the wrapper). A tool of an
-  outside server takes `args` as they came.
+  nothing), so the tool's own `input` is never swallowed. MCP's own `"_meta"` passes beside
+  either shape. Nothing the tool does not take is dropped in silence:
+
+    * beside the wrapper, a key that is not one of the tool's options answers `{:beside, keys}`
+      (`MishkaAutomation.Hub.DoorInput.beside/1` says it: "status was sent beside input. Put
+      every argument inside input.");
+    * a key inside the wrapper that is not the tool's, or a flat key that is neither the tool's
+      nor an option, answers `{:unknown, unknown, sent}`, `sent` naming each key as the client
+      sent it (`"input.<key>"` inside the wrapper);
+    * an option of the wrong type or out of range (`MishkaAutomation.Hub.Tool.Options`: a
+      `limit` or `offset` that is not a whole number from 0 to #{10_000}, a `filter` that is not
+      an object or a list, or is too big or deep) answers `{:invalid, sentence}`.
+
+  A tool of an outside server takes `args` as they came. No query.
   """
-  @spec arranged(t(), map()) :: {:ok, map()} | {:unknown, [String.t()], [String.t()]}
+  @spec arranged(t(), map()) ::
+          {:ok, map()}
+          | {:unknown, [String.t()], [String.t()]}
+          | {:beside, [String.t()]}
+          | {:invalid, String.t()}
   def arranged(%__MODULE__{server_id: server_id}, args) when is_binary(server_id),
     do: {:ok, args}
 
   def arranged(%__MODULE__{} = tool, args) do
     properties = tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
     own = properties |> get_in(["properties", "input", "properties"]) |> names()
-    options = properties["properties"] |> Map.delete("input") |> names()
+    options = properties["properties"] |> Map.delete("input") |> names() |> MapSet.put("_meta")
 
-    case {args["input"], MapSet.member?(own, "input")} do
-      {%{} = given, false} -> unwrapped(given, Map.delete(args, "input"), own)
-      {%{} = given, true} -> wrapped_or_flat(given, args, own, options)
-      {_none, false} -> flattened(args, own, MapSet.put(options, "input"))
-      {_none, true} -> flattened(args, own, options)
-    end
+    arranged =
+      case {args["input"], MapSet.member?(own, "input")} do
+        {%{} = given, false} -> beside(given, Map.delete(args, "input"), own, options)
+        {%{} = given, true} -> wrapped_or_flat(given, args, own, options)
+        {_none, false} -> flattened(args, own, MapSet.put(options, "input"))
+        {_none, true} -> flattened(args, own, options)
+      end
+
+    with {:ok, arranged} <- arranged, do: Options.check(arranged)
   end
 
   defp names(%{} = properties), do: properties |> Map.keys() |> MapSet.new()
@@ -276,6 +350,13 @@ defmodule MishkaAutomation.Hub.Tool do
     case beside? and holds? do
       true -> unwrapped(given, rest, own)
       false -> flattened(args, own, options)
+    end
+  end
+
+  defp beside(given, rest, own, options) do
+    case Enum.reject(Map.keys(rest), &MapSet.member?(options, &1)) do
+      [] -> unwrapped(given, rest, own)
+      beside -> {:beside, Enum.sort(beside)}
     end
   end
 

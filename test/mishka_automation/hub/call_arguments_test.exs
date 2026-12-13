@@ -117,4 +117,84 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
 
     refute unknown =~ ~r/Elixir\.|\.ex:|deps\/|lib\//
   end
+
+  describe "strict options" do
+    setup ctx do
+      for language <- ~w(en de), do: create_page!(site_id: ctx.site.id, language: language)
+      :ok
+    end
+
+    @tag :capture_log
+    test "a key beside a proper input is refused by its name, never dropped, and nothing runs",
+         ctx do
+      for {args, named} <- [
+            {%{"input" => %{}, "limit" => 1, "status" => "draft"}, "status"},
+            {%{"input" => %{}, "language" => "de"}, "language"},
+            {%{"input" => %{}, "context" => %{"shared" => %{}}, "zz" => 1}, "context, zz"}
+          ] do
+        {answer, read} = queries(fn -> Call.run(ctx.caller, "runtime:page:read", args) end)
+
+        assert {:failed, sentence} = answer
+        assert sentence == "#{named} was sent beside input. Put every argument inside input."
+        refute "pages" in read
+      end
+    end
+
+    test "MCP's own _meta passes beside input and flat", ctx do
+      for args <- [
+            %{"input" => %{}, "limit" => 1, "_meta" => %{"progressToken" => 1}},
+            %{"limit" => 1, "_meta" => %{"progressToken" => 1}}
+          ] do
+        assert {:ok, %{"records" => [_one]}} = Call.run(ctx.caller, "runtime:page:read", args)
+      end
+    end
+
+    @tag :capture_log
+    test "a limit or offset that is not a whole number from 0 to 10000 is refused, naming it",
+         ctx do
+      for {key, value} <- [
+            {"limit", -1},
+            {"limit", 10_001},
+            {"limit", "5"},
+            {"limit", 1.5},
+            {"offset", -3},
+            {"offset", 1_000_000},
+            {"offset", "x"}
+          ] do
+        assert {:failed, sentence} = Call.run(ctx.caller, "runtime:page:read", %{key => value})
+        assert sentence =~ key
+      end
+
+      assert {:ok, %{"records" => [_one]}} =
+               Call.run(ctx.caller, "runtime:page:read", %{"limit" => 1, "offset" => 1})
+    end
+
+    @tag :capture_log
+    test "a filter that is not an object or a list, or is too deep, and a long sort are refused",
+         ctx do
+      deep = Enum.reduce(1..40, "de", fn _level, inner -> %{"and" => inner} end)
+
+      for {args, named} <- [
+            {%{"filter" => "language == 'de'"}, "filter"},
+            {%{"filter" => deep}, "filter is too big"},
+            {%{"sort" => List.duplicate(%{"field" => "title"}, 21)}, "sort"},
+            {%{"result_type" => String.duplicate("x", 65)}, "result_type"}
+          ] do
+        assert {:failed, sentence} = Call.run(ctx.caller, "runtime:page:read", args)
+        assert sentence =~ named
+      end
+    end
+
+    test "the strict checks add no query", ctx do
+      args = %{"input" => %{}, "limit" => 1}
+      Call.run(ctx.caller, "runtime:page:read", args)
+
+      {_ok, checked} = queries(fn -> Call.run(ctx.caller, "runtime:page:read", args) end)
+
+      {_ok, flat} =
+        queries(fn -> Call.run(ctx.caller, "runtime:page:read", %{"limit" => 1}) end)
+
+      assert length(checked) == length(flat)
+    end
+  end
 end
