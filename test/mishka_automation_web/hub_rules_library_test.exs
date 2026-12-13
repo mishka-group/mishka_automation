@@ -18,7 +18,9 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubRules, HubTools}
   alias MishkaAutomationWeb.Routes
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Runtime.States.SettingsState
 
   @update "hub_test:project:update"
@@ -117,5 +119,48 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     view = policy_tab(conn, @update)
     assert has_element?(view, "[data-testid=tool-rule][data-source=master][data-cap=ask]")
     assert has_element?(view, "[data-testid=tool-policy-alone][disabled]")
+  end
+
+  describe "a master reading the rules of a picked site" do
+    setup ctx do
+      other =
+        create_site!(
+          name: "second-store",
+          host: "second#{System.unique_integer([:positive])}.test"
+        )
+
+      :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+      {:ok, _rule} = Rules.add(ctx.master, other.id, %{tool: @update, cap: :never})
+      %{other: other}
+    end
+
+    test "a rule of another site never shows on the picked site's tool page", ctx do
+      :ok = AdminSite.keep(ctx.master, ctx.site.id)
+      view = policy_tab(ctx.master_conn, @update)
+
+      refute has_element?(view, "[data-testid=tool-rule][data-source=site]")
+      assert has_element?(view, "[data-testid=tool-rules-empty]")
+      refute has_element?(view, "[data-testid=tool-policy-alone][disabled]")
+    end
+
+    test "the rule of the picked site names the site, not This site", ctx do
+      :ok = AdminSite.keep(ctx.master, ctx.other.id)
+      view = policy_tab(ctx.master_conn, @update)
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-rule][data-source=site][data-cap=never]",
+               "second-store"
+             )
+
+      refute has_element?(view, "[data-testid=tool-rule][data-source=site]", "This site")
+    end
+
+    test "a site admin still reads This site on their own rule", ctx do
+      {:ok, _rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :ask})
+      view = policy_tab(ctx.site_admin_conn, @update)
+
+      assert has_element?(view, "[data-testid=tool-rule][data-source=site]", "This site")
+    end
   end
 end

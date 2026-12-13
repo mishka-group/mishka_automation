@@ -123,6 +123,15 @@ defmodule MishkaAutomation.Hub.Page.Agent do
   def cap_text(:person), do: gettext("Only a person")
   def cap_text(_never), do: gettext("Never")
 
+  @doc """
+  Who set a rule, in words, for a reader who may look at more than one site: the site's own rule
+  names the site (`"second-store"`), so a master with a site picked never reads "This site" about
+  a site they may have forgotten they picked. `nil` (a site admin) reads as `source_text/1`.
+  """
+  @spec source_text(atom(), String.t() | nil) :: String.t()
+  def source_text(:site, name) when is_binary(name) and name != "", do: name
+  def source_text(source, _name), do: source_text(source)
+
   @doc "Who set a rule, in words."
   @spec source_text(atom()) :: String.t()
   def source_text(:ash), do: gettext("Its action")

@@ -76,6 +76,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers
   alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
 
@@ -91,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     new_socket =
       socket
       |> assign(page_title: gettext("Tool"), site_id: user.site_id, site: site(user))
+      |> assign(site_name: site_name(user))
       |> assign(params: %{}, tab: "overview", filter: "all", tool: nil, call: nil, trying?: false)
       |> assign(use: Use.none(), used: %{workflows: [], count: 0}, calls: [], use_of: nil)
       |> Ask.attach()
@@ -107,6 +109,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     do:
       StandIns.topics(site_id) ++
         Topics.tool_calls(site_id) ++ Topics.hub_calls(site_id) ++ Topics.hub_rules(site_id)
+
+  # A master reads a site's own rules under the site's name; a site admin knows which site it is.
+  defp site_name(user) do
+    with true <- AdminSite.master?(user),
+         name when is_binary(name) <- MishkaAutomationWeb.Helpers.site_name(user) do
+      name
+    else
+      _site_admin_or_all_sites -> nil
+    end
+  end
 
   defp site(%{site_id: nil}), do: gettext("every site")
   defp site(_user), do: gettext("this site")
@@ -319,7 +331,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   defp ask_policy(%{assigns: %{cap: cap}} = socket, policy) when not is_nil(cap) do
     case Rules.looser?(policy, cap) do
-      true -> Toast.push(socket, :warn, held_text(cap), ms: 6000)
+      true -> Toast.push(socket, :warn, held_text(cap, socket.assigns.site_name), ms: 6000)
       false -> ask_open(socket, policy)
     end
   end
@@ -449,12 +461,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp held_text(cap),
+  defp held_text(cap, site_name),
     do:
       gettext(
         ~s(A rule holds this tool at "{$cap}": {$source}. Its rule decides, so a looser choice here would change nothing.),
         cap: Agent.cap_text(cap.cap),
-        source: Agent.source_text(cap.source)
+        source: Agent.source_text(cap.source, site_name)
       )
 
   defp tab_path(assigns, key),
@@ -1390,7 +1402,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
                 class="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#a23a52]"
                 data-testid={"tool-policy-held-#{choice}"}
               >
-                <Components.glyph name="lock" size={11} />{held_text(@cap)}
+                <Components.glyph name="lock" size={11} />{held_text(@cap, @site_name)}
               </span>
             </span>
           </button>
@@ -1399,7 +1411,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
       <Frame.part
         title={gettext("Rules on this tool")}
-        sub={result_text(@verdict, @site)}
+        sub={result_text(@verdict, @site, @site_name)}
         flush
         flush_top={16}
         class="col-span-12 max-[980px]:col-span-1"
@@ -1420,7 +1432,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               rule_cover(rule.tool)}
           </span>
           <span class="text-[11.5px] font-semibold text-[#5c5a54]">
-            {Agent.source_text(rule.source)}
+            {Agent.source_text(rule.source, @site_name)}
           </span>
         </div>
         <div
@@ -1556,12 +1568,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp rule_cover(pattern), do: gettext("Covers {$tools}", tools: pattern)
 
   # The verdict in one sentence: what an agent does with the tool here, and which rule says so.
-  defp result_text(verdict, site),
+  defp result_text(verdict, site, site_name),
     do:
       gettext("On {$site} an agent {$does}: {$source}.",
         site: site,
         does: does(verdict.cap),
-        source: Agent.source_text(verdict.source)
+        source: Agent.source_text(verdict.source, site_name)
       )
 
   defp does(:alone), do: gettext("calls it alone")
