@@ -50,7 +50,15 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
 
-  @grid "minmax(0,1.7fr) 76px minmax(0,1.6fr) 158px"
+  # Four columns while the list is 760px wide or more. Narrower (the detail beside it takes its
+  # share), a request is two lines: its name and status, then its move; the evidence takes the third
+  # line across. Under 980px of screen the rows are cards (`Components.card_mode/1`).
+  @grid "grid-cols-[minmax(0,1.7fr)_76px_minmax(0,1.6fr)_158px] min-[981px]:@max-[759px]:grid-cols-[minmax(0,1fr)_auto]"
+  @narrow_head "min-[981px]:@max-[759px]:hidden"
+  @narrow_name "min-[981px]:@max-[759px]:col-start-1 min-[981px]:@max-[759px]:row-start-1"
+  @narrow_status "min-[981px]:@max-[759px]:col-start-2 min-[981px]:@max-[759px]:row-start-1"
+  @narrow_move "min-[981px]:@max-[759px]:col-start-1 min-[981px]:@max-[759px]:row-start-2"
+  @narrow_evidence "min-[981px]:@max-[759px]:col-span-full min-[981px]:@max-[759px]:row-start-3"
   @skeleton ["62%", "48%", "70%", "54%"]
   @groups [
     {"ready", "bg-[#1f9d6b]"},
@@ -77,23 +85,23 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
     assigns =
       assigns
       |> assign(:grid, @grid)
+      |> assign(:narrow_head, @narrow_head)
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:skeleton, @skeleton)
       |> assign(:kept?, kept?(state))
       |> assign(:bar?, bar?(state))
 
     ~H"""
-    <div id={@static.id} data-testid="trust-request-table">
+    <div id={@static.id} class="@container" data-testid="trust-request-table">
       <.filter_bar :if={@bar?} state={@state} kept?={@kept?} />
 
       <div class={Components.card_mode(:frame)}>
-        <div
-          class={[
-            "grid items-center gap-3.5 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
-            Components.card_mode(:head)
-          ]}
-          style={"grid-template-columns: #{@grid}"}
-        >
+        <div class={[
+          "grid items-center gap-3.5 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54]",
+          @grid,
+          @narrow_head,
+          Components.card_mode(:head)
+        ]}>
           <span>{gettext("Workflow")}</span>
           <span>{gettext("Move")}</span>
           <span>{gettext("Evidence")}</span>
@@ -381,6 +389,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
       |> assign(:at, When.text(request.asked_at, request.site_id))
       |> assign(:at_title, When.title(request.asked_at, request.site_id))
       |> assign(:expires, Request.expires_text(request))
+      |> narrow()
 
     ~H"""
     <div
@@ -392,11 +401,11 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
       class={[
         "mk-row group relative grid items-center gap-3.5 border-b border-[#f0efea] px-5 py-3",
         "[&.mk-cur]:bg-[#f6f5fd] [&.mk-cur]:shadow-[inset_3px_0_0_#6d69e6]",
+        @grid,
         Components.card_mode(:row),
         "max-[980px]:bg-white",
         @new? && "mk-new"
       ]}
-      style={"grid-template-columns: #{@grid}"}
     >
       <button
         :if={@open}
@@ -407,7 +416,10 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
       >
         <span class="sr-only">{gettext("Open the request of {$name}", name: @request.name)}</span>
       </button>
-      <span class="pointer-events-none relative flex min-w-0 flex-col gap-0.5 min-[641px]:max-[980px]:col-span-full">
+      <span class={[
+        "pointer-events-none relative flex min-w-0 flex-col gap-0.5 min-[641px]:max-[980px]:col-span-full",
+        @narrow_name
+      ]}>
         <span
           class="truncate text-[13px] font-bold text-[#17161a]"
           data-testid="trust-request-name"
@@ -428,7 +440,7 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
           {@request.reason}
         </span>
       </span>
-      <span class={["pointer-events-none relative", Components.card_mode(:cell)]}>
+      <span class={["pointer-events-none relative", Components.card_mode(:cell), @narrow_move]}>
         <Components.card_label>{gettext("Move")}</Components.card_label>
         <span data-testid="trust-request-move">
           <Cells.move_chips from={@request.from} to={@request.to} />
@@ -437,7 +449,8 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
       <span
         class={[
           "pointer-events-none relative grid min-w-0 grid-cols-3 gap-2.5",
-          Components.card_mode(:wide)
+          Components.card_mode(:wide),
+          @narrow_evidence
         ]}
         data-testid="trust-request-evidence"
       >
@@ -465,7 +478,8 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
       </span>
       <span class={[
         "pointer-events-none relative flex flex-col items-start gap-1",
-        Components.card_mode(:cell)
+        Components.card_mode(:cell),
+        @narrow_status
       ]}>
         {Cells.request_status(@record)}
         <span
@@ -497,23 +511,33 @@ defmodule MishkaAutomationWeb.Templates.TrustRequestRows do
   defp status_key(:ready), do: "ready"
   defp status_key({key, _count}), do: Atom.to_string(key)
 
+  # The classes that place a row's parts on the narrow list's three lines.
+  defp narrow(assigns) do
+    assign(assigns,
+      narrow_name: @narrow_name,
+      narrow_move: @narrow_move,
+      narrow_evidence: @narrow_evidence,
+      narrow_status: @narrow_status
+    )
+  end
+
   attr(:grid, :string, required: true)
   attr(:width, :string, required: true)
 
   defp skeleton_row(assigns) do
+    assigns = narrow(assigns)
+
     ~H"""
-    <div
-      class={[
-        "grid items-center gap-3.5 border-b border-[#f0efea] px-5 py-3",
-        Components.card_mode(:row),
-        "max-[980px]:bg-white"
-      ]}
-      style={"grid-template-columns: #{@grid}"}
-    >
-      <span class="mk-skel h-8 rounded-[7px]" style={"width: #{@width}"}></span>
-      <span class="mk-skel h-[22px] w-14 rounded-[7px]"></span>
-      <span class="mk-skel h-6 rounded-[7px]"></span>
-      <span class="mk-skel h-[22px] w-28 rounded-[20px]"></span>
+    <div class={[
+      "grid items-center gap-3.5 border-b border-[#f0efea] px-5 py-3",
+      @grid,
+      Components.card_mode(:row),
+      "max-[980px]:bg-white"
+    ]}>
+      <span class={["mk-skel h-8 rounded-[7px]", @narrow_name]} style={"width: #{@width}"}></span>
+      <span class={["mk-skel h-[22px] w-14 rounded-[7px]", @narrow_move]}></span>
+      <span class={["mk-skel h-6 rounded-[7px]", @narrow_evidence]}></span>
+      <span class={["mk-skel h-[22px] w-28 rounded-[20px]", @narrow_status]}></span>
     </div>
     """
   end

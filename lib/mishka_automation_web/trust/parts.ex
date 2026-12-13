@@ -424,7 +424,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     ~H"""
     <nav
       aria-label={gettext("Parts of Autonomy levels")}
-      class="sticky top-0 z-30 -mx-1 flex gap-1 overflow-x-auto rounded-[13px] border border-[#ecebe6] bg-white/90 p-1 backdrop-blur [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      class="sticky top-0 z-30 -mx-1 flex gap-1 overflow-x-auto rounded-[13px] border border-[#ecebe6] bg-white/90 p-1 backdrop-blur [scrollbar-width:none] max-[640px]:pe-6 max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)] [&::-webkit-scrollbar]:hidden"
       data-testid="trust-tabs"
     >
       <.link
@@ -432,7 +432,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
         patch={Routes.trust_path(tab: tab) <> "#" <> part_id(tab)}
         aria-current={@tab == tab && "location"}
         class={[
-          "flex-none whitespace-nowrap rounded-[10px] px-3 py-2 text-[12.5px] font-bold no-underline",
+          "flex min-h-9 flex-none items-center whitespace-nowrap rounded-[10px] px-3 py-2 text-[12.5px] font-bold no-underline max-[640px]:min-h-11",
           (@tab == tab && "bg-[#f2f1fc] text-[#4f4bcc]") ||
             "text-[#5c5a54] hover:bg-[#f7f6f3] hover:text-[#17161a]"
         ]}
