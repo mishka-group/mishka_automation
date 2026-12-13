@@ -123,6 +123,20 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     refute Map.has_key?(browser["mcp"]["servers"]["mishka-shop"], "oauth")
   end
 
+  test "OpenCode: both setups are its current config, every server under mcp.servers" do
+    remote_fields = ~w(type url headers oauth identity disabled codemode timeout protocol pool)
+
+    for way <- [:key, :browser] do
+      {:ok, config} = lines("opencode", way) |> texts() |> List.first() |> JSON.decode()
+
+      assert Map.keys(config) |> Enum.sort() == ["$schema", "mcp"]
+      assert Map.keys(config["mcp"]) == ["servers"]
+      assert %{"mishka-shop" => server} = config["mcp"]["servers"]
+      assert %{"type" => "remote", "url" => @address} = server
+      assert Map.keys(server) -- remote_fields == []
+    end
+  end
+
   test "Cursor: its mcp.json parses; it says to turn on registration when the site has it off" do
     [key] = lines("cursor", :key)
     {:ok, %{"mcpServers" => %{"mishka-shop" => server}}} = JSON.decode(key.text)

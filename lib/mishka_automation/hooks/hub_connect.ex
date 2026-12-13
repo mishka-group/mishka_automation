@@ -8,14 +8,18 @@ defmodule MishkaAutomation.Hooks.HubConnect do
   (10), Codex (20), OpenCode (30), Cursor (40) and Any client (90), each with the exact setup of
   one hub address, for a person who signs in through the browser and for an access key. The
   formats were read from each product's own docs on 2026-12-13 (the plan comment on #169,
-  section 5):
+  section 5), and checked again the same day: <https://code.claude.com/docs/en/mcp>,
+  <https://developers.openai.com/codex/mcp>, <https://opencode.ai/docs/mcp-servers/> with its
+  schema <https://opencode.ai/config.json>, and <https://cursor.com/docs/context/mcp>:
 
     * Claude Code: `claude mcp add --transport http`, `--header` for a key, then `/mcp` or
       `claude mcp login` to sign in; a project's `.mcp.json` block with `${MISHKA_MCP_KEY}`.
     * Codex: `~/.codex/config.toml` with `bearer_token_env_var` (Codex takes no literal token),
       or `codex mcp add --url` then `codex mcp login`.
     * OpenCode: `opencode.json` under `mcp.servers`, a `remote` server with `"oauth": false` and
-      the header `{env:MISHKA_MCP_KEY}`, or without both, then `opencode mcp auth`.
+      the header `{env:MISHKA_MCP_KEY}`, or without both, then `opencode mcp auth`. A server named
+      straight under `mcp` with `"enabled"` is OpenCode's older shape, which its schema marks
+      deprecated; the current one has no `enabled` field (`"disabled": true` turns one off).
     * Cursor: `.cursor/mcp.json` with `${env:MISHKA_MCP_KEY}`, or the address alone; Cursor
       registers itself, so with "Agents may register themselves" off on the site its browser
       card says to turn it on or use a key.
