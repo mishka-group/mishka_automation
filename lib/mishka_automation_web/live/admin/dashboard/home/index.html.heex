@@ -83,6 +83,25 @@ SPDX-License-Identifier: Apache-2.0
     </Components.page_head>
   </div>
 
+  <div
+    :if={@may_provision?}
+    class="hidden items-center justify-end gap-2 max-[640px]:flex"
+    data-testid="home-phone-actions"
+  >
+    <ExtensionInstallerPanel.badge
+      setup={@extension_install}
+      id="automation-provision"
+      button_id="automation-provision-phone-badge"
+      allowed?={@may_provision?}
+    />
+    <ExtensionInstallerPanel.doctor_button
+      setup={@extension_install}
+      id="automation-kit-upgrade"
+      button_id="automation-kit-upgrade-phone-open"
+      allowed?={@may_provision?}
+    />
+  </div>
+
   <%= case @panels.band do %>
     <% :ok -> %>
       <Parts.band tiles={@view.band} />

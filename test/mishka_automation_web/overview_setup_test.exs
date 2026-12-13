@@ -135,6 +135,46 @@ defmodule MishkaAutomationWeb.OverviewSetupTest do
     end
   end
 
+  describe "on a phone, where the head is hidden" do
+    defp ids(html) do
+      html |> LazyHTML.from_document() |> LazyHTML.query("[id]") |> LazyHTML.attribute("id")
+    end
+
+    test "the Doctor sits in a row of its own and opens the same checks, with no id twice", ctx do
+      {:ok, view, html} = live(ctx.master_conn, "/admin/dashboard/automation")
+      row = "[data-testid=automation-home] > [data-testid=home-phone-actions]"
+
+      assert has_element?(view, "#{row} #automation-kit-upgrade-phone-open")
+      assert has_element?(view, "#automation-kit-upgrade-open")
+      assert has_element?(view, "#automation-kit-upgrade-checks[data-state=idle]")
+
+      view |> element("#automation-kit-upgrade-phone-open") |> render_click()
+      refute has_element?(view, "#automation-kit-upgrade-checks[data-state=idle]")
+
+      all = ids(html)
+      assert all -- Enum.uniq(all) == []
+    end
+
+    test "the Not set up badge sits in the row and opens the installer", ctx do
+      other = create_site!()
+      :ok = MishkaCmsCore.Accounts.AdminSite.keep(ctx.master, other.id)
+
+      {:ok, view, _html} = live(ctx.master_conn, "/admin/dashboard/automation")
+      row = "[data-testid=automation-home] > [data-testid=home-phone-actions]"
+
+      assert has_element?(view, "#{row} #automation-provision-phone-badge")
+      refute has_element?(view, "#{row} #automation-kit-upgrade-phone-open")
+
+      view |> element("#automation-provision-phone-badge") |> render_click()
+      assert has_element?(view, "#automation-provision-first-run")
+    end
+
+    test "someone who may not set Automation up gets no phone row", ctx do
+      {:ok, view, _html} = live(ctx.site_admin_conn, "/admin/dashboard/automation")
+      refute has_element?(view, "[data-testid=home-phone-actions]")
+    end
+  end
+
   describe "the hub page's Agent access card" do
     test "says Set it up on a site with no page, sets it up, then opens it", ctx do
       {:ok, view, _html} = open_hub(ctx.master_conn)
