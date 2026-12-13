@@ -110,7 +110,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       StandIns.topics(site_id) ++
         Topics.tool_calls(site_id) ++ Topics.hub_calls(site_id) ++ Topics.hub_rules(site_id)
 
-  # A master reads a site's own rules under the site's name; a site admin knows which site it is.
   defp site_name(user) do
     with true <- AdminSite.master?(user),
          name when is_binary(name) <- MishkaAutomationWeb.Helpers.site_name(user) do
@@ -644,6 +643,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         tool={@tool}
         policy={@policy}
         site={@site}
+        site_name={@site_name}
         cap={@cap}
         rules={@rules}
         verdict={@verdict}
@@ -1338,6 +1338,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:tool, :map, required: true)
   attr(:policy, :atom, required: true)
   attr(:site, :string, required: true)
+
+  attr(:site_name, :string,
+    default: nil,
+    doc: "the picked site's name for a master, so its rules read under it; nil for a site admin"
+  )
+
   attr(:cap, :any, default: nil, doc: "the rule that caps the tool for every caller, or nil")
 
   attr(:rules, :list,
