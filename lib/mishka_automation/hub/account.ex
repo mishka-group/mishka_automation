@@ -70,19 +70,26 @@ defmodule MishkaAutomation.Hub.Account do
     }
   end
 
-  @doc "Makes a key for `person` from the page's form: `name`, `group` and `days`."
+  @doc """
+  Makes a key for `person` from the page's form: `name`, `group` and `days`. Empty or missing
+  `days` is the site's longest life (`MishkaAutomation.Hub.Settings.site_user_days/1`); anything
+  else goes to the action as sent, so a form sent past the browser's checks is refused, never
+  changed. A refused field gets one sentence: the action's own, or the form's sentence for it.
+  """
   @spec make(map(), map()) :: {:ok, HubClient.t()} | {:error, [String.t()]}
   def make(%{site_id: site_id} = person, params) when is_map(params) do
+    most_days = Settings.site_user_days(site_id)
+
     input = %{
-      name: params |> Map.get("name", "") |> to_string() |> String.trim(),
-      group: params |> Map.get("group", "") |> to_string(),
-      ends_in_days: days(params["days"], Settings.site_user_days(site_id))
+      name: text(params["name"]),
+      group: text(params["group"]),
+      ends_in_days: days(params["days"], most_days)
     }
 
     HubClient
     |> Ash.Changeset.for_create(:issue_own, input, actor: person, tenant: site_id)
     |> Ash.create()
-    |> answered()
+    |> answered(form_words(most_days))
   end
 
   @doc "Gives `person`'s own key `id` a new key; the old one stops at once."
@@ -192,34 +199,72 @@ defmodule MishkaAutomation.Hub.Account do
     end
   end
 
-  defp answered({:ok, record}), do: {:ok, record}
+  defp answered(result, words \\ %{})
+  defp answered({:ok, record}, _words), do: {:ok, record}
 
-  defp answered({:error, error}) do
-    sentences =
-      for %{message: message} = one <- Ash.Error.to_error_class(error).errors,
-          is_binary(message),
-          do: filled(message, Map.get(one, :vars) || [])
-
-    case sentences do
+  defp answered({:error, error}, words) do
+    case sentences(Ash.Error.to_error_class(error).errors, words) do
       [] ->
         Logger.warning("an agent access change was refused: #{inspect(error)}")
         {:error, [gettext("That could not be done.")]}
 
       sentences ->
-        {:error, Enum.uniq(sentences)}
+        {:error, sentences}
     end
   end
 
-  defp filled(message, vars),
-    do:
-      Enum.reduce(vars, message, fn {name, value}, text ->
-        String.replace(text, "%{#{name}}", to_string(value))
-      end)
+  defp sentences(errors, words) do
+    read = Enum.map(errors, &{field(&1), said(&1)})
+    said_fields = MapSet.new(for {field, text} when is_binary(text) <- read, do: field)
 
-  defp days(value, most) do
-    case Integer.parse(to_string(value || "")) do
-      {days, ""} when days > 0 -> days
-      _unset -> most
+    for one <- read,
+        sentence <- [sentence(one, said_fields, words)],
+        is_binary(sentence),
+        uniq: true,
+        do: sentence
+  end
+
+  defp sentence({_field, text}, _said_fields, _words) when is_binary(text), do: text
+
+  defp sentence({field, nil}, said_fields, words) do
+    case MapSet.member?(said_fields, field) do
+      true -> nil
+      false -> Map.get(words, field)
+    end
+  end
+
+  defp said(%{message: message} = error) when is_binary(message) do
+    text = MishkaGervaz.Errors.translate_error(message, Map.get(error, :vars))
+
+    case MishkaGervaz.Errors.sentence?(text) do
+      true -> text
+      false -> nil
+    end
+  end
+
+  defp said(_error), do: nil
+
+  defp field(error), do: Map.get(error, :field)
+
+  defp form_words(most_days) do
+    name_length =
+      Keyword.fetch!(Ash.Resource.Info.attribute(HubClient, :name).constraints, :max_length)
+
+    %{
+      name: gettext("Give the key a name of at most {$most} characters.", most: name_length),
+      group: gettext("This site does not open this group to its users."),
+      ends_in_days: gettext("A key here lasts from 1 to {$days} days.", days: most_days)
+    }
+  end
+
+  defp text(value) when is_binary(value), do: String.trim(value)
+  defp text(nil), do: ""
+  defp text(value), do: value
+
+  defp days(value, most_days) do
+    case text(value) do
+      "" -> most_days
+      sent -> sent
     end
   end
 end

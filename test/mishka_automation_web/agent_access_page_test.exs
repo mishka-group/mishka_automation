@@ -78,6 +78,33 @@ defmodule MishkaAutomationWeb.AgentAccessPageTest do
     assert Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id) == []
   end
 
+  test "a form sent past the browser's checks shows one sentence a field and makes no key", ctx do
+    :ok = open_to_site_users!(ctx.site.id)
+    {:ok, view, _html} = AgentAccessPage.open(ctx.member, ctx.site)
+    render_async(view)
+
+    for {key, sentence} <- [
+          {%{name: "laptop", days: "999"}, "A key here lasts from 1 to 90 days."},
+          {%{name: "laptop", days: "0"}, "A key here lasts from 1 to 90 days."},
+          {%{name: "laptop", days: "-1"}, "A key here lasts from 1 to 90 days."},
+          {%{name: "", days: "30"}, "Give the key a name of at most 80 characters."}
+        ] do
+      view |> form("[data-agent-access=new] form", key: key) |> render_submit()
+
+      shown =
+        view
+        |> element("[data-agent-access=errors]")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("li")
+        |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
+
+      assert shown == [sentence], "#{inspect(key)}"
+    end
+
+    assert Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id) == []
+  end
+
   test "the person answers their own agent's card, and the page follows only their changes",
        ctx do
     other = create_user_with_permissions!([], site_id: ctx.site.id)

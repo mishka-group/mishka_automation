@@ -12,9 +12,10 @@ defmodule MishkaAutomation.Hub.AccountTest do
 
   import MishkaAutomation.Test.Hub
 
-  alias MishkaAutomation.Hub.Account
+  alias MishkaAutomation.Hub.{Account, Settings}
   alias MishkaAutomation.{HubCall, HubClient, Wait}
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Settings, as: CoreSettings
 
   setup do
     site = create_site!()
@@ -56,6 +57,73 @@ defmodule MishkaAutomation.Hub.AccountTest do
     assert %{open: false, groups: []} = Account.page(ctx.member)
   end
 
+  describe "a form sent without the browser's checks" do
+    test "more days than the site allows is refused with the site's own limit", ctx do
+      for days <- ["999", "181", "120", "91"] do
+        assert {:error, sentences} = make(ctx, days: days)
+
+        assert Enum.map(sentences, &unmarked/1) == ["A key here lasts from 1 to 90 days."],
+               "days #{days}"
+      end
+
+      {:ok, 30} =
+        CoreSettings.put(Settings.keys().site_user_days, 30,
+          site_id: ctx.site.id,
+          category: "automation"
+        )
+
+      assert {:error, sentences} = make(ctx, days: "45")
+      assert Enum.map(sentences, &unmarked/1) == ["A key here lasts from 1 to 30 days."]
+      assert Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id) == []
+    end
+
+    test "days that are not a whole number of at least 1 are refused, never the site's most",
+         ctx do
+      for days <- ["0", "-1", "abc", "1.5", "9999999999999999999999"] do
+        assert {:error, sentences} = make(ctx, days: days)
+
+        assert Enum.map(sentences, &unmarked/1) == ["A key here lasts from 1 to 90 days."],
+               "days #{days}"
+      end
+
+      assert Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id) == []
+    end
+
+    test "no days, or empty days, is the site's most", ctx do
+      for params <- [%{"name" => "a", "group" => "account"}, %{"name" => "b", "days" => ""}] do
+        assert {:ok, key} = Account.make(ctx.member, Map.put_new(params, "group", "account"))
+        assert DateTime.diff(key.ends_at, DateTime.utc_now(), :day) in 89..90
+      end
+    end
+
+    test "an empty or too long name is refused with a sentence about the name", ctx do
+      for name <- ["", "   ", String.duplicate("a", 81)] do
+        assert {:error, sentences} = make(ctx, name: name)
+
+        assert Enum.map(sentences, &unmarked/1) == [
+                 "Give the key a name of at most 80 characters."
+               ]
+      end
+    end
+
+    test "a missing or closed group is refused with a sentence about the group", ctx do
+      for group <- ["", "all", "no-such-group"] do
+        assert {:error, [sentence]} = make(ctx, group: group)
+        assert unmarked(sentence) == "This site does not open this group to its users."
+      end
+    end
+
+    test "every fault at once: one sentence a field", ctx do
+      assert {:error, sentences} = make(ctx, name: "", group: "", days: "abc")
+
+      assert Enum.sort(Enum.map(sentences, &unmarked/1)) == [
+               "A key here lasts from 1 to 90 days.",
+               "Give the key a name of at most 80 characters.",
+               "This site does not open this group to its users."
+             ]
+    end
+  end
+
   test "the person answers their own agent's card from the page", ctx do
     mine = card!(ctx, ctx.member)
     theirs = card!(ctx, ctx.other)
@@ -86,6 +154,11 @@ defmodule MishkaAutomation.Hub.AccountTest do
     assert {:ok, key} = Account.make(person, %{"name" => "mine", "group" => "account"})
     assert key.user_id == master.id
     assert Account.in_site(ctx.member, Ecto.UUID.generate()).site_id == ctx.site.id
+  end
+
+  defp make(ctx, fields) do
+    params = Map.new(fields, fn {name, value} -> {to_string(name), value} end)
+    Account.make(ctx.member, Map.merge(%{"name" => "laptop", "group" => "account"}, params))
   end
 
   defp card!(ctx, person) do
