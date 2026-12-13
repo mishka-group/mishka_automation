@@ -199,8 +199,11 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       for version <- ~w(2025-06-18 2025-11-25) do
         {conn, log} = with_log(fn -> post_mcp(ctx.token, batch["_json"], version) end)
 
-        assert %{"error" => %{"code" => -32_600, "message" => message}} =
-                 json_response(conn, 400)
+        assert %{
+                 "jsonrpc" => "2.0",
+                 "id" => nil,
+                 "error" => %{"code" => -32_600, "message" => message}
+               } = json_response(conn, 400)
 
         assert message ==
                  "A batch is not taken on protocol #{version}. Send one message a request."
