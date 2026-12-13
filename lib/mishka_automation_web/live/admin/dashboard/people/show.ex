@@ -40,6 +40,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
 
   Spend, the own agent and the bots come from `MishkaAutomationWeb.People.Sample`.
 
+  Another extension adds a tab after the page's own three as a `:tab` part of
+  `automation.person` (`MishkaAutomation.Events.person_page/0`) on `"dashboard:page_parts"`
+  (`MishkaCmsCoreWeb.Live.Admin.PageParts`), asked once the person is read and drawn with the
+  person as `record` and `%{actor:, site_id:, record:}` as its context; the MCP hub's "Agent
+  access" is one (`MishkaAutomation.Hooks.HubPage`). A part's press reaches the page as
+  `part_<key>` and runs the part's `handle` with the page's socket, so a part asks first in the
+  page's own question window (`MishkaCmsCoreWeb.Live.Admin.Ask`) and answers with its toasts. The
+  gervaz tables a part draws follow their own topics (`MishkaGervaz.Table.Realtime`).
+
   The person is read after the page connects (`start_async/3`), with the head's skeleton while it
   reads; their panels (Has to answer, Made by them, Activity and the numbers) after them, each on
   its own. When the person or a panel cannot be read, it says so with **Try again**
@@ -77,13 +86,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   require Ash.Query
   require Logger
 
+  alias MishkaAutomation.{Events, Removal, Scope, Topics}
   alias MishkaAutomation.People.{AccessForm, CmsAccess, Roster}
-  alias MishkaAutomation.{Removal, Scope, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.People.Helpers, as: Refresh
   alias MishkaAutomationWeb.People.{Page, Parts, Sample}
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, RecordPage, Windows}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias MishkaGervaz.UIAdapters.Tailwind
 
@@ -91,6 +100,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   @full_window "person-full-window"
   @drawer "person-drawer"
   @tabs ~w(overview made activity)
+  @page Events.person_page()
   @failed_event [:mishka_cms, :automation_person, :read_failed]
   @panels %{
     cards: :cards,
@@ -108,7 +118,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       socket
       |> assign(page_title: gettext("Person"), context: %{actor: socket.assigns.current_user})
       |> assign(id: nil, found: nil, head: :loading, failed: %{})
-      |> assign(tab: "overview", act: "all", form: nil, form_round: 0)
+      |> assign(tab: "overview", act: "all", form: nil, form_round: 0, part_tabs: [])
       |> assign(cards_shown: 0, cards_more?: false, cards_loading?: true)
       |> assign(made_shown: 0, made_more?: false, made_loading?: true, made_total: nil)
       |> assign(acts_shown: 0, acts_more?: false, acts_loading?: true, acts: %{})
@@ -120,6 +130,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
+      |> MishkaGervaz.Table.Realtime.attach()
       |> LivePage.follow(&topics/1)
 
     {:ok, new_socket}
@@ -141,12 +152,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   def handle_params(%{"id" => id} = params, _uri, socket) do
     new_socket =
       socket
-      |> assign(tab: Helpers.pick(params["tab"], @tabs, "overview"))
+      |> assign(tab: tab_param(params["tab"]))
       |> assign(act: Helpers.pick(params["act"], Page.kinds(), "all"))
       |> open_person(id)
       |> read_acts()
 
     {:noreply, new_socket}
+  end
+
+  # The tab the address names: one of the page's own, or a part's key, which is known only once
+  # the person is read (`shown_tab/2` falls back to Overview for a key no part has).
+  defp tab_param(tab) when is_binary(tab) and byte_size(tab) <= 120, do: tab
+  defp tab_param(_tab), do: "overview"
+
+  defp shown_tab(tab, _parts) when tab in @tabs, do: tab
+
+  defp shown_tab(tab, parts) do
+    case PageParts.find(parts, tab) do
+      nil -> "overview"
+      _part -> tab
+    end
   end
 
   defp page_path(%{assigns: assigns}, changes), do: page_path(assigns, changes)
@@ -194,9 +219,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   defp put_person(socket, found) do
     socket
     |> assign(found: found, head: :ok, act_key: nil, failed: %{})
+    |> assign(part_tabs: part_tabs(socket.assigns.current_user, found))
     |> assign(page_title: (found && found.person.name) || gettext("Not here"))
     |> read_pages()
   end
+
+  defp part_tabs(_user, nil), do: []
+
+  defp part_tabs(user, %{person: person, site_id: site_id}),
+    do: PageParts.all(@page, :tab, %{actor: user, site_id: site_id, record: person})
 
   defp read_pages(%{assigns: %{found: nil}} = socket), do: socket
 
@@ -443,8 +474,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
   ## What the person presses
 
   @impl true
-  def handle_event("tab", %{"tab" => tab}, socket) when tab in @tabs,
-    do: {:noreply, push_patch(socket, to: page_path(socket, %{"tab" => tab}))}
+  def handle_event("tab", %{"tab" => tab}, socket) when is_binary(tab) do
+    shown = shown_tab(tab, socket.assigns.part_tabs)
+    {:noreply, push_patch(socket, to: page_path(socket, %{"tab" => shown}))}
+  end
+
+  def handle_event("part_" <> key, params, socket),
+    do: {:noreply, PageParts.handle(socket.assigns.part_tabs, key, socket, params)}
 
   def handle_event("act", %{"act" => act}, socket),
     do:
@@ -865,6 +901,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     assigns =
       assign(assigns,
         person: person,
+        tab: shown_tab(assigns.tab, assigns.part_tabs),
+        part_context: %{
+          actor: assigns.current_user,
+          site_id: assigns.found.site_id,
+          record: person
+        },
         manage?: manage?(assigns.current_user, assigns.found),
         full_edit: CmsAccess.may_change(assigns.current_user, person.user),
         tiles: tiles(person, assigns.found, assigns.answer_time),
@@ -958,11 +1000,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
       <Parts.person_stats tiles={@tiles} />
 
       <Components.tabs
-        options={[
-          %{value: "overview", label: gettext("Overview")},
-          %{value: "made", label: gettext("Made by them"), count: count_or_nil(@made_total)},
-          %{value: "activity", label: gettext("Activity · 30 days"), count: @counts["all"]}
-        ]}
+        options={
+          [
+            %{value: "overview", label: gettext("Overview")},
+            %{value: "made", label: gettext("Made by them"), count: count_or_nil(@made_total)},
+            %{value: "activity", label: gettext("Activity · 30 days"), count: @counts["all"]}
+          ] ++ part_options(@part_tabs, @person)
+        }
         value={@tab}
         event="tab"
         testid="person-tabs"
@@ -1024,6 +1068,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
           kind={@act}
           counts={@counts}
           person={@person}
+        />
+      </div>
+
+      <div :for={part <- @part_tabs} :if={@tab == part.key} data-testid={"person-part-" <> part.key}>
+        <PageParts.part
+          part={part}
+          id={"person-part-" <> part.key}
+          record={@person}
+          context={@part_context}
         />
       </div>
 
@@ -1090,6 +1143,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Show do
     case tags do
       [] -> [gettext("No work of their own yet")]
       tags -> tags
+    end
+  end
+
+  defp part_options(parts, person) do
+    for part <- parts do
+      %{
+        value: part.key,
+        label: Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label),
+        count: PageParts.count(part, person)
+      }
     end
   end
 

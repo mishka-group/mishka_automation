@@ -85,6 +85,7 @@ defmodule MishkaAutomation.Events do
   | `hub_server_page/0` | `"automation.hub.server"` | One server behind the hub |
   | `hub_client_page/0` | `"automation.hub.client"` | One client of the hub |
   | `tool_page/0` | `"automation.tool"` | One tool of the Library |
+  | `person_page/0` | `"automation.person"` | One person |
 
   A function here is read where the name is needed, and in a module attribute where a pattern
   matches on it (`@page Events.workflow_page()`, then `%{page: @page}`).
@@ -289,4 +290,8 @@ defmodule MishkaAutomation.Events do
   @doc ~s(The page key of one tool of the Library: `"automation.tool"`.)
   @spec tool_page() :: String.t()
   def tool_page, do: "automation.tool"
+
+  @doc ~s(The page key of one person of People: `"automation.person"`.)
+  @spec person_page() :: String.t()
+  def person_page, do: "automation.person"
 end

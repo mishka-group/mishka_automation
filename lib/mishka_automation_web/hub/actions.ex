@@ -17,6 +17,10 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   (the page's `hub_do_rotate`), `ask_revoke/2` asks why before it ends the client for good (the
   page's `hub_do_revoke`).
 
+  One person's Agent access (#176, #182): `person_access/2` answers the part's presses, asking
+  why before a client is revoked and asking before a sign-in at an outside server ends; the
+  question's answer comes back to it through the page's `part_<key>` event.
+
   One outside server (#66): `sign_in/2` sends the person to sign in there, `check_server/2` and
   `refresh_server/2` ask the server now, `edit_server/2` opens the server's form, `ask_pause/2`
   asks before it pauses (the page's `hub_do_pause`), `resume_server/2` turns it on, and
@@ -27,8 +31,11 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   import Phoenix.Component, only: [assign: 3, update: 3]
 
+  alias MishkaAutomation.{HubClient, HubSignIn}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
+
+  @person_part "automation.person.agent_access"
 
   @doc "The window of a new access key, made afresh."
   @spec new_key(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
@@ -222,4 +229,154 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
     Ask.ask(socket, confirm, server, "hub_do_remove", %{"id" => server.id})
   end
+
+  @doc """
+  The presses of One person's Agent access (`MishkaAutomationWeb.Hub.PersonAccess`), by `"do"`:
+  `"ask_revoke"` asks why before the client `"id"` is revoked, `"revoke"` (the question's answer,
+  with its `"reason"`) revokes it; `"ask_end"` asks before the sign-in `"id"` ends, `"end"` ends it.
+  Each reads its row as the person on the page, so their policies decide.
+  """
+  @spec person_access(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def person_access(socket, %{"do" => "ask_revoke", "id" => id}) when is_binary(id) do
+    case client(socket.assigns.current_user, id) do
+      {:ok, client} ->
+        Ask.ask(socket, revoke_question(client), client, "part_" <> @person_part, %{
+          "do" => "revoke",
+          "id" => client.id
+        })
+
+      _not_here ->
+        Toast.push(socket, :error, gettext("This client could not be read."))
+    end
+  end
+
+  def person_access(socket, %{"do" => "revoke", "id" => id, "reason" => why})
+      when is_binary(id) and is_binary(why) do
+    user = socket.assigns.current_user
+
+    result =
+      with {:ok, client} <- client(user, id) do
+        client
+        |> Ash.Changeset.for_update(:revoke, %{why: String.trim(why)},
+          actor: user,
+          tenant: client.site_id
+        )
+        |> Ash.update()
+      end
+
+    case result do
+      {:ok, revoked} ->
+        Toast.push(
+          socket,
+          :ok,
+          gettext("\"{$name}\" is revoked. Its next call is refused.", name: revoked.name)
+        )
+
+      {:error, _error} ->
+        Toast.push(socket, :error, gettext("It could not be revoked. Say why, then try again."))
+    end
+  end
+
+  def person_access(socket, %{"do" => "ask_end", "id" => id}) when is_binary(id),
+    do: ask_end_sign_in(socket, id, "part_" <> @person_part, %{"do" => "end", "id" => id})
+
+  def person_access(socket, %{"do" => "end", "id" => id}) when is_binary(id),
+    do: end_sign_in(socket, id)
+
+  def person_access(socket, _params), do: socket
+
+  defp revoke_question(client) do
+    [
+      title: gettext("Revoke \"{$name}\"?", name: client.name),
+      body:
+        gettext(
+          "It ends for good and cannot be undone. Its next call is refused. Its calls stay in the log."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Revoke it"),
+      reason: [
+        label: gettext("Why"),
+        placeholder: gettext("The laptop was lost"),
+        required: true
+      ]
+    ]
+  end
+
+  defp client(%{site_id: nil} = user, id),
+    do: Ash.get(HubClient, id, action: :master_get, actor: user)
+
+  defp client(user, id), do: Ash.get(HubClient, id, actor: user, tenant: user.site_id)
+
+  @doc """
+  Asks before the sign-in `id` at an outside server ends (One server's Sign-ins tab, One person's
+  Agent access): the person stops seeing its tools and signs in again to get them back. The answer
+  runs `run` with `params`.
+  """
+  @spec ask_end_sign_in(Phoenix.LiveView.Socket.t(), String.t(), String.t(), map()) ::
+          Phoenix.LiveView.Socket.t()
+  def ask_end_sign_in(socket, id, run, params) do
+    case read_sign_in(socket.assigns.current_user, id) do
+      {:ok, sign_in} ->
+        confirm = [
+          title: gettext("End the sign-in of {$who}?", who: who(sign_in)),
+          body:
+            gettext(
+              "{$who} stops seeing the tools of \"{$server}\" and signs in again to get them back. Their tokens there are deleted, so it cannot be undone.",
+              who: who(sign_in),
+              server: server_name(sign_in)
+            ),
+          tone: :danger,
+          confirm_label: gettext("End it")
+        ]
+
+        Ask.ask(socket, confirm, sign_in, run, params)
+
+      _not_here ->
+        Toast.push(socket, :error, gettext("This sign-in could not be read."))
+    end
+  end
+
+  @doc "Ends the sign-in `id` at an outside server as the person on the page, with a toast."
+  @spec end_sign_in(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def end_sign_in(socket, id) do
+    user = socket.assigns.current_user
+
+    result =
+      with {:ok, sign_in} <- read_sign_in(user, id),
+           :ok <-
+             sign_in
+             |> Ash.Changeset.for_destroy(:end_sign_in, %{},
+               actor: user,
+               tenant: sign_in.site_id
+             )
+             |> Ash.destroy() do
+        {:ok, sign_in}
+      end
+
+    case result do
+      {:ok, ended} ->
+        Toast.push(
+          socket,
+          :ok,
+          gettext("The sign-in of {$who} at \"{$server}\" ended.",
+            who: who(ended),
+            server: server_name(ended)
+          )
+        )
+
+      _error ->
+        Toast.push(socket, :error, gettext("The sign-in could not be ended."))
+    end
+  end
+
+  defp read_sign_in(%{site_id: nil} = user, id),
+    do: Ash.get(HubSignIn, id, action: :master_sign_in_list, actor: user)
+
+  defp read_sign_in(user, id),
+    do: Ash.get(HubSignIn, id, action: :sign_in_list, actor: user, tenant: user.site_id)
+
+  defp who(sign_in), do: MishkaAutomationWeb.Hub.Cells.who(sign_in)
+
+  defp server_name(%{server: %{name: name}}) when is_binary(name), do: name
+  defp server_name(_sign_in), do: gettext("the server")
 end

@@ -6,8 +6,9 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   @moduledoc """
   The reads of the MCP hub page's Clients (`MishkaAutomation.Resources.Fragments.HubClientAdmin`):
   the newest first, `connected: true` keeping only the clients connected now (not revoked, used in
-  the last `MishkaAutomation.Resources.Fragments.HubClientAdmin.connected_minutes/0` minutes), and
-  what a row draws: whether it is connected now and whom it acts as, in one site as the reader may
+  the last `MishkaAutomation.Resources.Fragments.HubClientAdmin.connected_minutes/0` minutes),
+  `person` keeping one person's (whom they act as, One person's Agent access tab), and what a row
+  draws: whether it is connected now and whom it acts as, in one site as the reader may
   see them (`user_text`), on All sites (a master, no tenant) the account itself, since
   `user_text` reads in the site's tenant, which All sites has not.
   """
@@ -22,6 +23,7 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   def prepare(query, _opts, context) do
     query
     |> connected(Ash.Query.get_argument(query, :connected))
+    |> person(Ash.Query.get_argument(query, :person))
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
     |> Ash.Query.load([:connected_now | who(query.tenant, context.actor)])
   end
@@ -32,6 +34,9 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   end
 
   defp connected(query, _all), do: query
+
+  defp person(query, nil), do: query
+  defp person(query, user_id), do: Ash.Query.filter(query, user_id == ^user_id)
 
   defp who(nil, %{site_id: nil}), do: [user: [:email, :name]]
   defp who(_site, _reader), do: [:user_text]

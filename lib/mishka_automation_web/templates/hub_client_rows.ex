@@ -10,13 +10,19 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   as, its tool group, when it was last used and, for a master on All sites, its site. Pressing a
   card opens One client (#67).
 
+  On One person's Agent access tab (the table kept to a person, its `person` filter) a client
+  that is not revoked carries **Revoke** beside its card, the Agent access part's own press
+  (`part_automation.person.agent_access` with `do: "ask_revoke"`), which asks why first
+  (`MishkaAutomationWeb.Hub.Actions.person_access/2`).
+
   While a read that starts the list afresh runs, the rows fade and three grey rows take their
   place; more than a page ends with "Show more clients".
 
   ## Test ids
 
   `hub-client-row` (with `data-state`), `hub-client-skeleton`, `hub-client-empty`, and in each
-  row `hub-client-name`, `hub-client-as`, `hub-client-group`, `hub-client-used`, `hub-client-site`.
+  row `hub-client-name`, `hub-client-as`, `hub-client-group`, `hub-client-used`, `hub-client-site`,
+  `hub-client-revoke`.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -29,6 +35,9 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
+  alias Phoenix.LiveView.JS
+
+  @person_part "automation.person.agent_access"
 
   @dots %{
     connected: "bg-[#2fa36b] animate-[mk-pulse_2s_infinite]",
@@ -121,7 +130,47 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       |> assign(:client_state, state)
       |> assign(:dot, Map.fetch!(@dots, state))
       |> assign(:site, MishkaAutomationWeb.Helpers.site_name(client))
+      |> assign(:revoke?, revoke?(assigns.state, state))
 
+    ~H"""
+    <div :if={@revoke?} id={@id} class="flex items-center gap-2">
+      <.card record={@record} client_state={@client_state} dot={@dot} site={@site} new?={@new?} />
+      <Components.action_button
+        variant={:danger}
+        icon="stop"
+        phx-click={revoke_press(@record)}
+        class="h-8 flex-none px-3 text-xs"
+        data-testid="hub-client-revoke"
+      >
+        {gettext("Revoke")}
+      </Components.action_button>
+    </div>
+    <.card
+      :if={!@revoke?}
+      id={@id}
+      record={@record}
+      client_state={@client_state}
+      dot={@dot}
+      site={@site}
+      new?={@new?}
+    />
+    """
+  end
+
+  defp revoke_press(client),
+    do: JS.push("part_" <> @person_part, value: %{do: "ask_revoke", id: client.id})
+
+  defp revoke?(%{fixed_filters: %{person: _person}}, state), do: state not in [:revoked, :ended]
+  defp revoke?(_table_state, _state), do: false
+
+  attr(:id, :string, default: nil)
+  attr(:record, :map, required: true)
+  attr(:client_state, :atom, required: true)
+  attr(:dot, :string, required: true)
+  attr(:site, :string, default: nil)
+  attr(:new?, :boolean, default: false)
+
+  defp card(assigns) do
     ~H"""
     <.link
       id={@id}
@@ -130,7 +179,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       data-testid="hub-client-row"
       data-state={@client_state}
       class={[
-        "mk-card flex items-center gap-[11px] rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-[9px] text-inherit no-underline hover:bg-white",
+        "mk-card flex min-w-0 flex-auto items-center gap-[11px] rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-[9px] text-inherit no-underline hover:bg-white",
         @new? && "mk-new"
       ]}
     >

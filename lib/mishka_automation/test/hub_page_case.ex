@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Test.HubPageCase do
   @moduledoc """
   The test kit of a section on the MCP hub's pages (#181, #182): an extension that adds a part to
-  `automation.hub`, `automation.hub.client`, `automation.hub.server` or `automation.tool` on
+  `automation.hub`, `automation.hub.client`, `automation.hub.server`, `automation.tool` or
+  `automation.person` on
   `"dashboard:page_parts"` (`MishkaCmsCoreWeb.Live.Admin.PageParts`) draws it in a LiveView test,
   as a master and as a site admin, in a couple of lines:
 
@@ -53,6 +54,8 @@ defmodule MishkaAutomation.Test.HubPageCase do
 
     * `open_hub(conn, :server, server)`: one outside server (a `MishkaAutomation.HubServer` or its
       id, #183); `MishkaAutomation.Test.OutsideServer` starts a real one to add.
+    * `open_hub(conn, :person, user)`: one person of People (an account or its id), whose
+      "Agent access" tab is `tab: "automation.person.agent_access"`.
 
   `opts` add to the address (`tab: "calls"`, `clients: "all"`).
 
@@ -151,8 +154,8 @@ defmodule MishkaAutomation.Test.HubPageCase do
   end
 
   @doc """
-  The address of the hub page `page` (`:hub`, `:client` or `:server` with a row or its id, `:tool`
-  with a tool's name), with `opts` in its query; see the moduledoc.
+  The address of the hub page `page` (`:hub`, `:client`, `:server` or `:person` with a row or its
+  id, `:tool` with a tool's name), with `opts` in its query; see the moduledoc.
   """
   @spec path(atom(), term(), keyword()) :: String.t()
   def path(page, subject \\ nil, opts \\ [])
@@ -160,6 +163,9 @@ defmodule MishkaAutomation.Test.HubPageCase do
   def path(:client, %{id: id}, opts), do: path(:client, id, opts)
   def path(:client, id, opts) when is_binary(id), do: query(Routes.hub_client_path(id), opts)
   def path(:tool, name, opts) when is_binary(name), do: query(Routes.tool_path(name), opts)
+
+  def path(:person, %{id: id}, opts), do: path(:person, id, opts)
+  def path(:person, id, opts) when is_binary(id), do: query(Routes.person_path(id), opts)
 
   def path(:server, %{id: id}, opts), do: path(:server, id, opts)
   def path(:server, id, opts) when is_binary(id), do: query(Routes.hub_server_path(id), opts)

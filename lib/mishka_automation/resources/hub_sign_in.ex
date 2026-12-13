@@ -26,7 +26,9 @@ defmodule MishkaAutomation.HubSignIn do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    # The sign-ins tables of One server and One person's Agent access (#66, #182).
+    fragments: [MishkaAutomation.Resources.Fragments.HubSignInAdmin]
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 

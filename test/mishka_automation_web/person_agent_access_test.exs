@@ -1,0 +1,143 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.PersonAgentAccessTest do
+  @moduledoc """
+  One person's "Agent access" tab (#176, #182), the MCP hub's `:tab` part of `automation.person`:
+  the keys and agents that act as the person, with Revoke (a reason is needed), and their sign-ins
+  at outside servers, with End the sign-in (it asks first); for a site admin of the site and a
+  master, never another person's rows or another site's.
+  """
+  use MishkaAutomation.Test.HubPageCase
+
+  alias MishkaAutomation.{HubClient, HubServer, HubSignIn}
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @tab "automation.person.agent_access"
+
+  setup ctx do
+    server =
+      Ash.Seed.seed!(HubServer, %{
+        site_id: ctx.site.id,
+        name: "Tracker",
+        url: "https://tracker.example.com/mcp",
+        auth: "oauth",
+        prefix: "tracker",
+        health: :healthy
+      })
+
+    sign_in =
+      Ash.Seed.seed!(HubSignIn, %{
+        site_id: ctx.site.id,
+        server_id: server.id,
+        user_id: ctx.site_admin.id,
+        sealed_token: "sealed"
+      })
+
+    %{server: server, sign_in: sign_in}
+  end
+
+  # The person is read first, their panels after, then the tab's two tables.
+  defp open_tab(conn, person) do
+    {:ok, view, _html} = open_hub(conn, :person, person, tab: @tab)
+    render_async(view)
+    {:ok, view}
+  end
+
+  test "lists the person's keys and sign-ins for a site admin and a master", ctx do
+    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      {:ok, view} = open_tab(conn, ctx.site_admin)
+
+      assert has_element?(view, "[data-testid=person-tabs]", "Agent access")
+
+      assert has_element?(
+               view,
+               "[data-testid=person-agent-clients] [data-testid=hub-client-name]",
+               "ci-read"
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=person-agent-sign-ins] [data-testid=hub-sign-in-who]",
+               "Tracker"
+             )
+    end
+  end
+
+  test "a master on All sites reads them too, with their site", ctx do
+    :ok = AdminSite.keep(ctx.master, AdminSite.all())
+    {:ok, view} = open_tab(ctx.master_conn, ctx.site_admin)
+
+    assert has_element?(view, "[data-testid=hub-client-name]", "ci-read")
+    assert has_element?(view, "[data-testid=hub-sign-in-who]", "Tracker")
+  end
+
+  test "another person's key and another site's are not listed", ctx do
+    other =
+      create_user_with_permissions!(["admin:dashboard:automation:project"], site_id: ctx.site.id)
+
+    _theirs = hub_key!(ctx, name: "theirs", user_id: other.id)
+
+    elsewhere = create_site!()
+
+    :ok =
+      MishkaCmsCore.Install.Extensions.mark_installed!(elsewhere.id, :mishka_automation, "0.0.1")
+
+    _far = hub_key!(ctx, actor: ctx.master, name: "far-away", site_id: elsewhere.id)
+
+    {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+
+    assert has_element?(view, "[data-testid=hub-client-name]", "ci-read")
+    refute has_element?(view, "[data-testid=hub-client-name]", "theirs")
+    refute has_element?(view, "[data-testid=hub-client-name]", "far-away")
+  end
+
+  test "Revoke asks why first, then ends the key", ctx do
+    {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+
+    view |> element("[data-testid=hub-client-revoke]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+
+    assert is_nil(
+             Ash.get!(HubClient, ctx.key.id, tenant: ctx.site.id, authorize?: false).revoked_at
+           )
+
+    render_submit(view, "question_confirm", %{"reason" => "The laptop was lost"})
+    revoked = Ash.get!(HubClient, ctx.key.id, tenant: ctx.site.id, authorize?: false)
+    assert revoked.revoked_why == "The laptop was lost"
+
+    render_async(view)
+    refute has_element?(view, "[data-testid=hub-client-revoke]")
+  end
+
+  test "End the sign-in asks first, then the sign-in is gone", ctx do
+    {:ok, view} = open_tab(ctx.site_admin_conn, ctx.site_admin)
+
+    view |> element("[data-testid=hub-sign-in-end]") |> render_click()
+
+    assert Ash.get(HubSignIn, ctx.sign_in.id, tenant: ctx.site.id, authorize?: false) |> elem(0) ==
+             :ok
+
+    render_submit(view, "question_confirm", %{})
+
+    assert {:error, _gone} =
+             Ash.get(HubSignIn, ctx.sign_in.id, tenant: ctx.site.id, authorize?: false)
+
+    render_async(view)
+    refute has_element?(view, "[data-testid=hub-sign-in-row]")
+  end
+
+  test "a reader without the hub's manage area has no Agent access tab", ctx do
+    reader =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:project", "admin:dashboard:automation:workflow"],
+        site_id: ctx.site.id
+      )
+
+    {:ok, view} = open_tab(log_in(build_conn_for_host(), reader), ctx.site_admin)
+
+    refute has_element?(view, "[data-testid=person-tabs]", "Agent access")
+    refute has_element?(view, "[data-testid=person-agent-access]")
+  end
+end

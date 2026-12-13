@@ -41,6 +41,13 @@ defmodule MishkaAutomation.Hooks.HubPage do
     * `:header_action`: `change_scope` (10, the hub's manage area), `rotate` (20, a live key) and
       `revoke` (30, a live client), each shown only when it can run.
 
+  One person of People (`automation.person`, `MishkaAutomation.Events.person_page/0`, #176, #182):
+
+    * `:tab`: `automation.person.agent_access` (40, "Agent access",
+      `MishkaAutomationWeb.Hub.PersonAccess`, for the hub's manage area): the keys and agents that
+      act as the person, with Revoke, and their sign-ins at outside servers, with End the
+      sign-in; its presses are `MishkaAutomationWeb.Hub.Actions.person_access/2`.
+
   One tool of the Library (`automation.tool`, `MishkaAutomation.Events.tool_page/0`):
 
     * `:panel`: `automation.tool.hub` (10, `MishkaAutomationWeb.Hub.ToolHub`), under the
@@ -56,6 +63,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
     AgentAccessCard,
     ClientTabs,
     ClientTools,
+    PersonAccess,
     Sections,
     ServerTabs,
     ToolHub,
@@ -66,6 +74,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
   @client MishkaAutomation.Events.hub_client_page()
   @server MishkaAutomation.Events.hub_server_page()
   @tool MishkaAutomation.Events.tool_page()
+  @person MishkaAutomation.Events.person_page()
   @keys [
     "admin:dashboard:automation:hub:keys",
     "admin:dashboard:automation:hub:manage",
@@ -96,7 +105,22 @@ defmodule MishkaAutomation.Hooks.HubPage do
   def call(%{page: @tool, kind: :panel, parts: parts} = data),
     do: {:reply, %{data | parts: parts ++ [tool_part()]}}
 
+  def call(%{page: @person, kind: :tab, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ [person_tab()]}}
+
   def call(data), do: {:reply, data}
+
+  @doc "The hub's tab on One person: what reaches the hub as them."
+  @spec person_tab() :: map()
+  def person_tab,
+    do: %{
+      key: "automation.person.agent_access",
+      label: gettext_noop("Agent access"),
+      order: 40,
+      permissions: @manage,
+      render: {PersonAccess, :tab},
+      handle: {Actions, :person_access}
+    }
 
   @doc "The hub's part of one tool's page: its groups, its calls through the hub, Try it."
   @spec tool_part() :: map()

@@ -51,6 +51,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
     read :hub_list do
       description "One site's clients of the MCP hub, the newest first, a page at a time; `connected` keeps those connected now."
       argument :connected, :boolean
+      argument :person, :uuid
 
       pagination offset?: true,
                  keyset?: true,
@@ -65,6 +66,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       description "Every site's clients of the MCP hub, the newest first, a page at a time: a master on All sites."
       multitenancy :bypass
       argument :connected, :boolean
+      argument :person, :uuid
       validate {TenantContext, require_master: true}
 
       pagination offset?: true,
@@ -310,6 +312,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
           apply fn query, value, _assigns ->
             Ash.Query.set_argument(query, :connected, value == "true")
+          end
+        end
+
+        filter :person, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :person, value)
           end
         end
       end
