@@ -16,12 +16,13 @@ defmodule MishkaAutomation.HubMcp do
            actor: admin, tenant: site.id)
       |> Ash.create()
 
-    * `key`: small letters, digits and `_`, 40 at most: the address `/mcp/<key>`, the `group` of
+    * `key`: small letters, digits, `_` and `-`, starting with a letter, with no `-` at the end
+      or two together (`key_shape/0`), 40 at most: the address `/mcp/<key>`, the `group` of
       its keys and sign-ins, and the OAuth scope `mcp:<key>`. Never changed after it is made
       (agents keep the address in their config): a rename is a new MCP. It may not be the key or
       the address of a group in code (`all`, `content`, …), and one site has one MCP of a key
       (`MishkaAutomation.Resources.Validations.HubMcpKey`, `:unique_key`).
-    * `name` and `summary`: what people read.
+    * `name` (80 letters at most) and `summary`: what people read.
     * `tools`: the names of its tools, 1 to 200 (`MishkaAutomation.Resources.Validations.HubMcpTools`):
       the Library's, those of `"hub:tools"` and the site's outside servers' (`outside:<prefix>:<tool>`).
       A name that is gone later (an extension switched off, a server removed) is simply not
@@ -80,6 +81,8 @@ defmodule MishkaAutomation.HubMcp do
   @accesses [:staff, :people, :everyone]
   @fields [:name, :summary, :tools, :reads_only, :access]
   @people_doc "On \"Only the people I list\": the people put on its list as it is made; none leaves it to masters until people are added."
+  @longest_name 80
+  @key_shape ~r/^[a-z][a-z0-9_]*(-[a-z0-9_]+)*$/
   @most_tools 200
   @listed_at_once 50
 
@@ -213,9 +216,13 @@ defmodule MishkaAutomation.HubMcp do
   end
 
   validations do
-    validate match(:key, ~r/^[a-z0-9_]+$/),
+    validate string_length(:name, max: @longest_name),
+      message: "A name is 80 letters at most."
+
+    validate match(:key, @key_shape),
       on: [:create],
-      message: "Small letters, digits and _ only, as in shop_orders."
+      message:
+        "Small letters, digits, _ and -, starting with a letter, as in shop-orders; no - at the end or two together."
   end
 
   multitenancy do
@@ -237,7 +244,8 @@ defmodule MishkaAutomation.HubMcp do
     attribute :name, :string do
       allow_nil? false
       public? true
-      constraints min_length: 1, max_length: 80
+      constraints min_length: 1
+      description "What people and agents read, #{@longest_name} letters at most."
     end
 
     attribute :summary, :string do
@@ -304,6 +312,15 @@ defmodule MishkaAutomation.HubMcp do
   @doc "Who may use an MCP: `staff`, `people` or `everyone`."
   @spec accesses() :: [atom()]
   def accesses, do: @accesses
+
+  @doc """
+  The shape of an MCP's key, as of a key's name: small letters, digits, `_` and `-`, starting with
+  a letter, with no `-` at the end or two together (`shop-orders`, `shop_orders`). It stays one
+  word everywhere the key goes: the address `/mcp/<key>`, the OAuth scope `mcp:<key>`, and the
+  names agents keep it under (`mishka-<key>`, Codex's `[mcp_servers.mishka_<key>]`).
+  """
+  @spec key_shape() :: Regex.t()
+  def key_shape, do: @key_shape
 
   @doc "The most tools an MCP holds."
   @spec most_tools() :: pos_integer()

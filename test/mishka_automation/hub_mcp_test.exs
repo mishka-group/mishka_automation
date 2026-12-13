@@ -175,10 +175,46 @@ defmodule MishkaAutomation.HubMcpTest do
       assert {:error, _taken} = add(%{key: "shop"}, ctx.admin, ctx.site.id)
     end
 
-    test "a key is small letters, digits and _, 40 at most", ctx do
-      for key <- ["Shop", "the-shop", "a b", String.duplicate("a", 41)] do
+    test "a key is small letters, digits, _ and -, starting with a letter, 40 at most", ctx do
+      bad = ["Shop", "-shop", "shop-", "the--shop", "1shop", "_shop", "a b", "shop.x"]
+
+      for key <- [String.duplicate("a", 41) | bad] do
         assert {:error, _bad} = add(%{key: key}, ctx.admin, ctx.site.id)
       end
+
+      for key <- ["the-shop", "shop_orders-2", "a-b-c"] do
+        assert {:ok, %HubMcp{key: ^key}} = add(%{key: key}, ctx.admin, ctx.site.id)
+      end
+    end
+
+    test "a bad key is told in one plain sentence", ctx do
+      assert {:error, error} = add(%{key: "the--shop"}, ctx.admin, ctx.site.id)
+
+      assert [{:key, sentence}] = errors(error)
+      assert sentence =~ "Small letters, digits, _ and -, starting with a letter"
+    end
+
+    test "a hyphened key is served at its address, signed in by its scope and named by agents",
+         ctx do
+      {:ok, mcp} = add(%{key: "shop-orders"}, ctx.admin, ctx.site.id)
+
+      assert %MishkaAutomation.Hub.Group{key: "shop-orders", mcp_id: id} =
+               MishkaAutomation.Hub.Catalog.at(ctx.site.id, "shop-orders")
+
+      assert id == mcp.id
+
+      assert {:ok, [{%{key: "shop-orders"}, :write}]} =
+               MishkaAutomation.Hub.OAuth.groups_of("mcp:shop-orders:write", ctx.site.id)
+    end
+
+    test "a name is 80 letters at most, told in one plain sentence", ctx do
+      assert {:ok, _fits} =
+               add(%{key: "fits", name: String.duplicate("a", 80)}, ctx.admin, ctx.site.id)
+
+      assert {:error, error} =
+               add(%{key: "long", name: String.duplicate("a", 230)}, ctx.admin, ctx.site.id)
+
+      assert [{:name, "A name is 80 letters at most."}] = errors(error)
     end
 
     test "Edit never changes the key", ctx do

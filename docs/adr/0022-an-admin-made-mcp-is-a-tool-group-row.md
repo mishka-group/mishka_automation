@@ -14,8 +14,10 @@ address of their own, choose its tools, or say who may use it.
 ## The decision
 
 1. **A new resource, one site each.** `MishkaAutomation.HubMcp` (`mishka_automation_hub_mcps`):
-   `key` (its address `/mcp/<key>`, its keys' `group` and its scope `mcp:<key>`; never changed,
-   unique on a site, never a group in code's key or address), `name`, `summary`, `tools` (1 to
+   `key` (its address `/mcp/<key>`, its keys' `group` and its scope `mcp:<key>`; small letters,
+   digits, `_` and `-` from a letter on, with no `-` at the end or two together, as a key's name
+   (owner, 2026-12-13); never changed, unique on a site, never a group in code's key or address),
+   `name` (80 letters at most), `summary`, `tools` (1 to
    200 names, picked by name: the Library's, `"hub:tools"`' and the site's outside servers'),
    `reads_only` (on by default), `access` and `paused_at`. Not `HubClient` (one key), not
    `HubServer` (one server), not a setting (no list of people, no live updates).

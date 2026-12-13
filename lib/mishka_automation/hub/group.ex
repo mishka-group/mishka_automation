@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Hub.Group do
           do: {:reply, %{data | groups: groups ++ [%{key: "shop", label: "The shop", apps: [:my_shop]}]}}
       end
 
-    * `key`: lower-case words, the group's name in a key and in a tool's `group`;
+    * `key`: lower-case words (small letters, digits, `_` and `-`), the group's name in a key
+      and in a tool's `group`;
     * `path`: the last part of its address, the key unless set;
     * `open_to`: `:staff`, or `:site_user` for a group a site may open to its users (#176);
     * `mode`: `:search` (the hub lists its fixed tools and the caller finds the rest) or `:full`
@@ -49,7 +50,7 @@ defmodule MishkaAutomation.Hub.Group do
   guardedstruct authorized_fields: true do
     field :key, String.t(),
       enforce: true,
-      derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z0-9_]+$)"
+      derives: "sanitize(trim, downcase) validate(string, max_len=40, regex=^[a-z0-9_-]+$)"
 
     field :label, String.t(),
       enforce: true,

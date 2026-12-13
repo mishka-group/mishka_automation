@@ -98,6 +98,18 @@ defmodule MishkaAutomation.Hub.ConnectTest do
     assert server == %{"url" => @address, "bearer_token_env_var" => "MISHKA_MCP_KEY"}
   end
 
+  test "Codex: a hyphened MCP's table parses and stays apart from one of the same words with _" do
+    tables =
+      for path <- ["shop-orders", "shop_orders"] do
+        extra = %{address: "https://shop.example/mcp/" <> path, name: Connect.client_name(path)}
+        toml = lines("codex", :key, extra) |> texts() |> List.last()
+        {:ok, %{"mcp_servers" => servers}} = Toml.decode(toml)
+        Map.keys(servers)
+      end
+
+    assert tables == [["mishka-shop-orders"], ["mishka-shop_orders"]]
+  end
+
   test "OpenCode: its opencode.json parses, oauth off with a key, absent for the browser" do
     [key] = lines("opencode", :key)
     {:ok, config} = JSON.decode(key.text)

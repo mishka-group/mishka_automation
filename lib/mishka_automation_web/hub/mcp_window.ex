@@ -40,7 +40,9 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   def address_text(state) do
     case FormState.value(state, :key, "") do
       "" ->
-        gettext("Small letters, digits and _. It never changes once the MCP is made.")
+        gettext(
+          "Small letters, digits, _ and -, starting with a letter. It never changes once the MCP is made."
+        )
 
       key ->
         case address_of(Pickers.site_id(state), key) do
