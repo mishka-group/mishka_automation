@@ -67,6 +67,9 @@ defmodule MishkaAutomation.Hub.Tool do
       only when the call's input matches (`MishkaAutomation.Hub.Rules.with_input/6`);
     * `derived`: built from `"agent:actions"` (ADR 0026): it needs no permission of its own, and
       its action's policies decide each call;
+    * `reach`: for a derived tool, its action's and its twin's policies as
+      `MishkaAutomation.Hub.Reach.plan/2` keeps them, by the action's name, so the catalogue
+      leaves it out for a caller its policies certainly refuse, with no query (ADR 0029);
     * `server_id`, `remote` and `input_schema`: a tool of an outside server
       (`MishkaAutomation.Hub.Servers`), its row, its own name there and the input schema it
       listed; its action is `MishkaAutomation.HubServer`'s `:call_tool`, and `describe_tool`
@@ -216,6 +219,7 @@ defmodule MishkaAutomation.Hub.Tool do
     field :rule, atom(), derives: "validate(optional=[enum=Atom[ask::person::never]])"
     field :rule_when, map(), derives: "validate(optional=[map])"
     field :derived, boolean(), default: false, derives: "validate(boolean)"
+    field :reach, map(), default: %{}, derives: "validate(map)"
     field :as_master, boolean(), default: false, derives: "validate(boolean)"
 
     field :open_fields, list(atom()), default: [], derives: "validate(list)"

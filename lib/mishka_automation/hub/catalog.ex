@@ -28,7 +28,9 @@ defmodule MishkaAutomation.Hub.Catalog do
       extension a site installs (`MishkaCmsCore.Install.Extensions.installable/0`); the core's
       and the platform's own, such as the page builder, are always on;
     * the site has not turned it off;
-    * the user holds one of its `needs` (see `MishkaAutomation.Hub.Tool`);
+    * the user holds one of its `needs` (see `MishkaAutomation.Hub.Tool`); a derived tool names
+      none, and is left out when its action's policies certainly refuse the user
+      (`MishkaAutomation.Hub.Reach`, ADR 0029, no query);
     * the hub's rules leave it open (`MishkaAutomation.Hub.Rules.verdict/4`, #193): the site's
       Runs alone / Asks first / Never, the rules of the plugins, of All sites and of the site, of
       the caller's MCP (`reads_only` among them) and key (`read_only` among them), the Ash rule of
@@ -45,8 +47,10 @@ defmodule MishkaAutomation.Hub.Catalog do
   derived tool carries the map's `master_action` (the twin a master runs, ADR 0027), `open_to`
   (`:staff` or `:master`: a master's tool is never offered to a site user), its `rule` (a
   default the site may make stricter, `MishkaAutomation.Hub.Rules`) and `rule_when` (the input
-  the rule is about: the door applies it to the call's input, `Rules.with_input/6`). It needs no permission of its own (`derived`): staff
-  find it, and its action's policies decide each call. `for/2` hands each tool as the caller
+  the rule is about: the door applies it to the call's input, `Rules.with_input/6`). It needs no
+  permission of its own (`derived`): staff find it, and its action's policies decide each call;
+  what those policies certainly refuse the caller is left out (`MishkaAutomation.Hub.Reach`,
+  kept on the tool as `reach` when it is built, so a read adds no query). `for/2` hands each tool as the caller
   runs it (`MishkaAutomation.Hub.Tool.for_caller/2`), and a tool with no action for the caller,
   a master's twin alone for a site user, is left out.
 
@@ -88,7 +92,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   require Logger
 
   alias MishkaAutomation.{Events, Tools}
-  alias MishkaAutomation.Hub.{Caller, Group, Rule, Rules, Servers, Tool}
+  alias MishkaAutomation.Hub.{Caller, Group, Reach, Rule, Rules, Servers, Tool}
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -360,7 +364,14 @@ defmodule MishkaAutomation.Hub.Catalog do
       open_to: map.open_to,
       rule: map.rule,
       rule_when: map.rule_when,
-      derived: true
+      derived: true,
+      reach:
+        for(
+          name <- Enum.uniq([map.action, map.master_action]),
+          not is_nil(name),
+          into: %{},
+          do: {name, Reach.plan(map.resource, name)}
+        )
     }
 
   @doc """
@@ -559,7 +570,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     Group.holds?(group, tool) and open_to?(tool.open_to, choices) and
       on_site?(tool.app, caller.site_id, choices.installable) and
       not MapSet.member?(choices.off, tool.name) and
-      permitted?(tool, caller.user)
+      permitted?(tool, caller)
   end
 
   # One ladder: a master reaches every tool, staff every tool but a master's, a site user those
@@ -578,21 +589,23 @@ defmodule MishkaAutomation.Hub.Catalog do
       (Extensions.installed?(site_id, app) and Extensions.active?(site_id, app))
   end
 
-  defp permitted?(%Tool{needs: [], open_to: open_to}, _user)
+  defp permitted?(%Tool{needs: [], open_to: open_to}, _caller)
        when open_to in [:site_user, :anyone],
        do: true
 
-  defp permitted?(%Tool{}, nil), do: false
+  defp permitted?(%Tool{}, %Caller{user: nil}), do: false
 
   # A derived tool names no permission: the caller is staff (its rung said so), and the action's
-  # own policies decide, as they do in the admin.
-  defp permitted?(%Tool{needs: [], derived: true}, _user), do: true
+  # own policies decide, as they do in the admin. What they certainly refuse is left out, read
+  # from the policies the catalogue kept for the action the caller runs (`Reach`), no query.
+  defp permitted?(%Tool{needs: [], derived: true} = tool, caller),
+    do: not Reach.refused?(Map.get(tool.reach, Tool.action_for(tool, caller)), caller.user)
 
-  defp permitted?(%Tool{needs: []}, user),
-    do: AccessPermissions.match?(user, %{}, permissions: ["admin:dashboard:*"])
+  defp permitted?(%Tool{needs: []}, caller),
+    do: AccessPermissions.match?(caller.user, %{}, permissions: ["admin:dashboard:*"])
 
-  defp permitted?(%Tool{needs: needs}, user),
-    do: AccessPermissions.match?(user, %{}, permissions: needs)
+  defp permitted?(%Tool{needs: needs}, caller),
+    do: AccessPermissions.match?(caller.user, %{}, permissions: needs)
 
   defp scored(tools, []), do: tools
 

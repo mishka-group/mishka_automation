@@ -287,18 +287,18 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert stored(ctx.mine.id).title == "Mine"
     end
 
-    test "staff without the permission find the tools and the action's policy refuses them; a site user who is not staff finds none",
+    test "staff whose permissions the action's policies certainly refuse do not find its tools, and a call by name is not found; a site user who is not staff finds none",
          ctx do
       staff =
         create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: ctx.site.id)
 
       hub = hub(staff, ctx.site)
 
-      assert @create in ledger(Catalog.for(hub, "dev"))
+      refute @create in ledger(Catalog.for(hub, "dev"))
+      assert @create in ledger(Catalog.for(hub(ctx.admin, ctx.site), "dev"))
 
-      hub
-      |> call_tool(@create, %{"input" => %{"title" => "Not mine to write"}})
-      |> assert_denied()
+      assert {:refused, :not_found} =
+               call_tool(hub, @create, %{"input" => %{"title" => "Not mine to write"}})
 
       refute Enum.any?(
                Ash.read!(Entry, action: :master_read, authorize?: false),
@@ -307,6 +307,16 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
 
       reader = create_user_with_permissions!([], site_id: ctx.site.id)
       assert ledger(Catalog.for(hub(reader, ctx.site), "dev")) == []
+    end
+
+    test "leaving out what the policies refuse reads nothing more", ctx do
+      staff =
+        create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: ctx.site.id)
+
+      {_found, refused} = queries(fn -> Catalog.for(hub(staff, ctx.site), "dev") end)
+      {_found, allowed} = queries(fn -> Catalog.for(hub(ctx.admin, ctx.site), "dev") end)
+
+      assert length(refused) == length(allowed)
     end
 
     test "a revoked key reaches no derived tool", ctx do
