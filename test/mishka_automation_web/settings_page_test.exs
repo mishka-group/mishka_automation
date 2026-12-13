@@ -300,8 +300,14 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
     test "a master on All sites is asked to turn a plugin off for every site, not this one",
          ctx do
-      plugin =
-        Enum.find(MishkaAutomation.Settings.Sample.plugins(), &(not &1.core? and not &1.off?))
+      :ok =
+        plug_in(
+          MishkaAutomation.Settings.Channels.event(),
+          MishkaAutomation.Test.Hooks.Channels,
+          %{extension: :test_chat}
+        )
+
+      plugin = MishkaAutomation.Settings.Installed.fetch("test_chat", nil)
 
       switch = "[data-testid=settings-plugin-#{plugin.id}-switch]"
 

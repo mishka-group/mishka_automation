@@ -15,8 +15,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     * **What it adds**: what comes in through its installer events, and the facts about it;
     * **Settings**: its own settings on this site, changed in a window
       (`MishkaAutomation.Settings.StandInForm`, `plugin:<id>`): the fields an installed plugin
-      declares (`MishkaAutomation.Settings.PluginSettings`) or a plugin still to come's sample
-      ones, and the rows it adds to the Limits part with their values;
+      declares (`MishkaAutomation.Settings.PluginSettings`), or the Autonomy levels' own
+      (`MishkaAutomation.Workflow.Trust.settings/0`, read by the engine), and the rows it adds to
+      the Limits part with their values;
     * **Events and hooks**: the events it registers on and its hooks in the step pipeline
       (`MishkaAutomation.Settings.Pipeline.hooks/1`), with the order the site saved;
     * **Used by**: the workflows that hold what it adds, each with how many of its steps are the
@@ -27,13 +28,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   The event words come from the event's name in `MishkaAutomation.Events` and
   `MishkaAutomation.Plugins` (`event_text/1`), so a renamed event keeps its words.
 
-  The plugin is `MishkaAutomation.Settings.Installed.fetch/2`'s: the engine, a package the
-  installer holds hooks of on Automation's events (its switch skips its hooks on the site's runs,
-  `MishkaAutomation.Settings.Installed.set/4`), or a plugin still to come, with the Sample chip,
-  whose own settings are kept for the site (`MishkaAutomation.Settings.StandIns`) until it ships;
-  the ones marked `settings_live?` (the Autonomy levels plugin's runs, runs in a row and drop,
-  `MishkaAutomation.Workflow.Trust.rule/1`) are read by the engine already, and the tab says so.
-  A package that is no longer installed while the site's workflows still name its step types is
+  The plugin is `MishkaAutomation.Settings.Installed.fetch/2`'s: one of Automation's own (the
+  engine, and its Autonomy levels, whose runs, runs in a row and drop
+  `MishkaAutomation.Workflow.Trust.rule/1` reads), always on, or a package the installer holds
+  hooks of on Automation's events (its switch skips its hooks on the site's runs,
+  `MishkaAutomation.Settings.Installed.set/4`). A package that is no longer installed while the site's workflows still name its step types is
   `MishkaAutomation.Settings.Installed.missing/2`'s: it shows as not installed, with no switch,
   the step types it would bring and the workflows that name them. Any other name is not here.
 
@@ -82,6 +81,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @tool_risks Events.tool_risks()
   @script_api Events.script_api()
   @alert_deliver Events.alert_deliver()
+  @channels Events.channels()
   @receipt_links Events.receipt_links()
   @hub_tools Events.hub_tools()
   @hub_groups Events.hub_groups()
@@ -227,7 +227,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     }
   end
 
-  defp limits(%{core?: false, sample?: false} = plugin, site_id) do
+  defp limits(%{core?: false} = plugin, site_id) do
     case plugin[:missing?] do
       true -> []
       _installed -> PluginSettings.limit_rows(plugin.id, site_id)
@@ -240,7 +240,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp every_count(_plugin, _site_id), do: 0
 
   defp used_count(%{used: :all}, count), do: count
-  defp used_count(%{used: {count, _unit}}, _workflows), do: count
   defp used_count(%{used: count}, _workflows), do: count
 
   @doc "The plugin's hooks in the site's step pipeline, each with its place and its priority."
@@ -488,10 +487,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
           <Components.chip :if={PluginsPart.version(@plugin) != ""}>
             {gettext("version {$version}", version: PluginsPart.version(@plugin))}
           </Components.chip>
-          <Components.sample_chip
-            :if={@plugin[:sample?]}
-            title={sample_title(@plugin)}
-          />
         </:pill>
         <:sub>{head_sub(@plugin)}</:sub>
         <:actions>
@@ -822,18 +817,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
             />
           </PageFilters.form>
         </:tools>
-        <div
-          :if={@plugin[:sample?]}
-          class="flex flex-col items-center gap-1.5 px-5 py-[38px] text-center"
-        >
-          <div class="text-sm font-bold text-[#17161a]">{gettext("No workflow uses it yet")}</div>
-          <div class="text-xs font-medium text-[#6f6d68]">
-            {gettext(
-              "It is still to come, so nothing can be built with it. The number above is a sample."
-            )}
-          </div>
-        </div>
-        <Panel.panel :let={found} :if={!@plugin[:sample?]} async={@used} key={:used}>
+        <Panel.panel :let={found} async={@used} key={:used}>
           <Components.list_state
             :if={found.workflows == []}
             status={:empty}
@@ -983,9 +967,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     end)
   end
 
-  defp page(:models), do: {gettext("Where it shows"), Routes.settings_path("models")}
   defp page(:channels), do: {gettext("Where it shows"), Routes.settings_path("channels")}
-  defp page(:people), do: {gettext("Where it shows"), Routes.people_path()}
   defp page(_workflows), do: {gettext("Where it shows"), Routes.workflows_path()}
 
   defp state_text(%{missing?: true}, _on?), do: gettext("Not installed")
@@ -995,11 +977,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp kind_text(%{missing?: true}), do: gettext("Not installed")
   defp kind_text(%{core?: true}), do: gettext("Core")
-  defp kind_text(%{off?: true}), do: gettext("Optional")
   defp kind_text(_plugin), do: gettext("Plugin")
-
-  defp off_text(%{off?: true}, 0, _used),
-    do: gettext("It is optional and off by default. Nothing uses it yet. Turn it on to try it.")
 
   defp off_text(_plugin, 0, _used),
     do: gettext("Nothing uses it. Turn it on to use what it adds.")
@@ -1012,7 +990,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
       )
 
   defp used_note(%{used: :all}), do: gettext("workflows, all of them")
-  defp used_note(%{used: {_count, :bots}}), do: gettext("bots")
   defp used_note(%{used: 0}), do: gettext("no workflow yet")
   defp used_note(_plugin), do: gettext("workflows")
 
@@ -1025,15 +1002,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   defp head_sub(%{adds: adds}),
     do: adds <> ". " <> gettext("A plugin of Automation: it can be switched off for this site.")
 
-  defp sample_title(%{settings_live?: true}),
-    do: gettext("Its settings are real and the engine applies them; the rest is a sample.")
-
-  defp sample_title(_plugin),
-    do: gettext("This plugin is still to come; what it shows is a sample.")
-
   defp settings_sub(%{settings: []}), do: gettext("This plugin has nothing to set here.")
 
-  defp settings_sub(%{sample?: true, settings_live?: true}),
+  defp settings_sub(%{core?: true}),
     do:
       gettext(
         "The engine of Automation applies these on this site now. A change applies from the next run."
@@ -1207,6 +1178,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
 
   defp other_event_text(@alert_deliver),
     do: gettext("sends alerts to a place it adds, such as a chat")
+
+  defp other_event_text(@channels), do: gettext("adds a chat platform bot teams listen on")
 
   defp other_event_text(@hub_tools), do: gettext("adds tools an agent calls through the MCP hub")
   defp other_event_text(@hub_groups), do: gettext("adds tool groups of the MCP hub")

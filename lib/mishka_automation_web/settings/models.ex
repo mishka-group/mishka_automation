@@ -6,7 +6,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
   @moduledoc """
   The Models and providers part of the Settings page (#31): the model providers of the site, each
   a card that opens its page (`MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Provider`), the
-  line about coding agents, the table "Which model does which job" and the notes under it.
+  line about coding agents (no page until their plugin exists), the table "Which model does which job" and the notes under it.
 
   Automation has no AI plugin yet, so the providers, their models and the notes are
   `MishkaAutomation.Settings.Sample`'s. The jobs are a gervaz form
@@ -161,9 +161,8 @@ defmodule MishkaAutomationWeb.Settings.Models do
           </.link>
         </div>
 
-        <.link
-          navigate={Routes.plugin_path("mishka_automation_coding")}
-          class="mk-card mt-2.5 flex items-center gap-2.5 rounded-xl border border-[#dcdbf5] bg-[#faf9ff] px-[13px] py-2.5 text-[12.5px] font-semibold text-[#3a382f] no-underline"
+        <div
+          class="mt-2.5 flex items-center gap-2.5 rounded-xl border border-[#dcdbf5] bg-[#faf9ff] px-[13px] py-2.5 text-[12.5px] font-semibold text-[#3a382f]"
           data-testid="settings-models-agents"
         >
           <span class="inline-flex text-[#4f4bcc]"><Components.glyph name="laptop" size={15} /></span>
@@ -172,7 +171,7 @@ defmodule MishkaAutomationWeb.Settings.Models do
             {machines_text(@machines)}
           </span>
           <span class="font-extrabold text-[#4f4bcc]">{gettext("Coding agents")}</span>
-        </.link>
+        </div>
 
         <div class="mt-[18px] flex flex-wrap items-center justify-between gap-2.5">
           <div>

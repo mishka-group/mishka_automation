@@ -31,8 +31,8 @@ defmodule MishkaAutomation.Settings.PluginSettings do
 
   The plugin reads what a site saved with `read/2` (`MishkaAutomation.Settings.PluginSettings.read("my_plugin", site_id)`):
   every field's saved value, the site's own over All sites', else its default. A field that does
-  not build is dropped with one log line. The plugins still to come keep theirs in
-  `MishkaAutomation.Settings.Sample`; `fields/1` answers either.
+  not build is dropped with one log line. Automation's Autonomy levels keep theirs in
+  `MishkaAutomation.Workflow.Trust.settings/0`; `fields/1` answers either.
 
   A plugin that adds rows to the Settings page's Limits part (`"automation:settings:limits"`,
   `MishkaAutomation.Settings.SiteLimits`) with names starting with its package and a dot shows
@@ -41,7 +41,8 @@ defmodule MishkaAutomation.Settings.PluginSettings do
 
   require Logger
 
-  alias MishkaAutomation.Settings.{Sample, SiteLimits, StandIns}
+  alias MishkaAutomation.Settings.{SiteLimits, StandIns}
+  alias MishkaAutomation.Workflow.Trust
 
   @event MishkaAutomation.Events.plugin_settings()
 
@@ -92,11 +93,11 @@ defmodule MishkaAutomation.Settings.PluginSettings do
     end
   end
 
-  @doc "The fields of the plugin `id`: a plugin still to come's from its sample, else what it declares."
+  @doc "The fields of the plugin `id`: the Autonomy levels' own (`Trust.settings/0`), else what it declares."
   @spec fields(String.t()) :: [keyword()]
   def fields(id) do
-    case Sample.plugin(id) do
-      %{settings: [_ | _] = fields} -> fields
+    case Trust.plugin() do
+      ^id -> Trust.settings()
       _installed -> Map.get(declared(), id, [])
     end
   end

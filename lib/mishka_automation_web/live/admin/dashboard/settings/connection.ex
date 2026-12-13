@@ -82,7 +82,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
   alias MishkaAutomation.Connection.Calls
   alias MishkaAutomation.Resources.Changes.ConnectionRemind
   alias MishkaAutomation.Run.List, as: RunList
-  alias MishkaAutomation.Settings.{Sample, SecretForm}
+  alias MishkaAutomation.Settings.{Channels, Sample, SecretForm}
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers, as: Params
@@ -1262,11 +1262,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
       assign(assigns,
         provider:
           Enum.find(Sample.providers(), &(&1.connection == to_string(assigns.connection.name))),
-        channel:
-          Enum.find(
-            Sample.channels(),
-            &(&1.connection == to_string(assigns.connection.name) and is_binary(&1.plugin))
-          ),
+        channel: Channels.of_connection(Channels.all(), to_string(assigns.connection.name)),
         peak:
           assigns.numbers.bars |> Enum.map(fn {ok, bad} -> ok + bad end) |> Enum.max(fn -> 1 end)
       )
@@ -1294,7 +1290,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             {gettext("Last test"), ago(@numbers.last_test_at)}
           ]}
         />
-        <div :if={@provider || @channel} class="mt-3 flex flex-wrap gap-2">
+        <div :if={@provider || (@channel && @channel.plugin)} class="mt-3 flex flex-wrap gap-2">
           <Components.action_button
             :if={@provider}
             icon="spark"
@@ -1305,7 +1301,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Connection do
             {gettext("Its provider")}
           </Components.action_button>
           <Components.action_button
-            :if={@channel}
+            :if={@channel && @channel.plugin}
             icon="chat"
             navigate={Routes.plugin_path(@channel.plugin)}
             class="h-8!"

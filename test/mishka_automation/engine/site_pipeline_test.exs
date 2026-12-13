@@ -104,18 +104,17 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
        ctx do
     :ok = plug_in(@before, First, %{extension: :quiet_hours_test, priority: 20})
 
-    [engine | rest] = Installed.list(ctx.site.id)
+    [engine, levels | rest] = Installed.list(ctx.site.id)
     assert engine.id == Installed.core() and engine.core?
+    assert levels.id == MishkaAutomation.Workflow.Trust.plugin() and levels.core?
 
     plugin = Enum.find(rest, &(&1.id == @package))
     assert plugin.events == [@before]
     assert plugin.used == :all
     assert [%{module: First, priority: 20, name: "First"}] = plugin.hooks
-    refute plugin.sample?
     assert Installed.on?(plugin, ctx.site.id)
-    assert Enum.any?(rest, & &1.sample?)
 
-    assert [%{key: key, plugin: @package, sample?: false}] =
+    assert [%{key: key, plugin: @package}] =
              Enum.filter(Pipeline.hooks(ctx.site.id).before, &(&1.plugin == @package))
 
     assert key == inspect(First)
@@ -127,31 +126,17 @@ defmodule MishkaAutomation.Engine.SitePipelineTest do
 
     keys = fn place -> Enum.map(Pipeline.hooks(ctx.site.id)[place], & &1.key) end
 
-    assert keys.(:after) == [
-             "checks.run",
-             "automation.save_output",
-             inspect(Second),
-             "ai.cost",
-             "knowledge.memory",
-             "channels.tell"
-           ]
-
-    assert keys.(:error) == ["automation.retry", "ai.fallback", "recovery.undo", "recovery.ask"]
+    assert keys.(:after) == ["automation.save_output", inspect(Second)]
+    assert keys.(:error) == ["automation.retry"]
     assert "automation.act_as" == hd(keys.(:before))
 
-    for hook <- Pipeline.hooks(ctx.site.id).error, hook.sample? do
-      refute hook.lock?
-      refute hook.by == "the engine"
-    end
-  end
+    not_the_engine =
+      for place <- [:before, :after, :error],
+          hook <- Pipeline.hooks(ctx.site.id)[place],
+          hook.by != "the engine",
+          do: hook.key
 
-  test "a plugin still to come shows its version, and one counting bots says bots", ctx do
-    plugins = Installed.list(ctx.site.id)
-
-    assert Enum.all?(Enum.filter(plugins, & &1.sample?), &(&1.version == "0.0.1"))
-
-    bots = Enum.find(plugins, &(&1.id == "mishka_automation_bots"))
-    assert MishkaAutomationWeb.Settings.Plugins.used(bots, 40) == "12 bots"
+    assert not_the_engine == [inspect(Second)]
   end
 
   test "a package switched off on a site is not called there, and still is on another site",

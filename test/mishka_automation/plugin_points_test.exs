@@ -132,6 +132,8 @@ defmodule MishkaAutomation.PluginPointsTest do
     plugin_settings:
       {"test/mishka_automation_web/plugin_page_test.exs", "plug_in(PluginSettings.event(), "},
     alert_deliver: {"test/mishka_automation/alert_deliver_test.exs", "plug_in(Deliver.event(), "},
+    channels:
+      {"test/mishka_automation_web/settings_channels_test.exs", "plug_in(Channels.event(), "},
     workflow_to_do: {"test/mishka_automation/workflow_to_do_test.exs", "plug_in(ToDo.event(), "},
     export_columns:
       {"test/mishka_automation/run_export_test.exs",

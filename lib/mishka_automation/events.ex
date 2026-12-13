@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Events do
   | `settings_limits/0` | `"automation:settings:limits"` | `MishkaAutomation.Settings.SiteLimits` |
   | `plugin_settings/0` | `"automation:plugin:settings"` | `MishkaAutomation.Settings.PluginSettings` |
   | `alert_deliver/0` | `"automation:alert:deliver"` | `MishkaAutomation.Alert.Deliver` |
+  | `channels/0` | `"automation:channels"` | `MishkaAutomation.Settings.Channels` |
   | `trigger_events/0` | `"automation:trigger_events"` | `MishkaAutomation.Triggers.Events` |
   | `workflow_to_do/0` | `"automation:workflow:to_do"` | `MishkaAutomation.Workflow.ToDo` |
   | `export_columns/0` | `"automation:export:columns"` | `MishkaAutomation.Run.Export` |
@@ -173,6 +174,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(Where an alert goes besides the bell and a decision card: `"automation:alert:deliver"`.)
   @spec alert_deliver() :: String.t()
   def alert_deliver, do: "automation:alert:deliver"
+
+  @doc ~s(The chat platforms plugins add, each a key, a label and its account: `"automation:channels"`.)
+  @spec channels() :: String.t()
+  def channels, do: "automation:channels"
 
   @doc ~s(Labels and field lists of the CMS events a trigger may start on: `"automation:trigger_events"`.)
   @spec trigger_events() :: String.t()

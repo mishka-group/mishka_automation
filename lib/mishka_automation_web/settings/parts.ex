@@ -118,9 +118,9 @@ defmodule MishkaAutomationWeb.Settings.Parts do
     Enum.count(Sample.providers(), &(&1.on? and &1.id not in off))
   end
 
-  @doc "How many chat platforms are installed."
+  @doc "How many chat platforms the installed plugins add (`MishkaAutomation.Settings.Channels`)."
   @spec channel_count(map()) :: non_neg_integer()
-  def channel_count(_record), do: Enum.count(Sample.channels(), & &1.installed?)
+  def channel_count(_record), do: length(MishkaAutomation.Settings.Channels.all())
 
   @doc "How many plugins are on for the site, of how many, as `on/total`."
   @spec plugin_count(map()) :: String.t()

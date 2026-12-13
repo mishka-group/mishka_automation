@@ -4,13 +4,12 @@
 
 defmodule MishkaAutomationWeb.Settings.Channels do
   @moduledoc """
-  The Chat channels part of the Settings page (#31): where bot teams listen and answer. Each
-  platform opens its plugin's page, GitHub issues its connection's page, and a platform with no
-  plugin yet ("X direct messages") opens a drawer that says what is missing. "The bots" opens
-  People and roles, "Connect a platform" the plugin page of the shared channels plugin.
-
-  Automation has no channels plugin yet, so the platforms are `MishkaAutomation.Settings.Sample`'s;
-  a platform's connection is the site's real one when a connection of that name is there.
+  The Chat channels part of the Settings page (#31): where bot teams listen and answer. The
+  platforms are the ones installed plugins add on `"automation:channels"`
+  (`MishkaAutomation.Settings.Channels.all/0`), read once when the part opens; each opens its
+  plugin's page and says "Connected" once the site has the connection its account is. With no
+  channel plugin installed the part says so and names no platform. "Add a platform" opens a
+  drawer that says a platform is one plugin on that event; "The bots" opens People and roles.
   """
 
   use Phoenix.LiveComponent
@@ -18,34 +17,43 @@ defmodule MishkaAutomationWeb.Settings.Channels do
 
   require Ash.Query
 
-  alias MishkaAutomation.Settings.Sample
+  alias MishkaAutomation.Settings.Channels
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Settings.Frame
+  alias MishkaAutomationWeb.Settings.{ConnectionCells, Frame}
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @missing "settings-channel-drawer"
+  @event Channels.event()
 
   @impl true
-  def mount(socket), do: {:ok, assign(socket, connections: nil)}
+  def mount(socket), do: {:ok, assign(socket, channels: nil, connections: %{})}
 
   @impl true
   def update(%{heard: _message}, socket), do: {:ok, socket}
 
-  def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :connections, &fresh/1)}
+  def update(assigns, socket), do: {:ok, Frame.open(socket, assigns, :channels, &fresh/1)}
 
-  defp fresh(%{assigns: %{context: %{site_id: site_id}}} = socket) when is_binary(site_id) do
-    names = for %{connection: name} <- Sample.channels(), name != nil, do: name
-
-    found =
-      MishkaAutomation.Connection
-      |> Ash.Query.filter(name in ^names)
-      |> Ash.Query.select([:id, :name, :slug, :site_id])
-      |> Ash.read!(tenant: site_id, authorize?: false, page: false)
-
-    assign(socket, :connections, Map.new(found, &{to_string(&1.name), &1}))
+  defp fresh(socket) do
+    channels = Channels.all()
+    assign(socket, channels: channels, connections: connections(socket, channels))
   end
 
-  defp fresh(socket), do: assign(socket, :connections, %{})
+  defp connections(%{assigns: %{context: %{site_id: site_id}}}, channels)
+       when is_binary(site_id) do
+    case for(%{connection: name} <- channels, is_binary(name), do: name) do
+      [] ->
+        %{}
+
+      names ->
+        MishkaAutomation.Connection
+        |> Ash.Query.filter(name in ^names)
+        |> Ash.Query.select([:id, :name, :slug, :site_id])
+        |> Ash.read!(tenant: site_id, authorize?: false, page: false)
+        |> Map.new(&{to_string(&1.name), &1})
+    end
+  end
+
+  defp connections(_socket, _channels), do: %{}
 
   @impl true
   def handle_event("missing", _params, socket) do
@@ -55,7 +63,7 @@ defmodule MishkaAutomationWeb.Settings.Channels do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, channels: Sample.channels(), missing: @missing)
+    assigns = assign(assigns, missing: @missing, event: @event)
 
     ~H"""
     <div id={@id}>
@@ -78,47 +86,59 @@ defmodule MishkaAutomationWeb.Settings.Channels do
           <Components.action_button
             variant={:primary}
             icon="plus"
-            navigate={Routes.plugin_path("mishka_automation_channels")}
+            phx-click="missing"
+            phx-target={@myself}
             class="h-9! text-[12.5px]!"
             data-testid="settings-channels-connect"
           >
-            {gettext("Connect a platform")}
+            {gettext("Add a platform")}
           </Components.action_button>
         </:tools>
 
-        <div class="mt-3 flex flex-col gap-[7px]">
-          <%= for channel <- @channels do %>
-            <.link
-              :if={channel.installed?}
-              navigate={channel_path(channel, @connections)}
-              class="mk-card flex items-center gap-[11px] rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-inherit no-underline"
-              data-testid="settings-channel"
-            >
-              <Frame.tile tone={channel.tone} letter={channel.letter} size={34} />
-              <span class="min-w-0 flex-auto">
-                <span class="block text-[13px] font-bold text-[#17161a]">{channel.name}</span>
-                <span class="block text-[11.5px] font-medium text-[#6f6d68]">{channel.sub}</span>
+        <div :if={@channels == []} class="mt-3">
+          <Components.list_state
+            status={:empty}
+            title={gettext("No channel plugin is installed.")}
+            text={
+              gettext(
+                "A chat platform is one plugin on the event {$event}: see the plugin guide.",
+                event: @event
+              )
+            }
+            testid="settings-channels-empty"
+          />
+        </div>
+
+        <div :if={@channels != []} class="mt-3 flex flex-col gap-[7px]">
+          <.link
+            :for={channel <- @channels}
+            navigate={channel_path(channel, @connections)}
+            class="mk-card flex items-center gap-[11px] rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5 text-inherit no-underline"
+            data-testid="settings-channel"
+          >
+            <Frame.tile tone={:b} icon={channel.icon} size={34} />
+            <span class="min-w-0 flex-auto">
+              <span class="block text-[13px] font-bold text-[#17161a]">{channel.label}</span>
+              <span class="block text-[11.5px] font-medium text-[#6f6d68]">
+                {channel.summary || ConnectionCells.kind_label(channel.connection_kind)}
               </span>
-              <span class="text-[11.5px] font-medium text-[#6f6d68] max-sm:hidden">{channel.hears}</span>
-              <Frame.pill tone={:ok} label={gettext("Connected")} />
-              <span class="inline-flex text-[#a8a5a0]"><Components.glyph name="chevr" size={14} /></span>
-            </.link>
-            <button
-              :if={!channel.installed?}
-              type="button"
-              phx-click="missing"
-              phx-target={@myself}
-              class="mk-card flex w-full cursor-pointer items-center gap-[11px] rounded-xl border border-dashed border-[#dcdad3] bg-white px-3 py-2.5 text-left text-[#1b1a18]"
-              data-testid="settings-channel-missing"
+            </span>
+            <span
+              :if={channel.connection}
+              class="text-[11.5px] font-medium text-[#6f6d68] max-sm:hidden"
             >
-              <Frame.tile tone={channel.tone} letter={channel.letter} size={34} />
-              <span class="min-w-0 flex-auto">
-                <span class="block text-[13px] font-bold text-[#17161a]">{channel.name}</span>
-                <span class="block text-[11.5px] font-medium text-[#6f6d68]">{channel.sub}</span>
-              </span>
-              <Frame.pill tone={:mute} label={gettext("Not installed")} />
-            </button>
-          <% end %>
+              {channel.connection}
+            </span>
+            <Frame.pill
+              tone={(@connections[channel.connection] && :ok) || :mute}
+              label={
+                (@connections[channel.connection] && gettext("Connected")) ||
+                  gettext("No account yet")
+              }
+              testid="settings-channel-state"
+            />
+            <span class="inline-flex text-[#a8a5a0]"><Components.glyph name="chevr" size={14} /></span>
+          </.link>
         </div>
 
         <Frame.note>
@@ -130,27 +150,20 @@ defmodule MishkaAutomationWeb.Settings.Channels do
 
       <Windows.drawer
         id={@missing}
-        title={gettext("X direct messages")}
-        sub={gettext("A chat platform that is not installed")}
+        title={gettext("Add a chat platform")}
+        sub={gettext("A platform comes with its plugin")}
         icon="chat"
         tone={:mute}
-        chips={[{:mute, gettext("Not installed")}]}
         ui={UIAdapter}
       >
         <div class="flex flex-col gap-[18px]" data-testid="settings-channel-missing-drawer">
-          <Components.drawer_section title={gettext("What is missing")}>
+          <Components.drawer_section title={gettext("How a platform is added")}>
             <p class="m-0 text-[12.5px] leading-[1.6] font-medium text-[#3a382f]">
               {gettext(
-                ~s(There is no channel plugin for X yet. A platform is one plugin that registers on the event automation:channels. When it is installed it shows here with a "Connect" button, like the others.)
+                "A platform is one plugin that registers on the event {$event}. Install its plugin and it shows here; then add the connection its account signs in with.",
+                event: @event
               )}
             </p>
-          </Components.drawer_section>
-          <Components.drawer_section title={gettext("What exists today")}>
-            <Components.drawer_list items={[
-              %{title: "Telegram", note: gettext("A webhook with a secret header"), tone: :ok},
-              %{title: "Slack", note: gettext("The Events API with a signature"), tone: :ok},
-              %{title: "Discord", note: gettext("Commands and buttons over HTTPS"), tone: :ok}
-            ]} />
           </Components.drawer_section>
         </div>
         <:actions>

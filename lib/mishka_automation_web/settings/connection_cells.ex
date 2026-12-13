@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
   require Ash.Query
 
   alias MishkaAutomation.Plugins
-  alias MishkaAutomation.Settings.Sample
+  alias MishkaAutomation.Settings.{Channels, Sample}
   alias MishkaAutomationWeb.Design
 
   @look [:refused, :ends_soon, :ended]
@@ -35,30 +35,38 @@ defmodule MishkaAutomationWeb.Settings.ConnectionCells do
 
   @doc """
   The tile of a connection's row: rose with a warning while it is refused or ended, grey with a
-  pause while it is paused, else the colour and icon of its service (`service/1`).
+  pause while it is paused, else the colour and icon of its service (`service/2`).
   """
-  @spec look_of(map()) :: %{tone: atom(), icon: String.t()}
-  def look_of(%{health: health}) when health in [:refused, :ended], do: %{tone: :r, icon: "warn"}
-  def look_of(%{health: :paused}), do: %{tone: :n, icon: "pause"}
-  def look_of(connection), do: connection |> service() |> Map.take([:tone, :icon])
+  @spec look_of(map(), [Channels.Channel.t()]) :: %{tone: atom(), icon: String.t()}
+  def look_of(%{health: health}, _channels) when health in [:refused, :ended],
+    do: %{tone: :r, icon: "warn"}
+
+  def look_of(%{health: :paused}, _channels), do: %{tone: :n, icon: "pause"}
+
+  def look_of(connection, channels),
+    do: connection |> service(channels) |> Map.take([:tone, :icon])
 
   @doc """
   What a connection is for, as the Kind cell of its row says it: "Model provider" when a model
-  provider signs in with it, "Chat channel" or "OAuth app" when a chat platform does, else
-  "Webhook secret" or "HTTP key" by how it signs in. Its page names how it signs in instead
-  (`kind_label/1`).
+  provider signs in with it, "Chat channel" or "OAuth app" when one of `channels` (the platforms
+  installed plugins add, `MishkaAutomation.Settings.Channels.all/0`) does, else "Webhook secret"
+  or "HTTP key" by how it signs in. Its page names how it signs in instead (`kind_label/1`).
   """
-  # TODO: ask the provider and channel plugins which connections they sign in with once they exist;
-  # Sample stands in for them now
-  @spec service(map()) :: %{label: String.t(), tone: atom(), icon: String.t()}
-  def service(%{name: name} = connection) do
+  # TODO: ask the AI plugin which connections its providers sign in with once it exists;
+  # Sample stands in for it now
+  @spec service(map(), [Channels.Channel.t()]) :: %{
+          label: String.t(),
+          tone: atom(),
+          icon: String.t()
+        }
+  def service(%{name: name} = connection, channels) do
     name = to_string(name)
 
     cond do
       Enum.any?(Sample.providers(), &(&1.connection == name)) ->
         %{label: gettext("Model provider"), tone: :a, icon: "spark"}
 
-      channel = Enum.find(Sample.channels(), &(&1.connection == name)) ->
+      channel = Channels.of_connection(channels, name) ->
         channel_service(channel.service)
 
       Map.get(connection, :kind) == "webhook_secret" ->

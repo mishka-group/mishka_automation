@@ -15,9 +15,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
       always runs first;
     * every hook the installer holds on the place's event (`automation:step:before_run`,
       `automation:step:after_run`, `automation:step:on_error`), read from the installer's own
-      registry, at its installer priority;
-    * the hooks of the plugins still to come (`MishkaAutomation.Settings.Sample.hooks/0`, at the
-      design's priorities), `sample?`, which nothing runs yet.
+      registry, at its installer priority.
 
   A site saves its order and the hooks it switched off under `automation.pipeline`
   (`%{"before" => [%{"key", "on"}], …}`; a master on All sites every site's default), through
@@ -37,7 +35,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Engine.Hooks
-  alias MishkaAutomation.Settings.{Installed, Sample, Store}
+  alias MishkaAutomation.Settings.{Installed, Store}
   alias MishkaInstaller.Event.ModuleStateCompiler
 
   @key "automation.pipeline"
@@ -46,12 +44,6 @@ defmodule MishkaAutomation.Settings.Pipeline do
     "automation:step:before_run" => :before,
     "automation:step:after_run" => :after,
     "automation:step:on_error" => :error
-  }
-  @sample_plugins %{
-    "ai." => "mishka_automation_ai",
-    "knowledge." => "mishka_automation_knowledge",
-    "checks." => "mishka_automation_checks",
-    "channels." => "mishka_automation_channels"
   }
 
   @doc "The settings key a site's order is kept under."
@@ -82,13 +74,11 @@ defmodule MishkaAutomation.Settings.Pipeline do
   @spec shipped() :: %{atom() => [map()]}
   def shipped do
     engine = engine_hooks()
-    sample = Sample.hooks()
     installed = installed_hooks()
 
     Map.new(@places, fn place ->
       hooks =
-        (Map.get(engine, place, []) ++
-           Map.get(installed, place, []) ++ Enum.map(sample[place], &sample_hook/1))
+        (Map.get(engine, place, []) ++ Map.get(installed, place, []))
         |> Enum.sort_by(& &1.priority)
 
       {place, hooks}
@@ -106,8 +96,7 @@ defmodule MishkaAutomation.Settings.Pipeline do
           priority: act.priority,
           on?: true,
           lock?: true,
-          pin?: act.key == "automation.act_as",
-          sample?: false
+          pin?: act.key == "automation.act_as"
         }
 
         Map.update(acc, place(act.event), [hook], &(&1 ++ [hook]))
@@ -138,22 +127,12 @@ defmodule MishkaAutomation.Settings.Pipeline do
               on?: true,
               lock?: false,
               pin?: false,
-              sample?: false,
               installer_off?: plugin.status in [:stopped, :held]
             }
           end)
 
         Map.put(acc, place, hooks)
     end
-  end
-
-  defp sample_hook(hook) do
-    plugin =
-      Enum.find_value(@sample_plugins, fn {prefix, id} ->
-        String.starts_with?(hook.key, prefix) && id
-      end)
-
-    Map.merge(hook, %{plugin: plugin, pin?: false, sample?: true})
   end
 
   defp ordered(hooks, saved) when is_list(saved) do

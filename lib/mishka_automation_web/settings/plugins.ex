@@ -9,11 +9,11 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   the site; All / On / Off. A name opens its page
   (`MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin`).
 
-  The plugins are `MishkaAutomation.Settings.Installed.list/1`'s: the engine, every package the
-  installer holds a hook of on Automation's events, then the plugins still to come, each of those
-  marked with the Sample chip. Turning one off asks first and then keeps it off for the site
+  The plugins are `MishkaAutomation.Settings.Installed.list/1`'s: Automation's own (the engine and
+  its Autonomy levels), then every package the installer holds a hook of on Automation's events;
+  a plugin that is not installed is not listed. Turning one off asks first and then keeps it off for the site
   (`MishkaAutomation.Settings.Installed.set/4`): its hooks are skipped on the site's runs from the
-  next step. Undo is in the toast; turning it on asks nothing. The engine is always on, and a
+  next step. Undo is in the toast; turning it on asks nothing. Automation's own are always on, and a
   plugin the installer stopped has no switch here. A band says which plugins are off while
   workflows use them. On All sites the switches set every site's.
   """
@@ -59,17 +59,10 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
   @spec workflow_count(String.t() | nil) :: non_neg_integer()
   def workflow_count(site_id), do: Installed.workflow_count(site_id)
 
-  @doc "Who uses a plugin, in words: every workflow, a number of them (or of what it counts, such as bots), or nothing yet."
+  @doc "Who uses a plugin, in words: every workflow, a number of them, or nothing yet."
   @spec used(map(), non_neg_integer()) :: String.t()
   def used(%{used: :all}, workflows),
     do: gettext("all {$count} workflows", count: Frame.number(workflows))
-
-  def used(%{used: {count, :bots}}, _workflows),
-    do:
-      gettext(".input {$count :number}\n.match $count\none {{1 bot}}\n* {{{$count} bots}}",
-        count: Frame.number(count),
-        count: count
-      )
 
   def used(%{used: 0}, _workflows), do: gettext("no workflow yet")
   def used(%{used: nil}, _workflows), do: gettext("no workflow yet")
@@ -286,10 +279,6 @@ defmodule MishkaAutomationWeb.Settings.Plugins do
                 >
                   {version(plugin)}
                 </span>
-                <Components.sample_chip
-                  :if={plugin[:sample?]}
-                  title={gettext("This plugin is still to come; what it shows is a sample.")}
-                />
               </div>
               <div class={[
                 "truncate text-[10.5px] text-[#6f6d68]",

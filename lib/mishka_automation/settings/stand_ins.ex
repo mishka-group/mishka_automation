@@ -13,7 +13,7 @@ defmodule MishkaAutomation.Settings.StandIns do
   |---|---|---|
   | `automation.models.jobs` | each job's model, effort (1 to 4) and fallback | the AI plugin, once it exists |
   | `automation.models.off` | the providers turned off | the AI plugin |
-  | `automation.plugin.<id>` | one plugin's own settings | that plugin; the Autonomy levels plugin's (`mishka_automation_trust`) by `MishkaAutomation.Workflow.Trust.rule/1` already |
+  | `automation.plugin.<id>` | one plugin's own settings | that plugin; the Autonomy levels' (`mishka_automation_trust`) by `MishkaAutomation.Workflow.Trust.rule/1` |
   | `automation.provider.<id>` | one model provider's limits | the AI plugin |
   | `automation.tools.policy` | what each tool may do alone (`alone`, `ask`, `never`) | the AI steps, bots and the MCP hub |
   | `automation.tools.off` | the tools turned off (`true`) | the AI steps, bots and the MCP hub |

@@ -84,6 +84,89 @@ defmodule MishkaAutomation.Workflow.Trust do
   @days 7
   @all ["admin:dashboard:automation:*", "admin:api:automation:*"]
 
+  @doc "The id the Autonomy levels' settings are kept and shown under: `\"mishka_automation_trust\"`."
+  @spec plugin() :: String.t()
+  def plugin, do: @plugin
+
+  @doc """
+  The Autonomy levels' own settings, as their page (Settings, Plugins) shows and saves them for a
+  site, each a keyword list of `MishkaAutomation.Settings.PluginSettings.Field`'s keys, its
+  default the developer's (`defaults/0`): what `rule/1` reads back.
+  """
+  @spec settings() :: [keyword()]
+  def settings do
+    defaults = defaults()
+
+    [
+      [
+        name: "runs",
+        type: :number,
+        label: gettext("Runs at its level before it may ask to go up"),
+        unit: gettext("runs"),
+        default: defaults.runs,
+        min: 5,
+        max: 500,
+        span: 2
+      ],
+      [
+        name: "clean",
+        type: :number,
+        label: gettext("Of them, the last ones that must finish well in a row"),
+        note: gettext("Never more than the runs above."),
+        unit: gettext("runs in a row"),
+        default: defaults.in_a_row,
+        min: 1,
+        max: 500,
+        span: 2
+      ],
+      [
+        name: "drop",
+        type: :number,
+        label: gettext("Drop a level after"),
+        note: gettext("A cancelled run counts for neither side."),
+        unit: gettext("failed runs in a row"),
+        default: defaults.drop_after,
+        min: 1,
+        max: 20,
+        span: 2
+      ],
+      [
+        name: "spread_days",
+        type: :number,
+        label: gettext("The runs at its level spread over at least"),
+        note: gettext("A cancelled run counts for neither side and never breaks the row."),
+        unit: gettext("days"),
+        default: defaults.spread_days,
+        min: 1,
+        max: 60,
+        span: 2
+      ],
+      [
+        name: "request_days",
+        type: :number,
+        label: gettext("A request to go up nobody answers closes after"),
+        unit: gettext("days"),
+        default: defaults.request_days,
+        min: 1,
+        max: 365,
+        span: 2
+      ]
+    ] ++ check_settings(defaults)
+  end
+
+  defp check_settings(defaults) do
+    for level <- 2..4 do
+      [
+        name: "checks_#{level}",
+        type: :select,
+        label: gettext("A person checks before level {$n}", n: level),
+        options: check_options(),
+        default: check_value(defaults.checks[level]),
+        span: 2
+      ]
+    end
+  end
+
   @doc "The days the rule looks back for a failed run."
   @spec days() :: pos_integer()
   def days, do: @days

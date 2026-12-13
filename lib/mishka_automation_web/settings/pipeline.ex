@@ -13,8 +13,8 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
   drops. The engine calls the installed plugins' hooks in the saved order and skips the ones
   switched off, from the next step of every run (`MishkaAutomation.Settings.Pipeline.chain/2`).
   The engine's own acts cannot be switched off, and "Permission and site" always runs first. The
-  hooks are `MishkaAutomation.Settings.Pipeline.hooks/1`'s: the engine's acts, the installed
-  plugins' hooks, and the ones still to come with the Sample chip.
+  hooks are `MishkaAutomation.Settings.Pipeline.hooks/1`'s: the engine's acts and the installed
+  plugins' hooks.
   """
 
   use Phoenix.LiveComponent
@@ -376,10 +376,6 @@ defmodule MishkaAutomationWeb.Settings.Pipeline do
               ]}>
                 {row.hook.by}
               </span>
-              <Components.sample_chip
-                :if={row.hook[:sample?]}
-                title={gettext("This hook comes with a plugin still to come; nothing runs it yet.")}
-              />
             </span>
           </span>
           <button

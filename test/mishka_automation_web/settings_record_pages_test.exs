@@ -16,7 +16,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
   import MishkaCmsCore.Test.Admin
   import Req.Test, only: [set_req_test_to_shared: 1]
 
-  alias MishkaAutomation.Settings.{Installed, Sample, StandIns}
+  alias MishkaAutomation.Settings.{Channels, Installed, Sample, StandIns}
+  alias MishkaAutomation.Test.Hooks.Channels, as: TestChannels
   alias MishkaAutomationWeb.Components
 
   @secret "wh-7d1e-secret-for-the-page"
@@ -530,7 +531,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
   describe "one plugin" do
     test "Turn it off asks first, then only this site has it off; an unknown one is not here",
          ctx do
-      plugin = Enum.find(Sample.plugins(), &(not &1.core? and not &1.off?))
+      :ok = plug_in(Channels.event(), TestChannels, %{extension: :test_chat})
+      plugin = Installed.fetch("test_chat", ctx.site.id)
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path(plugin.id))
       render_async(view)
@@ -551,39 +553,6 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       refute has_element?(view, "[data-testid=plugin-stats]")
     end
 
-    test "its settings are shown with their units and saved in their window, in range only",
-         ctx do
-      path = MishkaAutomationWeb.Routes.plugin_path("mishka_automation_ai", "settings")
-      {:ok, view, _html} = live(ctx.site_conn, path)
-      render_async(view)
-
-      assert has_element?(view, "[data-testid=plugin-setting]", words("8,000 tokens"))
-      view |> element("[data-testid=plugin-settings-edit]") |> render_click()
-
-      html =
-        view
-        |> form("#plugin-settings-form-1-form")
-        |> render_submit(%{"form" => %{"values" => %{"out" => "10", "keep" => "400"}}})
-
-      assert unmarked(html) =~ "a whole number between 256 and 64,000."
-
-      view
-      |> form("#plugin-settings-form-1-form")
-      |> render_submit(%{
-        "form" => %{
-          "values" => %{"cache" => "false", "think" => "off", "out" => "4000", "keep" => "90"}
-        }
-      })
-
-      settled(view)
-      plugin = Sample.plugin("mishka_automation_ai")
-
-      assert StandIns.plugin_settings(plugin, ctx.site.id) ==
-               %{"cache" => false, "think" => "off", "out" => 4000, "keep" => 90}
-
-      assert has_element?(view, "[data-testid=plugin-setting]", words("4,000 tokens"))
-    end
-
     test "the Autonomy levels plugin's runs, runs in a row and drop are the site's trust rule",
          ctx do
       path = MishkaAutomationWeb.Routes.plugin_path("mishka_automation_trust", "settings")
@@ -596,7 +565,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
                words("The engine of Automation applies these on this site now.")
              )
 
-      refute unmarked(render(view)) =~ "the plugin is still to come"
+      refute has_element?(view, "[data-testid=sample-chip]")
       assert has_element?(view, "[data-testid=plugin-setting]", words("failed runs in a row"))
       assert has_element?(view, "[data-testid=plugin-settings]", words("spread over at least"))
 
@@ -618,6 +587,13 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       view |> element("[data-testid=plugin-settings-edit]") |> render_click()
 
+      html =
+        view
+        |> form("#plugin-settings-form-1-form")
+        |> render_submit(%{"form" => %{"values" => %{"runs" => "1"}}})
+
+      assert unmarked(html) =~ "a whole number between 5 and 500."
+
       view
       |> form("#plugin-settings-form-1-form")
       |> render_submit(%{
@@ -633,7 +609,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
     end
 
     test "the engine cannot be turned off", ctx do
-      engine = Enum.find(Sample.plugins(), & &1.core?)
+      engine = Installed.fetch(Installed.core(), nil)
 
       {:ok, view, _html} = live(ctx.conn, MishkaAutomationWeb.Routes.plugin_path(engine.id))
       render_async(view)

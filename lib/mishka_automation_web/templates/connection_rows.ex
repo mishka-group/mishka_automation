@@ -206,8 +206,9 @@ defmodule MishkaAutomationWeb.Templates.ConnectionRows do
   @impl true
   def render_item(assigns) do
     record = assigns.record
-    look = ConnectionCells.look_of(record)
-    service = ConnectionCells.service(record)
+    channels = MishkaAutomation.Settings.Channels.all()
+    look = ConnectionCells.look_of(record, channels)
+    service = ConnectionCells.service(record, channels)
 
     all_sites? = SiteCell.shown?(assigns.state)
 

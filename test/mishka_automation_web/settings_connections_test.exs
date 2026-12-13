@@ -169,11 +169,18 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
   end
 
   test "a row says what its connection is for, whatever way it signs in", ctx do
+    :ok =
+      plug_in(
+        MishkaAutomation.Settings.Channels.event(),
+        MishkaAutomation.Test.Hooks.Channels,
+        %{extension: :test_chat}
+      )
+
     made =
       for {name, kind} <- [
             {"Anthropic key", "api_key"},
-            {"Telegram bot", "bearer"},
-            {"GitHub · mishka-group", "bearer"},
+            {"Test chat bot", "bearer"},
+            {"Test repo app", "bearer"},
             {"Help desk", "webhook_secret"},
             {"Warehouse API", "api_key"}
           ],

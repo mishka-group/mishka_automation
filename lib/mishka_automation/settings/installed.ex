@@ -5,14 +5,12 @@
 defmodule MishkaAutomation.Settings.Installed do
   @moduledoc """
   The plugins Automation is built from, as the Settings page's Plugins part (#31) and a plugin's
-  page (#74) list them: the engine (`mishka_automation`, always on), then every package that
-  registers a hook on one of Automation's mishka_installer events (`automation:…`), read from the
-  installer's own registry (`MishkaInstaller.Event.Event.get/0`), grouped by the package
-  (`extension`) that holds each hook. Nothing is copied or cached: a package installed or removed
-  shows at once.
-
-  The plugins still to come (AI steps, the MCP hub, chat channels and the rest,
-  `MishkaAutomation.Settings.Sample.plugins/0`) follow, marked `sample?`, until each ships.
+  page (#74) list them: Automation's own two, always on (the engine, `mishka_automation`, and its
+  Autonomy levels, `MishkaAutomation.Workflow.Trust.plugin/0`, whose settings the engine reads),
+  then every package that registers a hook on one of Automation's mishka_installer events
+  (`automation:…`), read from the installer's own registry (`MishkaInstaller.Event.Event.get/0`),
+  grouped by the package (`extension`) that holds each hook. Nothing is copied or cached: a
+  package installed or removed shows at once, and a plugin that is not installed is not listed.
 
   ## Who uses a plugin
 
@@ -46,8 +44,10 @@ defmodule MishkaAutomation.Settings.Installed do
 
   require Ash.Query
 
+  alias MishkaAutomation.{Events, Plugins}
   alias MishkaAutomation.Helpers.Value
-  alias MishkaAutomation.Settings.{PluginSettings, Sample, Store}
+  alias MishkaAutomation.Settings.{PluginSettings, Store}
+  alias MishkaAutomation.Workflow.Trust
 
   @off "automation.plugins.off"
   @core "mishka_automation"
@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Settings.Installed do
     "automation:run:before_start"
   ]
 
-  @typedoc "One plugin, as the pages draw it (the keys of `MishkaAutomation.Settings.Sample.plugins/0`, and more)."
+  @typedoc "One plugin, as the pages draw it: its `id` (package), `title`, `adds`, `events`, `gives`, `settings`, `hooks` and the rest."
   @type plugin :: map()
 
   @doc "The settings key the switches of a site are kept under."
@@ -70,45 +70,24 @@ defmodule MishkaAutomation.Settings.Installed do
   def core, do: @core
 
   @doc """
-  Every plugin: the engine, the installed ones (by package name), then the ones still to come.
-  One read of the installer's registry; a plugin that adds step types counts the workflows that
-  use them (one count each).
+  Every plugin: Automation's own two, then the installed ones (by package name). One read of the
+  installer's registry; a plugin that adds step types counts the workflows that use them (one
+  count each).
   """
   @spec list(String.t() | nil) :: [plugin()]
-  def list(site_id) do
-    installed = installed(site_id, nil)
-    ids = MapSet.new(installed, & &1.id)
-
-    [engine(site_id) | installed] ++ samples(ids)
-  end
+  def list(site_id), do: [engine(), levels() | installed(site_id, nil)]
 
   @doc """
-  The plugin `id` (its package name), or nil: the engine, an installed package or a plugin still
-  to come. It reads only that plugin (one count when it adds step or trigger types).
+  The plugin `id` (its package name), or nil: one of Automation's own or an installed package. It
+  reads only that plugin (one count when it adds step or trigger types).
   """
   @spec fetch(String.t(), String.t() | nil) :: plugin() | nil
-  def fetch(@core, site_id), do: engine(site_id)
-
   def fetch(id, site_id) do
-    case installed(site_id, id) do
-      [plugin] -> plugin
-      [] -> Enum.find(samples(MapSet.new()), &(&1.id == id))
+    case {id, Trust.plugin()} do
+      {@core, _levels} -> engine()
+      {levels, levels} -> levels()
+      _installed -> List.first(installed(site_id, id))
     end
-  end
-
-  defp samples(installed) do
-    for plugin <- Sample.plugins(),
-        not plugin.core?,
-        not MapSet.member?(installed, plugin.id),
-        do:
-          Map.merge(plugin, %{
-            sample?: true,
-            installer_off?: false,
-            hooks: [],
-            step_types: [],
-            trigger_types: [],
-            version: plugin[:version]
-          })
   end
 
   @doc """
@@ -174,11 +153,9 @@ defmodule MishkaAutomation.Settings.Installed do
       tone: :n,
       used: count,
       core?: false,
-      off?: false,
       page: :settings,
       gives: [{gettext("Step types"), Enum.join(keys, ", ")}],
       settings: [],
-      sample?: false,
       missing?: true,
       installer_off?: false,
       version: nil,
@@ -193,17 +170,12 @@ defmodule MishkaAutomation.Settings.Installed do
   page at a time, newest change first: those that hold one of its step or trigger types, or every
   one when its hooks run on every run. Each comes with `plugin_step_count` and
   `plugin_trigger_count`, its `step_count`, `shown_state` and `project_name` (and `site_name`
-  for every site). `q` keeps the ones
-  whose name holds every word of it; `page` is the page (from 1), `per` its size. A plugin still to
-  come is used by none. Two queries: the page and its count.
+  for every site). `q` keeps the ones whose name holds every word of it; `page` is the page (from
+  1), `per` its size. Two queries: the page and its count.
   """
   @spec used_by(plugin(), String.t() | nil, keyword()) ::
           {:ok, %{workflows: [struct()], count: non_neg_integer()}} | {:error, term()}
-  def used_by(plugin, site_id, opts \\ [])
-
-  def used_by(%{sample?: true}, _site_id, _opts), do: {:ok, %{workflows: [], count: 0}}
-
-  def used_by(plugin, site_id, opts) do
+  def used_by(plugin, site_id, opts \\ []) do
     per = Keyword.get(opts, :per, 20)
     page = max(Keyword.get(opts, :page, 1), 1)
 
@@ -257,7 +229,7 @@ defmodule MishkaAutomation.Settings.Installed do
   defp with_site(query, nil), do: Ash.Query.load(query, :site_name)
   defp with_site(query, _site_id), do: query
 
-  @doc "Whether `plugin` is on for `site_id`: the engine always; the installer's stop wins; one not installed never."
+  @doc "Whether `plugin` is on for `site_id`: Automation's own always; the installer's stop wins; one not installed never."
   @spec on?(plugin(), String.t() | nil) :: boolean()
   def on?(%{core?: true}, _site_id), do: true
   def on?(%{missing?: true}, _site_id), do: false
@@ -266,7 +238,7 @@ defmodule MishkaAutomation.Settings.Installed do
   def on?(plugin, site_id) do
     case Map.get(Store.map(@off, site_id), plugin.id) do
       off when is_boolean(off) -> not off
-      _unset -> not plugin.off?
+      _unset -> true
     end
   end
 
@@ -279,7 +251,7 @@ defmodule MishkaAutomation.Settings.Installed do
     for {id, true} <- Store.map(@off, site_id), into: MapSet.new(), do: id
   end
 
-  @doc "Switches the plugin `id` on or off for `site_id`, as `actor`; the engine is always on."
+  @doc "Switches the plugin `id` on or off for `site_id`, as `actor`; Automation's own are always on."
   @spec set(map(), String.t() | nil, String.t(), boolean()) :: {:ok, map()} | {:error, term()}
   def set(actor, site_id, id, on?) do
     case fetch(id, site_id) do
@@ -291,20 +263,62 @@ defmodule MishkaAutomation.Settings.Installed do
     end
   end
 
-  ## The engine
+  ## Automation's own
 
-  defp engine(_site_id) do
-    @core
-    |> Sample.plugin()
-    |> Map.merge(%{
-      sample?: false,
+  defp engine do
+    own(@core, gettext("The engine"),
+      adds: gettext("Workflows, runs, decisions, the core step types and triggers"),
+      icon: "flow",
+      tone: :l,
+      gives: [
+        {gettext("Step types"), labels(:step_types)},
+        {gettext("Triggers"), labels(:trigger_types)},
+        {gettext("Events it offers"), Enum.map_join(Plugins.kinds(), ", ", &Plugins.event/1)},
+        {gettext("Admin pages"),
+         gettext("Overview, Workflows, Runs, Decisions, Templates, Settings")}
+      ],
+      settings: []
+    )
+  end
+
+  defp levels do
+    own(Trust.plugin(), gettext("Autonomy levels"),
+      adds: gettext("Gates, the ledger and the blocklist"),
+      events: [Events.step_before_run()],
+      icon: "shield",
+      tone: :r,
+      gives: [
+        {gettext("Hooks"),
+         gettext("Level gate: may it run alone? (before), run by the engine of Automation")},
+        {gettext("Other"),
+         gettext("The ledger of every outside action, the list of actions that are never allowed")}
+      ],
+      settings: Trust.settings()
+    )
+  end
+
+  defp own(id, title, opts) do
+    %{
+      id: id,
+      title: title,
+      adds: Keyword.fetch!(opts, :adds),
+      events: Keyword.get(opts, :events, []),
+      icon: Keyword.fetch!(opts, :icon),
+      tone: Keyword.fetch!(opts, :tone),
+      used: :all,
+      core?: true,
+      page: :workflows,
+      gives: Keyword.fetch!(opts, :gives),
+      settings: Keyword.fetch!(opts, :settings),
       installer_off?: false,
       version: version(:mishka_automation),
       hooks: [],
       step_types: [],
       trigger_types: []
-    })
+    }
   end
+
+  defp labels(kind), do: Enum.map_join(Plugins.core(kind), ", ", & &1.info().label)
 
   ## What the installer holds
 
@@ -340,11 +354,9 @@ defmodule MishkaAutomation.Settings.Installed do
       tone: :b,
       used: used(events, step_types, trigger_types, site_id),
       core?: false,
-      off?: false,
-      page: :settings,
+      page: (Events.channels() in events && :channels) || :settings,
       gives: gives(hooks, step_types, trigger_types),
       settings: Map.get(declared, to_string(app), []),
-      sample?: false,
       installer_off?: Enum.all?(hooks, &(&1.status in [:stopped, :held])),
       version: version(app),
       step_types: step_types,
