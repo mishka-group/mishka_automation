@@ -362,6 +362,34 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
                |> Ash.Query.filter(name == "on-shop")
                |> Ash.read_one!(tenant: ctx.site.id, authorize?: false)
     end
+
+    # Escape keeps the focus in the box, and LiveView keeps a focused box's typed text, so the
+    # gervaz hook writes this label back as it closes the list without a pick.
+    test "its MCP box carries the picked label to put back when a list closes without a pick",
+         ctx do
+      mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      render_async(view)
+      picker = "[id^=search-select-hub-key-form][id$=-group]"
+      box = picker <> " input[role=combobox]"
+
+      view
+      |> element(picker)
+      |> render_hook("relation_select", %{
+        "filter" => "group",
+        "id" => "shop",
+        "label" => "Shop helper"
+      })
+
+      assert has_element?(view, box <> "[data-label='Shop helper']")
+
+      view |> element(picker) |> render_hook("relation_focus", %{"filter" => "group"})
+      view |> element(picker) |> render_hook("relation_close_dropdown", %{"filter" => "group"})
+
+      assert has_element?(view, box <> "[data-label='Shop helper'][value='Shop helper']")
+    end
   end
 
   describe "connect an agent" do
