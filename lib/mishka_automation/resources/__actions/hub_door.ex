@@ -6,6 +6,8 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   @moduledoc """
   The work of `MishkaAutomation.HubDoor`'s actions: each reads the caller from the action's
   context (`:hub_caller`) and asks `MishkaAutomation.Hub.Catalog` or `MishkaAutomation.Hub.Call`.
+  Each one counts against the caller's calls a minute (`MishkaAutomation.Hub.Call.room/2`), so a
+  client in a tight loop of `find_tools` is told to wait as one of `call_tool` is.
   Every answer is a map with a `"status"`: `ok`, `asked`, `done`, `refused` or `failed`.
   """
 
@@ -15,11 +17,33 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
 
+  @counted %{
+    find: "find_tools",
+    describe: "describe_tool",
+    status: "decision_status",
+    lua_docs: "lua_docs"
+  }
+
   @impl true
   def run(input, opts, context) do
     case caller(context) do
-      %Caller{} = caller -> {:ok, answer(opts[:op], caller, input.arguments)}
+      %Caller{} = caller -> {:ok, counted(opts[:op], caller, input.arguments)}
       nil -> {:error, Ash.Error.Forbidden.exception([])}
+    end
+  end
+
+  # Every fixed tool counts against the caller's calls a minute, so a loop of finds or looks
+  # waits like a loop of calls: `call_tool` and `lua_eval` count in the door itself.
+  defp counted(op, caller, arguments) do
+    case Map.fetch(@counted, op) do
+      {:ok, name} ->
+        case Call.room(caller, name) do
+          :ok -> answer(op, caller, arguments)
+          {:refused, reason} -> refused(reason)
+        end
+
+      :error ->
+        answer(op, caller, arguments)
     end
   end
 

@@ -171,6 +171,34 @@ defmodule MishkaAutomationWeb.HubServerTest do
     assert Ash.read!(Project, authorize?: false, tenant: ctx.site.id) == []
   end
 
+  test "every fixed tool counts against the key's calls a minute: a loop of finds or looks waits too",
+       ctx do
+    looping =
+      HubClient
+      |> Ash.Changeset.for_create(:issue, %{name: "loop", group: "dev", calls_a_minute: 3},
+        actor: ctx.staff,
+        tenant: ctx.site.id
+      )
+      |> Ash.create!()
+
+    for _find <- 1..3 do
+      assert %{"status" => "ok"} =
+               looping |> mcp(tool("find_tools", %{"text" => "project"})) |> answer()
+    end
+
+    for request <- [
+          tool("find_tools", %{"text" => "project"}),
+          tool("describe_tool", %{"name" => "hub_test:project:create"}),
+          tool("decision_status", %{"call" => Ecto.UUID.generate()}),
+          tool("lua_docs", %{})
+        ] do
+      assert %{"status" => "refused", "reason" => "slow_down", "wait_ms" => ms} =
+               looping |> mcp(request) |> answer()
+
+      assert ms in 1..60_000
+    end
+  end
+
   test "no key, a revoked key and a key of another group are 401 with the metadata's address",
        ctx do
     revoked =
