@@ -618,7 +618,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       </Components.drawer_section>
       <Components.drawer_note tone={:mute}>
         {gettext(
-          "The log keeps only short identifiers, never a title, a body or a secret. It is kept 30 days."
+          "The log keeps only short identifiers, never a title, a body or a secret. It is kept {$days} days.",
+          days: HubCall.keep_days()
         )}
       </Components.drawer_note>
       <.link

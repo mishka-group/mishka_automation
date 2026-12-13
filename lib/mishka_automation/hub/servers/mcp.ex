@@ -27,6 +27,9 @@ defmodule MishkaAutomation.Hub.Servers.Mcp do
   @max_tools 200
 
   @impl true
+  def limits, do: %{max_bytes: @max_bytes, max_tools: @max_tools}
+
+  @impl true
   def tools(server, auth) do
     with {:ok, conn} <- connect(server, auth),
          {:ok, tools} <- Client.list_tools(conn) do

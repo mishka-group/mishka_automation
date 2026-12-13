@@ -28,7 +28,10 @@ defmodule MishkaAutomation.Hub.ServerKind do
       "annotations"}], %{protocol_version: …}}`;
     * `call/4`: one tool by the server's own name, with its arguments:
       `{:ok, %{content: [...], structured_content: term, is_error: boolean}}`;
-    * `check/2`: whether it answers, `:ok`.
+    * `check/2`: whether it answers, `:ok`;
+    * `limits/0` (optional): what the kind itself never takes past, `%{max_bytes:, max_tools:}`
+      (the largest answer, the most tools it reads), each nil when it sets none; a server's page
+      shows them under Limits and safety.
 
   Each answers `{:error, reason}` when it fails; `MishkaAutomation.Hub.Servers.sentence/1` says the
   reason in words, and a kind's own reason may be a sentence already.
@@ -42,6 +45,8 @@ defmodule MishkaAutomation.Hub.ServerKind do
   @callback call(server :: struct(), auth(), name :: String.t(), arguments :: map()) ::
               {:ok, map()} | {:error, term()}
   @callback check(server :: struct(), auth()) :: :ok | {:error, term()}
+  @callback limits() :: %{max_bytes: pos_integer() | nil, max_tools: pos_integer() | nil}
+  @optional_callbacks limits: 0
 
   guardedstruct authorized_fields: true do
     field :key, String.t(),

@@ -44,7 +44,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Servers
-  alias MishkaAutomation.{HubCall, HubSignIn}
+  alias MishkaAutomation.{HubCall, HubServer, HubSignIn}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.ServerCells
@@ -233,7 +233,8 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       title={gettext("Health checks")}
       sub={
         gettext(
-          "The hub asks it every minute. {$count} misses in a row open the circuit breaker.",
+          ".input {$minutes :number}\n.match $minutes\none {{The hub asks it every minute. {$count} misses in a row open the circuit breaker.}}\n* {{The hub asks it every {$minutes} minutes. {$count} misses in a row open the circuit breaker.}}",
+          minutes: HubServer.check_minutes(),
           count: @server.stop_after
         )
       }
@@ -455,7 +456,10 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     <section class="rounded-2xl bg-[#17161a] px-5 py-[18px] text-white" data-testid="hub-server-calls">
       <h2 class="m-0 text-[13px] font-bold text-white">{gettext("Its calls, as they happen")}</h2>
       <p class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]">
-        {gettext("Every call to one of its tools, by an agent or a workflow. Kept 30 days.")}
+        {gettext(
+          "Every call to one of its tools, by an agent or a workflow. Kept {$days} days.",
+          days: HubCall.keep_days()
+        )}
       </p>
       <div class="mt-3">
         <.live_component
@@ -470,8 +474,25 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     """
   end
 
+  # What the server's kind never takes past, as rows; a limit its kind does not set is left out.
+  defp limit_rows(limits) do
+    [
+      limits.max_bytes &&
+        {gettext("Largest answer"),
+         gettext("{$count} MiB", count: div(limits.max_bytes, 1_048_576))},
+      limits.max_tools &&
+        {gettext("Most tools it reads"),
+         gettext(".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+           count: limits.max_tools
+         )}
+    ]
+    |> Enum.reject(&is_nil/1)
+  end
+
   @doc "The Limits and safety tab."
   def safety(assigns) do
+    assigns = assign(assigns, :kind_limits, limit_rows(Servers.limits(assigns.record)))
+
     ~H"""
     <section class={[card(), "flex flex-col gap-4 p-5"]} data-testid="hub-server-safety">
       <Components.drawer_section title={gettext("Limits")}>
@@ -479,8 +500,8 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
           {gettext("Calls a minute, for one caller"), to_string(@record.calls_a_minute)},
           {gettext("Give up after"), gettext("{$count} seconds", count: @record.give_up_after)},
           {gettext("Shorten an answer longer than"),
-           gettext("{$count} tokens", count: @record.shorten_after)},
-          {gettext("Largest answer"), gettext("4 MiB")}
+           gettext("{$count} tokens", count: @record.shorten_after)}
+          | @kind_limits
         ]} />
       </Components.drawer_section>
       <Components.drawer_section title={gettext("The circuit breaker")}>

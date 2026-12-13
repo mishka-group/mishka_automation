@@ -81,6 +81,7 @@ defmodule MishkaAutomation.HubServer do
   @setup [:name, :kind, :url, :auth, :key_header, :prefix, :group, :first_rule]
   @limits [:calls_a_minute, :give_up_after, :stop_after, :try_again_after, :shorten_after]
   @kept_checks 5
+  @check_minutes 1
 
   postgres do
     table "mishka_automation_hub_servers"
@@ -113,7 +114,7 @@ defmodule MishkaAutomation.HubServer do
               )
 
         queue(:automation)
-        scheduler_cron("* * * * *")
+        scheduler_cron("*/#{@check_minutes} * * * *")
         lock_for_update?(false)
         max_attempts(1)
 
@@ -603,6 +604,13 @@ defmodule MishkaAutomation.HubServer do
   @doc "How many health checks a server keeps."
   @spec kept_checks() :: pos_integer()
   def kept_checks, do: @kept_checks
+
+  @doc """
+  How many minutes apart the `:check` job asks every live server whether it answers: its cron is
+  built from it, and a server's page says it.
+  """
+  @spec check_minutes() :: pos_integer()
+  def check_minutes, do: @check_minutes
 
   @doc "What a server's health may be."
   @spec healths() :: [atom()]

@@ -19,7 +19,7 @@ defmodule MishkaAutomation.HubCall do
       or a page. That call is also the step's own run of the tool, so a tool's numbers and calls
       (`MishkaAutomation.Tools.Use`) count it there and leave this row out.
 
-  Kept 30 days (the `:forget` trigger, nightly). Every new row is announced on
+  Kept `keep_days/0` days (the `:forget` trigger, nightly). Every new row is announced on
   `automation:<site_id>:hub`.
 
   A person reads the calls of their own keys; the hub's manage area reads every call of its site;
@@ -42,6 +42,7 @@ defmodule MishkaAutomation.HubCall do
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @outcomes [:ok, :asked, :refused, :failed]
   @system [:log, :claim, :settle, :engine_read, :forget]
+  @keep_days 30
 
   postgres do
     table "mishka_automation_hub_calls"
@@ -68,7 +69,7 @@ defmodule MishkaAutomation.HubCall do
         action :forget
         read_action :engine_read
         use_tenant_from_record?(true)
-        where expr(inserted_at < ago(30, :day))
+        where expr(inserted_at < ago(^@keep_days, :day))
         queue(:automation)
         scheduler_cron("41 3 * * *")
         lock_for_update?(false)
@@ -122,7 +123,7 @@ defmodule MishkaAutomation.HubCall do
     end
 
     destroy :forget do
-      description "Forgets a call older than 30 days (`:forget`)."
+      description "Forgets a call older than `keep_days/0` days (`:forget`)."
     end
   end
 
@@ -216,6 +217,13 @@ defmodule MishkaAutomation.HubCall do
   @spec message(Ash.Notifier.Notification.t()) :: Ash.Notifier.Notification.t()
   def message(%{data: %__MODULE__{} = call} = notification),
     do: %{notification | data: %{call | pending: nil}, changeset: nil}
+
+  @doc """
+  How many days a call stays in the log: the `:forget` trigger forgets an older one each night,
+  and every page that says how long the log keeps a call reads it here.
+  """
+  @spec keep_days() :: pos_integer()
+  def keep_days, do: @keep_days
 
   @doc "What a call may end in."
   @spec outcomes() :: [atom()]

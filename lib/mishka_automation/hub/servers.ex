@@ -111,6 +111,20 @@ defmodule MishkaAutomation.Hub.Servers do
   @spec kind(String.t() | nil) :: ServerKind.t() | nil
   def kind(key), do: Enum.find(kinds(), &(&1.key == key))
 
+  @doc """
+  What the kind of `server` never takes past (`MishkaAutomation.Hub.ServerKind`'s `limits/0`):
+  `%{max_bytes:, max_tools:}`, each nil when its kind sets none or is not installed. No query.
+  """
+  @spec limits(map()) :: %{max_bytes: pos_integer() | nil, max_tools: pos_integer() | nil}
+  def limits(%{kind: key}) do
+    with %ServerKind{module: module} <- kind(key),
+         true <- function_exported?(module, :limits, 0) do
+      Map.merge(%{max_bytes: nil, max_tools: nil}, module.limits())
+    else
+      _none -> %{max_bytes: nil, max_tools: nil}
+    end
+  end
+
   @doc "The sign-in `key`, or nil."
   @spec auth(String.t() | nil) :: ServerAuth.t() | nil
   def auth(key), do: Enum.find(auths(), &(&1.key == key))

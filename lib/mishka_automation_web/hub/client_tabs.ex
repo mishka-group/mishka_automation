@@ -137,7 +137,11 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       },
       %{
         title: gettext("Every call is logged with its name"),
-        note: gettext("Kept 30 days, with inputs and answers"),
+        note:
+          gettext(
+            "Kept {$days} days, with short identifiers of what it asked and got, never a body or a secret",
+            days: HubCall.keep_days()
+          ),
         tone: :ok
       },
       %{
@@ -186,7 +190,9 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     <section class="rounded-2xl bg-[#17161a] px-5 py-[18px] text-white" data-testid="hub-client-calls">
       <h2 class="m-0 text-[13px] font-bold text-white">{gettext("Its calls, as they happen")}</h2>
       <p class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]">
-        {gettext("Kept 30 days. Press a line to see what it asked and how it ended.")}
+        {gettext("Kept {$days} days. Press a line to see what it asked and how it ended.",
+          days: HubCall.keep_days()
+        )}
       </p>
       <div class="mt-3">
         <.live_component
