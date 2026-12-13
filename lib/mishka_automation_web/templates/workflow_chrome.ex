@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
         ]}
       />
       <div
-        class="contents max-[640px]:-mx-1 max-[640px]:flex max-[640px]:w-full max-[640px]:gap-2 max-[640px]:overflow-x-auto max-[640px]:px-1 max-[640px]:pb-1 max-[640px]:[scrollbar-width:none]"
+        class="contents max-[640px]:-mx-1 max-[640px]:flex max-[640px]:w-full max-[640px]:gap-2 max-[640px]:overflow-x-auto max-[640px]:ps-1 max-[640px]:pe-7 max-[640px]:pb-1 max-[640px]:[scrollbar-width:none] max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]"
         data-testid="workflows-chips"
       >
         <button
@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowChrome do
           aria-pressed={to_string(@picked == to_string(state))}
           data-testid={"workflows-chip-#{state}"}
           class={[
-            "inline-flex flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[20px] border px-[11px] py-1 text-[10.5px] font-bold transition-[background] duration-150",
+            "inline-flex flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[20px] border px-[11px] py-1 text-[10.5px] font-bold transition-[background] duration-150 max-[640px]:min-h-11",
             chip_class(state, @picked == to_string(state))
           ]}
         >

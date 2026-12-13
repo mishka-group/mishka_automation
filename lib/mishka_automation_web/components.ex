@@ -939,7 +939,7 @@ defmodule MishkaAutomationWeb.Components do
     <div
       role="group"
       aria-label={@label}
-      class="flex w-fit max-w-full gap-[3px] overflow-x-auto rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+      class="flex w-fit max-w-full gap-[3px] overflow-x-auto rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px] [scrollbar-width:none] max-[640px]:pe-6 max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-22px),transparent)] [&::-webkit-scrollbar]:hidden"
       data-testid={@testid}
     >
       <button
@@ -951,7 +951,7 @@ defmodule MishkaAutomationWeb.Components do
         aria-pressed={to_string(on?(option, @value))}
         data-testid={"#{@testid}-#{option.value}"}
         class={[
-          "flex h-7 flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border-0 px-3 text-[11.5px] font-bold transition-[background] duration-150 max-[420px]:gap-1 max-[420px]:px-[7px]",
+          "flex h-7 flex-none cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[7px] border-0 px-3 text-[11.5px] font-bold transition-[background] duration-150 max-[640px]:h-11 max-[420px]:gap-1 max-[420px]:px-[7px]",
           on?(option, @value) && "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.08)]",
           !on?(option, @value) && "bg-transparent text-[#5c5a54]"
         ]}

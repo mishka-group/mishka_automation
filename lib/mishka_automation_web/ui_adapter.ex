@@ -321,7 +321,9 @@ defmodule MishkaAutomationWeb.UIAdapter do
   """
   def step_indicator(%{tabs: true} = assigns) do
     assigns
-    |> assign_new(:class, fn -> "flex gap-1 overflow-x-auto" end)
+    |> assign_new(:class, fn ->
+      "flex gap-1 overflow-x-auto max-[640px]:pe-6 max-[640px]:[mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]"
+    end)
     |> assign_new(:tab_class, fn ->
       [
         "inline-flex flex-none items-center gap-1.5 border-b-2 px-3 pt-[9px] pb-[10px] text-[12.5px] leading-[17px] font-semibold transition-colors max-[640px]:min-h-11",
@@ -333,11 +335,11 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   def step_indicator(assigns), do: super(assigns)
 
-  @field "w-full rounded-[11px] border border-[#e2e0d9] bg-white text-[13px] text-[#17161a] outline-none transition-shadow placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
-
   # The arrow of a select, drawn in two gradients so it takes no image: the filter bar's pick-a-person
   # and pick-a-project boxes are searchable, and read as the selects beside them.
   @chevron " pe-8 bg-[linear-gradient(45deg,transparent_50%,#8a877f_50%),linear-gradient(135deg,#8a877f_50%,transparent_50%)] bg-[position:calc(100%-17px)_18px,calc(100%-12px)_18px] bg-[size:5px_5px] bg-no-repeat"
+  @field "w-full rounded-[11px] border border-[#e2e0d9] bg-white text-[13px] text-[#17161a] outline-none transition-shadow placeholder:text-[#a8a5a0] focus:border-[#c3c1f0] focus:shadow-[0_0_0_3px_rgba(91,87,214,0.1)]"
+
   @doc """
   A text box in the design's field: 42px high on white, a warmer border and 13px padding. A search
   box keeps the stock look.
@@ -370,7 +372,8 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   @doc """
   A search-and-pick box of a form (a `:relation` field, "Give this card to someone else"'s "To") in
-  the design's field: 42px high on white, as a select. A filter bar's keeps the stock look.
+  the design's field: 42px high on white, as a select. A filter bar's is the stock box with a
+  select's arrow at its end, so it reads as the selects beside it.
   """
   def search_select(%{search: true} = assigns) do
     assigns
