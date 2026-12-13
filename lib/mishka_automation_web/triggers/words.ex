@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.Triggers.Words do
 
   alias MishkaAutomation.Plugins
   alias MishkaAutomation.Settings.Features
+  alias MishkaAutomationWeb.Design
   alias MishkaCmsCore.Localized
 
   @doc """
@@ -30,6 +31,29 @@ defmodule MishkaAutomationWeb.Triggers.Words do
           do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
 
     if Enum.any?(infos, &(&1.key == "chat")), do: kinds, else: with_chat_stand_in(kinds)
+  end
+
+  @doc """
+  The installed trigger types alone (`kinds/0` without the chat stand-in): what a page may offer
+  for a workflow to start from.
+  """
+  @spec installed_kinds() :: [map()]
+  def installed_kinds, do: Enum.reject(kinds(), & &1[:stand_in?])
+
+  @doc """
+  The "Starts from" filter's options of the Workflows list, `{label, stored value}` for each
+  installed trigger type. A workflow whose stored kind no plugin adds any more has no option.
+  """
+  @spec filter_options() :: [{String.t(), String.t()}]
+  def filter_options do
+    known = Design.trigger_kinds()
+
+    for kind <- installed_kinds() do
+      case Enum.find(known, &(Atom.to_string(&1) == kind.key)) do
+        nil -> {kind.label, kind.key}
+        atom -> {Design.trigger_option(atom), kind.key}
+      end
+    end
   end
 
   # TODO: drop the stand-in once the channels plugin registers its chat trigger type

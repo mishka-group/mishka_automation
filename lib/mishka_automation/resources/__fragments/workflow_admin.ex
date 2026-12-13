@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
   alias MishkaAutomationWeb.FormState
   alias MishkaAutomationWeb.Pickers
   alias MishkaAutomationWeb.Templates.WorkflowParts
+  alias MishkaAutomationWeb.Triggers.Words
 
   @square "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#ecebe6] bg-[#faf9f6] p-0 text-[#5c5a54] [&>.lbl]:sr-only"
   @square_danger "mk-b2 flex! h-[30px] w-[30px] flex-none items-center justify-center rounded-lg border border-[#f0dcd8] bg-[#fdf3f1] p-0 text-[#c0473d] [&>.lbl]:sr-only"
@@ -176,9 +177,7 @@ defmodule MishkaAutomation.Resources.Fragments.WorkflowAdmin do
         end
 
         filter :trigger, :select do
-          options fn ->
-            Enum.map(Design.trigger_kinds(), &{Design.trigger_option(&1), to_string(&1)})
-          end
+          options fn -> Words.filter_options() end
 
           apply fn query, value, _assigns -> Ash.Query.filter(query, trigger_kind == ^value) end
 

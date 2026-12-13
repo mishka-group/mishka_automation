@@ -242,6 +242,25 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   # The page's filter row is one form of the table's filters: a change in it is the page's "filter" event.
   defp filter_form(view), do: form(view, "#workflows-filters-form")
 
+  test "Starts from lists the installed trigger types only, never a chat no plugin adds", ctx do
+    workflow(ctx, "Publish a post")
+    view = open(ctx.conn)
+
+    offered =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=workflows-filter-trigger] select[name=trigger] option")
+      |> Enum.flat_map(&LazyHTML.attribute(&1, "value"))
+      |> Enum.reject(&(&1 == ""))
+
+    installed = :trigger_types |> MishkaAutomation.Plugins.infos() |> Enum.map(& &1.key)
+
+    assert Enum.sort(offered) == Enum.sort(installed)
+    refute "chat" in offered
+    refute render(view) =~ "A chat message"
+  end
+
   test "Level and Starts from are the table's selects and live in the address", ctx do
     workflow(ctx, "Publish a post")
     view = open(ctx.conn)
