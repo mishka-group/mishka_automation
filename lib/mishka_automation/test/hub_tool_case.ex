@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Test.HubToolCase do
     * a new tool (not an operation of `"agent:operations"`) builds into a hub tool and names an
       Ash resource and an action that exist;
     * facts about an operation name only what a plugin may add (`group`, `open_to`, `summary`,
-      `needs`); a new tool may also name `get_by`, `fixed` and `default`, and its `fixed` inputs
+      `needs`, and for a tool open to anyone `open_fields` and `open_args`, checked by
+      `MishkaAutomation.Test.HubOpenCase`); a new tool may also name `get_by`, `fixed` and `default`, and its `fixed` inputs
       are inputs of its action;
     * every `group` it names is a group of the hub (`MishkaAutomation.Hub.Catalog.groups/0`).
 
@@ -100,7 +101,7 @@ defmodule MishkaAutomation.Test.HubToolCase do
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Test.Factory
 
-  @facts [:name, :group, :open_to, :summary, :needs]
+  @facts [:name, :group, :open_to, :summary, :needs, :open_fields, :open_args]
   @own [:get_by, :fixed, :default]
 
   @doc false

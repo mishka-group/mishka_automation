@@ -17,6 +17,12 @@ defmodule MishkaAutomation.ToolChange do
   area. Taking a rule away loosens, so it needs a reason; a site's person never takes away All
   sites' rule.
 
+  `:hub_open` keeps a line of an open MCP's (#188 stage 7, ADR 0024): an MCP opened to anyone
+  (`:mcp_opened`, `tool` its `mcp:<key>`, written by `MishkaAutomation.Resources.Changes.HubMcpOpened`
+  in the MCP's own transaction), and a master's change of the sites opened to MCPs without sign-in
+  (`:open_sites`, `from` and `to` the counts) or of their ceilings (`:open_limits`), written by
+  `MishkaAutomation.Hub.OpenSwitch`. Only a master writes the last two.
+
   `:record` writes the change in the site's settings and keeps the line in one transaction
   (`MishkaAutomation.Settings.StandIns.tool_setting/3`,
   `MishkaAutomation.Resources.Changes.ToolChanged`): both are kept, or neither.
@@ -71,6 +77,7 @@ defmodule MishkaAutomation.ToolChange do
   agent_rules do
     rule :record, :person, line: "Let a tool run alone"
     rule :rule, :person, line: "Change what agents may do"
+    rule :hub_open, :person, line: "Open the hub to anyone"
   end
 
   actions do
@@ -128,6 +135,33 @@ defmodule MishkaAutomation.ToolChange do
       change relate_actor(:by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.HubRuleChanged
     end
+
+    create :hub_open do
+      description "Keeps a line of an open MCP's: one opened to anyone, or a master's change of the sites opened to MCPs without sign-in or of their ceilings."
+      accept [:tool, :kind, :from, :to, :reason]
+      validate one_of(:kind, [:mcp_opened, :open_sites, :open_limits])
+      change relate_actor(:by, allow_nil?: true)
+    end
+
+    create :open_sites do
+      description "A master names the sites that may have MCPs without sign-in, for every site, kept as one line of the activity log; a why is needed when a site is added."
+      accept [:reason]
+      argument :site_ids, {:array, :uuid}, allow_nil?: false, default: []
+      change set_attribute(:tool, "hub:open")
+      change set_attribute(:kind, :open_sites)
+      change relate_actor(:by, allow_nil?: true)
+      change {MishkaAutomation.Resources.Changes.HubOpenSwitched, kind: :open_sites}
+    end
+
+    create :open_limits do
+      description "A master sets the ceilings of the MCPs without sign-in (calls a minute), for every site, kept as one line of the activity log."
+      accept [:reason]
+      argument :limits, :map, allow_nil?: false
+      change set_attribute(:tool, "hub:open")
+      change set_attribute(:kind, :open_limits)
+      change relate_actor(:by, allow_nil?: true)
+      change {MishkaAutomation.Resources.Changes.HubOpenSwitched, kind: :open_limits}
+    end
   end
 
   policies do
@@ -141,6 +175,14 @@ defmodule MishkaAutomation.ToolChange do
 
     policy action(:rule) do
       authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action([:hub_open, :open_sites, :open_limits]) do
+      authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action([:hub_open, :open_sites, :open_limits]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
     end
 
     policy action_type(:read) do
@@ -168,7 +210,17 @@ defmodule MishkaAutomation.ToolChange do
     attribute :kind, :atom do
       allow_nil? false
       public? true
-      constraints one_of: [:policy, :off, :on, :rule_added, :rule_removed]
+
+      constraints one_of: [
+                    :policy,
+                    :off,
+                    :on,
+                    :rule_added,
+                    :rule_removed,
+                    :mcp_opened,
+                    :open_sites,
+                    :open_limits
+                  ]
     end
 
     attribute :from, :string do

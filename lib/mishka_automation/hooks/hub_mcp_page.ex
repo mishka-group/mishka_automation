@@ -15,7 +15,8 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
       on its list, with Add people and Take off the list, for an MCP of listed people; else who
       has a key or a sign-in on it), `keys` (30, "Keys and sign-ins", with New key and End it),
       `calls` (40) and `connect` (50, its address and each agent's setup,
-      `MishkaAutomationWeb.Hub.Connect`);
+      `MishkaAutomationWeb.Hub.Connect`); an MCP open to anyone (#188 stage 7) has no `people`
+      and no `keys` tab, and no `new_key`;
     * `:header_action`: `copy` (5, copied in the browser: the page draws it with
       `MishkaCmsCoreWeb.Live.Admin.LivePage.copy/2`), `edit` (10), `pause` (20) or `resume` (20), `remove` (30),
       each for the hub's manage area on a made MCP only (a built-in MCP is read only), and
@@ -68,6 +69,7 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
         label: gettext_noop("People"),
         order: 20,
         count: {__MODULE__, :people_count},
+        shown?: {__MODULE__, :keyed?},
         render: {McpTabs, :people}
       },
       %{
@@ -75,6 +77,7 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
         label: gettext_noop("Keys and sign-ins"),
         order: 30,
         count: {__MODULE__, :keys_count},
+        shown?: {__MODULE__, :keyed?},
         render: {McpTabs, :keys}
       },
       %{key: "calls", label: gettext_noop("Calls"), order: 40, render: {McpTabs, :calls}},
@@ -179,8 +182,17 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
   def paused?(%{record: %{built_in?: false, paused?: true}}), do: true
   def paused?(_context), do: false
 
-  @doc "Whether a key can be made on the page's MCP: it is on, and on one site."
+  @doc "Whether a key can be made on the page's MCP: it is on, on one site, and not open to anyone."
   @spec usable?(map()) :: boolean()
+  def usable?(%{record: %{access: :open}}), do: false
   def usable?(%{record: %{paused?: false, site_id: site_id}}) when is_binary(site_id), do: true
   def usable?(_context), do: false
+
+  @doc """
+  Whether the page's MCP has people and keys at all: an MCP open to anyone (#188 stage 7) has
+  neither, so it has no People and no Keys tab.
+  """
+  @spec keyed?(map()) :: boolean()
+  def keyed?(%{record: %{access: :open}}), do: false
+  def keyed?(_context), do: true
 end

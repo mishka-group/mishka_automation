@@ -96,3 +96,11 @@ defmodule MishkaAutomation.Test.Hooks.HubSink do
     {:reply, data}
   end
 end
+
+defmodule MishkaAutomation.Test.Hooks.HubAskingCheck do
+  @moduledoc "A `\"hub:checks\"` plugin that asks a person first for every call."
+  use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 55}
+
+  @impl true
+  def call(data), do: {:reply, %{data | ask: true}}
+end

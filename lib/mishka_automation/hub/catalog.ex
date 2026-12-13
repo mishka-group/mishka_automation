@@ -40,8 +40,20 @@ defmodule MishkaAutomation.Hub.Catalog do
       Catalog.for(%Caller{user: buyer, site_id: site.id, group: "account", read_only: true}, "account")
       #=> [%Hub.Tool{name: "shop.my_orders", open_to: :site_user, risk: :read}, ...]
 
+  ## Nobody
+
+  For nobody, a stranger on an open MCP (`MishkaAutomation.Hub.Caller`'s `open`, #188 stage 7,
+  ADR 0024), only the tools of the group that are open to anyone (`MishkaAutomation.Hub.Tool`),
+  whose application is on for the site, that the site did not turn off and whose verdict is
+  `:alone`, and only through a group whose access is open: a signed-in caller never reaches an
+  open MCP's tools, and nobody never reaches any other group. The outside servers are never read
+  for nobody, so the catalogue costs no query there.
+
   ## Telemetry
 
+    * `[:mishka_cms, :automation_hub, :tool, :dropped]` (`dropped_event/0`) for each declared tool
+      that did not build, with the metadata `:tool` and `:reason` (`:invalid`, or why it may not
+      be open to anyone: `MishkaAutomation.Hub.Tool.open_problem/1`).
     * `[:mishka_cms, :automation_hub, :catalog]` after each `for/2` (each group of `for_each/2`),
       `find/3` and `describe/3`,
       with the measurement `:count` (the tools it answered) and the metadata `:op` (`:for`,
@@ -59,13 +71,18 @@ defmodule MishkaAutomation.Hub.Catalog do
   alias MishkaInstaller.Event.Hook
 
   @event [:mishka_cms, :automation_hub, :catalog]
-  @facts [:group, :open_to, :summary, :needs]
+  @dropped [:mishka_cms, :automation_hub, :tool, :dropped]
+  @facts [:group, :open_to, :summary, :needs, :open_fields, :open_args]
   @own [:get_by, :fixed, :default]
   @found 20
 
   @doc "The telemetry event of the catalogue, see the moduledoc."
   @spec event() :: [atom()]
   def event, do: @event
+
+  @doc "The telemetry event of a declared tool that did not build, see the moduledoc."
+  @spec dropped_event() :: [atom()]
+  def dropped_event, do: @dropped
 
   @doc "Every tool of the hub, built, before any caller is asked about: by name."
   @spec tools() :: [Tool.t()]
@@ -293,7 +310,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   """
   @spec for_each(Caller.t(), [String.t()]) :: %{String.t() => [Tool.t()]}
   def for_each(%Caller{} = caller, keys) when is_list(keys) do
-    outside = if Caller.on_own_site?(caller), do: Servers.tools(caller), else: []
+    outside = outside(caller)
 
     Map.new(keys, fn key ->
       {key, caller |> offered(key, outside) |> told(:for, caller, key)}
@@ -368,21 +385,29 @@ defmodule MishkaAutomation.Hub.Catalog do
     Enum.filter(reachable, &(set |> Rules.verdict(&1, caller, group) |> Rules.open?()))
   end
 
+  # The tools of the caller's site's outside servers: none for nobody, who never reaches one.
+  defp outside(%Caller{open: true}), do: []
+
+  defp outside(caller),
+    do: if(Caller.on_own_site?(caller), do: Servers.tools(caller), else: [])
+
   # Every tool of the group the caller could use but for the hub's rules, with the rules and the
   # group they are judged by.
   defp reachable(caller, key, outside \\ nil) do
     with true <- Caller.on_own_site?(caller),
          %Group{} = group <- group_of_caller(caller, key),
-         true <- group.open_to == :site_user or Caller.staff?(caller) do
+         true <- Group.open?(group) == Caller.nobody?(caller),
+         true <- group.open_to in [:site_user, :anyone] or Caller.staff?(caller) do
       choices = %{
         off: StandIns.tools_off(caller.site_id),
         staff?: Caller.staff?(caller),
+        nobody?: Caller.nobody?(caller),
         installable: installable()
       }
 
       tools =
         Enum.filter(
-          tools() ++ (outside || Servers.tools(caller)),
+          tools() ++ (outside || outside(caller)),
           &reachable?(&1, group, caller, choices)
         )
 
@@ -397,12 +422,18 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp group_of_caller(%Caller{site_id: site_id}, key), do: group(site_id, key)
 
   defp reachable?(tool, group, caller, choices) do
-    Group.holds?(group, tool) and
-      (choices.staff? or tool.open_to == :site_user) and
+    Group.holds?(group, tool) and open_to?(tool.open_to, choices) and
       on_site?(tool.app, caller.site_id, choices.installable) and
       not MapSet.member?(choices.off, tool.name) and
       permitted?(tool, caller.user)
   end
+
+  # One ladder: staff reach every tool, a site user those open to site users or to anyone, nobody
+  # only those open to anyone.
+  defp open_to?(:anyone, _choices), do: true
+  defp open_to?(_open_to, %{nobody?: true}), do: false
+  defp open_to?(:site_user, _choices), do: true
+  defp open_to?(_staff, %{staff?: staff?}), do: staff?
 
   defp on_site?(nil, _site_id, _installable), do: true
   defp on_site?(:mishka_cms_core, _site_id, _installable), do: true
@@ -412,7 +443,11 @@ defmodule MishkaAutomation.Hub.Catalog do
       (Extensions.installed?(site_id, app) and Extensions.active?(site_id, app))
   end
 
-  defp permitted?(%Tool{needs: [], open_to: :site_user}, _user), do: true
+  defp permitted?(%Tool{needs: [], open_to: open_to}, _user)
+       when open_to in [:site_user, :anyone],
+       do: true
+
+  defp permitted?(%Tool{}, nil), do: false
 
   defp permitted?(%Tool{needs: []}, user),
     do: AccessPermissions.match?(user, %{}, permissions: ["admin:dashboard:*"])
@@ -460,7 +495,7 @@ defmodule MishkaAutomation.Hub.Catalog do
       group: key,
       site_id: caller.site_id,
       client_id: caller.client_id,
-      user_id: caller.user && caller.user.id
+      user_id: Caller.user_id(caller)
     })
 
     tools
@@ -524,17 +559,22 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp callable?(_resource, _action), do: false
 
   defp build(tool, facts) do
-    case tool |> Tool.fields() |> Map.merge(facts) |> Tool.builder() do
-      {:ok, built} ->
-        [built]
+    with {:ok, built} <- tool |> Tool.fields() |> Map.merge(facts) |> Tool.builder(),
+         :ok <- Tool.open_problem(built) do
+      [built]
+    else
+      {:error, errors} when is_list(errors) or is_map(errors) ->
+        drop(tool.name, :invalid, inspect(errors))
 
-      {:error, errors} ->
-        Logger.warning(
-          "[MishkaAutomation.Hub] the tool #{inspect(tool.name)} was dropped: #{inspect(errors)}"
-        )
-
-        []
+      {:error, reason} ->
+        drop(tool.name, reason, "it may not be open to anyone (#{inspect(reason)})")
     end
+  end
+
+  defp drop(name, reason, why) do
+    Logger.warning("[MishkaAutomation.Hub] the tool #{inspect(name)} was dropped: #{why}")
+    :telemetry.execute(@dropped, %{count: 1}, %{tool: name, reason: reason})
+    []
   end
 
   defp group_of(map) do

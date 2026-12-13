@@ -586,6 +586,8 @@ defmodule MishkaAutomation.Dev.Generator do
         reads_only: true,
         access: :staff,
         rules: [],
+        calls_a_minute: nil,
+        calls_a_minute_each: nil,
         site_id: nil
       )
     )

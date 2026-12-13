@@ -31,6 +31,15 @@ still decide everything else. A rule on an action no other policy covers would l
 action through for everyone, so the verifier refuses it
 (`MishkaAutomation.Hub.AgentRules.Verifier`).
 
+`open [...]` names the actions a stranger may call through an MCP open to anyone (#188 stage
+7, ADR 0024) and adds, before every other policy, the policy written by hand as:
+
+    policy {MishkaAutomation.Hub.Checks.Anyone, except: [:public_list, :public_get]} do
+      forbid_if always()
+    end
+
+It applies only to a call through an open MCP, so it never opens an action to anyone else.
+
 The hub reads a tool's rule from the compiled resource with
 `MishkaAutomation.Hub.AgentRules.Info.hub_rules/3`, no query.
 
@@ -63,11 +72,22 @@ agent_rules do
 end
 
 ```
+```
+agent_rules do
+  open [:public_list, :public_get]
+end
+
+```
 
 
 
 
 ---
+
+* `:open` (one or a list of `t:atom/0`) - The actions a stranger may call through an MCP open to anyone (#188 stage 7, ADR 0024).
+  With a list, a policy put before every other one forbids every other action of the
+  resource for a call through an open MCP (`MishkaAutomation.Hub.Checks.Anyone`), and the
+  hub drops a tool open to anyone of any other action. Empty: no such wall. The default value is `[]`.
 
 
 
@@ -128,6 +148,21 @@ end
 
 ```
 
+```
+agent_rules do
+  open [:public_list, :public_get]
+end
+
+```
+
+
+
+
+### Options
+
+| Name | Type | Default | Docs |
+|------|------|---------|------|
+| [`open`](#agent_rules-open){: #agent_rules-open } | `atom \| list(atom)` | `[]` | The actions a stranger may call through an MCP open to anyone (#188 stage 7, ADR 0024). With a list, a policy put before every other one forbids every other action of the resource for a call through an open MCP (`MishkaAutomation.Hub.Checks.Anyone`), and the hub drops a tool open to anyone of any other action. Empty: no such wall. |
 
 
 

@@ -45,6 +45,15 @@ defmodule MishkaAutomation.Hub.Rules do
   With no caller (the hub card, the Library on a site) the verdict is the site's, for staff and
   for an agent outside: rules of one MCP or one key hold only where that MCP or key is used.
 
+  ## Nobody (an open MCP)
+
+  For nobody, a stranger on an open MCP (#188 stage 7, ADR 0024), the hub adds one rule of its own
+  (source `:hub`, removed only by a change of the code): a tool not open to anyone
+  (`MishkaAutomation.Hub.Tool`'s `open_to`) is Never. And every cap but `:alone` hides a tool
+  there: nobody may answer a card for a stranger (`:ask`), and a stranger is told no person's line
+  (`:person`), so both read as `:never`. Rules scoped `who: :anyone` hold for nobody only; `:any`
+  and `:site_user` hold for nobody too. So the strictest still wins, and no rule can open a tool.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_hub, :rules, :read]` (`read_event/0`) after `of/1`, with the
@@ -186,7 +195,7 @@ defmodule MishkaAutomation.Hub.Rules do
   }
   @words %{
     cap: Rule.caps(),
-    who: [:any, :staff, :site_user],
+    who: [:any, :staff, :site_user, :anyone],
     via: [:any, :outside, :workflow]
   }
 
@@ -227,10 +236,25 @@ defmodule MishkaAutomation.Hub.Rules do
   def verdict(%__MODULE__{} = set, tool, asker, group \\ nil) do
     who = who(set, asker, group)
 
-    (set.rules ++ who.rules ++ ash(tool))
+    (set.rules ++ who.rules ++ ash(tool) ++ anyone(tool, who))
     |> Enum.flat_map(&capped(&1, tool, who))
     |> Enum.reduce(base(tool, set.policies), &stricter/2)
+    |> for_nobody(who)
   end
+
+  # The hub's own rule for nobody: only a tool open to anyone.
+  defp anyone(%{open_to: :anyone}, _who), do: []
+
+  defp anyone(tool, %{nobody?: true}),
+    do: [%Rule{tool: tool.name, cap: :never, risks: [], source: :hub}]
+
+  defp anyone(_tool, _who), do: []
+
+  # For nobody, every cap but `:alone` hides the tool.
+  defp for_nobody(%Rule{cap: cap} = verdict, %{nobody?: true}) when cap in [:ask, :person],
+    do: %{verdict | cap: :never}
+
+  defp for_nobody(verdict, _who), do: verdict
 
   @doc """
   Every rule of the site's set that covers `tool` (the settings', the plugins' and its action's,
@@ -317,6 +341,7 @@ defmodule MishkaAutomation.Hub.Rules do
       group: group && group.key,
       client_id: nil,
       staff?: true,
+      nobody?: false,
       via: :outside,
       rules: of_group(group)
     }
@@ -327,6 +352,7 @@ defmodule MishkaAutomation.Hub.Rules do
       group: nil,
       client_id: nil,
       staff?: staff?(actor),
+      nobody?: false,
       via: :workflow,
       rules: if(staff?(actor), do: [], else: [reads(:hub)])
     }
@@ -339,6 +365,7 @@ defmodule MishkaAutomation.Hub.Rules do
       group: (group && group.key) || caller.group,
       client_id: caller.client_id,
       staff?: Caller.staff?(caller),
+      nobody?: Caller.nobody?(caller),
       via: if(is_nil(caller.origin), do: :outside, else: :workflow),
       rules: of_caller(caller, group)
     }
@@ -365,15 +392,16 @@ defmodule MishkaAutomation.Hub.Rules do
   defp holds?(scope, who),
     do:
       same?(scope.site_id, who.site_id) and same?(scope.group, who.group) and
-        same?(scope.client_id, who.client_id) and person?(scope.who, who.staff?) and
+        same?(scope.client_id, who.client_id) and person?(scope.who, who) and
         scope.via in [:any, who.via]
 
   defp same?(nil, _value), do: true
   defp same?(wanted, value), do: wanted == value
 
-  defp person?(:any, _staff?), do: true
-  defp person?(:staff, staff?), do: staff?
-  defp person?(:site_user, staff?), do: not staff?
+  defp person?(:any, _who), do: true
+  defp person?(:staff, who), do: who.staff?
+  defp person?(:site_user, who), do: not who.staff?
+  defp person?(:anyone, who), do: who.nobody?
 
   defp base(%{locked?: true, default: default} = tool, _policies),
     do: %Rule{tool: tool.name, cap: default, source: :default}

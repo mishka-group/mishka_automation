@@ -1,0 +1,133 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubOpenPagesTest do
+  @moduledoc """
+  The hub pages of an MCP open to anyone (#188 stage 7): New MCP's fourth card is off with its
+  sentence on a site a master did not open; on an opened site the picker lists only tools open to
+  anyone and the MCP saves only with a why; its row says Open; its page has no People and no Keys
+  tab and no New key, and its Connect lines carry no key and parse.
+  """
+  use MishkaAutomation.Test.HubPageCase
+
+  @moduletag :capture_log
+
+  setup do
+    :ok = plug_in("hub:tools", MishkaAutomation.Test.Hooks.HubBoardTools)
+  end
+
+  import MishkaAutomation.Test.HubOpenCase, only: [open_site!: 2]
+
+  alias MishkaAutomation.HubMcp
+  alias MishkaAutomation.Test.Hub
+
+  defp open_new(view) do
+    view |> element("[data-testid=hub-mcp-new]") |> render_click()
+    render_async(view)
+    view
+  end
+
+  defp choose_open(view) do
+    view
+    |> form("[id^=hub-mcp-form] form")
+    |> render_change(%{"form" => %{"access" => "open"}})
+
+    view
+  end
+
+  defp open_mcp!(ctx) do
+    open_site!(ctx.site.id, ctx.master)
+
+    Hub.hub_mcp!(
+      key: "board",
+      name: "Board",
+      access: :open,
+      tools: ["board.notices"],
+      why: "Public notices",
+      actor: ctx.site_admin,
+      tenant: ctx.site.id
+    )
+  end
+
+  test "on a closed site the Open card is off with its sentence", ctx do
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    open_new(view)
+
+    assert has_element?(view, "input[value=open][disabled]")
+    assert render(view) =~ "A master has not opened this site to MCPs without sign-in."
+  end
+
+  test "on an opened site the picker lists only open tools, and it saves only with a why", ctx do
+    open_site!(ctx.site.id, ctx.master)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    view |> open_new() |> choose_open()
+
+    assert has_element?(view, "[data-testid=tools-pick-open-only]")
+    assert has_element?(view, "[data-testid=tools-pick-row][data-tool='board.notices']")
+    refute has_element?(view, "[data-testid=tools-pick-row][data-tool='board.all_notices']")
+    refute has_element?(view, "[data-testid=tools-pick-row][data-tool='workflows.read']")
+
+    view |> element("[data-testid=tools-pick-row][data-tool='board.notices']") |> render_click()
+
+    params = %{"name" => "Board", "key" => "board", "access" => "open", "reads_only" => "true"}
+    view |> form("[id^=hub-mcp-form] form") |> render_submit(%{"form" => params})
+    assert Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false) == []
+
+    view
+    |> form("[id^=hub-mcp-form] form")
+    |> render_submit(%{"form" => Map.put(params, "why", "Public notices")})
+
+    {to, _flash} = assert_redirect(view)
+    assert to =~ "/automation/hub/mcps/board"
+    assert [%HubMcp{access: :open}] = Ash.read!(HubMcp, tenant: ctx.site.id, authorize?: false)
+  end
+
+  test "its row says Open to anyone", ctx do
+    open_mcp!(ctx)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    assert has_element?(view, "[data-testid=hub-mcp-row][data-key=board]", "Open to anyone")
+  end
+
+  test "its page has no People, no Keys and no New key, and its lines carry no key", ctx do
+    open_mcp!(ctx)
+
+    for conn <- [ctx.site_admin_conn, ctx.master_conn] do
+      {:ok, view, _html} = open_hub(conn, :mcp, "board")
+      html = render(view)
+
+      assert has_element?(view, "[data-testid=record-tabs-tools]")
+      refute has_element?(view, "[data-testid=record-tabs-people]")
+      refute has_element?(view, "[data-testid=record-tabs-keys]")
+      refute has_element?(view, "[data-testid=hub-mcp-head-new_key]")
+      _html = html
+
+      {:ok, connect, _html} = open_hub(conn, :mcp, "board", tab: "connect")
+      lines = render(connect)
+
+      refute lines =~ "MISHKA_MCP_KEY"
+      refute lines =~ "Authorization"
+      refute has_element?(connect, "[data-testid=hub-mcp-connect-row][data-row=scope]")
+      assert has_element?(connect, "[data-testid=hub-connect][data-way=open]")
+    end
+  end
+
+  test "each agent's lines for an open MCP parse, with no header" do
+    setup = %{address: "https://example.test/mcp/board", name: "mishka-board", way: :open}
+
+    for agent <- MishkaAutomation.Hub.Connect.agents(),
+        block <- MishkaAutomation.Hub.Connect.lines(agent, setup) do
+      refute block.text =~ "Authorization"
+
+      if String.starts_with?(block.text, "{"), do: assert({:ok, _json} = Jason.decode(block.text))
+    end
+  end
+
+  test "a tool page says when its tool is open to anyone", ctx do
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "board.notices")
+    assert has_element?(view, "[data-testid=tool-hub-open-to-anyone]")
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "workflows.read")
+    refute has_element?(view, "[data-testid=tool-hub-open-to-anyone]")
+  end
+end

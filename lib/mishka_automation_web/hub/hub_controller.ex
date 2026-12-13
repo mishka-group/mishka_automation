@@ -22,7 +22,31 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   | `403` | an `Origin` that is not one of the site's own addresses |
   | `404` | no such group on this site (a paused MCP included), or the site has no hub (Automation not installed or switched off) |
   | `405` | `GET` or `DELETE`: the server keeps no stream and no session |
-  | `429` | too many failed sign-ins from this address; `retry-after` says how long |
+  | `429` | too many failed sign-ins from this address, or too many calls of an open MCP; `retry-after` says how long |
+
+  ## An open MCP
+
+  An MCP open to anyone (`access: :open`, #188 stage 7, ADR 0024) is served to nobody
+  (`MishkaAutomation.Hub.Open`), whatever `Authorization`, cookie or `mcp-session-id` the request
+  carries: none of them is read, so a master's key there gets a stranger's answer. In order, each
+  step refusing ends the request:
+
+    1. the site from the host, with the hub on: else `404`;
+    2. a request with no `Authorization` is counted by its address first, before anything is
+       read (`MishkaAutomation.Hub.OpenLimits.address_room/1`): else `429`;
+    3. the MCP by its key (the site's open index, no query), live, and the site still on the
+       master's list: else `404`, never `403`, so a stranger learns nothing;
+    4. `Origin`: none, or one of the site's own addresses: else `403`;
+    5. the MCP's five counters (`MishkaAutomation.Hub.OpenLimits.room/4`): else `429`;
+    6. `MishkaAutomation.Hub.Protocol.Open`: the body, the method and the tools.
+
+  No answer is ever `401`, and no answer carries `access-control-allow-origin`; the OAuth metadata
+  of an open address is `404`.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_hub, :open, :closed]` (`closed_event/0`) for a request to an open
+      MCP of a site a master closed, or whose hub is off, with the metadata `:site_id` and `:group`.
 
   `/.well-known/oauth-protected-resource/mcp` answers the resource's metadata (RFC 9728) that
   the `401` points to: one resource for the whole hub, `https://<site host>/mcp`, whose
@@ -34,7 +58,13 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   use Phoenix.Controller, formats: [:json]
 
   alias AshAuthentication.Oauth2Server.Metadata
-  alias MishkaAutomation.Hub.{Auth, Catalog, Group, OAuth, Protocol}
+  alias MishkaAutomation.Hub.{Auth, Catalog, Group, OAuth, Open, OpenLimits, OpenLog, Protocol}
+
+  @closed [:mishka_cms, :automation_hub, :open, :closed]
+
+  @doc "The telemetry event of a request to an open MCP that is closed, see the moduledoc."
+  @spec closed_event() :: [atom()]
+  def closed_event, do: @closed
 
   @doc """
   `POST /mcp/:group`: one MCP message, or a batch. The group is read once, on the request's site
@@ -42,20 +72,56 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   made), and handed on to the sign-in and the protocol.
   """
   def post(conn, %{"group" => path}) do
+    stranger? = Plug.Conn.get_req_header(conn, "authorization") == []
+
     with {:ok, site_id} <- site_of(conn),
+         :ok <- if(stranger?, do: OpenLimits.address_room(conn), else: :ok),
          %Group{} = group <- Catalog.at(site_id, path),
          :ok <- origin(conn) do
-      case Auth.caller(conn, group) do
-        {:ok, caller} -> Protocol.for(group).handle(conn, caller, group)
-        {:error, :closed} -> missing(conn)
-        {:error, :unauthorized} -> unauthorized(conn, group)
-        {:error, {:slow_down, ms}} -> slow_down(conn, ms)
+      case group do
+        %Group{access: :open} -> open(conn, site_id, group, stranger?)
+        %Group{} -> signed_in(conn, group)
       end
     else
       :missing -> missing(conn)
       nil -> missing(conn)
       :forbidden -> forbidden(conn)
+      {:slow, _counter, ms} -> too_many(conn, ms)
     end
+  end
+
+  defp signed_in(conn, group) do
+    case Auth.caller(conn, group) do
+      {:ok, caller} -> Protocol.for(group).handle(conn, caller, group)
+      {:error, :closed} -> missing(conn)
+      {:error, :unauthorized} -> unauthorized(conn, group)
+      {:error, {:slow_down, ms}} -> slow_down(conn, ms)
+    end
+  end
+
+  # An open MCP: nobody, whatever the request carries (see "An open MCP" in the moduledoc).
+  defp open(conn, site_id, group, counted?) do
+    with true <- (Auth.open?(site_id) and Open.site?(site_id)) || :closed,
+         :ok <- OpenLimits.room(conn, group, site_id, counted?) do
+      Protocol.Open.handle(conn, Open.caller(site_id, group), group)
+    else
+      :closed ->
+        :telemetry.execute(@closed, %{count: 1}, %{site_id: site_id, group: group.key})
+        missing(conn)
+
+      {:slow, _counter, ms} ->
+        OpenLog.note(%{site_id: site_id, group: group.key, mcp_id: group.mcp_id}, :slowed)
+        too_many(conn, ms)
+    end
+  end
+
+  defp too_many(conn, ms) do
+    new_conn =
+      conn
+      |> put_resp_header("retry-after", Integer.to_string(div(ms + 999, 1000)))
+      |> put_status(429)
+
+    json(new_conn, %{error: "Too many calls this minute. Wait and try again."})
   end
 
   @doc "`GET` and `DELETE /mcp/:group`: `405`, the server keeps no stream and no session."
@@ -133,6 +199,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   defp scopes(site_id, %{"group" => path}) do
     case Catalog.at(site_id, path) do
+      %Group{access: :open} -> :missing
       %Group{} = group -> {:ok, [OAuth.scope(group), OAuth.scope(group) <> ":write"]}
       nil -> :missing
     end

@@ -329,15 +329,23 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
     assigns =
       assigns
       |> assign(:address, address)
-      |> assign(:rows, [
-        {"address", gettext("Address"), address},
-        {"name", gettext("Name in a client"),
-         MishkaAutomation.Hub.Connect.client_name(view.path)},
-        {"scope", gettext("Sign-in scope"), "mcp:" <> view.key},
-        {"access", gettext("Who may use it"), access_words(view)},
-        {"sees", gettext("The agent sees"), sees(view)},
-        {"servers", gettext("Servers in it"), servers(view.tools)}
-      ])
+      |> assign(:ways, if(view.access == :open, do: [:open], else: [:browser, :key]))
+      |> assign(
+        :rows,
+        Enum.reject(
+          [
+            {"address", gettext("Address"), address},
+            {"name", gettext("Name in a client"),
+             MishkaAutomation.Hub.Connect.client_name(view.path)},
+            {"scope", gettext("Sign-in scope"), "mcp:" <> view.key},
+            {"access", gettext("Who may use it"), access_words(view)},
+            {"sees", gettext("The agent sees"), sees(view)},
+            {"servers", gettext("Servers in it"), servers(view.tools)}
+          ],
+          # An open MCP has no sign-in, so no scope.
+          &(view.access == :open and elem(&1, 0) == "scope")
+        )
+      )
 
     ~H"""
     <div class="flex flex-col gap-3.5" data-testid="hub-mcp-connect">
@@ -382,6 +390,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         id="hub-mcp-connect-lines"
         address={@address}
         path={@record.path}
+        ways={@ways}
         registration?={@context[:registration?] != false}
       />
     </div>
@@ -402,6 +411,12 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         )
     end
   end
+
+  defp access_words(%{access: :open}),
+    do:
+      gettext(
+        "Anyone, with no key and no sign-in: only the tools opened to anyone, read only, within its limits a minute."
+      )
 
   defp access_words(%{built_in?: true}),
     do: gettext("People who work in this site's admin, and masters.")

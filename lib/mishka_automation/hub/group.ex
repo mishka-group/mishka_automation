@@ -20,7 +20,8 @@ defmodule MishkaAutomation.Hub.Group do
     * `key`: lower-case words (small letters, digits, `_` and `-`), the group's name in a key
       and in a tool's `group`;
     * `path`: the last part of its address, the key unless set;
-    * `open_to`: `:staff`, or `:site_user` for a group a site may open to its users (#176);
+    * `open_to`: `:staff`, `:site_user` for a group a site may open to its users (#176), or
+      `:anyone` for an open MCP (#188 stage 7), which nobody signs in to;
     * `mode`: `:search` (the hub lists its fixed tools and the caller finds the rest) or `:full`
       (every tool listed, #185);
     * `holds`: `:all` (every tool), `:reads` (every tool that only reads), `:listed` (only
@@ -28,8 +29,11 @@ defmodule MishkaAutomation.Hub.Group do
       group) or `:picked` (only the tools named in `tools`, whatever group they name);
     * `tools`: the names of a `:picked` group's tools;
     * `access`: who may use a group an admin made (`MishkaAutomation.HubMcp`): `:staff`,
-      `:people` (its list) or `:everyone` of the site; nil for a group in code, which `open_to`
-      and the site's switches decide (`MishkaAutomation.Hub.Auth.may_use?/2`);
+      `:people` (its list), `:everyone` of the site or `:open` (anyone, with no sign-in,
+      `MishkaAutomation.Hub.Open`); nil for a group in code, which `open_to` and the site's
+      switches decide (`MishkaAutomation.Hub.Auth.may_use?/2`);
+    * `calls_a_minute` and `calls_a_minute_each`: an open MCP's own limits, of every address and
+      of one (`MishkaAutomation.Hub.OpenLimits`); nil for any other group;
     * `mcp_id`: the id of the `MishkaAutomation.HubMcp` row it was made from, nil for a group in
       code;
     * `reads_only`: `true` for a group that offers only the tools that read, whatever its tools
@@ -65,7 +69,10 @@ defmodule MishkaAutomation.Hub.Group do
       derives:
         "sanitize(trim, downcase) validate(optional=[string, max_len=40, regex=^[a-z0-9_-]+$])"
 
-    field :open_to, atom(), default: :staff, derives: "validate(enum=Atom[staff::site_user])"
+    field :open_to, atom(),
+      default: :staff,
+      derives: "validate(enum=Atom[staff::site_user::anyone])"
+
     field :mode, atom(), default: :search, derives: "validate(enum=Atom[search::full])"
 
     field :holds, atom(),
@@ -76,7 +83,11 @@ defmodule MishkaAutomation.Hub.Group do
     field :reads_only, boolean(), default: false, derives: "validate(boolean)"
     field :tools, list(String.t()), default: [], derives: "validate(list)"
 
-    field :access, atom(), derives: "validate(optional=[enum=Atom[staff::people::everyone]])"
+    field :access, atom(),
+      derives: "validate(optional=[enum=Atom[staff::people::everyone::open]])"
+
+    field :calls_a_minute, integer(), derives: "validate(optional=[integer])"
+    field :calls_a_minute_each, integer(), derives: "validate(optional=[integer])"
 
     field :mcp_id, String.t(), derives: "validate(optional=[string, uuid])"
     field :rules, list(struct()), default: [], derives: "validate(list)"
@@ -86,6 +97,11 @@ defmodule MishkaAutomation.Hub.Group do
   @spec address(t()) :: String.t()
   def address(%__MODULE__{path: path}) when is_binary(path) and path != "", do: path
   def address(%__MODULE__{key: key}), do: key
+
+  @doc "Whether `group` is an open MCP: anyone may call it, with no sign-in."
+  @spec open?(t()) :: boolean()
+  def open?(%__MODULE__{access: :open}), do: true
+  def open?(%__MODULE__{}), do: false
 
   @doc "Whether an admin made `group` on the hub page (`MishkaAutomation.HubMcp`), not code."
   @spec made?(t()) :: boolean()

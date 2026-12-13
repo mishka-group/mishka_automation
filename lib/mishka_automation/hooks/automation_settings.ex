@@ -15,8 +15,14 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   definition is never seeded, listed or drawn, so they are not drawn a second time on the CMS's
   settings page. Registered in `MishkaAutomation.Application`.
 
-  The hub's rules (`automation.hub.rules`, `MishkaAutomation.Hub.Rules.Kept`) take the hub's
-  manage area instead, a longer prefix of their own.
+  The hub's rules (`automation.hub.rules`, `MishkaAutomation.Hub.Rules.Kept`) and a site's open
+  index (`automation.hub.open_index`, `MishkaAutomation.Resources.Changes.HubOpenIndex`) take the
+  hub's manage area instead, a longer prefix of their own.
+
+  The sites a master opened to MCPs without sign-in (`MishkaAutomation.Hub.Open.sites_key/0`) and
+  their ceilings (`MishkaAutomation.Hub.OpenLimits.keys/0`) are a master's alone (scope
+  `:master`), not drawn on the CMS's settings page: a master keeps them on Automation's Settings
+  page, MCPs without sign-in (`MishkaAutomationWeb.Settings.OpenMcps`).
 
   It also declares the master-only list of the sites that may run workflows in memory
   (`MishkaAutomation.Memory.sites_key/0`, ADR 0017), each server's memory cap
@@ -57,7 +63,8 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         permission: @areas
       )
-      | [hub_rules(), memory_sites(), node_cap() | language_sites()]
+      | [hub_rules(), open_index(), open_sites(), memory_sites(), node_cap()] ++
+          open_ceilings() ++ language_sites()
     ]
   end
 
@@ -71,6 +78,54 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         permission: ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
       )
+
+  defp open_index,
+    do:
+      Settings.define(MishkaAutomation.Resources.Changes.HubOpenIndex.key(), :string,
+        match: :prefix,
+        category: "automation",
+        source: :plugin,
+        permission: ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+      )
+
+  defp open_sites do
+    Settings.define(MishkaAutomation.Hub.Open.sites_key(), :list,
+      default: [],
+      scope: :master,
+      category: "automation",
+      source: :plugin,
+      group: gettext_noop("MCPs without sign-in"),
+      validate: &site_ids?/1,
+      visible: false,
+      label: gettext_noop("Sites that may have MCPs without sign-in"),
+      description:
+        gettext_noop(
+          "Only on these sites may an admin make an MCP anyone can call with no key; empty: no site. Picked on Automation's Settings page, MCPs without sign-in."
+        )
+    )
+  end
+
+  defp open_ceilings do
+    most = MishkaAutomation.Hub.OpenLimits.most()
+
+    for {name, key} <- MishkaAutomation.Hub.OpenLimits.keys() do
+      Settings.define(key, :integer,
+        default: nil,
+        min: 1,
+        max: Map.fetch!(most, name),
+        scope: :master,
+        category: "automation",
+        source: :plugin,
+        group: gettext_noop("MCPs without sign-in"),
+        visible: false,
+        label: gettext_noop("A ceiling of the MCPs without sign-in"),
+        description:
+          gettext_noop(
+            "Calls a minute an open MCP may take; set by a master on Automation's Settings page, MCPs without sign-in."
+          )
+      )
+    end
+  end
 
   defp node_cap do
     Settings.define(MishkaAutomation.Memory.NodeCap.key(), :integer,

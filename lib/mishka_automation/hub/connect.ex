@@ -25,8 +25,9 @@ defmodule MishkaAutomation.Hub.Connect do
 
     * `address`: the full address of one MCP (`https://<site>/mcp/shop`);
     * `name`: the name an agent keeps it under (`mishka-shop`);
-    * `way`: `:browser` (the person signs in through the browser, OAuth) or `:key` (an access key
-      made on the dashboard);
+    * `way`: `:browser` (the person signs in through the browser, OAuth), `:key` (an access key
+      made on the dashboard) or `:open` (an MCP open to anyone, #188 stage 7: no key, no sign-in,
+      so no header and no login line);
     * `token`: the real key, only in the drawer that shows a new key once; nil everywhere else,
       where a line names the environment variable `MISHKA_MCP_KEY` instead (`key_variable/0`);
     * `registration?`: whether the site lets agents register themselves ("Agents may register
@@ -50,7 +51,7 @@ defmodule MishkaAutomation.Hub.Connect do
   @type setup :: %{
           required(:address) => String.t(),
           required(:name) => String.t(),
-          required(:way) => :browser | :key,
+          required(:way) => :browser | :key | :open,
           optional(:token) => String.t() | nil,
           optional(:registration?) => boolean()
         }

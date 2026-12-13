@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
   ## Test ids
 
   `tool-hub`, `tool-hub-group` (`data-key`), `tool-hub-none`, `tool-hub-number-<calls|answered|asked|refused>`,
-  `tool-hub-open`, `tool-hub-try`, and `hub-tool-wire` (`data-wire`, the name a client that lists every
+  `tool-hub-open`, `tool-hub-open-to-anyone` (the tool is open to anyone, #188 stage 7), `tool-hub-try`, and `hub-tool-wire` (`data-wire`, the name a client that lists every
   tool sees, `MishkaAutomationWeb.Hub.Cells.wire_name/1`).
   """
 
@@ -57,9 +57,23 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
     end)
   end
 
+  # Whether the catalogue declares the tool open to anyone (#188 stage 7); no query.
+  defp open?(%{name: name}) when is_binary(name),
+    do:
+      Enum.any?(
+        MishkaAutomation.Hub.Catalog.tools(),
+        &(&1.name == name and &1.open_to == :anyone)
+      )
+
+  defp open?(_record), do: false
+
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, all_sites?: is_nil(assigns.context[:site_id]))
+    assigns =
+      assign(assigns,
+        all_sites?: is_nil(assigns.context[:site_id]),
+        open?: open?(assigns.record)
+      )
 
     ~H"""
     <div data-testid="tool-hub">
@@ -93,6 +107,16 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
             {Facts.address(@origin, group.path)}
           </span>
           <MishkaAutomationWeb.Hub.Cells.master_site :if={@all_sites?} />
+        </div>
+
+        <div
+          :if={@open?}
+          class="mt-3 rounded-xl border border-[#f3e2b8] bg-[#fdf8ec] p-3 text-[12.5px] font-medium text-[#6f5410]"
+          data-testid="tool-hub-open-to-anyone"
+        >
+          {gettext(
+            "Open to anyone: an MCP with no sign-in may hold it, on a site a master opened. It then reads only what the site's public pages show."
+          )}
         </div>
 
         <MishkaAutomationWeb.Hub.Cells.wire_name

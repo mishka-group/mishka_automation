@@ -11,13 +11,18 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
 
     * `holds: :picked` with its `tools`, `reads_only`, `rules` and `access` as the row says,
       `mcp_id` its id;
-    * `open_to`: `:staff` for an MCP of staff, `:site_user` for one of its people or everyone;
+    * `open_to`: `:staff` for an MCP of staff, `:site_user` for one of its people or everyone,
+      `:anyone` for one open to anyone (#188 stage 7), with its two limits;
     * `mode`: `:full` for 50 tools or fewer, else `:search` (`MishkaAutomation.HubMcp.mode/1`).
 
   Asked with no site (`site_id: nil`) it adds nothing. Asked with `only` (one key or address), it
   reads nothing when a group before it already answers that word, so a request on `/mcp/content`
   reads no more than before; otherwise it reads the site's one row of that key, by its unique
   index. With no `only` it reads the site's live rows in one query. A paused MCP is not added.
+
+  An MCP open to anyone is answered from the site's open index in the settings memory
+  (`MishkaAutomation.Resources.Changes.HubOpenIndex`) when `only` names it: a stranger's call
+  reads no row of it.
 
   ## Telemetry
 
@@ -31,9 +36,22 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
   require Logger
 
   alias MishkaAutomation.HubMcp
+  alias MishkaAutomation.Resources.Changes.HubOpenIndex
+  alias MishkaCmsCore.Settings
 
   @event [:mishka_cms, :automation_hub, :made_groups]
-  @fields [:id, :key, :name, :summary, :tools, :reads_only, :access, :rules]
+  @fields [
+    :id,
+    :key,
+    :name,
+    :summary,
+    :tools,
+    :reads_only,
+    :access,
+    :rules,
+    :calls_a_minute,
+    :calls_a_minute_each
+  ]
 
   @doc "The telemetry event of each read, see the moduledoc."
   @spec event() :: [atom()]
@@ -44,9 +62,10 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       when is_list(groups) and is_binary(site_id) do
     only = Map.get(data, :only)
 
-    case answered?(groups, only) do
-      true -> {:reply, data}
-      false -> {:reply, %{data | groups: groups ++ made(site_id, only)}}
+    case {answered?(groups, only), indexed(site_id, only)} do
+      {true, _indexed} -> {:reply, data}
+      {false, %{} = open} -> {:reply, %{data | groups: groups ++ [open]}}
+      {false, nil} -> {:reply, %{data | groups: groups ++ made(site_id, only)}}
     end
   end
 
@@ -64,12 +83,47 @@ defmodule MishkaAutomation.Hooks.HubMadeGroups do
       holds: :picked,
       tools: tools,
       mode: HubMcp.mode(tools),
-      reads_only: mcp.reads_only,
+      reads_only: mcp.reads_only or mcp.access == :open,
       rules: mcp.rules,
       access: mcp.access,
-      open_to: if(mcp.access == :staff, do: :staff, else: :site_user),
-      mcp_id: mcp.id
+      open_to: open_to(mcp.access),
+      mcp_id: mcp.id,
+      calls_a_minute: mcp.calls_a_minute,
+      calls_a_minute_each: mcp.calls_a_minute_each
     }
+  end
+
+  defp open_to(:staff), do: :staff
+  defp open_to(:open), do: :anyone
+  defp open_to(_people_or_everyone), do: :site_user
+
+  # An open MCP of the asked key, from the site's open index: no query.
+  defp indexed(_site_id, nil), do: nil
+
+  defp indexed(site_id, only) do
+    case Settings.get_own(HubOpenIndex.key(), nil, site_id) do
+      %{^only => %{"id" => id, "tools" => tools} = entry} when is_list(tools) ->
+        tools = Enum.uniq(tools)
+
+        %{
+          key: only,
+          label: entry["name"] || only,
+          summary: entry["summary"],
+          holds: :picked,
+          tools: tools,
+          mode: HubMcp.mode(tools),
+          reads_only: true,
+          rules: entry["rules"] || [],
+          access: :open,
+          open_to: :anyone,
+          mcp_id: id,
+          calls_a_minute: entry["calls_a_minute"],
+          calls_a_minute_each: entry["calls_a_minute_each"]
+        }
+
+      _none ->
+        nil
+    end
   end
 
   defp answered?(_groups, nil), do: false

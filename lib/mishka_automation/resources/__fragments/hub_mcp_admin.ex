@@ -22,8 +22,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
   New MCP runs `:master_add` for a master on All sites (who picks the site) and `:add` for everyone
   else; Edit runs `:master_edit` or `:edit`. Its fields: the site, a name, the address (only when
   it is made: it never changes), what it is for, the tools (searched and ticked,
-  `MishkaAutomationWeb.Templates.ToolsPick`), Read only, who may use it (three cards) and, for
-  "Only the people I list", the people (the site's own, found by name or address,
+  `MishkaAutomationWeb.Templates.ToolsPick`), Read only, who may use it (four cards: the fourth,
+  Anyone, off on a site a master did not open, #188 stage 7; with it, a why and the two limits a
+  minute, and the picker lists only tools open to anyone) and, for "Only the people I list", the
+  people (the site's own, found by name or address,
   `MishkaAutomationWeb.PersonSearch`).
 
   ## Live
@@ -105,7 +107,19 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
 
       groups do
         group :mcp do
-          fields [:site_id, :name, :key, :summary, :tools, :reads_only, :access, :people]
+          fields [
+            :site_id,
+            :name,
+            :key,
+            :summary,
+            :access,
+            :why,
+            :calls_a_minute_each,
+            :calls_a_minute,
+            :tools,
+            :reads_only,
+            :people
+          ]
 
           ui do
             columns 2
@@ -201,7 +215,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
         field :access, :choice_cards do
           required true
           default "staff"
-          options &McpWindow.access_options/0
+          options &McpWindow.access_options/1
 
           ui do
             span 2
@@ -213,6 +227,48 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
                 "Every call still runs as one person, with that person's own permissions, read again on every call."
               )
             end
+          end
+        end
+
+        field :why, :textarea do
+          virtual true
+          max_length 200
+          visible &McpWindow.open?/1
+
+          ui do
+            span 2
+            rows 2
+            label fn -> dgettext("mishka_gervaz", "Why anyone may call it") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "The docs and the blog are public pages")
+            end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Needed to open it. Kept on the activity log, and its keys are revoked: an open MCP takes none."
+              )
+            end
+          end
+        end
+
+        field :calls_a_minute_each, :number do
+          visible &McpWindow.open?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Calls a minute of one address") end
+            placeholder "20"
+            description &McpWindow.limits_text/1
+          end
+        end
+
+        field :calls_a_minute, :number do
+          visible &McpWindow.open?/1
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Calls a minute of every address") end
+            placeholder "120"
           end
         end
 
@@ -285,6 +341,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
             :tools,
             :reads_only,
             :access,
+            :calls_a_minute,
+            :calls_a_minute_each,
             :paused_at,
             :inserted_at
           ]

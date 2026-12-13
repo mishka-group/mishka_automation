@@ -68,6 +68,25 @@ defmodule MishkaAutomation.Hub.Call do
     7. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
        row is written; what it answers is not read.
 
+  ## Nobody (an open MCP)
+
+  A caller with nobody (`MishkaAutomation.Hub.Caller`'s `open`, #188 stage 7, ADR 0024) passes the
+  same steps, with these differences:
+
+    * step 1 counts nothing here: the HTTP door counted the request against the open MCP's five
+      counters before it was read (`MishkaAutomation.Hub.OpenLimits`);
+    * step 2 finds only the tools open to anyone that run alone (`MishkaAutomation.Hub.Catalog`);
+      any other name, a change, a staff tool, an Ask first tool, `decision_status`, `lua_docs` and
+      `lua_eval` included, is `{:refused, :not_found}`;
+    * step 4: a check that asks (`ask: true`) is a refusal, `{:refused, {:check, …}}`: nobody can
+      answer a card for a stranger;
+    * step 5 cannot happen;
+    * step 6 runs the read with `actor: nil` through `MishkaAutomation.Hub.Open.run/3`: the
+      arguments cut to what the tool opened (`MishkaAutomation.Hub.Open.arguments/2`), a time
+      limit, each record cut to its open fields;
+    * the log is counts, not a row a call (`MishkaAutomation.Hub.OpenLog`), and the sinks are not
+      handed them.
+
   ## A dry run
 
   `dry_run/3` (One tool's "Dry run", #182) passes steps 1 to 4 as a call does, so a dry run is
@@ -103,7 +122,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Caller, Catalog, DryRun, Tool}
+  alias MishkaAutomation.Hub.{Caller, Catalog, DryRun, Open, OpenLog, Tool}
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
@@ -254,6 +273,8 @@ defmodule MishkaAutomation.Hub.Call do
   script calls passes `run/3`, so a script of 200 calls counts 201.
   """
   @spec room(Caller.t(), String.t()) :: :ok | {:refused, {:slow_down, pos_integer()}}
+  def room(%Caller{open: true}, _name), do: :ok
+
   def room(%Caller{} = caller, name) do
     key = "hub:calls:#{caller.client_id || caller.user.id}"
     limit = min(caller.calls_a_minute, SiteLimits.hub_calls(caller.site_id))
@@ -304,7 +325,7 @@ defmodule MishkaAutomation.Hub.Call do
         :telemetry.execute(@capped, %{count: 1}, %{
           site_id: caller.site_id,
           client_id: caller.client_id,
-          user_id: caller.user.id,
+          user_id: Caller.user_id(caller),
           tool: name,
           cap: verdict.cap,
           source: source
@@ -336,10 +357,19 @@ defmodule MishkaAutomation.Hub.Call do
 
     case Hook.call(Events.hub_checks(), data) do
       %{refused: sentence} when is_binary(sentence) -> {:refused, {:check, sentence}}
+      %{ask: true} when caller.open -> {:refused, {:check, nobody_asks()}}
       %{ask: true} -> {:ok, true}
       _passed -> {:ok, ask?}
     end
   end
+
+  defp nobody_asks,
+    do:
+      plain(
+        "default",
+        gettext_noop("This tool asks a person first, which an MCP open to anyone cannot do."),
+        []
+      )
 
   defp ask(caller, tool, args, verdict) do
     if verdict.cap == :ask, do: capped(caller, tool.name, verdict)
@@ -420,6 +450,13 @@ defmodule MishkaAutomation.Hub.Call do
       authorize?: false
     )
     |> Ash.create()
+  end
+
+  defp ran(%Caller{open: true} = caller, tool, args, started, _approved?) do
+    cut = Open.arguments(tool, args)
+    {outcome, answer, kept} = Open.run(caller, tool, cut)
+    log(caller, tool.name, outcome, %{args: cut, answer: kept, started: started})
+    answer
   end
 
   defp ran(caller, tool, args, started, approved?) do
@@ -597,7 +634,7 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp mine(%{client_id: client_id, user_id: user_id} = call, caller)
-       when client_id == caller.client_id and user_id == caller.user.id,
+       when client_id == caller.client_id and user_id == caller.user.id and not caller.open,
        do: {:ok, call}
 
   defp mine(_call, _caller), do: :error
@@ -671,11 +708,25 @@ defmodule MishkaAutomation.Hub.Call do
   scalar values are kept), `:answer` (redacted), `:card_id` and `:pending`; the row keeps the run
   of a caller that is a workflow's step (`run_id`, from its `origin`).
   """
-  @spec log(Caller.t(), String.t(), atom(), map()) :: {:ok, struct()} | {:error, term()}
+  @spec log(Caller.t(), String.t(), atom(), map()) ::
+          {:ok, struct() | nil} | {:error, term()}
+  def log(%Caller{open: true, tool_group: %{mcp_id: mcp_id}} = caller, name, outcome, facts)
+      when is_binary(mcp_id) do
+    OpenLog.note(
+      %{site_id: caller.site_id, group: caller.group, mcp_id: mcp_id},
+      outcome,
+      %{tool: name, reason: Map.get(facts, :reason), args: Map.get(facts, :args, %{})}
+    )
+
+    {:ok, nil}
+  end
+
+  def log(%Caller{open: true}, _name, _outcome, _facts), do: {:ok, nil}
+
   def log(%Caller{} = caller, name, outcome, facts) do
     written(caller.site_id, %{
       client_id: caller.client_id,
-      user_id: caller.user.id,
+      user_id: Caller.user_id(caller),
       group: caller.group,
       tool: String.slice(name, 0, 160),
       outcome: outcome,
@@ -800,7 +851,7 @@ defmodule MishkaAutomation.Hub.Call do
     do: %{
       site_id: caller.site_id,
       client_id: caller.client_id,
-      user_id: caller.user.id,
+      user_id: Caller.user_id(caller),
       group: caller.group,
       tool: name
     }

@@ -39,6 +39,18 @@ defmodule MishkaAutomation.Hub.AgentRules.Info do
         do: {resource, rule}
   end
 
+  @doc """
+  The actions of `resource` a stranger may call through an open MCP (`open [...]`), or nil when
+  it names none, so any read the hub allows may be opened.
+  """
+  @spec open(module()) :: [atom()] | nil
+  def open(resource) do
+    case Code.ensure_loaded?(resource) and function_exported?(resource, :spark_dsl_config, 0) do
+      true -> Spark.Dsl.Extension.get_persisted(resource, :mishka_automation_open_actions, nil)
+      false -> nil
+    end
+  end
+
   defp by_action(resource) do
     case Code.ensure_loaded?(resource) and function_exported?(resource, :spark_dsl_config, 0) do
       true -> Spark.Dsl.Extension.get_persisted(resource, :mishka_automation_agent_rules, %{})

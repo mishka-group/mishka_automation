@@ -1,0 +1,553 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.OpenMcpTest do
+  @moduledoc """
+  An MCP open to anyone (#188 stage 7, ADR 0024) behind the HTTP door: the catalogue gives nobody
+  only the tools an extension opened, the rules never open one, the door reads only published
+  records and only their open fields with `actor: nil`, an open MCP is made only as the plan's
+  locks allow, and its calls are counted, not written one a call.
+  """
+  # The tools are plugins on global events, and the settings memory is the node's.
+  use MishkaAutomation.Test.Case, async: false
+  # The board's plugin opens four tools the hub drops, with a warning each time it builds.
+  @moduletag :capture_log
+  use ExUnitProperties
+  use MishkaAutomation.Test.HubOpenCase
+
+  import ExUnit.CaptureLog
+  import MishkaAutomation.Test.Hub
+
+  require Ash.Query
+
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Open, OpenLimits, OpenLog, Rule, Rules}
+  alias MishkaAutomation.{HubCall, HubClient, ToolChange}
+  alias MishkaAutomation.Resources.Changes.{HubMcpOpened, HubOpenIndex}
+  alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubRefusingCheck}
+  alias MishkaAutomation.Test.HubBoard.Notice
+  alias MishkaCmsCore.Install.Extensions
+
+  @manage "admin:dashboard:automation:hub:manage"
+  @keys "admin:dashboard:automation:hub:keys"
+  @open ["board.notices", "board.notice"]
+
+  setup do
+    :ok = plug_in("hub:tools", HubBoardTools)
+    site = create_site!()
+    other = create_site!()
+
+    for %{id: id} <- [site, other],
+        do: :ok = Extensions.mark_installed!(id, :mishka_automation, "0.0.1")
+
+    master = create_user_with_permissions!(["*"], [])
+    admin = create_user_with_permissions!([@manage, @keys], site_id: site.id)
+    open_site!(site.id, master)
+
+    mcp =
+      hub_mcp!(
+        key: "board",
+        access: :open,
+        tools: @open,
+        why: "The board is public",
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{site: site, other: other, master: master, admin: admin, mcp: mcp}
+  end
+
+  defp notice!(site_id, attrs \\ %{}) do
+    n = System.unique_integer([:positive])
+
+    Notice
+    |> Ash.Changeset.for_create(
+      :seed,
+      Map.merge(
+        %{
+          site_id: site_id,
+          title: "Notice #{n}",
+          slug: "notice-#{n}",
+          body: "Read me",
+          secret: "the secret #{n}"
+        },
+        attrs
+      ),
+      tenant: site_id
+    )
+    |> Ash.create!(authorize?: false)
+  end
+
+  defp nobody(ctx), do: anyone(ctx.site.id, "board")
+
+  describe "the catalogue" do
+    test "drops each tool opened that may not be, saying why" do
+      handler = attach_dropped()
+
+      log = capture_log(fn -> Catalog.tools() end)
+
+      reasons = collect_dropped(handler)
+      assert reasons["board.hide"] == :not_a_read
+      assert reasons["board.mine"] == :needs_actor
+      assert reasons["board.everything"] == :not_open_here
+      assert reasons["board.no_fields"] == :no_fields
+      assert reasons["board.unknown_field"] == {:field, :nope}
+      assert log =~ "board.mine"
+
+      names = Enum.map(Catalog.tools(), & &1.name)
+      assert "board.notices" in names and "board.all_notices" in names
+      refute "board.hide" in names or "board.mine" in names
+    end
+
+    test "nobody finds only the open tools, the three fixed ones beside them, and no query is made",
+         ctx do
+      nobody = nobody(ctx)
+      {tools, read} = MishkaAutomation.Test.Case.queries(fn -> Catalog.for(nobody, "board") end)
+
+      assert tools |> Enum.map(& &1.name) |> Enum.sort() == Enum.sort(@open)
+      assert read == []
+    end
+
+    test "a staff tool, a change, the Ask and Lua tools are not found for nobody", ctx do
+      nobody = nobody(ctx)
+
+      for name <- ["board.all_notices", "board.hide", "decision_status", "lua_eval", "lua_docs"],
+          do: refute_open(nobody, name)
+    end
+
+    test "a signed-in person never uses an open MCP, and nobody never uses any other", ctx do
+      group = Catalog.group(ctx.site.id, "board")
+      {:ok, admin} = Caller.builder(%{user: ctx.admin, site_id: ctx.site.id, group: "board"})
+
+      refute Auth.may_use?(admin, group)
+      assert Catalog.for(admin, "board") == []
+
+      staff = hub_mcp!(key: "desk", tools: @open, actor: ctx.admin, tenant: ctx.site.id)
+      desk = Catalog.group(ctx.site.id, staff.key)
+      assert Catalog.for(Open.caller(ctx.site.id, desk), "desk") == []
+    end
+
+    test "nobody of another site reads only that site's notices, whatever group it holds", ctx do
+      mine = notice!(ctx.site.id)
+      theirs = notice!(ctx.other.id)
+      group = Catalog.group(ctx.site.id, "board")
+      elsewhere = Open.caller(ctx.other.id, group)
+
+      ids = elsewhere |> assert_open_answers("board.notices") |> Enum.map(& &1["id"])
+      assert theirs.id in ids
+      refute mine.id in ids
+    end
+
+    test "the contract refuses a plugin that opens a change or a read of the actor's own" do
+      assert_raise ExUnit.AssertionError, ~r/board.hide may not be open to anyone/, fn ->
+        MishkaAutomation.Test.HubOpenCase.check!(HubBoardTools)
+      end
+
+      assert :ok =
+               MishkaAutomation.Test.HubOpenCase.check!(MishkaAutomation.Test.Hooks.HubOpenOnly)
+    end
+  end
+
+  describe "the rules" do
+    test "a rule that asks or wants a person hides an open tool from nobody", ctx do
+      nobody = nobody(ctx)
+      tool = assert_open(nobody, "board.notices")
+      group = Catalog.group(ctx.site.id, "board")
+
+      for cap <- [:ask, :person, :never] do
+        {:ok, rule} = Rule.builder(%{tool: "board.*", cap: cap, scope: %{who: :anyone}})
+        set = %Rules{site_id: ctx.site.id, rules: [rule]}
+        assert Rules.verdict(set, tool, nobody, group).cap == :never
+      end
+    end
+
+    test "a rule scoped to anyone holds for nobody only", ctx do
+      nobody = nobody(ctx)
+      tool = assert_open(nobody, "board.notices")
+      group = Catalog.group(ctx.site.id, "board")
+      {:ok, rule} = Rule.builder(%{tool: "board.notices", cap: :never, scope: %{who: :anyone}})
+      set = %Rules{site_id: ctx.site.id, rules: [rule]}
+      {:ok, admin} = Caller.builder(%{user: ctx.admin, site_id: ctx.site.id, group: "board"})
+
+      assert Rules.verdict(set, tool, nobody, group).cap == :never
+      assert Rules.verdict(set, tool, admin, group).cap == :alone
+    end
+
+    property "no rule ever gives nobody a tool that is not open to anyone", ctx do
+      nobody = nobody(ctx)
+      group = Catalog.group(ctx.site.id, "board")
+      closed = Enum.find(Catalog.tools(), &(&1.name == "board.all_notices"))
+
+      check all(
+              cap <- member_of([:alone, :ask, :person, :never, :read_only]),
+              who <- member_of([:any, :staff, :site_user, :anyone]),
+              pattern <- member_of(["*", "board.*", "board.all_notices"]),
+              max_runs: 60
+            ) do
+        {:ok, rule} = Rule.builder(%{tool: pattern, cap: cap, scope: %{who: who}})
+        set = %Rules{site_id: ctx.site.id, rules: [rule]}
+        assert Rules.verdict(set, closed, nobody, group).cap == :never
+      end
+    end
+  end
+
+  describe "a call" do
+    test "reads only published notices of its own site, only their open fields", ctx do
+      shown = notice!(ctx.site.id)
+      hidden = notice!(ctx.site.id, %{published: false})
+      elsewhere = notice!(ctx.other.id)
+      nobody = nobody(ctx)
+
+      records = assert_open_answers(nobody, "board.notices")
+      ids = Enum.map(records, & &1["id"])
+
+      assert shown.id in ids
+      refute hidden.id in ids or elsewhere.id in ids
+      Enum.each(records, &assert_only_fields(&1, nobody, "board.notices"))
+      refute Enum.any?(records, &Map.has_key?(&1, "secret"))
+    end
+
+    test "only the inputs it opened reach the action, and a limit stays at twenty", ctx do
+      for _n <- 1..25, do: notice!(ctx.site.id)
+      fr = notice!(ctx.site.id, %{language: "fr"})
+      nobody = nobody(ctx)
+
+      records = assert_open_answers(nobody, "board.notices", %{"limit" => 500})
+      assert length(records) == 20
+
+      [only] =
+        assert_open_answers(nobody, "board.notices", %{
+          "input" => %{"language" => "fr", "published" => false, "author_id" => ctx.admin.id}
+        })
+
+      assert only["id"] == fr.id
+
+      assert Open.arguments(assert_open(nobody, "board.notices"), %{
+               "input" => %{"language" => "fr", "secret" => "x"},
+               "filter" => %{"published" => false},
+               "offset" => 9000
+             }) == %{"input" => %{"language" => "fr"}, "limit" => 20, "offset" => 500}
+    end
+
+    test "one notice by its slug, never an unpublished one", ctx do
+      shown = notice!(ctx.site.id)
+      hidden = notice!(ctx.site.id, %{published: false})
+      nobody = nobody(ctx)
+
+      assert [%{"id" => id} = record] =
+               assert_open_answers(nobody, "board.notice", %{"input" => %{"slug" => shown.slug}})
+
+      assert id == shown.id
+      assert_only_fields(record, nobody, "board.notice")
+
+      assert {:failed, _sentence} =
+               MishkaAutomation.Hub.Call.run(nobody, "board.notice", %{
+                 "input" => %{"slug" => hidden.slug}
+               })
+    end
+
+    test "a check that asks a person first is a refusal for nobody", ctx do
+      :ok = plug_in("hub:checks", MishkaAutomation.Test.Hooks.HubAskingCheck)
+
+      assert {:refused, {:check, _sentence}} =
+               MishkaAutomation.Hub.Call.run(nobody(ctx), "board.notices", %{})
+    end
+
+    test "a refusing check refuses nobody too", ctx do
+      :ok = plug_in("hub:checks", HubRefusingCheck)
+
+      assert {:refused, {:check, _sentence}} =
+               MishkaAutomation.Hub.Call.run(nobody(ctx), "board.notices", %{
+                 "input" => %{"name" => "blocked"}
+               })
+    end
+  end
+
+  describe "open [...] in agent_rules" do
+    test "forbids a stranger every other action, even one a bypass opens, when the hub is skipped",
+         ctx do
+      notice = notice!(ctx.site.id)
+      open = %{shared: %{hub: Open.shared(nobody(ctx))}}
+
+      assert {:ok, [_one]} =
+               Ash.read(Notice, action: :everything, actor: nil, tenant: ctx.site.id)
+
+      assert {:ok, []} =
+               Ash.read(Notice,
+                 action: :everything,
+                 actor: nil,
+                 tenant: ctx.site.id,
+                 context: open
+               )
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               Ash.read(Notice,
+                 action: :everything,
+                 actor: nil,
+                 tenant: ctx.site.id,
+                 context: open,
+                 authorize_with: :error
+               )
+
+      assert {:ok, [found]} =
+               Ash.read(Notice,
+                 action: :public_list,
+                 actor: nil,
+                 tenant: ctx.site.id,
+                 context: open
+               )
+
+      assert found.id == notice.id
+      assert MishkaAutomation.Hub.AgentRules.Info.open(Notice) == [:public_list, :public_get]
+    end
+  end
+
+  describe "making an open MCP" do
+    test "is refused on a site a master did not open", ctx do
+      admin = create_user_with_permissions!([@manage], site_id: ctx.other.id)
+
+      assert {:error, error} =
+               MishkaAutomation.HubMcp
+               |> Ash.Changeset.for_create(
+                 :add,
+                 %{key: "open", name: "Open", tools: @open, access: :open, why: "Public"},
+                 actor: admin,
+                 tenant: ctx.other.id
+               )
+               |> Ash.create()
+
+      assert Exception.message(error) =~ "has not opened this site"
+    end
+
+    test "is refused with a tool not open to anyone, a change, people or no why", ctx do
+      add = fn attrs ->
+        MishkaAutomation.HubMcp
+        |> Ash.Changeset.for_create(
+          :add,
+          Map.merge(
+            %{
+              key: "o#{System.unique_integer([:positive])}",
+              name: "Open",
+              access: :open,
+              why: "Public",
+              tools: @open
+            },
+            attrs
+          ),
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+        |> Ash.create()
+      end
+
+      assert {:error, _staff_tool} = add.(%{tools: ["board.all_notices"]})
+      assert {:error, _writes} = add.(%{reads_only: false})
+      assert {:error, _people} = add.(%{people: [ctx.admin.id]})
+      assert {:error, _no_why} = add.(%{why: nil})
+
+      assert {:error, _over} =
+               add.(%{calls_a_minute_each: OpenLimits.ceilings(ctx.site.id).each_most + 1})
+
+      assert {:ok, _made} = add.(%{})
+    end
+
+    test "opening one revokes its keys and keeps one line of who and why", ctx do
+      staff = hub_mcp!(key: "desk", tools: @open, actor: ctx.admin, tenant: ctx.site.id)
+      key = hub_key!(group: "desk", actor: ctx.admin, tenant: ctx.site.id)
+      ref = :telemetry_test.attach_event_handlers(self(), [HubMcpOpened.event()])
+
+      staff
+      |> Ash.Changeset.for_update(:edit, %{access: :open, why: "Public notices"},
+        actor: ctx.admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.update!()
+
+      assert_receive {[:mishka_cms, :automation_hub, :open, :opened], ^ref, %{revoked: 1}, _meta}
+      revoked = Ash.get!(HubClient, key.id, authorize?: false, tenant: ctx.site.id)
+      assert revoked.revoked_at
+
+      assert [%ToolChange{kind: :mcp_opened, reason: "Public notices"}] =
+               ToolChange
+               |> Ash.Query.filter(tool == "mcp:desk")
+               |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "takes no key", ctx do
+      assert_raise Ash.Error.Invalid, ~r/takes no key/, fn ->
+        hub_key!(group: "board", actor: ctx.admin, tenant: ctx.site.id)
+      end
+    end
+
+    test "the open index follows the rows: a pause takes it out at once", ctx do
+      assert Map.keys(MishkaCmsCore.Settings.get_own(HubOpenIndex.key(), %{}, ctx.site.id)) == [
+               "board"
+             ]
+
+      assert {:ok, index} = HubOpenIndex.index(ctx.site.id)
+      assert Map.keys(index) == ["board"]
+
+      ctx.mcp
+      |> Ash.Changeset.for_update(:pause, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      assert MishkaCmsCore.Settings.get_own(HubOpenIndex.key(), %{}, ctx.site.id) == %{}
+      assert Catalog.group(ctx.site.id, "board") == nil
+    end
+
+    test "a stranger's call reads no row of the MCP", ctx do
+      {group, read} =
+        MishkaAutomation.Test.Case.queries(fn -> Catalog.group(ctx.site.id, "board") end)
+
+      assert group.access == :open
+      refute "mishka_automation_hub_mcps" in read
+    end
+  end
+
+  describe "the master's switch" do
+    test "only a master opens or closes a site, each change one line of the activity log", ctx do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.open_hub_sites([ctx.other.id], "Mine", actor: ctx.admin)
+
+      refute Open.site?(ctx.other.id)
+
+      assert {:error, _no_why} =
+               MishkaAutomation.open_hub_sites([ctx.site.id, ctx.other.id], nil,
+                 actor: ctx.master
+               )
+
+      assert {:ok, line} =
+               MishkaAutomation.open_hub_sites([ctx.site.id, ctx.other.id], "Its docs are public",
+                 actor: ctx.master
+               )
+
+      assert line.kind == :open_sites and Open.site?(ctx.other.id)
+
+      assert {:ok, _closed} =
+               MishkaAutomation.open_hub_sites([ctx.site.id], nil, actor: ctx.master)
+
+      refute Open.site?(ctx.other.id)
+
+      entry = MishkaAutomation.Activity.ToolChanges.entry_from_row(row(line))
+
+      assert entry.severity == :warn
+      assert entry.message =~ "without sign-in"
+    end
+
+    test "only a master sets the ceilings, each within its most", ctx do
+      assert {:error, %Ash.Error.Forbidden{}} =
+               MishkaAutomation.set_hub_open_limits(%{each_most: 10}, "Less", actor: ctx.admin)
+
+      assert {:error, _too_big} =
+               MishkaAutomation.set_hub_open_limits(%{each_most: 10_000_000}, "More",
+                 actor: ctx.master
+               )
+
+      assert {:ok, _line} =
+               MishkaAutomation.set_hub_open_limits(%{each_most: 10}, "Less", actor: ctx.master)
+
+      assert OpenLimits.ceilings(ctx.site.id).each_most == 10
+
+      assert {:ok, _line} = MishkaAutomation.set_hub_open_limits(%{}, "Back", actor: ctx.master)
+      assert OpenLimits.ceilings(ctx.site.id).each_most == OpenLimits.shipped().each_most
+    end
+  end
+
+  defp row(line),
+    do: %{
+      "action" => "tool_" <> Atom.to_string(line.kind),
+      "event_id" => line.id,
+      "source_id" => line.tool,
+      "payload" => %{
+        "tool" => line.tool,
+        "from" => line.from,
+        "to" => line.to,
+        "reason" => line.reason
+      }
+    }
+
+  describe "the log" do
+    test "five hundred calls in a minute are one row, with their counts", ctx do
+      mcp = %{site_id: ctx.site.id, group: "board", mcp_id: ctx.mcp.id}
+      minute = OpenLog.minute()
+
+      for _n <- 1..500, do: OpenLog.note(mcp, :ok, %{}, at: minute)
+      assert Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id) == []
+
+      ref = :telemetry_test.attach_event_handlers(self(), [OpenLog.flushed_event()])
+      OpenLog.note(mcp, :ok, %{}, at: minute + 1)
+      assert_receive {_event, ^ref, _measurements, _meta}
+
+      assert [%HubCall{tool: "open", client_id: nil, user_id: nil, args: args}] =
+               Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+
+      assert args["ok"] == 500
+    end
+
+    test "a quiet MCP's last minute is written by the minute's job, reading no row", ctx do
+      mcp = %{site_id: ctx.site.id, group: "board", mcp_id: ctx.mcp.id}
+      for _n <- 1..3, do: OpenLog.note(mcp, :ok, %{}, at: OpenLog.minute() - 1)
+
+      {result, read} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          MishkaAutomation.HubCall
+          |> Ash.ActionInput.for_action(:flush_open, %{})
+          |> Ash.run_action(authorize?: false)
+        end)
+
+      assert {:ok, looked} = result
+      assert looked >= 1
+      refute "mishka_automation_hub_mcps" in read
+
+      assert [%HubCall{tool: "open", args: %{"ok" => 3}}] =
+               Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+    end
+
+    test "a refused call writes its own row once a minute, with no address", ctx do
+      mcp = %{site_id: ctx.site.id, group: "board", mcp_id: ctx.mcp.id}
+      minute = OpenLog.minute()
+
+      for _n <- 1..30,
+          do: OpenLog.note(mcp, :refused, %{tool: "board.hide", reason: "not_found"}, at: minute)
+
+      assert [%HubCall{outcome: :refused} = row] =
+               Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+
+      refute inspect(row) =~ "127.0.0.1"
+    end
+
+    test "an address's hash is another the next day" do
+      today = Date.utc_today()
+      hash = OpenLimits.address_hash("203.0.113.9", today)
+
+      assert hash == OpenLimits.address_hash("203.0.113.9", today)
+      refute hash == OpenLimits.address_hash("203.0.113.9", Date.add(today, 1))
+      refute hash =~ "203"
+    end
+  end
+
+  defp attach_dropped do
+    ref = make_ref()
+    me = self()
+
+    :telemetry.attach(
+      {__MODULE__, ref},
+      Catalog.dropped_event(),
+      fn _event, _measurements, meta, _config -> send(me, {:dropped, ref, meta}) end,
+      nil
+    )
+
+    ref
+  end
+
+  defp collect_dropped(ref, found \\ %{}) do
+    receive do
+      {:dropped, ^ref, %{tool: tool, reason: reason}} ->
+        collect_dropped(ref, Map.put(found, tool, reason))
+    after
+      0 ->
+        :telemetry.detach({__MODULE__, ref})
+        found
+    end
+  end
+end

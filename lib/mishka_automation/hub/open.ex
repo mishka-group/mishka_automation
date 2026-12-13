@@ -1,0 +1,279 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Open do
+  @moduledoc """
+  An open MCP (#188 stage 7, ADR 0024): an MCP a site made with `access: :open`, which anyone may
+  call with no key and no sign-in. Its caller is nobody (`MishkaAutomation.Hub.Caller`, `open:
+  true`, no user), and a call runs only when four locks all say yes; none of them can loosen
+  another:
+
+    1. **The tool's owner declared it**: `open_to: :anyone` on its `"hub:tools"` declaration, with
+       the fields a stranger may read (`MishkaAutomation.Hub.Tool.open_problem/1`).
+    2. **A master opened the site**: the site is on `sites_key/0`, a list only a master keeps
+       (Settings, MCPs without sign-in). No site unless a master adds it.
+    3. **An admin of that site picked the tool** into an MCP whose access is open, and the hub's
+       rules still say `:alone` for nobody (`MishkaAutomation.Hub.Rules`: any other cap hides it).
+    4. **The Ash action's own policy lets nobody in**: `run/3` runs the read with authorization
+       on, `actor: nil`, the site of the request's host as the tenant, and
+       `context.shared.hub.open` set, so a check can tell it apart
+       (`MishkaAutomation.Hub.Checks.Anyone`). This is the wall; the three above are only what is
+       offered.
+
+  ## What a stranger sends and gets
+
+  `arguments/2` cuts a call's arguments to the tool's `open_args` under `"input"`, `"limit"` (at
+  most #{20}) and `"offset"` (at most #{500}), and its `get_by` fields for a read of one record:
+  `filter`, `sort`, `load` and `result_type` never reach the action. `run/3` reads with a time
+  limit of #{5} seconds and cuts each record to its id and the tool's `open_fields`, after Ash's
+  own field policies; an answer over #{64} KB is cut to fewer records, with `"more": true`.
+  Ash AI hands no time limit on to a read (ADR 0024), so an open read runs as an Ash read of its
+  own here, never through `AshAi.Tools.execute/4`.
+
+  ## Telemetry
+
+  The door's span (`MishkaAutomation.Hub.Call.event/0`) carries `open: true`, with no client and
+  no person; the counters and the minute rows are `MishkaAutomation.Hub.OpenLimits` and
+  `MishkaAutomation.Hub.OpenLog`.
+  """
+
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias Ash.Resource.Info
+  alias MishkaAutomation.Hub.{Caller, Group, Tool}
+  alias MishkaCmsCore.Settings
+
+  @sites "automation.hub.open_sites"
+  @timeout 5_000
+  @limit 20
+  @deepest 500
+  @biggest 65_536
+
+  @doc "The settings key of the sites a master opened to MCPs without sign-in: a list of site ids."
+  @spec sites_key() :: String.t()
+  def sites_key, do: @sites
+
+  @doc "The sites a master opened to MCPs without sign-in, by id. No query: the settings memory."
+  @spec sites() :: [String.t()]
+  def sites, do: @sites |> Settings.get([]) |> List.wrap() |> Enum.filter(&is_binary/1)
+
+  @doc "Whether a master opened `site_id` to MCPs without sign-in. No query."
+  @spec site?(String.t() | nil) :: boolean()
+  def site?(site_id) when is_binary(site_id), do: site_id in sites()
+  def site?(_site_id), do: false
+
+  @doc "The most records an open read hands back in one call."
+  @spec limit() :: pos_integer()
+  def limit, do: @limit
+
+  @doc "The furthest an open read may page (`offset`)."
+  @spec deepest() :: pos_integer()
+  def deepest, do: @deepest
+
+  @doc "The longest an open read may take, in milliseconds."
+  @spec timeout() :: pos_integer()
+  def timeout, do: @timeout
+
+  @doc "The biggest answer an open read hands back, in bytes."
+  @spec biggest() :: pos_integer()
+  def biggest, do: @biggest
+
+  @doc """
+  Nobody, the caller of an open MCP `group` on `site_id`: no user, no client, read only, never
+  staff (`MishkaAutomation.Hub.Caller`).
+  """
+  @spec caller(String.t(), Group.t()) :: Caller.t()
+  def caller(site_id, %Group{} = group) do
+    {:ok, caller} =
+      Caller.builder(%{
+        user: nil,
+        open: true,
+        site_id: site_id,
+        group: group.key,
+        tool_group: group,
+        read_only: true
+      })
+
+    caller
+  end
+
+  @doc """
+  The arguments of a stranger's call of `tool`, cut to what it may send (see the moduledoc):
+  `"input"` holds only the tool's `open_args`, `"limit"` and `"offset"` are kept within their
+  bounds, and the tool's `get_by` fields stay beside `"input"`. Everything else is dropped. The
+  tool's fixed inputs (`fixed`) are put over what was sent, as for any caller.
+
+      Open.arguments(tool, %{"input" => %{"language" => "en", "status" => "draft"},
+                             "filter" => %{"status" => "draft"}, "limit" => 500})
+      #=> %{"input" => %{"language" => "en"}, "limit" => 20, "offset" => 0}
+  """
+  @spec arguments(Tool.t(), map()) :: map()
+  def arguments(%Tool{} = tool, args) when is_map(args) do
+    allowed = Enum.map(tool.open_args, &Atom.to_string/1)
+
+    input =
+      case args["input"] do
+        %{} = input -> Map.take(input, allowed)
+        _none -> %{}
+      end
+
+    found = Map.take(args, Enum.map(tool.get_by, &Atom.to_string/1))
+
+    cut =
+      Map.merge(found, %{
+        "input" => input,
+        "limit" => bounded(args["limit"], @limit, @limit),
+        "offset" => bounded(args["offset"], 0, @deepest)
+      })
+
+    Tool.args(tool, cut)
+  end
+
+  defp bounded(value, _default, most) when is_integer(value) and value >= 0, do: min(value, most)
+  defp bounded(_value, default, _most), do: default
+
+  @doc """
+  Runs the open `tool` for the nobody `caller` with `args` (already cut by `arguments/2`), see the
+  moduledoc: `{outcome, answer, kept}` as the door logs it, the answer `{:ok, map}` or
+  `{:failed, sentence}`.
+  """
+  @spec run(Caller.t(), Tool.t(), map()) ::
+          {:ok, {:ok, map()}, map()} | {:failed, {:failed, String.t()}, map()}
+  def run(%Caller{open: true} = caller, %Tool{open_to: :anyone} = tool, args) do
+    {selected, loaded} = fields(tool)
+
+    query =
+      tool.resource
+      |> Ash.Query.new()
+      |> Ash.Query.select(selected)
+      |> Ash.Query.load(loaded)
+      |> Ash.Query.for_read(tool.action, args["input"] || %{},
+        actor: nil,
+        tenant: caller.site_id,
+        authorize?: true,
+        context: %{shared: %{hub: shared(caller)}}
+      )
+
+    read(query, tool, args)
+  end
+
+  def run(_caller, _tool, _args), do: {:failed, {:failed, could_not()}, %{}}
+
+  @doc "What `context.shared.hub` holds for nobody: `open: true`, no client, read only."
+  @spec shared(Caller.t()) :: map()
+  def shared(%Caller{} = caller),
+    do: %{
+      open: true,
+      client_id: nil,
+      client_name: nil,
+      group: caller.group,
+      read_only: true,
+      approved: false
+    }
+
+  defp fields(tool) do
+    {attributes, others} =
+      Enum.split_with(tool.open_fields, &Info.attribute(tool.resource, &1))
+
+    keys = Info.primary_key(tool.resource)
+    {Enum.uniq(keys ++ attributes), others}
+  end
+
+  defp read(query, %Tool{get_by: []} = tool, args) do
+    case Info.action(tool.resource, tool.action) do
+      %{get?: true} -> one(query, [], tool)
+      action -> many(query, action, tool, args)
+    end
+  end
+
+  defp read(query, %Tool{get_by: get_by} = tool, args) do
+    named = Enum.map(get_by, &{&1, args[Atom.to_string(&1)]})
+
+    case Enum.all?(named, fn {_field, value} -> is_binary(value) or is_integer(value) end) do
+      true -> one(query, named, tool)
+      false -> {:failed, {:failed, not_found()}, %{}}
+    end
+  end
+
+  defp many(query, action, tool, args) do
+    limit = args["limit"]
+    offset = args["offset"]
+
+    result =
+      case action.pagination do
+        %{offset?: true} ->
+          Ash.read(query, page: [limit: limit, offset: offset], timeout: @timeout)
+
+        _none ->
+          query
+          |> Ash.Query.limit(limit + 1)
+          |> Ash.Query.offset(offset)
+          |> Ash.read(timeout: @timeout)
+      end
+
+    case result do
+      {:ok, %{results: records, more?: more?}} ->
+        listed(records, more?, tool)
+
+      {:ok, records} when is_list(records) ->
+        listed(records, length(records) > limit, tool, limit)
+
+      {:error, _error} ->
+        {:failed, {:failed, could_not()}, %{}}
+    end
+  end
+
+  defp one(query, named, tool) do
+    query
+    |> filtered(named)
+    |> Ash.read_one(timeout: @timeout)
+    |> case do
+      {:ok, nil} -> {:failed, {:failed, not_found()}, %{}}
+      {:ok, record} -> {:ok, {:ok, %{"record" => cut(record, tool)}}, %{count: 1}}
+      {:error, _error} -> {:failed, {:failed, not_found()}, %{}}
+    end
+  end
+
+  defp filtered(query, []), do: query
+  defp filtered(query, named), do: Ash.Query.do_filter(query, named)
+
+  defp listed(records, more?, tool, limit \\ nil) do
+    shown = if limit, do: Enum.take(records, limit), else: records
+    rows = Enum.map(shown, &cut(&1, tool))
+    {rows, more?} = fitted(rows, more?)
+    {:ok, {:ok, %{"records" => rows, "more" => more?}}, %{count: length(rows), more: more?}}
+  end
+
+  # An answer over the biggest is cut to fewer records, from the end, and says there are more.
+  defp fitted(rows, more?) do
+    case rows != [] and byte_size(Jason.encode!(rows)) > @biggest do
+      true -> rows |> Enum.drop(-1) |> fitted(true)
+      false -> {rows, more?}
+    end
+  end
+
+  defp cut(record, tool) do
+    keys = Info.primary_key(tool.resource)
+
+    Map.new(Enum.uniq(keys ++ tool.open_fields), fn name ->
+      {Atom.to_string(name), plain(tool.resource, name, Map.get(record, name))}
+    end)
+  end
+
+  defp plain(_resource, _name, %Ash.NotLoaded{}), do: nil
+  defp plain(_resource, _name, %Ash.ForbiddenField{}), do: nil
+  defp plain(_resource, _name, nil), do: nil
+
+  defp plain(resource, name, value) do
+    %{type: type, constraints: constraints} = Info.field(resource, name)
+
+    case Ash.Type.dump_to_embedded(type, value, constraints) do
+      {:ok, dumped} -> dumped
+      _cannot -> nil
+    end
+  end
+
+  defp not_found, do: gettext("Nothing public was found by these words.")
+  defp could_not, do: gettext("The tool could not run.")
+end

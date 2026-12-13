@@ -356,6 +356,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
 
   defp access_class(:people), do: "bg-[#f2f1fc] text-[#4f4bcc]"
   defp access_class(:everyone), do: "bg-[#edf7f1] text-[#177a53]"
+  defp access_class(:open), do: "bg-[#fdf3dc] text-[#8a5a00]"
   defp access_class(_staff), do: "bg-[#f2f1ec] text-[#5c5a54]"
 
   @impl true

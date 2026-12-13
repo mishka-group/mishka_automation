@@ -23,6 +23,8 @@ defmodule MishkaAutomation.Hub.OAuth do
   page); the agent still changes only what its person may change. The scopes are read from the
   groups of `"hub:groups"` on the request's site when asked (`all_scopes/1`, `groups_of/2`), so
   an extension's group, and an MCP the site made (#188), is a scope at once, on that site only.
+  An open MCP (`access: :open`) is never one: nobody signs in to it, so `mcp:<key>` of an open
+  MCP is `invalid_scope` and is in no list.
 
   The library's own scope list has no site, so its check is off (`enforce_scopes?: false`, ADR
   0022) and the consent page is the one check: every word of a requested scope must name a group
@@ -70,7 +72,11 @@ defmodule MishkaAutomation.Hub.OAuth do
   """
   @spec all_scopes(String.t() | nil) :: [String.t()]
   def all_scopes(site_id \\ nil),
-    do: Enum.flat_map(Catalog.groups(site_id), &[scope(&1), scope(&1) <> @write])
+    do:
+      site_id
+      |> Catalog.groups()
+      |> Enum.reject(&Group.open?/1)
+      |> Enum.flat_map(&[scope(&1), scope(&1) <> @write])
 
   @doc "The scope that lets an agent read the group `group` (`mcp:content`)."
   @spec scope(Group.t()) :: String.t()
@@ -141,6 +147,7 @@ defmodule MishkaAutomation.Hub.OAuth do
       end
 
     case is_binary(key) and Catalog.group(site_id, key) do
+      %Group{access: :open} -> nil
       %Group{} = group -> {group, given}
       _none -> nil
     end

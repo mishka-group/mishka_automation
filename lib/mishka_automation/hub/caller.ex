@@ -5,10 +5,14 @@
 defmodule MishkaAutomation.Hub.Caller do
   @moduledoc """
   Who calls the MCP hub, as `MishkaAutomation.Hub.Auth` read it from one request: one user on
-  one site (#169). A caller is never more than its user: every tool it finds and calls is
-  limited by the user's permissions, on `site_id` only.
+  one site (#169), or nobody on an open MCP (#188 stage 7, ADR 0024). A caller is never more than
+  its user: every tool it finds and calls is limited by the user's permissions, on `site_id` only.
 
-    * `user`: the user the client acts as, read fresh on each request, with its permissions;
+    * `user`: the user the client acts as, read fresh on each request, with its permissions; nil
+      for nobody;
+    * `open`: `true` for nobody, a stranger on an open MCP (`MishkaAutomation.Hub.Open`): it is
+      never staff, belongs to the site of the request's host and nothing else, reads only the
+      tools open to anyone, and every call runs with `actor: nil`;
     * `site_id`: the site of the request's host, the same as the client's;
     * `client_id`: the `MishkaAutomation.HubClient` it signed in with, and `client_name` its name,
       which a tool's action reads as `context.shared.hub.client_name` (the builder's History);
@@ -31,7 +35,8 @@ defmodule MishkaAutomation.Hub.Caller do
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   guardedstruct authorized_fields: true do
-    field :user, struct(), enforce: true
+    field :user, struct()
+    field :open, boolean(), default: false, derives: "validate(boolean)"
     field :site_id, String.t(), enforce: true, derives: "validate(string, uuid)"
     field :client_id, String.t(), derives: "validate(optional=[string, uuid])"
     field :client_name, String.t(), derives: "validate(optional=[string, max_len=80])"
@@ -48,7 +53,19 @@ defmodule MishkaAutomation.Hub.Caller do
   Everyone else is a site user, who gets only the tools open to site users.
   """
   @spec staff?(t()) :: boolean()
+  def staff?(%__MODULE__{open: true}), do: false
+  def staff?(%__MODULE__{user: nil}), do: false
   def staff?(%__MODULE__{user: user}), do: staff_user?(user)
+
+  @doc "The id of the caller's person, nil for nobody (an open MCP's stranger)."
+  @spec user_id(t()) :: String.t() | nil
+  def user_id(%__MODULE__{user: %{id: id}}), do: id
+  def user_id(%__MODULE__{}), do: nil
+
+  @doc "Whether the caller is nobody: a stranger on an open MCP."
+  @spec nobody?(t()) :: boolean()
+  def nobody?(%__MODULE__{open: true}), do: true
+  def nobody?(%__MODULE__{}), do: false
 
   @doc """
   Whether `user` is staff of the site `site_id`: a master, or a user of that site who holds
@@ -68,9 +85,12 @@ defmodule MishkaAutomation.Hub.Caller do
 
   @doc """
   Whether the caller's user belongs to the caller's site: a master belongs to every site, anyone
-  else only to their own. A caller of another site's user finds no tool (`MishkaAutomation.Hub.Catalog`).
+  else only to their own; nobody (with no user) belongs to the site of the request's host alone. A caller of another site's user finds no tool (`MishkaAutomation.Hub.Catalog`).
   """
   @spec on_own_site?(t()) :: boolean()
+  def on_own_site?(%__MODULE__{open: true, user: nil}), do: true
+  def on_own_site?(%__MODULE__{open: true}), do: false
+  def on_own_site?(%__MODULE__{user: nil}), do: false
   def on_own_site?(%__MODULE__{user: %{site_id: nil}}), do: true
   def on_own_site?(%__MODULE__{user: %{site_id: site_id}, site_id: site_id}), do: true
   def on_own_site?(%__MODULE__{}), do: false

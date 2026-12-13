@@ -26,6 +26,10 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   form for every site (the hub's rules of All sites) hands `all_sites: true` in its defaults and
   lists every tool of the hub.
 
+  A form whose "Who may use it" is Anyone (`access` `"open"`, #188 stage 7) lists only the tools
+  open to anyone (`MishkaAutomation.Hub.Tool`'s `open_to: :anyone`, from the catalogue in
+  memory), and says so above the list.
+
   ## Enter in the search box
 
   Enter in a box inside a form submits it, and `Phoenix.LiveView.JS` cannot stop that. So the box
@@ -38,7 +42,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   `tools-pick`, `tools-pick-search`, `tools-pick-reads`, `tools-pick-source` (with `data-source`),
   `tools-pick-row` (with `data-tool` and `aria-checked`), `tools-pick-back`, `tools-pick-next`,
   `tools-pick-page`, `tools-pick-count`, `tools-pick-picked` (each `tools-pick-drop`),
-  `tools-pick-no-site`, `tools-pick-empty`.
+  `tools-pick-no-site`, `tools-pick-empty`, `tools-pick-open-only`.
   """
 
   use Phoenix.LiveComponent
@@ -63,6 +67,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     assigns =
       assigns
       |> assign(:site_id, Pickers.site_id(assigns.state) || every_site(assigns.state))
+      |> assign(:open?, MishkaAutomationWeb.FormState.value(assigns.state, :access, "") == "open")
       |> assign(:picked, picks(assigns[:value]))
       |> assign(:form_id, assigns.static.id)
 
@@ -73,6 +78,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       form_id={@form_id}
       name={@name}
       site_id={@site_id}
+      open?={@open?}
       picked={@picked}
     />
     """
@@ -128,6 +134,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     new_socket =
       socket
       |> assign(Map.take(assigns, [:id, :form_id, :name, :site_id, :picked]))
+      |> assign(:open?, Map.get(assigns, :open?, false))
       |> offered(assigns.site_id)
 
     {:ok, new_socket}
@@ -199,6 +206,12 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     end)
   end
 
+  # The tools open to anyone, by name, from the catalogue in memory.
+  defp open_only(offer) do
+    open = for %{open_to: :anyone, name: name} <- Catalog.tools(), into: MapSet.new(), do: name
+    Enum.filter(offer, &MapSet.member?(open, &1.name))
+  end
+
   defp matches?(_tool, []), do: true
 
   defp matches?(tool, words) do
@@ -208,7 +221,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
 
   @impl Phoenix.LiveComponent
   def render(assigns) do
-    found = found(assigns.offer, assigns.q, assigns.source, assigns.reads?)
+    offer = if assigns.open?, do: open_only(assigns.offer), else: assigns.offer
+    found = found(offer, assigns.q, assigns.source, assigns.reads?)
     pages = max(div(length(found) + @page - 1, @page), 1)
     page = min(assigns.page, pages)
     shown = found |> Enum.drop((page - 1) * @page) |> Enum.take(@page)
@@ -220,7 +234,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:pages, pages)
       |> assign(:shown_page, page)
       |> assign(:first, (page - 1) * @page + 1)
-      |> assign(:sources, sources(assigns.offer))
+      |> assign(:sources, sources(offer))
       |> assign(:summaries, Map.new(assigns.offer, &{&1.name, &1}))
       |> assign(:searching_id, assigns.id <> "-searching")
 
@@ -243,6 +257,15 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       </div>
 
       <div :if={@site_id} class="flex flex-col gap-2.5 border-b border-[#f0efea] p-3">
+        <p
+          :if={@open?}
+          class="m-0 rounded-[9px] bg-[#fdf3dc] px-3 py-2 text-[11.5px] font-semibold text-[#8a5a00]"
+          data-testid="tools-pick-open-only"
+        >
+          {gettext(
+            "Only the tools their extension opened to anyone are listed: reads of what the site's public pages show."
+          )}
+        </p>
         <div class="flex items-center gap-2">
           <label class="flex h-10 min-w-0 flex-auto items-center gap-2 rounded-[11px] border border-[#ecebe6] bg-white px-3">
             <Components.glyph name="search" size={14} />

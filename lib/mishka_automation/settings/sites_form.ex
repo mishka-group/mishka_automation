@@ -12,7 +12,10 @@ defmodule MishkaAutomation.Settings.SitesForm do
       not on by default (`MishkaAutomation.ScriptLanguages.sites_key/1`, #127), on the Script
       languages part;
     * `"memory"`: the sites that may run workflows in memory (`MishkaAutomation.Memory.sites_key/0`,
-      #142), on the Memory runs part.
+      #142), on the Memory runs part;
+    * `"hub_open"`: the sites that may have MCPs without sign-in
+      (`MishkaAutomation.Hub.Open.sites_key/0`, #188 stage 7), on the MCPs without sign-in part,
+      with a `reason`, which only this list shows and which is needed when a site is added.
 
   The form is opened with `list` and `site_ids` (the sites named now) in its `defaults`. Saving
   keeps the list for every site as the actor, so only a master may save it, and keeps the change
@@ -39,6 +42,18 @@ defmodule MishkaAutomation.Settings.SitesForm do
 
       fields do
         field :list, :hidden
+
+        field :reason, :text do
+          visible fn state -> state.field_values[:list] == "hub_open" end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Why") end
+
+            placeholder fn ->
+              dgettext("mishka_gervaz", "Why these sites may have MCPs anyone can call")
+            end
+          end
+        end
 
         field :site_ids, :relation do
           resource MishkaCmsCore.Runtime.Site
@@ -79,7 +94,7 @@ defmodule MishkaAutomation.Settings.SitesForm do
     defaults [:read]
 
     create :save do
-      accept [:list, :site_ids]
+      accept [:list, :site_ids, :reason]
       manual MishkaAutomation.Settings.SitesForm.Save
     end
   end
@@ -88,6 +103,7 @@ defmodule MishkaAutomation.Settings.SitesForm do
     uuid_primary_key :id
     attribute :list, :string, public?: true
     attribute :site_ids, {:array, :uuid}, public?: true, default: []
+    attribute :reason, :string, public?: true, constraints: [max_length: 500]
   end
 end
 
@@ -97,7 +113,9 @@ defmodule MishkaAutomation.Settings.SitesForm.Save do
   through the action that keeps the change as a line of the activity log: the memory list through
   `MishkaAutomation.control_memory_sites/2` (a `MishkaAutomation.MemoryAction` row), a script
   language's through `MishkaAutomation.change_script_sites/3` (a
-  `MishkaAutomation.ScriptSitesChange` row). Anyone else, a list it does not know, or a script
+  `MishkaAutomation.ScriptSitesChange` row), the open MCPs' through
+  `MishkaAutomation.open_hub_sites/3` (a `MishkaAutomation.ToolChange` row, refused with no why
+  when a site is added). Anyone else, a list it does not know, or a script
   language that is on by default or not installed, is refused and nothing is saved.
   """
   use Ash.Resource.ManualCreate
@@ -107,9 +125,15 @@ defmodule MishkaAutomation.Settings.SitesForm.Save do
     list = Ash.Changeset.get_attribute(changeset, :list)
     ids = changeset |> Ash.Changeset.get_attribute(:site_ids) |> List.wrap() |> Enum.uniq()
 
-    case saved(list, ids, actor) do
+    reason = Ash.Changeset.get_attribute(changeset, :reason)
+
+    case saved(list, ids, reason, actor) do
       {:ok, _line} ->
         {:ok, struct(changeset.resource, %{id: Ash.UUID.generate(), list: list, site_ids: ids})}
+
+      # The open MCPs' refusal says why (no why given); the others stay a plain Forbidden.
+      {:error, %Ash.Error.Invalid{} = invalid} when list == "hub_open" ->
+        {:error, invalid}
 
       _refused ->
         {:error, Ash.Error.Forbidden.exception([])}
@@ -118,10 +142,14 @@ defmodule MishkaAutomation.Settings.SitesForm.Save do
 
   def create(_changeset, _opts, _context), do: {:error, Ash.Error.Forbidden.exception([])}
 
-  defp saved("memory", ids, actor), do: MishkaAutomation.control_memory_sites(ids, actor: actor)
+  defp saved("memory", ids, _reason, actor),
+    do: MishkaAutomation.control_memory_sites(ids, actor: actor)
 
-  defp saved("script:" <> key, ids, actor),
+  defp saved("script:" <> key, ids, _reason, actor),
     do: MishkaAutomation.change_script_sites(key, ids, actor: actor)
 
-  defp saved(_list, _ids, _actor), do: :error
+  defp saved("hub_open", ids, reason, actor),
+    do: MishkaAutomation.open_hub_sites(ids, reason, actor: actor)
+
+  defp saved(_list, _ids, _reason, _actor), do: :error
 end

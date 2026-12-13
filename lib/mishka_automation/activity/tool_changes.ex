@@ -14,6 +14,11 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   names the tool, the change and why ("blog:blog_post:publish: Asks first to On
   its own. Why: the editors review every post") and links to the tool's page. Loosening the tool
   is a warning, a stricter change information.
+
+  The MCPs without sign-in (#188 stage 7) add three: an MCP opened to anyone (`tool_mcp_opened`,
+  linking to the MCP), and a master's change of the sites that may have them (`tool_open_sites`)
+  or of their ceilings (`tool_open_limits`), linking to the Settings page. Opening an MCP, and
+  adding a site, are warnings.
   """
 
   use MishkaCmsCore.ProviderRegistry, event: "activity:sources", priority: 50
@@ -25,7 +30,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.ToolChange)
-  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_removed)a
+  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_removed tool_mcp_opened tool_open_sites tool_open_limits)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -40,7 +45,10 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       {"tool_off", gettext("A tool was turned off")},
       {"tool_on", gettext("A tool was turned on")},
       {"tool_rule_added", gettext("A rule of the MCP hub was added")},
-      {"tool_rule_removed", gettext("A rule of the MCP hub was taken away")}
+      {"tool_rule_removed", gettext("A rule of the MCP hub was taken away")},
+      {"tool_mcp_opened", gettext("An MCP was opened to anyone")},
+      {"tool_open_sites", gettext("The sites with MCPs without sign-in were changed")},
+      {"tool_open_limits", gettext("The limits of MCPs without sign-in were changed")}
     ]
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -95,10 +103,18 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp link(action, _tool) when action in [:tool_rule_added, :tool_rule_removed],
     do: MishkaAutomationWeb.Routes.hub_path()
 
+  defp link(:tool_mcp_opened, "mcp:" <> key), do: MishkaAutomationWeb.Routes.hub_mcp_path(key)
+
+  defp link(action, _tool) when action in [:tool_open_sites, :tool_open_limits],
+    do: MishkaAutomationWeb.Routes.settings_path("hub_open")
+
   defp link(_action, tool), do: MishkaAutomationWeb.Routes.tool_path(tool)
 
   defp looser?(:tool_on, _from, _to), do: true
   defp looser?(:tool_rule_removed, _from, _to), do: true
+  defp looser?(:tool_mcp_opened, _from, _to), do: true
+
+  defp looser?(:tool_open_sites, _removed, added), do: added not in [nil, "0"]
 
   defp looser?(:tool_policy, from, to) when is_binary(from) and is_binary(to),
     do: rank(to) < rank(from)
@@ -114,35 +130,12 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_on), do: gettext("ON")
   defp badge(:tool_rule_added), do: gettext("RULE")
   defp badge(:tool_rule_removed), do: gettext("RULE")
+  defp badge(:tool_mcp_opened), do: gettext("OPEN")
+  defp badge(:tool_open_sites), do: gettext("OPEN")
+  defp badge(:tool_open_limits), do: gettext("LIMITS")
 
   defp message(action, payload) do
-    what =
-      case action do
-        :tool_policy ->
-          gettext("{$tool}: {$from} to {$to}.",
-            tool: payload["tool"],
-            from: label(payload["from"]),
-            to: label(payload["to"])
-          )
-
-        :tool_off ->
-          gettext("{$tool} was turned off.", tool: payload["tool"])
-
-        :tool_on ->
-          gettext("{$tool} was turned on.", tool: payload["tool"])
-
-        :tool_rule_added ->
-          gettext("A rule on {$tool} was added: {$cap}.",
-            tool: payload["tool"],
-            cap: cap(payload["to"])
-          )
-
-        :tool_rule_removed ->
-          gettext("A rule on {$tool} was taken away: {$cap}.",
-            tool: payload["tool"],
-            cap: cap(payload["from"])
-          )
-      end
+    what = what(action, payload)
 
     case payload["reason"] do
       reason when is_binary(reason) and reason != "" ->
@@ -151,6 +144,54 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       _none ->
         what
     end
+  end
+
+  defp what(:tool_policy, payload) do
+    gettext("{$tool}: {$from} to {$to}.",
+      tool: payload["tool"],
+      from: label(payload["from"]),
+      to: label(payload["to"])
+    )
+  end
+
+  defp what(:tool_off, payload) do
+    gettext("{$tool} was turned off.", tool: payload["tool"])
+  end
+
+  defp what(:tool_on, payload) do
+    gettext("{$tool} was turned on.", tool: payload["tool"])
+  end
+
+  defp what(:tool_rule_added, payload) do
+    gettext("A rule on {$tool} was added: {$cap}.",
+      tool: payload["tool"],
+      cap: cap(payload["to"])
+    )
+  end
+
+  defp what(:tool_rule_removed, payload) do
+    gettext("A rule on {$tool} was taken away: {$cap}.",
+      tool: payload["tool"],
+      cap: cap(payload["from"])
+    )
+  end
+
+  defp what(:tool_mcp_opened, payload) do
+    gettext("The MCP {$key} was opened to anyone, with no sign-in.",
+      key: String.replace_prefix(payload["tool"] || "", "mcp:", "")
+    )
+  end
+
+  defp what(:tool_open_sites, payload) do
+    gettext(
+      "The sites that may have MCPs without sign-in: {$added} put on, {$removed} taken off.",
+      added: payload["to"] || "0",
+      removed: payload["from"] || "0"
+    )
+  end
+
+  defp what(:tool_open_limits, _payload) do
+    gettext("The limits of the MCPs without sign-in were changed.")
   end
 
   @doc "A rule's cap in words, as the hub card and the rules form say it."

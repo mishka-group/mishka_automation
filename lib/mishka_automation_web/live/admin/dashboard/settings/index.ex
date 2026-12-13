@@ -74,8 +74,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
     user = socket.assigns.current_user
     site_id = user.site_id
 
-    if connected?(socket),
-      do: Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic(site_id))
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(MishkaCmsCore.PubSub, topic(site_id))
+
+      # A site's page also hears what a master keeps for every site (the master-only lists),
+      # announced once on All sites' topic, not on each site's.
+      if site_id,
+        do:
+          Phoenix.PubSub.subscribe(
+            MishkaCmsCore.PubSub,
+            MishkaAutomation.Settings.Store.topics(nil) |> hd()
+          )
+    end
 
     context = %{actor: user, site_id: site_id, site_name: site_name(site_id)}
 
@@ -92,7 +102,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
       |> start_counts()
       |> switch_state()
       |> Ask.attach()
-      |> Windows.attach(outside: ["site-limits", "site-jobs", "script-sites", "memory-sites"])
+      |> Windows.attach(
+        outside: ["site-limits", "site-jobs", "script-sites", "memory-sites", "hub-open-sites"]
+      )
       |> Toast.attach()
       |> MishkaAutomationWeb.Live.tables(&MishkaAutomationWeb.Live.none/1, &Function.identity/1)
 

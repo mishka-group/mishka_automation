@@ -87,7 +87,32 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
 
   defp picked(_state), do: []
 
-  @doc "Who may use an MCP, as the form's three cards."
+  @doc """
+  Who may use an MCP, as the form's four cards for the form's site: the fourth, Anyone, with no
+  sign-in (#188 stage 7), is off with its sentence on a site a master did not open
+  (`MishkaAutomation.Hub.Open.site?/1`, the settings memory, no query).
+  """
+  @spec access_options(map()) :: [keyword()]
+  def access_options(state) do
+    opened? = MishkaAutomation.Hub.Open.site?(Pickers.site_id(state))
+
+    access_options() ++
+      [
+        [
+          label: gettext("Anyone, with no sign-in"),
+          value: "open",
+          disabled: not opened?,
+          description:
+            (opened? &&
+               gettext(
+                 "Any agent may call it with no key. Only reads of what the site's public pages show, always read only, within the limits below."
+               )) ||
+              gettext("A master has not opened this site to MCPs without sign-in.")
+        ]
+      ]
+  end
+
+  @doc "Who may use an MCP, as the form's three cards for a signed-in person."
   @spec access_options() :: [keyword()]
   def access_options do
     [
@@ -128,7 +153,27 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
 
   def access_text(:people, _count), do: gettext("Listed people")
   def access_text(:everyone, _count), do: gettext("Everyone")
+  def access_text(:open, _count), do: gettext("Open to anyone")
   def access_text(_staff, _count), do: gettext("Staff")
+
+  @doc ~s(Whether the form's "Who may use it" is Anyone: the why and the limits show, the people do not.)
+  @spec open?(map()) :: boolean()
+  def open?(state), do: FormState.value(state, :access, "staff") == "open"
+
+  @doc "What the two limits of an open MCP say under them: the most the master lets them be."
+  @spec limits_text(map()) :: String.t()
+  def limits_text(state) do
+    ceilings = MishkaAutomation.Hub.OpenLimits.ceilings(Pickers.site_id(state))
+    defaults = MishkaAutomation.Hub.OpenLimits.mcp_defaults()
+
+    gettext(
+      "Empty: {$each} for one address and {$all} for all. At most {$each_most} and {$mcp_most} here.",
+      each: defaults.each,
+      all: defaults.all,
+      each_most: ceilings.each_most,
+      mcp_most: ceilings.mcp_most
+    )
+  end
 
   @doc ~s(Whether the form's "Who may use it" is "Only the people I list": the people field shows.)
   @spec people_listed?(map()) :: boolean()

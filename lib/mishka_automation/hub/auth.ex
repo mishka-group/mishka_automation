@@ -28,7 +28,9 @@ defmodule MishkaAutomation.Hub.Auth do
       `everyone`, staff or anyone of the site while it lets its users in; `people`, a master, or
       a person on its list (`MishkaAutomation.HubMcpPerson`, one read a request) who is staff or
       whom the site lets in. A person who is not staff only ever reads, and only the tools open
-      to site users (`MishkaAutomation.Hub.Catalog`).
+      to site users (`MishkaAutomation.Hub.Catalog`). An open MCP (`open`, #188 stage 7) takes no
+      one's key or sign-in: the door serves it to nobody (`MishkaAutomation.Hub.Open`) and never
+      reads a token there.
 
   A key a manager made to act as another person (`MishkaAutomation.Resources.Validations.HubActsAs`)
   keeps that rule on every sign-in, not only when it was made: its maker must still exist, be of
@@ -110,6 +112,8 @@ defmodule MishkaAutomation.Hub.Auth do
   sign-in, and by the consent page before an agent is approved.
   """
   @spec may_use?(Caller.t(), Group.t()) :: boolean()
+  def may_use?(%Caller{}, %Group{access: :open}), do: false
+  def may_use?(%Caller{open: true}, %Group{}), do: false
   def may_use?(%Caller{} = caller, %Group{access: :staff}), do: Caller.staff?(caller)
 
   def may_use?(%Caller{user: %{site_id: nil}}, %Group{access: :people}), do: true
@@ -367,7 +371,7 @@ defmodule MishkaAutomation.Hub.Auth do
   defp told(result, site) do
     {outcome, client_id, user_id} =
       case result do
-        {:ok, caller} -> {:ok, caller.client_id, caller.user.id}
+        {:ok, caller} -> {:ok, caller.client_id, Caller.user_id(caller)}
         {:error, {:slow_down, _ms}} -> {:slow_down, nil, nil}
         {:error, reason} -> {reason, nil, nil}
       end

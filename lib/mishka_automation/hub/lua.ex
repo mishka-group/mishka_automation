@@ -85,7 +85,7 @@ defmodule MishkaAutomation.Hub.Lua do
     meta = %{
       site_id: caller.site_id,
       client_id: caller.client_id,
-      user_id: caller.user.id,
+      user_id: Caller.user_id(caller),
       group: caller.group
     }
 

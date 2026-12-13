@@ -14,6 +14,9 @@ defmodule MishkaAutomation.Resources.Validations.HubGroup do
   lets in), so a key the door would refuse is never made: one read of the person, and one of the
   list for an MCP of `people`. The person is the client's `user_id`, the `user_id` argument of a
   new key, or its maker.
+
+  An open MCP (`access: :open`, #188 stage 7) takes no key and no sign-in at all: anyone calls it
+  with none.
   """
 
   use Ash.Resource.Validation
@@ -29,6 +32,11 @@ defmodule MishkaAutomation.Resources.Validations.HubGroup do
     site_id = Ash.Changeset.get_attribute(changeset, :site_id) || changeset.tenant
 
     case is_binary(group) and Catalog.group(site_id, group) do
+      %Group{access: :open} ->
+        {:error,
+         field: :group,
+         message: gettext("An MCP open to anyone takes no key: anyone calls it with none.")}
+
       %Group{} = found ->
         person_may_use(changeset, found, site_id, context)
 

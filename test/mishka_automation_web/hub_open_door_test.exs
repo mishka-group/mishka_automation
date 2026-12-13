@@ -1,0 +1,301 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubOpenDoorTest do
+  @moduledoc """
+  The HTTP door of an MCP open to anyone (#188 stage 7, ADR 0024): a stranger with no key lists
+  and calls its open tools, and every way past it is refused: a tool it did not open, a change, a
+  staff tool, another site's data, a closed site, a paused MCP, too many calls, a body too big or
+  not JSON or a batch, a foreign `Origin`, and a key or token, which is never read there.
+  """
+  # serve_localhost!/1 caches the master site for the whole node, and the tools are global plugins.
+  use MishkaAutomation.ConnCase, async: false
+
+  @moduletag :capture_log
+
+  import MishkaCmsCore.Test.Admin
+  import MishkaAutomation.Test.Hub
+  import MishkaAutomation.Test.HubOpenCase, only: [open_site!: 2]
+
+  alias MishkaAutomation.Hub.OpenLimits
+  alias MishkaAutomation.Test.Hooks.HubBoardTools
+  alias MishkaAutomation.Test.HubBoard.Notice
+  alias MishkaAutomationWeb.Hub.HubController
+  alias MishkaCmsCore.Install.Extensions
+
+  @manage "admin:dashboard:automation:hub:manage"
+  @keys "admin:dashboard:automation:hub:keys"
+  @open ["board.notices", "board.notice"]
+
+  setup :serve_localhost!
+
+  setup %{site: site} do
+    :ok = plug_in("hub:tools", HubBoardTools)
+    :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+    master = create_user_with_permissions!(["*"], [])
+    admin = create_user_with_permissions!([@manage, @keys], site_id: site.id)
+    open_site!(site.id, master)
+
+    mcp =
+      hub_mcp!(
+        key: "board",
+        access: :open,
+        tools: @open,
+        why: "The board is public",
+        actor: admin,
+        tenant: site.id
+      )
+
+    %{admin: admin, master: master, mcp: mcp, ip: address()}
+  end
+
+  # Each test calls from its own address, so the node's counter of one address is its own.
+  defp address,
+    do:
+      {203, 0, rem(System.unique_integer([:positive]), 250),
+       rem(System.unique_integer([:positive]), 250)}
+
+  defp conn(ctx, host \\ "localhost"), do: %{build_conn_for_host(host) | remote_ip: ctx.ip}
+
+  defp open_post(ctx, method, params \\ %{}, opts \\ []) do
+    ctx
+    |> conn(Keyword.get(opts, :host, "localhost"))
+    |> call_hub(opts[:token], Keyword.get(opts, :path, "board"), method, params)
+  end
+
+  defp raw(ctx, body, headers) do
+    conn =
+      Enum.reduce(headers, conn(ctx), fn {key, value}, conn ->
+        put_req_header(conn, key, value)
+      end)
+
+    Phoenix.ConnTest.dispatch(
+      conn,
+      Application.fetch_env!(:mishka_cms_core, :endpoint),
+      :post,
+      "/mcp/board",
+      body
+    )
+  end
+
+  defp notice!(site_id, attrs \\ %{}) do
+    n = System.unique_integer([:positive])
+
+    Notice
+    |> Ash.Changeset.for_create(
+      :seed,
+      Map.merge(
+        %{site_id: site_id, title: "Notice #{n}", slug: "n-#{n}", body: "Read", secret: "s#{n}"},
+        attrs
+      ),
+      tenant: site_id
+    )
+    |> Ash.create!(authorize?: false)
+  end
+
+  defp call_text(conn) do
+    {200, %{"content" => [%{"text" => text}]}} = hub_answer(conn)
+    Jason.decode!(text)
+  end
+
+  describe "a stranger with no key" do
+    test "lists the three fixed tools and the open ones, with no CORS or sign-in header", ctx do
+      conn = open_post(ctx, "tools/list")
+
+      assert {200, %{"tools" => tools}} = hub_answer(conn)
+
+      assert tools |> Enum.map(& &1["name"]) |> Enum.sort() ==
+               ~w(board-notice board-notices call_tool describe_tool find_tools)
+
+      assert Plug.Conn.get_resp_header(conn, "access-control-allow-origin") == []
+      assert Plug.Conn.get_resp_header(conn, "www-authenticate") == []
+      assert Plug.Conn.get_resp_header(conn, "mcp-session-id") == []
+    end
+
+    test "initialize answers with no session, a notification is 202", ctx do
+      assert {200, %{"capabilities" => %{"tools" => _tools}}} =
+               ctx
+               |> open_post("initialize", %{"protocolVersion" => "2025-06-18"})
+               |> hub_answer()
+
+      conn =
+        raw(ctx, ~s({"jsonrpc":"2.0","method":"notifications/initialized"}), [
+          {"content-type", "application/json"}
+        ])
+
+      assert conn.status == 202
+    end
+
+    test "reads the published notices, only their open fields, in one call", ctx do
+      shown = notice!(ctx.site.id)
+      hidden = notice!(ctx.site.id, %{published: false})
+
+      answer =
+        ctx
+        |> open_post("tools/call", %{"name" => "board-notices", "arguments" => %{}})
+        |> call_text()
+
+      ids = Enum.map(answer["result"]["records"], & &1["id"])
+      assert shown.id in ids
+      refute hidden.id in ids
+      refute Enum.any?(answer["result"]["records"], &Map.has_key?(&1, "secret"))
+    end
+
+    test "a call costs no read of the MCP's row and no write but the counters", ctx do
+      notice!(ctx.site.id)
+
+      {conn, read} =
+        MishkaAutomation.Test.Case.queries(fn ->
+          open_post(ctx, "tools/call", %{"name" => "board-notices", "arguments" => %{}})
+        end)
+
+      assert conn.status == 200
+      refute "mishka_automation_hub_mcps" in read
+      refute "mishka_automation_hub_calls" in read
+      refute "mishka_automation_hub_clients" in read
+    end
+
+    test "a tool it did not open, a change and a staff tool are not found", ctx do
+      for name <- [
+            "board.all_notices",
+            "board-all_notices",
+            "board.hide",
+            "decision_status",
+            "lua_eval"
+          ] do
+        answer =
+          ctx |> open_post("tools/call", %{"name" => name, "arguments" => %{}}) |> call_text()
+
+        assert answer["status"] == "refused"
+      end
+
+      for name <- ["board.all_notices", "board.hide"] do
+        answer =
+          ctx
+          |> open_post("tools/call", %{"name" => "call_tool", "arguments" => %{"name" => name}})
+          |> call_text()
+
+        assert answer["status"] == "refused"
+      end
+    end
+
+    test "another site's open MCP of the same key shows only that site's notices", ctx do
+      mine = notice!(ctx.site.id)
+      other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
+      cache_site(other)
+      :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      assert {404, _missing} =
+               ctx |> open_post("tools/list", %{}, host: other.host) |> hub_answer()
+
+      open_site!(other.id, ctx.master)
+      other_admin = create_user_with_permissions!([@manage], site_id: other.id)
+
+      hub_mcp!(
+        key: "board",
+        access: :open,
+        tools: @open,
+        why: "Public",
+        actor: other_admin,
+        tenant: other.id
+      )
+
+      answer =
+        ctx
+        |> open_post("tools/call", %{"name" => "board-notices", "arguments" => %{}},
+          host: other.host
+        )
+        |> call_text()
+
+      refute mine.id in Enum.map(answer["result"]["records"], & &1["id"])
+    end
+  end
+
+  describe "refused" do
+    test "a site a master closed is 404, and says so in telemetry", ctx do
+      ref = :telemetry_test.attach_event_handlers(self(), [HubController.closed_event()])
+      MishkaAutomation.open_hub_sites([], nil, actor: ctx.master)
+
+      assert {404, _missing} = ctx |> open_post("tools/list") |> hub_answer()
+      assert_receive {_event, ^ref, _measurements, %{group: "board"}}
+    end
+
+    test "a paused MCP is 404 at once", ctx do
+      ctx.mcp
+      |> Ash.Changeset.for_update(:pause, %{}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      assert {404, _missing} = ctx |> open_post("tools/list") |> hub_answer()
+    end
+
+    test "an unknown address is 404, never 401", ctx do
+      assert {404, _missing} = ctx |> open_post("tools/list", %{}, path: "nope") |> hub_answer()
+    end
+
+    test "the twenty-first call of a minute from one address is 429 with retry-after", ctx do
+      ref = :telemetry_test.attach_event_handlers(self(), [OpenLimits.slowed_event()])
+
+      for _n <- 1..20, do: assert(open_post(ctx, "tools/list").status == 200)
+
+      conn = open_post(ctx, "tools/list")
+      assert conn.status == 429
+      assert [seconds] = Plug.Conn.get_resp_header(conn, "retry-after")
+      assert String.to_integer(seconds) in 1..60
+      assert_receive {_event, ^ref, _measurements, %{counter: :address, address_hash: hash}}
+      refute hash =~ "203.0"
+
+      assert open_post(%{ctx | ip: address()}, "tools/list").status == 200
+    end
+
+    test "a body over sixteen kilobytes is 413", ctx do
+      big = String.duplicate("a", 17_000)
+
+      body =
+        Jason.encode!(%{
+          "jsonrpc" => "2.0",
+          "id" => 1,
+          "method" => "tools/list",
+          "params" => %{"x" => big}
+        })
+
+      conn = raw(ctx, body, [{"content-type", "application/json"}])
+      assert conn.status == 413
+    end
+
+    test "a body that is not JSON is 415, and a batch 400", ctx do
+      assert raw(ctx, "hello", [{"content-type", "text/plain"}]).status in [400, 415]
+
+      batch = ~s([{"jsonrpc":"2.0","id":1,"method":"tools/list"}])
+      assert raw(ctx, batch, [{"content-type", "application/json"}]).status == 400
+    end
+
+    test "a foreign Origin is 403", ctx do
+      conn =
+        ctx
+        |> conn()
+        |> put_req_header("origin", "https://evil.example")
+        |> call_hub(nil, "board", "tools/list")
+
+      assert conn.status == 403
+    end
+
+    test "a master's key is not read: it gets the stranger's answer", ctx do
+      key = hub_key!(group: "content", actor: ctx.admin, tenant: ctx.site.id)
+
+      conn = open_post(ctx, "tools/list", %{}, token: key.__metadata__.token)
+      assert {200, %{"tools" => tools}} = hub_answer(conn)
+      refute Enum.any?(tools, &(&1["name"] == "lua_eval"))
+
+      assert {200, %{"tools" => same}} =
+               ctx |> open_post("tools/list", %{}, token: "garbage") |> hub_answer()
+
+      assert Enum.map(same, & &1["name"]) == Enum.map(tools, & &1["name"])
+    end
+
+    test "the OAuth metadata of an open address is 404", ctx do
+      conn = get(conn(ctx), "/.well-known/oauth-protected-resource/mcp/board")
+      assert conn.status == 404
+    end
+  end
+end

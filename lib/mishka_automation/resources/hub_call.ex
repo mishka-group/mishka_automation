@@ -22,6 +22,10 @@ defmodule MishkaAutomation.HubCall do
       or a page. That call is also the step's own run of the tool, so a tool's numbers and calls
       (`MishkaAutomation.Tools.Use`) count it there and leave this row out.
 
+  An open MCP's calls (#188 stage 7) are not a row each: a minute's counts are one row with no
+  client, no user and no address (`tool: "open"`, `MishkaAutomation.Hub.OpenLog`), written by the
+  next call or by `:flush_open`, every minute.
+
   Kept `keep_days/0` days (the `:forget` trigger, nightly). Every new row is announced on
   `automation:<site_id>:hub`.
 
@@ -44,7 +48,7 @@ defmodule MishkaAutomation.HubCall do
 
   @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
   @outcomes [:ok, :asked, :refused, :failed]
-  @system [:log, :claim, :settle, :engine_read, :forget]
+  @system [:log, :claim, :settle, :engine_read, :forget, :flush_open]
   @keep_days 30
 
   postgres do
@@ -79,6 +83,14 @@ defmodule MishkaAutomation.HubCall do
         max_attempts(3)
         worker_module_name(MishkaAutomation.HubCall.Workers.Forget)
         scheduler_module_name(MishkaAutomation.HubCall.Schedulers.Forget)
+      end
+    end
+
+    scheduled_actions do
+      schedule :flush_open, "* * * * *" do
+        action :flush_open
+        queue(:automation)
+        worker_module_name(MishkaAutomation.HubCall.Workers.FlushOpen)
       end
     end
   end
@@ -123,6 +135,11 @@ defmodule MishkaAutomation.HubCall do
       description "Writes how an asked call ended, and forgets its clear arguments."
       accept [:outcome, :reason, :ms, :answer]
       change set_attribute(:pending, nil)
+    end
+
+    action :flush_open, :integer do
+      description "Every minute: the counts of each open MCP's last minute as its one row, when no later call wrote them (`MishkaAutomation.Hub.OpenLog`)."
+      run MishkaAutomation.Resources.Actions.FlushOpen
     end
 
     destroy :forget do

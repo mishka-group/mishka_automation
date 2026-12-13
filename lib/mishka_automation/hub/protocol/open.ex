@@ -1,0 +1,209 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Protocol.Open do
+  @moduledoc """
+  The MCP an open MCP speaks to nobody (#188 stage 7, ADR 0024): a small JSON-RPC answer of its
+  own, not Ash AI's server, so a stranger reaches only what is written here.
+
+    * the body is `application/json` (else `415`), one message, never a batch (else `400`), and
+      #{16} KB at most (else `413`);
+    * `initialize` answers the server's name and the tools capability, with no session;
+      `notifications/initialized` and any other notification are `202` with no body; `ping`
+      answers an empty result;
+    * `tools/list` answers the three fixed tools `find_tools`, `describe_tool` and `call_tool`
+      and the MCP's own tools that nobody may call, each by its wire name
+      (`MishkaAutomation.Hub.Protocol.Full.definitions/1`), at most #{50}, so always the full list;
+    * `tools/call` runs a fixed tool, or an own tool by its wire name as `call_tool` of its real
+      name, through `MishkaAutomation.HubDoor` and so the door (`MishkaAutomation.Hub.Call`);
+      `decision_status`, `lua_docs` and `lua_eval` are not here, and a name that is no tool of the
+      list goes to the door as it came, which refuses it as `not_found`;
+    * any other method is the JSON-RPC error `-32601`.
+
+  No answer carries `access-control-allow-origin`, `www-authenticate` or `mcp-session-id`.
+  """
+
+  @behaviour MishkaAutomation.Hub.Protocol
+
+  alias MishkaAutomation.Hub.{Caller, Catalog}
+  alias MishkaAutomation.Hub.Protocol.Full
+  alias MishkaAutomation.HubDoor
+
+  @biggest 16_384
+  @fixed ~w(find_tools describe_tool call_tool)
+  @versions ~w(2025-11-25 2025-06-18 2025-03-26)
+  @latest "2025-06-18"
+
+  @doc "The biggest body a stranger may send, in bytes."
+  @spec biggest() :: pos_integer()
+  def biggest, do: @biggest
+
+  @doc "The fixed tools an open MCP lists."
+  @spec fixed() :: [String.t()]
+  def fixed, do: @fixed
+
+  @impl true
+  def handle(conn, %Caller{open: true} = caller, group) do
+    with :ok <- json?(conn),
+         :ok <- small?(conn),
+         {:ok, message} <- one(conn.body_params) do
+      answer(conn, message, caller, group)
+    else
+      {:refused, status, text} -> refused(conn, status, text)
+    end
+  end
+
+  defp json?(conn) do
+    case Plug.Conn.get_req_header(conn, "content-type") do
+      ["application/json" <> _rest] -> :ok
+      _other -> {:refused, 415, "Send application/json."}
+    end
+  end
+
+  defp small?(conn) do
+    size =
+      case Plug.Conn.get_req_header(conn, "content-length") do
+        [length] -> length |> Integer.parse() |> sized()
+        _none -> conn.body_params |> Jason.encode!() |> byte_size()
+      end
+
+    case is_integer(size) and size <= @biggest do
+      true -> :ok
+      false -> {:refused, 413, "The message is too big."}
+    end
+  end
+
+  defp sized({size, ""}) when size >= 0, do: size
+  defp sized(_bad), do: nil
+
+  defp one(%{"_json" => _batch}), do: {:refused, 400, "Send one message, not a batch."}
+
+  defp one(%{"jsonrpc" => "2.0", "method" => method} = message) when is_binary(method),
+    do: {:ok, message}
+
+  defp one(_other), do: {:refused, 400, "Send one JSON-RPC message."}
+
+  defp answer(conn, %{"method" => "initialize", "id" => id} = message, _caller, group) do
+    asked = get_in(message, ["params", "protocolVersion"])
+
+    result(conn, id, %{
+      "protocolVersion" => if(asked in @versions, do: asked, else: @latest),
+      "capabilities" => %{"tools" => %{"listChanged" => false}},
+      "serverInfo" => %{"name" => "Mishka #{group.label}", "version" => "0.0.1"},
+      "instructions" =>
+        "Anyone may call these tools with no sign-in. They read only what the site's public pages show. Call a tool by its name; find_tools and describe_tool help."
+    })
+  end
+
+  defp answer(conn, %{"method" => "ping", "id" => id}, _caller, _group), do: result(conn, id, %{})
+
+  defp answer(conn, %{"method" => "tools/list", "id" => id}, caller, _group) do
+    own = caller |> Catalog.for(caller.group) |> Full.definitions()
+    result(conn, id, %{"tools" => fixed_tools() ++ own})
+  end
+
+  defp answer(conn, %{"method" => "tools/call", "id" => id, "params" => params}, caller, _group)
+       when is_map(params) do
+    name = params["name"]
+    arguments = if is_map(params["arguments"]), do: params["arguments"], else: %{}
+
+    answer =
+      case name do
+        "find_tools" -> door(:find_tools, %{text: text(arguments["text"])}, caller)
+        "describe_tool" -> door(:describe_tool, %{name: text(arguments["name"])}, caller)
+        "call_tool" -> door(:call_tool, called(arguments), caller)
+        wire -> door(:call_tool, %{name: real_name(caller, wire), arguments: arguments}, caller)
+      end
+
+    result(conn, id, %{
+      "content" => [%{"type" => "text", "text" => Jason.encode!(answer)}],
+      "isError" => answer["status"] in ["refused", "failed"]
+    })
+  end
+
+  defp answer(conn, %{"id" => id}, _caller, _group) when not is_nil(id),
+    do: error(conn, id, -32_601, "This method is not served here.")
+
+  defp answer(conn, _notification, _caller, _group) do
+    new_conn = Plug.Conn.send_resp(conn, 202, "")
+    new_conn
+  end
+
+  defp called(arguments),
+    do: %{
+      name: text(arguments["name"]),
+      arguments: if(is_map(arguments["arguments"]), do: arguments["arguments"], else: %{})
+    }
+
+  defp text(value) when is_binary(value), do: String.slice(value, 0, 200)
+  defp text(_value), do: ""
+
+  # The real name of an own tool by its wire name; any other name goes on as it came.
+  defp real_name(caller, wire) when is_binary(wire) do
+    caller
+    |> Catalog.for(caller.group)
+    |> Enum.find_value(String.slice(wire, 0, 200), fn tool ->
+      if Full.wire_name(tool) == wire, do: tool.name
+    end)
+  end
+
+  defp real_name(_caller, _wire), do: ""
+
+  defp door(action, arguments, caller) do
+    HubDoor
+    |> Ash.ActionInput.for_action(action, arguments, context: %{hub_caller: caller})
+    |> Ash.run_action()
+    |> case do
+      {:ok, answer} -> answer
+      {:error, _error} -> %{"status" => "refused", "reason" => "not_found"}
+    end
+  end
+
+  defp fixed_tools do
+    for name <- @fixed do
+      action = Ash.Resource.Info.action(HubDoor, String.to_existing_atom(name))
+      %{"name" => name, "description" => action.description, "inputSchema" => schema(name)}
+    end
+  end
+
+  defp schema("find_tools"),
+    do: %{"type" => "object", "properties" => %{"text" => %{"type" => "string"}}}
+
+  defp schema("describe_tool"),
+    do: %{
+      "type" => "object",
+      "properties" => %{"name" => %{"type" => "string"}},
+      "required" => ["name"]
+    }
+
+  defp schema("call_tool"),
+    do: %{
+      "type" => "object",
+      "properties" => %{"name" => %{"type" => "string"}, "arguments" => %{"type" => "object"}},
+      "required" => ["name"]
+    }
+
+  defp result(conn, id, result) do
+    new_conn =
+      Phoenix.Controller.json(conn, %{"jsonrpc" => "2.0", "id" => id, "result" => result})
+
+    new_conn
+  end
+
+  defp error(conn, id, code, message) do
+    new_conn =
+      Phoenix.Controller.json(conn, %{
+        "jsonrpc" => "2.0",
+        "id" => id,
+        "error" => %{"code" => code, "message" => message}
+      })
+
+    new_conn
+  end
+
+  defp refused(conn, status, text) do
+    new_conn = Plug.Conn.put_status(conn, status)
+    Phoenix.Controller.json(new_conn, %{"error" => text})
+  end
+end

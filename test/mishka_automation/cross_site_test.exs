@@ -1110,7 +1110,8 @@ defmodule MishkaAutomation.CrossSiteTest do
   # The writes of no one site: a master names any site in them on purpose (the memory sites
   # list), so a site admin is refused them and a master is the only one who may.
   @master_global [
-    {MishkaAutomation.MemoryAction, :control_sites}
+    {MishkaAutomation.MemoryAction, :control_sites},
+    {MishkaAutomation.ToolChange, :open_sites}
   ]
 
   test "a site admin is refused the master's writes of no one site", ctx do

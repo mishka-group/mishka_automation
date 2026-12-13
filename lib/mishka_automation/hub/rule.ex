@@ -31,7 +31,8 @@ defmodule MishkaAutomation.Hub.Rule do
     * `line`: the sentence a person reads (the reason, the line under "Only a person"): a
       `gettext_noop/1` msgid for a rule in code, the admin's own words for one made on a page;
     * `scope`: where it holds: `site_id` (nil is every site), `group` (an MCP's key), `client_id`
-      (one access key or sign-in), `who` (`:any`, `:staff`, `:site_user`) and `via` (`:any`,
+      (one access key or sign-in), `who` (`:any`, `:staff`, `:site_user`, or `:anyone`: only a
+      stranger on an open MCP, nobody signed in; `:any` and `:site_user` cover them too) and `via` (`:any`,
       `:outside` for an agent, `:workflow` for a workflow's tool step); no scope is everywhere;
     * `source`: who said it, set by the hub when it reads the rule, never by whoever declares it:
       `:ash` (an action's own, `MishkaAutomation.Hub.AgentRules`), `:hub` (the hub's own: a caller
@@ -64,7 +65,11 @@ defmodule MishkaAutomation.Hub.Rule do
         derives: "sanitize(trim, downcase) validate(optional=[string, max_len=40])"
 
       field :client_id, String.t(), derives: "validate(optional=[string, uuid])"
-      field :who, atom(), default: :any, derives: "validate(enum=Atom[any::staff::site_user])"
+
+      field :who, atom(),
+        default: :any,
+        derives: "validate(enum=Atom[any::staff::site_user::anyone])"
+
       field :via, atom(), default: :any, derives: "validate(enum=Atom[any::outside::workflow])"
     end
 

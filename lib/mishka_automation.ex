@@ -239,6 +239,8 @@ defmodule MishkaAutomation do
 
     resource MishkaAutomation.ToolChange do
       define :change_tool, action: :record
+      define :open_hub_sites, action: :open_sites, args: [:site_ids, :reason]
+      define :set_hub_open_limits, action: :open_limits, args: [:limits, :reason]
     end
 
     resource MishkaAutomation.ScriptSitesChange do
@@ -272,6 +274,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.Workflow.Page.MemoryCapForm
     resource MishkaAutomation.Workflow.Page.MemoryLimitsForm
     resource MishkaAutomation.Settings.NodeCapForm
+    resource MishkaAutomation.Settings.OpenLimitsForm
     resource MishkaAutomation.Workflow.Page.AskForm
     resource MishkaAutomation.Trust.RecordForm
     resource MishkaAutomation.Trust.ExpiryForm

@@ -55,6 +55,24 @@ defmodule MishkaAutomation.Hooks.HubConnect do
 
   @doc "Claude Code's lines for one setup."
   @spec claude_code(Connect.setup()) :: [map()]
+  def claude_code(%{way: :open} = setup) do
+    [
+      %{
+        title: gettext("Claude Code: add it"),
+        sub: gettext("In a terminal; no key, no sign-in"),
+        text: "claude mcp add --transport http #{setup.name} #{setup.address}"
+      },
+      %{
+        title: gettext("Or in the project's .mcp.json"),
+        sub: gettext("--scope project writes the same"),
+        text:
+          Connect.json([
+            {"mcpServers", [{setup.name, [{"type", "http"}, {"url", setup.address}]}]}
+          ])
+      }
+    ]
+  end
+
   def claude_code(%{way: :key} = setup) do
     header = Connect.bearer(setup.token, "$" <> Connect.key_variable())
     json_header = Connect.bearer(setup.token, "${" <> Connect.key_variable() <> "}")
@@ -113,6 +131,16 @@ defmodule MishkaAutomation.Hooks.HubConnect do
 
   @doc "Codex's lines for one setup."
   @spec codex(Connect.setup()) :: [map()]
+  def codex(%{way: :open} = setup) do
+    [
+      %{
+        title: gettext("Codex: add it"),
+        sub: "~/.codex/config.toml",
+        text: "[mcp_servers.#{setup.name}]\nurl = #{JSON.encode!(setup.address)}"
+      }
+    ]
+  end
+
   def codex(%{way: :key} = setup) do
     table = setup.name
 
@@ -164,6 +192,16 @@ defmodule MishkaAutomation.Hooks.HubConnect do
 
   @doc "OpenCode's lines for one setup."
   @spec opencode(Connect.setup()) :: [map()]
+  def opencode(%{way: :open} = setup) do
+    [
+      %{
+        title: gettext("OpenCode: add it"),
+        sub: "opencode.json",
+        text: opencode_json(setup, [{"type", "remote"}, {"url", setup.address}, {"oauth", false}])
+      }
+    ]
+  end
+
   def opencode(%{way: :key} = setup) do
     header = Connect.bearer(setup.token, "{env:" <> Connect.key_variable() <> "}")
 
@@ -206,6 +244,16 @@ defmodule MishkaAutomation.Hooks.HubConnect do
 
   @doc "Cursor's lines for one setup."
   @spec cursor(Connect.setup()) :: [map()]
+  def cursor(%{way: :open} = setup) do
+    [
+      %{
+        title: gettext("Cursor: add it"),
+        sub: gettext("In .cursor/mcp.json of a project, or ~/.cursor/mcp.json for all"),
+        text: Connect.json([{"mcpServers", [{setup.name, [{"url", setup.address}]}]}])
+      }
+    ]
+  end
+
   def cursor(%{way: :key} = setup) do
     header = Connect.bearer(setup.token, "${env:" <> Connect.key_variable() <> "}")
 
@@ -251,6 +299,24 @@ defmodule MishkaAutomation.Hooks.HubConnect do
 
   @doc "The lines of any MCP client for one setup: Streamable HTTP, POST only."
   @spec any_client(Connect.setup()) :: [map()]
+  def any_client(%{way: :open} = setup) do
+    [
+      %{
+        title: gettext("Any MCP client"),
+        sub: gettext("Streamable HTTP, POST only, one message a request"),
+        text: curl(setup.address, [])
+      },
+      %{
+        title: gettext("Good to know"),
+        note: true,
+        text:
+          gettext(
+            "No key and no sign-in: a key sent here is not read. Each address has its calls a minute; past them the answer is 429 with Retry-After."
+          )
+      }
+    ]
+  end
+
   def any_client(%{way: :key} = setup) do
     header = Connect.bearer(setup.token, "$" <> Connect.key_variable())
 

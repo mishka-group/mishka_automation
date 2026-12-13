@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   | 50 | Limits | `MishkaAutomationWeb.Settings.Limits` |
   | 52 | Memory runs | `MishkaAutomationWeb.Settings.Memory` |
   | 55 | Script languages | `MishkaAutomationWeb.Settings.Scripts` |
+  | 57 | MCPs without sign-in | `MishkaAutomationWeb.Settings.OpenMcps` |
   | 60 | Plugins | `MishkaAutomationWeb.Settings.Plugins` |
   | 70 | Step pipeline | `MishkaAutomationWeb.Settings.Pipeline` |
   | 80 | Who may use it | `MishkaAutomationWeb.Settings.Roles` |
@@ -82,6 +83,14 @@ defmodule MishkaAutomationWeb.Settings.Parts do
         Settings.Scripts,
         :script_count
       ),
+      part(
+        "hub_open",
+        gettext_noop("MCPs without sign-in"),
+        57,
+        "globe",
+        Settings.OpenMcps,
+        :hub_open_count
+      ),
       part("plugins", gettext_noop("Plugins"), 60, "plug", Settings.Plugins, :plugin_count),
       part("pipeline", gettext_noop("Step pipeline"), 70, "flow", Settings.Pipeline, :hook_count),
       part("who", gettext_noop("Who may use it"), 80, "users", Settings.Roles, :role_count)
@@ -106,6 +115,10 @@ defmodule MishkaAutomationWeb.Settings.Parts do
   @doc "Whether memory runs are on for the site (1 or 0); on All sites, how many sites may."
   @spec memory_count(map()) :: non_neg_integer()
   def memory_count(record), do: Settings.Memory.count(record)
+
+  @doc "Whether the site may have MCPs without sign-in (1 or 0); on All sites, how many sites may."
+  @spec hub_open_count(map()) :: non_neg_integer()
+  def hub_open_count(record), do: Settings.OpenMcps.count(record)
 
   @doc "How many script languages the site may write (every language on All sites)."
   @spec script_count(map()) :: non_neg_integer()

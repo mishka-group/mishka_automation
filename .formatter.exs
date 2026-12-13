@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Used by "mix format". `mix spark.formatter` keeps this list of the agent rules' DSL.
-spark_locals_without_parens = [line: 1, rule: 2, rule: 3]
+spark_locals_without_parens = [line: 1, open: 1, rule: 2, rule: 3]
 
 [
   import_deps: [

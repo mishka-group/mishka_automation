@@ -1,0 +1,173 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.HubOpenCase do
+  @moduledoc """
+  What an extension's tools open to anyone (`MishkaAutomation.Hub.Tool`'s `open_to: :anyone`,
+  #188 stage 7, ADR 0024) must keep, as one `use` line in a developer's own suite:
+
+      defmodule MyBlog.HubOpenTest do
+        use MishkaAutomation.Test.Case, async: false
+        use MishkaAutomation.Test.HubOpenCase, module: MyBlog.Hub.Tools
+      end
+
+  With `module:` it checks, with no database query, that every entry open to anyone may be: a
+  read of an Ash read action, needing no permission, of the CMS (no outside server), whose filter
+  never names the actor, naming its `open_fields` (at least one) and `open_args` among the
+  resource's public fields and the action's public arguments (`MishkaAutomation.Hub.Tool.open_problem/1`).
+
+  The same `use` imports what proves a stranger's view in a few lines:
+
+    * `open_site!/2` lets a site have open MCPs (as a master) and `anyone/2` makes the nobody
+      caller of an open MCP made there (`hub_mcp!/1` with `access: :open`);
+    * `assert_open/2` and `refute_open/2`: a tool the stranger can, or cannot, call;
+    * `assert_open_answers/3` runs it and answers the records, `assert_only_fields/2` checks a
+      record shows only the tool's `open_fields`.
+
+  For example:
+
+      setup do
+        :ok = plug_in("hub:tools", MyBlog.Hub.Tools)
+        site = create_site!()
+        master = create_user_with_permissions!(["*"], [])
+        open_site!(site.id, master)
+        mcp = hub_mcp!(key: "blog", access: :open, tools: ["blog.posts"], why: "The blog is public",
+                       actor: master, tenant: site.id)
+        %{site: site, nobody: anyone(site.id, mcp.key)}
+      end
+
+      test "a draft is never shown", %{nobody: nobody} = ctx do
+        draft = MyBlog.Factory.post!(site_id: ctx.site.id, status: :draft)
+        records = assert_open_answers(nobody, "blog.posts")
+        refute draft.id in Enum.map(records, & &1["id"])
+        Enum.each(records, &assert_only_fields(&1, nobody, "blog.posts"))
+      end
+  """
+
+  use ExUnit.CaseTemplate
+
+  import ExUnit.Assertions
+
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Open, Tool}
+
+  using opts do
+    module = Keyword.get(opts, :module)
+
+    contract =
+      if module do
+        quote do
+          @hub_open_tools unquote(module)
+
+          test "#{inspect(@hub_open_tools)} opens only what anyone may read" do
+            MishkaAutomation.Test.HubOpenCase.check!(@hub_open_tools)
+          end
+        end
+      end
+
+    quote do
+      import MishkaAutomation.Test.HubOpenCase,
+        only: [
+          open_site!: 2,
+          anyone: 2,
+          assert_open: 2,
+          refute_open: 2,
+          assert_open_answers: 2,
+          assert_open_answers: 3,
+          assert_only_fields: 3
+        ]
+
+      unquote(contract)
+    end
+  end
+
+  @doc false
+  def check!(module) do
+    assert {:reply, %{tools: tools}} = module.call(%{tools: []})
+
+    for %{open_to: :anyone} = entry <- tools do
+      action = Ash.Resource.Info.action(entry[:resource], entry[:action])
+      assert action, "#{entry.name} names no action of #{inspect(entry[:resource])}"
+
+      fields =
+        entry
+        |> Map.take(
+          [:name, :resource, :action, :group, :open_to, :summary, :needs] ++ Tool.open_facts()
+        )
+        |> Map.merge(%{risk: if(action.type == :read, do: :read, else: :change)})
+        |> Map.merge(Map.take(entry, [:get_by, :fixed, :default]))
+
+      assert {:ok, tool} = Tool.builder(fields)
+
+      assert Tool.open_problem(tool) == :ok,
+             "#{entry.name} may not be open to anyone: #{inspect(Tool.open_problem(tool))}"
+    end
+
+    :ok
+  end
+
+  @doc """
+  Puts `site_id` on the sites that may have MCPs without sign-in, as `master` (a master holding
+  the hub's manage area), with a why, through the action a master's Settings page uses.
+  """
+  @spec open_site!(String.t(), map()) :: :ok
+  def open_site!(site_id, master) do
+    ids = Enum.uniq([site_id | Open.sites()])
+
+    {:ok, _line} =
+      MishkaAutomation.open_hub_sites(ids, "Opened by a test", actor: master, authorize?: true)
+
+    :ok
+  end
+
+  @doc "Nobody: the caller of the open MCP `key` on `site_id`, as the door makes it."
+  @spec anyone(String.t(), String.t()) :: Caller.t()
+  def anyone(site_id, key) do
+    group = Catalog.group(site_id, key)
+    assert group, "#{key} is no MCP of the site"
+    assert group.access == :open, "#{key} is not open to anyone"
+    Open.caller(site_id, group)
+  end
+
+  @doc "Asserts nobody finds and may call the tool `name`."
+  @spec assert_open(Caller.t(), String.t()) :: Tool.t()
+  def assert_open(%Caller{open: true} = nobody, name) do
+    tool = Enum.find(Catalog.for(nobody, nobody.group), &(&1.name == name))
+    assert tool, "#{name} is not open to anyone on #{nobody.group}"
+    tool
+  end
+
+  @doc "Asserts nobody finds no tool `name` and the door refuses it as not found."
+  @spec refute_open(Caller.t(), String.t()) :: :ok
+  def refute_open(%Caller{open: true} = nobody, name) do
+    refute Enum.any?(Catalog.for(nobody, nobody.group), &(&1.name == name)),
+           "#{name} is open to anyone on #{nobody.group}"
+
+    assert {:refused, :not_found} = Call.run(nobody, name, %{})
+    :ok
+  end
+
+  @doc """
+  Runs the open tool `name` for nobody with `args` and answers the records (one record in a list
+  for a tool of `get_by`). Fails when the door did not run it.
+  """
+  @spec assert_open_answers(Caller.t(), String.t(), map()) :: [map()]
+  def assert_open_answers(%Caller{open: true} = nobody, name, args \\ %{}) do
+    case Call.run(nobody, name, args) do
+      {:ok, %{"records" => records}} -> records
+      {:ok, %{"record" => record}} -> [record]
+      other -> flunk("#{name} did not run for anyone: #{inspect(other)}")
+    end
+  end
+
+  @doc "Asserts `record` shows only its id and the open fields of the tool `name`."
+  @spec assert_only_fields(map(), Caller.t(), String.t()) :: :ok
+  def assert_only_fields(record, %Caller{} = nobody, name) do
+    tool = assert_open(nobody, name)
+    keys = Ash.Resource.Info.primary_key(tool.resource)
+    allowed = Enum.map(keys ++ tool.open_fields, &Atom.to_string/1)
+    extra = Map.keys(record) -- allowed
+    assert extra == [], "#{name} shows #{inspect(extra)} to anyone"
+    :ok
+  end
+end

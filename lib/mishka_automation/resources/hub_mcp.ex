@@ -38,6 +38,15 @@ defmodule MishkaAutomation.HubMcp do
       as that one person on that one site, with their permissions read again on every request; a
       person who is not staff stays under the site user rules (`MishkaAutomation.Hub.Auth`).
     * `paused_at`: a paused MCP answers `404` and keeps its keys; resumed, they work again.
+    * `access: :open` (#188 stage 7, ADR 0024): anyone may call it, with no key and no sign-in,
+      only on a site a master opened, only tools their extension opened to anyone, always read
+      only, 50 tools at most, no list of people, within the master's ceilings
+      (`MishkaAutomation.Resources.Validations.HubMcpOpen`). Opening it needs a `why`, revokes its
+      keys and is one line of the activity log
+      (`MishkaAutomation.Resources.Changes.HubMcpOpened`); `calls_a_minute` and
+      `calls_a_minute_each` are its own limits (`MishkaAutomation.Hub.OpenLimits`). The site's
+      open MCPs are kept in its open index too (`MishkaAutomation.Resources.Changes.HubOpenIndex`),
+      so the door reads none of them.
 
   The way it lists its tools is not kept: 50 tools or fewer are listed at once (`:full`), more
   are found (`:search`).
@@ -68,8 +77,8 @@ defmodule MishkaAutomation.HubMcp do
     # The MCP hub pages' reads of the MCPs (#188).
     fragments: [MishkaAutomation.Resources.Fragments.HubMcpAdmin]
 
-  alias MishkaAutomation.Resources.Changes.HubMcpRemove
-  alias MishkaAutomation.Resources.Validations.{HubMcpKey, HubMcpTools, HubOnSite}
+  alias MishkaAutomation.Resources.Changes.{HubMcpOpened, HubMcpRemove, HubOpenIndex}
+  alias MishkaAutomation.Resources.Validations.{HubMcpKey, HubMcpOpen, HubMcpTools, HubOnSite}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
@@ -81,8 +90,18 @@ defmodule MishkaAutomation.HubMcp do
           "admin:dashboard:automation:hub:keys",
           "admin:api:automation:hub:keys"
         ] ++ @manage
-  @accesses [:staff, :people, :everyone]
-  @fields [:name, :summary, :tools, :reads_only, :access, :rules]
+  @accesses [:staff, :people, :everyone, :open]
+  @fields [
+    :name,
+    :summary,
+    :tools,
+    :reads_only,
+    :access,
+    :rules,
+    :calls_a_minute,
+    :calls_a_minute_each
+  ]
+  @why_doc "Why it may be called with no sign-in: needed when it becomes open to anyone, kept on the activity log."
   @people_doc "On \"Only the people I list\": the people put on its list as it is made; none leaves it to masters until people are added."
   @longest_name 80
   @key_shape ~r/^[a-z][a-z0-9_]*(-[a-z0-9_]+)*$/
@@ -118,8 +137,11 @@ defmodule MishkaAutomation.HubMcp do
       validate HubOnSite
       validate HubMcpKey
       validate HubMcpTools
+      validate HubMcpOpen
       change relate_actor(:made_by, allow_nil?: true)
       argument :people, {:array, :uuid}, default: [], description: @people_doc
+      argument :why, :string, constraints: [max_length: 200], description: @why_doc
+      change HubMcpOpened
 
       change manage_relationship(:people, :people,
                type: :create,
@@ -137,8 +159,11 @@ defmodule MishkaAutomation.HubMcp do
       validate HubOnSite
       validate HubMcpKey
       validate HubMcpTools
+      validate HubMcpOpen
       change relate_actor(:made_by, allow_nil?: true)
       argument :people, {:array, :uuid}, default: [], description: @people_doc
+      argument :why, :string, constraints: [max_length: 200], description: @why_doc
+      change HubMcpOpened
 
       change manage_relationship(:people, :people,
                type: :create,
@@ -151,17 +176,23 @@ defmodule MishkaAutomation.HubMcp do
       description "Changes an MCP's name, tools, read only and who may use it; never its address."
       require_atomic? false
       accept @fields
+      argument :why, :string, constraints: [max_length: 200], description: @why_doc
       validate {TenantContext, require_master: false}
       validate HubMcpTools
+      validate HubMcpOpen
+      change HubMcpOpened
     end
 
     update :master_edit do
       description "A master's Edit of an MCP of any site: its name, tools, read only and who may use it; never its address."
       require_atomic? false
       accept @fields
+      argument :why, :string, constraints: [max_length: 200], description: @why_doc
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       validate HubMcpTools
+      validate HubMcpOpen
+      change HubMcpOpened
     end
 
     update :pause do
@@ -221,6 +252,8 @@ defmodule MishkaAutomation.HubMcp do
   changes do
     change {MishkaAutomation.Resources.Changes.HubRowRules, source: :mcp},
       on: [:create, :update]
+
+    change HubOpenIndex, on: [:create, :update, :destroy]
   end
 
   validations do
@@ -281,7 +314,22 @@ defmodule MishkaAutomation.HubMcp do
       public? true
       default :staff
       constraints one_of: @accesses
-      description "Who may use it: `staff`, `people` (its list) or `everyone` of the site."
+
+      description "Who may use it: `staff`, `people` (its list), `everyone` of the site, or `open`: anyone, with no sign-in (#188 stage 7)."
+    end
+
+    attribute :calls_a_minute, :integer do
+      public? true
+      constraints min: 1, max: 12_000
+
+      description "An open MCP's calls a minute of every address together; empty: #{120}. Never past the master's ceiling (`MishkaAutomation.Hub.OpenLimits`)."
+    end
+
+    attribute :calls_a_minute_each, :integer do
+      public? true
+      constraints min: 1, max: 1200
+
+      description "An open MCP's calls a minute of one address; empty: #{20}. Never past the master's ceiling (`MishkaAutomation.Hub.OpenLimits`)."
     end
 
     attribute :rules, {:array, :map} do
@@ -326,7 +374,7 @@ defmodule MishkaAutomation.HubMcp do
     end
   end
 
-  @doc "Who may use an MCP: `staff`, `people` or `everyone`."
+  @doc "Who may use an MCP: `staff`, `people`, `everyone` or `open` (anyone, no sign-in)."
   @spec accesses() :: [atom()]
   def accesses, do: @accesses
 
