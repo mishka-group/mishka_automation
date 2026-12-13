@@ -90,6 +90,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
   @hub_server_kinds Events.hub_server_kinds()
   @hub_call_sinks Events.hub_call_sinks()
   @hub_sections Events.hub_sections()
+  @hub_connect Events.hub_connect()
 
   @impl true
   def mount(_params, _session, socket) do
@@ -1196,6 +1197,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Plugin do
     do: gettext("writes each finished MCP hub call to a place it adds")
 
   defp other_event_text(@hub_sections), do: gettext("adds sections to the MCP hub's pages")
+
+  defp other_event_text(@hub_connect),
+    do: gettext("adds an agent the MCP hub writes its Connect lines for")
+
   defp other_event_text(_event), do: gettext("an installer event")
 
   defp place_text(:before), do: gettext("Before the step")
