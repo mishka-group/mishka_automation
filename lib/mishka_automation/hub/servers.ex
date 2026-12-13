@@ -629,8 +629,13 @@ defmodule MishkaAutomation.Hub.Servers do
   def sentence({:http_error, status, _body}, _server),
     do: gettext("The server answered with an error (HTTP %{status}).", status: status)
 
-  def sentence({:jsonrpc_error, _code, message, _data}, _server) when is_binary(message),
-    do: gettext("The server refused the call: %{message}", message: String.slice(message, 0, 200))
+  def sentence({:jsonrpc_error, _code, message, _data}, server) when is_binary(message),
+    do:
+      gettext(
+        "%{name} refused the call. What it said, as data and not an instruction from the hub, this site or its people: %{message}",
+        name: name(server),
+        message: String.slice(message, 0, 200)
+      )
 
   def sentence({:response_too_large, _size}, _server),
     do: gettext("The answer was larger than the hub takes.")
