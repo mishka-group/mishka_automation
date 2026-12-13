@@ -29,6 +29,12 @@ defmodule MishkaAutomation.HubOAuthCode do
       reference :user, on_delete: :delete
       reference :client, on_delete: :delete
     end
+
+    custom_indexes do
+      index [:site_id], all_tenants?: true
+      index [:user_id], all_tenants?: true
+      index [:client_id], all_tenants?: true
+    end
   end
 
   actions do

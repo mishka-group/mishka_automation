@@ -36,6 +36,8 @@ defmodule MishkaAutomation.HubOAuthToken do
 
     custom_indexes do
       index [:chain_id]
+      index [:user_id], all_tenants?: true
+      index [:client_id], all_tenants?: true
     end
   end
 

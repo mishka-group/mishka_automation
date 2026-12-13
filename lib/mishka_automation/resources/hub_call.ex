@@ -54,6 +54,8 @@ defmodule MishkaAutomation.HubCall do
       index [:inserted_at], all_tenants?: true
       index [:client_id, :inserted_at], all_tenants?: true
       index [:tool, :inserted_at], all_tenants?: true
+      index [:site_id], all_tenants?: true
+      index [:user_id], where: "user_id IS NOT NULL", all_tenants?: true
     end
   end
 
