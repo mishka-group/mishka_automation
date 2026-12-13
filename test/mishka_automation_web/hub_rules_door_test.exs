@@ -24,8 +24,6 @@ defmodule MishkaAutomationWeb.HubRulesDoorTest do
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
 
-  require Ash.Query
-
   @keys "admin:dashboard:automation:hub:keys"
   @manage "admin:dashboard:automation:hub:manage"
   @area "admin:dashboard:automation:project"

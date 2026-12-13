@@ -34,8 +34,6 @@ defmodule MishkaAutomation.Hub.HubRuleCaseTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubRuleCase, module: MishkaAutomation.Test.GuideShopRules
 
-  import MishkaCmsCore.Test.Admin
-
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaAutomation.Test.HubRuleCase
   alias MishkaCmsCore.Agent.Operation

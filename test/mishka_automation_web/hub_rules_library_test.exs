@@ -105,7 +105,7 @@ defmodule MishkaAutomationWeb.HubRulesLibraryTest do
     refute has_element?(library, "[data-testid=library-tool-cap]")
   end
 
-  test "a master on All sites sees the master's rules on a tool page", ctx do
+  test "a master on All sites sees the master's rules on a tool page" do
     master =
       MishkaCmsCore.Test.Admin.create_admin(
         "lib-#{System.unique_integer([:positive])}@example.com"
