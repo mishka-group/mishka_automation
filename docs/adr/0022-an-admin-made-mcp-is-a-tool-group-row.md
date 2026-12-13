@@ -56,6 +56,15 @@ address of their own, choose its tools, or say who may use it.
 
 ## Not built yet
 
-The pages (stages 4 to 6: the list of MCPs, New MCP, One MCP, the connect lines), an MCP with no
-sign-in (stage 7, `calls_a_minute` comes with it) and an MCP for all sites (stage 8) are #188's
-later stages.
+An MCP with no sign-in (stage 7, `calls_a_minute` comes with it; the New MCP form offers no open
+card until then) and an MCP for all sites (stage 8) are #188's later stages.
+
+## The pages (stages 4 to 6, 2026-12-13)
+
+The hub page's MCPs section draws the built-in groups as cards and the site's made ones in a gervaz
+table (`HubMcp`'s `:hub_mcps` table, its numbers one calculation of two grouped reads,
+`Hub.Numbers.by_group/3`); New MCP is `HubMcp`'s gervaz form. One MCP
+(`/admin/dashboard/automation/hub/mcps/:key`, page key `automation.hub.mcp`) opens a built-in group
+read only and a made one with its tabs as parts. The setup an agent needs for an address comes from
+`MishkaAutomation.Hub.Connect` over the `"hub:connect"` event, one component on the hub page, the
+MCP page and the shown-once key drawer.

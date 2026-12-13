@@ -542,6 +542,20 @@ it. The catalogue serves it as a `Hub.Group` with `holds: :picked` (`Hooks.HubMa
 key's tools are its tools ∩ what the key's person may use now.
 _Avoid_: custom MCP, virtual server, toolset
 
+**MCP page**:
+One MCP's admin page (`/admin/dashboard/automation/hub/mcps/:key`,
+`MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp`): its tools and what a chosen person gets of
+them, its people, its keys and sign-ins, its calls and how to connect; tabs and head buttons are
+parts of `automation.hub.mcp`. A built-in tool group opens it read only.
+_Avoid_: MCP settings, MCP detail
+
+**Agent setup** (Connect):
+The exact lines one agent needs for one address, for a browser sign-in or for a key
+(`MishkaAutomation.Hub.Connect`): Claude Code, Codex, OpenCode, Cursor and Any client are
+Automation's own on `"hub:connect"`, and an extension adds its agent there. A key's lines name
+the variable `MISHKA_MCP_KEY`; only the shown-once drawer writes the key itself.
+_Avoid_: snippet, install command, config
+
 **MCP access** (a made MCP's `access`):
 Who may use a made MCP: `staff` (a master, or anyone who holds something under
 `admin:dashboard`), `people` (a master, and the people on its list, `MishkaAutomation.HubMcpPerson`)
@@ -585,7 +599,7 @@ _Avoid_: gateway, proxy, dispatcher
 
 **Hub page**:
 The MCP hub's admin page (`/admin/dashboard/automation/hub`, `MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index`):
-its address card, Clients, tool groups, servers, workflow tools, the live call log and Try it,
+its address card, Clients, MCPs (built in and made here), servers, workflow tools, the live call log and Try it,
 each a `:panel` part of `automation.hub` that a plugin adds to, hides or moves.
 _Avoid_: MCP settings, hub dashboard
 
