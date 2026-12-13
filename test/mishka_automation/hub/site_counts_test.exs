@@ -75,6 +75,26 @@ defmodule MishkaAutomation.Hub.SiteCountsTest do
     assert "hub_test:project:create" in names
   end
 
+  test "the servers list adds up to the picker's All N, each row counting what the site offers",
+       ctx do
+    {:ok, facts} = Facts.read(ctx.admin, ctx.site.id, "http://localhost")
+    picker = Catalog.site_library(ctx.site.id)
+    offered = Catalog.site_tools(ctx.site.id)
+    inside = facts.server_rows |> Enum.map(& &1.tools) |> Enum.sum()
+    outside = Enum.count(picker, &String.starts_with?(&1.name, "outside:"))
+
+    assert inside + outside == length(picker)
+    assert inside + outside == facts.tools
+
+    for row <- facts.server_rows do
+      assert row.tools == Enum.count(offered, &(&1.source == row.name)), "#{row.name} disagrees"
+    end
+
+    held_back = Enum.filter(facts.server_rows, &(&1.off > 0))
+    assert held_back != []
+    assert Enum.sum(Enum.map(held_back, & &1.off)) == length(Catalog.tools()) - inside
+  end
+
   test "a built-in MCP's card, its page and the key form count the same tools", ctx do
     {:ok, %{groups: groups}} = Facts.read(ctx.admin, ctx.site.id, "http://localhost")
 

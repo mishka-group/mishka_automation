@@ -267,6 +267,20 @@ defmodule MishkaAutomationWeb.HubRealTest do
                "2 tools off here"
              )
 
+      row = ~s([data-testid=hub-server-row][data-server="Mishka CMS"])
+      assert String.trim(text(hub, row <> " [data-testid=hub-server-tools]")) == "#{cms.tools}"
+      assert text(hub, row <> " [data-testid=hub-server-held-back]") =~ "2 turned off"
+
+      shown =
+        hub
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=hub-server-row] [data-testid=hub-server-tools]")
+        |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim() |> String.to_integer()))
+        |> Enum.sum()
+
+      assert shown == Enum.sum(Enum.map(facts.server_rows, & &1.tools))
+
       {:ok, library, _html} = live(ctx.site_admin_conn, "/admin/dashboard/automation/library")
       render_async(library)
       assert text(library, "[data-testid=library-tools-sub]") =~ "#{facts.tools} tools from"
@@ -279,9 +293,13 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       caller = page_caller(ctx, false)
 
+      offered = Catalog.site_tools(ctx.site.id)
+
       for group <- groups do
         handed = Catalog.for(caller, group.key)
-        assert group.tools == length(handed), "#{group.key} counts another list"
+        held = Catalog.held(offered, Catalog.group(ctx.site.id, group.key))
+        assert group.tools == length(held), "#{group.key} counts another list"
+        assert Enum.all?(handed, &(&1.name in Enum.map(held, fn tool -> tool.name end)))
         refute Enum.any?(handed, &(&1.name in [ctx.off, ctx.never]))
       end
 

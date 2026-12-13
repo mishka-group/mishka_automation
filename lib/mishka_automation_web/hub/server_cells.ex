@@ -24,7 +24,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomationWeb.Components
 
-  @grid "grid-cols-[minmax(0,1.8fr)_110px_130px_70px_minmax(0,1.2fr)_90px_150px]"
+  @grid "grid-cols-[minmax(0,1.8fr)_110px_130px_96px_minmax(0,1.2fr)_90px_150px]"
   @pills %{
     healthy: "bg-[#edf7f1] text-[#177a53]",
     slow: "bg-[#fdf3dc] text-[#8a5a00]",
@@ -91,6 +91,15 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
 
   def inside_health_text(%{health: health}), do: health_text(health)
 
+  @doc "Why a server row counts fewer tools than the server has: the site turned some off or set them to Never."
+  @spec held_back_text(pos_integer()) :: String.t()
+  def held_back_text(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 turned off}}\n* {{{$count} turned off}}",
+        count: count
+      )
+
   @doc "The kind of an outside server in words."
   @spec kind_text(String.t() | nil) :: String.t()
   def kind_text(key) do
@@ -143,6 +152,12 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   attr(:kind, :string, required: true)
   attr(:auth, :string, required: true)
   attr(:tools, :integer, required: true)
+
+  attr(:held_back, :integer,
+    default: 0,
+    doc: "how many of its tools the site turned off or set to Never"
+  )
+
   attr(:numbers, :map, default: nil, doc: "`MishkaAutomation.Hub.Numbers.server_numbers/0`")
   attr(:health, :atom, default: :healthy)
   attr(:health_text, :string, required: true)
@@ -194,11 +209,20 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
       <span class="text-xs font-semibold text-[#5c5a54]" data-testid="hub-server-auth">
         {@auth}
       </span>
-      <span
-        class={["text-right text-[13.5px] font-semibold", Components.space_font()]}
-        data-testid="hub-server-tools"
-      >
-        {@tools}
+      <span class="text-right">
+        <span
+          class={["block text-[13.5px] font-semibold", Components.space_font()]}
+          data-testid="hub-server-tools"
+        >
+          {@tools}
+        </span>
+        <span
+          :if={@held_back > 0}
+          class="block text-[10.5px] font-semibold whitespace-nowrap text-[#8a5a00]"
+          data-testid="hub-server-held-back"
+        >
+          {held_back_text(@held_back)}
+        </span>
       </span>
       <.bars numbers={@numbers} off?={@off?} />
       <span

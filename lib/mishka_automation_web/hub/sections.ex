@@ -689,6 +689,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         kind={gettext("Inside")}
         auth={gettext("As the person")}
         tools={server.tools}
+        held_back={server.off}
         numbers={server.numbers}
         health={server.health}
         health_text={ServerCells.inside_health_text(server)}
