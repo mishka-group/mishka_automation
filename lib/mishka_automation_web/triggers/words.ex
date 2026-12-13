@@ -17,28 +17,15 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   alias MishkaCmsCore.Localized
 
   @doc """
-  Every installed trigger type a page shows (chat only while it is on). While no plugin adds a
-  chat trigger, "A chat message" stands in before the signal: no workflow starts that way yet, and
-  its card says it comes with the channels plugin (`stand_in?: true`).
+  Every installed trigger type a page shows (a chat trigger only while the `:chat` feature is on).
+  A kind no plugin adds is never shown.
   """
   @spec kinds() :: [map()]
   def kinds do
-    infos = Plugins.infos(:trigger_types)
-
-    kinds =
-      for info <- infos,
-          info.key != "chat" or Features.on?(:chat),
-          do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
-
-    if Enum.any?(infos, &(&1.key == "chat")), do: kinds, else: with_chat_stand_in(kinds)
+    for info <- Plugins.infos(:trigger_types),
+        info.key != "chat" or Features.on?(:chat),
+        do: Map.merge(info, Map.take(info.module.info(), [:icon, :example]))
   end
-
-  @doc """
-  The installed trigger types alone (`kinds/0` without the chat stand-in): what a page may offer
-  for a workflow to start from.
-  """
-  @spec installed_kinds() :: [map()]
-  def installed_kinds, do: Enum.reject(kinds(), & &1[:stand_in?])
 
   @doc """
   The "Starts from" filter's options of the Workflows list, `{label, stored value}` for each
@@ -48,27 +35,12 @@ defmodule MishkaAutomationWeb.Triggers.Words do
   def filter_options do
     known = Design.trigger_kinds()
 
-    for kind <- installed_kinds() do
+    for kind <- kinds() do
       case Enum.find(known, &(Atom.to_string(&1) == kind.key)) do
         nil -> {kind.label, kind.key}
         atom -> {Design.trigger_option(atom), kind.key}
       end
     end
-  end
-
-  # TODO: drop the stand-in once the channels plugin registers its chat trigger type
-  defp with_chat_stand_in(kinds) do
-    chat = %{
-      key: "chat",
-      label: gettext("A chat message"),
-      summary: gettext("Someone writes to a team of bots in a connected platform."),
-      icon: "chat",
-      example: "team: Newsroom · a link in a message",
-      stand_in?: true
-    }
-
-    {before, signal} = Enum.split_while(kinds, &(&1.key != "signal"))
-    before ++ [chat | signal]
   end
 
   @doc "The colour of a trigger kind's tile on the Settings page (`MishkaAutomationWeb.Settings.Frame.tile/1`)."

@@ -390,7 +390,7 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
   """
   @spec trigger_options() :: [keyword()]
   def trigger_options do
-    for kind <- MishkaAutomationWeb.Triggers.Words.installed_kinds() do
+    for kind <- MishkaAutomationWeb.Triggers.Words.kinds() do
       [label: kind.label, value: kind.key, description: trigger_text(kind)]
     end
   end
