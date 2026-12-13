@@ -386,7 +386,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         trail={[
           %{label: gettext("Automation"), navigate: Routes.overview_path()},
           %{label: gettext("MCP hub"), navigate: Routes.hub_path()},
-          %{label: @client.name}
+          %{label: gettext("Client")}
         ]}
         tabs={@tab_links}
         tab={@tab && @tab.key}

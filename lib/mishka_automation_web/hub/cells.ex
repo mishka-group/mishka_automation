@@ -67,6 +67,18 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def who(%{user: %{email: email} = user}) when not is_nil(email), do: People.display(user)
   def who(_row), do: gettext("someone")
 
+  @doc ~s(How many calls a client made today: "214 calls today".)
+  @spec calls_today_text(map()) :: String.t()
+  def calls_today_text(client) do
+    gettext(
+      ".input {$count :number}\n.match $count\none {{{$count} call today}}\n* {{{$count} calls today}}",
+      count: client_calls(client)
+    )
+  end
+
+  defp client_calls(%{calls_today: calls}) when is_integer(calls), do: calls
+  defp client_calls(_client), do: 0
+
   @doc ~s(When a client was last used: "used 3 min ago", or "not used yet".)
   @spec used_text(map()) :: String.t()
   def used_text(%{last_used_at: %DateTime{} = at}), do: gettext("used {$ago}", ago: Parts.ago(at))

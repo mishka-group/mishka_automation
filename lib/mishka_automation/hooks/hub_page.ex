@@ -17,7 +17,8 @@ defmodule MishkaAutomation.Hooks.HubPage do
       else it takes one of two columns:
       `automation.hub.address` (10), `automation.hub.clients` (20),
       `automation.hub.agent_access` (25, wide, `MishkaAutomationWeb.Hub.AgentAccessCard`),
-      `automation.hub.groups` (30, wide), `automation.hub.servers` (40, wide), `automation.hub.workflows` (50, wide),
+      `automation.hub.groups` (30, wide), `automation.hub.down` (35, wide, only while an outside server
+      does not answer), `automation.hub.servers` (40, wide), `automation.hub.workflows` (50, wide),
       `automation.hub.calls` (60), `automation.hub.tryout` (70);
     * `:header_action`: `automation.hub.new_key` (10, for a holder of the hub's keys area),
       `automation.hub.own_access` (15, the reader's own Agent access page, on one site) and
@@ -164,6 +165,13 @@ defmodule MishkaAutomation.Hooks.HubPage do
         order: 30,
         area: "wide",
         render: {Sections, :groups}
+      },
+      %{
+        key: "automation.hub.down",
+        label: gettext_noop("A server does not answer"),
+        order: 35,
+        area: "wide",
+        render: {Sections, :down}
       },
       %{
         key: "automation.hub.servers",

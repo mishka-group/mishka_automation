@@ -25,6 +25,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   ## What the presses do
 
+    * A server that does not answer shows a rose banner between the groups and the servers, with
+      Open the server and Try again now (the same check as the row's refresh button, `hub_server_retry`).
     * New access key (the hub's keys area) opens a window with the key form; once saved, a drawer
       shows the clear key once, with Copy and "I saved it". Closing it drops the key from the page:
       it is never shown again, anywhere.
@@ -67,7 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient, HubServer, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Cells, KeyWindow, Sections}
+  alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, Sections}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
@@ -208,6 +210,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_event("hub_server_retry", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Actions.check_listed(socket, id)}
 
   def handle_event("hub_call_open", %{"id" => id}, socket) when is_binary(id) do
     new_socket =
@@ -356,7 +361,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
       <div class="grid grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)] items-stretch gap-4 max-[1180px]:grid-cols-1">
         <div
-          :for={part <- @sections}
+          :for={part <- shown(@sections, @hub)}
           class={["flex min-w-0 flex-col *:flex-auto", part.area == "wide" && "col-span-full"]}
           data-testid={"hub-section-" <> part.key}
         >
@@ -475,6 +480,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     </div>
     """
   end
+
+  # The banner of a server that does not answer is drawn only while the facts say one does not.
+  defp shown(sections, %AsyncResult{ok?: true, result: %{unreachable: [_server | _more]}}),
+    do: sections
+
+  defp shown(sections, _hub), do: Enum.reject(sections, &(&1.key == "automation.hub.down"))
 
   attr(:round, :integer, required: true)
   attr(:user, :map, required: true)

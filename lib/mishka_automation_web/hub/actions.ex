@@ -33,7 +33,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   import Phoenix.Component, only: [assign: 3, update: 3]
 
-  alias MishkaAutomation.{HubClient, HubSignIn}
+  alias MishkaAutomation.{HubClient, HubServer, HubSignIn}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -182,7 +182,36 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   @spec refresh_server(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def refresh_server(socket, _params), do: server_now(socket, :refresh)
 
-  defp server_now(%{assigns: %{server: server, current_user: user}} = socket, action) do
+  @doc """
+  Asks the server `id` of the hub page's list now whether it answers, for the reader (one read of
+  the server as them), and says what it answered.
+  """
+  @spec check_listed(Phoenix.LiveView.Socket.t(), String.t()) :: Phoenix.LiveView.Socket.t()
+  def check_listed(%{assigns: %{current_user: user}} = socket, id) when is_binary(id) do
+    case read_server(user, id) do
+      {:ok, server} ->
+        {new_socket, _done} = ask_server(socket, server, :check)
+        new_socket
+
+      {:error, _gone} ->
+        Toast.push(socket, :error, gettext("The server could not be asked now."))
+    end
+  end
+
+  defp read_server(%{site_id: nil} = user, id),
+    do: Ash.get(HubServer, id, action: :master_get, actor: user)
+
+  defp read_server(user, id),
+    do: Ash.get(HubServer, id, actor: user, tenant: user.site_id)
+
+  defp server_now(%{assigns: %{server: server}} = socket, action) do
+    case ask_server(socket, server, action) do
+      {new_socket, nil} -> new_socket
+      {new_socket, done} -> assign(new_socket, :server, done)
+    end
+  end
+
+  defp ask_server(%{assigns: %{current_user: user}} = socket, server, action) do
     result =
       server
       |> Ash.Changeset.for_update(action, %{}, actor: user, tenant: server.site_id)
@@ -190,13 +219,13 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
     case result do
       {:ok, %{last_error: nil} = done} ->
-        socket |> assign(:server, done) |> Toast.push(:ok, answered(action, done))
+        {Toast.push(socket, :ok, answered(action, done)), done}
 
       {:ok, done} ->
-        socket |> assign(:server, done) |> Toast.push(:error, done.last_error)
+        {Toast.push(socket, :error, done.last_error), done}
 
       {:error, _error} ->
-        Toast.push(socket, :error, gettext("The server could not be asked now."))
+        {Toast.push(socket, :error, gettext("The server could not be asked now.")), nil}
     end
   end
 

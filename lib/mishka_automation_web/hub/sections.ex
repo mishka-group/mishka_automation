@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Hub.ServerCells
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -361,6 +362,69 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   def mode_text(:search), do: gettext("searched")
   def mode_text(:full), do: gettext("listed in full")
 
+  ## A server that does not answer
+
+  @doc "The rose banner of each outside server that does not answer: Open the server, Try again now."
+  def down(assigns) do
+    servers = (assigns.record.ok? && Map.get(assigns.record.result, :unreachable, [])) || []
+    assigns = assign(assigns, :servers, Enum.take(servers, 3))
+
+    ~H"""
+    <div :if={@servers != []} class="flex flex-col gap-2.5" data-testid="hub-down">
+      <section
+        :for={server <- @servers}
+        role="alert"
+        class="mk-in flex flex-wrap items-center gap-3 rounded-2xl border border-[#f0d5dc] bg-[#fdf4f6] px-[18px] py-3.5"
+        data-testid="hub-down-banner"
+      >
+        <span class="flex h-9 w-9 flex-none items-center justify-center rounded-[11px] bg-[#fbe3e8] text-[#a23a52]">
+          <Components.glyph name="warn" size={18} />
+        </span>
+        <div class="min-w-0 flex-[1_1_380px]">
+          <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("\"{$name}\" does not answer", name: server.name)}
+          </div>
+          <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+            {down_text(server)}
+          </div>
+        </div>
+        <.link
+          navigate={Routes.hub_server_path(server.id)}
+          class="mk-b2 inline-flex h-10 items-center rounded-[11px] border border-[#f0d5dc] bg-white px-4 text-[13px] font-bold text-[#3a382f] no-underline"
+          data-testid="hub-down-open"
+        >
+          {gettext("Open the server")}
+        </.link>
+        <button
+          type="button"
+          phx-click="hub_server_retry"
+          phx-value-id={server.id}
+          phx-disable-with={gettext("Trying…")}
+          class="mk-b2 inline-flex h-10 cursor-pointer items-center rounded-[11px] border border-[#f0d5dc] bg-white px-4 text-[13px] font-bold text-[#3a382f]"
+          data-testid="hub-down-retry"
+        >
+          {gettext("Try again now")}
+        </button>
+      </section>
+    </div>
+    """
+  end
+
+  defp down_text(%{since: %DateTime{} = since} = server) do
+    gettext(
+      ".input {$count :number}\n.match $count\none {{Unreachable since {$time}. Its 1 tool is off the hub. The hub tries again by itself, and you can try now.}}\n* {{Unreachable since {$time}. Its {$count} tools are off the hub. The hub tries again by itself, and you can try now.}}",
+      count: server.tools,
+      time: Calendar.strftime(since, "%H:%M")
+    )
+  end
+
+  defp down_text(server) do
+    gettext(
+      ".input {$count :number}\n.match $count\none {{Its 1 tool is off the hub. The hub tries again by itself, and you can try now.}}\n* {{Its {$count} tools are off the hub. The hub tries again by itself, and you can try now.}}",
+      count: server.tools
+    )
+  end
+
   ## Servers behind the hub
 
   defp server_facts(%{ok?: true, result: facts}),
@@ -427,56 +491,22 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           />
         </div>
       </div>
-      <div
-        :if={@rows != []}
-        class="grid grid-cols-[minmax(0,1.8fr)_110px_160px_70px_90px_150px] gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden"
-      >
-        <span>{gettext("Server")}</span>
-        <span>{gettext("Kind")}</span>
-        <span>{gettext("Sign-in")}</span>
-        <span class="text-right">{gettext("Tools")}</span>
-        <span class="text-right">{gettext("Only read")}</span>
-        <span>{gettext("Health")}</span>
-      </div>
-      <div
+      <ServerCells.head :if={@rows != [] or @view != "in"} />
+      <ServerCells.row
         :for={server <- @rows}
-        class="mk-row grid grid-cols-[minmax(0,1.8fr)_110px_160px_70px_90px_150px] items-center gap-3 border-b border-[#f0efea] px-5 py-3 max-[980px]:grid-cols-2"
-        data-testid="hub-server-row"
-      >
-        <span class="min-w-0">
-          <.link
-            navigate={Routes.library_path(source: server.name)}
-            class="block text-[13px] font-bold text-[#17161a] no-underline"
-          >
-            {server.name}
-          </.link>
-          <span class={[Components.mono_font(), "block truncate text-[11.5px] text-[#6f6d68]"]}>
-            {server.app}
-          </span>
-        </span>
-        <span>
-          <span class="rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]">
-            {gettext("Inside")}
-          </span>
-        </span>
-        <span class="text-xs font-semibold text-[#5c5a54]">{gettext("As the person")}</span>
-        <span class={["text-right text-[13.5px] font-semibold", Components.space_font()]}>
-          {server.tools}
-        </span>
-        <span class={["text-right text-[13.5px] font-semibold", Components.space_font()]}>
-          {server.reads}
-        </span>
-        <span>
-          <span class="inline-flex items-center gap-1.5 rounded-full bg-[#edf7f1] px-[9px] py-[3px] text-[11px] font-bold text-[#177a53]">
-            <span class="h-1.5 w-1.5 rounded-full bg-[#2fa36b]"></span>
-            {gettext("Inside the CMS")}
-          </span>
-        </span>
-      </div>
-      <div :if={@view != "in"} class="px-5 py-4" data-testid="hub-servers-outside">
-        <div class="mb-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-          {gettext("Outside servers")}
-        </div>
+        testid="hub-server-row"
+        server={server.name}
+        navigate={Routes.library_path(source: server.name)}
+        name={server.name}
+        address={to_string(server.app)}
+        kind={gettext("Inside")}
+        auth={gettext("As the person")}
+        tools={server.tools}
+        numbers={server.numbers}
+        health={:healthy}
+        health_text={ServerCells.health_text(:healthy)}
+      />
+      <div :if={@view != "in"} data-testid="hub-servers-outside">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
           id="hub-servers-table"
@@ -486,7 +516,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       </div>
       <div class="px-5 py-[11px] text-[11.5px] font-medium text-[#6f6d68]">
         {gettext(
-          "A tool of an extension turned off on a site is not offered there. Each call still passes the site's choices, its checks and the action's own permissions."
+          "A tool of an extension turned off on a site is not offered there. Each call still passes the site's choices, its checks and the action's own permissions. A server that stops answering is marked slow, then taken off by itself, and its tools come back when it answers again."
         )}
       </div>
     </section>

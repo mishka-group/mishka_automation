@@ -15,11 +15,26 @@ defmodule MishkaAutomation.Hub.Numbers do
       Hub.Numbers.of(site.id, server: server.prefix)   #=> the calls of one outside server's tools
 
   `usual_ms` is the average time of today's calls that were timed, nil with none. The day is UTC. A site of nil (a master on All sites) has nothing to count.
+
+  ## One read for every server
+
+  The hub page's Servers table draws, for each server, the calls of each of the last 24 hours and
+  its usual wait. `inside/3` and `outside/3` read the calls of the last 24 hours of a site once, for
+  every server, with the tool, the time and the milliseconds only, and count each server's in
+  memory: a call belongs to the server that owns its tool, so the query count never grows with the
+  servers.
   """
 
   require Ash.Query
 
   alias MishkaAutomation.HubCall
+
+  @typedoc "What one server draws: its calls, the calls of each of the last 24 hours, its usual wait."
+  @type server_numbers :: %{
+          calls: non_neg_integer(),
+          bars: [non_neg_integer()],
+          usual_ms: non_neg_integer() | nil
+        }
 
   @type numbers :: %{
           calls: non_neg_integer(),
@@ -102,4 +117,92 @@ defmodule MishkaAutomation.Hub.Numbers do
   defp usual(%Decimal{} = average), do: average |> Decimal.round(0) |> Decimal.to_integer()
   defp usual(average) when is_float(average), do: round(average)
   defp usual(average) when is_integer(average), do: average
+
+  @doc """
+  The numbers of the last 24 hours of each inside server of `site_id`, by the key `owners` gives
+  its tools (`%{"blog:blog_post:read" => :mishka_blog}`): a server with no call is left out. One
+  query. A site of nil has nothing to count.
+  """
+  @spec inside(String.t() | nil, %{String.t() => term()}, DateTime.t()) ::
+          {:ok, %{term() => server_numbers()}} | {:error, term()}
+  def inside(site_id, owners, now \\ DateTime.utc_now())
+  def inside(nil, _owners, _now), do: {:ok, %{}}
+  def inside(_site_id, owners, _now) when map_size(owners) == 0, do: {:ok, %{}}
+
+  def inside(site_id, owners, now) do
+    names = Map.keys(owners)
+
+    with {:ok, calls} <- last_day(site_id, now, &Ash.Query.filter(&1, tool in ^names)) do
+      {:ok, by_server(calls, now, &Map.get(owners, &1))}
+    end
+  end
+
+  @doc """
+  The numbers of the last 24 hours of each outside server of `site_id` named by its `prefixes`
+  (the `outside:<prefix>:<tool>` of its tools): a server with no call is left out. One query.
+  """
+  @spec outside(String.t() | nil, [String.t()], DateTime.t()) ::
+          {:ok, %{String.t() => server_numbers()}} | {:error, term()}
+  def outside(site_id, prefixes, now \\ DateTime.utc_now())
+  def outside(nil, _prefixes, _now), do: {:ok, %{}}
+  def outside(_site_id, [], _now), do: {:ok, %{}}
+
+  def outside(site_id, prefixes, now) do
+    with {:ok, calls} <-
+           last_day(site_id, now, &Ash.Query.filter(&1, contains(tool, ^"outside:"))) do
+      {:ok, by_server(calls, now, &outside_prefix(&1, prefixes))}
+    end
+  end
+
+  defp outside_prefix("outside:" <> rest, prefixes) do
+    [prefix | _tool] = String.split(rest, ":", parts: 2)
+    if prefix in prefixes, do: prefix
+  end
+
+  defp outside_prefix(_tool, _prefixes), do: nil
+
+  defp last_day(site_id, now, narrow) do
+    first = first_hour(now)
+
+    HubCall
+    |> Ash.Query.filter(inserted_at >= ^first)
+    |> narrow.()
+    |> Ash.Query.select([:tool, :inserted_at, :ms])
+    |> Ash.read(tenant: site_id, authorize?: false)
+  end
+
+  defp first_hour(now),
+    do: %{now | minute: 0, second: 0, microsecond: {0, 6}} |> DateTime.add(-23, :hour)
+
+  defp by_server(calls, now, owner) do
+    first = first_hour(now)
+
+    calls
+    |> Enum.group_by(&owner.(&1.tool))
+    |> Map.delete(nil)
+    |> Map.new(fn {key, rows} -> {key, server_numbers(rows, first)} end)
+  end
+
+  defp server_numbers(rows, first) do
+    bars = Enum.frequencies_by(rows, &div(DateTime.diff(&1.inserted_at, first), 3600))
+
+    %{
+      calls: length(rows),
+      bars: for(hour <- 0..23, do: Map.get(bars, hour, 0)),
+      usual_ms: rows |> Enum.map(& &1.ms) |> Enum.reject(&is_nil/1) |> median()
+    }
+  end
+
+  defp median([]), do: nil
+
+  defp median(values) do
+    sorted = Enum.sort(values)
+    count = length(sorted)
+    middle = div(count, 2)
+
+    case rem(count, 2) do
+      1 -> Enum.at(sorted, middle)
+      0 -> round((Enum.at(sorted, middle - 1) + Enum.at(sorted, middle)) / 2)
+    end
+  end
 end

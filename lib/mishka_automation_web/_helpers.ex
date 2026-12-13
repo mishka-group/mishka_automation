@@ -33,6 +33,20 @@ defmodule MishkaAutomationWeb.Helpers do
   def site_name(_record), do: nil
 
   @doc """
+  The site's name a table row of the hub carries, only for a reader who sees more than one site
+  (`state.current_user.site_id` nil: a master on All sites). A reader on one site knows which site
+  it is, so the row keeps its room.
+
+      iex> MishkaAutomationWeb.Helpers.row_site(%{site: %{name: "Shop"}}, %{current_user: %{site_id: nil}})
+      "Shop"
+      iex> MishkaAutomationWeb.Helpers.row_site(%{site: %{name: "Shop"}}, %{current_user: %{site_id: "a"}})
+      nil
+  """
+  @spec row_site(term(), map()) :: String.t() | nil
+  def row_site(record, %{current_user: %{site_id: nil}}), do: site_name(record)
+  def row_site(_record, _state), do: nil
+
+  @doc """
   A time as hours and minutes (`"09:05"`); a missing time reads as an empty text.
 
       iex> MishkaAutomationWeb.Helpers.hour_minute(~U[2026-12-09 09:05:30Z])

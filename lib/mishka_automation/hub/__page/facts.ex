@@ -11,7 +11,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       Facts.read(user, site_id, "https://example.com")
       #=> {:ok, %{address: "https://example.com/mcp/all", tools: 64, sources: 5, numbers: %{…}, …}}
 
-  `read/3` is five queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`),
+  `read/3` is six queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`), the
+  last 24 hours of every inside server in one read (`MishkaAutomation.Hub.Numbers.inside/3`),
   two counts of the clients the reader may see, one read of the outside servers (a count on All
   sites) and the full groups' read of them as the reader (none on All sites); the catalogue is in
   memory, from the installed extensions. `tools` and `sources` count what the Library counts
@@ -37,7 +38,17 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.{HubClient, HubServer}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
-  @outside_fields [:id, :site_id, :name, :prefix, :group, :first_rule, :tools]
+  @outside_fields [
+    :id,
+    :site_id,
+    :name,
+    :prefix,
+    :group,
+    :first_rule,
+    :tools,
+    :health,
+    :down_since
+  ]
   @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
   @context 32_000
 
@@ -57,9 +68,11 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @typedoc "One server behind the hub: an installed application and its tools."
   @type server :: %{
           app: atom() | nil,
+          key: String.t() | :other,
           name: String.t(),
           tools: non_neg_integer(),
-          reads: non_neg_integer()
+          reads: non_neg_integer(),
+          numbers: MishkaAutomation.Hub.Numbers.server_numbers() | nil
         }
 
   @doc """
@@ -71,9 +84,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @spec read(map(), String.t() | nil, String.t()) :: {:ok, map()} | {:error, term()}
   def read(actor, site_id, origin) do
     tools = Catalog.tools()
-    server_rows = servers(tools)
 
     with {:ok, numbers} <- Numbers.of(site_id),
+         {:ok, by_server} <- Numbers.inside(site_id, owners(tools)),
          {:ok, clients} <- clients(actor, site_id),
          {:ok, {outside, servers}} <- outside_servers(actor, site_id) do
       counted = Catalog.count(tools ++ Enum.flat_map(servers, &Servers.hub_tools/1))
@@ -83,15 +96,29 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          address: address(origin),
          tools: counted.tools,
          sources: counted.sources,
-         server_rows: server_rows,
+         server_rows: Enum.map(servers(tools), &%{&1 | numbers: Map.get(by_server, &1.key)}),
          groups: groups(tools, page_caller(actor, site_id)),
          workflow_tools: workflow_tools(tools),
          numbers: numbers,
          connected: clients.connected,
          clients: clients,
          outside: outside,
+         unreachable: unreachable(servers),
          site_id: site_id
        }}
+    end
+  end
+
+  # The outside servers that do not answer, for the banner: who, since when, and how many tools
+  # are off the hub with it.
+  defp unreachable(servers) do
+    for %{health: :unreachable} = server <- servers do
+      %{
+        id: server.id,
+        name: server.name,
+        since: server.down_since,
+        tools: length(server.tools || [])
+      }
     end
   end
 
@@ -265,13 +292,18 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     |> Enum.map(fn {source, held} ->
       %{
         app: Enum.find_value(held, & &1.app),
+        key: source || :other,
         name: source || gettext("Other"),
         tools: length(held),
-        reads: Enum.count(held, &(&1.risk == :read))
+        reads: Enum.count(held, &(&1.risk == :read)),
+        numbers: nil
       }
     end)
     |> Enum.sort_by(&{-&1.tools, &1.name})
   end
+
+  # The server each tool belongs to, as `servers/1` keys them.
+  defp owners(tools), do: Map.new(tools, &{&1.name, &1.source || :other})
 
   @doc """
   Automation's own tools by what they may do: "See" (they only read) and "Change and run" (the

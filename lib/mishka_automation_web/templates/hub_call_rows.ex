@@ -107,7 +107,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
       assigns
       |> assign(:new?, TableTemplate.just_arrived?(call))
       |> assign(:open, open(assigns.static, call))
-      |> assign(:site, MishkaAutomationWeb.Helpers.site_name(call))
+      |> assign(:site, MishkaAutomationWeb.Helpers.row_site(call, assigns.state))
 
     ~H"""
     <button

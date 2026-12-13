@@ -29,6 +29,16 @@ defmodule MishkaAutomationWeb.HubPageTest do
     result
   end
 
+  defp row_text(view, name) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=hub-client-row]")
+    |> Enum.find(&(&1 |> LazyHTML.text() |> unmarked() |> String.contains?(name)))
+    |> LazyHTML.text()
+    |> unmarked()
+  end
+
   defp sign_in(site, token, group) do
     build_conn()
     |> Plug.Conn.assign(:current_site, site)
@@ -108,7 +118,85 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {{:ok, %{clients: %{all: 6}}}, many} = queries(read)
 
       assert length(many) == length(few)
-      assert Enum.drop(few, 5) == [], "more than 5 queries: #{inspect(few)}"
+      assert Enum.drop(few, 6) == [], "more than 6 queries: #{inspect(few)}"
+    end
+
+    test "a client's row says how many calls it made today, never another day's or client's",
+         ctx do
+      other_key = hub_key!(ctx, name: "other-key")
+      day = fn ago -> DateTime.add(DateTime.utc_now(), -ago, :second) end
+
+      for {client, at} <- [{ctx.key, 0}, {ctx.key, 5}, {ctx.key, 2 * 86_400}, {other_key, 0}] do
+        Ash.Seed.seed!(HubCall, %{
+          site_id: ctx.site.id,
+          client_id: client.id,
+          group: "read",
+          tool: "blog:blog_post:read",
+          outcome: :ok,
+          ms: 12,
+          inserted_at: day.(at)
+        })
+      end
+
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, view, _html} = open_hub(conn, :hub, nil, clients: "all")
+
+        assert row_text(view, "ci-read") =~ "2 calls today"
+        assert row_text(view, "other-key") =~ "1 call today"
+      end
+    end
+
+    test "a master on All sites sees each client's calls today too", ctx do
+      Ash.Seed.seed!(HubCall, %{
+        site_id: ctx.site.id,
+        client_id: ctx.key.id,
+        group: "read",
+        tool: "blog:blog_post:read",
+        outcome: :ok
+      })
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn, :hub, nil, clients: "all")
+      assert row_text(view, "ci-read") =~ "1 call today"
+    end
+
+    test "a server's row has 24 bars, and a call of its tool lands in the bar of its hour",
+         ctx do
+      tool = Catalog.tools() |> Enum.find(&(&1.source != nil))
+      two_hours_ago = DateTime.add(DateTime.utc_now(), -2 * 3600, :second)
+
+      for {site, n} <- [{ctx.site, 3}, {create_site!(), 5}], _call <- 1..n do
+        Ash.Seed.seed!(HubCall, %{
+          site_id: site.id,
+          group: "all",
+          tool: tool.name,
+          outcome: :ok,
+          ms: 40,
+          inserted_at: two_hours_ago
+        })
+      end
+
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, view, _html} = open_hub(conn)
+        row = "[data-testid=hub-server-row][data-server='#{tool.source}']"
+
+        assert has_element?(view, row <> " [data-testid=hub-server-bars][data-calls='3']")
+
+        assert has_element?(
+                 view,
+                 row <> " [data-testid=hub-server-bar]:nth-child(22)[data-calls='3']"
+               )
+
+        assert has_element?(view, row <> " [data-testid=hub-server-wait]", words("40 ms"))
+
+        bars =
+          view
+          |> render()
+          |> LazyHTML.from_fragment()
+          |> LazyHTML.query(row <> " [data-testid=hub-server-bar]")
+
+        assert length(Enum.to_list(bars)) == 24
+      end
     end
 
     test "Clients keeps to the site: another site's key is never listed", ctx do

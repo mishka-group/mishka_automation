@@ -105,6 +105,23 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
     publish_all :update, [[nil, :site_id], "updated"]
   end
 
+  relationships do
+    has_many :calls, MishkaAutomation.HubCall do
+      destination_attribute :client_id
+      description "The calls it made through the hub."
+    end
+  end
+
+  aggregates do
+    count :calls_today, :calls do
+      public? true
+      read_action :engine_read
+      authorize? false
+      filter expr(inserted_at >= fragment("date_trunc('day', timezone('utc', now()))"))
+      description "How many calls it made through the hub since midnight UTC."
+    end
+  end
+
   calculations do
     calculate :user_text, :string, {PersonText, relationship: :user} do
       public? true
@@ -287,6 +304,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
             :revoked_at,
             :last_used_at,
             :connected_now,
+            :calls_today,
             :prefix,
             :ends_at,
             :inserted_at

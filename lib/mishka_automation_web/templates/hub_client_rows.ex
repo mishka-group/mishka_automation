@@ -6,8 +6,8 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   @moduledoc """
   The rows of the MCP hub page's Clients (#181), the template of `MishkaAutomation.HubClient`'s
   `:hub_clients` table: one soft card a client, the newest first, with its state dot (green
-  connected now, rose revoked or ended, grey not connected), its name, its kind and whom it acts
-  as, its tool group, when it was last used and, for a master on All sites, its site. Pressing a
+  connected now, rose revoked or ended, grey not connected), its name, its kind, whom it acts
+  as and when it was last used, its tool group, how many calls it made today and, for a master on All sites, its site. Pressing a
   card opens One client (#67).
 
   On One person's Agent access tab (the table kept to a person, its `person` filter) a client
@@ -21,7 +21,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   ## Test ids
 
   `hub-client-row` (with `data-state`), `hub-client-skeleton`, `hub-client-empty`, and in each
-  row `hub-client-name`, `hub-client-as`, `hub-client-group`, `hub-client-used`, `hub-client-site`,
+  row `hub-client-name`, `hub-client-as`, `hub-client-group`, `hub-client-calls`, `hub-client-site`,
   `hub-client-revoke`.
   """
 
@@ -129,7 +129,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       |> assign(:new?, TableTemplate.just_arrived?(client))
       |> assign(:client_state, state)
       |> assign(:dot, Map.fetch!(@dots, state))
-      |> assign(:site, MishkaAutomationWeb.Helpers.site_name(client))
+      |> assign(:site, MishkaAutomationWeb.Helpers.row_site(client, assigns.state))
       |> assign(:revoke?, revoke?(assigns.state, state))
 
     ~H"""
@@ -205,7 +205,9 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
           data-testid="hub-client-as"
         >
           {(@client_state in [:revoked, :ended] && Cells.state_text(@client_state)) ||
-            Cells.kind_text(@record)} · {gettext("as {$who}", who: Cells.who(@record))}
+            Cells.kind_text(@record)} · {gettext("as {$who}", who: Cells.who(@record))} · {Cells.used_text(
+            @record
+          )}
         </span>
       </span>
       <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
@@ -220,9 +222,9 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
           Components.mono_font(),
           "flex-none whitespace-nowrap text-[11px] text-[#6f6d68] max-[640px]:hidden"
         ]}
-        data-testid="hub-client-used"
+        data-testid="hub-client-calls"
       >
-        {Cells.used_text(@record)}
+        {Cells.calls_today_text(@record)}
       </span>
     </.link>
     """

@@ -117,6 +117,84 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
     assert Ash.read!(HubServer, authorize?: false, tenant: ctx.site.id) == []
   end
 
+  test "an outside server's row has its calls in the bar of their hour and its usual wait", ctx do
+    add!(ctx)
+    other = create_site!()
+    hour_ago = DateTime.add(DateTime.utc_now(), -3600, :second)
+
+    for {site, n, ms} <- [{ctx.site, 4, 100}, {other, 7, 900}], _call <- 1..n do
+      Ash.Seed.seed!(MishkaAutomation.HubCall, %{
+        site_id: site.id,
+        group: "dev",
+        tool: "outside:issues:list_issues",
+        outcome: :ok,
+        ms: ms,
+        inserted_at: hour_ago
+      })
+    end
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    row = "[data-testid=hub-outside-row][data-server=Issues]"
+
+    assert has_element?(view, row <> " [data-testid=hub-server-bars][data-calls='4']")
+
+    assert has_element?(
+             view,
+             row <> " [data-testid=hub-server-bar]:nth-child(23)[data-calls='4']"
+           )
+
+    assert has_element?(view, row <> " [data-testid=hub-server-wait]", words("100 ms"))
+    assert has_element?(view, row <> " [data-testid=hub-server-health]", "Healthy")
+  end
+
+  test "a server that does not answer shows a banner on the hub, and Try again now clears it",
+       ctx do
+    server = add!(ctx)
+
+    Ash.Seed.update!(server, %{
+      health: :unreachable,
+      failures: 5,
+      down_since: ~U[2026-12-13 13:52:00Z]
+    })
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+    assert has_element?(
+             view,
+             "[data-testid=hub-down-banner]",
+             words("\"Issues\" does not answer")
+           )
+
+    assert has_element?(view, "[data-testid=hub-down-banner]", words("since 13:52"))
+
+    assert has_element?(
+             view,
+             "[data-testid=hub-down-open][href='#{Routes.hub_server_path(server.id)}']"
+           )
+
+    assert has_element?(
+             view,
+             "[data-testid=hub-outside-row][data-health=unreachable] [data-testid=hub-server-retry]"
+           )
+
+    view |> element("[data-testid=hub-down-retry]") |> render_click()
+    render_async(view)
+    render_async(view)
+
+    refute has_element?(view, "[data-testid=hub-down-banner]")
+    assert has_element?(view, "[data-testid=hub-outside-row][data-health=healthy]")
+  end
+
+  test "a healthy or paused server shows no banner", ctx do
+    server = add!(ctx)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    refute has_element?(view, "[data-testid=hub-down-banner]")
+
+    Ash.Seed.update!(server, %{health: :paused})
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    refute has_element?(view, "[data-testid=hub-down-banner]")
+  end
+
   test "the Outside servers list keeps to the reader's site, for a master and a site admin",
        ctx do
     add!(ctx)

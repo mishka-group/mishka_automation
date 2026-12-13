@@ -8,7 +8,7 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   the newest first, `connected: true` keeping only the clients connected now (not revoked, used in
   the last `MishkaAutomation.Resources.Fragments.HubClientAdmin.connected_minutes/0` minutes),
   `person` keeping one person's (whom they act as, One person's Agent access tab), and what a row
-  draws: whether it is connected now and whom it acts as, in one site as the reader may
+  draws: whether it is connected now, how many calls it made today and whom it acts as, in one site as the reader may
   see them (`user_text`), on All sites (a master, no tenant) the account itself, since
   `user_text` reads in the site's tenant, which All sites has not.
   """
@@ -25,7 +25,7 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
     |> connected(Ash.Query.get_argument(query, :connected))
     |> person(Ash.Query.get_argument(query, :person))
     |> Ash.Query.sort(inserted_at: :desc, id: :desc)
-    |> Ash.Query.load([:connected_now | who(query.tenant, context.actor)])
+    |> Ash.Query.load([:connected_now, :calls_today | who(query.tenant, context.actor)])
   end
 
   defp connected(query, true) do

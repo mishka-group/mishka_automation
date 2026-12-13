@@ -4,13 +4,34 @@
 
 defmodule MishkaAutomationWeb.Hub.ServerCells do
   @moduledoc """
-  The words and colours of an outside server (`MishkaAutomation.HubServer`) on the hub pages: its
-  health, how callers sign in, and the policy of each of its tools.
+  The words and colours of a server on the hub pages: its health, how callers sign in, and the
+  policy of each of its tools, and the row of the Servers table (design board Hub) that inside and
+  outside servers share: name and address, kind, sign-in, tools, the calls of each of the last 24
+  hours as 24 small bars, the usual wait and the health, with Try again for a server that does not
+  answer.
+
+  ## Test ids
+
+  In each row `hub-server-name`, `hub-server-url`, `hub-server-kind`, `hub-server-auth`,
+  `hub-server-tools`, `hub-server-bars` (with `data-calls`, the calls of the 24 hours, and its 24
+  `hub-server-bar`s, each with its `data-calls`), `hub-server-wait`, `hub-server-health` and
+  `hub-server-retry`.
   """
 
+  use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Servers
+  alias MishkaAutomationWeb.Components
+
+  @grid "grid-cols-[minmax(0,1.8fr)_110px_130px_70px_minmax(0,1.2fr)_90px_150px]"
+  @pills %{
+    healthy: "bg-[#edf7f1] text-[#177a53]",
+    slow: "bg-[#fdf3dc] text-[#8a5a00]",
+    unreachable: "bg-[#fbeef1] text-[#a23a52]",
+    paused: "bg-[#f2f1ec] text-[#5c5a54]",
+    reading: "bg-[#f2f1fc] text-[#4f4bcc]"
+  }
 
   @dots %{
     healthy: "bg-[#2fa36b]",
@@ -19,6 +40,14 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
     unreachable: "bg-[#c4566f]",
     paused: "bg-[#cfcdc6]"
   }
+
+  @doc "The columns of the Servers table's head and rows."
+  @spec grid() :: String.t()
+  def grid, do: @grid
+
+  @doc "The class of a health's pill."
+  @spec pill(atom()) :: String.t()
+  def pill(health), do: Map.get(@pills, health, "bg-[#f2f1ec] text-[#5c5a54]")
 
   @doc "The class of a health's dot."
   @spec dot(atom()) :: String.t()
@@ -32,6 +61,15 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   def health_text(:unreachable), do: gettext("Unreachable")
   def health_text(:paused), do: gettext("Paused")
   def health_text(_health), do: gettext("Unknown")
+
+  @doc "The kind of an outside server in words."
+  @spec kind_text(String.t() | nil) :: String.t()
+  def kind_text(key) do
+    case Servers.kind(key) do
+      %{label: label} -> Gettext.dgettext(MishkaCmsCore.Gettext, "default", label)
+      nil -> key || ""
+    end
+  end
 
   @doc "How callers sign in at a server, in words."
   @spec auth_text(String.t() | nil) :: String.t()
@@ -48,4 +86,163 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   def policy_text(:ask), do: gettext("Ask first")
   def policy_text(:never), do: gettext("Never")
   def policy_text(_policy), do: gettext("Ask first")
+
+  @doc "The head of the Servers table."
+  def head(assigns) do
+    ~H"""
+    <div class={[
+      "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden",
+      grid()
+    ]}>
+      <span>{gettext("Server")}</span>
+      <span>{gettext("Kind")}</span>
+      <span>{gettext("Sign-in")}</span>
+      <span class="text-right">{gettext("Tools")}</span>
+      <span>{gettext("Calls, last 24 h")}</span>
+      <span class="text-right">{gettext("Usual wait")}</span>
+      <span>{gettext("Health")}</span>
+    </div>
+    """
+  end
+
+  attr(:id, :string, default: nil)
+  attr(:testid, :string, default: "hub-server-row")
+  attr(:server, :string, default: nil, doc: "what the row's `data-server` names")
+  attr(:navigate, :string, required: true)
+  attr(:name, :string, required: true)
+  attr(:address, :string, required: true)
+  attr(:kind, :string, required: true)
+  attr(:auth, :string, required: true)
+  attr(:tools, :integer, required: true)
+  attr(:numbers, :map, default: nil, doc: "`MishkaAutomation.Hub.Numbers.server_numbers/0`")
+  attr(:health, :atom, default: :healthy)
+  attr(:health_text, :string, required: true)
+  attr(:site, :string, default: nil)
+  attr(:retry, :string, default: nil, doc: "the id of the server a press on Try again checks")
+  attr(:new?, :boolean, default: false)
+
+  @doc "One row of the Servers table, an inside server's or an outside one's."
+  def row(assigns) do
+    assigns = assign(assigns, :off?, assigns.health in [:unreachable, :paused, :reading])
+
+    ~H"""
+    <div
+      id={@id}
+      role="row"
+      class={[
+        "mk-row grid items-center gap-3 border-b border-[#f0efea] px-5 py-3 max-[980px]:grid-cols-2",
+        grid(),
+        @new? && "mk-new"
+      ]}
+      data-testid={@testid}
+      data-server={@server}
+      data-health={@health}
+    >
+      <span class="min-w-0">
+        <.link
+          navigate={@navigate}
+          class="block truncate text-[13px] font-bold text-[#17161a] no-underline"
+          data-testid="hub-server-name"
+        >
+          {@name}
+        </.link>
+        <span
+          class={[Components.mono_font(), "block truncate text-[11.5px] text-[#6f6d68]"]}
+          data-testid="hub-server-url"
+        >
+          {@address}
+        </span>
+        <Components.site_label :if={@site} name={@site} testid="hub-server-site" />
+      </span>
+      <span>
+        <span
+          class="rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+          data-testid="hub-server-kind"
+        >
+          {@kind}
+        </span>
+      </span>
+      <span class="text-xs font-semibold text-[#5c5a54]" data-testid="hub-server-auth">
+        {@auth}
+      </span>
+      <span
+        class={["text-right text-[13.5px] font-semibold", Components.space_font()]}
+        data-testid="hub-server-tools"
+      >
+        {@tools}
+      </span>
+      <.bars numbers={@numbers} off?={@off?} />
+      <span
+        class={[Components.mono_font(), "text-right text-xs text-[#6f6d68]"]}
+        data-testid="hub-server-wait"
+      >
+        {wait_text(@numbers, @health)}
+      </span>
+      <span class="flex items-center gap-1.5">
+        <span
+          class={[
+            "inline-flex items-center gap-1.5 rounded-full px-[9px] py-[3px] text-[11px] font-bold",
+            pill(@health)
+          ]}
+          data-testid="hub-server-health"
+        >
+          <span class={["h-1.5 w-1.5 rounded-full", dot(@health)]}></span>
+          {@health_text}
+        </span>
+        <button
+          :if={@retry}
+          type="button"
+          phx-click="hub_server_retry"
+          phx-value-id={@retry}
+          phx-disable-with="…"
+          aria-label={gettext("Try this server again")}
+          title={gettext("Try again")}
+          class="mk-b2 inline-flex h-[26px] w-[26px] flex-none cursor-pointer items-center justify-center rounded-lg border border-[#ecebe6] bg-white text-[#3a382f]"
+          data-testid="hub-server-retry"
+        >
+          <Components.glyph name="refresh" size={13} />
+        </button>
+      </span>
+    </div>
+    """
+  end
+
+  attr(:numbers, :map, default: nil)
+  attr(:off?, :boolean, default: false)
+
+  # 24 bars, one an hour, the tallest the busiest hour; an hour with no call keeps a thin bar.
+  defp bars(assigns) do
+    bars = (assigns.numbers && assigns.numbers.bars) || List.duplicate(0, 24)
+    assigns = assign(assigns, bars: bars, top: Enum.max(bars), total: Enum.sum(bars))
+
+    ~H"""
+    <span
+      class="flex h-5 items-end gap-0.5"
+      role="img"
+      aria-label={
+        gettext(
+          ".input {$count :number}\n.match $count\none {{1 call in the last 24 hours}}\n* {{{$count} calls in the last 24 hours}}",
+          count: @total
+        )
+      }
+      data-testid="hub-server-bars"
+      data-calls={@total}
+    >
+      <span
+        :for={calls <- @bars}
+        class={["flex-1 rounded-sm", (@off? && "bg-[#dcdad3]") || "bg-[#b9b6f2]"]}
+        style={"height: #{height(calls, @top)}px"}
+        data-testid="hub-server-bar"
+        data-calls={calls}
+      ></span>
+    </span>
+    """
+  end
+
+  defp height(0, _top), do: 2
+  defp height(calls, top), do: max(3, round(calls / top * 20))
+
+  defp wait_text(%{usual_ms: ms}, _health) when is_integer(ms), do: gettext("{$ms} ms", ms: ms)
+  defp wait_text(_numbers, :unreachable), do: gettext("no answer")
+  defp wait_text(_numbers, _health), do: "—"
 end

@@ -42,7 +42,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
     read :hub_list do
       description "One site's outside servers that are not removed, the newest first, a page at a time."
       filter expr(is_nil(removed_at))
-      prepare build(sort: [inserted_at: :desc])
+      prepare build(sort: [inserted_at: :desc], load: [:calls_numbers])
 
       pagination offset?: true,
                  keyset?: true,
@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
       multitenancy :bypass
       validate {TenantContext, require_master: true}
       filter expr(is_nil(removed_at))
-      prepare build(sort: [inserted_at: :desc])
+      prepare build(sort: [inserted_at: :desc], load: [:calls_numbers])
 
       pagination offset?: true,
                  keyset?: true,
@@ -70,6 +70,13 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
       get? true
       multitenancy :bypass
       validate {TenantContext, require_master: true}
+    end
+  end
+
+  calculations do
+    calculate :calls_numbers, :map, MishkaAutomation.Resources.Calculations.HubServerNumbers do
+      public? true
+      description "Its calls of each of the last 24 hours and its usual wait."
     end
   end
 
@@ -405,6 +412,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
             :health,
             :tools,
             :last_ms,
+            :calls_numbers,
             :inserted_at
           ]
 
