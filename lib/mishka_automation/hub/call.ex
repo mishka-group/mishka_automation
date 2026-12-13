@@ -11,6 +11,7 @@ defmodule MishkaAutomation.Hub.Call do
       #=> {:ok, %{"id" => "…", "title" => "…", "made" => […]}}  it ran as the caller's person
       #=> {:asked, %{call: "…", card: "…", status: "waiting"}}  a person decides first
       #=> {:refused, :not_found}                               not a tool this caller may use
+      #=> {:refused, {:person, "Only a person …"}}              a rule keeps it for a person
       #=> {:failed, "name: is required"}                       the action answered an error
 
   In order, each step refusing ends the call:
@@ -19,16 +20,25 @@ defmodule MishkaAutomation.Hub.Call do
        "Hub calls each minute, per caller" (`MishkaAutomation.Settings.SiteLimits.hub_calls/1`),
        counted per client in the core's `MishkaCmsCore.Runtime.States.RateLimitState`. Over it,
        `{:refused, {:slow_down, ms}}`, logged once a minute, not once a call.
-    2. **The catalogue.** The tool is among those the caller may find in its group
-       (`MishkaAutomation.Hub.Catalog.describe/3`): a forged name, a tool of another group, a change
-       for a read-only caller, a tool turned off, Never on this site or one the person lacks the
-       permission of is `{:refused, :not_found}`, the same answer for each, so a caller learns
-       nothing of the tools it may not use. The catalogue is a convenience, never the wall: the
-       action's own policies still decide.
-    3. **The site's choice** (ADR 0016, `MishkaAutomation.StepType.ToolCall.policy/2`): Never is
-       `{:refused, :never}`.
-    4. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, refused:
-       nil}` and may set `refused` to a sentence; `{:refused, {:check, sentence}}`.
+    2. **The catalogue and the rules.** The tool is among those the caller may find in its group
+       (`MishkaAutomation.Hub.Catalog.verdict_of/3`), and the hub's rules leave it open
+       (`MishkaAutomation.Hub.Rules`, #193, ADR 0023): a forged name, a tool of another group, a
+       change for a read-only caller, a tool turned off, Never on this site, capped by a rule, or
+       one the person lacks the permission of is `{:refused, :not_found}`, the same answer for
+       each, so a caller learns nothing of the tools it may not use; the row's reason names the
+       rule's source when a rule hid it (`rule:site`, never its line). A tool the caller could use
+       but a rule keeps for a person answers `{:refused, {:person, sentence}}` with the rule's
+       line, so the agent can prepare the work and ask (owner, 2026-12-13). The catalogue is a
+       convenience, never the wall: the action's own policies still decide, and an action that
+       declares its rule (`MishkaAutomation.Hub.AgentRules`) forbids it again there.
+    3. **The verdict.** The rules' verdict says whether it runs alone or asks first (the site's
+       choice in the Library, ADR 0016, is its base).
+    4. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, rule:,
+       ask:, refused: nil}`, `rule` the verdict so far and `ask` whether it asks first, and may set
+       `refused` to a sentence (`{:refused, {:check, sentence}}`) or `ask` to `true`. A check adds,
+       never removes: the door keeps the verdict's Ask first whatever `ask` comes back. (The plugins
+       are one chain, so a later plugin could still clear what an earlier one set: both are
+       installed code, as with `"hub:rules"`.)
     5. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
        :open_hub`) and the call answers at once with `{:asked, …}`. A person who cannot open
        Decisions (a site user, or staff without its area, `deciders/0`) cannot answer there, so
@@ -41,9 +51,11 @@ defmodule MishkaAutomation.Hub.Call do
        the arguments its schema names: the inputs under `"input"`, a record to change by its
        `"id"`, a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and `"result_type"`. It runs
        with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
-       default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only}}}`, so
-       the CMS's events tell a hub call apart and the builder's History names the agent by its
-       key's name ("Agent" for none). A tool of an outside server runs
+       default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only,
+       approved}}}`, so the CMS's events tell a hub call apart, the builder's History names the
+       agent by its key's name ("Agent" for none), and an action's own rule
+       (`MishkaAutomation.Hub.Checks.Agent`) knows whether a person approved this very call
+       (`approved`: after a card's yes, or for a workflow's step that already asked). A tool of an outside server runs
        `MishkaAutomation.HubServer`'s `:call_tool` the same way, as the caller, which calls the
        server behind its breaker and limits (`MishkaAutomation.Hub.Servers.call/4`) and answers
        what it said as data. A read hands on at most 20 records and says whether
@@ -71,7 +83,12 @@ defmodule MishkaAutomation.Hub.Call do
 
     * `[:mishka_cms, :automation_hub, :call]` (`event/0`), a span: `:start` and `:stop` with the
       metadata `:site_id`, `:client_id`, `:user_id`, `:group`, `:tool`, and on `:stop` the
-      `:outcome` (`:ok`, `:asked`, `:refused`, `:failed`).
+      `:outcome` (`:ok`, `:asked`, `:refused`, `:failed`) and the `:rule_source` (the source of
+      the verdict that held, `:policy` or `:default` when no rule capped it; nil when the tool was
+      not found).
+    * `[:mishka_cms, :automation_hub, :rule, :capped]` (`capped_event/0`) when a rule refused a
+      call or sent it to a card, with the metadata `:site_id`, `:client_id`, `:user_id`, `:tool`,
+      `:cap` and `:source`.
     * `[:mishka_cms, :automation_hub, :dry_run]` (`dry_run_event/0`), a span of `dry_run/3` with
       the same metadata, its `:outcome` `:ok`, `:invalid` or `:refused`.
   """
@@ -86,7 +103,6 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
-  alias MishkaAutomation.StepType.ToolCall
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.Redactor
   alias MishkaCmsCore.Runtime.States.RateLimitState
@@ -94,15 +110,18 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaInstaller.Event.Hook
 
   @event [:mishka_cms, :automation_hub, :call]
+  @capped [:mishka_cms, :automation_hub, :rule, :capped]
+  @own_sources [:policy, :default]
   @dry_run [:mishka_cms, :automation_hub, :dry_run]
   @window :timer.minutes(1)
   @limit 20
+  @source_key {__MODULE__, :rule_source}
   @pending_salt "mishka_automation hub pending call"
   @deciders ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
   @type refusal ::
           :not_found
-          | :never
+          | {:person, String.t()}
           | :rejected
           | :expired
           | :call_not_found
@@ -118,6 +137,10 @@ defmodule MishkaAutomation.Hub.Call do
   @spec event() :: [atom()]
   def event, do: @event
 
+  @doc "The telemetry event of a call a rule refused or sent to a card, see the moduledoc."
+  @spec capped_event() :: [atom()]
+  def capped_event, do: @capped
+
   @doc """
   Calls the tool `name` with `args` as `caller`, see the moduledoc. `opts`: `asked: true` when a
   person already approved this very call elsewhere (a workflow's tool step asked first, ADR
@@ -129,7 +152,8 @@ defmodule MishkaAutomation.Hub.Call do
 
     :telemetry.span(@event, meta, fn ->
       answer = door(caller, name, args, Keyword.get(opts, :asked, false))
-      {answer, Map.put(meta, :outcome, elem(answer, 0))}
+      source = Process.delete(@source_key)
+      {answer, Map.merge(meta, %{outcome: elem(answer, 0), rule_source: source})}
     end)
   end
 
@@ -149,14 +173,16 @@ defmodule MishkaAutomation.Hub.Call do
     :telemetry.span(@dry_run, meta, fn ->
       answer =
         with :ok <- room(caller, name),
-             {:ok, tool} <- found(caller, name),
-             {:ok, _choice} <- allowed(caller, tool),
-             :ok <- checked(caller, tool, args) do
+             {:ok, tool, verdict} <- found(caller, name),
+             {:ok, _ask?} <- checked(caller, tool, args, verdict) do
           DryRun.preview(tool, args,
             actor: caller.user,
             tenant: caller.site_id,
-            context: %{shared: shared(caller)}
+            context: %{shared: shared(caller, false)}
           )
+        else
+          {:refused, reason, _verdict} -> {:refused, reason}
+          refused -> refused
         end
 
       {answer, Map.put(meta, :outcome, elem(answer, 0))}
@@ -185,16 +211,24 @@ defmodule MishkaAutomation.Hub.Call do
     started = System.monotonic_time()
 
     with :ok <- room(caller, name),
-         {:ok, tool} <- found(caller, name),
-         {:ok, choice} <- allowed(caller, tool),
-         :ok <- checked(caller, tool, args) do
-      case {choice, asked?} do
-        {:ask, false} -> ask(caller, tool, args)
-        _alone_or_asked -> ran(caller, tool, args, started)
+         {:ok, tool, verdict} <- found(caller, name),
+         {:ok, ask?} <- checked(caller, tool, args, verdict) do
+      case {ask?, asked?} do
+        {true, false} -> ask(caller, tool, args, verdict)
+        _alone_or_asked -> ran(caller, tool, args, started, asked?)
       end
     else
       {:refused, {:slow_down, _ms}} = refused ->
         refused
+
+      {:refused, reason, verdict} ->
+        log(caller, name, :refused, %{
+          reason: ruled(verdict, reason),
+          args: args,
+          started: started
+        })
+
+        {:refused, reason}
 
       {:refused, reason} = refused ->
         log(caller, name, :refused, %{reason: reason(reason), args: args, started: started})
@@ -230,31 +264,83 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
+  # The tool and its verdict, or why not: a rule's refusal carries the verdict, so the row names
+  # its source and the `:capped` event is told.
   defp found(caller, name) do
-    case Catalog.describe(caller, caller.group, name) do
-      {:ok, %Tool{} = tool} -> {:ok, tool}
-      {:error, :not_found} -> {:refused, :not_found}
+    case Catalog.verdict_of(caller, caller.group, name) do
+      {:ok, %Tool{} = tool, verdict} ->
+        Process.put(@source_key, verdict.source)
+        {:ok, tool, verdict}
+
+      {:person, tool, verdict} ->
+        capped(caller, tool.name, verdict)
+        {:refused, {:person, person_line(verdict)}, verdict}
+
+      {:hidden, verdict} ->
+        capped(caller, name, verdict)
+        {:refused, :not_found, verdict}
+
+      {:error, :not_found} ->
+        {:refused, :not_found}
     end
   end
 
-  defp allowed(caller, tool) do
-    case ToolCall.policy(tool, caller.site_id) do
-      :never -> {:refused, :never}
-      choice -> {:ok, choice}
-    end
+  defp capped(caller, name, %{source: source} = verdict) do
+    Process.put(@source_key, source)
+
+    if not own?(verdict),
+      do:
+        :telemetry.execute(@capped, %{count: 1}, %{
+          site_id: caller.site_id,
+          client_id: caller.client_id,
+          user_id: caller.user.id,
+          tool: name,
+          cap: verdict.cap,
+          source: source
+        })
+
+    :ok
   end
 
-  defp checked(caller, tool, args) do
-    case Hook.call(Events.hub_checks(), %{caller: caller, tool: tool, args: args, refused: nil}) do
+  # A rule of a person (an admin, a site) is their own words; one in code is a msgid.
+  defp person_line(%{line: line, source: source})
+       when is_binary(line) and source in [:ash, :hub, :plugin],
+       do: said(plain("default", line, []))
+
+  defp person_line(%{line: line}) when is_binary(line), do: said(line)
+  defp person_line(_verdict), do: said(gettext("this"))
+
+  defp said(what),
+    do:
+      plain(
+        "default",
+        gettext_noop("Only a person may do this: {$what}. Prepare it and ask them."),
+        what: what
+      )
+
+  defp checked(caller, tool, args, verdict) do
+    ask? = verdict.cap == :ask
+
+    data = %{caller: caller, tool: tool, args: args, rule: verdict, ask: ask?, refused: nil}
+
+    case Hook.call(Events.hub_checks(), data) do
       %{refused: sentence} when is_binary(sentence) -> {:refused, {:check, sentence}}
-      _passed -> :ok
+      %{ask: true} -> {:ok, true}
+      _passed -> {:ok, ask?}
     end
   end
 
-  defp ask(caller, tool, args) do
+  defp ask(caller, tool, args, verdict) do
+    if verdict.cap == :ask, do: capped(caller, tool.name, verdict)
+
     with {:ok, card} <- card(caller, tool, args),
          {:ok, call} <-
-           log(caller, tool.name, :asked, %{args: args, card_id: card.id, pending: args}) do
+           log(caller, tool.name, :asked, %{
+             args: args,
+             card_id: card.id,
+             pending: args,
+             reason: ruled(verdict, nil)
+           }) do
       {:asked, %{call: call.id, card: card.id, status: "waiting"}}
     else
       _failed -> {:failed, gettext("The decision card could not be opened.")}
@@ -325,30 +411,31 @@ defmodule MishkaAutomation.Hub.Call do
     |> Ash.create()
   end
 
-  defp ran(caller, tool, args, started) do
-    {outcome, answer, kept} = executed(caller, tool, args)
+  defp ran(caller, tool, args, started, approved?) do
+    {outcome, answer, kept} = executed(caller, tool, args, approved?)
     log(caller, tool.name, outcome, %{args: args, answer: kept, started: started})
     answer
   end
 
-  defp executed(caller, %Tool{server_id: server_id} = tool, args) when is_binary(server_id) do
+  defp executed(caller, %Tool{server_id: server_id} = tool, args, approved?)
+       when is_binary(server_id) do
     HubServer
     |> Ash.ActionInput.for_action(
       :call_tool,
       %{server_id: server_id, tool: tool.remote, arguments: args},
       actor: caller.user,
       tenant: caller.site_id,
-      context: %{shared: shared(caller)}
+      context: %{shared: shared(caller, approved?)}
     )
     |> Ash.run_action()
     |> outside(tool)
   end
 
-  defp executed(caller, tool, args) do
+  defp executed(caller, tool, args, approved?) do
     context = %{
       actor: caller.user,
       tenant: caller.site_id,
-      context: %{shared: shared(caller)}
+      context: %{shared: shared(caller, approved?)}
     }
 
     action = Ash.Resource.Info.action(tool.resource, tool.action)
@@ -360,12 +447,13 @@ defmodule MishkaAutomation.Hub.Call do
     |> shaped(action, tool, args)
   end
 
-  defp shared(caller) do
+  defp shared(caller, approved?) do
     hub = %{
       client_id: caller.client_id,
       client_name: caller.client_name || gettext("Agent"),
       group: caller.group,
-      read_only: caller.read_only
+      read_only: caller.read_only,
+      approved: approved? == true
     }
 
     case caller.origin do
@@ -490,14 +578,17 @@ defmodule MishkaAutomation.Hub.Call do
     started = System.monotonic_time()
 
     with {:ok, claimed} <- claim(call),
-         {:ok, tool} <- found(caller, call.tool),
+         {:ok, tool, verdict} <- found(caller, call.tool),
          args = opened(claimed.pending),
-         {:ok, _choice} <- allowed(caller, tool),
-         :ok <- checked(caller, tool, args) do
-      {outcome, answer, kept} = executed(caller, tool, args)
+         {:ok, _ask?} <- checked(caller, tool, args, verdict) do
+      {outcome, answer, kept} = executed(caller, tool, args, true)
       settle(claimed, outcome, nil, kept, started)
       answer
     else
+      {:refused, reason, verdict} ->
+        settle(call, :refused, ruled(verdict, reason), %{}, started)
+        {:refused, reason}
+
       {:refused, reason} = refused ->
         settle(call, :refused, reason(reason), %{}, started)
         refused
@@ -642,7 +733,22 @@ defmodule MishkaAutomation.Hub.Call do
   defp ms(started),
     do: System.convert_time_unit(System.monotonic_time() - started, :native, :millisecond)
 
+  # The row's reason for what a rule decided: its source (`rule:site`), never its line. The
+  # site's choice and what the caller's own key, MCP and person say (read only, not staff) keep
+  # the reason they always had.
+  defp ruled(verdict, reason) do
+    case own?(verdict) do
+      true -> reason && reason(reason)
+      false -> "rule:#{verdict.source}"
+    end
+  end
+
+  defp own?(%{source: source}) when source in @own_sources, do: true
+  defp own?(%{source: source, id: nil}) when source in [:key, :mcp, :hub], do: true
+  defp own?(_rule), do: false
+
   defp reason({:check, _sentence}), do: "check"
+  defp reason({:person, _sentence}), do: "person"
   defp reason({:slow_down, _ms}), do: "slow_down"
   defp reason(reason) when is_atom(reason), do: Atom.to_string(reason)
   defp reason(reason) when is_binary(reason), do: reason

@@ -161,6 +161,9 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp refused({:check, sentence}),
     do: %{"status" => "refused", "reason" => "check", "message" => sentence}
 
+  defp refused({:person, sentence}),
+    do: %{"status" => "refused", "reason" => "person", "message" => sentence}
+
   defp refused(:not_found), do: %{"status" => "refused", "reason" => "not_found"}
 
   defp refused(:call_not_found),

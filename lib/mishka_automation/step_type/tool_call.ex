@@ -10,12 +10,14 @@ defmodule MishkaAutomation.StepType.ToolCall do
   signal's data is (`%{"id" => "{{input.post.id}}"}`); an update or a removal names its record
   by `id`.
 
-  It obeys the site's choices in the Library (`MishkaAutomation.Settings.StandIns`), read again
-  each time it runs:
+  It obeys the site's choices in the Library (`MishkaAutomation.Settings.StandIns`) and the hub's
+  rules for a workflow's step (`MishkaAutomation.Hub.Rules.verdict/4` with `{:workflow, actor}`,
+  #193), read again each time it runs:
 
     * a tool turned off ("Turn it off") fails the step with "This tool is off.", never tried
       again;
-    * "Never" fails it the same way;
+    * "Never", or a rule that caps it, fails it the same way; a rule that keeps it for a person
+      fails it with the rule's line;
     * "Ask first" opens a card for the person the run acts as (or the people `answered_by`
       names) and calls the tool only once it is approved; refused, the step ends `rejected`;
     * "Without asking" calls it at once.
@@ -58,7 +60,7 @@ defmodule MishkaAutomation.StepType.ToolCall do
   import MishkaCmsCore.Localized, only: [plain: 3]
 
   alias MishkaAutomation.Engine.Origin
-  alias MishkaAutomation.Hub.{Call, Caller, Servers}
+  alias MishkaAutomation.Hub.{Call, Caller, Rules, Servers}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.StepType.{Helpers, Human, Made}
   alias MishkaAutomation.Tools
@@ -139,24 +141,34 @@ defmodule MishkaAutomation.StepType.ToolCall do
     tool = Tools.of(settings.tool, site_id)
 
     with :ok <- declared(tool), :ok <- on(tool, site_id) do
-      case {policy(tool, site_id), context[:resume]} do
-        {:never, _resume} ->
+      case {verdict(tool, site_id, context[:actor]), context[:resume]} do
+        {%{cap: :never}, _resume} ->
           refused(gettext("This tool never runs from a workflow on this site."))
 
-        {:ask, nil} ->
-          {:ok, %{wait: %{decision: decision(tool, settings, data, context)}}}
+        {%{cap: :person, line: line}, _resume} ->
+          refused(
+            plain("default", gettext_noop("Only a person may do this: {$what}."),
+              what: line || tool.name
+            )
+          )
 
-        {:ask, %{"answer" => "approved"}} ->
-          call(tool, settings, data, context)
+        {%{cap: :ask}, resume} ->
+          asked(tool, settings, data, context, resume)
 
-        {:ask, resume} ->
-          {:ok, %{outcome: "rejected", output: Map.take(resume, ["note", "by"])}}
-
-        {:alone, _resume} ->
+        {%{cap: :alone}, _resume} ->
           call(tool, settings, data, context)
       end
     end
   end
+
+  defp asked(tool, settings, data, context, nil),
+    do: {:ok, %{wait: %{decision: decision(tool, settings, data, context)}}}
+
+  defp asked(tool, settings, data, context, %{"answer" => "approved"}),
+    do: call(tool, settings, data, context)
+
+  defp asked(_tool, _settings, _data, _context, resume),
+    do: {:ok, %{outcome: "rejected", output: Map.take(resume, ["note", "by"])}}
 
   defp declared(%{missing?: true, name: name}),
     do:
@@ -173,12 +185,10 @@ defmodule MishkaAutomation.StepType.ToolCall do
     end
   end
 
-  @doc """
-  What the tool may do alone on `site_id`: the site's choice in the Library, else All sites',
-  else the tool's default (`MishkaAutomation.Tools`).
-  """
-  @spec policy(Tools.t(), String.t() | nil) :: :alone | :ask | :never
-  def policy(tool, site_id), do: Map.get(StandIns.tool_policies(site_id), tool.name, tool.default)
+  # What the tool may do from a workflow's step on `site_id`, as the person `actor` the run acts
+  # as: the site's choice in the Library is its base, and the hub's rules for `via: :workflow`.
+  defp verdict(tool, site_id, actor),
+    do: site_id |> Rules.of() |> Rules.verdict(tool, {:workflow, actor})
 
   defp decision(tool, settings, data, context) do
     Human.decision(

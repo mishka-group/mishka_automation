@@ -22,15 +22,17 @@ defmodule MishkaAutomation.Hub.Catalog do
     * the caller's user belongs to the caller's site, or is a master (`Caller.on_own_site?/1`);
     * the group holds it (`MishkaAutomation.Hub.Group.holds?/2`), and a site user is only ever
       given a group open to site users;
-    * it only reads, when the caller is read only, is not staff (a site user is always read
-      only, whatever their key says), or the group offers only reads (`reads_only`, the
-      `account` group, an MCP made read only);
     * it is open to site users, when the caller is not staff (`Caller.staff?/1`);
     * its application is installed and switched on for the caller's site, when it is an
       extension a site installs (`MishkaCmsCore.Install.Extensions.installable/0`); the core's
       and the platform's own, such as the page builder, are always on;
-    * the site has not turned it off nor set it to Never;
-    * the user holds one of its `needs` (see `MishkaAutomation.Hub.Tool`).
+    * the site has not turned it off;
+    * the user holds one of its `needs` (see `MishkaAutomation.Hub.Tool`);
+    * the hub's rules leave it open (`MishkaAutomation.Hub.Rules.verdict/4`, #193): the site's
+      Runs alone / Asks first / Never, the rules of the plugins, of All sites and of the site, of
+      the caller's MCP (`reads_only` among them) and key (`read_only` among them), the Ash rule of
+      its action, and that a caller who is not staff only reads. A tool they keep for a person is
+      not offered either, but `verdict_of/3` tells it apart, so the door answers its line.
 
   The list is a convenience: the wall is the action's own policy, run with the user and the site
   on every call (`MishkaAutomation.Hub.Call`).
@@ -49,7 +51,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   require Logger
 
   alias MishkaAutomation.{Events, Tools}
-  alias MishkaAutomation.Hub.{Caller, Group, Servers, Tool}
+  alias MishkaAutomation.Hub.{Caller, Group, Rule, Rules, Servers, Tool}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.Operation
@@ -118,21 +120,22 @@ defmodule MishkaAutomation.Hub.Catalog do
   @doc """
   The tools of `tools` (hub tools or the Library's) that `site_id` offers, whoever asks: their
   application is installed and switched on there (or always on, as the core's), and the site has
-  neither turned them off nor set them to Never; a locked tool keeps its own default. The tools a
-  caller finds are these, fewer by the caller's group, permissions and keys (`for/2`). On All
-  sites (nil) there is no site to ask, so every tool counts. No query: the settings cache.
+  neither turned them off nor capped them (Never, a rule, a person's; `MishkaAutomation.Hub.Rules`);
+  a locked tool keeps its own default. The tools a caller finds are these, fewer by the caller's
+  group, permissions and keys (`for/2`). On All sites (nil) there is no site to ask, so every tool
+  counts. No query: the settings cache.
   """
   @spec on_site([Tool.t() | Tools.t()], String.t() | nil) :: [Tool.t() | Tools.t()]
   def on_site(tools, nil), do: tools
 
   def on_site(tools, site_id) do
-    policies = StandIns.tool_policies(site_id)
+    rules = Rules.of(site_id)
     off = StandIns.tools_off(site_id)
     installable = installable()
 
     Enum.filter(tools, fn tool ->
       on_site?(tool.app, site_id, installable) and not MapSet.member?(off, tool.name) and
-        site_policy(tool, policies) != :never
+        rules |> Rules.verdict(tool, nil) |> Rules.open?()
     end)
   end
 
@@ -148,7 +151,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   @doc """
   How the tools of the group `key` stand on `site_id`, the site's own rules for them: how many it
   offers there (`tools`), how many of those ask a person before they run (`ask`), and how many the
-  site set to Never (`never`). The tools of extensions off there or turned off count in none. The
+  site or its rules keep from agents (`never`: Never, or kept for a person). The tools of extensions off there or turned off count in none. The
   hub's own tools only, not an outside server's; no query but a made group's row (`group/2`).
   """
   @spec site_rules(String.t(), String.t()) :: %{
@@ -159,23 +162,23 @@ defmodule MishkaAutomation.Hub.Catalog do
   def site_rules(site_id, key) do
     case group(site_id, key) do
       %Group{} = group ->
-        policies = StandIns.tool_policies(site_id)
+        set = Rules.of(site_id)
         off = StandIns.tools_off(site_id)
         installable = installable()
 
-        rules =
+        caps =
           tools()
           |> Enum.filter(fn tool ->
             Group.holds?(group, tool) and on_site?(tool.app, site_id, installable) and
               not MapSet.member?(off, tool.name)
           end)
-          |> Enum.frequencies_by(&site_policy(&1, policies))
+          |> Enum.frequencies_by(&Rules.verdict(set, &1, nil, group).cap)
 
-        never = Map.get(rules, :never, 0)
+        never = Map.get(caps, :never, 0) + Map.get(caps, :person, 0)
 
         %{
-          tools: rules |> Map.values() |> Enum.sum() |> Kernel.-(never),
-          ask: Map.get(rules, :ask, 0),
+          tools: caps |> Map.values() |> Enum.sum() |> Kernel.-(never),
+          ask: Map.get(caps, :ask, 0),
           never: never
         }
 
@@ -185,9 +188,6 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   defp installable, do: MapSet.new(Extensions.installable(), & &1.app)
-
-  defp site_policy(%{locked?: true, default: default}, _policies), do: default
-  defp site_policy(tool, policies), do: Map.get(policies, tool.name, tool.default)
 
   @doc """
   How many operations the installed extensions declare that nobody can call, because the resource
@@ -306,38 +306,77 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @doc "The tool `name` of the group `key`, when `caller` may find it."
   @spec describe(Caller.t(), String.t(), String.t()) :: {:ok, Tool.t()} | {:error, :not_found}
-  def describe(%Caller{} = caller, key, name) when is_binary(name) do
-    found = caller |> offered(key) |> Enum.filter(&(&1.name == name))
-    told(found, :describe, caller, key)
-
-    case found do
-      [tool] -> {:ok, tool}
-      _none -> {:error, :not_found}
+  def describe(%Caller{} = caller, key, name) do
+    case verdict_of(caller, key, name) do
+      {:ok, tool, _verdict} -> {:ok, tool}
+      _hidden -> {:error, :not_found}
     end
   end
 
-  def describe(caller, key, _name) do
+  @doc """
+  The tool `name` of the group `key` with its verdict for `caller` (`MishkaAutomation.Hub.Rules`):
+  `{:ok, tool, verdict}` when it is offered (alone, or asking first); `{:person, tool, verdict}`
+  when the caller could use it but a rule keeps it for a person, so the door answers its line;
+  `{:hidden, verdict}` when a rule or Never hides it (the door answers `not_found`, and logs the
+  rule's source); `{:error, :not_found}` for any other name: of another group, beyond the caller's
+  permissions, off on the site or no tool at all.
+  """
+  @spec verdict_of(Caller.t(), String.t(), String.t()) ::
+          {:ok, Tool.t(), Rule.t()}
+          | {:person, Tool.t(), Rule.t()}
+          | {:hidden, Rule.t()}
+          | {:error, :not_found}
+  def verdict_of(%Caller{} = caller, key, name) when is_binary(name) do
+    {set, group, reachable} = reachable(caller, key)
+
+    answer =
+      case Enum.filter(reachable, &(&1.name == name)) do
+        [tool] -> judged(Rules.verdict(set, tool, caller, group), tool)
+        _none -> {:error, :not_found}
+      end
+
+    found = if match?({:ok, _tool, _verdict}, answer), do: [elem(answer, 1)], else: []
+    told(found, :describe, caller, key)
+    answer
+  end
+
+  def verdict_of(caller, key, _name) do
     told([], :describe, caller, key)
     {:error, :not_found}
   end
 
+  defp judged(%Rule{cap: cap} = verdict, tool) when cap in [:alone, :ask],
+    do: {:ok, tool, verdict}
+
+  defp judged(%Rule{cap: :person} = verdict, tool), do: {:person, tool, verdict}
+  defp judged(verdict, _tool), do: {:hidden, verdict}
+
   defp offered(caller, key, outside \\ nil) do
+    {set, group, reachable} = reachable(caller, key, outside)
+    Enum.filter(reachable, &(set |> Rules.verdict(&1, caller, group) |> Rules.open?()))
+  end
+
+  # Every tool of the group the caller could use but for the hub's rules, with the rules and the
+  # group they are judged by.
+  defp reachable(caller, key, outside \\ nil) do
     with true <- Caller.on_own_site?(caller),
          %Group{} = group <- group_of_caller(caller, key),
          true <- group.open_to == :site_user or Caller.staff?(caller) do
       choices = %{
-        policies: StandIns.tool_policies(caller.site_id),
         off: StandIns.tools_off(caller.site_id),
         staff?: Caller.staff?(caller),
         installable: installable()
       }
 
-      Enum.filter(
-        tools() ++ (outside || Servers.tools(caller)),
-        &offered?(&1, group, caller, choices)
-      )
+      tools =
+        Enum.filter(
+          tools() ++ (outside || Servers.tools(caller)),
+          &reachable?(&1, group, caller, choices)
+        )
+
+      {Rules.of(caller.site_id), group, tools}
     else
-      _not_here -> []
+      _not_here -> {nil, nil, []}
     end
   end
 
@@ -345,20 +384,13 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp group_of_caller(%Caller{tool_group: %Group{key: key} = group}, key), do: group
   defp group_of_caller(%Caller{site_id: site_id}, key), do: group(site_id, key)
 
-  defp offered?(tool, group, caller, choices) do
+  defp reachable?(tool, group, caller, choices) do
     Group.holds?(group, tool) and
-      may_change?(tool, group, caller, choices.staff?) and
       (choices.staff? or tool.open_to == :site_user) and
       on_site?(tool.app, caller.site_id, choices.installable) and
       not MapSet.member?(choices.off, tool.name) and
-      Map.get(choices.policies, tool.name, tool.default) != :never and
       permitted?(tool, caller.user)
   end
-
-  defp may_change?(%Tool{risk: :read}, _group, _caller, _staff?), do: true
-  defp may_change?(_tool, %Group{reads_only: true}, _caller, _staff?), do: false
-  defp may_change?(_tool, _group, _caller, false), do: false
-  defp may_change?(_tool, _group, %Caller{read_only: read_only}, true), do: not read_only
 
   defp on_site?(nil, _site_id, _installable), do: true
   defp on_site?(:mishka_cms_core, _site_id, _installable), do: true

@@ -39,7 +39,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog}
-  alias MishkaAutomation.StepType.ToolCall
+  alias MishkaAutomation.Hub.Rules
   alias MishkaAutomationWeb.{Components, Routes}
 
   @shown 3
@@ -147,9 +147,9 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   def shown({:failed, message}),
     do: %{tone: :refused, title: gettext("call_tool · failed"), body: to_string(message)}
 
-  defp refused(:never), do: gettext("This tool is set to Never on this site. Nobody can call it.")
   defp refused(:not_found), do: gettext("It is not a tool you may use here.")
   defp refused({:check, sentence}), do: sentence
+  defp refused({:person, sentence}), do: sentence
 
   defp refused({:slow_down, ms}),
     do: gettext("Too many calls a minute. Try again in {$s} s.", s: div(ms, 1000) + 1)
@@ -184,6 +184,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
   @spec policy_text(atom()) :: String.t()
   def policy_text(:alone), do: gettext("Runs alone")
   def policy_text(:ask), do: gettext("Asks a person first")
+  def policy_text(:person), do: gettext("Only a person")
   def policy_text(:never), do: gettext("Never")
 
   @impl true
@@ -194,7 +195,11 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       |> assign(:tools, (assigns.record.ok? && assigns.record.result[:findable]) || nil)
       |> assign(
         :policy,
-        assigns.picked && ToolCall.policy(assigns.picked, assigns.context[:site_id])
+        assigns.picked &&
+          assigns.context[:site_id]
+          |> Rules.of()
+          |> Rules.verdict(assigns.picked, nil)
+          |> Map.fetch!(:cap)
       )
 
     ~H"""

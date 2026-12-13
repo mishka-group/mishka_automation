@@ -159,6 +159,29 @@ defmodule MishkaAutomation.StepTypes.ToolCallTest do
   end
 
   @tag :capture_log
+  test "a hub rule for a workflow's step caps it; one for agents outside does not", ctx do
+    policy!(ctx, @create, :alone)
+    Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")
+    run = run!(ctx, @create, %{"name" => "Capped"})
+
+    assert run.state == :failed
+    assert [step_run] = step_runs(run, opts(ctx))
+    assert step_run.error =~ "never runs from a workflow"
+    assert projects(ctx, "Capped") == []
+  end
+
+  @tag :capture_log
+  test "a hub rule that keeps a tool for a person fails the step with its line", ctx do
+    policy!(ctx, @read, :alone)
+    Installer.register!(MishkaAutomation.Test.Hooks.HubWorkflowRules, "hub:rules")
+    run = run!(ctx, @read, %{})
+
+    assert run.state == :failed
+    assert [step_run] = step_runs(run, opts(ctx))
+    assert step_run.error =~ "Read the projects"
+  end
+
+  @tag :capture_log
   test "a tool no extension declares fails the step", ctx do
     run = run!(ctx, "automation_test:project:nothing", %{})
     assert run.state == :failed

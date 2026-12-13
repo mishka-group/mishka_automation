@@ -350,7 +350,7 @@ defmodule MishkaAutomation.Settings.StandIns do
   default of every site (set by a master on All sites) comes first, and a site's own value wins for
   its tool, so a site that set one tool still follows All sites for the others. A tool set
   nowhere keeps its default (`MishkaAutomation.Tools`). A "Use a CMS tool" step reads it each
-  time it runs (`MishkaAutomation.StepType.ToolCall.policy/2`), as any later caller of a tool
+  time it runs (the base of `MishkaAutomation.Hub.Rules.verdict/4`), as any later caller of a tool
   should.
   """
   @spec tool_policies(String.t() | nil) :: %{String.t() => atom()}

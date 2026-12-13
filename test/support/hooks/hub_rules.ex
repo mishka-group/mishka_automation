@@ -70,3 +70,44 @@ defmodule MishkaAutomation.Test.Hooks.HubRulesBroken do
                ]
        }}
 end
+
+defmodule MishkaAutomation.Test.Hooks.HubAskCheck do
+  @moduledoc """
+  A `"hub:checks"` plugin that adds and tries to remove (#193): it sends a read of a project to a
+  person first, says a project's update need not ask, and notes the verdict it was handed.
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 50}
+
+  @impl true
+  def call(%{tool: %{name: name}} = data) do
+    send(self(), {:hub_check_saw, name, data[:rule], data[:ask]})
+
+    case name do
+      "hub_test:project:read" -> {:reply, %{data | ask: true}}
+      "hub_test:project:update" -> {:reply, %{data | ask: false}}
+      _other -> {:reply, data}
+    end
+  end
+end
+
+defmodule MishkaAutomation.Test.Hooks.HubWorkflowRules do
+  @moduledoc """
+  A `"hub:rules"` plugin for a workflow's tool steps (#193): the test project's create never runs
+  from a workflow, its read is kept for a person there, and an agent outside may never update.
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:rules", initial: %{priority: 50}
+
+  @rules [
+    %{tool: "automation_test:project:create", cap: :never, scope: %{via: :workflow}},
+    %{
+      tool: "automation_test:project:read",
+      cap: :person,
+      line: "Read the projects",
+      scope: %{via: :workflow}
+    },
+    %{tool: "automation_test:project:*", cap: :never, scope: %{via: :outside}}
+  ]
+
+  @impl true
+  def call(%{rules: rules} = data), do: {:reply, %{data | rules: rules ++ @rules}}
+end

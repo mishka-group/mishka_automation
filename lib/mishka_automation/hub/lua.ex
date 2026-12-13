@@ -49,9 +49,8 @@ defmodule MishkaAutomation.Hub.Lua do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Rules, Tool}
   alias MishkaAutomation.Script
-  alias MishkaAutomation.StepType.ToolCall
 
   @event [:mishka_cms, :automation_hub, :lua]
   @name "lua_eval"
@@ -73,9 +72,11 @@ defmodule MishkaAutomation.Hub.Lua do
   @doc "The tools a script of `caller` may call: its group's tools that run without asking."
   @spec tools(Caller.t()) :: [Tool.t()]
   def tools(%Caller{} = caller) do
+    set = Rules.of(caller.site_id)
+
     caller
     |> Catalog.for(caller.group)
-    |> Enum.filter(&(ToolCall.policy(&1, caller.site_id) == :alone))
+    |> Enum.filter(&(Rules.verdict(set, &1, caller).cap == :alone))
   end
 
   @doc "Runs the script `code` as `caller`, see the moduledoc."
