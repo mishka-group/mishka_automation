@@ -166,7 +166,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
           </span>
         </span>
         <span class={[
-          "mt-[9px] flex h-[31px] items-center gap-2 overflow-hidden text-[31px] leading-none font-semibold tracking-[-0.03em] text-white max-[640px]:mt-1 max-[640px]:h-6 max-[640px]:text-2xl",
+          "mt-[9px] flex min-h-[31px] flex-wrap items-center gap-x-2 gap-y-1 overflow-hidden text-[31px] leading-none font-semibold tracking-[-0.03em] text-white max-[640px]:mt-1 max-[640px]:min-h-6 max-[640px]:text-2xl",
           Components.space_font()
         ]}>
           <span class="mk-tick" id={"overview-band-#{tile.key}-#{tile.value}"} data-role="value">
@@ -837,7 +837,7 @@ defmodule MishkaAutomationWeb.Overview.Parts do
         </div>
         <.link
           navigate={Routes.decisions_path()}
-          class="text-xs font-extrabold whitespace-nowrap text-[#4f4bcc] no-underline"
+          class="inline-flex items-center text-xs font-extrabold whitespace-nowrap text-[#4f4bcc] no-underline max-[640px]:min-h-11 max-[640px]:min-w-11 max-[640px]:justify-end"
           data-testid="overview-waiting-deck"
         >
           <span class="max-[640px]:hidden">{gettext("Open the deck")}</span>
