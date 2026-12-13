@@ -314,6 +314,19 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     assert [_one_agent] = agents(ctx.site.id)
   end
 
+  test "an agent of a person who is gone is refused, and no row is made for them again", ctx do
+    person = create_user_with_permissions!(@staff, site_id: ctx.site.id)
+    %{access_token: access} = oauth_sign_in!(person, ctx.site.id, "dev")
+    assert {200, _tools} = list(access)
+    assert [_agent] = agents(ctx.site.id)
+
+    Ash.destroy!(person, action: :destroy, authorize?: false, tenant: ctx.site.id)
+
+    assert agents(ctx.site.id) == []
+    assert {401, _refused} = list(access)
+    assert agents(ctx.site.id) == []
+  end
+
   test "a refresh token of one site is no use on another site's address", ctx do
     %{refresh_token: refresh_token, client: client} =
       oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
