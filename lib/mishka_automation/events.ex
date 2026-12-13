@@ -60,6 +60,7 @@ defmodule MishkaAutomation.Events do
   | `hub_tools/0` | `"hub:tools"` | `MishkaAutomation.Hub.Catalog` |
   | `hub_groups/0` | `"hub:groups"` | `MishkaAutomation.Hub.Catalog` |
   | `hub_checks/0` | `"hub:checks"` | `MishkaAutomation.Hub.Call` |
+  | `hub_rules/0` | `"hub:rules"` | `MishkaAutomation.Hub.Rules`: what an agent may not do (#193) |
   | `hub_sign_ins/0` | `"hub:sign_ins"` | `MishkaAutomation.Hub.Auth` (stage 5, #175) |
   | `hub_server_kinds/0` | `"hub:server_kinds"` | the outside servers (stage 13, #183) |
   | `hub_call_sinks/0` | `"hub:call_sinks"` | `MishkaAutomation.Hub.Call` |
@@ -266,6 +267,10 @@ defmodule MishkaAutomation.Events do
   @doc ~s(A check before or after every hub call: `"hub:checks"`.)
   @spec hub_checks() :: String.t()
   def hub_checks, do: "hub:checks"
+
+  @doc ~s(What an agent may not do with some tools, as plain maps of `MishkaAutomation.Hub.Rule`: `"hub:rules"`.)
+  @spec hub_rules() :: String.t()
+  def hub_rules, do: "hub:rules"
 
   @doc ~s(A way to sign in to the hub: `"hub:sign_ins"`.)
   @spec hub_sign_ins() :: String.t()

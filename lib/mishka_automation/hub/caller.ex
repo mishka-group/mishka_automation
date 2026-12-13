@@ -20,7 +20,10 @@ defmodule MishkaAutomation.Hub.Caller do
     * `origin`: the run a call comes from, when a workflow's own step calls the hub
       (`MishkaAutomation.Engine.Origin`); nil for an agent outside. Every call carries it as
       `context.shared.automation_origin`, so a run it starts keeps its place in the chain and
-      the loop guard holds (`MishkaAutomation.Resources.Changes.HubStart`).
+      the loop guard holds (`MishkaAutomation.Resources.Changes.HubStart`);
+    * `rules`: the rules kept on its key or sign-in (`MishkaAutomation.HubClient`'s `rules`,
+      `MishkaAutomation.Hub.Rule`), which `MishkaAutomation.Hub.Rules.verdict/4` adds to the site's
+      with the source `:key`.
   """
 
   use GuardedStruct
@@ -37,6 +40,7 @@ defmodule MishkaAutomation.Hub.Caller do
     field :read_only, boolean(), default: true, derives: "validate(boolean)"
     field :calls_a_minute, integer(), default: 60, derives: "validate(integer, min_len=1)"
     field :origin, map(), derives: "validate(optional=[map])"
+    field :rules, list(struct()), default: [], derives: "validate(list)"
   end
 
   @doc """

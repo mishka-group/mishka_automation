@@ -1,0 +1,335 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Rules do
+  @moduledoc """
+  The one reader of the MCP hub's rules (#193, ADR 0023): what an agent may see, change or never
+  do with a tool, for the hub card, the Library, `tools/list`, `find_tools`, `describe_tool`, the
+  call itself and a workflow's tool step, so they cannot disagree.
+
+      set = Hub.Rules.of(site_id)
+      #=> every rule that may apply on the site, with its tool choices. No query.
+
+      Hub.Rules.verdict(set, tool, caller)
+      #=> %Hub.Rule{cap: :ask, source: :site, line: "Publishing asks a person on this site"}
+      #=> %Hub.Rule{cap: :alone, source: :default}     nothing capped it
+
+      Hub.Rules.box(verdict, tool)
+      #=> :see | :change | :person | :hidden
+
+  ## The strictest wins
+
+  The **base** is the site's own choice in the Library, else All sites', else the tool's default
+  (`:alone`, `:ask`, `:never`; a locked tool keeps its default). Every rule that covers the tool
+  (`MishkaAutomation.Hub.Rule.covers?/3`) and holds for the caller (its `scope`) can only take
+  away: the verdict is the strictest of the base and of them all, on `alone < ask < person <
+  never`, with `:read_only` nothing for a tool that reads and `:never` for any other. The order of
+  the plugins and of the saves does not matter, adding a rule never loosens the verdict, and adding
+  the same rule twice changes nothing. Between two rules equally strict, the one named as the reason
+  is the first of Ash, the hub, All sites, the site, the MCP, the key, a plugin, then the base.
+
+  ## Where the rules come from
+
+    * `of/1`: the rules of every plugin of `"hub:rules"` (each handed `%{rules: [], site_id:
+      site_id}`, adding plain maps; a map that does not build, or that says `:alone`, is dropped
+      with one warning; source `:plugin`), and the rules kept for All sites and for the site
+      (`MishkaAutomation.Hub.Rules.Kept`, sources `:master` and `:site`). The settings' rules are
+      added after the event returns, so no plugin can take them away.
+    * `verdict/4`, from what the request already holds: the caller's key (`read_only`, its
+      `rules`, source `:key`), its MCP (`reads_only`, its `rules`, source `:mcp`), the hub's own
+      rule that a caller who is not staff only reads (source `:hub`), and the Ash rule of the
+      tool's action (`MishkaAutomation.Hub.AgentRules`, source `:ash`, read from the compiled
+      resource).
+
+  With no caller (the hub card, the Library on a site) the verdict is the site's, for staff and
+  for an agent outside: rules of one MCP or one key hold only where that MCP or key is used.
+
+  ## Telemetry
+
+    * `[:mishka_cms, :automation_hub, :rules, :read]` (`read_event/0`) after `of/1`, with the
+      measurements `:count` (the rules), `:dropped` (the maps that did not build) and `:duration`,
+      and the metadata `:site_id`.
+    * `[:mishka_cms, :automation_hub, :rule, :dropped]` (`dropped_event/0`) for each map of
+      `"hub:rules"` that did not build, with the metadata `:tool` (its `tool` when it has one) and
+      `:reason` (`:invalid` or `:allows`).
+  """
+
+  use GuardedStruct
+
+  require Logger
+
+  alias MishkaAutomation.Events
+  alias MishkaAutomation.Hub.{Caller, Group, Rule}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaInstaller.Event.Hook
+
+  @read [:mishka_cms, :automation_hub, :rules, :read]
+  @dropped [:mishka_cms, :automation_hub, :rule, :dropped]
+  @rank %{alone: 0, ask: 1, person: 2, never: 3}
+  @named %{ash: 0, hub: 1, master: 2, site: 3, mcp: 4, key: 5, plugin: 6, policy: 7, default: 8}
+
+  guardedstruct do
+    field :site_id, String.t()
+    field :rules, list(struct()), default: []
+    field :policies, map(), default: %{}
+  end
+
+  @doc "The telemetry event of `of/1`, see the moduledoc."
+  @spec read_event() :: [atom()]
+  def read_event, do: @read
+
+  @doc "The telemetry event of a plugin's map that was dropped, see the moduledoc."
+  @spec dropped_event() :: [atom()]
+  def dropped_event, do: @dropped
+
+  @doc """
+  Every rule that may apply on `site_id` (nil: All sites), and its tool choices: see the
+  moduledoc. No query: the plugins and the settings' memory.
+  """
+  @spec of(String.t() | nil) :: t()
+  def of(site_id) do
+    started = System.monotonic_time()
+    {plugins, dropped} = plugins(site_id)
+    rules = plugins
+
+    :telemetry.execute(
+      @read,
+      %{count: length(rules), dropped: dropped, duration: System.monotonic_time() - started},
+      %{site_id: site_id}
+    )
+
+    struct!(__MODULE__, site_id: site_id, rules: rules, policies: StandIns.tool_policies(site_id))
+  end
+
+  defp plugins(site_id) do
+    Events.hub_rules()
+    |> Hook.call(%{rules: [], site_id: site_id})
+    |> listed()
+    |> Enum.reduce({[], 0}, fn map, {rules, dropped} ->
+      case built(map, :plugin) do
+        {:ok, rule} -> {[rule | rules], dropped}
+        {:error, reason} -> {rules, dropped + drop(map, reason)}
+      end
+    end)
+    |> then(fn {rules, dropped} -> {Enum.reverse(rules), dropped} end)
+  end
+
+  defp listed(%{rules: rules}) when is_list(rules), do: rules
+  defp listed(_data), do: []
+
+  defp drop(entry, reason) do
+    tool = if is_map(entry) and is_binary(entry[:tool]), do: entry[:tool], else: nil
+
+    Logger.warning(
+      "[MishkaAutomation.Hub] a hub:rules entry was dropped (#{reason}): #{inspect(tool)}"
+    )
+
+    :telemetry.execute(@dropped, %{count: 1}, %{tool: tool, reason: reason})
+    1
+  end
+
+  @doc """
+  `map` (atom or string keys, as a plugin or a kept setting has it) built as a rule of `source`,
+  which the hub sets whatever the map says: `{:ok, rule}`, or `{:error, :invalid}` for a map that
+  does not build and `{:error, :allows}` for one that says `:alone`.
+  """
+  @spec built(term(), atom()) :: {:ok, Rule.t()} | {:error, :invalid | :allows}
+  def built(map, source) when is_map(map) do
+    case map |> atomized() |> Map.put(:source, source) |> Rule.builder() do
+      {:ok, %Rule{cap: :alone}} -> {:error, :allows}
+      {:ok, rule} -> {:ok, rule}
+      {:error, _errors} -> {:error, :invalid}
+    end
+  end
+
+  def built(_not_a_map, _source), do: {:error, :invalid}
+
+  @rule_keys %{
+    "id" => :id,
+    "tool" => :tool,
+    "risks" => :risks,
+    "cap" => :cap,
+    "line" => :line,
+    "scope" => :scope,
+    "source" => :source
+  }
+  @scope_keys %{
+    "site_id" => :site_id,
+    "group" => :group,
+    "client_id" => :client_id,
+    "who" => :who,
+    "via" => :via
+  }
+  @words %{
+    cap: Rule.caps(),
+    who: [:any, :staff, :site_user],
+    via: [:any, :outside, :workflow]
+  }
+
+  # A kept rule is JSON: its keys and its words come back as strings. Only the names this shape
+  # knows become atoms; anything else is left for the builder to refuse.
+  defp atomized(map) do
+    map
+    |> Map.new(fn {key, value} -> {Map.get(@rule_keys, key, key), value} end)
+    |> Map.update(:cap, nil, &word(&1, :cap))
+    |> Map.update(:scope, nil, &scope/1)
+    |> Map.reject(fn {key, value} -> key in [:id, :line, :scope] and is_nil(value) end)
+  end
+
+  defp scope(%{} = scope) do
+    scope
+    |> Map.new(fn {key, value} -> {Map.get(@scope_keys, key, key), value} end)
+    |> Map.update(:who, :any, &word(&1, :who))
+    |> Map.update(:via, :any, &word(&1, :via))
+    |> Map.reject(fn {_key, value} -> is_nil(value) end)
+  end
+
+  defp scope(other), do: other
+
+  defp word(value, field) when is_binary(value),
+    do: Enum.find(@words[field], value, &(Atom.to_string(&1) == value))
+
+  defp word(value, _field), do: value
+
+  @doc """
+  The verdict on `tool` (a `MishkaAutomation.Hub.Tool` or the Library's `MishkaAutomation.Tools`)
+  for `asker` through `group`, see the moduledoc: the rule that holds, its `cap` one of `:alone`,
+  `:ask`, `:person` and `:never`. `asker` is a `MishkaAutomation.Hub.Caller`, nil for the site
+  (the card, the Library), or `{:workflow, actor}` for a workflow's tool step; `group` is the
+  group the caller uses (its `tool_group` unless given). No query.
+  """
+  @spec verdict(t(), map(), Caller.t() | nil | {:workflow, map() | nil}, Group.t() | nil) ::
+          Rule.t()
+  def verdict(%__MODULE__{} = set, tool, asker, group \\ nil) do
+    who = who(set, asker, group)
+
+    (set.rules ++ who.rules ++ ash(tool))
+    |> Enum.flat_map(&capped(&1, tool, who))
+    |> Enum.reduce(base(tool, set.policies), &stricter/2)
+  end
+
+  @doc """
+  Where the hub card puts `tool` by its `verdict`: `:hidden` (Never), `:person` ("Only a person"),
+  `:see` (it only reads) or `:change` ("Change and run", asking first or not).
+  """
+  @spec box(Rule.t(), map()) :: :see | :change | :person | :hidden
+  def box(%Rule{cap: :never}, _tool), do: :hidden
+  def box(%Rule{cap: :person}, _tool), do: :person
+  def box(%Rule{}, %{risk: :read}), do: :see
+  def box(%Rule{}, _tool), do: :change
+
+  @doc "Whether a tool of this `verdict` is offered and callable: neither Never nor a person's."
+  @spec open?(Rule.t()) :: boolean()
+  def open?(%Rule{cap: cap}), do: cap in [:alone, :ask]
+
+  @doc """
+  The hub's own rules for `caller` through `group`, besides the kept and the plugins' ones: the
+  key's (`read_only` and its `rules`, source `:key`), the MCP's (`reads_only` and its `rules`,
+  source `:mcp`), and that a caller who is not staff only reads (source `:hub`).
+  """
+  @spec of_caller(Caller.t(), Group.t() | nil) :: [Rule.t()]
+  def of_caller(%Caller{} = caller, group) do
+    key = Enum.map(caller.rules, &%{&1 | source: :key})
+    key = if caller.read_only, do: [reads(:key) | key], else: key
+    hub = if Caller.staff?(caller), do: [], else: [reads(:hub)]
+    hub ++ of_group(group) ++ key
+  end
+
+  @doc "The rules of `group` (an MCP's `reads_only` and its `rules`, source `:mcp`)."
+  @spec of_group(Group.t() | nil) :: [Rule.t()]
+  def of_group(%Group{} = group) do
+    own = Enum.map(group.rules, &%{&1 | source: :mcp})
+    if group.reads_only, do: [reads(:mcp) | own], else: own
+  end
+
+  def of_group(nil), do: []
+
+  defp reads(source), do: %Rule{tool: "*", cap: :read_only, risks: [], source: source}
+
+  defp who(set, nil, group),
+    do: %{
+      site_id: set.site_id,
+      group: group && group.key,
+      client_id: nil,
+      staff?: true,
+      via: :outside,
+      rules: of_group(group)
+    }
+
+  defp who(set, {:workflow, actor}, _group),
+    do: %{
+      site_id: set.site_id,
+      group: nil,
+      client_id: nil,
+      staff?: staff?(actor),
+      via: :workflow,
+      rules: if(staff?(actor), do: [], else: [reads(:hub)])
+    }
+
+  defp who(set, %Caller{} = caller, group) do
+    group = group || caller.tool_group
+
+    %{
+      site_id: set.site_id || caller.site_id,
+      group: (group && group.key) || caller.group,
+      client_id: caller.client_id,
+      staff?: Caller.staff?(caller),
+      via: if(is_nil(caller.origin), do: :outside, else: :workflow),
+      rules: of_caller(caller, group)
+    }
+  end
+
+  defp staff?(%{site_id: nil}), do: true
+  defp staff?(%{} = user), do: AccessPermissions.holds_under?(user, "admin:dashboard")
+  defp staff?(_nobody), do: false
+
+  # The rule as it holds for `tool` here, its `:read_only` resolved, or none.
+  defp capped(%Rule{} = rule, tool, who) do
+    case Rule.covers?(rule, tool.name, tool.risk) and holds?(rule.scope, who) do
+      false -> []
+      true -> resolved(rule, tool)
+    end
+  end
+
+  defp resolved(%Rule{cap: :read_only}, %{risk: :read}), do: []
+  defp resolved(%Rule{cap: :read_only} = rule, _tool), do: [%{rule | cap: :never}]
+  defp resolved(rule, _tool), do: [rule]
+
+  defp holds?(nil, _who), do: true
+
+  defp holds?(scope, who),
+    do:
+      same?(scope.site_id, who.site_id) and same?(scope.group, who.group) and
+        same?(scope.client_id, who.client_id) and person?(scope.who, who.staff?) and
+        scope.via in [:any, who.via]
+
+  defp same?(nil, _value), do: true
+  defp same?(wanted, value), do: wanted == value
+
+  defp person?(:any, _staff?), do: true
+  defp person?(:staff, staff?), do: staff?
+  defp person?(:site_user, staff?), do: not staff?
+
+  defp base(%{locked?: true, default: default} = tool, _policies),
+    do: %Rule{tool: tool.name, cap: default, source: :default}
+
+  defp base(tool, policies) do
+    case Map.fetch(policies, tool.name) do
+      {:ok, policy} -> %Rule{tool: tool.name, cap: policy, source: :policy}
+      :error -> %Rule{tool: tool.name, cap: tool.default, source: :default}
+    end
+  end
+
+  # The stricter of two, then the better named reason; past that, a fixed order of what a person
+  # reads, so the verdict is the same in whatever order the rules came.
+  defp stricter(%Rule{} = rule, %Rule{} = held),
+    do: if(key(rule) > key(held), do: rule, else: held)
+
+  defp key(rule), do: {@rank[rule.cap], -named(rule), rule.line || "", rule.tool}
+
+  defp named(%Rule{source: source}), do: Map.get(@named, source, 9)
+
+  defp ash(_tool), do: []
+end

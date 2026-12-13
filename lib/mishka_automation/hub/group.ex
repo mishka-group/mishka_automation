@@ -34,7 +34,10 @@ defmodule MishkaAutomation.Hub.Group do
       code;
     * `reads_only`: `true` for a group that offers only the tools that read, whatever its tools
       say, as a read-only key gets: the `account` group of site users is one, so a buyer's key
-      sees their own things and never changes anything, nothing that moves money among them.
+      sees their own things and never changes anything, nothing that moves money among them;
+    * `rules`: the rules an admin kept on the MCP (`MishkaAutomation.HubMcp`'s `rules`, as
+      `MishkaAutomation.Hub.Rule`), which hold only for a caller through this group
+      (`MishkaAutomation.Hub.Rules.of_group/1`, with `reads_only` as one more).
 
   The plugins are asked with the site (`%{groups: [], site_id: site_id, only: key_or_nil}`): a
   plugin may answer per site, and `only` names the one key or address the caller looks for, so a
@@ -76,6 +79,7 @@ defmodule MishkaAutomation.Hub.Group do
     field :access, atom(), derives: "validate(optional=[enum=Atom[staff::people::everyone]])"
 
     field :mcp_id, String.t(), derives: "validate(optional=[string, uuid])"
+    field :rules, list(struct()), default: [], derives: "validate(list)"
   end
 
   @doc "The last part of the group's address: its `path`, else its key."
