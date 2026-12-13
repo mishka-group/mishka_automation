@@ -546,7 +546,10 @@ _Avoid_: scope (an OAuth word), toolset, namespace
 What the MCP hub takes from outside, checked before anything reads it (`MishkaAutomation.Hub.Message`,
 `Hub.DoorInput`, `Hub.Tool.Options`, `Hub.OAuth.Request`, `Hub.Servers.Definition`): a key a
 closed shape does not name is refused with one sentence that names it, and an object the spec
-leaves open passes within a size and a depth. One warning per refusal, no query added.
+leaves open passes within a size and a depth. One warning per refusal, no query added. A refused
+input of a tool is a tool error (`isError: true`, the sentence its only text) and one **refused
+input** row of the call log (reason `invalid`, the sentence kept); a refused message is a JSON-RPC
+error and leaves no row (ADR 0025).
 _Avoid_: sanitising, filtering (nothing is dropped without a word)
 
 **Made MCP**:

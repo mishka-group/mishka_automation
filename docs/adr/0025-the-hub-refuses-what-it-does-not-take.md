@@ -15,7 +15,7 @@ were not bounded in size or depth.
 
 1. **Closed shapes refuse, by name.** Where the MCP schema (2025-03-26 to 2026-07-28) closes a
    shape, a key it does not name is refused with one sentence that names it
-   (`MishkaAutomation.Hub.Strict.sentence/2`): the JSON-RPC envelope, the params of `initialize`,
+   (`MishkaAutomation.Hub.Strict.sentence/3`): the JSON-RPC envelope, the params of `initialize`,
    `ping`, `tools/list` and `tools/call` (`Hub.Message`), the hub's fixed tools' input
    (`Hub.DoorInput`, on Ash AI's `tool_argument_transformer` and the open MCP's flat schemas), and
    the keys beside a tool's `input` (`Hub.Tool.arranged/2`, `{:beside, keys}`).
@@ -32,9 +32,47 @@ were not bounded in size or depth.
    error, or the OAuth error vocabulary; logged once as a warning; never an Ash error dump; no
    query added and no `rescue` on the path. Every shape is a guarded_struct.
 
+## Amended 2026-12-13: one shape and one row for every refusal
+
+A live check against the local CMS found two shapes: a tool's own arguments refused in the door
+(a key beside `input`, a `limit` out of range, an unknown key) came back as a result with
+`isError: false` and `{"status": "failed"}`, while a fixed tool's input refused by Ash AI's
+`tool_argument_transformer` came back with `isError: true`; the call log showed the first as
+`failed` and the second not at all.
+
+6. **Input is a tool error, the envelope a protocol error.** The MCP spec (2025-11-25, "Error
+   Handling" of Tools) lists input validation errors ("value out of range") among tool
+   execution errors, sent in a result with `isError: true` so a model can correct itself, and
+   keeps JSON-RPC errors for a request that fails the `CallToolRequest` schema. So every refusal
+   of a tool's input, fixed tool or not, signed in or open, is a result with `isError: true`
+   whose only text is the sentence (`Hub.Call`'s `{:refused, {:invalid, sentence}}`, answered as
+   `Hub.Strict.Refused`, which Ash AI says through `AshAi.ToToolError`). A refused message stays
+   `-32600` or `-32602` with `400`, and a body too big `413`; its error always carries `"id"`,
+   `null` when the hub could not read one, as JSON-RPC 2.0 asks (`Hub.Protocol.refused/4`).
+7. **A refused input is a refused row.** Each one writes one `refused` row (reason `invalid`)
+   that keeps the sentence as its answer (`HubCall.said/1`), shown in both call drawers, so the
+   Calls tab and the Refused number agree. One insert, as before; the sentence names keys only
+   (each at most 64 letters, ten at most, no control letters), never a value. A fixed tool's
+   refused input is counted against the key's calls a minute before its row is written
+   (`Hub.Call.refused_input/3`), as its call would have been: over the limit, no row, so a loop
+   of bad input cannot fill the log. An open MCP counts it in its minute, one row a minute.
+8. **A refused message leaves no row.** A `400` of `Hub.Message` and a `413` come after the key
+   is known but before any tool, and they are not counted against the calls a minute (checked:
+   `Hub.Auth.caller/2` then `Hub.Message.check/2`, and `Hub.Call.room/2` runs only for a tool).
+   A row each would let one key write a row for every request it can send, at the speed of the
+   HTTP door; the warning in the server log is their record.
+9. **Batches follow the version the request names.** A batch on `MCP-Protocol-Version`
+   2025-06-18 or later is refused at the door (`Hub.Message.check/2`, Ash AI's own rule) with its
+   sentence and one warning, like every other refusal, instead of by Ash AI with none.
+10. **Sentences follow the field's rule.** guarded_struct's errors name the rule, not its bound,
+   so `Hub.Strict.sentence/3` reads the refused field's `derives` in its shape
+   (`GuardedStruct.Info.field/2`): a number its range, a text its letters, a list its items.
+
 ## Consequences
 
 - A call that sent a stray key beside `input` and worked before now fails, naming the key.
+- A client that reads only `isError` sees every refused input; one that read
+  `{"status": "failed"}` in the text of a refused call now reads the sentence alone.
 - An open MCP's limit over 20 or offset over 500 is refused instead of cut; a signed-in limit up
   to 10000 is taken and the hub still cuts it to 20.
 - The host's body parser (8 MB) still reads a body before the hub's 1 MiB check (TODO.md).
