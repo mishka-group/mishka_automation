@@ -177,6 +177,29 @@ defmodule MishkaAutomationWeb.Hub.Cells do
 
   defp wire(_name, _searched), do: nil
 
+  @doc """
+  The "Master site" badge beside a hub address on All sites, where the address shown is the
+  master site's (`MishkaAutomation.Hub.Page.Facts.origin/1`): each site has its own. `dark` for
+  the dark address card.
+  """
+  attr(:dark, :boolean, default: false)
+
+  def master_site(assigns) do
+    ~H"""
+    <span
+      class={[
+        "inline-flex flex-none items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-bold",
+        (@dark && "bg-white/10 text-[#d8d6f5]") ||
+          "border border-[#e3e1f8] bg-[#f4f3fd] text-[#4b47c9]"
+      ]}
+      title={gettext("On All sites the master site's address is shown. Each site has its own.")}
+      data-testid="hub-master-site"
+    >
+      {gettext("Master site")}
+    </span>
+    """
+  end
+
   @doc "The Clients column of a table with no template of its own: the client's name."
   @spec client_cell(map()) :: Phoenix.LiveView.Rendered.t()
   def client_cell(assigns) do

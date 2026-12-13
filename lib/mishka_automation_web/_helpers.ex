@@ -21,25 +21,6 @@ defmodule MishkaAutomationWeb.Helpers do
   def lower_first(text), do: text
 
   @doc """
-  The scheme, host and port of a page's address, with no default port: what a hub address is
-  built on.
-
-      iex> MishkaAutomationWeb.Helpers.origin(URI.parse("https://shop.example/admin?x=1"))
-      "https://shop.example"
-      iex> MishkaAutomationWeb.Helpers.origin(URI.parse("http://localhost:4030/admin"))
-      "http://localhost:4030"
-  """
-  @spec origin(URI.t()) :: String.t()
-  def origin(%URI{scheme: scheme, host: host, port: port}) do
-    case {scheme, port} do
-      {"http", 80} -> "http://#{host}"
-      {"https", 443} -> "https://#{host}"
-      {scheme, nil} -> "#{scheme}://#{host}"
-      {scheme, port} -> "#{scheme}://#{host}:#{port}"
-    end
-  end
-
-  @doc """
   The name of the site a loaded record belongs to; `nil` when its site is not loaded or has no name.
 
       iex> MishkaAutomationWeb.Helpers.site_name(%{site: %{name: "Shop"}})

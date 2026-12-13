@@ -95,7 +95,7 @@ defmodule MishkaAutomation.Test.HubPageCase do
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest
       import MishkaCmsCore.Test.Admin
-      import MishkaAutomation.Test.HubPageCase, only: [hub_key!: 1, hub_key!: 2]
+      import MishkaAutomation.Test.HubPageCase, only: [hub_key!: 1, hub_key!: 2, hub_address: 2]
 
       @endpoint Keyword.get(unquote(opts), :endpoint, MishkaAutomation.TestEndpoint)
       @hub_page_plugin Keyword.get(unquote(opts), :plugin)
@@ -156,6 +156,19 @@ defmodule MishkaAutomation.Test.HubPageCase do
     {actor, input} = Keyword.pop(attrs, :actor, site_admin)
     Generator.generate(Generator.hub_key(input ++ [actor: actor, tenant: site.id]))
   end
+
+  @doc """
+  The hub address of the group `path` on `site` (a site or its id), on the site's own host, as
+  the pages show it (`MishkaAutomation.Hub.Page.Facts.origin/1`).
+  """
+  @spec hub_address(map() | String.t(), String.t()) :: String.t()
+  def hub_address(%{id: site_id}, path), do: hub_address(site_id, path)
+
+  def hub_address(site_id, path),
+    do:
+      site_id
+      |> MishkaAutomation.Hub.Page.Facts.origin()
+      |> MishkaAutomation.Hub.Page.Facts.address(path)
 
   @doc """
   The address of the hub page `page` (`:hub` or `:clients`, `:client`, `:server` or `:person` with a

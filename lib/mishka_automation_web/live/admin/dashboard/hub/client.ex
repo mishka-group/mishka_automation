@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
         context = %{actor: user, site_id: user.site_id, record: client}
 
         socket
-        |> assign(client: client, page_title: client.name)
+        |> assign(client: client, page_title: client.name, origin: Facts.origin(client.site_id))
         |> assign(tabs: PageParts.all(@page, :tab, context))
         |> assign(header_parts: PageParts.all(@page, :header_action, context))
         |> read_numbers()
@@ -128,15 +128,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   end
 
   @impl true
-  def handle_params(params, uri, socket) do
-    url = URI.parse(uri)
-
+  def handle_params(params, _uri, socket) do
     new_socket =
       socket
-      |> assign(
-        params: Map.take(params, ["tab"]),
-        origin: MishkaAutomationWeb.Helpers.origin(url)
-      )
+      |> assign(params: Map.take(params, ["tab"]))
       |> assign(tab: RecordPage.tab(socket.assigns.tabs, params))
 
     {:noreply, new_socket}

@@ -147,12 +147,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   end
 
   @impl true
-  def handle_params(params, uri, socket) do
-    url = URI.parse(uri)
-
+  def handle_params(params, _uri, socket) do
     new_socket =
       socket
-      |> assign(origin: MishkaAutomationWeb.Helpers.origin(url))
+      |> assign(origin: Facts.origin(socket.assigns.current_user.site_id))
       |> assign(servers: Helpers.pick(params["servers"], ~w(all in out), "all"))
       |> assign(clients: Helpers.pick(params["clients"], ~w(connected all), "connected"))
       |> assign(try: tried(params["try"]))
@@ -309,7 +307,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       socket
       |> Windows.close(@key_window)
       |> assign(:making_key?, false)
-      |> assign(:new_key, KeyWindow.made(client, socket.assigns.origin))
+      |> assign(:new_key, KeyWindow.made(client))
       |> Windows.open(@key_drawer, :drawer)
       |> read_facts()
 

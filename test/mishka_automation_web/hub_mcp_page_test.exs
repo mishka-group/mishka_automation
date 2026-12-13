@@ -337,12 +337,16 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       mcp = mcp!(ctx, [])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "connect")
 
-      assert has_element?(view, "[data-testid=hub-mcp-connect-row]", "http://localhost/mcp/shop")
+      assert has_element?(
+               view,
+               "[data-testid=hub-mcp-connect-row]",
+               hub_address(ctx.site, "shop")
+             )
 
       assert has_element?(
                view,
                "[data-testid=hub-connect-text]",
-               "claude mcp add --transport http mishka-shop http://localhost/mcp/shop"
+               "claude mcp add --transport http mishka-shop #{hub_address(ctx.site, "shop")}"
              )
 
       view |> element("[data-testid=hub-connect-agent-cursor]") |> render_click()

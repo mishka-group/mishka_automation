@@ -201,16 +201,17 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   @doc """
   What the drawer of a new key shows of the saved `client`: its name, group, read only, end, and
-  the clear key once (its `token` metadata), with its full address on `origin`.
+  the clear key once (its `token` metadata), with its full address on its own site's host
+  (`MishkaAutomation.Hub.Page.Facts.origin/1`), whichever site the page is on.
   """
-  @spec made(HubClient.t(), String.t() | nil) :: map()
-  def made(%HubClient{} = client, origin) do
+  @spec made(HubClient.t()) :: map()
+  def made(%HubClient{} = client) do
     %{
       name: client.name,
       group: client.group,
       read_only: client.read_only,
       token: client.__metadata__[:token],
-      address: Facts.address(origin || "", client.group),
+      address: client.site_id |> Facts.origin() |> Facts.address(client.group),
       path: path(client.group),
       ends_at: client.ends_at,
       id: client.id

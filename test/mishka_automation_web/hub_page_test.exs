@@ -72,6 +72,70 @@ defmodule MishkaAutomationWeb.HubPageTest do
     caller
   end
 
+  describe "each site's own address" do
+    defp site_on!(host) do
+      site = create_site!(host: host, active: true)
+      cache_site(site)
+      :ok = MishkaCmsCore.Install.Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
+      site
+    end
+
+    defp shown_address(view) do
+      view
+      |> element("[data-testid=hub-address-url]")
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> unmarked()
+      |> String.replace(~r/\s+/, "")
+    end
+
+    test "a master sees the picked site's host, and the master site's with its badge on All sites",
+         ctx do
+      a = site_on!("site-a.localhost")
+      b = site_on!("site-b.localhost")
+
+      for site <- [a, b] do
+        :ok = AdminSite.keep(ctx.master, site.id)
+        {:ok, view, _html} = open_hub(ctx.master_conn)
+        assert shown_address(view) == hub_address(site, "all")
+        assert shown_address(view) =~ site.host
+        refute has_element?(view, "[data-testid=hub-master-site]")
+      end
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+      {:ok, master_site} = MishkaCmsCore.Runtime.States.SiteState.get_by_master()
+      assert shown_address(view) == hub_address(master_site.id, "all")
+      assert has_element?(view, "[data-testid=hub-master-site]", "Master site")
+
+      {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, "read")
+      assert has_element?(view, "[data-testid=hub-mcp-head-copy]")
+      assert has_element?(view, "[data-testid=hub-master-site]")
+    end
+
+    test "a site admin sees their own site's host on the hub, an MCP, a client and a tool", ctx do
+      a = site_on!("site-a.localhost")
+      admin = create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: a.id)
+      conn = log_in(build_conn_for_host("site-a.localhost"), admin)
+      key = hub_key!(%{site: a, site_admin: admin}, name: "a-key", group: "read")
+
+      {:ok, view, _html} = open_hub(conn)
+      assert shown_address(view) == hub_address(a, "all")
+      refute has_element?(view, "[data-testid=hub-master-site]")
+
+      {:ok, view, _html} = open_hub(conn, :mcp, "read", tab: "connect")
+      assert has_element?(view, "[data-testid=hub-mcp-connect-row]", hub_address(a, "read"))
+
+      {:ok, view, _html} = open_hub(conn, :client, key)
+      assert has_element?(view, "[data-testid=hub-client-facts]", hub_address(a, "read"))
+
+      {:ok, view, _html} = open_hub(conn, :tool, "workflows.read")
+      assert has_element?(view, "[data-testid=tool-hub-group]", "site-a.localhost")
+      refute render(view) =~ hub_address(ctx.site, "all")
+    end
+  end
+
   describe "the hub page" do
     test "a master and a site admin both see the address and its counted numbers", ctx do
       tools = length(Catalog.tools())
@@ -79,8 +143,11 @@ defmodule MishkaAutomationWeb.HubPageTest do
       for conn <- [ctx.master_conn, ctx.site_admin_conn] do
         {:ok, view, html} = open_hub(conn)
 
-        assert html =~ "http://localhost/mcp/all"
-        assert html =~ "claude mcp add --transport http mishka-all http://localhost/mcp/all"
+        assert html =~ hub_address(ctx.site, "all")
+
+        assert html =~
+                 "claude mcp add --transport http mishka-all #{hub_address(ctx.site, "all")}"
+
         assert has_element?(view, "[data-testid=hub-number-tools]", to_string(tools))
         assert has_element?(view, "[data-testid=hub-number-calls]", "0")
 
@@ -573,7 +640,13 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
       assert has_element?(view, "h1", "ci-read")
-      assert has_element?(view, "[data-testid=hub-client-facts]", "http://localhost/mcp/read")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-client-facts]",
+               hub_address(ctx.site, "read")
+             )
+
       assert has_element?(view, "[data-testid=hub-client-number-calls]")
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, elsewhere)
@@ -904,8 +977,18 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "hub_test:project:read")
 
-      assert has_element?(view, "[data-testid=tool-ways]", "http://localhost/mcp/all")
-      assert has_element?(view, "[data-testid=tool-ways]", "http://localhost/mcp/read")
+      assert has_element?(
+               view,
+               "[data-testid=tool-ways]",
+               hub_address(ctx.site, "all")
+             )
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-ways]",
+               hub_address(ctx.site, "read")
+             )
+
       assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
       refute has_element?(view, "[data-testid=tool-hub-group][data-key=account]")
       assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")

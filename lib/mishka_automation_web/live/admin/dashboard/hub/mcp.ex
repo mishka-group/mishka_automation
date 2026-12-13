@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.Page.McpPage
+  alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Actions, KeyWindow, McpTabs, McpWindow}
@@ -88,16 +88,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
     case McpPage.read(user, socket.assigns.key, socket.assigns.site) do
       {:ok, view} ->
+        origin = Facts.origin(view.site_id)
+
         context = %{
           actor: user,
           site_id: user.site_id,
           record: view,
-          origin: socket.assigns.origin,
+          origin: origin,
           registration?: socket.assigns.registration?
         }
 
         socket
         |> assign(view: view, mcp: view.record, page_title: view.name, context: context)
+        |> assign(origin: origin)
         |> assign(tabs: PageParts.all(@page, :tab, context))
         |> assign(header_parts: PageParts.all(@page, :header_action, context))
         |> pick_tab()
@@ -111,20 +114,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
     do: assign(socket, :tab, RecordPage.tab(socket.assigns.tabs, socket.assigns.params))
 
   @impl true
-  def handle_params(params, uri, socket) do
-    origin = MishkaAutomationWeb.Helpers.origin(URI.parse(uri))
-
+  def handle_params(params, _uri, socket) do
     new_socket =
       socket
-      |> assign(params: Map.take(params, ["tab", "site"]), origin: origin)
-      |> update(:context, &with_origin(&1, origin))
+      |> assign(params: Map.take(params, ["tab", "site"]))
       |> pick_tab()
 
     {:noreply, new_socket}
   end
-
-  defp with_origin(%{record: _view} = context, origin), do: %{context | origin: origin}
-  defp with_origin(context, _origin), do: context
 
   ## Presses
 
@@ -245,7 +242,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       socket
       |> Windows.close(KeyWindow.id())
       |> assign(:making_key?, false)
-      |> assign(:new_key, KeyWindow.made(client, socket.assigns.origin))
+      |> assign(:new_key, KeyWindow.made(client))
       |> Windows.open("hub-key-drawer", :drawer)
       |> load()
 
@@ -318,7 +315,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
       assigns
       |> assign(
         :address,
-        MishkaAutomation.Hub.Page.Facts.address(assigns.origin || "", view.path)
+        Facts.address(assigns.origin || "", view.path)
       )
       |> assign(:site, view.record && MishkaAutomationWeb.Helpers.site_name(view.record))
       |> assign(:manage?, McpWindow.manage?(assigns.reader))
@@ -374,6 +371,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
             {(@view.reads_only && gettext("read only")) || gettext("may change things")}
           </Components.chip>
           <Components.site_label :if={@site} name={@site} testid="hub-mcp-site" />
+          <MishkaAutomationWeb.Hub.Cells.master_site :if={is_nil(@view.site_id)} />
         </:pill>
         <:sub>
           <span class={Components.mono_font()}>{@address}</span>

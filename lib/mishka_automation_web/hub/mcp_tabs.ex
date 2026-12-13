@@ -370,6 +370,9 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
               key in ~w(address name scope) && Components.mono_font()
             ]}>
               {value}
+              <MishkaAutomationWeb.Hub.Cells.master_site :if={
+                key == "address" and is_nil(@record.site_id)
+              } />
             </span>
           </div>
         </div>

@@ -96,10 +96,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp site(_user), do: gettext("this site")
 
   @impl true
-  def handle_params(%{"name" => name} = params, uri, socket) do
+  def handle_params(%{"name" => name} = params, _uri, socket) do
     new_socket =
       socket
-      |> assign(origin: MishkaAutomationWeb.Helpers.origin(URI.parse(uri)))
+      |> assign(origin: Facts.origin(socket.assigns.site_id))
       |> assign(params: Map.take(params, ["tab"]))
       |> assign(tab: if(params["tab"] in @tabs, do: params["tab"], else: "overview"))
       |> read(String.slice(name, 0, 200))
@@ -771,7 +771,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp overview(assigns) do
     assigns =
       assign(assigns,
-        hub_where: hub_where(assigns.hub_groups, assigns.origin),
+        hub_where: hub_where(assigns.hub_groups, assigns.origin, assigns.site_id),
         ai: Sample.ai_callers(assigns.tool.name),
         peak: max(Enum.max(assigns.use.bars), 1),
         way_cols: @way_cols,
@@ -916,9 +916,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     """
   end
 
-  defp hub_where([], _origin), do: gettext("On no group of the hub: no extension declares it")
+  defp hub_where([], _origin, _site_id),
+    do: gettext("On no group of the hub: no extension declares it")
 
-  defp hub_where(groups, origin),
+  defp hub_where(groups, origin, nil),
+    do: gettext("Master site: {$addresses}", addresses: hub_where(groups, origin, :one_site))
+
+  defp hub_where(groups, origin, _site_id),
     do: Enum.map_join(groups, " · ", &Facts.address(origin, &1.path))
 
   defp bars_text(_off?, _use, nil),

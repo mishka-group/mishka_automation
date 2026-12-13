@@ -92,6 +92,7 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
           >
             {Facts.address(@origin, group.path)}
           </span>
+          <MishkaAutomationWeb.Hub.Cells.master_site :if={@all_sites?} />
         </div>
 
         <MishkaAutomationWeb.Hub.Cells.wire_name

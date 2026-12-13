@@ -86,6 +86,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         >
           {breakable(@url)}
         </span>
+        <MishkaAutomationWeb.Hub.Cells.master_site :if={!@one_site?} dark />
         <span
           :if={@health}
           class={[

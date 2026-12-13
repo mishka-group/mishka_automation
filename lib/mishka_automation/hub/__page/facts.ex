@@ -54,6 +54,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
   alias MishkaAutomation.Resources.Preparations.HubClientRows
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.States.SiteState
 
   @outside_fields [
     :id,
@@ -97,8 +98,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         }
 
   @doc """
-  The facts of the page for `actor` on `site_id` (nil on All sites) at `origin`, the address the
-  page is on (`"https://example.com"`): the catalogue's counts, groups, servers and Automation's
+  The facts of the page for `actor` on `site_id` (nil on All sites) at `origin`, the site's own
+  address (`origin/1`, `"https://example.com"`): the catalogue's counts, groups, servers and Automation's
   tools, the site's numbers of the day, and the clients `actor` may see (`all`, and `connected`
   now).
   """
@@ -260,6 +261,23 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       {:error, _forbidden} -> {:ok, {0, []}}
     end
   end
+
+  @doc """
+  Where agents reach the hub of `site_id`: the site's own address, its host as
+  `MishkaCmsCore.Helpers.site_url/2` writes it (the endpoint's scheme and port, so a local
+  `site-a.localhost` reads `http://site-a.localhost:4030`), since the door finds the site by the
+  request's host and each site has its own address. On All sites (nil) the master site's, which a
+  page marks "Master site"; `""` while the site is not known. From the sites in
+  memory (`MishkaCmsCore.Runtime.States.SiteState`), no query.
+  """
+  @spec origin(String.t() | nil) :: String.t()
+  def origin(site_id) when is_binary(site_id), do: site_id |> SiteState.get() |> origin_of()
+  def origin(nil), do: origin_of(SiteState.get_by_master())
+
+  defp origin_of({:ok, %{host: host}}) when is_binary(host) and host != "",
+    do: MishkaCmsCore.Helpers.site_url(host, "/")
+
+  defp origin_of(_unknown), do: ""
 
   @doc "The address of the group `path` at `origin`; `all`, the group that holds every tool, unless given."
   @spec address(String.t(), String.t()) :: String.t()
