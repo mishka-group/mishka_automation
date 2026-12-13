@@ -6,8 +6,9 @@ defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers do
   @moduledoc """
   What One MCP's People tab (#188) draws for each person on its list: their live keys and
   sign-ins on the MCP (not revoked, not ended) and when one was last used, as
-  `%{keys: n, last_used_at: datetime | nil}`. One read of the live clients for every row of a
-  site, whatever their count.
+  `%{keys: n, last_used_at: datetime | nil}`. Two reads for every row of a site, whatever their
+  count: the keys of their MCPs, then the live clients on them. Both read in the site's own tenant,
+  so a master's read of every site (`:master_hub_list`, bypassed) counts the same.
 
       calculate :numbers, :map, MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers
   """
@@ -16,21 +17,25 @@ defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers do
 
   require Ash.Query
 
-  alias MishkaAutomation.HubClient
+  alias MishkaAutomation.{HubClient, HubMcp}
 
   @impl true
-  def load(_query, _opts, _context), do: [:site_id, :user_id, mcp: [:key]]
+  def load(_query, _opts, _context), do: [:site_id, :user_id, :mcp_id]
 
   @impl true
   def calculate(records, _opts, _context) do
-    clients =
+    {keys, clients} =
       records
       |> Enum.group_by(& &1.site_id)
-      |> Enum.flat_map(fn {site_id, rows} -> live(site_id, rows) end)
-      |> Enum.group_by(&{&1.group, &1.user_id})
+      |> Enum.reduce({%{}, []}, fn {site_id, rows}, {keys, clients} ->
+        site_keys = keys(site_id, rows)
+        {Map.merge(keys, site_keys), live(site_id, Map.values(site_keys), rows) ++ clients}
+      end)
+
+    clients = Enum.group_by(clients, &{&1.group, &1.user_id})
 
     Enum.map(records, fn record ->
-      mine = Map.get(clients, {record.mcp.key, record.user_id}, [])
+      mine = Map.get(clients, {Map.get(keys, record.mcp_id), record.user_id}, [])
 
       %{
         keys: length(mine),
@@ -39,8 +44,19 @@ defmodule MishkaAutomation.Resources.Calculations.HubMcpPersonNumbers do
     end)
   end
 
-  defp live(site_id, rows) do
-    keys = rows |> Enum.map(& &1.mcp.key) |> Enum.uniq()
+  defp keys(site_id, rows) do
+    ids = rows |> Enum.map(& &1.mcp_id) |> Enum.uniq()
+
+    HubMcp
+    |> Ash.Query.filter(id in ^ids)
+    |> Ash.Query.select([:id, :key])
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Map.new(&{&1.id, &1.key})
+  end
+
+  defp live(_site_id, [], _rows), do: []
+
+  defp live(site_id, keys, rows) do
     users = rows |> Enum.map(& &1.user_id) |> Enum.uniq()
     now = DateTime.utc_now()
 

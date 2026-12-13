@@ -40,6 +40,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     ConnectionChange,
     HubCall,
     HubClient,
+    HubMcp,
     HubMcpPerson,
     HubOAuthClient,
     HubOAuthCode,
@@ -922,6 +923,22 @@ defmodule MishkaAutomation.CrossSiteTest do
            HubMcpPerson,
            :add,
            %{mcp_id: home.mcp.id, user_id: there.newcomer.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {HubMcp, [:add, :master_add], "makes an MCP listing a person of another site",
+       fn actor, home, there ->
+         Scope.create(
+           HubMcp,
+           :add,
+           %{
+             key: "listed",
+             name: "Listed",
+             tools: ["workflows.read"],
+             access: :people,
+             people: [there.newcomer.id]
+           },
            actor,
            home.site.id
          )

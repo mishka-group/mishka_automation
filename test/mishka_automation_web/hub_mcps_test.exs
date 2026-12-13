@@ -171,6 +171,69 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert {mcp.key, mcp.tools, mcp.reads_only, mcp.access} == {"shop", [@tool], true, :staff}
     end
 
+    test "the picker finds by name and by what a tool does, narrows, pages and keeps its ticks",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_new(view)
+
+      rows = fn ->
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=tools-pick-row]")
+        |> Enum.map(&LazyHTML.attribute(&1, "data-tool"))
+        |> List.flatten()
+      end
+
+      search =
+        &(view |> element("[data-testid=tools-pick-search]") |> render_change(%{"tools_q" => &1}))
+
+      assert length(rows.()) == 20
+      assert has_element?(view, "[data-testid=tools-pick-next]")
+
+      tick(view, @tool)
+      view |> element("[data-testid=tools-pick-next]") |> render_click()
+      refute @tool in rows.()
+      assert has_element?(view, "[data-testid=tools-pick-count]", "1")
+
+      search.("draft of a workflow")
+      assert rows.() == ["workflows.draft"]
+
+      search.("")
+      view |> element("[data-testid=tools-pick-reads]") |> render_click()
+      assert rows.() != [] and Enum.all?(rows.(), &(&1 =~ ~r/read|list/))
+
+      view
+      |> element("[data-testid=tools-pick-source][data-source='Mishka Automation']")
+      |> render_click()
+
+      assert Enum.all?(rows.(), &(&1 in ~w(runs.read workflows.list workflows.read)))
+
+      assert has_element?(
+               view,
+               "[data-testid=tools-pick-row][data-tool='#{@tool}'][aria-checked=true]"
+             )
+
+      view |> element("[data-testid=tools-pick-drop]") |> render_click()
+      assert has_element?(view, "[data-testid=tools-pick-count]", "0")
+    end
+
+    test "a search, Only reads and a page change read nothing from the database", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_new(view)
+
+      {_result, read} =
+        queries(fn ->
+          view
+          |> element("[data-testid=tools-pick-search]")
+          |> render_change(%{"tools_q" => "read"})
+
+          view |> element("[data-testid=tools-pick-reads]") |> render_click()
+        end)
+
+      assert read == []
+    end
+
     test "with no tool ticked or a bad address it says why and makes nothing", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       open_new(view)
