@@ -64,6 +64,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   alias MishkaAutomation.{Events, Tools}
   alias MishkaAutomation.Hub.{Caller, Group, Rule, Rules, Servers, Tool}
+  alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.Operation
@@ -250,8 +251,10 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @doc """
   Every group of the hub on `site_id`, in the order the plugins gave them; a repeated key is
-  dropped. With no site (nil) only the groups every site has: those in code, never an MCP an admin
-  made (`MishkaAutomation.Hooks.HubMadeGroups`, one read of the site's MCPs otherwise).
+  dropped, and so is a group in code the site turned off (`MishkaAutomation.Hub.Settings.group_off?/2`,
+  ADR 0028), so `group/2` and `at/2` do not find it either and its address answers 404.
+  With no site (nil) only the groups every site has: those in code, off or not, never an MCP an
+  admin made (`MishkaAutomation.Hooks.HubMadeGroups`, one read of the site's MCPs otherwise).
   """
   @spec groups(String.t() | nil) :: [Group.t()]
   def groups(site_id \\ nil), do: asked(site_id, nil)
@@ -282,19 +285,30 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @doc """
   The group of `site_id` whose key or address is `word`, or nil: what a new MCP's key may not be
-  (`MishkaAutomation.Resources.Validations.HubMcpKey`).
+  (`MishkaAutomation.Resources.Validations.HubMcpKey`). A built-in MCP the site turned off still
+  holds its key, so it is found here.
   """
   @spec holder(String.t() | nil, String.t()) :: Group.t() | nil
   def holder(site_id, word) when is_binary(word),
-    do: site_id |> asked(word) |> Enum.find(&(&1.key == word or Group.address(&1) == word))
+    do: site_id |> declared(word) |> Enum.find(&(&1.key == word or Group.address(&1) == word))
 
-  defp asked(site_id, only) do
+  defp asked(site_id, only),
+    do: site_id |> declared(only) |> Enum.reject(&off?(&1, site_id))
+
+  defp declared(site_id, only) do
     Events.hub_groups()
     |> Hook.call(%{groups: [], site_id: site_id, only: only})
     |> listed(:groups)
     |> Enum.flat_map(&group_of/1)
     |> Enum.uniq_by(& &1.key)
   end
+
+  # A group in code the site turned off (`MishkaAutomation.Hub.Settings.group_off?/2`, ADR 0028);
+  # with no site, every group in code is listed, off or not.
+  defp off?(%Group{mcp_id: nil, key: key}, site_id) when is_binary(site_id),
+    do: HubSettings.group_off?(key, site_id)
+
+  defp off?(_group, _site_id), do: false
 
   @doc "The tools of the group `key` that `caller` may find, by name (see the moduledoc)."
   @spec for(Caller.t(), String.t()) :: [Tool.t()]

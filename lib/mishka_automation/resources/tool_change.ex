@@ -23,6 +23,13 @@ defmodule MishkaAutomation.ToolChange do
   (`:open_sites`, `from` and `to` the counts) or of their ceilings (`:open_limits`), written by
   `MishkaAutomation.Hub.OpenSwitch`. Only a master writes the last two.
 
+  `:hub_group` turns a built-in MCP off or on for the site, or for every site by a master on All
+  sites (`:group_off`, `:group_on`, `tool` its `mcp:<key>`, ADR 0028): it writes
+  `automation.hub.group_off.<key>` (`MishkaAutomation.Hub.Settings.group_off?/2`) and keeps the
+  line in one transaction (`MishkaAutomation.Resources.Changes.HubGroupSwitched`). It takes the
+  hub's manage area; a site's person turns one off only on their own site, and never the group a
+  site's new keys start on (`automation.hub.key_group`).
+
   `:record` writes the change in the site's settings and keeps the line in one transaction
   (`MishkaAutomation.Settings.StandIns.tool_setting/3`,
   `MishkaAutomation.Resources.Changes.ToolChanged`): both are kept, or neither.
@@ -78,6 +85,7 @@ defmodule MishkaAutomation.ToolChange do
     rule :record, :person, line: "Let a tool run alone"
     rule :rule, :person, line: "Change what agents may do"
     rule :hub_open, :person, line: "Open the hub to anyone"
+    rule :hub_group, :person, line: "Turn a built-in MCP off or on"
   end
 
   actions do
@@ -153,6 +161,22 @@ defmodule MishkaAutomation.ToolChange do
       change {MishkaAutomation.Resources.Changes.HubOpenSwitched, kind: :open_sites}
     end
 
+    create :hub_group do
+      description "Turns a built-in MCP off or on for the site (every site for a master on All sites), kept as one line of the activity log."
+      accept [:reason]
+
+      argument :group, :string do
+        allow_nil? false
+        constraints max_length: 80
+        description "The key of the built-in MCP (`content`), a group in code."
+      end
+
+      argument :off, :boolean, allow_nil?: false, description: "Off (true) or on (false)."
+
+      change relate_actor(:by, allow_nil?: true)
+      change MishkaAutomation.Resources.Changes.HubGroupSwitched
+    end
+
     create :open_limits do
       description "A master sets the ceilings of the MCPs without sign-in (calls a minute), for every site, kept as one line of the activity log."
       accept [:reason]
@@ -177,7 +201,7 @@ defmodule MishkaAutomation.ToolChange do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action([:hub_open, :open_sites, :open_limits]) do
+    policy action([:hub_open, :open_sites, :open_limits, :hub_group]) do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
@@ -219,7 +243,9 @@ defmodule MishkaAutomation.ToolChange do
                     :rule_removed,
                     :mcp_opened,
                     :open_sites,
-                    :open_limits
+                    :open_limits,
+                    :group_off,
+                    :group_on
                   ]
     end
 

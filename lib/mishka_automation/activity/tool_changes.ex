@@ -19,6 +19,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   linking to the MCP), and a master's change of the sites that may have them (`tool_open_sites`)
   or of their ceilings (`tool_open_limits`), linking to the Settings page. Opening an MCP, and
   adding a site, are warnings.
+
+  A built-in MCP turned off (`tool_group_off`) or on again (`tool_group_on`, a warning) for a
+  site or for every site (#198, ADR 0028) links to the MCP's page.
   """
 
   use MishkaCmsCore.ProviderRegistry, event: "activity:sources", priority: 50
@@ -30,7 +33,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.ToolChange)
-  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_removed tool_mcp_opened tool_open_sites tool_open_limits)a
+  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_removed tool_mcp_opened tool_open_sites tool_open_limits tool_group_off tool_group_on)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -48,7 +51,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       {"tool_rule_removed", gettext("A rule of the MCP hub was taken away")},
       {"tool_mcp_opened", gettext("An MCP was opened to anyone")},
       {"tool_open_sites", gettext("The sites with MCPs without sign-in were changed")},
-      {"tool_open_limits", gettext("The limits of MCPs without sign-in were changed")}
+      {"tool_open_limits", gettext("The limits of MCPs without sign-in were changed")},
+      {"tool_group_off", gettext("A built-in MCP was turned off")},
+      {"tool_group_on", gettext("A built-in MCP was turned on")}
     ]
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
@@ -103,7 +108,9 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp link(action, _tool) when action in [:tool_rule_added, :tool_rule_removed],
     do: MishkaAutomationWeb.Routes.hub_path()
 
-  defp link(:tool_mcp_opened, "mcp:" <> key), do: MishkaAutomationWeb.Routes.hub_mcp_path(key)
+  defp link(action, "mcp:" <> key)
+       when action in [:tool_mcp_opened, :tool_group_off, :tool_group_on],
+       do: MishkaAutomationWeb.Routes.hub_mcp_path(key)
 
   defp link(action, _tool) when action in [:tool_open_sites, :tool_open_limits],
     do: MishkaAutomationWeb.Routes.settings_path("hub_open")
@@ -113,6 +120,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp looser?(:tool_on, _from, _to), do: true
   defp looser?(:tool_rule_removed, _from, _to), do: true
   defp looser?(:tool_mcp_opened, _from, _to), do: true
+  defp looser?(:tool_group_on, _from, _to), do: true
 
   defp looser?(:tool_open_sites, _removed, added), do: added not in [nil, "0"]
 
@@ -133,6 +141,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_mcp_opened), do: gettext("OPEN")
   defp badge(:tool_open_sites), do: gettext("OPEN")
   defp badge(:tool_open_limits), do: gettext("LIMITS")
+  defp badge(:tool_group_off), do: gettext("OFF")
+  defp badge(:tool_group_on), do: gettext("ON")
 
   defp message(action, payload) do
     what = what(action, payload)
@@ -193,6 +203,16 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp what(:tool_open_limits, _payload) do
     gettext("The limits of the MCPs without sign-in were changed.")
   end
+
+  defp what(:tool_group_off, payload) do
+    gettext("The built-in MCP {$key} was turned off.", key: mcp_key(payload))
+  end
+
+  defp what(:tool_group_on, payload) do
+    gettext("The built-in MCP {$key} was turned on.", key: mcp_key(payload))
+  end
+
+  defp mcp_key(payload), do: String.replace_prefix(payload["tool"] || "", "mcp:", "")
 
   @doc "A rule's cap in words, as the hub card and the rules form say it."
   @spec cap(String.t() | atom() | nil) :: String.t()

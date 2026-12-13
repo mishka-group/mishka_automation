@@ -18,6 +18,7 @@ defmodule MishkaAutomation.Hub.Settings do
   | A new key ends after, in days (1 to 180) | `automation.hub.key_days` | 90 |
   | A new key's calls a minute, at most (1 to 600) | `automation.hub.key_calls_a_minute` | 60 |
   | A new key's tool group | `automation.hub.key_group` | `read` |
+  | The built-in MCP `<key>` is turned off | `automation.hub.group_off.<key>` | off (it is on) |
 
   The last three are what the new-key form starts with (`key_defaults/1`); a person may change
   each before saving, and a key made without `ends_in_days` ends after the site's days. The
@@ -31,6 +32,16 @@ defmodule MishkaAutomation.Hub.Settings do
   (`MishkaAutomation.Hub.Caller.staff?/1`). With "site users" off, every key and sign-in of such
   a person stops on its next call, and a group switch counts only for a group open to site users
   (`MishkaAutomation.Hub.Group`, `open_to: :site_user`), one row each.
+
+  ## A built-in MCP turned off
+
+  A group in code (`MishkaAutomation.Hooks.HubGroups`, or an extension's on `"hub:groups"`) is
+  turned off for one site, or for every site by a master on All sites, from the hub page or its
+  own page (ADR 0028, `MishkaAutomation.ToolChange`'s `:hub_group`). A site's own value wins over
+  All sites' both ways: All sites off and the site on is on there. Off, the catalogue leaves it
+  out on that site (`MishkaAutomation.Hub.Catalog.groups/1`), so its address answers 404, its keys
+  and sign-ins wait and its scope leaves the metadata; its keys work again once it is on. It is
+  not a row of the Limits page: the manage area of the hub writes it.
   """
 
   alias MishkaAutomation.Hub.{Catalog, Group}
@@ -42,6 +53,7 @@ defmodule MishkaAutomation.Hub.Settings do
   @key_days "automation.hub.key_days"
   @key_calls "automation.hub.key_calls_a_minute"
   @key_group "automation.hub.key_group"
+  @group_off "automation.hub.group_off."
   @shipped_key %{ends_in_days: 90, calls_a_minute: 60, group: "read"}
 
   @typedoc "A site's hub settings, as `get/1` reads them."
@@ -65,6 +77,25 @@ defmodule MishkaAutomation.Hub.Settings do
   @doc "The settings key of whether site users may use the group `key`."
   @spec group_key(String.t()) :: String.t()
   def group_key(key) when is_binary(key), do: @group <> key
+
+  @doc "The settings key of whether the built-in MCP `key` is turned off (see the moduledoc)."
+  @spec group_off_key(String.t()) :: String.t()
+  def group_off_key(key) when is_binary(key), do: @group_off <> key
+
+  @doc "The start of every `group_off_key/1`: what writing one takes is gated on it."
+  @spec group_off_prefix() :: String.t()
+  def group_off_prefix, do: @group_off
+
+  @doc """
+  Whether the built-in MCP `key` is turned off on `site_id` (nil: All sites' own value): the
+  site's own value, else All sites', else on. No query (the settings memory).
+
+      Hub.Settings.group_off?("content", site_id)
+      #=> true
+  """
+  @spec group_off?(String.t(), String.t() | nil) :: boolean()
+  def group_off?(key, site_id) when is_binary(key),
+    do: Settings.get(@group_off <> key, false, site_id) == true
 
   @doc "What a new key starts with when nobody set a site's own: 90 days, 60 calls a minute, `read`."
   @spec shipped_key() :: %{ends_in_days: 90, calls_a_minute: 60, group: String.t()}

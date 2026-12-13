@@ -15,9 +15,10 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   definition is never seeded, listed or drawn, so they are not drawn a second time on the CMS's
   settings page. Registered in `MishkaAutomation.Application`.
 
-  The hub's rules (`automation.hub.rules`, `MishkaAutomation.Hub.Rules.Kept`) and a site's open
-  index (`automation.hub.open_index`, `MishkaAutomation.Resources.Changes.HubOpenIndex`) take the
-  hub's manage area instead, a longer prefix of their own.
+  The hub's rules (`automation.hub.rules`, `MishkaAutomation.Hub.Rules.Kept`), a site's open
+  index (`automation.hub.open_index`, `MishkaAutomation.Resources.Changes.HubOpenIndex`) and a
+  built-in MCP turned off (`automation.hub.group_off.<key>`, `MishkaAutomation.Hub.Settings`,
+  ADR 0028) take the hub's manage area instead, a longer prefix of their own.
 
   The sites a master opened to MCPs without sign-in (`MishkaAutomation.Hub.Open.sites_key/0`) and
   their ceilings (`MishkaAutomation.Hub.OpenLimits.keys/0`) are a master's alone (scope
@@ -63,7 +64,7 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
         source: :plugin,
         permission: @areas
       )
-      | [hub_rules(), open_index(), open_sites(), memory_sites(), node_cap()] ++
+      | [hub_rules(), open_index(), group_off(), open_sites(), memory_sites(), node_cap()] ++
           open_ceilings() ++ language_sites()
     ]
   end
@@ -82,6 +83,15 @@ defmodule MishkaAutomation.Hooks.AutomationSettings do
   defp open_index,
     do:
       Settings.define(MishkaAutomation.Resources.Changes.HubOpenIndex.key(), :string,
+        match: :prefix,
+        category: "automation",
+        source: :plugin,
+        permission: ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+      )
+
+  defp group_off,
+    do:
+      Settings.define(MishkaAutomation.Hub.Settings.group_off_prefix(), :boolean,
         match: :prefix,
         category: "automation",
         source: :plugin,
