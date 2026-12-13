@@ -47,7 +47,7 @@ defmodule MishkaAutomation.HubDoor do
     end
 
     action :call_tool, :map do
-      description "Calls one tool by its name with its arguments, as you, on this site. Answers status ok with the result, asked with a call id when a person decides first (ask decision_status later), or refused with the reason."
+      description "Calls one tool by its name with its arguments, as you, on this site. The arguments are the shape describe_tool shows: the tool's own arguments under input beside its options (id, filter, limit), or all of them at the top level. Answers status ok with the result, asked with a call id when a person decides first (ask decision_status later), or refused with the reason."
       argument :name, :string, allow_nil?: false
       argument :arguments, :map, default: %{}
       run {Door, op: :call}

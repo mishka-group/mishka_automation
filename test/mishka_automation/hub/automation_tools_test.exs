@@ -176,6 +176,52 @@ defmodule MishkaAutomation.Hub.AutomationToolsTest do
     end
   end
 
+  describe "the shape of call_tool's arguments" do
+    setup ctx do
+      alone!(ctx, "runs.start")
+      :ok
+    end
+
+    test "a try and a start take their arguments flat or under input, and keep their own input",
+         ctx do
+      run_input = %{"item" => "x", "mode" => "go"}
+      flat = %{"workflow_id" => ctx.runnable.id, "input" => run_input, "reason" => "A try"}
+      caller = hub(ctx.admin, ctx.site.id)
+
+      for tool <- ~w(workflows.dry_run runs.start), args <- [flat, %{"input" => flat}] do
+        %{"id" => id} = caller |> call_tool(tool, args) |> assert_allowed()
+
+        assert %{input: ^run_input, reason: "A try"} =
+                 Ash.get!(Run, id, tenant: ctx.site.id, authorize?: false)
+      end
+    end
+
+    test "either shape costs the same queries", ctx do
+      flat = %{"workflow_id" => ctx.runnable.id, "input" => %{"item" => "x"}}
+      caller = hub(ctx.admin, ctx.site.id)
+      call = fn args -> caller |> call_tool("runs.start", args) |> assert_allowed() end
+      call.(%{"input" => flat})
+
+      {_wrapped, wrapped_queries} = queries(fn -> call.(%{"input" => flat}) end)
+      {_flat, flat_queries} = queries(fn -> call.(flat) end)
+
+      assert flat_queries == wrapped_queries
+    end
+
+    test "a wrong key is named with the keys sent and the shape describe_tool shows", ctx do
+      caller = hub(ctx.admin, ctx.site.id)
+      flat = %{"workflow_id" => ctx.runnable.id, "nope" => 1}
+
+      for args <- [flat, %{"input" => flat}] do
+        assert {:failed, sentence} = call_tool(caller, "workflows.dry_run", args)
+        assert sentence =~ "nope"
+        assert sentence =~ "workflow_id"
+        assert sentence =~ "describe_tool"
+        refute sentence =~ "sandbox"
+      end
+    end
+  end
+
   describe "runs.start" do
     setup ctx do
       alone!(ctx, "runs.start")

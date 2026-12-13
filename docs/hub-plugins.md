@@ -110,6 +110,12 @@ sentence the agent reads, or sends it to a decision card with `ask: true`. It ca
 either: the door keeps what an earlier check or rule already made stricter. It runs again when an
 asked call is approved, so a rule that changed in between still holds.
 
+`args` is always the shape `describe_tool` shows: the tool's own arguments under `"input"`, beside
+its options (`"id"`, a read's `"filter"`, `"limit"`…). A client may send them flat, at the top
+level; the door moves them under `"input"` before any check sees them
+(`MishkaAutomation.Hub.Tool.arranged/2`), so a check matching `%{"input" => …}` also holds for a
+flat call.
+
 ```elixir
 defmodule MyShop.Hub.NoBigRefunds do
   use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 50}

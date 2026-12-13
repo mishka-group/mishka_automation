@@ -134,6 +134,76 @@ defmodule MishkaAutomation.Hub.Tool do
     end
   end
 
+  @doc """
+  `args` in the shape `schema/1` names, whichever of the two shapes an MCP client sent: the
+  tool's own arguments under `"input"` beside its options (a record's `"id"`, a read's
+  `"filter"`, `"limit"`…), or every one of them at the top level. `"input"` is the wrapper when
+  the action has no argument of that name; when it has one, `"input"` is the wrapper only when
+  every other key is an option and it holds at least one of the tool's own argument names (or
+  nothing), so the tool's own `input` is never swallowed. Beside the wrapper, the other keys pass
+  as they came, as Ash AI takes them. A key inside the wrapper that is not the tool's, or a flat
+  key that is neither the tool's nor an option, answers `{:unknown, unknown, sent}`, `sent`
+  naming each key as the client sent it (`"input.<key>"` inside the wrapper). A tool of an
+  outside server takes `args` as they came.
+  """
+  @spec arranged(t(), map()) :: {:ok, map()} | {:unknown, [String.t()], [String.t()]}
+  def arranged(%__MODULE__{server_id: server_id}, args) when is_binary(server_id),
+    do: {:ok, args}
+
+  def arranged(%__MODULE__{} = tool, args) do
+    properties = tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
+    own = properties |> get_in(["properties", "input", "properties"]) |> names()
+    options = properties["properties"] |> Map.delete("input") |> names()
+
+    case {args["input"], MapSet.member?(own, "input")} do
+      {%{} = given, false} -> unwrapped(given, Map.delete(args, "input"), own)
+      {%{} = given, true} -> wrapped_or_flat(given, args, own, options)
+      {_none, false} -> flattened(args, own, MapSet.put(options, "input"))
+      {_none, true} -> flattened(args, own, options)
+    end
+  end
+
+  defp names(%{} = properties), do: properties |> Map.keys() |> MapSet.new()
+  defp names(_none), do: MapSet.new()
+
+  defp wrapped_or_flat(given, args, own, options) do
+    rest = Map.delete(args, "input")
+    beside? = Enum.all?(Map.keys(rest), &MapSet.member?(options, &1))
+    holds? = given == %{} or Enum.any?(Map.keys(given), &MapSet.member?(own, &1))
+
+    case beside? and holds? do
+      true -> unwrapped(given, rest, own)
+      false -> flattened(args, own, options)
+    end
+  end
+
+  defp unwrapped(given, rest, own) do
+    case Enum.reject(Map.keys(given), &MapSet.member?(own, &1)) do
+      [] ->
+        {:ok, Map.put(rest, "input", given)}
+
+      unknown ->
+        {:unknown, unknown, Map.keys(rest) ++ Enum.map(Map.keys(given), &("input." <> &1))}
+    end
+  end
+
+  defp flattened(args, own, options) do
+    {kept, input, unknown} =
+      Enum.reduce(args, {%{}, %{}, []}, fn {key, value}, {kept, input, unknown} ->
+        case {MapSet.member?(options, key), MapSet.member?(own, key)} do
+          {true, _own?} -> {Map.put(kept, key, value), input, unknown}
+          {false, true} -> {kept, Map.put(input, key, value), unknown}
+          {false, false} -> {kept, input, [key | unknown]}
+        end
+      end)
+
+    case {unknown, input} do
+      {[], empty} when map_size(empty) == 0 -> {:ok, kept}
+      {[], input} -> {:ok, Map.put(kept, "input", input)}
+      {unknown, _input} -> {:unknown, Enum.reverse(unknown), Map.keys(args)}
+    end
+  end
+
   @doc "The arguments a call of `tool` runs with: the caller's `args`, the tool's fixed inputs over them."
   @spec args(t(), map()) :: map()
   def args(%__MODULE__{fixed: fixed}, args) when map_size(fixed) == 0, do: args

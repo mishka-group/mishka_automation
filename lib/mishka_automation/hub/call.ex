@@ -49,7 +49,11 @@ defmodule MishkaAutomation.Hub.Call do
     6. **The action** runs as the Ash AI tool `describe_tool` described
        (`MishkaAutomation.Hub.Tool.ash_tool/1`, `AshAi.Tools.execute/4`), so a call takes exactly
        the arguments its schema names: the inputs under `"input"`, a record to change by its
-       `"id"`, a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and `"result_type"`. It runs
+       `"id"`, a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and `"result_type"`. A client
+       may also send the tool's own arguments at the top level (`MishkaAutomation.Hub.Tool.arranged/2`
+       puts them under `"input"` before the checks see them, and keeps a tool's own argument named
+       `input`); a key the tool does not take fails with a sentence that names the keys sent and
+       the shape `describe_tool` shows, and runs nothing. It runs
        with the caller's person as `actor`, the site as `tenant` (authorized, the domains'
        default) and `context: %{shared: %{hub: %{client_id, client_name, group, read_only,
        approved}}}`, so the CMS's events tell a hub call apart, the builder's History names the
@@ -174,6 +178,7 @@ defmodule MishkaAutomation.Hub.Call do
       answer =
         with :ok <- room(caller, name),
              {:ok, tool, verdict} <- found(caller, name),
+             {:ok, args} <- arranged(tool, args),
              {:ok, _ask?} <- checked(caller, tool, args, verdict) do
           DryRun.preview(tool, args,
             actor: caller.user,
@@ -182,6 +187,7 @@ defmodule MishkaAutomation.Hub.Call do
           )
         else
           {:refused, reason, _verdict} -> {:refused, reason}
+          {:failed, sentence} -> {:invalid, sentence}
           refused -> refused
         end
 
@@ -212,6 +218,7 @@ defmodule MishkaAutomation.Hub.Call do
 
     with :ok <- room(caller, name),
          {:ok, tool, verdict} <- found(caller, name),
+         {:ok, args} <- arranged(tool, args),
          {:ok, ask?} <- checked(caller, tool, args, verdict) do
       case {ask?, asked?} do
         {true, false} -> ask(caller, tool, args, verdict)
@@ -220,6 +227,10 @@ defmodule MishkaAutomation.Hub.Call do
     else
       {:refused, {:slow_down, _ms}} = refused ->
         refused
+
+      {:failed, _sentence} = failed ->
+        log(caller, name, :failed, %{args: args, started: started})
+        failed
 
       {:refused, reason, verdict} ->
         log(caller, name, :refused, %{
@@ -446,6 +457,38 @@ defmodule MishkaAutomation.Hub.Call do
     |> decoded()
     |> shaped(action, tool, args)
   end
+
+  defp arranged(tool, args) do
+    case Tool.arranged(tool, args) do
+      {:ok, arranged} ->
+        {:ok, arranged}
+
+      {:unknown, unknown, sent} ->
+        schema = Tool.schema(tool)
+        own = schema |> get_in(["properties", "input", "properties"]) |> listed()
+        options = schema["properties"] |> Map.delete("input") |> listed()
+
+        {:failed,
+         plain(
+           "default",
+           gettext_noop(
+             "{$tool} does not take {$unknown}; the call sent {$sent}. Send its own arguments ({$own}) under \"input\" as describe_tool shows them, or all at the top level, beside its options ({$options})."
+           ),
+           tool: tool.name,
+           unknown: listed(unknown),
+           sent: listed(sent),
+           own: own,
+           options: options
+         )}
+    end
+  end
+
+  defp listed(%{} = properties), do: properties |> Map.keys() |> listed()
+
+  defp listed([_ | _] = names),
+    do: names |> Enum.sort() |> Enum.take(20) |> Enum.map_join(", ", &String.slice(&1, 0, 64))
+
+  defp listed(_none), do: "-"
 
   defp shared(caller, approved?) do
     hub = %{

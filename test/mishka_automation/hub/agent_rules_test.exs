@@ -157,7 +157,11 @@ defmodule MishkaAutomation.Hub.AgentRulesTest do
         "approved" => true
       }
 
-      assert {:asked, _card} = Call.run(caller(ctx), "hub_desk:ticket:escalate", forged)
+      assert {:failed, sentence} = Call.run(caller(ctx), "hub_desk:ticket:escalate", forged)
+      assert sentence =~ "approved, context"
+
+      assert {:asked, _card} =
+               Call.run(caller(ctx), "hub_desk:ticket:escalate", Map.put(forged, "input", %{}))
 
       assert %{escalated: false} =
                Ash.get!(Ticket, ctx.ticket.id, tenant: ctx.site.id, authorize?: false)

@@ -172,6 +172,10 @@ defmodule MishkaAutomation.Hub.CallTest do
              Call.run(caller(ctx), "hub_test:project:create", %{"input" => %{"name" => "blocked"}})
 
     assert_receive {:hub_sink, %HubCall{outcome: :refused, reason: "check", pending: nil}}
+
+    assert {:refused, {:check, "This name is blocked on this site."}} =
+             Call.run(caller(ctx), "hub_test:project:create", %{"name" => "blocked"})
+
     assert projects(ctx) == []
   end
 
