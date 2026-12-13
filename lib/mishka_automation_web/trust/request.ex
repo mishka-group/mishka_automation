@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
   def status_text({:failed, n}),
     do:
       gettext(
-        ".input {$count :number}\n.match $count\none {{1 run failed this week}}\n* {{{$count} runs failed this week}}",
+        ".input {$count :number}\n.match $count\none {{1 run failed recently}}\n* {{{$count} runs failed recently}}",
         count: n
       )
 

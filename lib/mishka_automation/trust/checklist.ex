@@ -76,7 +76,7 @@ defmodule MishkaAutomation.Trust.Checklist do
   @doc """
   The group a request's standing (`standing/4`) is counted in: `:ready`, `:checks` (only person
   lines are missing) or `:runs` (its runs do not hold the rule yet: too few, too few days or in a
-  row, or one failed this week).
+  row, or one failed in the site's window of days).
   """
   @spec group(:ready | {atom(), pos_integer()}) :: :ready | :checks | :runs
   def group(:ready), do: :ready
