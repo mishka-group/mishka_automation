@@ -256,6 +256,12 @@ defmodule MishkaAutomation.HubMcp do
       domain MishkaCmsCore.Accounts
       public? true
     end
+
+    has_many :people, MishkaAutomation.HubMcpPerson do
+      destination_attribute :mcp_id
+      public? true
+      description "The people on its list, for an MCP of `access: :people`."
+    end
   end
 
   identities do

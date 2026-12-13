@@ -77,8 +77,15 @@ defmodule MishkaAutomation.Hub.Settings do
         do: key
   end
 
-  @doc "Whether a site user of `site_id` may use the group `group`: the switch and the group's own."
+  @doc """
+  Whether a site user of `site_id` may use the group `group`: the switch and the group's own; for
+  an MCP the site made (`MishkaAutomation.HubMcp`) the switch alone, its `access` being its own
+  choice.
+  """
   @spec open_to_site_users?(String.t() | nil, Group.t() | String.t()) :: boolean()
+  def open_to_site_users?(site_id, %Group{mcp_id: mcp_id}) when is_binary(mcp_id),
+    do: site_users?(site_id)
+
   def open_to_site_users?(site_id, %Group{key: key}), do: open_to_site_users?(site_id, key)
 
   def open_to_site_users?(site_id, key) when is_binary(key),

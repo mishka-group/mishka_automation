@@ -63,6 +63,7 @@ defmodule MishkaAutomation.Dev.Generator do
     ConnectionCall,
     HubClient,
     HubMcp,
+    HubMcpPerson,
     Project,
     ProjectMember,
     Removal,
@@ -585,6 +586,19 @@ defmodule MishkaAutomation.Dev.Generator do
         access: :staff,
         site_id: nil
       )
+    )
+  end
+
+  @doc """
+  A person put on an MCP's list (`MishkaAutomation.HubMcpPerson :add`), for an MCP of
+  `access: :people`: `mcp_id` and `user_id` are needed, the person of the MCP's own site.
+  """
+  @spec hub_mcp_person(keyword()) :: Ash.Generator.stream_data()
+  def hub_mcp_person(opts \\ []) do
+    changeset_generator(
+      HubMcpPerson,
+      twin(HubMcpPerson, :add, opts),
+      options(opts, mcp_id: nil, user_id: nil, site_id: nil)
     )
   end
 

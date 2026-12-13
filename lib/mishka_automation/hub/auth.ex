@@ -17,13 +17,18 @@ defmodule MishkaAutomation.Hub.Auth do
 
   Whichever way it came, the client must then be live, of that site, for the group the address
   names (`/mcp/<group>`), acting as a person who is still of that site (or a master), and the
-  person must still be allowed the group:
+  person must still be allowed the group (`may_use?/2`):
 
     * a group open to staff: a master, or anyone who holds something under `admin:dashboard`
       (`MishkaAutomation.Hub.Caller.staff?/1`);
     * a group open to site users (#176): staff, or anyone when the site lets its users in and
       opened that group to them (`MishkaAutomation.Hub.Settings.open_to_site_users?/2`, off by
-      default).
+      default);
+    * an MCP the site made (`MishkaAutomation.HubMcp`, #188) by its `access`: `staff` as above;
+      `everyone`, staff or anyone of the site while it lets its users in; `people`, a master, or
+      a person on its list (`MishkaAutomation.HubMcpPerson`, one read a request) who is staff or
+      whom the site lets in. A person who is not staff only ever reads, and only the tools open
+      to site users (`MishkaAutomation.Hub.Catalog`).
 
   A key a manager made to act as another person (`MishkaAutomation.Resources.Validations.HubActsAs`)
   keeps that rule on every sign-in, not only when it was made: its maker must still exist, be of
@@ -69,9 +74,11 @@ defmodule MishkaAutomation.Hub.Auth do
 
   import Plug.Conn, only: [get_req_header: 2]
 
+  require Ash.Query
+
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Caller, Catalog, Group, Settings}
-  alias MishkaAutomation.HubClient
+  alias MishkaAutomation.{HubClient, HubMcpPerson}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Install.Extensions
@@ -100,10 +107,30 @@ defmodule MishkaAutomation.Hub.Auth do
   sign-in, and by the consent page before an agent is approved.
   """
   @spec may_use?(Caller.t(), Group.t()) :: boolean()
+  def may_use?(%Caller{} = caller, %Group{access: :staff}), do: Caller.staff?(caller)
+
+  def may_use?(%Caller{user: %{site_id: nil}}, %Group{access: :people}), do: true
+
+  def may_use?(%Caller{} = caller, %Group{access: :people} = group),
+    do: listed?(caller, group) and staff_or_site_user?(caller, group)
+
   def may_use?(%Caller{} = caller, %Group{open_to: :site_user} = group),
-    do: Caller.staff?(caller) or Settings.open_to_site_users?(caller.site_id, group)
+    do: staff_or_site_user?(caller, group)
 
   def may_use?(%Caller{} = caller, %Group{}), do: Caller.staff?(caller)
+
+  defp staff_or_site_user?(caller, group),
+    do: Caller.staff?(caller) or Settings.open_to_site_users?(caller.site_id, group)
+
+  # One read: the caller's person on the made MCP's list (`MishkaAutomation.HubMcpPerson`).
+  defp listed?(%Caller{user: %{id: user_id}, site_id: site_id}, %Group{mcp_id: mcp_id})
+       when is_binary(mcp_id) do
+    HubMcpPerson
+    |> Ash.Query.filter(mcp_id == ^mcp_id and user_id == ^user_id)
+    |> Ash.exists?(authorize?: false, tenant: site_id)
+  end
+
+  defp listed?(_caller, _group), do: false
 
   @doc "How many failed sign-ins an address may have in a minute before it waits."
   @spec failures() :: pos_integer()

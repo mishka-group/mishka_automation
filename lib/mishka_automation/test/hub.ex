@@ -39,7 +39,8 @@ defmodule MishkaAutomation.Test.Hub do
       one an agent holds (`access_token`, `refresh_token`);
     * `open_to_site_users!/2`: the site lets its users in, to the groups named
       (`MishkaAutomation.Hub.Settings`);
-    * `hub_mcp!/1`: an MCP an admin makes on the hub page, its tools picked by name (#188);
+    * `hub_mcp!/1`: an MCP an admin makes on the hub page, its tools picked by name (#188), and
+      `hub_mcp_person!/3` a person on its list;
     * `call_hub/5` and `hub_answer/1`: one JSON-RPC message to `/mcp/<group>` and what came back.
 
   Nothing here waits or sleeps: every helper returns once its rows are written.
@@ -175,6 +176,22 @@ defmodule MishkaAutomation.Test.Hub do
   """
   @spec hub_mcp!(keyword()) :: Ash.Resource.Record.t()
   def hub_mcp!(opts), do: opts |> Generator.hub_mcp() |> Generator.generate()
+
+  @doc """
+  Puts `user` on the list of `mcp`, an MCP of `access: :people` (`MishkaAutomation.HubMcpPerson
+  :add`), as `actor` (a holder of the hub's manage area) on the MCP's own site:
+
+      mcp = hub_mcp!(key: "shop", access: :people, tools: ["shop.my_orders"], actor: admin, tenant: site.id)
+      hub_mcp_person!(mcp, buyer, actor: admin)
+  """
+  @spec hub_mcp_person!(struct(), struct(), keyword()) :: Ash.Resource.Record.t()
+  def hub_mcp_person!(mcp, user, opts) do
+    opts
+    |> Keyword.put_new(:tenant, mcp.site_id)
+    |> Keyword.merge(mcp_id: mcp.id, user_id: user.id)
+    |> Generator.hub_mcp_person()
+    |> Generator.generate()
+  end
 
   @doc """
   Posts one JSON-RPC message, `method` with `params`, to `/mcp/<group>` on `conn`'s host, with

@@ -40,6 +40,7 @@ defmodule MishkaAutomation.CrossSiteTest do
     ConnectionChange,
     HubCall,
     HubClient,
+    HubMcpPerson,
     HubOAuthClient,
     HubOAuthCode,
     HubOAuthConsent,
@@ -334,6 +335,17 @@ defmodule MishkaAutomation.CrossSiteTest do
         %{site_id: site.id, server_id: server.id}
       )
 
+    mcp =
+      MishkaAutomation.Test.Hub.hub_mcp!(
+        key: "shop",
+        access: :people,
+        tools: ["automation:workflow:read"],
+        actor: admin,
+        tenant: site.id
+      )
+
+    MishkaAutomation.Test.Hub.hub_mcp_person!(mcp, helper, actor: admin)
+
     {:ok, _site_id, receipt} =
       site.id |> MishkaAutomation.Test.Receipts.public() |> MishkaAutomation.Receipts.input()
 
@@ -367,7 +379,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       run: run,
       digest: MishkaAutomation.Hub.Key.digest(key.__metadata__.token),
       sign_in: agent.sign_in,
-      server: server
+      server: server,
+      mcp: mcp
     }
     |> with_rows()
   end
@@ -889,6 +902,26 @@ defmodule MishkaAutomation.CrossSiteTest do
            HubClient,
            :issue,
            %{name: "theirs", group: "read", user_id: there.newcomer.id, ends_in_days: 30},
+           actor,
+           home.site.id
+         )
+       end},
+      {HubMcpPerson, [:add, :master_add], "lists a person on an MCP of another site",
+       fn actor, home, there ->
+         Scope.create(
+           HubMcpPerson,
+           :add,
+           %{mcp_id: there.mcp.id, user_id: home.newcomer.id},
+           actor,
+           home.site.id
+         )
+       end},
+      {HubMcpPerson, [:add, :master_add], "lists a person of another site on an MCP",
+       fn actor, home, there ->
+         Scope.create(
+           HubMcpPerson,
+           :add,
+           %{mcp_id: home.mcp.id, user_id: there.newcomer.id},
            actor,
            home.site.id
          )
