@@ -445,7 +445,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.People.Index do
         <div :for={_ <- 1..5} class="mk-skel h-[68px] rounded-2xl"></div>
       </div>
 
-      <div class="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] items-start gap-4 max-[980px]:grid-cols-1">
+      <div class="grid grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] items-start gap-4 max-[1320px]:grid-cols-1">
         <Parts.table
           rows={@streams.rows}
           shown={@shown}

@@ -235,7 +235,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           </div>
           <div
             class={[
-              "w-[150px] max-[640px]:w-full [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
+              "relative w-[150px] max-[640px]:w-full [&_label]:sr-only [&_[data-role=gervaz-field-error]]:hidden [&_form]:m-0 [&_.grid]:block [&_.grid]:gap-0",
               "[&_input]:h-[34px] [&_input]:rounded-[11px] [&_input]:border-[#ecebe6] [&_input]:text-xs [&_input]:font-semibold [&_input]:text-[#3a382f]",
               "[&_button]:min-h-[34px] [&_button]:rounded-[11px] [&_button]:text-xs [&_button]:font-semibold"
             ]}
@@ -816,7 +816,7 @@ defmodule MishkaAutomationWeb.People.Parts do
     assigns = assign(assigns, :first, first(assigns.person))
 
     ~H"""
-    <section class={[card(), "overflow-hidden"]} data-testid="person-roles">
+    <section class={[card(), "@container overflow-hidden"]} data-testid="person-roles">
       <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-[18px] pb-3">
         <div>
           <h2 class={[title_class(), Components.space_font()]}>
@@ -837,10 +837,10 @@ defmodule MishkaAutomationWeb.People.Parts do
           {gettext("Add a role")}
         </button>
       </div>
-      <div class="grid grid-cols-[minmax(0,0.9fr)_100px_minmax(0,2fr)_max-content] gap-x-3 max-[640px]:block">
+      <div class="grid grid-cols-[minmax(0,0.9fr)_100px_minmax(0,2fr)_max-content] gap-x-3 @max-[620px]:block">
         <div class={[
           role_grid(),
-          "border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54] max-[640px]:hidden"
+          "border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2.5 text-xs font-semibold text-[#5c5a54] @max-[620px]:hidden"
         ]}>
           <span>{gettext("Project")}</span>
           <span>{gettext("Role")}</span>
@@ -851,7 +851,7 @@ defmodule MishkaAutomationWeb.People.Parts do
           :for={role <- role_rows(@person)}
           class={[
             role_grid(),
-            "mk-row border-b border-[#f0efea] px-5 py-2.5 max-[640px]:grid-cols-[minmax(0,1fr)_auto] max-[640px]:gap-x-3 max-[640px]:gap-y-1"
+            "mk-row border-b border-[#f0efea] px-5 py-2.5 @max-[620px]:grid-cols-[minmax(0,1fr)_auto] @max-[620px]:gap-x-3 @max-[620px]:gap-y-1"
           ]}
           data-testid="person-role"
           data-project={role.project_id}
@@ -874,14 +874,14 @@ defmodule MishkaAutomationWeb.People.Parts do
               {role.name}
             </span>
           </span>
-          <span class="min-w-0 text-xs font-medium text-[#6f6d68] max-[640px]:col-span-full">
+          <span class="min-w-0 text-xs font-medium text-[#6f6d68] @max-[620px]:col-span-full">
             {role.text}
             <.permission_chip key={role[:permission]} />
             <span :if={role[:quiet?]} class="font-semibold text-[#8a5a00]" data-role="no-cards">
               {gettext("Cards of this project reach them only when a card names them.")}
             </span>
           </span>
-          <span class="flex shrink-0 flex-col items-end gap-1 whitespace-nowrap max-[640px]:col-start-2 max-[640px]:row-start-1">
+          <span class="flex shrink-0 flex-col items-end gap-1 whitespace-nowrap @max-[620px]:col-start-2 @max-[620px]:row-start-1">
             <button
               :if={@may_manage? and role.key != :owner}
               type="button"
@@ -952,7 +952,7 @@ defmodule MishkaAutomationWeb.People.Parts do
   def permission_chip(%{key: key} = assigns) when is_binary(key) do
     ~H"""
     <code
-      class="ml-1 inline-block rounded-md bg-[#f4f3ef] px-1.5 py-px align-middle font-mono text-[10.5px] font-semibold text-[#6f6d68]"
+      class="ml-1 inline-block max-w-full whitespace-normal rounded-md bg-[#f4f3ef] px-1.5 py-px align-middle font-mono [overflow-wrap:anywhere] text-[10.5px] font-semibold text-[#6f6d68]"
       data-role="permission"
     >{@key}</code>
     """
