@@ -348,6 +348,7 @@ defmodule MishkaAutomation do
     resource MishkaAutomation.HubOAuthToken
     resource MishkaAutomation.HubOAuthConsent
     resource MishkaAutomation.HubOAuthClient
+    resource MishkaAutomation.HubMcp
   end
 
   @doc """

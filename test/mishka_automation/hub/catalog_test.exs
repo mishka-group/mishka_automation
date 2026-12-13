@@ -74,7 +74,7 @@ defmodule MishkaAutomation.Hub.CatalogTest do
 
   test "Automation's groups are on the hub:groups event" do
     assert ~w(all read content dev account) -- Enum.map(Catalog.groups(), & &1.key) == []
-    assert Catalog.at("account").open_to == :site_user
+    assert Catalog.at(nil, "account").open_to == :site_user
   end
 
   test "a staff member with the permission finds the group's tools, a tool that names its group in it and a Never tool left out",

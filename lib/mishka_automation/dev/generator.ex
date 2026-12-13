@@ -62,6 +62,7 @@ defmodule MishkaAutomation.Dev.Generator do
     Connection,
     ConnectionCall,
     HubClient,
+    HubMcp,
     Project,
     ProjectMember,
     Removal,
@@ -558,6 +559,30 @@ defmodule MishkaAutomation.Dev.Generator do
         user_id: nil,
         ends_in_days: 90,
         read_only: true,
+        site_id: nil
+      )
+    )
+  end
+
+  @doc """
+  An MCP made on the hub page (`MishkaAutomation.HubMcp`, `:add`; a master's `:master_add` names
+  the site): read only, for the site's staff, holding the tools named in `tools`
+  (`["automation:workflow:read"]` unless given, a name that need not be a tool on the site):
+
+      generate(hub_mcp(key: "shop", tools: ["blog:blog_post:read"], actor: admin, tenant: site.id))
+  """
+  @spec hub_mcp(keyword()) :: Ash.Generator.stream_data()
+  def hub_mcp(opts \\ []) do
+    changeset_generator(
+      HubMcp,
+      twin(HubMcp, :add, opts),
+      options(opts,
+        key: sequence(:automation_hub_mcp_key, &"mcp_#{&1}"),
+        name: sequence(:automation_hub_mcp_name, &"MCP #{&1}"),
+        summary: nil,
+        tools: ["automation:workflow:read"],
+        reads_only: true,
+        access: :staff,
         site_id: nil
       )
     )

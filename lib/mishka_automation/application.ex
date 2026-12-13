@@ -25,12 +25,14 @@ defmodule MishkaAutomation.Application do
   # Setting Automation up on a site: its permission names (`installer:extension:install`).
   @provision [MishkaAutomation.Provision]
 
-  # The MCP hub's own tool groups (`hub:groups`, #171), its pages' parts (`dashboard:page_parts`,
-  # #181), its ways of signing in: an access key and an agent's OAuth token (`hub:sign_ins`, #175),
+  # The MCP hub's own tool groups and the MCPs a site made (`hub:groups`, #171, #188), its pages'
+  # parts (`dashboard:page_parts`, #181), its ways of signing in: an access key and an agent's
+  # OAuth token (`hub:sign_ins`, #175),
   # who besides staff may sign in, as rows of the Limits part (`automation:settings:limits`, #176),
   # and Automation's own tools (`hub:tools`, #177).
   @hub [
     MishkaAutomation.Hooks.HubGroups,
+    MishkaAutomation.Hooks.HubMadeGroups,
     MishkaAutomation.Hooks.HubServerKinds,
     MishkaAutomation.Hooks.HubPage,
     MishkaAutomation.Hooks.HubKeySignIn,

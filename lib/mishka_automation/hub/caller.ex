@@ -12,7 +12,9 @@ defmodule MishkaAutomation.Hub.Caller do
     * `site_id`: the site of the request's host, the same as the client's;
     * `client_id`: the `MishkaAutomation.HubClient` it signed in with, and `client_name` its name,
       which a tool's action reads as `context.shared.hub.client_name` (the builder's History);
-    * `group`: the key of the group the client may use;
+    * `group`: the key of the group the client may use, and `tool_group` the
+      `MishkaAutomation.Hub.Group` itself when the door already read it, so the catalogue does
+      not read a made MCP again for every look of one request (`MishkaAutomation.Hub.Catalog`);
     * `read_only`: a read-only client finds and calls only tools that read;
     * `calls_a_minute`: the client's limit (`MishkaAutomation.Hub.Call`);
     * `origin`: the run a call comes from, when a workflow's own step calls the hub
@@ -31,6 +33,7 @@ defmodule MishkaAutomation.Hub.Caller do
     field :client_id, String.t(), derives: "validate(optional=[string, uuid])"
     field :client_name, String.t(), derives: "validate(optional=[string, max_len=80])"
     field :group, String.t(), enforce: true, derives: "validate(string, max_len=40)"
+    field :tool_group, struct()
     field :read_only, boolean(), default: true, derives: "validate(boolean)"
     field :calls_a_minute, integer(), default: 60, derives: "validate(integer, min_len=1)"
     field :origin, map(), derives: "validate(optional=[map])"

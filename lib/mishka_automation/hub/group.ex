@@ -22,15 +22,26 @@ defmodule MishkaAutomation.Hub.Group do
     * `open_to`: `:staff`, or `:site_user` for a group a site may open to its users (#176);
     * `mode`: `:search` (the hub lists its fixed tools and the caller finds the rest) or `:full`
       (every tool listed, #185);
-    * `holds`: `:all` (every tool), `:reads` (every tool that only reads) or `:listed` (only
+    * `holds`: `:all` (every tool), `:reads` (every tool that only reads), `:listed` (only
       the tools that name this group, and those of the applications in `apps` that name no
-      group);
+      group) or `:picked` (only the tools named in `tools`, whatever group they name);
+    * `tools`: the names of a `:picked` group's tools;
+    * `access`: who may use a group an admin made (`MishkaAutomation.HubMcp`): `:staff`,
+      `:people` (its list) or `:everyone` of the site; nil for a group in code, which `open_to`
+      and the site's switches decide (`MishkaAutomation.Hub.Auth.may_use?/2`);
+    * `mcp_id`: the id of the `MishkaAutomation.HubMcp` row it was made from, nil for a group in
+      code;
     * `reads_only`: `true` for a group that offers only the tools that read, whatever its tools
       say, as a read-only key gets: the `account` group of site users is one, so a buyer's key
       sees their own things and never changes anything, nothing that moves money among them.
 
+  The plugins are asked with the site (`%{groups: [], site_id: site_id, only: key_or_nil}`): a
+  plugin may answer per site, and `only` names the one key or address the caller looks for, so a
+  plugin that reads its groups may read only that one (`MishkaAutomation.Hooks.HubMadeGroups` adds
+  the site's MCPs, after the groups in code, and reads nothing when one of them answers `only`).
+
   A group of the same key as one before it is dropped; a map that does not build is dropped with
-  one warning (`MishkaAutomation.Hub.Catalog.groups/0`).
+  one warning (`MishkaAutomation.Hub.Catalog.groups/1`).
   """
 
   use GuardedStruct
@@ -52,9 +63,18 @@ defmodule MishkaAutomation.Hub.Group do
 
     field :open_to, atom(), default: :staff, derives: "validate(enum=Atom[staff::site_user])"
     field :mode, atom(), default: :search, derives: "validate(enum=Atom[search::full])"
-    field :holds, atom(), default: :listed, derives: "validate(enum=Atom[all::reads::listed])"
+
+    field :holds, atom(),
+      default: :listed,
+      derives: "validate(enum=Atom[all::reads::listed::picked])"
+
     field :apps, list(atom()), default: [], derives: "validate(list)"
     field :reads_only, boolean(), default: false, derives: "validate(boolean)"
+    field :tools, list(String.t()), default: [], derives: "validate(list)"
+
+    field :access, atom(), derives: "validate(optional=[enum=Atom[staff::people::everyone]])"
+
+    field :mcp_id, String.t(), derives: "validate(optional=[string, uuid])"
   end
 
   @doc "The last part of the group's address: its `path`, else its key."
@@ -62,8 +82,14 @@ defmodule MishkaAutomation.Hub.Group do
   def address(%__MODULE__{path: path}) when is_binary(path) and path != "", do: path
   def address(%__MODULE__{key: key}), do: key
 
+  @doc "Whether an admin made `group` on the hub page (`MishkaAutomation.HubMcp`), not code."
+  @spec made?(t()) :: boolean()
+  def made?(%__MODULE__{mcp_id: mcp_id}), do: is_binary(mcp_id)
+
   @doc "Whether `group` holds `tool` (a `MishkaAutomation.Hub.Tool`)."
   @spec holds?(t(), MishkaAutomation.Hub.Tool.t()) :: boolean()
+  def holds?(%__MODULE__{holds: :picked, tools: tools}, %{name: name}), do: name in tools
+  def holds?(%__MODULE__{holds: :picked}, _tool), do: false
   def holds?(%__MODULE__{holds: :all}, _tool), do: true
   def holds?(%__MODULE__{holds: :reads}, %{risk: :read}), do: true
   def holds?(%__MODULE__{key: key}, %{group: key}), do: true

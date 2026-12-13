@@ -13,14 +13,18 @@ defmodule MishkaAutomation.Hub.Catalog do
   those the plugins of `"hub:tools"` declare (`MishkaAutomation.Hub.Tool`) and those of the
   caller's site's outside servers (`MishkaAutomation.Hub.Servers.tools/1`, one query, two when a
   server needs each person's sign-in: the only reads of the catalogue); the groups are
-  what the plugins of `"hub:groups"` declare (`MishkaAutomation.Hub.Group`). A caller
+  what the plugins of `"hub:groups"` declare for the caller's site (`MishkaAutomation.Hub.Group`):
+  those in code, read from nothing, and the MCPs an admin made there
+  (`MishkaAutomation.Hooks.HubMadeGroups`), one read of the MCP's row unless the caller already
+  carries the group the door read (`MishkaAutomation.Hub.Caller`'s `tool_group`). A caller
   (`MishkaAutomation.Hub.Caller`) gets a tool of a group only when:
 
     * the caller's user belongs to the caller's site, or is a master (`Caller.on_own_site?/1`);
     * the group holds it (`MishkaAutomation.Hub.Group.holds?/2`), and a site user is only ever
       given a group open to site users;
-    * it only reads, when the caller is read only or the group offers only reads
-      (`reads_only`, the `account` group);
+    * it only reads, when the caller is read only, is not staff (a site user is always read
+      only, whatever their key says), or the group offers only reads (`reads_only`, the
+      `account` group, an MCP made read only);
     * it is open to site users, when the caller is not staff (`Caller.staff?/1`);
     * its application is installed and switched on for the caller's site, when it is an
       extension a site installs (`MishkaCmsCore.Install.Extensions.installable/0`); the core's
@@ -121,25 +125,53 @@ defmodule MishkaAutomation.Hub.Catalog do
     |> Enum.sort_by(&elem(&1, 1).name)
   end
 
-  @doc "Every group of the hub, in the order the plugins gave them; a repeated key is dropped."
-  @spec groups() :: [Group.t()]
-  def groups do
+  @doc """
+  Every group of the hub on `site_id`, in the order the plugins gave them; a repeated key is
+  dropped. With no site (nil) only the groups every site has: those in code, never an MCP an admin
+  made (`MishkaAutomation.Hooks.HubMadeGroups`, one read of the site's MCPs otherwise).
+  """
+  @spec groups(String.t() | nil) :: [Group.t()]
+  def groups(site_id \\ nil), do: asked(site_id, nil)
+
+  @doc """
+  The group whose key is `key` on `site_id`, or nil. A group in code reads nothing; an MCP an
+  admin made is one read of its row, by its unique key.
+  """
+  @spec group(String.t() | nil, String.t()) :: Group.t() | nil
+  def group(site_id, key) when is_binary(key),
+    do: site_id |> asked(key) |> Enum.find(&(&1.key == key))
+
+  def group(_site_id, _key), do: nil
+
+  @doc "The group whose key is `key` among those every site has (`groups/1` with no site), or nil."
+  @spec group(String.t()) :: Group.t() | nil
+  def group(key), do: group(nil, key)
+
+  @doc """
+  The group of `site_id` whose address ends in `path` (`/mcp/<path>`), or nil: the door's one
+  look-up of a request (no read for a group in code, one for a made MCP).
+  """
+  @spec at(String.t() | nil, String.t()) :: Group.t() | nil
+  def at(site_id, path) when is_binary(path),
+    do: site_id |> asked(path) |> Enum.find(&(Group.address(&1) == path))
+
+  def at(_site_id, _path), do: nil
+
+  @doc """
+  The group of `site_id` whose key or address is `word`, or nil: what a new MCP's key may not be
+  (`MishkaAutomation.Resources.Validations.HubMcpKey`).
+  """
+  @spec holder(String.t() | nil, String.t()) :: Group.t() | nil
+  def holder(site_id, word) when is_binary(word),
+    do: site_id |> asked(word) |> Enum.find(&(&1.key == word or Group.address(&1) == word))
+
+  defp asked(site_id, only) do
     Events.hub_groups()
-    |> Hook.call(%{groups: []})
+    |> Hook.call(%{groups: [], site_id: site_id, only: only})
     |> listed(:groups)
     |> Enum.flat_map(&group_of/1)
     |> Enum.uniq_by(& &1.key)
   end
-
-  @doc "The group whose key is `key`, or nil."
-  @spec group(String.t()) :: Group.t() | nil
-  def group(key) when is_binary(key), do: Enum.find(groups(), &(&1.key == key))
-  def group(_key), do: nil
-
-  @doc "The group whose address ends in `path` (`/mcp/<path>`), or nil."
-  @spec at(String.t()) :: Group.t() | nil
-  def at(path) when is_binary(path), do: Enum.find(groups(), &(Group.address(&1) == path))
-  def at(_path), do: nil
 
   @doc "The tools of the group `key` that `caller` may find, by name (see the moduledoc)."
   @spec for(Caller.t(), String.t()) :: [Tool.t()]
@@ -197,7 +229,7 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   defp offered(caller, key, outside \\ nil) do
     with true <- Caller.on_own_site?(caller),
-         %Group{} = group <- group(key),
+         %Group{} = group <- group_of_caller(caller, key),
          true <- group.open_to == :site_user or Caller.staff?(caller) do
       choices = %{
         policies: StandIns.tool_policies(caller.site_id),
@@ -215,9 +247,13 @@ defmodule MishkaAutomation.Hub.Catalog do
     end
   end
 
+  # The group the door already read for this caller (`Caller.tool_group`), else read now.
+  defp group_of_caller(%Caller{tool_group: %Group{key: key} = group}, key), do: group
+  defp group_of_caller(%Caller{site_id: site_id}, key), do: group(site_id, key)
+
   defp offered?(tool, group, caller, choices) do
     Group.holds?(group, tool) and
-      may_change?(tool, group, caller) and
+      may_change?(tool, group, caller, choices.staff?) and
       (choices.staff? or tool.open_to == :site_user) and
       on_site?(tool.app, caller.site_id, choices.installable) and
       not MapSet.member?(choices.off, tool.name) and
@@ -225,9 +261,10 @@ defmodule MishkaAutomation.Hub.Catalog do
       permitted?(tool, caller.user)
   end
 
-  defp may_change?(%Tool{risk: :read}, _group, _caller), do: true
-  defp may_change?(_tool, %Group{reads_only: true}, _caller), do: false
-  defp may_change?(_tool, _group, %Caller{read_only: read_only}), do: not read_only
+  defp may_change?(%Tool{risk: :read}, _group, _caller, _staff?), do: true
+  defp may_change?(_tool, %Group{reads_only: true}, _caller, _staff?), do: false
+  defp may_change?(_tool, _group, _caller, false), do: false
+  defp may_change?(_tool, _group, %Caller{read_only: read_only}, true), do: not read_only
 
   defp on_site?(nil, _site_id, _installable), do: true
   defp on_site?(:mishka_cms_core, _site_id, _installable), do: true

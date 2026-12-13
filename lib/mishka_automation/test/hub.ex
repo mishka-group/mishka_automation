@@ -39,6 +39,7 @@ defmodule MishkaAutomation.Test.Hub do
       one an agent holds (`access_token`, `refresh_token`);
     * `open_to_site_users!/2`: the site lets its users in, to the groups named
       (`MishkaAutomation.Hub.Settings`);
+    * `hub_mcp!/1`: an MCP an admin makes on the hub page, its tools picked by name (#188);
     * `call_hub/5` and `hub_answer/1`: one JSON-RPC message to `/mcp/<group>` and what came back.
 
   Nothing here waits or sleeps: every helper returns once its rows are written.
@@ -161,6 +162,19 @@ defmodule MishkaAutomation.Test.Hub do
 
   defp put(key, value, site_id),
     do: CoreSettings.put(key, value, site_id: site_id, category: "automation")
+
+  @doc """
+  An MCP made on the hub page (`MishkaAutomation.HubMcp :add`, `:master_add` for a master actor),
+  through `MishkaAutomation.Dev.Generator.hub_mcp/1`: read only and for staff unless `reads_only:`
+  and `access:` say. Its address is `/mcp/<key>` at once, and a key for it is `hub_key!/1` with
+  `group:` its key:
+
+      mcp = hub_mcp!(key: "shop", tools: ["shop.my_orders"], actor: admin, tenant: site.id)
+      key = hub_key!(group: mcp.key, actor: admin, tenant: site.id)
+      build_conn_for_host() |> call_hub(key.__metadata__.token, "shop", "tools/list")
+  """
+  @spec hub_mcp!(keyword()) :: Ash.Resource.Record.t()
+  def hub_mcp!(opts), do: opts |> Generator.hub_mcp() |> Generator.generate()
 
   @doc """
   Posts one JSON-RPC message, `method` with `params`, to `/mcp/<group>` on `conn`'s host, with

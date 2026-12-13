@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Topics do
   | #76 name | Function | Topic |
   |---|---|---|
   | `hub` | `hub/1` | `automation:hub_clients:<site>:created`, `…:updated`, `automation:hub_call:<site>:created`, `…:updated`, `automation:hub_servers:<site>:created`, `…:updated` |
+  | `hub_mcps` | `hub_mcps/1` | `automation:hub_mcps:<site>:created`, `…:updated`, `…:destroyed` (the MCPs a site made, #188) |
   | `runs` | `runs/1` | `automation:run:<site>:created`, `…:updated` (`runs(nil)`: every site's) |
   | `run:{id}` | `run/1` | `automation:run:<id>`, `automation:step_run:<id>`, `automation:branch:<id>`, `automation:run_event:<id>` |
   | `{site}:events` | `events/1` | `automation:<site>:events` (each agent receipt saved, `MishkaAutomation.Receipt`) |
@@ -53,6 +54,13 @@ defmodule MishkaAutomation.Topics do
       site(site_id, "automation:hub_clients", ~w(created updated)) ++
         site(site_id, "automation:hub_call", ~w(created updated)) ++
         site(site_id, "automation:hub_servers", ~w(created updated))
+
+  @doc """
+  The MCPs a site made on its hub (`MishkaAutomation.HubMcp`): made, changed, paused, resumed or
+  removed. `nil` is every site's.
+  """
+  @spec hub_mcps(String.t() | nil) :: [String.t()]
+  def hub_mcps(site_id), do: site(site_id, "automation:hub_mcps", ~w(created updated destroyed))
 
   @doc "The runs of a site: created and updated. `nil` is every site's."
   @spec runs(String.t() | nil) :: [String.t()]

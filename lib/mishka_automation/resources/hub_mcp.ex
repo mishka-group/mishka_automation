@@ -1,0 +1,283 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.HubMcp do
+  @moduledoc """
+  An MCP an admin makes on the hub (#188, ADR 0022): a name, an address of its own,
+  `https://<site host>/mcp/<key>`, the tools it holds, picked by name, and who may use it. One
+  site each. A live row is a tool group of the hub like the ones in code
+  (`MishkaAutomation.Hub.Group`, through `MishkaAutomation.Hooks.HubMadeGroups` on
+  `"hub:groups"`), so the same door, catalogue, call log and OAuth scope serve it.
+
+      MishkaAutomation.HubMcp
+      |> Ash.Changeset.for_create(:add, %{key: "shop", name: "The shop",
+           tools: ["shop.my_orders", "blog:blog_post:read", "outside:crm:find_contact"]},
+           actor: admin, tenant: site.id)
+      |> Ash.create()
+
+    * `key`: small letters, digits and `_`, 40 at most: the address `/mcp/<key>`, the `group` of
+      its keys and sign-ins, and the OAuth scope `mcp:<key>`. Never changed after it is made
+      (agents keep the address in their config): a rename is a new MCP. It may not be the key or
+      the address of a group in code (`all`, `content`, …), and one site has one MCP of a key
+      (`MishkaAutomation.Resources.Validations.HubMcpKey`, `:unique_key`).
+    * `name` and `summary`: what people read.
+    * `tools`: the names of its tools, 1 to 200 (`MishkaAutomation.Resources.Validations.HubMcpTools`):
+      the Library's, those of `"hub:tools"` and the site's outside servers' (`outside:<prefix>:<tool>`).
+      A name that is gone later (an extension switched off, a server removed) is simply not
+      offered; nothing fails.
+    * `reads_only` (on unless set): on a read-only MCP even a key that may change things gets no
+      tool that changes.
+    * `access`: who may use it: `staff` (the default: a master, or anyone who holds something under
+      `admin:dashboard`), `people` (only the people on its list, `MishkaAutomation.HubMcpPerson`,
+      and a master) or `everyone` (every signed-in person of the site). Whoever it is, a call runs
+      as that one person on that one site, with their permissions read again on every request; a
+      person who is not staff stays under the site user rules (`MishkaAutomation.Hub.Auth`).
+    * `paused_at`: a paused MCP answers `404` and keeps its keys; resumed, they work again.
+
+  The way it lists its tools is not kept: 50 tools or fewer are listed at once (`:full`), more
+  are found (`:search`).
+
+  ## Who may do what
+
+  A holder of the hub's manage area (`…:automation:hub:manage`) makes, edits, pauses, resumes and
+  removes the MCPs of their own site; a master those of any site (`:master_add` names the site;
+  the other actions take the record's site as the tenant). Anyone with the hub area reads them.
+  `:live` is the catalogue's read, run by the system.
+
+  `:remove` deletes the row and, in the same action, revokes every live key and sign-in of its
+  address with the reason (`MishkaAutomation.Resources.Changes.HubMcpRemove`); the call log keeps
+  its name (`MishkaAutomation.HubCall`'s `group` is a string) and its list of people goes with it.
+
+  ## Live
+
+  Every change is announced on `automation:hub_mcps:<site_id>:created` (`…:updated`,
+  `…:destroyed`), and without the site for a master on All sites (`MishkaAutomation.Topics.hub_mcps/1`).
+  """
+
+  use Ash.Resource,
+    otp_app: :mishka_automation,
+    domain: MishkaAutomation,
+    data_layer: AshPostgres.DataLayer,
+    authorizers: [Ash.Policy.Authorizer],
+    notifiers: [Ash.Notifier.PubSub],
+    # The MCP hub pages' reads of the MCPs (#188).
+    fragments: [MishkaAutomation.Resources.Fragments.HubMcpAdmin]
+
+  alias MishkaAutomation.Resources.Changes.HubMcpRemove
+  alias MishkaAutomation.Resources.Validations.{HubMcpKey, HubMcpTools, HubOnSite}
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Changes.TenantFromSite
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+  @area [
+          "admin:dashboard:automation:hub",
+          "admin:api:automation:hub",
+          "admin:dashboard:automation:hub:keys",
+          "admin:api:automation:hub:keys"
+        ] ++ @manage
+  @accesses [:staff, :people, :everyone]
+  @fields [:name, :summary, :tools, :reads_only, :access]
+  @most_tools 200
+  @listed_at_once 50
+
+  postgres do
+    table "mishka_automation_hub_mcps"
+    repo Application.compile_env!(:mishka_cms_core, :repo)
+
+    references do
+      reference :site, on_delete: :delete
+      reference :made_by, on_delete: :nilify
+    end
+
+    custom_indexes do
+      index [:made_by_id], where: "made_by_id IS NOT NULL", all_tenants?: true
+    end
+  end
+
+  actions do
+    defaults [:read]
+
+    read :live do
+      description "The catalogue's read (`MishkaAutomation.Hooks.HubMadeGroups`): the site's MCPs that are not paused, by the system."
+      filter expr(is_nil(paused_at))
+    end
+
+    create :add do
+      description "Makes an MCP on the person's own site."
+      accept [:key | @fields]
+      validate {TenantContext, require_master: false}
+      validate HubOnSite
+      validate HubMcpKey
+      validate HubMcpTools
+      change relate_actor(:made_by, allow_nil?: true)
+    end
+
+    create :master_add do
+      description "Makes an MCP on the site `site_id`: a master."
+      accept [:site_id, :key | @fields]
+      validate present(:site_id)
+      validate {TenantContext, require_master: true}
+      change TenantFromSite
+      validate HubOnSite
+      validate HubMcpKey
+      validate HubMcpTools
+      change relate_actor(:made_by, allow_nil?: true)
+    end
+
+    update :edit do
+      description "Changes an MCP's name, tools, read only and who may use it; never its address."
+      require_atomic? false
+      accept @fields
+      validate {TenantContext, require_master: false}
+      validate HubMcpTools
+    end
+
+    update :pause do
+      description "Pauses an MCP: its address answers 404 and its keys wait."
+      accept []
+      validate {TenantContext, require_master: false}
+      validate attribute_equals(:paused_at, nil), message: "This MCP is already paused."
+      change set_attribute(:paused_at, &DateTime.utc_now/0)
+    end
+
+    update :resume do
+      description "Turns a paused MCP on again: its keys work again."
+      require_atomic? false
+      accept []
+      validate {TenantContext, require_master: false}
+      validate attribute_does_not_equal(:paused_at, nil), message: "This MCP is not paused."
+      change set_attribute(:paused_at, nil)
+    end
+
+    destroy :remove do
+      description "Removes an MCP for good, with a reason: every live key and sign-in of its address is revoked with it."
+      require_atomic? false
+      argument :why, :string, allow_nil?: false, constraints: [min_length: 1, max_length: 200]
+      validate {TenantContext, require_master: false}
+      change HubMcpRemove
+    end
+  end
+
+  policies do
+    policy action(:live) do
+      forbid_if always()
+    end
+
+    policy action_type(:read) do
+      authorize_if {AccessPermissions, permissions: @area}
+    end
+
+    policy action([:add, :master_add, :edit, :pause, :resume, :remove]) do
+      authorize_if {AccessPermissions, permissions: @manage}
+    end
+
+    policy action_type([:read, :update, :destroy]) do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if expr(site_id == ^actor(:site_id))
+    end
+  end
+
+  pub_sub do
+    module Application.compile_env!(:mishka_cms_core, :endpoint)
+    prefix "automation:hub_mcps"
+
+    publish_all :create, [[nil, :site_id], "created"]
+    publish_all :update, [[nil, :site_id], "updated"]
+    publish_all :destroy, [[nil, :site_id], "destroyed"]
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+
+    attribute :key, :string do
+      allow_nil? false
+      public? true
+      constraints min_length: 1, max_length: 40, match: ~r/^[a-z0-9_]+$/
+      description "Its address, `/mcp/<key>`, its keys' group and its OAuth scope; never changed."
+    end
+
+    attribute :name, :string do
+      allow_nil? false
+      public? true
+      constraints min_length: 1, max_length: 80
+    end
+
+    attribute :summary, :string do
+      public? true
+      constraints max_length: 300
+      description "What it is for."
+    end
+
+    attribute :tools, {:array, :string} do
+      allow_nil? false
+      public? true
+      default []
+      description "The names of its tools, 1 to #{@most_tools}."
+    end
+
+    attribute :reads_only, :boolean do
+      allow_nil? false
+      public? true
+      default true
+      description "Offers only the tools that read, whatever its keys may do."
+    end
+
+    attribute :access, :atom do
+      allow_nil? false
+      public? true
+      default :staff
+      constraints one_of: @accesses
+      description "Who may use it: `staff`, `people` (its list) or `everyone` of the site."
+    end
+
+    attribute :paused_at, :utc_datetime_usec, public?: true
+
+    create_timestamp :inserted_at
+    update_timestamp :updated_at
+  end
+
+  relationships do
+    belongs_to :site, MishkaCmsCore.Runtime.Site do
+      domain MishkaCmsCore.Runtime
+      read_action :read_any
+      allow_nil? false
+      public? true
+    end
+
+    belongs_to :made_by, MishkaCmsCore.Accounts.User do
+      domain MishkaCmsCore.Accounts
+      public? true
+    end
+  end
+
+  identities do
+    identity :unique_key, [:key] do
+      message "This site already has an MCP at this address."
+      description "One MCP of a key on a site."
+    end
+  end
+
+  @doc "Who may use an MCP: `staff`, `people` or `everyone`."
+  @spec accesses() :: [atom()]
+  def accesses, do: @accesses
+
+  @doc "The most tools an MCP holds."
+  @spec most_tools() :: pos_integer()
+  def most_tools, do: @most_tools
+
+  @doc """
+  How an MCP of `tools` lists them to an agent: every one at once (`:full`) when they are
+  #{@listed_at_once} or fewer, else found through the door's search (`:search`).
+  """
+  @spec mode([String.t()]) :: :full | :search
+  def mode(tools) when length(tools) <= @listed_at_once, do: :full
+  def mode(_tools), do: :search
+end
