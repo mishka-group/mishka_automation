@@ -716,8 +716,22 @@ _Avoid_: full list mode, eager mode; **Search mode** is the other: only the fixe
 **Code mode**:
 One Lua script an agent sends with `lua_eval` instead of many calls (`MishkaAutomation.Hub.Lua`):
 it runs in the Automation script sandbox, and its one way to a tool is `hub.call(name,
-arguments)`, which passes the door like `call_tool`. A tool that asks first stops the script.
+arguments)`, which passes the door like `call_tool`, or the same call by the tool's **namespace**.
+A tool that asks first stops the script.
 _Avoid_: Lua tool, eval, scripting API
+
+**Namespace**:
+Where code mode puts a tool: `cms` and its name split at each `:` and `.`
+(`cms.blog.blog_post.read` for `blog:blog_post:read`), a function that is `hub.call` with that
+name; a namespace is also each table on the way (`cms.blog`). Only the tools the caller may call
+without asking have one (`MishkaAutomation.Hub.Lua.Docs`, ADR 0029).
+_Avoid_: module, global, path (a path is a field's place in a step's input)
+
+**Error table**:
+What a call that did not run answers in code mode beside `nil` (`MishkaAutomation.Hub.Error`):
+`class` and `errors`, each with a stable `code`, its `fields` and a `message`, as ash_lua shapes
+an Ash error.
+_Avoid_: error map, reason (the call log's word for one refusal)
 
 **Outside server**:
 An MCP server elsewhere on the internet that a site connects to its hub
