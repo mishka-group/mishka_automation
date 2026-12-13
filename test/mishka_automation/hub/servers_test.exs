@@ -86,6 +86,14 @@ defmodule MishkaAutomation.Hub.ServersTest do
     caller
   end
 
+  defp heard_headers do
+    receive do
+      {:outside_server, _port, %{headers: headers}} -> [headers | heard_headers()]
+    after
+      0 -> []
+    end
+  end
+
   defp names(caller), do: caller |> Catalog.for("all") |> Enum.map(& &1.name)
 
   defp calls(ctx), do: Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
@@ -438,6 +446,65 @@ defmodule MishkaAutomation.Hub.ServersTest do
 
       other = create_user_with_permissions!(@hub, site_id: ctx.site.id)
       refute "outside:issues:list_issues" in names(caller(ctx, other))
+    end
+  end
+
+  describe "a server whose address changes" do
+    defp edit(ctx, server, attrs) do
+      server
+      |> Ash.Changeset.for_update(:edit, attrs, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update()
+    end
+
+    test "a shared key is never sent to a new address or under a new header unless given again",
+         ctx do
+      key = "sk_" <> Base.encode16(:crypto.strong_rand_bytes(16))
+      elsewhere = OutsideServer.start!(tools: [OutsideServer.tool("list_issues", read: true)])
+      server = ctx |> add!(%{auth: "key", key: key}) |> then(&read!(ctx, &1))
+
+      assert {:error, %Ash.Error.Invalid{} = error} = edit(ctx, server, %{url: elsewhere.url})
+      assert Exception.message(error) =~ "key"
+      assert {:error, %Ash.Error.Invalid{}} = edit(ctx, server, %{key_header: "x-api-key"})
+
+      assert {:ok, _same_place} = edit(ctx, server, %{name: "Issues again"})
+      assert {:ok, moved} = edit(ctx, server, %{url: elsewhere.url, key: "sk_new"})
+      assert moved.url == elsewhere.url
+    end
+
+    test "a person's sign-in is never sent to a new address", ctx do
+      token = "person-" <> Base.encode16(:crypto.strong_rand_bytes(12))
+      elsewhere = OutsideServer.start!(tools: [OutsideServer.tool("list_issues", read: true)])
+
+      server =
+        ctx
+        |> add!(%{auth: "oauth"})
+        |> Ash.Seed.update!(%{
+          tools: [%{"name" => "list_issues", "annotations" => %{"readOnlyHint" => true}}],
+          health: :healthy
+        })
+
+      :ok =
+        MishkaAutomation.Hub.Servers.OAuthSignIn.put_token(
+          nil,
+          ctx.admin.id,
+          %AshAi.Mcp.OAuth.Token{
+            access_token: token,
+            token_type: "Bearer",
+            expires_at: DateTime.add(DateTime.utc_now(), 3600),
+            server_url: ctx.outside.url,
+            resource: ctx.outside.url
+          },
+          %{site_id: ctx.site.id, server_id: server.id}
+        )
+
+      Ash.Seed.update!(server, %{url: elsewhere.url})
+      _flushed = heard()
+
+      assert {:failed, sentence} =
+               Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+      assert sentence =~ "Sign in to"
+      refute inspect(heard_headers()) =~ token
     end
   end
 end

@@ -18,7 +18,8 @@ defmodule MishkaAutomation.Hub.Servers.OAuthSignIn do
       nodes, holding no database connection while the authorization server answers.
 
   The store's options are `%{site_id:, server_id:}`; the server's address Ash AI passes is not
-  trusted to name the row. `start/3` and `finish/2` are the browser's two steps
+  trusted to name the row, but a person's token is handed out only while it equals the address the
+  token was got for, so changing a server's address never sends anyone's token to the new one. `start/3` and `finish/2` are the browser's two steps
   (`MishkaAutomationWeb.Hub.SignInController`).
   """
 
@@ -107,18 +108,25 @@ defmodule MishkaAutomation.Hub.Servers.OAuthSignIn do
   end
 
   @impl AshAi.Mcp.OAuth.Store
-  def get_token(_server, owner, %{site_id: site_id, server_id: server_id}) do
-    case row(site_id, server_id, owner) do
-      %HubSignIn{sealed_token: sealed} when is_binary(sealed) ->
-        case opened(sealed) do
-          %{} = map -> {:ok, Token.from_map(map)}
-          nil -> :error
-        end
-
-      _none ->
-        :error
+  def get_token(server, owner, %{site_id: site_id, server_id: server_id}) do
+    with %HubSignIn{sealed_token: sealed} when is_binary(sealed) <-
+           row(site_id, server_id, owner),
+         %{} = map <- opened(sealed),
+         %Token{} = token <- Token.from_map(map),
+         true <- for_server?(token, server) do
+      {:ok, token}
+    else
+      _none_or_elsewhere -> :error
     end
   end
+
+  # A token is handed out only for the address it was got for: a server whose address a person
+  # with the manage area changed asks each person to sign in again, and never sends their token to
+  # the new address.
+  defp for_server?(%Token{server_url: url}, server) when is_binary(url) and is_binary(server),
+    do: OAuth.canonical_resource(url) == {:ok, server}
+
+  defp for_server?(_token, _server), do: false
 
   @impl AshAi.Mcp.OAuth.Store
   def put_token(_server, owner, %Token{} = token, %{site_id: site_id, server_id: server_id}) do

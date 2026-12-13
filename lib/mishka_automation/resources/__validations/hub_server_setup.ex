@@ -7,7 +7,7 @@ defmodule MishkaAutomation.Resources.Validations.HubServerSetup do
   Holds an outside server's setup (`MishkaAutomation.HubServer`) to what the hub can use: an
   address `MishkaAutomation.Hub.Servers.address_problem/1` finds nothing wrong with, a kind and a
   sign-in a plugin of `"hub:server_kinds"` declares, and a shared key for a server that signs in
-  with one (given now, or sealed before).
+  with one (given now, or sealed before for the same address and header).
   """
 
   use Ash.Resource.Validation
@@ -58,7 +58,7 @@ defmodule MishkaAutomation.Resources.Validations.HubServerSetup do
         :ok
 
       {"key", _none, sealed} when is_binary(sealed) ->
-        :ok
+        kept_where_it_was(changeset)
 
       {"key", _none, _sealed} ->
         {:error, field: :key, message: gettext("A shared key is needed.")}
@@ -67,4 +67,33 @@ defmodule MishkaAutomation.Resources.Validations.HubServerSetup do
         :ok
     end
   end
+
+  # The sealed key goes only where it was given for: a changed host, scheme or port, or another
+  # header, needs the key again, so a person who may edit a server but never saw its key cannot
+  # send it to an address of their own.
+  defp kept_where_it_was(changeset) do
+    moved? =
+      origin(Changeset.get_attribute(changeset, :url)) != origin(changeset.data.url) or
+        Changeset.get_attribute(changeset, :key_header) != changeset.data.key_header
+
+    case moved? do
+      false ->
+        :ok
+
+      true ->
+        {:error,
+         field: :key,
+         message:
+           gettext(
+             "Give the shared key again: a new address or header never gets the key kept for the old one."
+           )}
+    end
+  end
+
+  defp origin(url) when is_binary(url) do
+    %URI{scheme: scheme, host: host, port: port} = URI.parse(url)
+    {scheme && String.downcase(scheme), host && String.downcase(host), port}
+  end
+
+  defp origin(_url), do: nil
 end
