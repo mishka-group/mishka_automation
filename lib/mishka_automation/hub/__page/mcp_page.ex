@@ -23,7 +23,10 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   no extension or server offers any more is kept with `here?: false`. A built-in MCP holds the
   tools the site offers that its group holds (`MishkaAutomation.Hub.Catalog.site_tools/1` and
   `held/2`, one read of the outside servers), as the hub page's card counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
-  zeros on All sites).
+  on All sites each is nil: the numbers are per site, so the page asks to pick one).
+
+  `off?` is true for a built-in MCP the site turned off (`MishkaAutomation.Hub.Settings.group_off?/2`,
+  ADR 0028; nil site: All sites' own value): its page still opens, so it can be turned on again.
   """
 
   require Ash.Query
@@ -58,9 +61,10 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
           reads_only: boolean(),
           paused?: boolean(),
           closed?: boolean(),
+          off?: boolean(),
           tools: [tool()],
           listed: non_neg_integer() | nil,
-          numbers: Numbers.group_numbers()
+          numbers: Numbers.group_numbers() | %{keys: nil, people: nil, calls: nil}
         }
 
   @doc """
@@ -104,6 +108,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
       reads_only: group.reads_only,
       paused?: false,
       closed?: false,
+      off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id),
       tools: tools,
       listed: nil
     })
@@ -128,6 +133,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
            reads_only: mcp.reads_only,
            paused?: not is_nil(mcp.paused_at),
            closed?: closed?(mcp),
+           off?: false,
            tools: Enum.map(mcp.tools, &picked(&1, offered)),
            listed: mcp.listed
          })}
@@ -204,7 +210,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
 
   defp view(%{} = fields) do
     {:ok, numbers} = Numbers.by_group(fields.site_id, [fields.key])
-    Map.put(fields, :numbers, Map.fetch!(numbers, fields.key))
+    Map.put(fields, :numbers, Map.get(numbers, fields.key, %{keys: nil, people: nil, calls: nil}))
   end
 
   defp words(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)

@@ -78,7 +78,8 @@ defmodule MishkaAutomation.Hub.GroupNumbersTest do
              Numbers.by_group(ctx.site.id, ["read"], @now)
   end
 
-  test "it is two queries for one group or many; none on All sites or with no group", ctx do
+  test "it is two queries for one group or many; none, and no invented zeros, on All sites or with no group",
+       ctx do
     {{:ok, _one}, one} = queries(fn -> Numbers.by_group(ctx.site.id, ["read"], @now) end)
 
     {{:ok, _many}, many} =
@@ -86,8 +87,8 @@ defmodule MishkaAutomation.Hub.GroupNumbersTest do
 
     assert length(one) == 2 and length(many) == 2
 
-    assert {{:ok, %{"read" => %{keys: 0}}}, []} =
-             queries(fn -> Numbers.by_group(nil, ["read"], @now) end)
+    assert {{:ok, nothing}, []} = queries(fn -> Numbers.by_group(nil, ["read"], @now) end)
+    assert nothing == %{}
 
     assert {{:ok, %{}}, []} = queries(fn -> Numbers.by_group(ctx.site.id, [], @now) end)
   end

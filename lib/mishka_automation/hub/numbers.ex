@@ -198,12 +198,13 @@ defmodule MishkaAutomation.Hub.Numbers do
   The numbers of each tool group of `site_id` whose key is in `keys`, by key: its live keys and
   sign-ins (not revoked, not ended), the people they act as, and its calls today (the UTC day).
   Every key is in the answer, with zeros when nothing used it. Two queries for every key at once;
-  none with no key or no site.
+  none with no key. With no site (a master on All sites) the answer is empty: the numbers are per
+  site, so a page asks to pick one instead of drawing zeros.
   """
   @spec by_group(String.t() | nil, [String.t()], DateTime.t()) ::
           {:ok, %{String.t() => group_numbers()}} | {:error, term()}
   def by_group(site_id, keys, now \\ DateTime.utc_now())
-  def by_group(nil, keys, _now), do: {:ok, Map.new(keys, &{&1, none_of_group()})}
+  def by_group(nil, _keys, _now), do: {:ok, %{}}
   def by_group(_site_id, [], _now), do: {:ok, %{}}
 
   def by_group(site_id, keys, now) do
@@ -228,8 +229,6 @@ defmodule MishkaAutomation.Hub.Numbers do
        end)}
     end
   end
-
-  defp none_of_group, do: %{keys: 0, people: 0, calls: 0}
 
   defp open_unwritten(open, key, today) do
     case Map.fetch(open, key) do
