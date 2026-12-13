@@ -96,8 +96,10 @@ defmodule MishkaAutomation.Hub.Tool do
   """
 
   use GuardedStruct
+  use Gettext, backend: MishkaCmsCore.Gettext
+  import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.Caller
+  alias MishkaAutomation.Hub.{Caller, Strict}
 
   defmodule Options do
     @moduledoc """
@@ -106,7 +108,9 @@ defmodule MishkaAutomation.Hub.Tool do
     numbers from 0 to #{10_000} (a read still hands at most `MishkaAutomation.Hub.Call.limit/0`
     records and says how many were left out), `filter` an object or a list at most #{1024} KiB
     and #{32} levels deep, `sort` a list of at most #{20}, `after` and `before` texts up to #{2048} letters,
-    `result_type` a text up to #{64} letters or a small object, and `site` the site a master acts
+    `result_type` a text up to #{64} letters or a small object, `fields` a list of at most
+    #{100} names (a read's own check is `MishkaAutomation.Hub.Tool.arranged/2`: each a public
+    attribute of the resource), and `site` the site a master acts
     on (ADR 0027): a site's id (a UUID) or its host, nothing else; the door refuses it for anyone
     who is not a master (`MishkaAutomation.Hub.Call`). A record's `id` and a tool's `get_by` fields
     are the action's own, which Ash checks.
@@ -125,6 +129,7 @@ defmodule MishkaAutomation.Hub.Tool do
       field :after, String.t(), derives: "validate(optional=[string, max_len=2048])"
       field :before, String.t(), derives: "validate(optional=[string, max_len=2048])"
       field :result_type, term(), validator: {__MODULE__, :result_type}
+      field :fields, list(), derives: "validate(optional=[list, max_len=100])"
       field :site, String.t(), validator: {__MODULE__, :site}
     end
 
@@ -310,9 +315,14 @@ defmodule MishkaAutomation.Hub.Tool do
   client is told to send is exactly what a call takes: an action's inputs under `"input"`, a
   record to change by its `"id"`, and a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and
   `"result_type"`; a tool with `get_by` takes those fields beside `"input"` instead.
+
+  `fields`, the names a read's call sent (`arranged/2` checked them), make the query select only
+  those and the primary key, and the answer hold only them (`AshAi.Tools.execute/4`'s `select`);
+  a field the action's field policies forbid is left out of the answer, as Ash AI leaves out every
+  `%Ash.ForbiddenField{}`. Nil answers every public attribute.
   """
-  @spec ash_tool(t()) :: struct()
-  def ash_tool(%__MODULE__{} = tool),
+  @spec ash_tool(t(), [String.t()] | nil) :: struct()
+  def ash_tool(%__MODULE__{} = tool, fields \\ nil),
     do: %AshAi.Tool{
       name: :hub_tool,
       resource: tool.resource,
@@ -323,8 +333,30 @@ defmodule MishkaAutomation.Hub.Tool do
       arguments: [],
       identity: nil,
       get_by: if(tool.get_by == [], do: nil, else: tool.get_by),
-      read_action: read_action(tool)
+      read_action: read_action(tool),
+      select: selected(tool, fields)
     }
+
+  defp selected(_tool, nil), do: nil
+
+  defp selected(tool, fields) do
+    allowed = Map.new(field_names(tool), &{Atom.to_string(&1), &1})
+    Ash.Resource.Info.primary_key(tool.resource) ++ Enum.map(fields, &Map.fetch!(allowed, &1))
+  end
+
+  @doc """
+  The names a read of `tool` answers and takes in `fields`: the public attributes of its
+  resource, in their order. Empty for a tool that does not read, or of an outside server. No query.
+  """
+  @spec field_names(t()) :: [atom()]
+  def field_names(%__MODULE__{server_id: server_id}) when is_binary(server_id), do: []
+
+  def field_names(%__MODULE__{resource: resource, action: action}) do
+    case Ash.Resource.Info.action(resource, action) do
+      %{type: :read} -> resource |> Ash.Resource.Info.public_attributes() |> Enum.map(& &1.name)
+      _not_a_read -> []
+    end
+  end
 
   @doc """
   The action `caller` runs for `tool` (ADR 0027): a master its master twin when it has one, else
@@ -436,7 +468,8 @@ defmodule MishkaAutomation.Hub.Tool do
   @doc """
   The input schema `describe_tool` answers for `tool`: the Ash AI tool's
   (`AshAi.Tools.parameter_schema/2`) without the inputs the tool fixes, nor, for a master twin,
-  the site field the door fills; and for a master the `site` option (ADR 0027).
+  the site field the door fills; for a read the `fields` option with the names it takes
+  (`field_names/1`, #196); and for a master the `site` option (ADR 0027).
   """
   @spec schema(t()) :: map()
   def schema(%__MODULE__{input_schema: %{} = schema}), do: schema
@@ -450,7 +483,23 @@ defmodule MishkaAutomation.Hub.Tool do
 
     schema
     |> without(hidden(tool))
+    |> with_fields(tool)
     |> with_site(tool)
+  end
+
+  defp with_fields(schema, tool) do
+    case field_names(tool) do
+      [] ->
+        schema
+
+      names ->
+        put_in(schema, ["properties", "fields"], %{
+          "type" => "array",
+          "items" => %{"type" => "string", "enum" => Enum.map(names, &Atom.to_string/1)},
+          "description" =>
+            "The fields to answer, beside the id. Without it, every field. A field you may not read is left out."
+        })
+    end
   end
 
   defp without(schema, []), do: schema
@@ -509,7 +558,10 @@ defmodule MishkaAutomation.Hub.Tool do
     * an option of the wrong type or out of range (`MishkaAutomation.Hub.Tool.Options`: a
       `limit` or `offset` that is not a whole number from 0 to #{10_000}, a `filter` that is not
       an object or a list, or is too big or deep) answers `{:invalid, kind, sentence}`
-      (`MishkaAutomation.Hub.Strict.kind/2`).
+      (`MishkaAutomation.Hub.Strict.kind/2`);
+    * a read's `fields` that names anything but its public attributes (`field_names/1`) answers
+      `{:invalid, :value, sentence}`, the sentence naming what it does not take; a tool that does
+      not read takes no `fields`.
 
   A tool of an outside server takes `args` as they came. No query.
   """
@@ -534,7 +586,7 @@ defmodule MishkaAutomation.Hub.Tool do
       properties["properties"]
       |> Map.delete("input")
       |> names()
-      |> MapSet.union(MapSet.new(["_meta", "site"]))
+      |> MapSet.union(MapSet.new(["_meta", "site" | fields_option(tool)]))
 
     arranged =
       case {args["input"], MapSet.member?(own, "input")} do
@@ -544,8 +596,43 @@ defmodule MishkaAutomation.Hub.Tool do
         {_none, true} -> flattened(args, own, options)
       end
 
-    with {:ok, arranged} <- arranged, do: Options.check(arranged)
+    with {:ok, arranged} <- arranged,
+         {:ok, arranged} <- Options.check(arranged),
+         do: fielded(tool, arranged)
   end
+
+  defp fields_option(tool) do
+    case field_names(tool) do
+      [] -> []
+      _names -> ["fields"]
+    end
+  end
+
+  defp fielded(_tool, %{"fields" => nil} = arranged), do: {:ok, Map.delete(arranged, "fields")}
+
+  defp fielded(tool, %{"fields" => fields} = arranged) do
+    allowed = tool |> field_names() |> Enum.map(&Atom.to_string/1)
+
+    case Enum.reject(fields, &(is_binary(&1) and &1 in allowed)) do
+      [] -> {:ok, Map.put(arranged, "fields", Enum.uniq(fields))}
+      unknown -> {:invalid, :value, unknown_fields(unknown)}
+    end
+  end
+
+  defp fielded(_tool, arranged), do: {:ok, arranged}
+
+  defp unknown_fields(unknown),
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "fields names {$unknown}, which this tool does not answer. describe_tool lists the fields it takes."
+        ),
+        unknown: unknown |> Enum.map(&field_word/1) |> Strict.names()
+      )
+
+  defp field_word(name) when is_binary(name), do: name
+  defp field_word(_not_a_name), do: "a value that is not a name"
 
   defp names(%{} = properties), do: properties |> Map.keys() |> MapSet.new()
   defp names(_none), do: MapSet.new()

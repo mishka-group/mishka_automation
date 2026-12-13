@@ -62,7 +62,8 @@ defmodule MishkaAutomation.Hub.Call do
     7. **The action** runs as the Ash AI tool `describe_tool` described
        (`MishkaAutomation.Hub.Tool.ash_tool/1`, `AshAi.Tools.execute/4`), so a call takes exactly
        the arguments its schema names: the inputs under `"input"`, a record to change by its
-       `"id"`, a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and `"result_type"`. A client
+       `"id"`, a read's `"filter"`, `"sort"`, `"limit"`, `"offset"`, `"result_type"` and
+       `"fields"` (the fields to answer beside the id, #196, `MishkaAutomation.Hub.Tool.ash_tool/2`). A client
        may also send the tool's own arguments at the top level (`MishkaAutomation.Hub.Tool.arranged/2`
        puts them under `"input"` before the checks see them, and keeps a tool's own argument named
        `input`); a key the tool does not take fails with a sentence that names the keys sent and
@@ -593,7 +594,8 @@ defmodule MishkaAutomation.Hub.Call do
   end
 
   defp run_action(caller, tool, args, site_id, approved?) do
-    {tenant, sited} = Tool.on_site(tool, site_id, tool |> Tool.args(args) |> Map.delete("site"))
+    {tenant, sited} =
+      Tool.on_site(tool, site_id, tool |> Tool.args(args) |> Map.drop(["site", "fields"]))
 
     context = %{
       actor: actor(caller, tenant),
@@ -604,7 +606,7 @@ defmodule MishkaAutomation.Hub.Call do
     action = Ash.Resource.Info.action(tool.resource, tool.action)
 
     tool
-    |> Tool.ash_tool()
+    |> Tool.ash_tool(args["fields"])
     |> AshAi.Tools.execute(bounded(action, sited), context)
     |> decoded()
     |> shaped(action, tool, args)

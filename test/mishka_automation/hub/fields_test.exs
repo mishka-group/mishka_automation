@@ -1,0 +1,117 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.FieldsTest do
+  @moduledoc """
+  A read tool answers only the fields a call names in `fields`, and the id (#196): its query
+  selects no other column, a field its policies forbid is left out, a name it does not take is
+  refused by name and runs nothing, and a tool that does not read takes no `fields`.
+  """
+  # The test's tools are plugins on global events, and the built catalogue is the node's.
+  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.HubToolCase
+
+  alias MishkaAutomation.Hub.{Catalog, Tool}
+  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubOperations, HubTools}
+  alias MishkaAutomation.Test.HubLedger.Entry
+  alias MishkaCmsCore.Agent.{Actions, Operation}
+
+  @moduletag :capture_log
+  @read "hub_ledger:entry:read"
+
+  setup do
+    :ok = plug_in(Actions.event(), HubLedgerActions)
+    :ok = plug_in(Operation.event(), HubOperations)
+    :ok = plug_in("hub:tools", HubTools)
+    people = people!(["admin:dashboard:automation:*"])
+
+    entry =
+      Ash.Seed.seed!(Entry, %{
+        site_id: people.site.id,
+        title: "Kept",
+        status: "draft",
+        note: "for masters"
+      })
+
+    Map.put(people, :entry, entry)
+  end
+
+  defp hub(user, site), do: caller(user, site.id, group: "dev", read_only: false)
+
+  test "a read answers the named fields and the id; a forbidden field is left out", ctx do
+    args = %{"fields" => ["title", "note"]}
+
+    assert %{"records" => [record]} =
+             ctx.admin |> hub(ctx.site) |> call_tool(@read, args) |> assert_allowed()
+
+    assert record == %{"id" => ctx.entry.id, "title" => "Kept"}
+
+    assert %{"records" => [record]} =
+             ctx.master |> hub(ctx.site) |> call_tool(@read, args) |> assert_allowed()
+
+    assert record == %{"id" => ctx.entry.id, "title" => "Kept", "note" => "for masters"}
+
+    assert %{"records" => [whole]} =
+             ctx.admin |> hub(ctx.site) |> call_tool(@read, %{}) |> assert_allowed()
+
+    assert %{"status" => "draft", "site_id" => _} = whole
+    refute Map.has_key?(whole, "note")
+  end
+
+  test "the query selects only the named columns and the id", ctx do
+    caller = caller(ctx.admin, ctx.site.id, group: "all", read_only: false)
+    create_project!([name: "Selected"], actor: ctx.admin, tenant: ctx.site.id)
+    me = self()
+    handler = "fields-test-#{inspect(me)}"
+
+    :ok =
+      :telemetry.attach(
+        handler,
+        Application.fetch_env!(:mishka_cms_core, :repo).config()[:telemetry_prefix] ++ [:query],
+        fn _event, _measurements, %{source: source, query: query}, _config ->
+          if source == "mishka_automation_projects", do: send(me, {:selected, query})
+        end,
+        nil
+      )
+
+    on_exit(fn -> :telemetry.detach(handler) end)
+
+    assert %{"records" => [%{"name" => "Selected"} = record]} =
+             caller
+             |> call_tool("hub_test:project:read", %{"fields" => ["name"]})
+             |> assert_allowed()
+
+    assert record |> Map.keys() |> Enum.sort() == ["id", "name"]
+    assert_receive {:selected, sql}
+    refute sql =~ "description"
+    refute sql =~ "inserted_at"
+  end
+
+  test "a name the read does not take is refused by name and nothing runs", ctx do
+    assert {:refused, {:invalid, sentence}} =
+             ctx.admin
+             |> hub(ctx.site)
+             |> call_tool(@read, %{"fields" => ["title", "password"]})
+
+    assert sentence =~ "password"
+    refute sentence =~ "title"
+
+    assert {:refused, {:invalid, _sentence}} =
+             ctx.admin |> hub(ctx.site) |> call_tool(@read, %{"fields" => "title"})
+  end
+
+  test "describe_tool offers fields on a read with its names, and a change takes none", ctx do
+    caller = hub(ctx.admin, ctx.site)
+    [read] = for %{name: @read} = tool <- Catalog.for(caller, "dev"), do: tool
+
+    assert %{"properties" => %{"fields" => %{"items" => %{"enum" => names}}}} = Tool.schema(read)
+    assert "title" in names and "note" in names
+
+    [create] = for %{name: "hub_ledger:entry:create"} = tool <- Catalog.tools(), do: tool
+    refute Map.has_key?(Tool.schema(create)["properties"], "fields")
+
+    assert {:beside, ["fields"]} =
+             Tool.arranged(create, %{"input" => %{"title" => "x"}, "fields" => ["title"]})
+  end
+end
