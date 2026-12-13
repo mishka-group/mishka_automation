@@ -101,6 +101,16 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              |> Enum.flat_map(&Map.get(&1, :items, [&1]))
              |> Enum.find(&(&1.key == "automation"))
 
+    keys =
+      menu.main
+      |> Enum.flat_map(&Map.get(&1, :items, [&1]))
+      |> Enum.find(&(&1.key == "automation"))
+      |> Map.fetch!(:children)
+      |> Enum.map(& &1.key)
+
+    hub = Enum.find_index(keys, &(&1 == "automation.hub"))
+    assert hub == Enum.find_index(keys, &(&1 == "automation.trust")) + 1
+
     assert MishkaCmsCore.Sidebar.menu(admin, "/admin/dashboard/automation/runs").trail ==
              ["automation", "automation.workflows", "automation.runs"]
 

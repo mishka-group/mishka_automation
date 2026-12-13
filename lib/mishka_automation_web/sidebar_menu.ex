@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
   (`automation.workflows`, with the number of the site's workflows that are not archived,
   `MishkaAutomation.Resources.Notifiers.CountWorkflows`) with Runs and Templates under it, Decisions (with the number of cards waiting, `MishkaCmsCore.Sidebar.Counts`), Trust
   and budgets, People, Projects and Settings, last. The MCP hub (`automation.hub`, gated by the hub
-  area) is its own entry after the Library, since it opens the whole CMS to agents, and One client of the hub (`automation.hub.client`) keeps it marked. Each is gated by its own area and, but for Settings,
+  area) is its own entry after Autonomy levels, since it opens the whole CMS to agents, and One client of the hub (`automation.hub.client`) keeps it marked. Each is gated by its own area and, but for Settings,
   the workflow area too; One workflow, One run, One step type and One person are `nav: false` pages that
   keep Workflows, Runs, Workflows and People marked, and a Connection, a Model provider and a Plugin keep
   Settings marked. The core never names this extension, so removing it removes the entry and
@@ -173,7 +173,7 @@ defmodule MishkaAutomationWeb.SidebarMenu do
              path: "/admin/dashboard/automation/hub",
              module: MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index,
              parent: "automation",
-             order: 37,
+             order: 45,
              permissions: @hub_area
            },
            %{
