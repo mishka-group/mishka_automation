@@ -189,6 +189,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
           max_length 40
 
           ui do
+            span 2
             label fn -> dgettext("mishka_gervaz", "Name") end
             placeholder fn -> dgettext("mishka_gervaz", "GitHub") end
 

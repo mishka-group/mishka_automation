@@ -387,7 +387,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       title={gettext("Edit \"{$name}\"", name: @server.name)}
       sub={gettext("Saving reads its tools again. An empty key keeps the one it has.")}
       request_close={Windows.ask_close("hub-server-window")}
-      class="sm:w-[min(680px,calc(100vw-48px))]"
+      class="sm:w-[min(820px,calc(100vw-48px))]"
     >
       <.live_component
         module={MishkaGervaz.Form.Web.Live}

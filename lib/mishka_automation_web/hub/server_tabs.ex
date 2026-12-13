@@ -161,43 +161,65 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   def banner(%{server: %{health: health, removed_at: nil}} = assigns)
       when health in [:slow, :unreachable] do
     ~H"""
-    <div
+    <section
       class={[
-        "flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3",
+        "mk-in flex flex-wrap items-center gap-3 rounded-2xl border px-[18px] py-3.5",
         banner_class(@server.health)
       ]}
       role="status"
       data-testid="hub-server-banner"
       data-tone={@server.health}
     >
-      <span class="min-w-0 text-[12.5px] font-semibold">{banner_text(@server)}</span>
+      <span class={[
+        "flex h-9 w-9 flex-none items-center justify-center rounded-[11px]",
+        banner_tile(@server.health)
+      ]}>
+        <Components.glyph name={banner_icon(@server.health)} size={18} />
+      </span>
+      <div class="min-w-0 flex-[1_1_380px]">
+        <div class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {banner_title(@server.health)}
+        </div>
+        <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
+          {banner_text(@server)}
+        </div>
+      </div>
       <Components.action_button
         phx-click={JS.push("head_check")}
         phx-disable-with={gettext("Checking…")}
+        class="h-10!"
         data-testid="hub-server-try-again"
       >
         {gettext("Try again now")}
       </Components.action_button>
-    </div>
+    </section>
     """
   end
 
   def banner(assigns), do: ~H""
 
-  defp banner_class(:slow), do: "border-[#f3dfb5] bg-[#fdf5e6] text-[#9a6412]"
-  defp banner_class(_unreachable), do: "border-[#f1ccd5] bg-[#fbeef1] text-[#a23a52]"
+  defp banner_class(:slow), do: "border-[#f0e1b8] bg-[#fffdf6]"
+  defp banner_class(_unreachable), do: "border-[#f0d5dc] bg-[#fdf4f6]"
+
+  defp banner_tile(:slow), do: "bg-[#fbf0e3] text-[#8a5a00]"
+  defp banner_tile(_unreachable), do: "bg-[#fbe3e8] text-[#a23a52]"
+
+  defp banner_icon(:slow), do: "clock"
+  defp banner_icon(_unreachable), do: "warn"
+
+  defp banner_title(:slow), do: gettext("It answers slowly")
+  defp banner_title(_unreachable), do: gettext("It does not answer")
 
   defp banner_text(%{health: :slow, last_ms: ms}) when is_integer(ms),
-    do:
-      gettext("It answers slowly: its last answer took {$ms} ms. Calls still go through.", ms: ms)
+    do: gettext("Its last answer took {$ms} ms. Calls still go through.", ms: ms)
 
   defp banner_text(%{health: :slow}),
-    do: gettext("It answers slowly. Calls still go through.")
+    do: gettext("Calls still go through.")
 
   defp banner_text(%{failures: failures}),
     do:
       gettext(
-        "It does not answer: {$count} checks in a row failed. Its tools wait until it answers again.",
+        "{$count} checks in a row failed. Its tools wait until it answers again.",
         count: failures
       )
 

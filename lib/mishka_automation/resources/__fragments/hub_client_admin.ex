@@ -160,6 +160,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       groups do
         group :key do
           fields [:site_id, :name, :user_id, :group, :read_only, :ends_in_days, :calls_a_minute]
+
+          ui do
+            columns 2
+          end
         end
       end
 
@@ -173,6 +177,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           show_on :create
 
           ui do
+            span 2
             label &SiteField.label/0
           end
         end
@@ -223,12 +228,14 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           options &MishkaAutomation.Hub.Page.Facts.group_options/0
 
           ui do
+            span 2
             label fn -> dgettext("mishka_gervaz", "Tool group") end
           end
         end
 
         field :read_only, :toggle do
           ui do
+            span 2
             label fn -> dgettext("mishka_gervaz", "Read only") end
 
             description fn ->

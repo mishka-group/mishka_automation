@@ -509,7 +509,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         )
       }
       request_close={Windows.ask_close("hub-server-window")}
-      class="sm:w-[min(680px,calc(100vw-48px))]"
+      class="sm:w-[min(820px,calc(100vw-48px))]"
     >
       <.live_component
         module={MishkaGervaz.Form.Web.Live}
