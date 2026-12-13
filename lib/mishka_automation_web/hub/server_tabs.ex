@@ -9,19 +9,27 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   `record` and `%{actor:, site_id:, record:, sign_ins:}` as its context (`sign_ins`, how many
   people signed in there, for a server where each person signs in):
 
-    * `overview/1`: its health, its last answer or error, and what it is (kind, address, sign-in,
-      tool names, group, protocol, who added it);
+    * `overview/1`: an amber banner while it answers slowly and a rose one while it does not, each
+      with Try again now (the head's Check now); its four numbers of the day (Tools, Calls today,
+      Usual wait, Asked a person, `MishkaAutomation.Hub.Numbers.of/2` with `server:`, one
+      aggregate read, handed in the context's `numbers`); its last error, and what it is (kind,
+      address, sign-in, tool names, group, protocol, who added it);
     * `tools/1`: each tool it listed, by its name on the hub, whether it only reads and what it
       may do on this site (alone, ask first, never), each linked to its page in the Library, where
       the site changes it;
-    * `sign_ins/1`: for a server where each person signs in, whether the reader is signed in and
-      how many people are;
+    * `sign_ins/1`: for a server where each person signs in, whether the reader is signed in, how
+      many people are, and each person's sign-in (`MishkaAutomation.HubSignIn`'s gervaz table, live)
+      with End the sign-in, which asks first;
+    * `key/1`: for a server with one shared key, where the key starts and the header it goes in;
+      Rotate the key at the top gives it a new one;
     * `calls/1`: its calls, the hub's call log kept to its tools, live;
     * `safety/1`: its limits and its circuit breaker, in words.
 
   ## Test ids
 
-  `hub-server-overview`, `hub-server-facts`, `hub-server-error`, `hub-server-tools`,
+  `hub-server-overview`, `hub-server-banner` (with `data-tone`), `hub-server-try-again`,
+  `hub-server-number-<tools|calls|wait|asked>`, `hub-server-facts`, `hub-server-error`,
+  `hub-server-key`, `hub-server-tools`,
   `hub-server-tool` (with `data-policy`), `hub-server-sign-ins`, `hub-server-calls`,
   `hub-server-safety`.
   """
@@ -30,35 +38,47 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Servers
-  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.{HubCall, HubSignIn}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.ServerCells
+  alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
   @doc "The Overview tab."
   def overview(assigns) do
     server = assigns.record
-    assigns = assign(assigns, :facts, facts(server))
+    numbers = assigns.context[:numbers]
+
+    assigns =
+      assigns
+      |> assign(:facts, facts(server))
+      |> assign(:numbers, (numbers && numbers.ok? && numbers.result) || nil)
 
     ~H"""
     <div class="flex flex-col gap-4" data-testid="hub-server-overview">
+      <.banner :if={is_nil(@record.removed_at)} server={@record} />
       <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2">
         <Components.stat_tile
-          label={gettext("Health")}
-          value={ServerCells.health_text(@record.health)}
-          tone={tone(@record.health)}
-        />
-        <Components.stat_tile label={gettext("Tools")} value={length(@record.tools || [])} />
-        <Components.stat_tile
-          label={gettext("Last answer")}
-          value={(@record.last_ms && gettext("{$ms} ms", ms: @record.last_ms)) || "—"}
+          label={gettext("Tools")}
+          value={length(@record.tools || [])}
+          testid="hub-server-number-tools"
         />
         <Components.stat_tile
-          label={gettext("Failures in a row")}
-          value={@record.failures}
-          tone={(@record.failures > 0 && :bad) || nil}
+          label={gettext("Calls today")}
+          value={(@numbers && @numbers.calls) || "—"}
+          testid="hub-server-number-calls"
+        />
+        <Components.stat_tile
+          label={gettext("Usual wait")}
+          value={wait_text(@numbers)}
+          testid="hub-server-number-wait"
+        />
+        <Components.stat_tile
+          label={gettext("Asked a person")}
+          value={(@numbers && @numbers.asked) || "—"}
+          testid="hub-server-number-asked"
         />
       </div>
       <Components.drawer_note :if={@record.last_error} tone={:danger} testid="hub-server-error">
@@ -78,6 +98,55 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     </div>
     """
   end
+
+  attr(:server, :map, required: true)
+
+  # Amber while the server answers slowly, rose while it does not answer; each with Try again now,
+  # the head's Check now.
+  defp banner(%{server: %{health: health}} = assigns) when health in [:slow, :unreachable] do
+    ~H"""
+    <div
+      class={[
+        "flex flex-wrap items-center justify-between gap-3 rounded-2xl border px-4 py-3",
+        banner_class(@server.health)
+      ]}
+      role="status"
+      data-testid="hub-server-banner"
+      data-tone={@server.health}
+    >
+      <span class="min-w-0 text-[12.5px] font-semibold">{banner_text(@server)}</span>
+      <Components.action_button
+        phx-click={JS.push("head_check")}
+        phx-disable-with={gettext("Checking…")}
+        data-testid="hub-server-try-again"
+      >
+        {gettext("Try again now")}
+      </Components.action_button>
+    </div>
+    """
+  end
+
+  defp banner(assigns), do: ~H""
+
+  defp banner_class(:slow), do: "border-[#f3dfb5] bg-[#fdf5e6] text-[#9a6412]"
+  defp banner_class(_unreachable), do: "border-[#f1ccd5] bg-[#fbeef1] text-[#a23a52]"
+
+  defp banner_text(%{health: :slow, last_ms: ms}) when is_integer(ms),
+    do:
+      gettext("It answers slowly: its last answer took {$ms} ms. Calls still go through.", ms: ms)
+
+  defp banner_text(%{health: :slow}),
+    do: gettext("It answers slowly. Calls still go through.")
+
+  defp banner_text(%{failures: failures}),
+    do:
+      gettext(
+        "It does not answer: {$count} checks in a row failed. Its tools wait until it answers again.",
+        count: failures
+      )
+
+  defp wait_text(%{usual_ms: ms}) when is_integer(ms), do: gettext("{$ms} ms", ms: ms)
+  defp wait_text(_numbers), do: "—"
 
   defp facts(server) do
     [
@@ -190,6 +259,32 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
           gettext("You are not signed in here. Press Sign in at the top.")}
       </Components.drawer_note>
       <Components.drawer_rows rows={[{gettext("People signed in"), to_string(@count)}]} />
+      <.live_component
+        module={MishkaGervaz.Table.Web.Live}
+        id="hub-server-sign-ins-table"
+        resource={HubSignIn}
+        current_user={@context.actor}
+        fixed_filters={%{server: @record.id}}
+      />
+    </section>
+    """
+  end
+
+  @doc "The Key tab of a server that signs every call in with one shared key."
+  def key(assigns) do
+    ~H"""
+    <section class={[card(), "flex flex-col gap-4 p-5"]} data-testid="hub-server-key">
+      <Components.drawer_section title={gettext("One key for every call")}>
+        <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
+          {gettext(
+            "Every call to this server signs in with the same key, sealed on the hub. Rotate the key at the top gives it a new one; the old key stops when it is saved."
+          )}
+        </p>
+      </Components.drawer_section>
+      <Components.drawer_rows rows={[
+        {gettext("Key starts"), (@record.key_hint && @record.key_hint <> "…") || "—"},
+        {gettext("Sent in"), @record.key_header || "Authorization"}
+      ]} />
     </section>
     """
   end
@@ -264,11 +359,6 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     </section>
     """
   end
-
-  defp tone(:healthy), do: :ok
-  defp tone(:unreachable), do: :bad
-  defp tone(:paused), do: :mute
-  defp tone(_other), do: :warn
 
   defp day(%DateTime{} = at), do: Calendar.strftime(at, "%-d %b %Y, %H:%M UTC")
   defp day(_none), do: "—"

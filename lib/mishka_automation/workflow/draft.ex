@@ -1108,7 +1108,7 @@ defmodule MishkaAutomation.Workflow.Draft do
   def definition(draft, site_id \\ nil, opts \\ []) do
     draft = tried(draft, opts[:step_retries])
 
-    case {compile(draft, site_id), starts_errors(draft, site_id)} do
+    case {compile(draft, site_id), starts_errors(draft, site_id) ++ gone_tools(draft, site_id)} do
       {{:ok, attrs}, []} ->
         built(Definition.builder(attrs), attrs)
 
@@ -1169,6 +1169,45 @@ defmodule MishkaAutomation.Workflow.Draft do
         []
     end
   end
+
+  # A step that calls a tool of an outside server the site no longer has (removed, or its tool
+  # gone), said on the step: published, it would fail at every run (#66). One read of the site's
+  # servers, and only when a step calls one.
+  defp gone_tools(_draft, nil), do: []
+
+  defp gone_tools(draft, site_id) do
+    calls =
+      for step <- raw_steps(draft),
+          is_map(step),
+          step = Shapes.to_data(step),
+          step["type"] == "cms.tool_call",
+          "outside:" <> _rest = tool <- [get_in(step, ["settings", "tool"])],
+          do: {step, tool}
+
+    known = outside_tools(calls, site_id)
+
+    for {step, tool} <- calls, not MapSet.member?(known, tool) do
+      :steps
+      |> error(
+        plain(
+          "default",
+          gettext_noop(
+            "The step calls {$tool}, a tool of an outside server this site no longer has. Pick another tool or add the server again."
+          ),
+          tool: tool
+        ),
+        step: step["id"],
+        group: step["group"]
+      )
+      |> found()
+      |> hd()
+    end
+  end
+
+  defp outside_tools([], _site_id), do: MapSet.new()
+
+  defp outside_tools(_calls, site_id),
+    do: site_id |> MishkaAutomation.Hub.Servers.library() |> MapSet.new(& &1.name)
 
   defp raw_triggers(%__MODULE__{triggers: triggers}) when is_list(triggers), do: triggers
   defp raw_triggers(%{"triggers" => triggers}) when is_list(triggers), do: triggers

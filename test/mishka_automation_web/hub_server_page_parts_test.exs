@@ -1,0 +1,143 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubServerPagePartsTest do
+  @moduledoc """
+  One outside server's page (#66): each person's sign-in with End the sign-in, the Key tab of a
+  shared-key server with its own Rotate the key window, the slow and unreachable banners with Try
+  again now, the four numbers of the day, and Undo after Pause; for a site admin and a master.
+  """
+  use MishkaAutomation.Test.HubPageCase
+
+  alias MishkaAutomation.{HubCall, HubServer, HubSignIn}
+
+  defp server!(ctx, attrs) do
+    Ash.Seed.seed!(
+      HubServer,
+      Map.merge(
+        %{
+          site_id: ctx.site.id,
+          name: "Tracker #{System.unique_integer([:positive])}",
+          url: "https://tracker.example.com/mcp",
+          auth: "oauth",
+          prefix: "tracker#{System.unique_integer([:positive])}",
+          health: :healthy,
+          tools: [%{"name" => "list"}, %{"name" => "close"}]
+        },
+        attrs
+      )
+    )
+  end
+
+  test "the Sign-ins tab lists each person's sign-in, and End the sign-in asks first", ctx do
+    server = server!(ctx, %{})
+
+    sign_in =
+      Ash.Seed.seed!(HubSignIn, %{
+        site_id: ctx.site.id,
+        server_id: server.id,
+        user_id: ctx.site_admin.id,
+        sealed_token: "sealed"
+      })
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_hub(conn, :server, server, tab: "sign_ins")
+      render_async(view)
+      assert has_element?(view, ~s([data-testid=hub-sign-in-row][data-id="#{sign_in.id}"]))
+    end
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server, tab: "sign_ins")
+    render_async(view)
+    view |> element("[data-testid=hub-sign-in-end]") |> render_click()
+    assert has_element?(view, "#admin-question", "cannot be undone")
+    render_submit(view, "question_confirm", %{})
+
+    assert Ash.read!(HubSignIn, tenant: ctx.site.id, authorize?: false) == []
+    refute has_element?(view, ~s([data-testid=hub-sign-in-row][data-id="#{sign_in.id}"]))
+  end
+
+  test "a shared-key server has a Key tab, and Rotate the key opens its own window", ctx do
+    server = server!(ctx, %{auth: "key", key_hint: "sk-old"})
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+
+    assert has_element?(view, "[data-testid=hub-server] a", "Key")
+    refute has_element?(view, "[data-testid=hub-server] a", "Sign-ins")
+
+    view |> element("[data-testid=hub-server-head-rotate_key]") |> render_click()
+    assert has_element?(view, "#hub-server-key-window")
+    assert has_element?(view, "#hub-server-key-window input[type=password]")
+  end
+
+  test "a slow server says so in amber and an unreachable one in rose, each with Try again now",
+       ctx do
+    slow = server!(ctx, %{health: :slow, last_ms: 4200})
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, slow)
+    assert has_element?(view, "[data-testid=hub-server-banner][data-tone=slow]")
+    assert has_element?(view, "[data-testid=hub-server-try-again]")
+
+    down = server!(ctx, %{health: :unreachable, failures: 3, last_error: "It did not answer."})
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, down)
+    assert has_element?(view, "[data-testid=hub-server-banner][data-tone=unreachable]")
+
+    assert has_element?(
+             view,
+             "[data-testid=hub-server-head-check][phx-disable-with]"
+           )
+
+    healthy = server!(ctx, %{})
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, healthy)
+    refute has_element?(view, "[data-testid=hub-server-banner]")
+  end
+
+  test "the Overview's four numbers come from the server's calls of the day", ctx do
+    server = server!(ctx, %{})
+
+    for {outcome, ms, card} <- [
+          {:ok, 100, nil},
+          {:ok, 300, nil},
+          {:asked, 50, Ecto.UUID.generate()}
+        ] do
+      Ash.Seed.seed!(HubCall, %{
+        site_id: ctx.site.id,
+        group: "all",
+        tool: "outside:" <> server.prefix <> ":list",
+        outcome: outcome,
+        ms: ms,
+        card_id: card
+      })
+    end
+
+    Ash.Seed.seed!(HubCall, %{
+      site_id: ctx.site.id,
+      group: "all",
+      tool: "blog:blog_post:read",
+      outcome: :ok,
+      ms: 9000
+    })
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+    render_async(view)
+
+    assert has_element?(view, "[data-testid=hub-server-number-tools]", "2")
+    assert has_element?(view, "[data-testid=hub-server-number-calls]", "3")
+    assert has_element?(view, "[data-testid=hub-server-number-wait]", "150")
+    assert has_element?(view, "[data-testid=hub-server-number-asked]", "1")
+  end
+
+  test "Pause has Undo, which lets it run again", ctx do
+    server = server!(ctx, %{})
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+
+    view |> element("[data-testid=hub-server-head-pause]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "Maintenance"})
+
+    assert Ash.get!(HubServer, server.id, tenant: ctx.site.id, authorize?: false).health ==
+             :paused
+
+    view |> element("[data-role=gervaz-toast-undo]") |> render_click()
+
+    refute Ash.get!(HubServer, server.id, tenant: ctx.site.id, authorize?: false).health ==
+             :paused
+  end
+end

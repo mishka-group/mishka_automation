@@ -44,22 +44,26 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.Servers
+  alias MishkaAutomation.Hub.{Numbers, Servers}
+  alias MishkaAutomation.Hub.Page.ServerKeyForm
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.ServerCells
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, RecordPage, Windows}
+  alias MishkaAutomationWeb.Hub.{Actions, ServerCells}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
+  alias Phoenix.LiveView.AsyncResult
 
   @page MishkaAutomation.Events.hub_server_page()
   @window "hub-server-window"
+  @key_window "hub-server-key-window"
 
   @impl true
   def mount(%{"id" => id}, _session, socket) do
     new_socket =
       socket
       |> assign(page_title: gettext("Outside server"), id: id, params: %{})
-      |> assign(editing?: false, form_round: 0)
+      |> assign(editing?: false, rotating_key?: false, form_round: 0)
+      |> assign(numbers: AsyncResult.loading())
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
@@ -88,6 +92,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
         |> assign(server: server, page_title: server.name, context: context)
         |> assign(tabs: PageParts.all(@page, :tab, context))
         |> assign(header_parts: PageParts.all(@page, :header_action, context))
+        |> read_numbers()
 
       _not_here ->
         assign(socket, server: nil, tabs: [], header_parts: [], context: %{})
@@ -95,6 +100,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   end
 
   defp reload(socket), do: load(socket)
+
+  # The Overview's numbers of the day, from the call log of this server's tools: one aggregate read.
+  defp read_numbers(%{assigns: %{server: server}} = socket) do
+    case connected?(socket) do
+      true ->
+        Panel.read(socket, :numbers, fn -> Numbers.of(server.site_id, server: server.prefix) end)
+
+      false ->
+        socket
+    end
+  end
 
   defp read(%{site_id: nil} = user, id),
     do: Ash.get(HubServer, id, action: :master_get, actor: user, load: [site: [:name]])
@@ -139,9 +155,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
     {:noreply, new_socket}
   end
 
-  def handle_event("hub_do_pause", params, %{assigns: %{server: %HubServer{}}} = socket),
+  def handle_event("hub_do_pause", params, %{assigns: %{server: %HubServer{} = server}} = socket),
     do:
-      {:noreply, act(socket, :pause, %{why: trimmed(params["reason"])}, gettext("It is paused."))}
+      {:noreply,
+       act(socket, :pause, %{why: trimmed(params["reason"])}, gettext("It is paused."),
+         undo: {:hub_resume, server.id}
+       )}
+
+  def handle_event("hub_ask_end_sign_in", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Actions.ask_end_sign_in(socket, id, "hub_do_end_sign_in", %{"id" => id})}
+
+  def handle_event("hub_do_end_sign_in", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, socket |> Actions.end_sign_in(id) |> load()}
 
   def handle_event(
         "hub_do_remove",
@@ -159,7 +184,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  defp act(socket, action, args, done) do
+  defp act(socket, action, args, done, toast \\ []) do
     server = socket.assigns.server
     user = socket.assigns.current_user
 
@@ -170,7 +195,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
 
     case result do
       {:ok, _changed} ->
-        socket |> load() |> Toast.push(:ok, done)
+        socket |> load() |> Toast.push(:ok, done, toast)
 
       {:error, _error} ->
         Toast.push(socket, :error, gettext("It could not be done. Say why, then try again."))
@@ -200,6 +225,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
       |> assign(:editing?, false)
       |> load()
       |> Toast.push(:ok, gettext("Saved. The hub reads its tools again."))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:hub_resume, id}}, %{assigns: %{server: %{id: id}}} = socket),
+    do: {:noreply, act(socket, :resume, %{}, gettext("It runs again."))}
+
+  def handle_info({:form_saved, :create, %ServerKeyForm{}}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@key_window)
+      |> assign(:rotating_key?, false)
+      |> load()
+      |> Toast.push(:ok, gettext("It has a new key. The old one stopped."))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, ServerKeyForm}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@key_window)
+      |> assign(:rotating_key?, false)
 
     {:noreply, new_socket}
   end
@@ -293,6 +341,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
             variant={(part.tone == :danger && :danger) || :secondary}
             icon={part.icon}
             phx-click={"head_" <> part.key}
+            phx-disable-with={busy_text(part.key)}
             data-testid={"hub-server-head-" <> part.key}
           >
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
@@ -303,11 +352,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
           part={@tab}
           id={"hub-server-tab-" <> @tab.key}
           record={@server}
-          context={@context}
+          context={Map.put(@context, :numbers, @numbers)}
         />
       </RecordPage.frame>
 
       <.server_window :if={@editing?} round={@form_round} user={@current_user} server={@server} />
+      <.key_window :if={@rotating_key?} round={@form_round} user={@current_user} server={@server} />
 
       <Ask.window question={@question} />
       <Toast.toasts toasts={@gervaz_toasts} ui={UIAdapter} />
@@ -355,6 +405,57 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
           data-testid="hub-server-save"
         >
           {gettext("Save the server")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
+  # What a head button says while the server is asked.
+  defp busy_text("check"), do: gettext("Checking…")
+  defp busy_text("refresh"), do: gettext("Reading its tools…")
+  defp busy_text(_key), do: nil
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:server, :map, required: true)
+
+  defp key_window(assigns) do
+    assigns =
+      assigns
+      |> assign(:form_id, "hub-server-key-form-#{assigns.round}")
+      |> assign(:resource, ServerKeyForm)
+
+    ~H"""
+    <UIAdapter.window
+      id="hub-server-key-window"
+      icon="key"
+      title={gettext("Rotate the key of \"{$name}\"", name: @server.name)}
+      sub={gettext("Paste the new key the server gave you. The old key stops when you save.")}
+      request_close={Windows.ask_close("hub-server-key-window")}
+      class="sm:w-[min(560px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        defaults={%{server_id: @server.id}}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto"></span>
+        <Components.action_button phx-click={Windows.ask_close("hub-server-key-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="hub-server-key-save"
+        >
+          {gettext("Save the new key")}
         </Components.action_button>
       </:footer>
     </UIAdapter.window>

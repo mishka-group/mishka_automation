@@ -209,6 +209,15 @@ defmodule MishkaAutomationWeb.Hub.Actions do
         count: length(server.tools)
       )
 
+  @doc "The window that gives the page's server a new shared key (`MishkaAutomation.Hub.Page.ServerKeyForm`)."
+  @spec rotate_server_key(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def rotate_server_key(socket, _params) do
+    socket
+    |> assign(:rotating_key?, true)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open("hub-server-key-window")
+  end
+
   @doc "The window that changes the page's server."
   @spec edit_server(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def edit_server(socket, _params) do

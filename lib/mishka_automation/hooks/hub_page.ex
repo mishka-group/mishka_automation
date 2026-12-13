@@ -27,11 +27,13 @@ defmodule MishkaAutomation.Hooks.HubPage do
   `MishkaAutomation.Events.hub_server_page/0`, #183, #66):
 
     * `:tab`: `overview` (10), `tools` (20, each tool with its policy on the site), `sign_ins` (30,
-      a server where each person signs in), `calls` (40) and `safety` (50, its limits and the
-      breaker), each given the server as `record` and `%{actor:, site_id:, record:}`;
+      a server where each person signs in, each with End the sign-in) or `key` (30, "Key", a
+      shared-key server), `calls` (40) and `safety` (50, its limits and the breaker), each given
+      the server as `record` and `%{actor:, site_id:, record:, numbers:}`;
     * `:header_action`: `sign_in` (5, a server where each person signs in), `check` (10),
-      `refresh` (20), `edit` (30), `pause` (40) or `resume` (40) and `remove` (50, with a
-      reason), the last five for the hub's manage area, each shown only when it can run.
+      `refresh` (20), `edit` (30), `rotate_key` (35, a shared-key server), `pause` (40) or
+      `resume` (40) and `remove` (50, with a reason), all but the first two for the hub's manage
+      area, each shown only when it can run.
 
   One client of the hub (`automation.hub.client`, `MishkaAutomation.Events.hub_client_page/0`):
 
@@ -312,6 +314,13 @@ defmodule MishkaAutomation.Hooks.HubPage do
         shown?: {__MODULE__, :per_person?},
         render: {ServerTabs, :sign_ins}
       },
+      %{
+        key: "key",
+        label: gettext_noop("Key"),
+        order: 30,
+        shown?: {__MODULE__, :shared_key?},
+        render: {ServerTabs, :key}
+      },
       %{key: "calls", label: gettext_noop("Calls"), order: 40, render: {ServerTabs, :calls}},
       %{
         key: "safety",
@@ -362,6 +371,15 @@ defmodule MishkaAutomation.Hooks.HubPage do
         handle: {Actions, :edit_server}
       },
       %{
+        key: "rotate_key",
+        label: gettext_noop("Rotate the key"),
+        order: 35,
+        icon: "refresh",
+        permissions: @manage,
+        shown?: {__MODULE__, :key_server?},
+        handle: {Actions, :rotate_server_key}
+      },
+      %{
         key: "pause",
         label: gettext_noop("Pause"),
         order: 40,
@@ -396,6 +414,15 @@ defmodule MishkaAutomation.Hooks.HubPage do
   @spec not_removed?(map()) :: boolean()
   def not_removed?(%{record: %{removed_at: nil}}), do: true
   def not_removed?(_context), do: false
+
+  @doc "Whether the page's server signs every call in with one shared key: its tab is Key."
+  @spec shared_key?(map()) :: boolean()
+  def shared_key?(%{record: %{auth: "key"}}), do: true
+  def shared_key?(_context), do: false
+
+  @doc "Whether the page's server has a shared key that can be rotated: it is not removed."
+  @spec key_server?(map()) :: boolean()
+  def key_server?(context), do: shared_key?(context) and not_removed?(context)
 
   @doc "Whether the page's server is neither removed nor paused: it can be called and checked."
   @spec running?(map()) :: boolean()
