@@ -61,6 +61,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
       answer(conn, message, caller, group)
     else
       {:refused, status, text} ->
+        Strict.warn("open MCP message", text, %{site_id: caller.site_id, group: group.key})
         refused(conn, status, text)
 
       {:refused, id, code, sentence} ->

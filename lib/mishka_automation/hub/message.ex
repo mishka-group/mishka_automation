@@ -30,7 +30,10 @@ defmodule MishkaAutomation.Hub.Message do
   other method and a client's `result` or `error` (`tool_input`). Another method, a
   notification among them, is not closed here: the protocol answers it or says it is not served.
 
-  A batch (2025-03-26) holds at most #{20} messages, each checked the same way.
+  A batch holds at most #{20} messages, each checked the same way, and only on a protocol
+  before 2025-06-18, which removed batches: the `MCP-Protocol-Version` a request names (none
+  reads 2025-03-26), as Ash AI's server reads it (`check/2`), so the hub refuses a newer batch
+  itself, with its sentence and its warning, before a protocol reads it.
 
   ## The body
 
@@ -148,7 +151,8 @@ defmodule MishkaAutomation.Hub.Message do
   def biggest, do: @biggest
 
   @doc """
-  `body` as Plug parsed it, checked (see the moduledoc): `:ok`, or `{:refused, id, code,
+  `body` as Plug parsed it, on the protocol `version` its request names (the
+  `MCP-Protocol-Version` header, nil for none), checked (see the moduledoc): `:ok`, or `{:refused, id, code,
   sentence}` with the message's `id` when it had a readable one, so the answer can name the
   request, and the JSON-RPC error `code`: `-32602` (invalid params) when only `params` was
   wrong, else `-32600` (invalid request).
@@ -156,25 +160,51 @@ defmodule MishkaAutomation.Hub.Message do
       Message.check(%{"jsonrpc" => "2.0", "id" => 1, "method" => "tools/list", "status" => "x"})
       #=> {:refused, 1, -32600, "status is not taken here."}
   """
-  @spec check(term()) :: :ok | {:refused, String.t() | number() | nil, integer(), String.t()}
-  def check(%{"_json" => batch}) when is_list(batch) and length(batch) in 1..@batch,
-    do: Enum.find_value(batch, :ok, &refused/1)
+  @spec check(term(), String.t() | nil) ::
+          :ok | {:refused, String.t() | number() | nil, integer(), String.t()}
+  def check(body, version \\ nil)
 
-  def check(%{"_json" => batch}) when is_list(batch),
+  def check(%{"_json" => batch}, version) when is_list(batch) do
+    case batches?(version) do
+      true -> batch(batch)
+      false -> {:refused, nil, @invalid_request, no_batch(version)}
+    end
+  end
+
+  def check(%{"_json" => _other}, _version),
+    do: {:refused, nil, @invalid_request, not_an_object()}
+
+  def check(%{} = message, _version), do: message |> refused() |> Kernel.||(:ok)
+  def check(_other, _version), do: {:refused, nil, @invalid_request, not_an_object()}
+
+  defp batch(batch) when length(batch) in 1..@batch, do: Enum.find_value(batch, :ok, &refused/1)
+
+  defp batch(_batch),
     do:
       {:refused, nil, @invalid_request,
        plain("default", gettext_noop("A batch holds 1 to {$most} messages."),
          most: Integer.to_string(@batch)
        )}
 
-  def check(%{"_json" => _other}), do: {:refused, nil, @invalid_request, not_an_object()}
-  def check(%{} = message), do: message |> refused() |> Kernel.||(:ok)
-  def check(_other), do: {:refused, nil, @invalid_request, not_an_object()}
+  # Ash AI's rule (`AshAi.Mcp.Server`'s `header_rules`): no header reads 2025-03-26, and a
+  # version from 2025-06-18 on takes no batch.
+  defp batches?(version), do: (version || "2025-03-26") < "2025-06-18"
+
+  defp no_batch(version),
+    do:
+      plain(
+        "default",
+        gettext_noop("A batch is not taken on protocol {$version}. Send one message a request."),
+        version: Strict.name(version)
+      )
 
   defp refused(%{} = message) do
     case builder(message) do
-      {:ok, _built} -> nil
-      {:error, errors} -> {:refused, id_of(message), code(errors), Strict.sentence(errors)}
+      {:ok, _built} ->
+        nil
+
+      {:error, errors} ->
+        {:refused, id_of(message), code(errors), Strict.sentence(__MODULE__, errors)}
     end
   end
 

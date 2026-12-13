@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   # reads it (see "The message" in the moduledoc).
   defp checked(conn, caller, group) do
     with true <- Message.fits?(conn, Message.biggest()) || :too_big,
-         :ok <- Message.check(conn.body_params) do
+         :ok <- Message.check(conn.body_params, version(conn)) do
       Protocol.for(group).handle(conn, caller, group)
     else
       :too_big ->
@@ -127,6 +127,8 @@ defmodule MishkaAutomationWeb.Hub.HubController do
         Protocol.refused(conn, id, code, sentence)
     end
   end
+
+  defp version(conn), do: conn |> get_req_header("mcp-protocol-version") |> List.first()
 
   @doc "Answers `413`: the body is bigger than the door takes."
   @spec too_big(Plug.Conn.t()) :: Plug.Conn.t()

@@ -223,6 +223,26 @@ defmodule MishkaAutomation.Hub.MessageTest do
                  "_json" => [request("ping", nil), request("ping", %{"foo" => 1}, 2)]
                })
     end
+
+    test "a batch only on a protocol before 2025-06-18, as Ash AI's server reads the header" do
+      batch = %{"_json" => [request("ping", nil), request("tools/list", %{}, 2)]}
+
+      assert Message.check(batch, nil) == :ok
+      assert Message.check(batch, "2025-03-26") == :ok
+
+      for version <- ~w(2025-06-18 2025-11-25 2026-07-28) do
+        assert {:refused, nil, -32_600, sentence} = Message.check(batch, version)
+
+        assert sentence ==
+                 "A batch is not taken on protocol #{version}. Send one message a request."
+      end
+
+      assert {:refused, nil, -32_600, odd} =
+               Message.check(batch, "9999\n" <> String.duplicate("v", 100))
+
+      refute odd =~ "\n"
+      refute odd =~ String.duplicate("v", 65)
+    end
   end
 
   describe "a sentence is safe to answer and to log" do

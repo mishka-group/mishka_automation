@@ -6,9 +6,12 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
   @moduledoc """
   The signed-in door takes only what the MCP spec and each tool name (`MishkaAutomation.Hub.Message`,
   `MishkaAutomation.Hub.DoorInput`, `MishkaAutomation.Hub.Tool.arranged/2`): real clients'
-  messages pass; a key the spec does not name, a fixed tool's argument beside `input`, a key
-  beside a tool's `input` and a body too big are refused with one sentence, logged once, and
-  nothing runs; a stranger with no key is still a 401, before the body is read.
+  messages pass; a key the spec does not name, a batch on a protocol that has none, a fixed
+  tool's argument beside `input`, a key beside a tool's `input` and a body too big are refused
+  with one sentence, logged once, and nothing runs; a stranger with no key is still a 401, before
+  the body is read. Every refusal of a tool's input is a tool error (`isError: true`, the
+  sentence its only text) and one `refused` row that keeps the sentence, counted against the
+  key's calls a minute; a refusal of the message itself (`400`, `413`) leaves no row (ADR 0025).
   """
   # serve_localhost!/1 caches the master site for the whole node, and the tools are global plugins.
   use MishkaAutomation.ConnCase, async: false
@@ -16,6 +19,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
   import ExUnit.CaptureLog
   import MishkaCmsCore.Test.Admin
 
+  alias MishkaAutomation.Hub.Numbers
   alias MishkaAutomation.{HubCall, HubClient}
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaCmsCore.Agent.Operation
@@ -78,6 +82,29 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
   end
 
   defp calls(ctx), do: Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+
+  defp refused_text(conn) do
+    assert %{"isError" => true, "content" => [%{"type" => "text", "text" => text}]} = result(conn)
+    text
+  end
+
+  defp key!(ctx, attrs) do
+    staff =
+      create_user_with_permissions!(
+        ["admin:dashboard:automation:project", "admin:dashboard:automation:hub:keys"],
+        site_id: ctx.site.id
+      )
+
+    key =
+      HubClient
+      |> Ash.Changeset.for_create(:issue, Map.merge(%{name: "tight", group: "all"}, attrs),
+        actor: staff,
+        tenant: ctx.site.id
+      )
+      |> Ash.create!()
+
+    key.__metadata__.token
+  end
 
   describe "real clients pass" do
     test "the initialize of Claude Code, Cursor, VS Code and OpenCode", ctx do
@@ -153,34 +180,90 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       assert conn.status == 401
     end
 
-    test "a body over 1024 KiB is 413", ctx do
+    test "a body over 1024 KiB is 413, and leaves no row", ctx do
       big = String.duplicate("a", 1024 * 1024)
 
-      conn =
-        post_mcp(ctx.token, rpc("tools/call", %{"name" => "x", "arguments" => %{"b" => big}}))
+      {conn, log} =
+        with_log(fn ->
+          post_mcp(ctx.token, rpc("tools/call", %{"name" => "x", "arguments" => %{"b" => big}}))
+        end)
 
       assert conn.status == 413
+      assert log |> String.split("MCP message refused: too big") |> length() == 2
+      assert calls(ctx) == []
+    end
+
+    test "a batch on a protocol from 2025-06-18 is refused with one warning, and no row", ctx do
+      batch = %{"_json" => [rpc("ping", nil), rpc("tools/list", %{}, 2)]}
+
+      for version <- ~w(2025-06-18 2025-11-25) do
+        {conn, log} = with_log(fn -> post_mcp(ctx.token, batch["_json"], version) end)
+
+        assert %{"error" => %{"code" => -32_600, "message" => message}} =
+                 json_response(conn, 400)
+
+        assert message ==
+                 "A batch is not taken on protocol #{version}. Send one message a request."
+
+        assert log |> String.split("MCP message refused: #{message}") |> length() == 2
+      end
+
+      assert calls(ctx) == []
+    end
+
+    test "a batch on 2025-03-26 is still answered", ctx do
+      conn = post_mcp(ctx.token, [rpc("ping", nil), rpc("tools/list", %{}, 2)], "2025-03-26")
+      assert [%{"id" => 1}, %{"id" => 2}] = conn |> response(200) |> Jason.decode!()
     end
 
     @tag :capture_log
     test "a fixed tool's argument beside input, an unknown one, a long text or a bad call id",
          ctx do
-      for {name, arguments, said} <- [
-            {"find_tools", %{"text" => "project"},
-             "text was sent beside input. Put every argument inside input."},
-            {"find_tools", %{"input" => %{"words" => "project"}},
-             "input.words is not taken here."},
-            {"describe_tool", %{"input" => %{"name" => String.duplicate("n", 201)}},
-             "input.name is too long or too large."},
-            {"decision_status", %{"input" => %{"call" => "not-an-id"}},
-             "input.call is an id the hub gave (a UUID)."},
-            {"call_tool", %{"input" => %{"arguments" => %{}}}, "input.name is missing."}
-          ] do
+      refusals = [
+        {"find_tools", %{"text" => "project"},
+         "text was sent beside input. Put every argument inside input."},
+        {"find_tools", %{"input" => %{"words" => "project"}}, "input.words is not taken here."},
+        {"describe_tool", %{"input" => %{"name" => String.duplicate("n", 201)}},
+         "input.name is at most 200 letters."},
+        {"describe_tool", %{"input" => %{}}, "input.name is missing."},
+        {"decision_status", %{"input" => %{"call" => "not-an-id"}},
+         "input.call is an id the hub gave (a UUID)."},
+        {"call_tool", %{"input" => %{"arguments" => %{}}}, "input.name is missing."},
+        {"lua_eval", %{"input" => %{"script" => String.duplicate("x", 20_001)}},
+         "input.script is at most 20000 letters."},
+        {"lua_docs", %{"input" => %{"name" => 5}}, "input.name is text."}
+      ]
+
+      for {name, arguments, said} <- refusals do
         conn = post_mcp(ctx.token, rpc("tools/call", %{"name" => name, "arguments" => arguments}))
-        assert %{"isError" => true, "content" => [%{"text" => ^said}]} = result(conn)
+        assert refused_text(conn) == said
       end
 
-      assert calls(ctx) == []
+      rows = ctx |> calls() |> Enum.sort_by(& &1.inserted_at)
+
+      assert Enum.map(rows, &{&1.tool, &1.outcome, &1.reason, HubCall.refusal(&1)}) ==
+               Enum.map(refusals, fn {name, _arguments, said} ->
+                 {name, :refused, "invalid", said}
+               end)
+
+      assert {:ok, %{calls: 8, refused: 8}} = Numbers.of(ctx.site.id)
+    end
+
+    @tag :capture_log
+    test "a fixed tool's refused input counts against the key's calls a minute", ctx do
+      token = key!(ctx, %{calls_a_minute: 1})
+
+      bad = rpc("tools/call", %{"name" => "describe_tool", "arguments" => %{"input" => %{}}})
+      assert token |> post_mcp(bad) |> refused_text() == "input.name is missing."
+
+      good =
+        rpc("tools/call", %{
+          "name" => "find_tools",
+          "arguments" => %{"input" => %{"text" => "project"}}
+        })
+
+      assert %{"status" => "refused", "reason" => "slow_down"} =
+               token |> post_mcp(good) |> tool_text() |> Jason.decode!()
     end
 
     @tag :capture_log
@@ -200,9 +283,41 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
         )
         |> tool_text()
 
-      assert %{"status" => "failed", "message" => message} = Jason.decode!(text)
-      assert message == "status was sent beside input. Put every argument inside input."
-      assert [%HubCall{outcome: :failed, tool: "hub_test:project:read"}] = calls(ctx)
+      said = "status was sent beside input. Put every argument inside input."
+      assert text == said
+
+      assert [%HubCall{outcome: :refused, reason: "invalid", tool: "hub_test:project:read"} = row] =
+               calls(ctx)
+
+      assert HubCall.refusal(row) == said
+    end
+
+    @tag :capture_log
+    test "a tool's limit, offset or unknown key is a tool error, and its row is refused", ctx do
+      for {arguments, said} <- [
+            {%{"limit" => 10_001}, "limit must be a whole number from 0 to 10000."},
+            {%{"offset" => "x"}, "offset must be a whole number from 0 to 10000."},
+            {%{"zz" => 1}, "hub_test:project:read does not take zz"}
+          ] do
+        text =
+          ctx.token
+          |> post_mcp(
+            rpc("tools/call", %{
+              "name" => "call_tool",
+              "arguments" => %{
+                "input" => %{"name" => "hub_test:project:read", "arguments" => arguments}
+              }
+            })
+          )
+          |> refused_text()
+
+        assert text =~ said
+      end
+
+      rows = calls(ctx)
+      assert length(rows) == 3
+      assert Enum.all?(rows, &(&1.outcome == :refused and &1.reason == "invalid"))
+      assert Enum.all?(rows, &(HubCall.refusal(&1) =~ ~r/limit|offset|zz/))
     end
   end
 end
