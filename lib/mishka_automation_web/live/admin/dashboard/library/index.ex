@@ -44,7 +44,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Hub.{Catalog, Rules}
+  alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.{Tools, Topics}
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
@@ -75,10 +76,19 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> start_read()
       |> Ask.attach()
       |> Toast.attach()
-      |> LivePage.follow(&(Topics.workflows(&1) ++ StandIns.topics(&1) ++ Topics.tool_calls(&1)))
+      |> LivePage.follow(&library_topics/1)
+
+    # A plugin of "hub:rules" started or stopped changes the caps too (the installer's own
+    # broadcast, `MishkaAutomation.Hub.Rules.changed?/1`).
+    if connected?(socket), do: MishkaInstaller.subscribe("event")
 
     {:ok, new_socket}
   end
+
+  defp library_topics(site_id),
+    do:
+      Topics.workflows(site_id) ++
+        StandIns.topics(site_id) ++ Topics.tool_calls(site_id) ++ Topics.hub_rules(site_id)
 
   # Whether the person sees the hub's Add a server, by the hub's own header part and its rule.
   defp add_server?(user) do
@@ -267,6 +277,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       )
 
   defp ask_policy(socket, tool, policy) do
+    case Rules.looser?(policy, tool[:cap]) do
+      true -> Toast.push(socket, :warn, held(tool), ms: 6000)
+      false -> ask_open(socket, tool, policy)
+    end
+  end
+
+  defp ask_open(socket, tool, policy) do
     looser? = LibraryHelpers.rank(policy) < LibraryHelpers.rank(tool.policy)
     use = tool.use
 
@@ -337,6 +354,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
     end
   end
 
+  defp held(tool),
+    do:
+      gettext(
+        ~s("{$name}" is held at "{$cap}" by a rule: {$source}. Its rule decides, so a looser choice here would change nothing.),
+        name: tool.name,
+        cap: Agent.cap_text(tool.cap.cap),
+        source: Agent.source_text(tool.cap.source)
+      )
+
   @impl true
   def handle_info(%Phoenix.Socket.Broadcast{}, socket) do
     new_socket =
@@ -349,6 +375,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
 
   def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
     do: {:noreply, LivePage.soon(socket, &read_tools/1)}
+
+  def handle_info(message, socket)
+      when (is_tuple(message) and elem(message, 0) == :hub_rules) or
+             (is_map(message) and is_map_key(message, :channel)) do
+    case Rules.changed?(message) do
+      true -> {:noreply, LivePage.soon(socket, &read_tools/1)}
+      false -> {:noreply, socket}
+    end
+  end
 
   def handle_info({:library_q, text}, socket) do
     new_socket =

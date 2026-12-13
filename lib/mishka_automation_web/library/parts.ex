@@ -17,7 +17,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Hub.{Catalog, Rules}
+  alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Tools
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Library.{Page, Sample}
@@ -745,12 +746,13 @@ defmodule MishkaAutomationWeb.Library.Parts do
           phx-click="policy"
           phx-value-name={@tool.name}
           phx-value-policy={policy}
-          disabled={@tool.locked? and @tool.policy != policy}
-          aria-disabled={to_string(@tool.locked? and @tool.policy != policy)}
+          disabled={held?(@tool, policy)}
+          aria-disabled={to_string(held?(@tool, policy))}
           aria-pressed={to_string(@tool.policy == policy)}
+          title={held_title(@tool, policy)}
           class={[
             "h-[26px] flex-[1_1_0] whitespace-nowrap rounded-[7px] border-0 px-1.5 text-[11px] font-bold transition-[background] duration-150",
-            (@tool.locked? && "cursor-not-allowed") || "cursor-pointer",
+            (held?(@tool, policy) && "cursor-not-allowed opacity-50") || "cursor-pointer",
             @tool.policy == policy && Page.policy_on(policy),
             @tool.policy != policy && "bg-transparent text-[#6f6d68]"
           ]}
@@ -758,6 +760,15 @@ defmodule MishkaAutomationWeb.Library.Parts do
         >
           {Tools.default_label(policy)}
         </button>
+        <span
+          :if={@tool[:cap]}
+          class="inline-flex flex-none items-center gap-1 rounded-[7px] bg-white px-1.5 text-[10.5px] font-bold text-[#a23a52]"
+          title={held_title(@tool, :alone)}
+          data-testid="library-tool-cap"
+          data-cap={@tool.cap.cap}
+        >
+          <Components.glyph name="lock" size={11} />{Agent.cap_text(@tool.cap.cap)}
+        </span>
       </span>
       <span
         class={["text-xs font-semibold text-[#5c5a54]", @used_hidden]}
@@ -779,6 +790,32 @@ defmodule MishkaAutomationWeb.Library.Parts do
       </span>
     </div>
     """
+  end
+
+  @doc """
+  Whether the Library's choice `policy` is held for `tool`: a locked tool keeps its own, and a
+  choice looser than the rule that caps it (`MishkaAutomation.Hub.Rules.looser?/2`) is disabled
+  with the cap named instead of being saved and ignored.
+  """
+  @spec held?(map(), atom()) :: boolean()
+  def held?(tool, policy),
+    do: (tool.locked? and tool.policy != policy) or Rules.looser?(policy, Map.get(tool, :cap))
+
+  @doc "Why a choice is held, for its title: the cap and where it comes from, or nil."
+  @spec held_title(map(), atom()) :: String.t() | nil
+  def held_title(tool, policy) do
+    case Map.get(tool, :cap) do
+      nil ->
+        nil
+
+      cap ->
+        if Rules.looser?(policy, cap),
+          do:
+            gettext("A rule holds it at \"{$cap}\": {$source}.",
+              cap: Agent.cap_text(cap.cap),
+              source: Agent.source_text(cap.source)
+            )
+    end
   end
 
   @doc "Who uses a tool, in words: the workflows whose steps call it."

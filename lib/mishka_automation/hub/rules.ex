@@ -233,6 +233,47 @@ defmodule MishkaAutomation.Hub.Rules do
   end
 
   @doc """
+  Every rule of the site's set that covers `tool` (the settings', the plugins' and its action's,
+  not one MCP's or one key's), each as it holds for this tool (a read-only rule on a change reads
+  as Never; on a read it is gone), strictest first: the Library tool page's "Rules on this tool".
+  No query.
+  """
+  @spec on(t(), map()) :: [Rule.t()]
+  def on(%__MODULE__{} = set, tool) do
+    (set.rules ++ ash(tool))
+    |> Enum.filter(&(Rule.covers?(&1, tool.name, tool.risk) and here?(&1.scope, set.site_id)))
+    |> Enum.flat_map(&resolved(&1, tool))
+    |> Enum.sort_by(&key/1, :desc)
+  end
+
+  @doc """
+  The strictest rule of `on/2` that holds for every caller on the site (no scope narrows it to a
+  group, a key, a kind of person or a way of calling), or nil: the cap the Library's own choice
+  can never pass. No query.
+  """
+  @spec cap(t(), map()) :: Rule.t() | nil
+  def cap(%__MODULE__{} = set, tool), do: set |> on(tool) |> Enum.find(&everyone?(&1.scope))
+
+  @doc """
+  Whether the Library's choice `policy` (`:alone`, `:ask` or `:never`) is looser than `cap`, so
+  a rule would hold over it: the page disables it and names the cap instead of saving a choice
+  that changes nothing.
+  """
+  @spec looser?(atom(), Rule.t() | nil) :: boolean()
+  def looser?(_policy, nil), do: false
+  def looser?(policy, %Rule{cap: cap}), do: Map.fetch!(@rank, policy) < Map.fetch!(@rank, cap)
+
+  defp here?(nil, _site_id), do: true
+  defp here?(scope, site_id), do: same?(scope.site_id, site_id)
+
+  defp everyone?(nil), do: true
+
+  defp everyone?(scope),
+    do:
+      is_nil(scope.group) and is_nil(scope.client_id) and scope.who == :any and
+        scope.via == :any
+
+  @doc """
   Where the hub card puts `tool` by its `verdict`: `:hidden` (Never), `:person` ("Only a person"),
   `:see` (it only reads) or `:change` ("Change and run", asking first or not).
   """

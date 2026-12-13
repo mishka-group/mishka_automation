@@ -45,6 +45,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   the hub's own "On the MCP hub" (`MishkaAutomationWeb.Hub.ToolHub`) and any extension's, each
   given the tool as `record` and `%{actor:, site_id:, origin:}`.
 
+  What an agent may do with it on the site is the hub's verdict (#193): the Policy tab's "Rules on
+  this tool" lists every rule of the site's set that covers it (`MishkaAutomation.Hub.Rules.on/2`:
+  All sites', the site's, the extensions' and its action's), strictest first, each with where it
+  comes from and its line, under the result in one sentence; a choice of the three cards looser
+  than the rule that caps it (`MishkaAutomation.Hub.Rules.cap/2`) is disabled with the cap named.
+  A rule added or taken away anywhere reads it again in place (`MishkaAutomation.Topics.hub_rules/1`
+  and the installer's broadcast for a plugin of `"hub:rules"`).
+
   How many AI steps and bots may call it needs AI steps and bots, which Automation does not have
   yet: it comes from `MishkaAutomationWeb.Library.Sample` under a "Sample" chip, with its `# TODO:`.
   """
@@ -59,7 +67,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.{BlockRule, Events, Tools, Topics}
-  alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Page.{Agent, Facts}
+  alias MishkaAutomation.Hub.Rules
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
   alias MishkaAutomationWeb.{Components, PageRead, Routes, UIAdapter}
@@ -87,10 +96,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       |> Ask.attach()
       |> Windows.attach()
       |> Toast.attach()
-      |> LivePage.follow(&(StandIns.topics(&1) ++ Topics.tool_calls(&1) ++ Topics.hub_calls(&1)))
+      |> LivePage.follow(&tool_topics/1)
+
+    if connected?(socket), do: MishkaInstaller.subscribe("event")
 
     {:ok, new_socket}
   end
+
+  defp tool_topics(site_id),
+    do:
+      StandIns.topics(site_id) ++
+        Topics.tool_calls(site_id) ++ Topics.hub_calls(site_id) ++ Topics.hub_rules(site_id)
 
   defp site(%{site_id: nil}), do: gettext("every site")
   defp site(_user), do: gettext("this site")
@@ -114,6 +130,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
     policy = Page.policy(tool, StandIns.tool_policies(site_id))
     off? = MapSet.member?(StandIns.tools_off(site_id), tool.name)
     blocked = blocked_by(tool, site_id, socket.assigns.current_user)
+    rules = Rules.of(site_id)
 
     context = %{
       actor: socket.assigns.current_user,
@@ -127,6 +144,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       policy: policy,
       off?: off?,
       blocked: blocked,
+      rules: Rules.on(rules, tool),
+      cap: Rules.cap(rules, tool),
+      verdict: Rules.verdict(rules, tool, nil),
       context: context,
       parts: PageParts.all(Events.tool_page(), :panel, context),
       hub_groups: Facts.groups_of(tool.name)
@@ -297,7 +317,16 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         ms: 6000
       )
 
-  defp ask_policy(socket, policy) do
+  defp ask_policy(%{assigns: %{cap: cap}} = socket, policy) when not is_nil(cap) do
+    case Rules.looser?(policy, cap) do
+      true -> Toast.push(socket, :warn, held_text(cap), ms: 6000)
+      false -> ask_open(socket, policy)
+    end
+  end
+
+  defp ask_policy(socket, policy), do: ask_open(socket, policy)
+
+  defp ask_open(socket, policy) do
     %{tool: tool, policy: before, used: used, site: site} = socket.assigns
 
     lead =
@@ -409,7 +438,24 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       ),
       do: {:noreply, LivePage.soon(socket, &reread_use/1)}
 
+  def handle_info(message, socket)
+      when (is_tuple(message) and elem(message, 0) == :hub_rules) or
+             (is_map(message) and is_map_key(message, :channel)) do
+    case Rules.changed?(message) do
+      true -> {:noreply, LivePage.soon(socket, &reread/1)}
+      false -> {:noreply, socket}
+    end
+  end
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp held_text(cap),
+    do:
+      gettext(
+        ~s(A rule holds this tool at "{$cap}": {$source}. Its rule decides, so a looser choice here would change nothing.),
+        cap: Agent.cap_text(cap.cap),
+        source: Agent.source_text(cap.source)
+      )
 
   defp tab_path(assigns, key),
     do: RecordPage.tab_path(Routes.tool_path(assigns.tool.name), assigns.params, key)
@@ -581,7 +627,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
           blocked={@blocked}
         />
       </Components.read_state>
-      <.policy :if={@tab == "policy"} tool={@tool} policy={@policy} site={@site} />
+      <.policy
+        :if={@tab == "policy"}
+        tool={@tool}
+        policy={@policy}
+        site={@site}
+        cap={@cap}
+        rules={@rules}
+        verdict={@verdict}
+      />
 
       <.live_component
         :if={@trying? and @tool}
@@ -1272,6 +1326,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:tool, :map, required: true)
   attr(:policy, :atom, required: true)
   attr(:site, :string, required: true)
+  attr(:cap, :any, default: nil, doc: "the rule that caps the tool for every caller, or nil")
+
+  attr(:rules, :list,
+    default: [],
+    doc: "every rule of the site's set on the tool, strictest first"
+  )
+
+  attr(:verdict, :any, required: true, doc: "what an agent does with it here, `Rules.verdict/4`")
 
   defp policy(assigns) do
     assigns = assign(assigns, :levels, levels(assigns.tool, assigns.policy))
@@ -1298,14 +1360,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             type="button"
             phx-click="policy"
             phx-value-policy={choice}
-            disabled={@tool.locked? and @policy != choice}
-            aria-disabled={to_string(@tool.locked? and @policy != choice)}
+            disabled={held?(@tool, @policy, @cap, choice)}
+            aria-disabled={to_string(held?(@tool, @policy, @cap, choice))}
             aria-pressed={to_string(@policy == choice)}
             class={[
               "mk-card flex items-start gap-[9px] rounded-[13px] border px-3 py-[11px] text-left text-[#1b1a18]",
               @policy == choice && "cursor-pointer border-[#5b57d6] bg-[#faf9ff]",
-              @policy != choice && !@tool.locked? && "cursor-pointer border-[#e2e0d9] bg-white",
-              @policy != choice && @tool.locked? &&
+              @policy != choice && !held?(@tool, @policy, @cap, choice) &&
+                "cursor-pointer border-[#e2e0d9] bg-white",
+              @policy != choice && held?(@tool, @policy, @cap, choice) &&
                 "cursor-not-allowed border-[#e2e0d9] bg-[#f7f6f3] opacity-60"
             ]}
             data-testid={"tool-policy-#{choice}"}
@@ -1322,8 +1385,50 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
               <span class="mt-0.5 block text-[11.5px] font-medium leading-[1.45] text-[#6f6d68]">
                 {Page.policy_text(choice)}
               </span>
+              <span
+                :if={Rules.looser?(choice, @cap)}
+                class="mt-1 inline-flex items-center gap-1 text-[11px] font-bold text-[#a23a52]"
+                data-testid={"tool-policy-held-#{choice}"}
+              >
+                <Components.glyph name="lock" size={11} />{held_text(@cap)}
+              </span>
             </span>
           </button>
+        </div>
+      </Frame.part>
+
+      <Frame.part
+        title={gettext("Rules on this tool")}
+        sub={result_text(@verdict, @site)}
+        flush
+        flush_top={16}
+        class="col-span-12 max-[980px]:col-span-1"
+        testid="tool-rules"
+      >
+        <div
+          :for={rule <- @rules}
+          class="grid grid-cols-[110px_minmax(0,1fr)_130px] items-center gap-3 border-b border-[#f0efea] px-5 py-2.5 last:border-b-0 max-[640px]:grid-cols-1"
+          data-testid="tool-rule"
+          data-cap={rule.cap}
+          data-source={rule.source}
+        >
+          <span>
+            <Frame.pill tone={cap_tone(rule.cap)} label={Agent.cap_text(rule.cap)} />
+          </span>
+          <span class="text-xs font-medium text-[#3a382f]">
+            {(rule.line && Gettext.gettext(MishkaCmsCore.Gettext, rule.line)) ||
+              rule_cover(rule.tool)}
+          </span>
+          <span class="text-[11.5px] font-semibold text-[#5c5a54]">
+            {Agent.source_text(rule.source)}
+          </span>
+        </div>
+        <div
+          :if={@rules == []}
+          class="px-5 pb-4 text-[11.5px] font-medium text-[#6f6d68]"
+          data-testid="tool-rules-empty"
+        >
+          {gettext("No rule covers this tool here. Agents follow the choice above.")}
         </div>
       </Frame.part>
 
@@ -1441,6 +1546,29 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
 
   # What the tool does at each level: a read runs alone everywhere; otherwise its default decides,
   # as the Trust ladder's rules say.
+  defp held?(tool, policy, cap, choice),
+    do: (tool.locked? and policy != choice) or Rules.looser?(choice, cap)
+
+  defp cap_tone(:ask), do: :warn
+  defp cap_tone(_cap), do: :bad
+
+  defp rule_cover("*"), do: gettext("Every tool")
+  defp rule_cover(pattern), do: gettext("Covers {$tools}", tools: pattern)
+
+  # The verdict in one sentence: what an agent does with the tool here, and which rule says so.
+  defp result_text(verdict, site),
+    do:
+      gettext("On {$site} an agent {$does}: {$source}.",
+        site: site,
+        does: does(verdict.cap),
+        source: Agent.source_text(verdict.source)
+      )
+
+  defp does(:alone), do: gettext("calls it alone")
+  defp does(:ask), do: gettext("asks first")
+  defp does(:person), do: gettext("leaves it to a person")
+  defp does(_never), do: gettext("may never call it")
+
   defp levels(tool, policy) do
     here =
       cond do

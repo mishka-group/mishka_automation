@@ -27,7 +27,7 @@ defmodule MishkaAutomationWeb.Library.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.Catalog
+  alias MishkaAutomation.Hub.{Catalog, Rules}
   alias MishkaAutomation.{Plugins, StepTypeSwitch, Tools, Workflow}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools.Use
@@ -233,7 +233,8 @@ defmodule MishkaAutomationWeb.Library.Page do
   page counts) and how much it is used (`use`, its calls today and the workflows that call it,
   `MishkaAutomation.Tools.Use.library/3`, two queries): the tools that can be called and the
   site's outside servers' (`MishkaAutomation.Hub.Catalog.library/1`, one query, the set the MCP
-  hub page counts) with the site's own choices.
+  hub page counts) with the site's own choices, and the rule that caps each for every caller
+  (`cap`, `MishkaAutomation.Hub.Rules.cap/2`, no query) or nil.
   """
   @spec tools(String.t() | nil) :: [map()]
   def tools(site_id) do
@@ -242,6 +243,7 @@ defmodule MishkaAutomationWeb.Library.Page do
     tools = Catalog.library(site_id)
     offered = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
     uses = tools |> Enum.map(& &1.name) |> Use.library(site_id)
+    rules = Rules.of(site_id)
 
     for tool <- tools do
       policy = policy(tool, policies)
@@ -253,6 +255,7 @@ defmodule MishkaAutomationWeb.Library.Page do
         policy: policy,
         off?: MapSet.member?(off, tool.name),
         offered?: MapSet.member?(offered, tool.name),
+        cap: Rules.cap(rules, tool),
         use: Map.get(uses, tool.name, %{calls: 0, workflows: 0})
       })
     end
