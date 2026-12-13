@@ -549,17 +549,15 @@ defmodule MishkaAutomation.Hub.Call do
       #=> "blog:blog_post:read does not take x; the call sent x. It takes no arguments of its own, only its options (limit)."
   """
   @spec unknown(String.t(), [String.t()], [String.t()], [String.t()], [String.t()]) :: String.t()
-  def unknown(tool, unknown, sent, own, options) do
-    bindings = [
-      tool: tool,
-      unknown: Strict.names(Enum.sort(unknown)),
-      sent: Strict.names(Enum.sort(sent)),
-      own: Strict.names(Enum.sort(own)),
-      options: Strict.names(Enum.sort(options))
-    ]
-
-    plain("default", unknown_line(own, options), bindings)
-  end
+  def unknown(tool, unknown, sent, own, options),
+    do:
+      plain("default", unknown_line(own, options),
+        tool: tool,
+        unknown: Strict.names(Enum.sort(unknown)),
+        sent: Strict.names(Enum.sort(sent)),
+        own: Strict.names(Enum.sort(own)),
+        options: Strict.names(Enum.sort(options))
+      )
 
   defp unknown_line([_ | _], [_ | _]),
     do:
@@ -603,7 +601,7 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
-  defp decoded({:ok, json, raw}) when is_binary(json), do: {:ok, Jason.decode!(json), raw}
+  defp decoded({:ok, json, raw}) when is_binary(json), do: {:ok, JSON.decode!(json), raw}
   defp decoded(other), do: other
 
   defp bounded(%{type: :read, pagination: false}, args),
@@ -896,13 +894,13 @@ defmodule MishkaAutomation.Hub.Call do
   # The clear arguments of an asked call wait sealed (`MishkaCmsCore.Settings.seal/2`), so a copy
   # of the database holds none of them; they are opened once, when the approved call runs.
   defp sealed(%{} = args),
-    do: %{"sealed" => args |> Jason.encode!() |> Settings.seal(@pending_salt)}
+    do: %{"sealed" => args |> JSON.encode!() |> Settings.seal(@pending_salt)}
 
   defp sealed(_none), do: nil
 
   defp opened(%{"sealed" => sealed}) do
     with text when is_binary(text) <- Settings.open(sealed, @pending_salt),
-         {:ok, %{} = args} <- Jason.decode(text) do
+         {:ok, %{} = args} <- JSON.decode(text) do
       args
     else
       _unreadable -> %{}

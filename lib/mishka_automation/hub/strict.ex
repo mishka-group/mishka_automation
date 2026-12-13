@@ -98,23 +98,24 @@ defmodule MishkaAutomation.Hub.Strict do
   @spec sentence(module() | nil, [map()], String.t()) :: String.t()
   def sentence(shape, errors, where \\ "") when is_list(errors) do
     flat = flattened(errors, where, shape)
-    unknown = for {key, :authorized_fields, _said, _rules} <- flat, do: key
-    missing = for {key, :required_fields, _said, _rules} <- flat, do: key
-
-    wrong =
-      for {_key, action, _said, _rules} = error <- flat,
-          action not in [:authorized_fields, :required_fields],
-          do: error
 
     [
-      unknown != [] &&
-        plain("default", gettext_noop("{$keys} is not taken here."), keys: names(unknown)),
-      missing != [] && plain("default", gettext_noop("{$keys} is missing."), keys: names(missing))
-      | wrong |> Enum.uniq_by(&elem(&1, 0)) |> Enum.take(@names) |> Enum.map(&wrong/1)
+      flat |> keys(:authorized_fields) |> keyed(gettext_noop("{$keys} is not taken here.")),
+      flat |> keys(:required_fields) |> keyed(gettext_noop("{$keys} is missing."))
+      | flat
+        |> Enum.reject(&(elem(&1, 1) in [:authorized_fields, :required_fields]))
+        |> Enum.uniq_by(&elem(&1, 0))
+        |> Enum.take(@names)
+        |> Enum.map(&wrong/1)
     ]
-    |> Enum.filter(&is_binary/1)
+    |> Enum.reject(&is_nil/1)
     |> Enum.join(" ")
   end
+
+  defp keys(flat, action), do: for({key, ^action, _said, _rules} <- flat, do: key)
+
+  defp keyed([], _message), do: nil
+  defp keyed(keys, message), do: plain("default", message, keys: names(keys))
 
   defp flattened(errors, where, shape) do
     Enum.flat_map(errors, fn
@@ -167,8 +168,7 @@ defmodule MishkaAutomation.Hub.Strict do
   defp wrong({_key, :validator, said, _rules}) when is_binary(said), do: said
 
   defp wrong({key, action, _said, rules}) when action in [:integer, :min_len, :max_len] do
-    {kind, least, most} = rules(rules)
-    {message, bindings} = bounded(action, kind, least, most)
+    {message, bindings} = bounded(action, rules(rules))
     plain("default", message, [{:key, key} | bindings])
   end
 
@@ -195,36 +195,36 @@ defmodule MishkaAutomation.Hub.Strict do
   defp type(other), do: name(other)
 
   # A number is said with its range whatever it broke; a text or a list by the bound it passed.
-  defp bounded(_action, :number, least, most) when is_integer(least) and is_integer(most),
+  defp bounded(_action, {:number, least, most}) when is_integer(least) and is_integer(most),
     do:
       {gettext_noop("{$key} must be a whole number from {$least} to {$most}."),
        least: Integer.to_string(least), most: Integer.to_string(most)}
 
-  defp bounded(_action, :number, nil, most) when is_integer(most),
+  defp bounded(_action, {:number, nil, most}) when is_integer(most),
     do:
       {gettext_noop("{$key} must be a whole number up to {$most}."),
        most: Integer.to_string(most)}
 
-  defp bounded(_action, :number, least, nil) when is_integer(least),
+  defp bounded(_action, {:number, least, nil}) when is_integer(least),
     do:
       {gettext_noop("{$key} must be a whole number of at least {$least}."),
        least: Integer.to_string(least)}
 
-  defp bounded(:max_len, :text, _least, most) when is_integer(most),
+  defp bounded(:max_len, {:text, _least, most}) when is_integer(most),
     do: {gettext_noop("{$key} is at most {$most} letters."), most: Integer.to_string(most)}
 
-  defp bounded(:min_len, :text, least, _most) when is_integer(least),
+  defp bounded(:min_len, {:text, least, _most}) when is_integer(least),
     do: {gettext_noop("{$key} is at least {$least} letters."), least: Integer.to_string(least)}
 
-  defp bounded(:max_len, :list, _least, most) when is_integer(most),
+  defp bounded(:max_len, {:list, _least, most}) when is_integer(most),
     do: {gettext_noop("{$key} holds at most {$most} items."), most: Integer.to_string(most)}
 
-  defp bounded(:min_len, :list, least, _most) when is_integer(least),
+  defp bounded(:min_len, {:list, least, _most}) when is_integer(least),
     do: {gettext_noop("{$key} holds at least {$least} items."), least: Integer.to_string(least)}
 
-  defp bounded(:max_len, _kind, _least, _most), do: {gettext_noop("{$key} is too long."), []}
-  defp bounded(:min_len, _kind, _least, _most), do: {gettext_noop("{$key} is too short."), []}
-  defp bounded(:integer, _kind, _least, _most), do: {rule(:integer), []}
+  defp bounded(:max_len, {_kind, _least, _most}), do: {gettext_noop("{$key} is too long."), []}
+  defp bounded(:min_len, {_kind, _least, _most}), do: {gettext_noop("{$key} is too short."), []}
+  defp bounded(:integer, {_kind, _least, _most}), do: {rule(:integer), []}
 
   # The type and the bounds a field declares in its `derives` (inside `optional=[...]` too);
   # a list checked item by item (`each=[...]`) has two bounds, so it is said without one.
@@ -242,18 +242,17 @@ defmodule MishkaAutomation.Hub.Strict do
   defp ops(%{} = other), do: Map.keys(other)
   defp ops(op), do: [op]
 
-  defp kind(ops) do
-    type =
-      cond do
-        either = Enum.find(ops, &match?({:either, _types}, &1)) -> either
-        :each in ops -> nil
-        :integer in ops -> :number
-        :string in ops -> :text
-        :list in ops -> :list
-        true -> nil
-      end
+  defp kind(ops), do: {kind_of(ops), bound(ops, :min_len), bound(ops, :max_len)}
 
-    {type, bound(ops, :min_len), bound(ops, :max_len)}
+  defp kind_of(ops) do
+    cond do
+      either = Enum.find(ops, &match?({:either, _types}, &1)) -> either
+      :each in ops -> nil
+      :integer in ops -> :number
+      :string in ops -> :text
+      :list in ops -> :list
+      true -> nil
+    end
   end
 
   defp bound(ops, op),

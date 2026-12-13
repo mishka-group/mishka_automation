@@ -381,7 +381,7 @@ defmodule MishkaAutomation.Hub.Open do
 
   # An answer over the biggest is cut to fewer records, from the end, and says there are more.
   defp fitted(rows, more?) do
-    case rows != [] and byte_size(Jason.encode!(rows)) > @biggest do
+    case rows != [] and byte_size(JSON.encode!(rows)) > @biggest do
       true -> rows |> Enum.drop(-1) |> fitted(true)
       false -> {rows, more?}
     end

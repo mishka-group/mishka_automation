@@ -110,39 +110,34 @@ defmodule MishkaAutomation.Hub.DoorInput do
   """
   @spec arranged(struct(), map(), map()) :: {:ok, map()} | {:error, String.t()}
   def arranged(%{action: %{name: name}}, arguments, context) when is_map_key(@shapes, name) do
-    result =
-      with :ok <- wrapped(arguments),
-           :ok <- check(name, Map.get(arguments, "input") || %{}, "input") do
-        {:ok, arguments}
-      end
-
-    case result do
-      {:ok, arguments} ->
-        {:ok, arguments}
-
-      {:error, sentence} ->
-        Strict.warn(Atom.to_string(name), sentence, facts(context))
-        logged(context, Atom.to_string(name), sentence)
-        {:error, sentence}
+    with :ok <- wrapped(arguments),
+         :ok <- check(name, Map.get(arguments, "input") || %{}, "input") do
+      {:ok, arguments}
+    else
+      {:error, sentence} -> refused(Atom.to_string(name), sentence, context)
     end
   end
 
   def arranged(_tool, arguments, _context), do: {:ok, arguments}
+
+  defp refused(tool, sentence, context) do
+    Strict.warn(tool, sentence, facts(context))
+    logged(context, tool, sentence)
+    {:error, sentence}
+  end
 
   @doc """
   Checks `input`, the arguments of the fixed tool `name` (`:find_tools`…), under `where` (the
   path the sentence names a key by, `""` for none): `:ok` or `{:error, sentence}`. No query.
   """
   @spec check(atom(), term(), String.t()) :: :ok | {:error, String.t()}
-  def check(name, input, where \\ "") when is_map_key(@shapes, name) do
-    case input do
-      %{} ->
-        built(Map.fetch!(@shapes, name), input, where)
+  def check(name, input, where \\ "")
 
-      _not_an_object ->
-        {:error, plain("default", gettext_noop("{$key} is a JSON object."), key: where)}
-    end
-  end
+  def check(name, %{} = input, where) when is_map_key(@shapes, name),
+    do: @shapes |> Map.fetch!(name) |> built(input, where)
+
+  def check(name, _not_an_object, where) when is_map_key(@shapes, name),
+    do: {:error, plain("default", gettext_noop("{$key} is a JSON object."), key: where)}
 
   defp built(shape, input, where) do
     case shape.builder(input) do
@@ -166,15 +161,13 @@ defmodule MishkaAutomation.Hub.DoorInput do
   "status was sent beside input. Put every argument inside input."
   """
   @spec beside([String.t()]) :: String.t()
-  def beside(keys) do
-    names = keys |> Enum.take(10) |> Enum.map_join(", ", &Strict.name/1)
-
-    plain(
-      "default",
-      gettext_noop("{$keys} was sent beside input. Put every argument inside input."),
-      keys: names
-    )
-  end
+  def beside(keys),
+    do:
+      plain(
+        "default",
+        gettext_noop("{$keys} was sent beside input. Put every argument inside input."),
+        keys: Strict.names(keys)
+      )
 
   defp logged(%{context: %{hub_caller: %Caller{} = caller}}, name, sentence),
     do: Call.refused_input(caller, name, sentence)

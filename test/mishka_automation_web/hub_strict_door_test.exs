@@ -57,7 +57,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       |> put_req_header("mcp-protocol-version", version)
 
     conn = if token, do: put_req_header(conn, "authorization", "Bearer " <> token), else: conn
-    post(conn, "/mcp/all", Jason.encode!(body))
+    post(conn, "/mcp/all", JSON.encode!(body))
   end
 
   defp rpc(method, params, id \\ 1),
@@ -72,7 +72,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
       "data: " <> json -> json
       _line -> nil
     end)
-    |> Jason.decode!()
+    |> JSON.decode!()
     |> Map.fetch!("result")
   end
 
@@ -142,7 +142,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
         )
         |> tool_text()
 
-      assert %{"status" => "ok", "tools" => [_ | _]} = Jason.decode!(text)
+      assert %{"status" => "ok", "tools" => [_ | _]} = JSON.decode!(text)
     end
   end
 
@@ -216,7 +216,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
 
     test "a batch on 2025-03-26 is still answered", ctx do
       conn = post_mcp(ctx.token, [rpc("ping", nil), rpc("tools/list", %{}, 2)], "2025-03-26")
-      assert [%{"id" => 1}, %{"id" => 2}] = conn |> response(200) |> Jason.decode!()
+      assert [%{"id" => 1}, %{"id" => 2}] = conn |> response(200) |> JSON.decode!()
     end
 
     @tag :capture_log
@@ -266,7 +266,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
         })
 
       assert %{"status" => "refused", "reason" => "slow_down"} =
-               token |> post_mcp(good) |> tool_text() |> Jason.decode!()
+               token |> post_mcp(good) |> tool_text() |> JSON.decode!()
     end
 
     @tag :capture_log

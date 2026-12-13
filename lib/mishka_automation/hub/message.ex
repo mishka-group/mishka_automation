@@ -49,6 +49,8 @@ defmodule MishkaAutomation.Hub.Message do
 
   @biggest 1024 * 1024
   @batch 20
+  @unnamed "2025-03-26"
+  @unbatched "2025-06-18"
   @invalid_request -32_600
   @invalid_params -32_602
 
@@ -164,12 +166,8 @@ defmodule MishkaAutomation.Hub.Message do
           :ok | {:refused, String.t() | number() | nil, integer(), String.t()}
   def check(body, version \\ nil)
 
-  def check(%{"_json" => batch}, version) when is_list(batch) do
-    case batches?(version) do
-      true -> batch(batch)
-      false -> {:refused, nil, @invalid_request, no_batch(version)}
-    end
-  end
+  def check(%{"_json" => batch}, version) when is_list(batch),
+    do: batch(batch, version || @unnamed)
 
   def check(%{"_json" => _other}, _version),
     do: {:refused, nil, @invalid_request, not_an_object()}
@@ -177,18 +175,20 @@ defmodule MishkaAutomation.Hub.Message do
   def check(%{} = message, _version), do: message |> refused() |> Kernel.||(:ok)
   def check(_other, _version), do: {:refused, nil, @invalid_request, not_an_object()}
 
-  defp batch(batch) when length(batch) in 1..@batch, do: Enum.find_value(batch, :ok, &refused/1)
+  # Ash AI's rule (`AshAi.Mcp.Server`'s `header_rules`): no header reads 2025-03-26, and a
+  # version from 2025-06-18 on takes no batch.
+  defp batch(_batch, version) when version >= @unbatched,
+    do: {:refused, nil, @invalid_request, no_batch(version)}
 
-  defp batch(_batch),
+  defp batch(batch, _version) when length(batch) in 1..@batch,
+    do: Enum.find_value(batch, :ok, &refused/1)
+
+  defp batch(_batch, _version),
     do:
       {:refused, nil, @invalid_request,
        plain("default", gettext_noop("A batch holds 1 to {$most} messages."),
          most: Integer.to_string(@batch)
        )}
-
-  # Ash AI's rule (`AshAi.Mcp.Server`'s `header_rules`): no header reads 2025-03-26, and a
-  # version from 2025-06-18 on takes no batch.
-  defp batches?(version), do: (version || "2025-03-26") < "2025-06-18"
 
   defp no_batch(version),
     do:
@@ -226,7 +226,7 @@ defmodule MishkaAutomation.Hub.Message do
     size =
       case Plug.Conn.get_req_header(conn, "content-length") do
         [length] -> length |> Integer.parse() |> sized()
-        _none -> conn.body_params |> Jason.encode!() |> byte_size()
+        _none -> conn.body_params |> JSON.encode!() |> byte_size()
       end
 
     is_integer(size) and size <= most
@@ -271,14 +271,10 @@ defmodule MishkaAutomation.Hub.Message do
   def check_params(attrs) do
     with {:ok, shape} <- shape(Map.get(attrs, :method)),
          {:ok, params} <- params(Map.get(attrs, :params)),
-         {:built, {:ok, _built}, _shape} <- {:built, shape.builder(params), shape} do
-      {:ok, attrs}
+         {:error, errors} <- shape.builder(params) do
+      {:error, [%{field: :params, errors: errors, shape: shape}]}
     else
-      :open ->
-        {:ok, attrs}
-
-      {:built, {:error, errors}, shape} ->
-        {:error, [%{field: :params, errors: errors, shape: shape}]}
+      _built_or_open -> {:ok, attrs}
     end
   end
 

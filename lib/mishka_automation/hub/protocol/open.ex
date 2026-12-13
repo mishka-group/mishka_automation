@@ -144,7 +144,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
 
   defp tool_result(answer),
     do: %{
-      "content" => [%{"type" => "text", "text" => Jason.encode!(answer)}],
+      "content" => [%{"type" => "text", "text" => JSON.encode!(answer)}],
       "isError" => answer["status"] in ["refused", "failed"]
     }
 

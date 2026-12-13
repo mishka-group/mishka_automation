@@ -313,7 +313,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert one["required"] == ["input"]
 
       for schema <- [list, one],
-          do: refute(Jason.encode!(schema) =~ ~r/filter|sort|result_type|secret|author_id/)
+          do: refute(JSON.encode!(schema) =~ ~r/filter|sort|result_type|secret|author_id/)
     end
 
     test "one notice by its slug, never an unpublished one", ctx do

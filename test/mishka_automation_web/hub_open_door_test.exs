@@ -97,7 +97,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
 
   defp call_text(conn) do
     {200, %{"content" => [%{"text" => text}]}} = hub_answer(conn)
-    Jason.decode!(text)
+    JSON.decode!(text)
   end
 
   # A refusal of input is a tool error whose only text is the sentence.
@@ -173,7 +173,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
         |> call_text()
 
       assert described["arguments"] == list
-      refute Jason.encode!(tools) =~ ~r/"filter"|"sort"|"result_type"|secret/
+      refute JSON.encode!(tools) =~ ~r/"filter"|"sort"|"result_type"|secret/
     end
 
     test "call_tool and describe_tool take a tool's name on the wire too", ctx do
@@ -374,7 +374,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       big = String.duplicate("a", 17_000)
 
       body =
-        Jason.encode!(%{
+        JSON.encode!(%{
           "jsonrpc" => "2.0",
           "id" => 1,
           "method" => "tools/list",
@@ -394,7 +394,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
 
     test "a message with a key the spec does not name is a JSON-RPC error that names it", ctx do
       body =
-        Jason.encode!(%{
+        JSON.encode!(%{
           "jsonrpc" => "2.0",
           "id" => 7,
           "method" => "tools/list",
@@ -410,7 +410,7 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       assert message == "status is not taken here."
 
       body =
-        Jason.encode!(%{
+        JSON.encode!(%{
           "jsonrpc" => "2.0",
           "id" => 8,
           "method" => "tools/list",
