@@ -34,6 +34,8 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  import MishkaCmsCore.Localized, only: [plain: 3]
+
   alias MishkaAutomation.ElixirScript.Allowed
 
   @name :elixir_script_name
@@ -157,7 +159,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
     end
   end
 
-  defp ended({:ok, answer}, _limits), do: answer
+  defp ended({:ok, answer}, _limits), do: worded(answer)
 
   defp ended(nil, limits),
     do:
@@ -166,7 +168,9 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
          reason: :time,
          limit: :time,
          message:
-           gettext("It ran past its limit of %{ms} ms and was stopped.", ms: limits.time_ms)
+           plain("default", gettext_noop("It ran past its limit of {$ms} ms and was stopped."),
+             ms: limits.time_ms
+           )
        }}
 
   defp ended({:exit, :killed}, limits),
@@ -176,7 +180,9 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
          reason: :memory,
          limit: :memory,
          message:
-           gettext("It used more than its %{mb} MB of memory and was stopped.",
+           plain(
+             "default",
+             gettext_noop("It used more than its {$mb} MB of memory and was stopped."),
              mb: limits.memory_mb
            )
        }}
@@ -187,7 +193,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
        %{
          reason: :script,
          limit: nil,
-         message: gettext("It stopped: %{reason}", reason: inspect(reason))
+         message: plain("default", gettext_noop("It stopped: {$reason}"), reason: inspect(reason))
        }}
 
   # ---- the walk ----
@@ -212,8 +218,11 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
 
   defp value({:%{}, _meta, [{:|, _bar, [map, pairs]}]}, env) do
     case just(map, env) do
-      %{} = held when not is_struct(held) -> {Map.merge(held, pairs(pairs, env)), env}
-      _other -> fail!(:script, gettext("Only a map can be changed with %{map | key => value}."))
+      %{} = held when not is_struct(held) ->
+        {Map.merge(held, pairs(pairs, env)), env}
+
+      _other ->
+        fail!(:script, gettext_noop("Only a map can be changed with %\\{map | key => value\\}."))
     end
   end
 
@@ -225,8 +234,14 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
 
   defp value({{@name, name}, _meta, context}, env) when is_atom(context) do
     case Map.fetch(env, name) do
-      {:ok, held} -> {held, env}
-      :error -> fail!(:script, gettext("It reads %{name}, which it does not have.", name: name))
+      {:ok, held} ->
+        {held, env}
+
+      :error ->
+        fail!(
+          :script,
+          {gettext_noop("It reads {$name}, which it does not have."), name: name}
+        )
     end
   end
 
@@ -235,7 +250,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
 
     case match(pattern, held, env) do
       {:ok, env} -> {held, env}
-      :error -> fail!(:script, gettext("Its = does not match the value on its right."))
+      :error -> fail!(:script, gettext_noop("Its = does not match the value on its right."))
     end
   end
 
@@ -247,7 +262,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
   defp value({op, _meta, [operand]}, env) when op in [:not, :!] do
     case {op, just(operand, env)} do
       {:not, held} when is_boolean(held) -> {not held, env}
-      {:not, _held} -> fail!(:script, gettext("not needs true or false."))
+      {:not, _held} -> fail!(:script, gettext_noop("not needs true or false."))
       {:!, held} -> {!held, env}
     end
   end
@@ -293,7 +308,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
       _other ->
         fail!(
           :script,
-          gettext("It calls something that is not a function of that many arguments.")
+          gettext_noop("It calls something that is not a function of that many arguments.")
         )
     end
   end
@@ -311,7 +326,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
   defp value({left, right}, env), do: {{just(left, env), just(right, env)}, env}
 
   defp value(_other, _env),
-    do: fail!(:refused, gettext("It uses a part of Elixir an expression may not use."))
+    do: fail!(:refused, gettext_noop("It uses a part of Elixir an expression may not use."))
 
   defp just(ast, env), do: ast |> eval(env) |> elem(0)
 
@@ -322,7 +337,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
   defp piped({:|>, _meta, [left, {callee, meta, context}]}) when is_atom(context),
     do: {callee, meta, [left]}
 
-  defp piped(_pipe), do: fail!(:refused, gettext("A |> must be followed by a call."))
+  defp piped(_pipe), do: fail!(:refused, gettext_noop("A |> must be followed by a call."))
 
   defp list(list, env) do
     case List.last(list) do
@@ -351,7 +366,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
         to_string(just(expr, env))
 
       _other ->
-        fail!(:refused, gettext("Text may only hold its own words and interpolated values."))
+        fail!(:refused, gettext_noop("Text may only hold its own words and interpolated values."))
     end)
     |> IO.iodata_to_binary()
     |> sized()
@@ -361,7 +376,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
     do:
       fail!(
         :memory,
-        gettext("It made a text longer than %{count} bytes.", count: @string_bytes),
+        {gettext_noop("It made a text longer than {$count} bytes."), count: @string_bytes},
         :memory
       )
 
@@ -370,12 +385,12 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
   defp logic(:and, held, right, env) when is_boolean(held), do: held and logic_right(right, env)
 
   defp logic(:and, _held, _right, _env),
-    do: fail!(:script, gettext("and needs true or false on its left."))
+    do: fail!(:script, gettext_noop("and needs true or false on its left."))
 
   defp logic(:or, held, right, env) when is_boolean(held), do: held or logic_right(right, env)
 
   defp logic(:or, _held, _right, _env),
-    do: fail!(:script, gettext("or needs true or false on its left."))
+    do: fail!(:script, gettext_noop("or needs true or false on its left."))
 
   defp logic(:&&, held, right, env), do: held && just(right, env)
   defp logic(:||, held, right, env), do: held || just(right, env)
@@ -386,7 +401,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
   defp access(%{} = data, key), do: Map.get(data, key)
   defp access(data, key) when is_list(data) and is_atom(key), do: Keyword.get(data, key)
   defp access(nil, _key), do: nil
-  defp access(_data, _key), do: fail!(:script, gettext("[] reads a key of a map only."))
+  defp access(_data, _key), do: fail!(:script, gettext_noop("[] reads a key of a map only."))
 
   # `map.key` reads the key as text, the run's data keeping its keys so; a struct (a date) keeps
   # its keys as atoms, read only when the VM has that atom.
@@ -395,13 +410,17 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
   defp field(nil, _key), do: nil
 
   defp field(_data, key),
-    do: fail!(:script, gettext("It reads .%{key} of something that is not a map.", key: key))
+    do:
+      fail!(
+        :script,
+        {gettext_noop("It reads .{$key} of something that is not a map."), key: key}
+      )
 
   defp alias_name(parts),
     do:
       Enum.map_join(parts, ".", fn
         {@name, part} -> part
-        _other -> fail!(:refused, gettext("It names a module an expression may not use."))
+        _other -> fail!(:refused, gettext_noop("It names a module an expression may not use."))
       end)
 
   defp remote!(module, fun, arity) do
@@ -437,7 +456,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
 
     case found do
       {:ok, held} -> {held, env}
-      :none -> fail!(:script, gettext("No cond clause was true."))
+      :none -> fail!(:script, gettext_noop("No cond clause was true."))
     end
   end
 
@@ -480,8 +499,14 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
       end)
 
     case found do
-      {:ok, held} -> held
-      :none -> fail!(:script, gettext("No %{place} clause matches.", place: place))
+      {:ok, held} ->
+        held
+
+      :none ->
+        fail!(
+          :script,
+          {gettext_noop("No {$place} clause matches."), place: place}
+        )
     end
   end
 
@@ -540,7 +565,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
   defp function(4, run), do: fn a, b, c, d -> run.([a, b, c, d]) end
 
   defp function(_arity, _run),
-    do: fail!(:refused, gettext("A function it makes takes at most 4 arguments."))
+    do: fail!(:refused, gettext_noop("A function it makes takes at most 4 arguments."))
 
   # A call of a function the code made is one step and one level deeper.
   defp called(run) do
@@ -552,7 +577,8 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
       do:
         fail!(
           :depth,
-          gettext("It nested more than %{count} calls and was stopped.", count: limits.depth),
+          {gettext_noop("It nested more than {$count} calls and was stopped."),
+           count: limits.depth},
           :depth
         )
 
@@ -632,7 +658,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
   defp refused_pattern({left, _right}) when not is_atom(left), do: :error
 
   defp refused_pattern(_other),
-    do: fail!(:refused, gettext("It uses a pattern an expression may not use."))
+    do: fail!(:refused, gettext_noop("It uses a pattern an expression may not use."))
 
   # Matched as a pattern matches: exactly, so 1 is not 1.0.
   defp same(held, held, env), do: {:ok, env}
@@ -680,23 +706,39 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
       do:
         fail!(
           :steps,
-          gettext("It took more than %{count} steps and was stopped.", count: limits.steps),
+          {gettext_noop("It took more than {$count} steps and was stopped."),
+           count: limits.steps},
           :steps
         )
 
     Process.put(@steps_key, steps)
   end
 
-  @spec fail!(atom(), String.t()) :: no_return()
-  @spec fail!(atom(), String.t(), term()) :: no_return()
+  @spec fail!(atom(), String.t() | {String.t(), keyword()}) :: no_return()
+  @spec fail!(atom(), String.t() | {String.t(), keyword()}, term()) :: no_return()
   defp fail!(reason, message, limit \\ nil),
     do: throw({__MODULE__, %{reason: reason, limit: limit, message: message}})
+
+  # The walk throws a sentence as its message id and bindings; the caller words it once the walk
+  # has ended, in its own language and outside the walk's time and memory.
+  defp worded({:error, %{message: {msgid, bindings}} = failure}),
+    do: {:error, %{failure | message: plain("default", msgid, bindings)}}
+
+  defp worded({:error, %{message: msgid} = failure}) when is_binary(msgid),
+    do: {:error, %{failure | message: plain("default", msgid, [])}}
+
+  defp worded(answer), do: answer
 
   defp refused(call),
     do: %{
       reason: :refused,
       limit: nil,
-      message: gettext("It calls %{call}, which an Elixir expression may not call.", call: call)
+      message:
+        plain(
+          "default",
+          gettext_noop("It calls {$call}, which an Elixir expression may not call."),
+          call: call
+        )
     }
 
   defp raised(exception) do
@@ -705,7 +747,7 @@ defmodule MishkaAutomation.ElixirScript.Interpreter do
     %{
       reason: :script,
       limit: nil,
-      message: gettext("It could not run: %{message}", message: message)
+      message: {gettext_noop("It could not run: {$message}"), message: message}
     }
   end
 

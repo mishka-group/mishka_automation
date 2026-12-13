@@ -144,10 +144,20 @@ defmodule MishkaAutomation.ElixirScript.InterpreterTest do
                run("Enum.to_list(1..10_000_000)", [], %{memory_mb: 2})
     end
 
+    test "a stop is told in the language of the one who runs the code, not the walk's" do
+      code = "s = \"#{String.duplicate("a", 10_000)}\"\ns <> s"
+
+      # The test catalog of "de" marks each sentence it gives with "[de] ".
+      assert {:error, %{message: "[de] It made a text longer than " <> _bytes}} =
+               MishkaCmsCore.Runtime.Languages.speaking("de", fn -> run(code) end)
+    end
+
+    # The sentence is worded by the caller once the walk has ended, never inside the walk's time:
+    # the first message of a fresh VM loads the language data, which is no part of the code's time.
     test "text it joins stays short" do
       code = "s = \"#{String.duplicate("a", 10_000)}\"\ns <> s"
 
-      assert {:error, %{reason: :memory, message: "It made a text longer than 16384 bytes."}} =
+      assert {:error, %{reason: :memory, message: "It made a text longer than 16,384 bytes."}} =
                run(code)
     end
   end
