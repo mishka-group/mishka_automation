@@ -5,7 +5,8 @@
 defmodule MishkaAutomationWeb.HubRealTest do
   @moduledoc """
   What the MCP hub's pages say is read from where the hub keeps it, never typed: how long the log
-  keeps a call, the limits of a server's kind and how often the hub asks it.
+  keeps a call, the limits of a server's kind and how often the hub asks it; the Clients card's
+  tabs Connected now and All, each at most four clients, counted, with a link on the same filter.
   """
   use MishkaAutomation.Test.HubPageCase
 
@@ -125,6 +126,94 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       {:ok, calls, _html} = open_hub(ctx.site_admin_conn, :server, server, tab: "calls")
       assert text(calls, "[data-testid=hub-server-calls]") =~ "Kept #{HubCall.keep_days()} days."
+    end
+  end
+
+  describe "the hub's Clients card" do
+    defp used!(client, attrs), do: Ash.Seed.update!(client, attrs)
+
+    defp card_rows(view, table) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("##{table} [data-testid=hub-client-row]")
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked()))
+    end
+
+    defp named?(row, name), do: row =~ ~r/(^|\s)#{name}(\s|$)/
+
+    test "Connected now holds at most four clients that call, counted, and its link keeps the filter",
+         ctx do
+      now = DateTime.utc_now()
+
+      for n <- 1..5,
+          do:
+            ctx
+            |> hub_key!(name: "on-#{n}")
+            |> used!(%{last_used_at: DateTime.add(now, -n, :second)})
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      assert text(view, "[data-testid=hub-clients-view-connected]") =~ "Connected now 5"
+      assert text(view, "[data-testid=hub-clients-view-all]") =~ "All 6"
+
+      rows = card_rows(view, "hub-clients-connected")
+      assert length(rows) == 4
+      refute Enum.any?(rows, &named?(&1, "ci-read"))
+
+      link = element(view, "[data-testid=hub-clients-all]")
+      assert render(link) =~ "clients?state=connected"
+      assert text(view, "[data-testid=hub-clients-all]") =~ "See all 5 clients connected now"
+    end
+
+    test "All lists the keys that still work first, then the rest, at most four", ctx do
+      now = DateTime.utc_now()
+
+      ctx
+      |> hub_key!(name: "works-old")
+      |> used!(%{last_used_at: DateTime.add(now, -3600, :second)})
+
+      ctx
+      |> hub_key!(name: "revoked-new")
+      |> used!(%{last_used_at: now, revoked_at: now, revoked_why: "lost"})
+
+      ctx
+      |> hub_key!(name: "ended-new")
+      |> used!(%{
+        last_used_at: DateTime.add(now, -1, :second),
+        ends_at: DateTime.add(now, -60, :second)
+      })
+
+      ctx
+      |> hub_key!(name: "ended-older")
+      |> used!(%{
+        last_used_at: DateTime.add(now, -2, :second),
+        ends_at: DateTime.add(now, -60, :second)
+      })
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, clients: "all")
+
+      assert [first, second, third, fourth] = card_rows(view, "hub-clients-latest")
+      assert named?(first, "works-old")
+      assert named?(second, "ci-read")
+      assert named?(third, "revoked-new")
+      assert named?(fourth, "ended-new")
+
+      assert text(view, "[data-testid=hub-clients-view-all]") =~ "All 5"
+      refute render(element(view, "[data-testid=hub-clients-all]")) =~ "?state="
+      assert text(view, "[data-testid=hub-clients-all]") =~ "See all 5 clients"
+    end
+
+    test "a press on a tab switches the list, and Connected now says so when none calls", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      assert text(view, "[data-testid=hub-clients]") =~ "No client connected now"
+      refute has_element?(view, "[data-testid=hub-clients-all]")
+
+      view |> element("[data-testid=hub-clients-view-all]") |> render_click()
+      render_async(view)
+      assert_patch(view, "/admin/dashboard/automation/hub?clients=all")
+      assert [row] = card_rows(view, "hub-clients-latest")
+      assert named?(row, "ci-read")
     end
   end
 end

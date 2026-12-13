@@ -13,8 +13,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
   `:hub_list` reads one site's clients, `:master_hub_list` every site's (a master on All sites),
   the newest first, a page at a time. `connected: true` keeps those connected now: not revoked,
   and used in the last 5 minutes (`connected_minutes/0`; the sign-in notes a client's use at
-  most once a minute). `first: 4` reads only four: the ones connected now first, then the most
-  recently used (the card). `q` keeps the clients whose name or person every word of it finds.
+  most once a minute). `first: 4` reads only four: the ones that still work (`works_now`: not
+  revoked, not ended) first, then the rest, each the most recently used first (the card). `q` keeps the clients whose name or person every word of it finds.
   `:master_get` reads one client of any site, for a master.
 
   Each row loads whom it acts as as the reader may see them (`user_text`,
@@ -152,6 +152,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       public? true
 
       description "Whether it called the hub in the last #{@connected} minutes and is not revoked."
+    end
+
+    calculate :works_now, :boolean, expr(is_nil(revoked_at) and ends_at > now()) do
+      public? true
+      description "Whether its key or sign-in still works: not revoked and not ended."
     end
   end
 

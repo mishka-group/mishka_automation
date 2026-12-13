@@ -71,6 +71,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
       |> assign(:filtered?, Enum.any?([:q, :state], &Helpers.filter_value(state, &1)))
       |> assign(:card?, Map.has_key?(state.fixed_filters || %{}, :first))
+      |> assign(:connected_card?, (state.fixed_filters || %{})[:state] == "connected")
       |> assign(:filter_actions, assigns[:filter_actions] || [])
 
     ~H"""
@@ -103,11 +104,10 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
         data-testid="hub-client-empty"
       >
         <div class={["text-[14px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {(@filtered? && gettext("No client matches")) || gettext("No client yet")}
+          {empty_title(@connected_card?, @filtered?)}
         </div>
         <div class="mt-1 text-xs font-medium text-[#6f6d68]">
-          {(@filtered? && gettext("Clear the search or pick All to see every client.")) ||
-            gettext("Make an access key for a script, or add the address to your agent.")}
+          {empty_note(@connected_card?, @filtered?)}
         </div>
       </div>
 
@@ -124,6 +124,19 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
     </div>
     """
   end
+
+  # The card's Connected now tab says so when nobody calls; otherwise a filter or a first client.
+  defp empty_title(true, _filtered?), do: gettext("No client connected now")
+  defp empty_title(false, true), do: gettext("No client matches")
+  defp empty_title(false, false), do: gettext("No client yet")
+
+  defp empty_note(true, _filtered?),
+    do: gettext("A client shows here while it calls the hub. All lists every client.")
+
+  defp empty_note(false, true), do: gettext("Clear the search or pick All to see every client.")
+
+  defp empty_note(false, false),
+    do: gettext("Make an access key for a script, or add the address to your agent.")
 
   @impl true
   def render_item(assigns) do

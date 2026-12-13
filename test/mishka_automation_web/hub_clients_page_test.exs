@@ -4,9 +4,9 @@
 
 defmodule MishkaAutomationWeb.HubClientsPageTest do
   @moduledoc """
-  The hub's Clients card and its Clients page: the card shows at most four clients, the ones
-  connected now first and then the most recently used, with one link to the page and the count of
-  every client the reader may see; the page lists them all, a page at a time, with the chips
+  The hub's Clients card and its Clients page: the card's tabs Connected now and All each show at
+  most four clients (All: the ones that still work first, then the most recently used), with one
+  link to the page on the same filter and the count of every client the reader may see; the page lists them all, a page at a time, with the chips
   (All, Connected now, Active, Revoked, each counted) and a search by name or person, kept to the
   reader's site, and each row opens One client.
   """
@@ -53,7 +53,7 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
   defp card_link(view), do: element(view, "[data-testid=hub-clients-all]")
 
   describe "the card on the hub" do
-    test "shows four clients at most, connected first, and one link with every client counted",
+    test "All shows four clients at most, the most recently used first, and one link with every client counted",
          ctx do
       keys = for n <- 1..5, do: hub_key!(ctx, name: "extra-#{n}")
       used!(Enum.at(keys, 4), 30)
@@ -61,7 +61,7 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       used!(Enum.at(keys, 2), 3600)
 
       for conn <- [ctx.master_conn, ctx.site_admin_conn] do
-        {:ok, view, _html} = open_hub(conn)
+        {:ok, view, _html} = open_hub(conn, :hub, nil, clients: "all")
 
         assert [first, second, third, _fourth] = names(view)
         assert first == "extra-5"
@@ -73,17 +73,17 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       end
     end
 
-    test "keeps its heading and help line, and has no Connected now or All toggle", ctx do
+    test "keeps its heading and help line, with the Connected now and All tabs", ctx do
       {:ok, view, html} = open_hub(ctx.site_admin_conn)
 
       assert has_element?(view, "[data-testid=hub-clients]", "Clients")
       assert html =~ "Each client acts as a person"
-      refute has_element?(view, "[data-testid=hub-clients-view]")
-      refute has_element?(view, "[data-testid=hub-clients-view-all]")
+      assert has_element?(view, "[data-testid=hub-clients-view-connected][aria-pressed=true]")
+      assert has_element?(view, "[data-testid=hub-clients-view-all]")
     end
 
     test "says the count in the singular for one client", ctx do
-      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, clients: "all")
 
       assert names(view) == ["ci-read"]
       assert has_element?(view, "[data-testid=hub-clients-all]", words("See the 1 client"))
@@ -96,7 +96,7 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
         MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
 
       :ok = AdminSite.keep(ctx.master, other.id)
-      {:ok, view, _html} = open_hub(ctx.master_conn)
+      {:ok, view, _html} = open_hub(ctx.master_conn, :hub, nil, clients: "all")
 
       assert has_element?(view, "[data-testid=hub-client-empty]", "No client yet")
       refute has_element?(view, "[data-testid=hub-clients-all]")
@@ -104,7 +104,7 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
 
     test "a key made while the page is open takes its place at the top of four", ctx do
       for n <- 1..4, do: hub_key!(ctx, name: "older-#{n}")
-      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, clients: "all")
       assert length(names(view)) == 4
 
       settled(view, fn ->

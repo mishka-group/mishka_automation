@@ -245,18 +245,27 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   ## Clients
 
   @doc """
-  The Clients card: the four clients to look at first (the ones connected now, then the most
-  recently used), each opening One client, and a link to the page of every client with how many
-  there are.
+  The Clients card, as the design draws it: the tabs Connected now and All, each with its count
+  (the page's facts, counted by the Clients table's own read), and at most four clients of the
+  picked tab (`context.clients`, `"connected"` or `"all"`), each opening One client. Connected
+  now holds the clients that called in the last minutes; All the ones that still work first (not
+  revoked, not ended), then the rest, each the most recently used first. Under them, "See all N
+  clients" opens the Clients page with the same filter.
   """
   def clients(assigns) do
     facts = (assigns.record.ok? && assigns.record.result) || nil
+    view = assigns.context[:clients] || "connected"
+    counts = facts && facts.clients
 
     assigns =
       assigns
-      |> assign(:all, facts && facts.clients.all)
+      |> assign(:view, view)
+      |> assign(:shown, shown_count(counts, view))
+      |> assign(:options, client_options(counts))
+      |> assign(:fixed, client_filters(view))
+      |> assign(:link, client_link(view))
       |> assign(:resource, HubClient)
-      |> assign(:table_id, clients_table())
+      |> assign(:table_id, clients_table(view))
 
     ~H"""
     <section
@@ -264,18 +273,28 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       aria-labelledby="hub-clients-title"
       data-testid="hub-clients"
     >
-      <div class="min-w-0">
-        <h2
-          id="hub-clients-title"
-          class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
-        >
-          {gettext("Clients")}
-        </h2>
-        <p class="m-0 text-xs font-medium text-[#6f6d68]">
-          {gettext(
-            "Each client acts as a person, with at most that person's permissions. Press one to open it."
-          )}
-        </p>
+      <div class="flex flex-wrap items-start justify-between gap-2.5">
+        <div class="min-w-0">
+          <h2
+            id="hub-clients-title"
+            class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
+          >
+            {gettext("Clients")}
+          </h2>
+          <p class="m-0 text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "Each client acts as a person, with at most that person's permissions. Press one to open it."
+            )}
+          </p>
+        </div>
+        <Components.segmented
+          options={@options}
+          value={@view}
+          event="hub_clients_view"
+          param="view"
+          label={gettext("Which clients")}
+          testid="hub-clients-view"
+        />
       </div>
       <div class="mt-3">
         <.live_component
@@ -283,27 +302,59 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           id={@table_id}
           resource={@resource}
           current_user={@context.actor}
-          fixed_filters={%{first: "4"}}
+          fixed_filters={@fixed}
         />
       </div>
       <.link
-        :if={is_integer(@all) and @all > 0}
-        navigate={Routes.hub_clients_path()}
+        :if={is_integer(@shown) and @shown > 0}
+        navigate={@link}
         class="mt-3 inline-block self-start text-xs font-extrabold text-[#4f4bcc] no-underline"
         data-testid="hub-clients-all"
       >
-        {gettext(
-          ".input {$count :number}\n.match $count\none {{See the 1 client}}\n* {{See all {$count} clients}}",
-          count: @all
-        )}
+        {client_link_text(@view, @shown)}
       </.link>
     </section>
     """
   end
 
-  @doc "The id of the Clients card's table, which the hub page reads again when a client changes."
-  @spec clients_table() :: String.t()
-  def clients_table, do: "hub-clients-latest"
+  defp client_options(counts) do
+    [
+      %{value: "connected", label: gettext("Connected now"), count: counts && counts.connected},
+      %{value: "all", label: gettext("All"), count: counts && counts.all}
+    ]
+  end
+
+  defp shown_count(nil, _view), do: nil
+  defp shown_count(counts, "connected"), do: counts.connected
+  defp shown_count(counts, _all), do: counts.all
+
+  defp client_link("connected"), do: Routes.hub_clients_path(state: "connected")
+  defp client_link(_all), do: Routes.hub_clients_path()
+
+  defp client_filters("connected"), do: %{first: "4", state: "connected"}
+  defp client_filters(_all), do: %{first: "4"}
+
+  defp client_link_text("connected", count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{See the 1 client connected now}}\n* {{See all {$count} clients connected now}}",
+        count: count
+      )
+
+  defp client_link_text(_all, count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{See the 1 client}}\n* {{See all {$count} clients}}",
+        count: count
+      )
+
+  @doc """
+  The id of the Clients card's table on the tab `view` (`"connected"` or `"all"`), which the hub
+  page reads again when a client changes: each tab is its own table, so a switch reads it fresh.
+  """
+  @spec clients_table(String.t()) :: String.t()
+  def clients_table("connected"), do: "hub-clients-connected"
+  def clients_table(_all), do: "hub-clients-latest"
 
   ## Tool groups
 

@@ -9,7 +9,8 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   the last `MishkaAutomation.Resources.Fragments.HubClientAdmin.connected_minutes/0` minutes),
   `person` keeping one person's (whom they act as, One person's Agent access tab), `q` keeping
   those whose name or person every word of it finds, `first` reading only that many: the ones
-  connected now first, then the most recently used (the hub's Clients card), and what a row
+  that still work first (not revoked, not ended), then the rest, each the most recently used
+  first (the hub's Clients card), and what a row
   draws: whether it is connected now, how many calls it made today and whom it acts as, in one site as the reader may
   see them (`user_text`), on All sites (a master, no tenant) the account itself, since
   `user_text` reads in the site's tenant, which All sites has not.
@@ -99,7 +100,7 @@ defmodule MishkaAutomation.Resources.Preparations.HubClientRows do
   defp newest(query, first) when is_integer(first) and first > 0 do
     query
     |> Ash.Query.sort(
-      connected_now: :desc_nils_last,
+      works_now: :desc,
       last_used_at: :desc_nils_last,
       inserted_at: :desc,
       id: :desc

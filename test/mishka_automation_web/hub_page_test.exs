@@ -256,7 +256,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
     test "the Clients card lists a key that is not connected, and the page's Connected now keeps to the ones that call",
          ctx do
-      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, clients: "all")
       assert has_element?(view, "[data-testid=hub-client-row][data-state=idle]", "ci-read")
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :clients, nil, state: "connected")
