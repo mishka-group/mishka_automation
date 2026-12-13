@@ -99,6 +99,18 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       refute "board.hide" in names or "board.mine" in names
     end
 
+    test "a tool that needs a permission or is an outside server's is never open" do
+      [notices] = Enum.filter(Catalog.tools(), &(&1.name == "board.notices"))
+
+      assert MishkaAutomation.Hub.Tool.open_problem(%{notices | needs: ["admin:dashboard:x"]}) ==
+               {:error, :needs}
+
+      assert MishkaAutomation.Hub.Tool.open_problem(%{notices | server_id: Ecto.UUID.generate()}) ==
+               {:error, :outside}
+
+      assert MishkaAutomation.Hub.Tool.open_problem(notices) == :ok
+    end
+
     test "nobody finds only the open tools, the three fixed ones beside them, and no query is made",
          ctx do
       nobody = nobody(ctx)
