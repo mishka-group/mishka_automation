@@ -19,7 +19,7 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
   alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Tool}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Tools
-  alias MishkaCmsBuilder.{EditorSession, HistoryEvent}
+  alias MishkaCmsBuilder.{AgentAccess, EditorSession, HistoryEvent}
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Runtime.Authoring.{Drafts, Tree}
   alias MishkaCmsCore.Runtime.Authoring.Tree.Serializer
@@ -203,7 +203,7 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
   test "every runtime read runs for a site admin and a master on the key's site, and shows another site's user nothing of it",
        ctx do
     reads =
-      for %{name: "runtime:" <> _, risk: :read} = tool <- Catalog.tools(),
+      for %{name: "runtime:" <> _, risk: :read, derived: false} = tool <- Catalog.tools(),
           do: {tool.name, hd(tool.needs)}
 
     assert length(reads) >= 6
@@ -228,10 +228,12 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
     @runtime ~w(admin:dashboard:runtime:page admin:dashboard:runtime:layout
                 admin:dashboard:runtime:component admin:dashboard:runtime:redirect)
 
+    # The runtime's hand-written operations; its derived actions are the core's own plugin's
+    # (`MishkaCmsCore.Agent.CoreActions`), tested in the core.
     defp writes,
       do:
         for(
-          %{name: "runtime:" <> _, risk: risk} = tool <- Catalog.tools(),
+          %{name: "runtime:" <> _, risk: risk, derived: false} = tool <- Catalog.tools(),
           risk != :read,
           do: tool.name
         )
@@ -355,6 +357,28 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
   end
 
   describe "the builder" do
+    # The builder refuses agents on a document until a person turns them on for it
+    # (`MishkaCmsBuilder.AgentAccess`), as a person does in the editor's Assistant tab.
+    setup ctx do
+      for page <- [ctx.page, ctx.theirs],
+          do: {:ok, _on} = AgentAccess.turn_on(:page, page, ctx.master)
+
+      :ok
+    end
+
+    test "a document whose agents are off refuses the agent, and turned on it reads", ctx do
+      hub = caller(ctx.admin, ctx.site.id)
+      :ok = AgentAccess.turn_off(:page, ctx.page, ctx.master)
+
+      assert {:failed, _forbidden} =
+               Call.run(hub, "builder:document:read", %{
+                 "input" => %{"source" => "page", "id" => ctx.page.id}
+               })
+
+      {:ok, _on} = AgentAccess.turn_on(:page, ctx.page, ctx.admin)
+      assert %{"heex" => _heex} = read!(hub, ctx.page)
+    end
+
     defp read!(caller, page, more \\ %{}) do
       assert {:ok, document} =
                Call.run(caller, "builder:document:read", %{
