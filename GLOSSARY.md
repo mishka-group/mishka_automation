@@ -70,6 +70,13 @@ _Avoid_: parameter, argument, payload
 One node of a workflow; its type is a Jido Action with a schema, registered on `automation:steps`.
 _Avoid_: node, task, action (when meaning the node)
 
+**Step family** (a **shelf** on the Library page, a section of the builder's Steps tab):
+A plugin of the `:step_families` kind that names a set of step types through its `member?/1`. The
+core's six are Triggers, AI, Logic, Actions, Messages and People and checks; a step type sits in
+the first family, asked from the end of the list, that claims it, and one no family claims is the
+engine's own.
+_Avoid_: category, group (a group is part of a workflow)
+
 **CMS action**:
 An action an extension declares once with the Ash AI `tools` DSL; it is a step, an agent tool and an
 MCP tool at once.

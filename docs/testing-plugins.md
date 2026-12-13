@@ -363,6 +363,16 @@ plug_in(:step_families, MyExtension.Test.Families)
 assert %{section: "my_extension.waits"} =
          Enum.find(MishkaAutomationWeb.Builder.Library.steps(%{}), &(&1.type == "delay"))
 
+# The core's six families are triggers, ai, logic, actions, messages and people. The shelves are
+# shown in that order and asked in reverse, so a family added at the end claims first, and
+# messages (Send an email, Notify people) claims its :tool steps before actions takes the rest.
+# A plugin that replaces messages answers its own module of the key "messages" in its place; one
+# that drops it leaves its steps to Actions, never to Engine
+# (test/support/hooks/step_families.ex has both hooks).
+plug_in(:step_families, MyExtension.Test.DropMessages)
+assert %{section: "actions"} =
+         Enum.find(MishkaAutomationWeb.Builder.Library.steps(%{}), &(&1.type == "cms.notify"))
+
 # A risk class: it names the tools it claims.
 plug_in(:risk_classes, MyExtension.Test.RiskClasses)
 assert MishkaAutomation.RiskClass.classify(%{tool: %{name: "my_extension:wallet:send"}}) ==
