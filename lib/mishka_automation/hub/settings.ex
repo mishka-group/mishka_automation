@@ -15,6 +15,17 @@ defmodule MishkaAutomation.Hub.Settings do
   | Agents may register themselves (`POST /oauth/register`) | `automation.hub.registration` | off |
   | Site users may connect agents | `automation.hub.site_users` | off |
   | Site users may use the group `<key>` | `automation.hub.site_user_group.<key>` | on for `account`, off for the rest |
+  | A new key ends after, in days (1 to 180) | `automation.hub.key_days` | 90 |
+  | A new key's calls a minute, at most (1 to 600) | `automation.hub.key_calls_a_minute` | 60 |
+  | A new key's tool group | `automation.hub.key_group` | `read` |
+
+  The last three are what the new-key form starts with (`key_defaults/1`); a person may change
+  each before saving, and a key made without `ends_in_days` ends after the site's days. The
+  calls a minute of a key sit under the site's own hub limit, "Hub calls each minute, per caller"
+  (`MishkaAutomation.Settings.SiteLimits.hub_calls/1`, 120 unless set): the lower one counts. The
+  default group is no row of the Limits page, whose rows are numbers and switches: a developer
+  sets it (`MishkaCmsCore.Settings.put/3`), and a key that names no group on the site keeps
+  `read`.
 
   A site user is anyone who is not a master and holds nothing under `admin:dashboard`
   (`MishkaAutomation.Hub.Caller.staff?/1`). With "site users" off, every key and sign-in of such
@@ -28,6 +39,10 @@ defmodule MishkaAutomation.Hub.Settings do
   @registration "automation.hub.registration"
   @site_users "automation.hub.site_users"
   @group "automation.hub.site_user_group."
+  @key_days "automation.hub.key_days"
+  @key_calls "automation.hub.key_calls_a_minute"
+  @key_group "automation.hub.key_group"
+  @shipped_key %{ends_in_days: 90, calls_a_minute: 60, group: "read"}
 
   @typedoc "A site's hub settings, as `get/1` reads them."
   @type t :: %{
@@ -41,12 +56,52 @@ defmodule MishkaAutomation.Hub.Settings do
   def keys,
     do: %{
       registration: @registration,
-      site_users: @site_users
+      site_users: @site_users,
+      key_days: @key_days,
+      key_calls: @key_calls,
+      key_group: @key_group
     }
 
   @doc "The settings key of whether site users may use the group `key`."
   @spec group_key(String.t()) :: String.t()
   def group_key(key) when is_binary(key), do: @group <> key
+
+  @doc "What a new key starts with when nobody set a site's own: 90 days, 60 calls a minute, `read`."
+  @spec shipped_key() :: %{ends_in_days: 90, calls_a_minute: 60, group: String.t()}
+  def shipped_key, do: @shipped_key
+
+  @doc """
+  What a new key of `site_id` starts with (see the moduledoc): the days it ends after, its calls a
+  minute and its tool group, each the site's own (or every site's) when set and in range, else
+  `shipped_key/0`. No query but, when a default group is set, the check that the site has it
+  (`MishkaAutomation.Hub.Catalog.group/2`).
+  """
+  @spec key_defaults(String.t() | nil) :: %{
+          ends_in_days: pos_integer(),
+          calls_a_minute: pos_integer(),
+          group: String.t()
+        }
+  def key_defaults(site_id) do
+    %{
+      ends_in_days: in_range(Settings.get(@key_days, nil, site_id), 180, :ends_in_days),
+      calls_a_minute: in_range(Settings.get(@key_calls, nil, site_id), 600, :calls_a_minute),
+      group: key_group(Settings.get(@key_group, nil, site_id), site_id)
+    }
+  end
+
+  defp in_range(value, most, _name) when is_integer(value) and value >= 1 and value <= most,
+    do: value
+
+  defp in_range(_unset, _most, name), do: Map.fetch!(@shipped_key, name)
+
+  defp key_group(key, site_id) when is_binary(key) and key != "" do
+    case Catalog.group(site_id, key) do
+      %Group{} -> key
+      nil -> @shipped_key.group
+    end
+  end
+
+  defp key_group(_unset, _site_id), do: @shipped_key.group
 
   @doc "Every hub setting of `site_id`, each its default unless set."
   @spec get(String.t() | nil) :: t()

@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
 
   alias MishkaAutomation.Hub.Caller
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.HubClient
   alias MishkaAutomation.Resources.Validations.HubWrites
   alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
@@ -43,10 +44,17 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   @spec id() :: String.t()
   def id, do: @id
 
-  @doc "An empty key's values on `site_id`, or with a site to pick for a master on All sites."
+  @doc """
+  An empty key's values on `site_id`, the site's own (`MishkaAutomation.Hub.Settings.key_defaults/1`),
+  or with a site to pick for a master on All sites, as a key ships.
+  """
   @spec defaults(String.t() | nil) :: map()
-  def defaults(nil), do: %{group: "read", calls_a_minute: 60, ends_in_days: "90"}
-  def defaults(site_id), do: Map.put(defaults(nil), :site_id, site_id)
+  def defaults(nil), do: nil |> HubSettings.key_defaults() |> form_values()
+
+  def defaults(site_id),
+    do: site_id |> HubSettings.key_defaults() |> form_values() |> Map.put(:site_id, site_id)
+
+  defp form_values(defaults), do: Map.update!(defaults, :ends_in_days, &Integer.to_string/1)
 
   @doc "A new key's values taken from the revoked `client`, on its own site."
   @spec from(HubClient.t()) :: map()
@@ -98,6 +106,14 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   """
   @spec group_options(map()) :: [keyword()]
   def group_options(state), do: Facts.group_options(Pickers.site_id(state))
+
+  @doc """
+  The key form's "It ends after" choices on the form's site, the site's own days for a new key
+  among them (`MishkaAutomation.Hub.Page.Facts.end_options/1`).
+  """
+  @spec end_options(map()) :: [{String.t(), String.t()}]
+  def end_options(state),
+    do: Facts.end_options(HubSettings.key_defaults(Pickers.site_id(state)).ends_in_days)
 
   @doc "Whether the key form's Read only is locked on: it acts as a site user (`person_picked/2`)."
   @spec writes_locked?(map()) :: boolean()

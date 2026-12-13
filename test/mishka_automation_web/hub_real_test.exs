@@ -6,14 +6,17 @@ defmodule MishkaAutomationWeb.HubRealTest do
   @moduledoc """
   What the MCP hub's pages say is read from where the hub keeps it, never typed: how long the log
   keeps a call, the limits of a server's kind and how often the hub asks it; the Clients card's
-  tabs Connected now and All, each at most four clients, counted, with a link on the same filter.
+  tabs Connected now and All, each at most four clients, counted, with a link on the same filter;
+  counts that respect the site; the ways in under Try it; a group's drawer; a client's page; a
+  new key's form defaults.
   """
   use MishkaAutomation.Test.HubPageCase
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Numbers, Servers}
   alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.{HubCall, HubClient, HubServer, HubSignIn, Tools}
-  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Settings.{SiteLimits, StandIns}
   alias MishkaAutomationWeb.Hub.ServerCells
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -489,6 +492,90 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       assert text(view, "[data-testid=hub-client-bars]") =~
                Calendar.strftime(numbers.first_hour, "%H:00")
+    end
+  end
+
+  describe "a new key's form" do
+    defp open_key_form(conn) do
+      {:ok, view, _html} = open_hub(conn)
+      view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      render_async(view)
+      view |> render() |> LazyHTML.from_fragment()
+    end
+
+    defp form_value(html, name) do
+      case LazyHTML.query(html, ~s([id^=hub-key-form] [name="form[#{name}]"]))
+           |> Enum.to_list() do
+        [] -> nil
+        [field | _rest] -> LazyHTML.attribute(field, "value") |> List.first()
+      end
+    end
+
+    defp picked_days(html) do
+      html
+      |> LazyHTML.query(~s([id^=hub-key-form] [name="form[ends_in_days]"] option[selected]))
+      |> LazyHTML.attribute("value")
+    end
+
+    defp day_choices(html) do
+      html
+      |> LazyHTML.query(~s([id^=hub-key-form] [name="form[ends_in_days]"] option))
+      |> LazyHTML.attribute("value")
+      |> Enum.reject(&(&1 == ""))
+    end
+
+    test "it starts with what a key ships with: 90 days, 60 calls a minute", ctx do
+      assert HubSettings.key_defaults(ctx.site.id) == %{
+               ends_in_days: 90,
+               calls_a_minute: 60,
+               group: "read"
+             }
+
+      html = open_key_form(ctx.site_admin_conn)
+      assert form_value(html, "calls_a_minute") == "60"
+      assert picked_days(html) == ["90"]
+      assert day_choices(html) == ["30", "90", "180"]
+    end
+
+    test "it starts with the site's own days and calls, set on the Limits page", ctx do
+      keys = HubSettings.keys()
+      {:ok, _} = MishkaCmsCore.Settings.put(keys.key_days, 14, site_id: ctx.site.id)
+      {:ok, _} = MishkaCmsCore.Settings.put(keys.key_calls, 20, site_id: ctx.site.id)
+
+      assert Enum.any?(
+               SiteLimits.rows(ctx.site.id),
+               &(&1.name == "hub.key_days" and &1.max == 180)
+             )
+
+      assert Enum.any?(
+               SiteLimits.rows(ctx.site.id),
+               &(&1.name == "hub.key_calls" and &1.max == 600)
+             )
+
+      html = open_key_form(ctx.site_admin_conn)
+      assert form_value(html, "calls_a_minute") == "20"
+      assert picked_days(html) == ["14"]
+      assert day_choices(html) == ["14", "30", "90", "180"]
+
+      {:ok, client} =
+        HubClient
+        |> Ash.Changeset.for_create(:issue, %{name: "no-days", group: "read"},
+          actor: ctx.site_admin,
+          tenant: ctx.site.id
+        )
+        |> Ash.create()
+
+      assert DateTime.diff(client.ends_at, DateTime.utc_now(), :day) in 13..14
+    end
+
+    test "a setting out of range, or a group the site lacks, keeps what a key ships with", ctx do
+      keys = HubSettings.keys()
+      {:ok, _} = MishkaCmsCore.Settings.put(keys.key_days, 400, site_id: ctx.site.id)
+      {:ok, _} = MishkaCmsCore.Settings.put(keys.key_group, "nowhere", site_id: ctx.site.id)
+      assert HubSettings.key_defaults(ctx.site.id) == HubSettings.shipped_key()
+
+      {:ok, _} = MishkaCmsCore.Settings.put(keys.key_group, "dev", site_id: ctx.site.id)
+      assert HubSettings.key_defaults(ctx.site.id).group == "dev"
     end
   end
 end

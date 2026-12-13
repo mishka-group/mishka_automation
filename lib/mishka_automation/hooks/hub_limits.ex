@@ -12,7 +12,9 @@ defmodule MishkaAutomation.Hooks.HubLimits do
     * agents may register themselves (off);
     * site users may connect agents (off);
     * one switch per group open to site users, "site users may use My account" (on for
-      `account`, off for the rest), so a group an extension adds is a row at once.
+      `account`, off for the rest), so a group an extension adds is a row at once;
+    * what the new-key form starts with: the days a key ends after (90, 1 to 180) and its calls a
+      minute (60, 1 to 600).
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:settings:limits", initial: %{priority: 20}
@@ -52,6 +54,38 @@ defmodule MishkaAutomation.Hooks.HubLimits do
         order: 301
       }
       | group_rows()
+    ] ++ key_rows(keys)
+  end
+
+  defp key_rows(keys) do
+    shipped = Settings.shipped_key()
+
+    [
+      %{
+        name: "hub.key_days",
+        key: keys.key_days,
+        type: :integer,
+        label: gettext_noop("A new MCP hub key ends after"),
+        note: gettext_noop("what the new-key form starts with; a person may pick another"),
+        unit: gettext_noop("days"),
+        min: 1,
+        max: 180,
+        default: shipped.ends_in_days,
+        order: 290
+      },
+      %{
+        name: "hub.key_calls",
+        key: keys.key_calls,
+        type: :integer,
+        label: gettext_noop("A new MCP hub key's calls a minute"),
+        note:
+          gettext_noop("what the new-key form starts with; the site's hub limit still counts"),
+        unit: gettext_noop("calls"),
+        min: 1,
+        max: 600,
+        default: shipped.calls_a_minute,
+        order: 291
+      }
     ]
   end
 

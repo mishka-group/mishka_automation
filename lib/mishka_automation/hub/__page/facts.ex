@@ -543,13 +543,20 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   defp translated(nil), do: nil
   defp translated(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 
-  @doc "How long a key lasts, as a key form's choices."
-  @spec end_options() :: [{String.t(), String.t()}]
-  def end_options do
-    [
-      {gettext("30 days"), "30"},
-      {gettext("90 days"), "90"},
-      {gettext("6 months, the longest"), "180"}
-    ]
+  @doc """
+  How long a key lasts, as a key form's choices: 30 days, 90 days and 6 months, with the site's
+  own days for a new key among them, in order, when it is none of those.
+  """
+  @spec end_options(pos_integer()) :: [{String.t(), String.t()}]
+  def end_options(days \\ 90) do
+    [{gettext("6 months, the longest"), "180"} | Enum.map([30, 90, days], &days_option/1)]
+    |> Enum.uniq_by(&elem(&1, 1))
+    |> Enum.sort_by(&String.to_integer(elem(&1, 1)))
   end
+
+  defp days_option(days),
+    do:
+      {gettext(".input {$count :number}\n.match $count\none {{1 day}}\n* {{{$count} days}}",
+         count: days
+       ), Integer.to_string(days)}
 end

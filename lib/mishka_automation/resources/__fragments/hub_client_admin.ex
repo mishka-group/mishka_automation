@@ -272,7 +272,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         field :ends_in_days, :select do
           virtual true
           default "90"
-          options &MishkaAutomation.Hub.Page.Facts.end_options/0
+          options &KeyWindow.end_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "It ends after") end

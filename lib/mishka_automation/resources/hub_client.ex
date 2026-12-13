@@ -15,8 +15,9 @@ defmodule MishkaAutomation.HubClient do
   `:master_issue` answer it in the record's metadata, `token`. The row keeps only its SHA-256
   digest (`key_hash`, private, unique over every site) and its first 12 letters (`prefix`), so no
   key can be rebuilt from a stolen row. Its name is one live key's on its site (`:unique_name`):
-  a revoked key leaves its name free, and an agent's sign-in is named apart. It ends `ends_in_days` days after it is made (90 unless
-  given, never more than 180), and 14 days before that its maker is told in the bell (the
+  a revoked key leaves its name free, and an agent's sign-in is named apart. It ends `ends_in_days` days after it is made (the site's
+  days for a new key unless given, 90 unless set: `MishkaAutomation.Hub.Settings`; never more than
+  180), and 14 days before that its maker is told in the bell (the
   `:remind_end` trigger). `:rotate` gives it a new key and the old one stops at once; `:revoke`
   ends it for good, with a reason, and is never undone.
 
@@ -183,9 +184,9 @@ defmodule MishkaAutomation.HubClient do
       argument :user_id, :uuid, description: "Whom it acts as; the maker unless given."
 
       argument :ends_in_days, :integer,
-        default: 90,
         constraints: [min: 1, max: 180],
-        description: "Days until the key ends: 90 unless given, at most 180 (6 months)."
+        description:
+          "Days until the key ends, at most 180 (6 months): the site's days for a new key unless given (90 unless set)."
 
       validate {TenantContext, require_master: false}
       validate HubOnSite
@@ -203,9 +204,9 @@ defmodule MishkaAutomation.HubClient do
       argument :user_id, :uuid, description: "Whom it acts as; the maker unless given."
 
       argument :ends_in_days, :integer,
-        default: 90,
         constraints: [min: 1, max: 180],
-        description: "Days until the key ends: 90 unless given, at most 180 (6 months)."
+        description:
+          "Days until the key ends, at most 180 (6 months): the site's days for a new key unless given (90 unless set)."
 
       validate present(:site_id)
       validate {TenantContext, require_master: true}
