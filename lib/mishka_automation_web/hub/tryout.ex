@@ -148,6 +148,10 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
     do: %{tone: :refused, title: gettext("call_tool · failed"), body: to_string(message)}
 
   defp refused(:not_found), do: gettext("It is not a tool you may use here.")
+
+  defp refused(:site),
+    do: gettext("Only a master names a site. Leave site out: you act on this site.")
+
   defp refused({:check, sentence}), do: sentence
   defp refused({:person, sentence}), do: sentence
   defp refused({:invalid, sentence}), do: sentence

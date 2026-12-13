@@ -29,14 +29,21 @@ defmodule MishkaAutomation.Hub.Tool do
   dropped with one warning.
 
     * `name`: lower-case words joined by `:` or `.`, as a caller names it in `call_tool`;
-    * `resource` and `action`: the Ash action it runs, always with the caller as the actor and
-      the caller's site as the tenant;
+    * `resource` and `action`: the Ash action a site user runs, always with the caller as the
+      actor and the caller's site as the tenant; nil when only a master's twin exists;
+    * `master_action`: the twin a master runs instead (ADR 0027), with no tenant: a read that
+      skips the tenant is filtered to the call's site, and a create gets the site in its site
+      field, which `describe_tool` leaves out; nil runs `action` for a master too, as the master
+      acting in the call's site (`MishkaCmsCore.Accounts.AdminSite.acting/2`). `for_caller/2`
+      sets `action` to the one the caller runs;
     * `group`: the key of the `MishkaAutomation.Hub.Group` it belongs to, besides the groups
       that hold every tool or every read;
     * `risk`: `:read`, `:change`, `:outside`, `:permanent` or `:person`, as the Library says
       (`MishkaAutomation.Tools`); a read-only caller gets only `:read` tools;
     * `default`: what it may do alone when the site has not chosen (`:alone`, `:ask`, `:never`);
-    * `open_to`: `:staff` (people who hold anything under `admin:dashboard`, and masters),
+    * `open_to`: `:master` (masters only: a derived tool of a resource with no tenant, or with
+      only a master's twin), `:staff` (people who hold anything under `admin:dashboard`, and
+      masters),
       `:site_user` (every signed-in user of the site, such as "my own orders") or `:anyone`
       (nobody signed in, through an open MCP, #188 stage 7, ADR 0024): one ladder, each step
       open to fewer people than the one before it and every tool open to the steps above;
@@ -54,6 +61,12 @@ defmodule MishkaAutomation.Hub.Tool do
       takes them beside `input` and answers that one record, or not found;
     * `fixed`: inputs the tool always sends and a caller cannot change, left out of what
       `describe_tool` shows (`%{"sandbox" => true}` makes a start a try in the sandbox);
+    * `rule` and `rule_when`: a derived tool's own rule (`:ask`, `:person` or `:never`), a
+      default the site's rules may make stricter, never looser (`MishkaAutomation.Hub.Rules`),
+      and the field values it is about, carried for #201 and not read yet: the rule holds for
+      every call until then;
+    * `derived`: built from `"agent:actions"` (ADR 0026): it needs no permission of its own, and
+      its action's policies decide each call;
     * `server_id`, `remote` and `input_schema`: a tool of an outside server
       (`MishkaAutomation.Hub.Servers`), its row, its own name there and the input schema it
       listed; its action is `MishkaAutomation.HubServer`'s `:call_tool`, and `describe_tool`
@@ -62,6 +75,13 @@ defmodule MishkaAutomation.Hub.Tool do
   `get_by`, `fixed` and `default` are a new tool's own; a map that names an operation adds only
   `group`, `open_to`, `summary`, `needs`, `open_fields` and `open_args`, and keeps the Library's
   `default`.
+
+  ## The site option
+
+  A master may add `site` beside `limit` and `offset` (`Options`): a site's id (its lower-case
+  UUID) or its host (`shop.example.com`), to act on that site instead of the address's
+  (ADR 0027). `schema/1` shows it to a master only; the door refuses it from anyone else
+  (`MishkaAutomation.Hub.Call`).
 
   ## A tool anyone may call
 
@@ -77,6 +97,8 @@ defmodule MishkaAutomation.Hub.Tool do
 
   use GuardedStruct
 
+  alias MishkaAutomation.Hub.Caller
+
   defmodule Options do
     @moduledoc """
     The options a call of a hub tool sends beside its own arguments, checked by
@@ -84,8 +106,10 @@ defmodule MishkaAutomation.Hub.Tool do
     numbers from 0 to #{10_000} (a read still hands at most `MishkaAutomation.Hub.Call.limit/0`
     records and says how many were left out), `filter` an object or a list at most #{1024} KiB
     and #{32} levels deep, `sort` a list of at most #{20}, `after` and `before` texts up to #{2048} letters,
-    `result_type` a text up to #{64} letters or a small object. A record's `id` and a tool's
-    `get_by` fields are the action's own, which Ash checks.
+    `result_type` a text up to #{64} letters or a small object, and `site` the site a master acts
+    on (ADR 0027): a site's id (a UUID) or its host, nothing else; the door refuses it for anyone
+    who is not a master (`MishkaAutomation.Hub.Call`). A record's `id` and a tool's `get_by` fields
+    are the action's own, which Ash checks.
     """
     use GuardedStruct, derive_extensions: [MishkaAutomation.Hub.Strict]
     use Gettext, backend: MishkaCmsCore.Gettext
@@ -101,6 +125,7 @@ defmodule MishkaAutomation.Hub.Tool do
       field :after, String.t(), derives: "validate(optional=[string, max_len=2048])"
       field :before, String.t(), derives: "validate(optional=[string, max_len=2048])"
       field :result_type, term(), validator: {__MODULE__, :result_type}
+      field :site, String.t(), validator: {__MODULE__, :site}
     end
 
     @doc """
@@ -129,6 +154,27 @@ defmodule MishkaAutomation.Hub.Tool do
 
     def result_type(:result_type, _value), do: {:error, :result_type, result_type_sentence()}
 
+    @host ~r/\A[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*(:[0-9]{1,5})?\z/
+
+    @doc false
+    def site(:site, value) when is_binary(value) and byte_size(value) <= 253 do
+      case Ecto.UUID.cast(value) == {:ok, value} or Regex.match?(@host, value) do
+        true -> {:ok, :site, value}
+        false -> {:error, :site, site_sentence()}
+      end
+    end
+
+    def site(:site, nil), do: {:ok, :site, nil}
+    def site(:site, _value), do: {:error, :site, site_sentence()}
+
+    defp site_sentence,
+      do:
+        plain(
+          "default",
+          gettext_noop("{$key} is a site's id or its host, such as shop.example.com."),
+          key: "site"
+        )
+
     defp result_type_sentence,
       do:
         plain(
@@ -145,7 +191,8 @@ defmodule MishkaAutomation.Hub.Tool do
         "sanitize(trim, downcase) validate(string, max_len=160, regex=^[a-z0-9_]+([:.][a-z0-9_]+)+$)"
 
     field :resource, atom(), enforce: true, derives: "validate(atom)"
-    field :action, atom(), enforce: true, derives: "validate(atom)"
+    field :action, atom(), derives: "validate(optional=[atom])"
+    field :master_action, atom(), derives: "validate(optional=[atom])"
     field :summary, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=500])"
 
     field :group, String.t(),
@@ -159,7 +206,12 @@ defmodule MishkaAutomation.Hub.Tool do
 
     field :open_to, atom(),
       default: :staff,
-      derives: "validate(enum=Atom[staff::site_user::anyone])"
+      derives: "validate(enum=Atom[master::staff::site_user::anyone])"
+
+    field :rule, atom(), derives: "validate(optional=[enum=Atom[ask::person::never]])"
+    field :rule_when, map(), derives: "validate(optional=[map])"
+    field :derived, boolean(), default: false, derives: "validate(boolean)"
+    field :as_master, boolean(), default: false, derives: "validate(boolean)"
 
     field :open_fields, list(atom()), default: [], derives: "validate(list)"
     field :open_args, list(atom()), default: [], derives: "validate(list)"
@@ -271,29 +323,171 @@ defmodule MishkaAutomation.Hub.Tool do
       arguments: [],
       identity: nil,
       get_by: if(tool.get_by == [], do: nil, else: tool.get_by),
-      read_action: nil
+      read_action: read_action(tool)
     }
 
   @doc """
+  The action `caller` runs for `tool` (ADR 0027): a master its master twin when it has one, else
+  its action; anyone else its action, which is nil for a tool only a master has, and the door
+  refuses that call.
+
+      Tool.action_for(%Tool{action: :update, master_action: :master_update}, master)  #=> :master_update
+      Tool.action_for(%Tool{action: nil, master_action: :master_create}, site_admin)   #=> nil
+  """
+  @spec action_for(t(), Caller.t()) :: atom() | nil
+  def action_for(%__MODULE__{} = tool, %Caller{} = caller) do
+    case Caller.master?(caller) do
+      true -> tool.master_action || tool.action
+      false -> tool.action
+    end
+  end
+
+  @doc """
+  `tool` as `caller` sees and runs it: its `action` the one `action_for/2` picks, and `as_master`
+  set for a master, so its schema, its arguments, its dry run and its call all follow that action.
+  No query.
+  """
+  @spec for_caller(t(), Caller.t()) :: t()
+  def for_caller(%__MODULE__{server_id: server_id} = tool, _caller) when is_binary(server_id),
+    do: tool
+
+  def for_caller(%__MODULE__{} = tool, %Caller{} = caller),
+    do: %{tool | action: action_for(tool, caller), as_master: Caller.master?(caller)}
+
+  @doc """
+  Whether `tool`, as a master sees it (`for_caller/2`), runs its master twin: the action runs with
+  no tenant, and the door names the site (`on_site/3`).
+  """
+  @spec twin?(t()) :: boolean()
+  def twin?(%__MODULE__{as_master: true, action: action, master_action: action})
+      when not is_nil(action),
+      do: true
+
+  def twin?(%__MODULE__{}), do: false
+
+  @doc """
+  The tenant and the arguments a call of `tool` runs with on `site_id`, the caller's site or the
+  one a master named with `site`: the site as the tenant, as for every tool; a master twin
+  (`twin?/1`) no tenant, as its `TenantContext` asks, the site put in the resource's site field
+  when the action takes it, and a read that skips the tenant filtered to the site, so a master's
+  twin acts on the site the call names and no other. A change of one record by its `id` finds
+  the record on any site, as the admin's master form does. No query.
+  """
+  @spec on_site(t(), String.t(), map()) :: {String.t() | nil, map()}
+  def on_site(%__MODULE__{} = tool, site_id, args) do
+    case twin?(tool) do
+      true -> {nil, sited(tool, site_id, args)}
+      false -> {site_id, args}
+    end
+  end
+
+  defp sited(tool, site_id, args) do
+    attribute = Ash.Resource.Info.multitenancy_attribute(tool.resource)
+    action = Ash.Resource.Info.action(tool.resource, tool.action)
+
+    cond do
+      is_nil(attribute) ->
+        args
+
+      attribute in Ash.Resource.Info.action_inputs(tool.resource, tool.action) ->
+        Map.update(args, "input", %{to_string(attribute) => site_id}, fn
+          %{} = input -> Map.put(input, to_string(attribute), site_id)
+          other -> other
+        end)
+
+      match?(%{type: :read, multitenancy: :bypass}, action) ->
+        Map.put(args, "filter", filtered(args["filter"], to_string(attribute), site_id))
+
+      true ->
+        args
+    end
+  end
+
+  defp filtered(given, attribute, site_id) do
+    own = %{attribute => %{"eq" => site_id}}
+
+    case given do
+      nil -> own
+      empty when empty == %{} or empty == [] -> own
+      list when is_list(list) -> [own | list]
+      other -> [own, other]
+    end
+  end
+
+  @doc """
+  The read a master twin of an update or a removal finds its record with: the master twin of the
+  resource's primary read (`master_read` for `read`), which skips the tenant as the twin does.
+  Nil for any other tool, whose record is read by the resource's primary read on the tenant.
+  """
+  @spec read_action(t()) :: atom() | nil
+  def read_action(%__MODULE__{} = tool) do
+    with true <- twin?(tool),
+         %{type: type} when type in [:update, :destroy] <-
+           Ash.Resource.Info.action(tool.resource, tool.action),
+         %{name: read} <- Ash.Resource.Info.primary_action(tool.resource, :read),
+         twin = :"master_#{read}",
+         %{type: :read} <- Ash.Resource.Info.action(tool.resource, twin) do
+      twin
+    else
+      _none -> nil
+    end
+  end
+
+  @doc """
   The input schema `describe_tool` answers for `tool`: the Ash AI tool's
-  (`AshAi.Tools.parameter_schema/2`) without the inputs the tool fixes.
+  (`AshAi.Tools.parameter_schema/2`) without the inputs the tool fixes, nor, for a master twin,
+  the site field the door fills; and for a master the `site` option (ADR 0027).
   """
   @spec schema(t()) :: map()
   def schema(%__MODULE__{input_schema: %{} = schema}), do: schema
 
+  # A master's twin alone, read before any caller (the hub page on All sites): as a master runs it.
+  def schema(%__MODULE__{action: nil, master_action: master} = tool) when not is_nil(master),
+    do: schema(%{tool | action: master, as_master: true})
+
   def schema(%__MODULE__{} = tool) do
     schema = tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
 
-    case tool |> fixed() |> Map.keys() do
-      [] ->
-        schema
+    schema
+    |> without(hidden(tool))
+    |> with_site(tool)
+  end
 
-      keys ->
-        update_in(schema, ["properties", "input"], fn input ->
-          input
-          |> Map.update("properties", %{}, &Map.drop(&1, keys))
-          |> Map.update("required", [], &(&1 -- keys))
-        end)
+  defp without(schema, []), do: schema
+
+  defp without(%{"properties" => %{"input" => %{} = input}} = schema, keys),
+    do:
+      put_in(
+        schema,
+        ["properties", "input"],
+        input
+        |> Map.update("properties", %{}, &Map.drop(&1, keys))
+        |> Map.update("required", [], &(&1 -- keys))
+      )
+
+  defp without(schema, _keys), do: schema
+
+  defp with_site(schema, %__MODULE__{as_master: true}),
+    do:
+      put_in(schema, ["properties", "site"], %{
+        "type" => "string",
+        "description" =>
+          "The site to act on, by its id or its host (masters only). Without it, the site of this address."
+      })
+
+  defp with_site(schema, _tool), do: schema
+
+  # The inputs `describe_tool` leaves out: what the tool fixes, and a master twin's site field.
+  defp hidden(tool), do: Map.keys(fixed(tool)) ++ site_field(tool)
+
+  defp site_field(tool) do
+    with true <- twin?(tool),
+         attribute when not is_nil(attribute) <-
+           Ash.Resource.Info.multitenancy_attribute(tool.resource),
+         true <- attribute in Ash.Resource.Info.action_inputs(tool.resource, tool.action) do
+      [to_string(attribute)]
+    else
+      _not_filled -> []
     end
   end
 
@@ -329,8 +523,18 @@ defmodule MishkaAutomation.Hub.Tool do
 
   def arranged(%__MODULE__{} = tool, args) do
     properties = tool |> ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
-    own = properties |> get_in(["properties", "input", "properties"]) |> names()
-    options = properties["properties"] |> Map.delete("input") |> names() |> MapSet.put("_meta")
+
+    own =
+      properties
+      |> get_in(["properties", "input", "properties"])
+      |> names()
+      |> MapSet.difference(MapSet.new(site_field(tool)))
+
+    options =
+      properties["properties"]
+      |> Map.delete("input")
+      |> names()
+      |> MapSet.union(MapSet.new(["_meta", "site"]))
 
     arranged =
       case {args["input"], MapSet.member?(own, "input")} do

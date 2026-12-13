@@ -1,0 +1,252 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Test.HubLedger do
+  @moduledoc """
+  A test extension whose tools are derived from its resources (#200, ADR 0026): it declares its
+  domain on the core's `"agent:actions"` event (`MishkaAutomation.Test.Hooks.HubLedgerActions`)
+  and writes no tool by hand. Its records are kept in ETS, so the suite needs no table.
+  """
+  use Ash.Domain, validate_config_inclusion?: false
+
+  resources do
+    resource MishkaAutomation.Test.HubLedger.Entry
+    resource MishkaAutomation.Test.HubLedger.Book
+  end
+end
+
+defmodule MishkaAutomation.Test.HubLedger.Entry do
+  @moduledoc """
+  An entry of one site, written as the CMS writes its resources: each site action has its
+  `master_` twin, held to a master by the core's `TenantContext`, which runs with no tenant (a
+  read that skips the tenant, a create that names its `site_id`). `made_by` says which of the two
+  wrote it, and a master's change runs under the record's own site, as the core's do.
+  `:master_archive` has no site twin, so only a master reaches it; `:touch` has no master twin,
+  so a master runs it as a site user would, and it keeps the `site_id` of the actor that ran it, as
+  an extension that reads `actor.site_id` sees it. Site users need the project permission.
+  """
+  use Ash.Resource,
+    domain: MishkaAutomation.Test.HubLedger,
+    otp_app: :mishka_automation_hub_ledger,
+    data_layer: Ash.DataLayer.Ets,
+    authorizers: [Ash.Policy.Authorizer],
+    primary_read_warning?: false
+
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
+  alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
+
+  actions do
+    read :read do
+      primary? true
+      validate {TenantContext, require_master: false}
+      description "Reads the site's entries."
+    end
+
+    read :master_read do
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      description "Reads every site's entries (masters)."
+    end
+
+    create :create do
+      primary? true
+      accept [:title, :status]
+      validate {TenantContext, require_master: false}
+      change set_attribute(:made_by, "site")
+      description "Writes an entry on the site."
+    end
+
+    create :master_create do
+      accept [:title, :status, :site_id]
+      multitenancy :bypass
+      validate present([:site_id])
+      validate {TenantContext, require_master: true}
+      change set_attribute(:made_by, "master")
+
+      change fn changeset, _context ->
+        Ash.Changeset.set_tenant(changeset, Ash.Changeset.get_attribute(changeset, :site_id))
+      end
+
+      description "Writes an entry on the site it names (masters)."
+    end
+
+    update :update do
+      primary? true
+      accept [:title, :status]
+      validate {TenantContext, require_master: false}
+      change set_attribute(:made_by, "site")
+      description "Changes an entry of the site."
+    end
+
+    update :master_update do
+      accept [:title, :status]
+      multitenancy :bypass
+      require_atomic? false
+      validate {TenantContext, require_master: true}
+      change set_attribute(:made_by, "master")
+
+      change fn changeset, _context ->
+        Ash.Changeset.set_tenant(changeset, changeset.data.site_id)
+      end
+
+      description "Changes an entry of any site (masters)."
+    end
+
+    destroy :destroy do
+      primary? true
+      validate {TenantContext, require_master: false}
+      description "Removes an entry of the site."
+    end
+
+    destroy :master_destroy do
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
+      description "Removes an entry of any site (masters)."
+    end
+
+    update :master_archive do
+      accept []
+      multitenancy :bypass
+      require_atomic? false
+      validate {TenantContext, require_master: true}
+
+      change fn changeset, _context ->
+        Ash.Changeset.set_tenant(changeset, changeset.data.site_id)
+      end
+
+      change set_attribute(:status, "archived")
+      description "Archives an entry of any site (masters only)."
+    end
+
+    update :touch do
+      accept []
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+
+      change fn changeset, %{actor: actor} ->
+        Ash.Changeset.force_change_attribute(changeset, :acted_in, actor.site_id)
+      end
+
+      description "Marks an entry with the site its actor acted in."
+    end
+
+    read :counted do
+      description "Counted by a worker, never by an agent."
+    end
+  end
+
+  policies do
+    policy always() do
+      authorize_if actor_attribute_equals(:site_id, nil)
+      authorize_if {AccessPermissions, permissions: ["admin:dashboard:automation:project"]}
+    end
+  end
+
+  multitenancy do
+    strategy :attribute
+    attribute :site_id
+    global? false
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+    attribute :site_id, :uuid, allow_nil?: false, public?: true
+    attribute :title, :string, allow_nil?: false, public?: true
+    attribute :status, :string, default: "draft", public?: true
+    attribute :made_by, :string, public?: true
+    attribute :acted_in, :uuid, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Test.HubLedger.Book do
+  @moduledoc "A book every site shares: a resource with no tenant, so only a master reaches it."
+  use Ash.Resource,
+    domain: MishkaAutomation.Test.HubLedger,
+    otp_app: :mishka_automation_hub_ledger,
+    data_layer: Ash.DataLayer.Ets,
+    authorizers: [Ash.Policy.Authorizer]
+
+  actions do
+    defaults [:read]
+  end
+
+  policies do
+    policy always() do
+      authorize_if actor_attribute_equals(:site_id, nil)
+    end
+  end
+
+  attributes do
+    uuid_v7_primary_key :id
+    attribute :name, :string, public?: true
+  end
+end
+
+defmodule MishkaAutomation.Test.Hooks.HubLedgerActions do
+  @moduledoc """
+  The test ledger's plugin on `"agent:actions"`: its domain, one read skipped with its reason and
+  the rules the hub carries (#200): removing an entry is a person's, and a change asks first when
+  it sets `status` to `final`.
+  """
+  use MishkaCmsCore.Agent.Actions,
+    domains: [MishkaAutomation.Test.HubLedger],
+    group: "dev",
+    skip: [{MishkaAutomation.Test.HubLedger.Entry, [:counted], "counted by a worker"}],
+    rules: [
+      {MishkaAutomation.Test.HubLedger.Entry, :destroy, :person},
+      {MishkaAutomation.Test.HubLedger.Entry, :update, {:ask, when: [status: ["final"]]}}
+    ]
+end
+
+defmodule MishkaAutomation.Test.Hooks.HubLedgerTools do
+  @moduledoc """
+  A `"hub:tools"` plugin that writes one of the ledger's derived tools by hand: the hand-written
+  entry wins, with its own summary and permission.
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 50}
+
+  @impl true
+  def call(%{tools: tools} = data), do: {:reply, %{data | tools: tools ++ tools()}}
+
+  @doc "What it declares."
+  @spec tools() :: [map()]
+  def tools,
+    do: [
+      %{
+        name: "hub_ledger:entry:read",
+        resource: MishkaAutomation.Test.HubLedger.Entry,
+        action: :read,
+        master_action: :master_read,
+        summary: "The entries, as written by hand",
+        group: "dev",
+        needs: ["admin:dashboard:automation:project"]
+      }
+    ]
+end
+
+defmodule MishkaAutomation.Test.Hooks.HubManyTools do
+  @moduledoc """
+  A `"hub:tools"` plugin with two thousand reads of the ledger, to measure what building and
+  searching a catalogue that large costs (#200).
+  """
+  use MishkaInstaller.Event.Hook, event: "hub:tools", initial: %{priority: 80}
+
+  @impl true
+  def call(%{tools: tools} = data), do: {:reply, %{data | tools: tools ++ tools()}}
+
+  @doc "What it declares."
+  @spec tools() :: [map()]
+  def tools,
+    do:
+      for(
+        n <- 1..2_000,
+        do: %{
+          name: "hub_many:entry:read_#{n}",
+          resource: MishkaAutomation.Test.HubLedger.Entry,
+          action: :read,
+          summary: "Reads the entries, copy #{n}",
+          needs: ["admin:dashboard:automation:project"]
+        }
+      )
+end

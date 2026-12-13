@@ -13,6 +13,7 @@ defmodule MishkaAutomation.Hub.Call do
       #=> {:refused, :not_found}                               not a tool this caller may use
       #=> {:refused, {:person, "Only a person …"}}              a rule keeps it for a person
       #=> {:refused, {:invalid, "status was sent beside …"}}    it sent what the tool does not take
+      #=> {:refused, :site}                                    a site user named a site
       #=> {:failed, "name: is required"}                       the action answered an error
 
   In order, each step refusing ends the call:
@@ -32,22 +33,33 @@ defmodule MishkaAutomation.Hub.Call do
        line, so the agent can prepare the work and ask (owner, 2026-12-13). The catalogue is a
        convenience, never the wall: the action's own policies still decide, and an action that
        declares its rule (`MishkaAutomation.Hub.AgentRules`) forbids it again there.
-    3. **The verdict.** The rules' verdict says whether it runs alone or asks first (the site's
-       choice in the Library, ADR 0016, is its base).
-    4. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, rule:,
+    3. **The site.** A call acts on the address's site, unless a master sends the option `site`
+       (ADR 0027): a site's lower-case id or its host, which must name a site of this CMS (the
+       core's site state, no query), else `{:refused, {:invalid, sentence}}`. The tool is then
+       judged on that site too and the stricter verdict holds, and the row is written on the
+       address's site. Anyone else who sends `site` is `{:refused, :site}`, with one warning in
+       the log and a `refused` row (reason `site`), and runs nothing. A master runs the tool's
+       `master_action` twin (`MishkaAutomation.Hub.Tool.for_caller/2`) with no tenant; a tool
+       with no twin runs as the master acting in that site
+       (`MishkaCmsCore.Accounts.AdminSite.acting/2`), so an action that reads `actor.site_id`
+       works there. A site user's actor is never changed.
+    4. **The verdict.** The rules' verdict says whether it runs alone or asks first (the site's
+       choice in the Library, ADR 0016, is its base; a derived tool's own `rule` holds over a
+       looser choice).
+    5. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, rule:,
        ask:, refused: nil}`, `rule` the verdict so far and `ask` whether it asks first, and may set
        `refused` to a sentence (`{:refused, {:check, sentence}}`) or `ask` to `true`. A check adds,
        never removes: the door keeps the verdict's Ask first whatever `ask` comes back. (The plugins
        are one chain, so a later plugin could still clear what an earlier one set: both are
        installed code, as with `"hub:rules"`.)
-    5. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
+    6. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
        :open_hub`) and the call answers at once with `{:asked, …}`. A person who cannot open
        Decisions (a site user, or staff without its area, `deciders/0`) cannot answer there, so
        the card also asks the site's people who hold that area, and any of them decides. `status/2` (the
        `decision_status` tool) reads it; approved, the call runs then, once, after the catalogue,
        Never and the checks are asked again as they stand then. Its clear arguments wait sealed
        in the row (`MishkaCmsCore.Settings.seal/2`), so a copy of the database holds none of them.
-    6. **The action** runs as the Ash AI tool `describe_tool` described
+    7. **The action** runs as the Ash AI tool `describe_tool` described
        (`MishkaAutomation.Hub.Tool.ash_tool/1`, `AshAi.Tools.execute/4`), so a call takes exactly
        the arguments its schema names: the inputs under `"input"`, a record to change by its
        `"id"`, a read's `"filter"`, `"sort"`, `"limit"`, `"offset"` and `"result_type"`. A client
@@ -73,7 +85,7 @@ defmodule MishkaAutomation.Hub.Call do
        what it said as data. A read hands on at most 20 records and says whether
        there are `"more"`; a failure answers Ash AI's short sentence (`AshAi.Tool.Errors`), and an
        error of the code itself only an id the server log names.
-    7. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
+    8. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
        row is written; what it answers is not read.
 
   ## Nobody (an open MCP)
@@ -86,10 +98,10 @@ defmodule MishkaAutomation.Hub.Call do
     * step 2 finds only the tools open to anyone that run alone (`MishkaAutomation.Hub.Catalog`);
       any other name, a change, a staff tool, an Ask first tool, `decision_status`, `lua_docs` and
       `lua_eval` included, is `{:refused, :not_found}`;
-    * step 4: a check that asks (`ask: true`) is a refusal, `{:refused, {:check, …}}`: nobody can
+    * step 5: a check that asks (`ask: true`) is a refusal, `{:refused, {:check, …}}`: nobody can
       answer a card for a stranger;
-    * step 5 cannot happen;
-    * step 6 runs the read with `actor: nil` through `MishkaAutomation.Hub.Open.run/3`: the
+    * step 6 cannot happen;
+    * step 7 runs the read with `actor: nil` through `MishkaAutomation.Hub.Open.run/3`: the
       arguments cut to what the tool opened (`MishkaAutomation.Hub.Open.arguments/2`), a time
       limit, each record cut to its open fields;
     * the log is counts, not a row a call (`MishkaAutomation.Hub.OpenLog`), and the sinks are not
@@ -97,7 +109,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   ## A dry run
 
-  `dry_run/3` (One tool's "Dry run", #182) passes steps 1 to 4 as a call does, so a dry run is
+  `dry_run/3` (One tool's "Dry run", #182) passes steps 1 to 5 as a call does, so a dry run is
   refused where the call would be, then answers what the tool would do
   (`MishkaAutomation.Hub.DryRun`) instead of running it. Ask first does not ask: nothing runs, so
   there is nothing for a person to approve, and the real call still asks. It writes no row of the
@@ -130,13 +142,27 @@ defmodule MishkaAutomation.Hub.Call do
 
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Caller, Catalog, DoorInput, DryRun, Open, OpenLog, Strict, Tool}
+  require Logger
+
+  alias MishkaAutomation.Hub.{
+    Caller,
+    Catalog,
+    DoorInput,
+    DryRun,
+    Open,
+    OpenLog,
+    Rules,
+    Strict,
+    Tool
+  }
+
   alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
+  alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.Redactor
-  alias MishkaCmsCore.Runtime.States.RateLimitState
+  alias MishkaCmsCore.Runtime.States.{RateLimitState, SiteState}
   alias MishkaCmsCore.Settings
   alias MishkaInstaller.Event.Hook
 
@@ -158,6 +184,7 @@ defmodule MishkaAutomation.Hub.Call do
           | :call_not_found
           | {:check, String.t()}
           | {:invalid, String.t()}
+          | :site
           | {:slow_down, pos_integer()}
   @type answer ::
           {:ok, map()}
@@ -207,10 +234,13 @@ defmodule MishkaAutomation.Hub.Call do
         with :ok <- room(caller, name),
              {:ok, tool, verdict} <- found(caller, name),
              {:ok, args} <- arranged(caller, tool, args),
+             {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
              {:ok, _ask?} <- checked(caller, tool, args, verdict) do
+          {tenant, args} = Tool.on_site(tool, site_id, Map.delete(args, "site"))
+
           DryRun.preview(tool, args,
-            actor: caller.user,
-            tenant: caller.site_id,
+            actor: actor(caller, tenant),
+            tenant: tenant,
             context: %{shared: shared(caller, false)}
           )
         else
@@ -247,10 +277,11 @@ defmodule MishkaAutomation.Hub.Call do
     with :ok <- room(caller, name),
          {:ok, tool, verdict} <- found(caller, name),
          {:ok, args} <- arranged(caller, tool, args),
+         {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, ask?} <- checked(caller, tool, args, verdict) do
       case {ask?, asked?} do
         {true, false} -> ask(caller, tool, args, verdict)
-        _alone_or_asked -> ran(caller, tool, args, started, asked?)
+        _alone_or_asked -> ran(caller, tool, args, site_id, started, asked?)
       end
     else
       {:refused, {:slow_down, _ms}} = refused ->
@@ -467,20 +498,80 @@ defmodule MishkaAutomation.Hub.Call do
     |> Ash.create()
   end
 
-  defp ran(%Caller{open: true} = caller, tool, args, started, _approved?) do
+  defp ran(%Caller{open: true} = caller, tool, args, _site_id, started, _approved?) do
     cut = Open.arguments(tool, args)
     {outcome, answer, kept} = Open.run(caller, tool, cut)
     log(caller, tool.name, outcome, %{args: cut, answer: kept, started: started})
     answer
   end
 
-  defp ran(caller, tool, args, started, approved?) do
-    {outcome, answer, kept} = executed(caller, tool, args, approved?)
+  defp ran(caller, tool, args, site_id, started, approved?) do
+    {outcome, answer, kept} = executed(caller, tool, args, site_id, approved?)
     log(caller, tool.name, outcome, %{args: args, answer: kept, started: started})
     answer
   end
 
-  defp executed(caller, %Tool{server_id: server_id} = tool, args, approved?)
+  # The site a call acts on (ADR 0027): the caller's own, or the one a master names with `site`,
+  # by its id or its host, read from the sites in memory (no query). A site user who sends it is
+  # refused by name with one warning. On another site the tool is judged there too, as it stands
+  # on that site (installed, turned off, its rules), and the stricter verdict holds.
+  defp sited(_caller, %Tool{server_id: server_id}, _args, verdict) when is_binary(server_id),
+    do: {:ok, nil, verdict}
+
+  defp sited(caller, tool, args, verdict) do
+    case {Map.get(args, "site"), Caller.master?(caller)} do
+      {nil, _master?} ->
+        {:ok, caller.site_id, verdict}
+
+      {_site, false} ->
+        site_refused(caller, tool)
+
+      {site, true} ->
+        with {:ok, site_id} <- site_of(site),
+             {:ok, verdict} <- there(caller, tool, site_id, verdict),
+             do: {:ok, site_id, verdict}
+    end
+  end
+
+  defp site_refused(caller, tool) do
+    Logger.warning(
+      "[MishkaAutomation.Hub] a caller who is not a master sent site to #{tool.name} (site #{caller.site_id}, group #{caller.group}); refused"
+    )
+
+    {:refused, :site}
+  end
+
+  defp site_of(site) do
+    found =
+      case Ecto.UUID.cast(site) do
+        {:ok, ^site} -> if SiteState.exists?(site), do: {:ok, site}
+        _host -> with {:ok, %{id: id}} <- SiteState.get_by_host(site), do: {:ok, id}
+      end
+
+    case found do
+      {:ok, site_id} -> {:ok, site_id}
+      _unknown -> {:refused, {:invalid, :value, no_site()}}
+    end
+  end
+
+  defp no_site,
+    do: plain("default", gettext_noop("{$key} names no site of this CMS."), key: "site")
+
+  defp there(%Caller{site_id: site_id}, _tool, site_id, verdict), do: {:ok, verdict}
+
+  defp there(caller, tool, site_id, verdict) do
+    case Catalog.verdict_of(%{caller | site_id: site_id}, caller.group, tool.name, []) do
+      {:ok, _tool, there} -> {:ok, stricter(verdict, there)}
+      {:person, _tool, there} -> {:refused, {:person, person_line(there)}, there}
+      {:hidden, there} -> {:refused, :not_found, there}
+      {:error, :not_found} -> {:refused, :not_found}
+    end
+  end
+
+  defp stricter(verdict, there),
+    do: if(Rules.looser?(verdict.cap, there), do: there, else: verdict)
+
+  defp executed(caller, %Tool{server_id: server_id} = tool, args, _site_id, approved?)
        when is_binary(server_id) do
     HubServer
     |> Ash.ActionInput.for_action(
@@ -494,10 +585,19 @@ defmodule MishkaAutomation.Hub.Call do
     |> outside(tool)
   end
 
-  defp executed(caller, tool, args, approved?) do
+  defp executed(caller, tool, args, site_id, approved?) do
+    case Tool.action_for(tool, caller) do
+      nil -> {:refused, {:refused, {:check, master_only()}}, %{}}
+      name -> run_action(caller, %{tool | action: name}, args, site_id, approved?)
+    end
+  end
+
+  defp run_action(caller, tool, args, site_id, approved?) do
+    {tenant, sited} = Tool.on_site(tool, site_id, tool |> Tool.args(args) |> Map.delete("site"))
+
     context = %{
-      actor: caller.user,
-      tenant: caller.site_id,
+      actor: actor(caller, tenant),
+      tenant: tenant,
       context: %{shared: shared(caller, approved?)}
     }
 
@@ -505,10 +605,23 @@ defmodule MishkaAutomation.Hub.Call do
 
     tool
     |> Tool.ash_tool()
-    |> AshAi.Tools.execute(bounded(action, Tool.args(tool, args)), context)
+    |> AshAi.Tools.execute(bounded(action, sited), context)
     |> decoded()
     |> shaped(action, tool, args)
   end
+
+  # A master's tenant action runs as the master acting in that site (`AdminSite.acting/2`, as an
+  # admin page of one site hands them over), so an extension that reads `actor.site_id` works in
+  # the site the call is on. A twin runs with no tenant and the master as they are; a site user's
+  # actor is never changed.
+  defp actor(caller, tenant) when is_binary(tenant) do
+    if Caller.master?(caller), do: AdminSite.acting(caller.user, tenant), else: caller.user
+  end
+
+  defp actor(caller, nil), do: caller.user
+
+  defp master_only,
+    do: plain("default", gettext_noop("Only a master runs this tool."), [])
 
   # Nobody sends only what the open schema names (`MishkaAutomation.Hub.Open.arranged/2`).
   defp arranged(%Caller{open: true} = caller, tool, args),
@@ -727,11 +840,16 @@ defmodule MishkaAutomation.Hub.Call do
     with {:ok, claimed} <- claim(call),
          {:ok, tool, verdict} <- found(caller, call.tool),
          args = opened(claimed.pending),
+         {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
          {:ok, _ask?} <- checked(caller, tool, args, verdict) do
-      {outcome, answer, kept} = executed(caller, tool, args, true)
+      {outcome, answer, kept} = executed(caller, tool, args, site_id, true)
       settle(claimed, outcome, nil, kept, started)
       answer
     else
+      {:refused, {:invalid, _kind, sentence}} ->
+        settle(call, :refused, "invalid", %{}, started)
+        {:refused, {:invalid, sentence}}
+
       {:refused, reason, verdict} ->
         settle(call, :refused, ruled(verdict, reason), %{}, started)
         {:refused, reason}

@@ -38,11 +38,12 @@ defmodule MishkaAutomation.Hub.CallArgumentsTest do
   defp schema(tool),
     do: tool |> Tool.ash_tool() |> AshAi.Tools.parameter_schema(strict: false)
 
+  # The hand-written reads; a derived read's options follow its own action (ADR 0026).
   defp reads(caller),
     do:
       Enum.filter(
         Catalog.for(caller, "all"),
-        &(&1.risk == :read and &1.get_by == [] and read_action?(&1))
+        &(&1.risk == :read and &1.get_by == [] and not &1.derived and read_action?(&1))
       )
 
   defp read_action?(tool),

@@ -230,8 +230,11 @@ defmodule MishkaAutomationWeb.HubRealTest do
       admin =
         create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
 
+      # Two of the core's tools a site may set: a derived destroy is a person's and locked.
       [off, never | _rest] =
-        Catalog.tools() |> Enum.filter(&(&1.source == "Mishka CMS")) |> Enum.map(& &1.name)
+        Catalog.tools()
+        |> Enum.filter(&(&1.source == "Mishka CMS" and &1.risk != :person))
+        |> Enum.map(& &1.name)
 
       {:ok, _} = StandIns.set_tool(admin, ctx.site.id, Tools.of(off), false)
       {:ok, _} = StandIns.set_tool_policy(admin, ctx.site.id, Tools.of(never), :never)
@@ -253,23 +256,38 @@ defmodule MishkaAutomationWeb.HubRealTest do
     test "a tool turned off or set to Never on the site is not counted, on the hub or the Library",
          ctx do
       {:ok, facts} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
-      {:ok, every} = Facts.read(ctx.master, nil, "http://localhost")
+
+      # A site that chose nothing: All sites counts every tool, also those a site keeps for a
+      # person by their own rule (a derived destroy, ADR 0026), which no site offers.
+      untouched = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(
+          untouched.id,
+          :mishka_automation,
+          "0.0.1"
+        )
+
+      {:ok, every} = Facts.read(ctx.master, untouched.id, "http://localhost")
 
       assert facts.tools == every.tools - 2
       cms = Enum.find(facts.server_rows, &(&1.name == "Mishka CMS"))
-      assert cms.health == :some_off and cms.off == 2
+      base = Enum.find(every.server_rows, &(&1.name == "Mishka CMS")).off
+      assert cms.health == :some_off and cms.off == base + 2
 
       {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
 
       assert has_element?(
                hub,
                ~s([data-testid=hub-server-row][data-server="Mishka CMS"] [data-testid=hub-server-health]),
-               "2 tools off here"
+               ~r/\b#{base + 2} tools off here/
              )
 
       row = ~s([data-testid=hub-server-row][data-server="Mishka CMS"])
       assert String.trim(text(hub, row <> " [data-testid=hub-server-tools]")) == "#{cms.tools}"
-      assert text(hub, row <> " [data-testid=hub-server-held-back]") =~ "2 turned off"
+
+      assert text(hub, row <> " [data-testid=hub-server-held-back]") =~
+               ~r/\b#{base + 2} turned off/
 
       shown =
         hub
@@ -284,18 +302,24 @@ defmodule MishkaAutomationWeb.HubRealTest do
       {:ok, library, _html} = live(ctx.site_admin_conn, "/admin/dashboard/automation/library")
       render_async(library)
       assert text(library, "[data-testid=library-tools-sub]") =~ "#{facts.tools} tools from"
-      assert text(library, "[data-testid=library-tools-held]") =~ "2 more are listed"
+      held = Enum.sum(Enum.map(every.server_rows, & &1.off)) + 2
+      assert text(library, "[data-testid=library-tools-held]") =~ ~r/\b#{held} more are listed/
     end
 
     test "a tool set to Never while the hub is open is held back on its server row at once",
          ctx do
       {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
       row = ~s([data-testid=hub-server-row][data-server="Mishka CMS"])
-      assert text(hub, row <> " [data-testid=hub-server-held-back]") =~ "2 turned off"
+
+      held_back = fn ->
+        Regex.run(~r/(\d+) turned off/, text(hub, row <> " [data-testid=hub-server-held-back]"))
+      end
+
+      [_text, before] = held_back.()
 
       third =
         Catalog.tools()
-        |> Enum.filter(&(&1.source == "Mishka CMS"))
+        |> Enum.filter(&(&1.source == "Mishka CMS" and &1.risk != :person))
         |> Enum.map(& &1.name)
         |> Enum.reject(&(&1 in [ctx.off, ctx.never]))
         |> hd()
@@ -307,7 +331,8 @@ defmodule MishkaAutomationWeb.HubRealTest do
       render(hub)
       render_async(hub)
 
-      assert text(hub, row <> " [data-testid=hub-server-held-back]") =~ "3 turned off"
+      assert [_text, after_never] = held_back.()
+      assert String.to_integer(after_never) == String.to_integer(before) + 1
     end
 
     test "a group's tools and its cost are the same list the person is handed", ctx do

@@ -13,6 +13,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
   require Ash.Query
 
+  alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.{HubClient, HubMcp}
   alias MishkaAutomation.Test.Hub
   alias MishkaCmsCore.Accounts.AdminSite
@@ -221,7 +222,8 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
 
       search.("")
       view |> element("[data-testid=tools-pick-reads]") |> render_click()
-      assert rows.() != [] and Enum.all?(rows.(), &(&1 =~ ~r/read|list/))
+      reads = for %{risk: :read, name: name} <- Catalog.tools(), into: MapSet.new(), do: name
+      assert rows.() != [] and Enum.all?(rows.(), &MapSet.member?(reads, &1))
 
       view
       |> element("[data-testid=tools-pick-source][data-source='Mishka Automation']")

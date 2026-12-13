@@ -1,0 +1,403 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.DerivedToolsTest do
+  @moduledoc """
+  The catalogue reads the derived actions of `"agent:actions"` (#200, ADR 0026), and a master acts
+  through the master twin and names a site with `site` (ADR 0027): who may use each, on which
+  site, what a site user may never send, and that a large catalogue costs no query.
+  """
+  # The test's tools are plugins on global events, and the built catalogue is the node's.
+  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.HubToolCase
+
+  import ExUnit.CaptureLog
+
+  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Tool}
+  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubLedgerTools, HubManyTools}
+  alias MishkaAutomation.Test.HubLedger.Entry
+  alias MishkaAutomation.Tools
+  alias MishkaCmsCore.Agent.Actions
+
+  @moduletag :capture_log
+  @area "admin:dashboard:automation:project"
+  @create "hub_ledger:entry:create"
+  @read "hub_ledger:entry:read"
+  @update "hub_ledger:entry:update"
+  @archive "hub_ledger:entry:archive"
+  @book "hub_ledger:book:read"
+  @touch "hub_ledger:entry:touch"
+
+  setup do
+    :ok = plug_in(Actions.event(), HubLedgerActions)
+    people = people!(["admin:dashboard:automation:*"])
+
+    for {owner, site} <- [{people.admin, people.site}, {people.stranger, people.other}],
+        name <- [@create, @update, @archive, @touch],
+        do: {:ok, _} = StandIns.set_tool_policy(owner, site.id, Tools.of(name), :alone)
+
+    Map.merge(people, %{
+      mine: entry!(people.site.id, "Mine"),
+      theirs: entry!(people.other.id, "Theirs")
+    })
+  end
+
+  defp entry!(site_id, title),
+    do:
+      Entry
+      |> Ash.Changeset.for_create(:create, %{title: title}, tenant: site_id, authorize?: false)
+      |> Ash.create!()
+
+  defp hub(user, site, opts \\ []),
+    do: caller(user, site.id, Keyword.merge([group: "dev", read_only: false], opts))
+
+  defp stored(id), do: Ash.get!(Entry, id, action: :master_read, authorize?: false)
+  defp ledger(tools), do: for(%{name: "hub_ledger:" <> _ = name} <- tools, do: name)
+  defp named(name), do: Enum.find(Catalog.tools(), &(&1.name == name))
+
+  describe "the catalogue" do
+    test "offers each derived action once with its facts, skips what the plugin skips, and loses them when the plugin stops" do
+      assert ledger(Catalog.tools()) |> Enum.sort() ==
+               ~w(hub_ledger:book:read hub_ledger:entry:archive hub_ledger:entry:create
+                  hub_ledger:entry:destroy hub_ledger:entry:read hub_ledger:entry:touch
+                  hub_ledger:entry:update)
+
+      assert %Tool{
+               action: :update,
+               master_action: :master_update,
+               derived: true,
+               group: "dev",
+               open_to: :staff,
+               rule: :ask,
+               rule_when: %{status: ["final"]}
+             } = named(@update)
+
+      assert %Tool{action: nil, master_action: :master_archive, open_to: :master} =
+               archive = named(@archive)
+
+      # Read before any caller, as the hub page on All sites reads it: as a master runs it.
+      assert %{"properties" => %{"site" => _site}} = Tool.schema(archive)
+
+      assert %Tool{action: :read, master_action: nil, open_to: :master} = named(@book)
+
+      :ok = MishkaInstaller.subscribe("event")
+      {:ok, _stopped} = MishkaInstaller.Event.Event.stop(:name, HubLedgerActions, false)
+      on_exit(fn -> MishkaInstaller.Event.Event.enable(HubLedgerActions, false) end)
+      assert_receive %{channel: "event", status: :purge_create, data: "agent:actions"}
+
+      assert ledger(Catalog.tools()) == []
+    end
+
+    test "a hand-written entry of the same name wins and keeps its own facts" do
+      :ok = plug_in("hub:tools", HubLedgerTools)
+
+      assert %Tool{
+               summary: "The entries, as written by hand",
+               derived: false,
+               needs: [@area],
+               master_action: :master_read
+             } = named(@read)
+
+      assert Enum.count(Catalog.tools(), &(&1.name == @read)) == 1
+    end
+
+    test "a site user never finds a master's tool, and calling it finds nothing", ctx do
+      admin = ledger(Catalog.for(hub(ctx.admin, ctx.site), "dev"))
+      master = ledger(Catalog.for(hub(ctx.master, ctx.site), "dev"))
+
+      assert @create in admin and @read in admin
+      refute @book in admin or @archive in admin
+      assert @book in master and @archive in master
+
+      for name <- [@book, @archive],
+          do:
+            assert(
+              {:refused, :not_found} =
+                ctx.admin |> hub(ctx.site) |> call_tool(name, %{"id" => ctx.mine.id})
+            )
+
+      assert stored(ctx.mine.id).status == "draft"
+    end
+
+    test "describe_tool shows a master the site option and not the site field the door fills",
+         ctx do
+      {:ok, mine} = Catalog.describe(hub(ctx.master, ctx.site), "dev", @create)
+      {:ok, theirs} = Catalog.describe(hub(ctx.admin, ctx.site), "dev", @create)
+
+      assert {mine.action, theirs.action} == {:master_create, :create}
+      assert %{"site" => _site} = Tool.schema(mine)["properties"]
+      refute Map.has_key?(Tool.schema(mine)["properties"]["input"]["properties"], "site_id")
+      refute Map.has_key?(Tool.schema(theirs)["properties"], "site")
+    end
+  end
+
+  describe "who runs what, on which site" do
+    test "a site admin runs the site action on its own site only", ctx do
+      hub = hub(ctx.admin, ctx.site)
+
+      %{"id" => id} =
+        hub |> call_tool(@create, %{"input" => %{"title" => "New"}}) |> assert_allowed()
+
+      assert %{site_id: site_id, made_by: "site"} = stored(id)
+      assert site_id == ctx.site.id
+
+      read = hub |> call_tool(@read) |> assert_allowed() |> record_ids()
+      assert ctx.mine.id in read and id in read
+      refute ctx.theirs.id in read
+
+      hub
+      |> Call.run(@update, %{"id" => ctx.theirs.id, "input" => %{"title" => "Taken"}},
+        asked: true
+      )
+      |> assert_denied()
+
+      assert stored(ctx.theirs.id).title == "Theirs"
+    end
+
+    test "a master runs the master twin on the address's site", ctx do
+      hub = hub(ctx.master, ctx.site)
+
+      %{"id" => id} =
+        hub |> call_tool(@create, %{"input" => %{"title" => "By a master"}}) |> assert_allowed()
+
+      assert %{made_by: "master", site_id: site_id} = stored(id)
+      assert site_id == ctx.site.id
+
+      read = hub |> call_tool(@read) |> assert_allowed() |> record_ids()
+      assert ctx.mine.id in read
+      refute ctx.theirs.id in read
+
+      assert {:ok, _changed} =
+               Call.run(hub, @update, %{"id" => ctx.mine.id, "input" => %{"title" => "Kept"}},
+                 asked: true
+               )
+
+      assert %{made_by: "master", title: "Kept"} = stored(ctx.mine.id)
+
+      hub |> call_tool(@archive, %{"id" => ctx.mine.id}) |> assert_allowed()
+      assert stored(ctx.mine.id).status == "archived"
+    end
+
+    test "a master names another site by its id or its host", ctx do
+      hub = hub(ctx.master, ctx.site)
+
+      %{"id" => id} =
+        hub
+        |> call_tool(@create, on_site(%{"input" => %{"title" => "Over there"}}, ctx.other))
+        |> assert_allowed()
+
+      assert stored(id).site_id == ctx.other.id
+
+      for site <- [ctx.other.id, ctx.other.host] do
+        read = hub |> call_tool(@read, on_site(%{}, site)) |> assert_allowed() |> record_ids()
+        assert ctx.theirs.id in read and id in read
+        refute ctx.mine.id in read
+      end
+    end
+
+    test "a master's tenant action acts in the call's site; a twin and a site user's actor stay as they are",
+         ctx do
+      master = hub(ctx.master, ctx.site)
+
+      master |> call_tool(@touch, %{"id" => ctx.mine.id}) |> assert_allowed()
+      assert stored(ctx.mine.id).acted_in == ctx.site.id
+
+      master
+      |> call_tool(@touch, on_site(%{"id" => ctx.theirs.id}, ctx.other))
+      |> assert_allowed()
+
+      assert stored(ctx.theirs.id).acted_in == ctx.other.id
+
+      assert {:ok, %{"would" => "update"}} =
+               Call.dry_run(master, @touch, on_site(%{"id" => ctx.theirs.id}, ctx.other))
+
+      %{"id" => id} =
+        master |> call_tool(@create, %{"input" => %{"title" => "Twin"}}) |> assert_allowed()
+
+      assert %{made_by: "master", acted_in: nil} = stored(id)
+      assert ctx.master.site_id == nil
+
+      admin = hub(ctx.admin, ctx.site)
+      fresh = entry!(ctx.site.id, "Fresh")
+      admin |> call_tool(@touch, %{"id" => fresh.id}) |> assert_allowed()
+      assert stored(fresh.id).acted_in == ctx.site.id
+
+      admin |> call_tool(@touch, %{"id" => ctx.theirs.id}) |> assert_denied()
+      assert stored(ctx.theirs.id).acted_in == ctx.other.id
+    end
+
+    test "a site that is not a site's id or host, or names no site, is refused", ctx do
+      hub = hub(ctx.master, ctx.site)
+
+      for site <- [
+            "not a host!",
+            Ecto.UUID.generate(),
+            "nowhere.example.com",
+            String.upcase(ctx.other.id)
+          ] do
+        assert {:refused, {:invalid, sentence}} = call_tool(hub, @read, on_site(%{}, site))
+        assert sentence =~ "site"
+      end
+    end
+
+    test "a site user who sends site is refused by name, with one warning and one row", ctx do
+      hub = hub(ctx.admin, ctx.site)
+
+      log =
+        capture_log(fn ->
+          hub
+          |> call_tool(@create, on_site(%{"input" => %{"title" => "Sneaked"}}, ctx.other))
+          |> assert_site_refused()
+        end)
+
+      assert length(String.split(log, "sent site to")) == 2
+
+      ctx.stranger
+      |> hub(ctx.other)
+      |> call_tool(@read, on_site(%{}, ctx.other))
+      |> assert_site_refused()
+
+      assert [%HubCall{outcome: :refused, reason: "site"}] =
+               HubCall
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+               |> Enum.filter(&(&1.tool == @create))
+
+      refute Enum.any?(
+               Ash.read!(Entry, action: :master_read, authorize?: false),
+               &(&1.title == "Sneaked")
+             )
+    end
+  end
+
+  describe "the walls" do
+    test "a user of another site finds nothing here and changes nothing here from its own", ctx do
+      for name <- [@read, @create, @update],
+          do: assert({:refused, :not_found} = ctx.stranger |> hub(ctx.site) |> call_tool(name))
+
+      own = ctx.stranger |> hub(ctx.other)
+      refute ctx.mine.id in (own |> call_tool(@read) |> assert_allowed() |> record_ids())
+
+      own
+      |> Call.run(@update, %{"id" => ctx.mine.id, "input" => %{"title" => "Taken"}}, asked: true)
+      |> assert_denied()
+
+      assert stored(ctx.mine.id).title == "Mine"
+    end
+
+    test "staff without the permission find the tools and the action's policy refuses them; a site user who is not staff finds none",
+         ctx do
+      staff =
+        create_user_with_permissions!(["admin:dashboard:runtime:page"], site_id: ctx.site.id)
+
+      hub = hub(staff, ctx.site)
+
+      assert @create in ledger(Catalog.for(hub, "dev"))
+
+      hub
+      |> call_tool(@create, %{"input" => %{"title" => "Not mine to write"}})
+      |> assert_denied()
+
+      refute Enum.any?(
+               Ash.read!(Entry, action: :master_read, authorize?: false),
+               &(&1.title == "Not mine to write")
+             )
+
+      reader = create_user_with_permissions!([], site_id: ctx.site.id)
+      assert ledger(Catalog.for(hub(reader, ctx.site), "dev")) == []
+    end
+
+    test "a revoked key reaches no derived tool", ctx do
+      key =
+        MishkaAutomation.HubClient
+        |> Ash.Changeset.for_create(
+          :issue,
+          %{name: "ledger-agent", group: "dev", read_only: false},
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+        |> Ash.create!()
+
+      signed = fn ->
+        Plug.Test.conn(:post, "/mcp/dev")
+        |> Plug.Conn.assign(:current_site, ctx.site)
+        |> Plug.Conn.put_req_header("authorization", "Bearer " <> key.__metadata__.token)
+        |> Auth.caller("dev")
+      end
+
+      assert {:ok, caller} = signed.()
+      caller |> call_tool(@read) |> assert_allowed()
+
+      key
+      |> Ash.Changeset.for_update(:revoke, %{why: "lost"}, actor: ctx.admin, tenant: ctx.site.id)
+      |> Ash.update!()
+
+      assert {:error, :unauthorized} = signed.()
+    end
+
+    test "the action's rule holds over a looser choice of the site, never under it", ctx do
+      assert {:asked, %{status: "waiting"}} =
+               ctx.admin
+               |> hub(ctx.site)
+               |> call_tool(@update, %{"id" => ctx.mine.id, "input" => %{"title" => "Asked"}})
+
+      assert stored(ctx.mine.id).title == "Mine"
+    end
+  end
+
+  describe "a dry run" do
+    test "picks the action the call would run, on the site it would run on", ctx do
+      master = hub(ctx.master, ctx.site)
+
+      assert {:ok, %{"would" => "create", "changes" => %{"title" => "Tried"} = changes}} =
+               Call.dry_run(
+                 master,
+                 @create,
+                 on_site(%{"input" => %{"title" => "Tried"}}, ctx.other)
+               )
+
+      refute Map.has_key?(changes, "site_id")
+
+      assert {:ok, %{"would" => "update", "record" => id}} =
+               Call.dry_run(master, @update, %{
+                 "id" => ctx.theirs.id,
+                 "input" => %{"title" => "T"}
+               })
+
+      assert id == ctx.theirs.id
+
+      admin = hub(ctx.admin, ctx.site)
+
+      assert {:invalid, _sentence} =
+               Call.dry_run(admin, @update, %{"id" => ctx.theirs.id, "input" => %{"title" => "T"}})
+
+      assert {:refused, :site} = Call.dry_run(admin, @read, on_site(%{}, ctx.other))
+    end
+  end
+
+  test "two thousand tools are built once and found without a query", ctx do
+    hub = hub(ctx.master, ctx.site, group: "all")
+    {_found, before} = queries(fn -> Catalog.find(hub, "all", "copy 1999") end)
+
+    ref = watch_telemetry([Catalog.built_event()])
+    :ok = plug_in("hub:tools", HubManyTools)
+
+    {tools, built} = queries(fn -> Catalog.tools() end)
+    assert Enum.count(tools, &String.starts_with?(&1.name, "hub_many:")) == 2_000
+    assert built == []
+
+    assert_received {[:mishka_cms, :automation_hub, :catalog, :built], ^ref, %{count: count},
+                     _meta}
+
+    assert count > 2_000
+
+    {found, reads} = queries(fn -> Catalog.find(hub, "all", "copy 1999") end)
+    assert "hub_many:entry:read_1999" in Enum.map(found, & &1.name)
+    assert reads == before
+
+    Catalog.tools()
+    refute_received {[:mishka_cms, :automation_hub, :catalog, :built], ^ref, _measures, _meta}
+  end
+end

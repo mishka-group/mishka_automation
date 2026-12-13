@@ -41,7 +41,10 @@ defmodule MishkaAutomation.Tools do
       opposite action (`unpublish` for `publish`...), else the `undo` operation of the same stem
       (`builder:document:undo` takes back `builder:document:apply`);
     * `needs`, the permissions it needs, and `checks`, the stages that must pass for its receipt
-      to say it worked.
+      to say it worked;
+    * `rule`, the rule its extension declared for a derived tool (`:ask`, `:person`, `:never`, or
+      nil; ADR 0026), copied from the hub's tool so the Library counts what a site offers as the
+      hub does (`MishkaAutomation.Hub.Rules`).
 
   A name no extension declares is still a tool (`of/1`), `missing?: true`, so a link to it never
   breaks.
@@ -68,6 +71,7 @@ defmodule MishkaAutomation.Tools do
     :undo,
     :risk_class,
     :server_id,
+    :rule,
     missing?: false,
     locked?: false,
     takes: [],

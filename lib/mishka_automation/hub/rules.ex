@@ -40,7 +40,9 @@ defmodule MishkaAutomation.Hub.Rules do
       `rules`, source `:key`), its MCP (`reads_only`, its `rules`, source `:mcp`), the hub's own
       rule that a caller who is not staff only reads (source `:hub`), and the Ash rule of the
       tool's action (`MishkaAutomation.Hub.AgentRules`, source `:ash`, read from the compiled
-      resource).
+      resource), and a derived tool's own `rule` (`MishkaAutomation.Hub.Tool`, ADR 0026, source
+      `:plugin`): its extension's default, which the site may make stricter and never looser.
+      Its `rule_when` is not read yet (#201), so the rule holds for every call of the tool.
 
   With no caller (the hub card, the Library on a site) the verdict is the site's, for staff and
   for an agent outside: rules of one MCP or one key hold only where that MCP or key is used.
@@ -236,7 +238,7 @@ defmodule MishkaAutomation.Hub.Rules do
   def verdict(%__MODULE__{} = set, tool, asker, group \\ nil) do
     who = who(set, asker, group)
 
-    (set.rules ++ who.rules ++ ash(tool) ++ anyone(tool, who))
+    (set.rules ++ who.rules ++ ash(tool) ++ declared(tool) ++ anyone(tool, who))
     |> Enum.flat_map(&capped(&1, tool, who))
     |> Enum.reduce(base(tool, set.policies), &stricter/2)
     |> for_nobody(who)
@@ -264,7 +266,7 @@ defmodule MishkaAutomation.Hub.Rules do
   """
   @spec on(t(), map()) :: [Rule.t()]
   def on(%__MODULE__{} = set, tool) do
-    (set.rules ++ ash(tool))
+    (set.rules ++ ash(tool) ++ declared(tool))
     |> Enum.filter(&(Rule.covers?(&1, tool.name, tool.risk) and here?(&1.scope, set.site_id)))
     |> Enum.flat_map(&resolved(&1, tool))
     |> Enum.sort_by(&key/1, :desc)
@@ -432,6 +434,15 @@ defmodule MishkaAutomation.Hub.Rules do
     do: AgentRules.Info.hub_rules(resource, action, name)
 
   defp ash(_tool), do: []
+
+  # The rule a derived action carries (`MishkaCmsCore.Agent.Actions`, its map's `rule`), source
+  # `:plugin` as an extension's: it only caps, so a site's choice may be stricter, never looser.
+  # Its `rule_when` is carried on the tool and not read here yet: the rule holds for every call,
+  # the stricter reading, until the hub applies it to the input (#201).
+  defp declared(%{rule: rule, name: name}) when rule in [:ask, :person, :never],
+    do: [%Rule{tool: name, cap: rule, risks: [], source: :plugin}]
+
+  defp declared(_tool), do: []
 
   @doc """
   What only a person does on `site_id`, as the hub card says it: the line of every `:person` rule

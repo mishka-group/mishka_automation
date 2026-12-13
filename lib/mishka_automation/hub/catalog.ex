@@ -4,13 +4,14 @@
 
 defmodule MishkaAutomation.Hub.Catalog do
   @moduledoc """
-  What a caller of the MCP hub may find in one group (#171): the one read of the hub SDK. Every
-  call asks the events again, so installing or stopping an extension changes the hub at once;
-  nothing is cached: the site's tool choices come from the settings cache
-  (`MishkaAutomation.Settings.StandIns`), and only the outside servers are read (below).
+  What a caller of the MCP hub may find in one group (#171): the one read of the hub SDK. The
+  site's tool choices come from the settings cache (`MishkaAutomation.Settings.StandIns`), and
+  only the outside servers are read (below).
 
   The tools are those of the Library (`MishkaAutomation.Tools`, the core's `"agent:operations"`),
-  those the plugins of `"hub:tools"` declare (`MishkaAutomation.Hub.Tool`) and those of the
+  the actions the core derives from each extension's Ash resources (`"agent:actions"`,
+  `MishkaCmsCore.Agent.Actions.all/0`, ADR 0026), those the plugins of `"hub:tools"` declare
+  (`MishkaAutomation.Hub.Tool`) and those of the
   caller's site's outside servers (`MishkaAutomation.Hub.Servers.tools/1`, one query, two when a
   server needs each person's sign-in: the only reads of the catalogue); the groups are
   what the plugins of `"hub:groups"` declare for the caller's site (`MishkaAutomation.Hub.Group`):
@@ -37,6 +38,27 @@ defmodule MishkaAutomation.Hub.Catalog do
   The list is a convenience: the wall is the action's own policy, run with the user and the site
   on every call (`MishkaAutomation.Hub.Call`).
 
+  ## Derived tools
+
+  Each map of `"agent:actions"` is one tool, named as the core names it, unless an operation or a
+  `"hub:tools"` plugin wrote a tool of that name by hand: the hand-written one wins, whole. A
+  derived tool carries the map's `master_action` (the twin a master runs, ADR 0027), `open_to`
+  (`:staff` or `:master`: a master's tool is never offered to a site user), its `rule` (a
+  default the site may make stricter, `MishkaAutomation.Hub.Rules`) and `rule_when` (the fields
+  the rule is about, carried for #201). It needs no permission of its own (`derived`): staff
+  find it, and its action's policies decide each call. `for/2` hands each tool as the caller
+  runs it (`MishkaAutomation.Hub.Tool.for_caller/2`), and a tool with no action for the caller,
+  a master's twin alone for a site user, is left out.
+
+  ## Built once, kept until a plugin changes
+
+  The tools are built once and kept in `:persistent_term` with a stamp of what built them: the
+  module each event the tools come from (`"agent:operations"`, `"agent:actions"`, `"hub:tools"`,
+  `"automation:tool_risks"`, `"automation:risk_classes"`) runs now and its plugins, as the
+  installer compiled them. Every read compares the stamp (no query, no process): a plugin started, stopped
+  or recompiled changes it, so the next read builds the tools again and the hub changes at once.
+  `forget/0` drops them by hand. Each build sends `built_event/0` with its time.
+
       Catalog.for(%Caller{user: buyer, site_id: site.id, group: "account", read_only: true}, "account")
       #=> [%Hub.Tool{name: "shop.my_orders", open_to: :site_user, risk: :read}, ...]
 
@@ -58,6 +80,9 @@ defmodule MishkaAutomation.Hub.Catalog do
       `find/3` and `describe/3`,
       with the measurement `:count` (the tools it answered) and the metadata `:op` (`:for`,
       `:find`, `:describe`), `:group`, `:site_id`, `:client_id` and `:user_id`.
+    * `[:mishka_cms, :automation_hub, :catalog, :built]` (`built_event/0`) after each build of
+      the tools, with the measurements `:count` (the tools built) and `:duration` (native time
+      units). Two thousand tools build in about a tenth of a second.
   """
 
   require Logger
@@ -67,14 +92,23 @@ defmodule MishkaAutomation.Hub.Catalog do
   alias MishkaAutomation.Hub.Settings, as: HubSettings
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
-  alias MishkaCmsCore.Agent.Operation
+  alias MishkaCmsCore.Agent.{Actions, Operation}
   alias MishkaCmsCore.Install.Extensions
-  alias MishkaInstaller.Event.Hook
+  alias MishkaInstaller.Event.{Hook, ModuleStateCompiler}
 
   @event [:mishka_cms, :automation_hub, :catalog]
   @dropped [:mishka_cms, :automation_hub, :tool, :dropped]
+  @built [:mishka_cms, :automation_hub, :catalog, :built]
   @facts [:group, :open_to, :summary, :needs, :open_fields, :open_args]
-  @own [:get_by, :fixed, :default]
+  @own [:get_by, :fixed, :default, :master_action]
+  @kept {__MODULE__, :offered}
+  @stamped [
+    "agent:operations",
+    "agent:actions",
+    "hub:tools",
+    "automation:tool_risks",
+    "automation:risk_classes"
+  ]
   @found 20
 
   @doc "The telemetry event of the catalogue, see the moduledoc."
@@ -84,6 +118,21 @@ defmodule MishkaAutomation.Hub.Catalog do
   @doc "The telemetry event of a declared tool that did not build, see the moduledoc."
   @spec dropped_event() :: [atom()]
   def dropped_event, do: @dropped
+
+  @doc "The telemetry event of the tools built again after a plugin changed, see the moduledoc."
+  @spec built_event() :: [atom()]
+  def built_event, do: @built
+
+  @doc """
+  Drops the tools kept since the last build, so the next read builds them again: for a node whose
+  resources were recompiled while it ran, or a test that watches a build. A plugin started or
+  stopped needs none of it.
+  """
+  @spec forget() :: :ok
+  def forget do
+    :persistent_term.erase(@kept)
+    :ok
+  end
 
   @doc "Every tool of the hub, built, before any caller is asked about: by name."
   @spec tools() :: [Tool.t()]
@@ -226,28 +275,91 @@ defmodule MishkaAutomation.Hub.Catalog do
   @spec uncallable() :: non_neg_integer()
   def uncallable, do: Enum.count(Operation.all(), &(not callable?(&1.resource, &1.action)))
 
-  # Each callable tool as the Library's tool and as the hub's, by name.
+  # Each callable tool as the Library's tool and as the hub's, by name: built once for the
+  # plugins that run now and kept in `:persistent_term` beside what they were built from, so a
+  # read is one term and a plugin started or stopped builds them again (see the moduledoc).
   defp offered do
+    stamp = stamp()
+
+    case :persistent_term.get(@kept, nil) do
+      {^stamp, offered} -> offered
+      _stale -> kept(stamp)
+    end
+  end
+
+  # What the tools are built from: the module each event runs now and its plugins, as the
+  # installer compiled them. A plugin started, stopped or recompiled changes it.
+  defp stamp do
+    Enum.map(@stamped, fn event ->
+      case ModuleStateCompiler.event_module(event) do
+        nil -> nil
+        module -> {module, module.initialize().plugins}
+      end
+    end)
+  end
+
+  defp kept(stamp) do
+    {duration, offered} = :timer.tc(&build/0, :native)
+    :persistent_term.put(@kept, {stamp, offered})
+    :telemetry.execute(@built, %{count: length(offered), duration: duration}, %{})
+    offered
+  end
+
+  defp build do
     operations = Operation.all()
-    names = MapSet.new(operations, & &1.name)
     declared = declared()
+    hand = MapSet.new(operations ++ declared, & &1.name)
+    names = MapSet.new(operations, & &1.name)
     {facts, added} = Enum.split_with(declared, &MapSet.member?(names, &1.name))
+    derived = Enum.reject(Actions.all(), &MapSet.member?(hand, &1.name))
 
     by_name =
       Map.new(
-        Enum.map(facts, &{&1.name, Map.take(&1, @facts)}) ++
-          Enum.map(added, &{&1.name, Map.take(&1, @facts ++ @own)})
+        Enum.map(operations, &{&1.name, %{master_action: &1.master_action}}) ++
+          Enum.map(derived, &{&1.name, derived_facts(&1)})
+      )
+      |> Map.merge(
+        Map.new(
+          Enum.map(facts, &{&1.name, Map.take(&1, @facts)}) ++
+            Enum.map(added, &{&1.name, Map.take(&1, @facts ++ @own)})
+        ),
+        fn _name, own, declared -> Map.merge(own, declared) end
       )
 
-    (operations ++ Enum.flat_map(added, &operation/1))
+    (operations ++ Enum.flat_map(added, &operation/1) ++ Enum.map(derived, &derived_operation/1))
     |> Enum.filter(&callable?(&1.resource, &1.action))
     |> Tools.from()
     |> Enum.flat_map(fn tool ->
-      tool |> build(Map.get(by_name, tool.name, %{})) |> Enum.map(&{tool, &1})
+      tool |> build(Map.get(by_name, tool.name, %{})) |> Enum.map(&{%{tool | rule: &1.rule}, &1})
     end)
     |> Enum.uniq_by(&elem(&1, 1).name)
     |> Enum.sort_by(&elem(&1, 1).name)
   end
+
+  # A derived action as the Library reads an operation: the action a site user runs, or the
+  # master twin when only a master has one, so its risk follows the action that runs.
+  defp derived_operation(map),
+    do: %Operation{
+      name: map.name,
+      resource: map.resource,
+      action: map.action || map.master_action,
+      master_action: map.master_action,
+      visibility: [],
+      description: map.summary,
+      stages: [],
+      required: []
+    }
+
+  defp derived_facts(map),
+    do: %{
+      action: map.action,
+      master_action: map.master_action,
+      group: map.group,
+      open_to: map.open_to,
+      rule: map.rule,
+      rule_when: map.rule_when,
+      derived: true
+    }
 
   @doc """
   Every group of the hub on `site_id`, in the order the plugins gave them; a repeated key is
@@ -337,15 +449,16 @@ defmodule MishkaAutomation.Hub.Catalog do
   first #{@found} by name.
   """
   @spec find(Caller.t(), String.t(), String.t() | nil) :: [Tool.t()]
-  def find(%Caller{} = caller, key, text) do
-    words = words(text || "")
+  def find(%Caller{} = caller, key, text), do: find(caller, key, text, offered(caller, key))
 
-    caller
-    |> offered(key)
-    |> scored(words)
-    |> Enum.take(@found)
-    |> told(:find, caller, key)
-  end
+  @doc """
+  As `find/3`, among `tools`: the caller's tools of the group `key` as `for/2` answered them, so a
+  caller who also needs the whole list (`MishkaAutomation.Hub.Protocol.Full.fits?/1`) reads it
+  once. No query.
+  """
+  @spec find(Caller.t(), String.t(), String.t() | nil, [Tool.t()]) :: [Tool.t()]
+  def find(%Caller{} = caller, key, text, tools) when is_list(tools),
+    do: tools |> scored(words(text || "")) |> Enum.take(@found) |> told(:find, caller, key)
 
   @doc "The tool `name` of the group `key`, when `caller` may find it."
   @spec describe(Caller.t(), String.t(), String.t()) :: {:ok, Tool.t()} | {:error, :not_found}
@@ -362,15 +475,19 @@ defmodule MishkaAutomation.Hub.Catalog do
   when the caller could use it but a rule keeps it for a person, so the door answers its line;
   `{:hidden, verdict}` when a rule or Never hides it (the door answers `not_found`, and logs the
   rule's source); `{:error, :not_found}` for any other name: of another group, beyond the caller's
-  permissions, off on the site or no tool at all.
+  permissions, off on the site or no tool at all. `outside` stands for the caller's outside
+  servers' tools when the caller already knows them (`[]` for a CMS tool on another site, which
+  then reads nothing); nil reads them.
   """
-  @spec verdict_of(Caller.t(), String.t(), String.t()) ::
+  @spec verdict_of(Caller.t(), String.t(), String.t(), [Tool.t()] | nil) ::
           {:ok, Tool.t(), Rule.t()}
           | {:person, Tool.t(), Rule.t()}
           | {:hidden, Rule.t()}
           | {:error, :not_found}
-  def verdict_of(%Caller{} = caller, key, name) when is_binary(name) do
-    {set, group, reachable} = reachable(caller, key)
+  def verdict_of(caller, key, name, outside \\ nil)
+
+  def verdict_of(%Caller{} = caller, key, name, outside) when is_binary(name) do
+    {set, group, reachable} = reachable(caller, key, outside)
 
     answer =
       case Enum.filter(reachable, &(&1.name == name)) do
@@ -383,7 +500,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     answer
   end
 
-  def verdict_of(caller, key, _name) do
+  def verdict_of(caller, key, _name, _outside) do
     told([], :describe, caller, key)
     {:error, :not_found}
   end
@@ -407,23 +524,24 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   # Every tool of the group the caller could use but for the hub's rules, with the rules and the
   # group they are judged by.
-  defp reachable(caller, key, outside \\ nil) do
+  defp reachable(caller, key, outside) do
     with true <- Caller.on_own_site?(caller),
          %Group{} = group <- group_of_caller(caller, key),
          true <- Group.open?(group) == Caller.nobody?(caller),
          true <- group.open_to in [:site_user, :anyone] or Caller.staff?(caller) do
       choices = %{
         off: StandIns.tools_off(caller.site_id),
+        master?: Caller.master?(caller),
         staff?: Caller.staff?(caller),
         nobody?: Caller.nobody?(caller),
         installable: installable()
       }
 
       tools =
-        Enum.filter(
-          tools() ++ (outside || outside(caller)),
-          &reachable?(&1, group, caller, choices)
-        )
+        (tools() ++ (outside || outside(caller)))
+        |> Enum.filter(&reachable?(&1, group, caller, choices))
+        |> Enum.map(&Tool.for_caller(&1, caller))
+        |> Enum.reject(&is_nil(&1.action))
 
       {Rules.of(caller.site_id), group, tools}
     else
@@ -442,11 +560,12 @@ defmodule MishkaAutomation.Hub.Catalog do
       permitted?(tool, caller.user)
   end
 
-  # One ladder: staff reach every tool, a site user those open to site users or to anyone, nobody
-  # only those open to anyone.
+  # One ladder: a master reaches every tool, staff every tool but a master's, a site user those
+  # open to site users or to anyone, nobody only those open to anyone.
   defp open_to?(:anyone, _choices), do: true
   defp open_to?(_open_to, %{nobody?: true}), do: false
   defp open_to?(:site_user, _choices), do: true
+  defp open_to?(:master, %{master?: master?}), do: master?
   defp open_to?(_staff, %{staff?: staff?}), do: staff?
 
   defp on_site?(nil, _site_id, _installable), do: true
@@ -462,6 +581,10 @@ defmodule MishkaAutomation.Hub.Catalog do
        do: true
 
   defp permitted?(%Tool{}, nil), do: false
+
+  # A derived tool names no permission: the caller is staff (its rung said so), and the action's
+  # own policies decide, as they do in the admin.
+  defp permitted?(%Tool{needs: [], derived: true}, _user), do: true
 
   defp permitted?(%Tool{needs: []}, user),
     do: AccessPermissions.match?(user, %{}, permissions: ["admin:dashboard:*"])

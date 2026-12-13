@@ -57,6 +57,15 @@ defmodule MishkaAutomation.Hub.Caller do
   def staff?(%__MODULE__{user: nil}), do: false
   def staff?(%__MODULE__{user: user}), do: staff_user?(user)
 
+  @doc """
+  Whether the caller is a master: a user who belongs to no site, never nobody. A master runs a
+  tool's master twin (`MishkaAutomation.Hub.Tool.action_for/2`) and may name another site with a
+  call's `site` option (ADR 0027).
+  """
+  @spec master?(t()) :: boolean()
+  def master?(%__MODULE__{open: false, user: %{site_id: nil}}), do: true
+  def master?(%__MODULE__{}), do: false
+
   @doc "The id of the caller's person, nil for nobody (an open MCP's stranger)."
   @spec user_id(t()) :: String.t() | nil
   def user_id(%__MODULE__{user: %{id: id}}), do: id

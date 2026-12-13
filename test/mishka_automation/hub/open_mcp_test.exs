@@ -95,6 +95,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
   describe "the catalogue" do
     test "drops each tool opened that may not be, saying why" do
       handler = attach_dropped()
+      :ok = Catalog.forget()
 
       log = capture_log(fn -> Catalog.tools() end)
 

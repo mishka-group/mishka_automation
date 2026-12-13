@@ -138,7 +138,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
   describe "the hub page" do
     test "a master and a site admin both see the address and its counted numbers", ctx do
-      tools = length(Catalog.tools())
+      # What the site offers: a tool its own rule keeps for a person (ADR 0026) is offered nowhere.
+      tools = Catalog.count(Catalog.site_tools(ctx.site.id)).tools
 
       for conn <- [ctx.master_conn, ctx.site_admin_conn] do
         {:ok, view, html} = open_hub(conn)
@@ -927,9 +928,12 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
     test "a read-only key lists only what reads; a key that may change things lists more", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key, tab: "tools")
+      refute has_element?(view, "[data-testid=hub-client-tool][data-risk=change]")
+
+      # The CMS's derived reads fill the first pages (ADR 0026): the test's tools are found by name.
+      view |> form("[data-testid=hub-client-tools] form") |> render_change(%{"q" => "hub_test"})
 
       assert has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
-      refute has_element?(view, "[data-testid=hub-client-tool][data-risk=change]")
       assert has_element?(view, "[data-testid=hub-client-tools-count]", "read only")
 
       assert has_element?(
@@ -949,6 +953,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, writer, tab: "tools")
       render_async(view)
       refute has_element?(view, "[data-testid=hub-tool-wire]")
+      view |> form("[data-testid=hub-client-tools] form") |> render_change(%{"q" => "hub_test"})
 
       assert has_element?(
                view,

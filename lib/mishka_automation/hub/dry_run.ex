@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Hub.DryRun do
 
     with :ok <- object(input),
          :ok <- known(tool.resource, action, input),
-         {:ok, subject, record} <- subject(tool.resource, action, args, input, opts),
+         {:ok, subject, record} <- subject(tool, action, args, input, opts),
          :ok <- valid(subject, tool.resource),
          :ok <- may(subject, opts) do
       {:ok, shown(action.type, subject, record)}
@@ -96,12 +96,12 @@ defmodule MishkaAutomation.Hub.DryRun do
     end
   end
 
-  defp subject(resource, %{type: :create} = action, _args, input, opts),
+  defp subject(%Tool{resource: resource}, %{type: :create} = action, _args, input, opts),
     do: {:ok, Ash.Changeset.for_create(resource, action.name, input, opts), nil}
 
-  defp subject(resource, %{type: type} = action, args, input, opts)
+  defp subject(%Tool{} = tool, %{type: type} = action, args, input, opts)
        when type in [:update, :destroy] do
-    with {:ok, record} <- record(resource, args["id"], opts) do
+    with {:ok, record} <- record(tool, args["id"], opts) do
       changeset =
         case type do
           :update -> Ash.Changeset.for_update(record, action.name, input, opts)
@@ -112,17 +112,25 @@ defmodule MishkaAutomation.Hub.DryRun do
     end
   end
 
-  defp subject(resource, %{type: :read} = action, _args, input, opts),
+  defp subject(%Tool{resource: resource}, %{type: :read} = action, _args, input, opts),
     do: {:ok, Ash.Query.for_read(resource, action.name, input, opts), nil}
 
-  defp subject(resource, action, _args, input, opts),
+  defp subject(%Tool{resource: resource}, action, _args, input, opts),
     do: {:ok, Ash.ActionInput.for_action(resource, action.name, input, opts), nil}
 
-  defp record(_resource, id, _opts) when not is_binary(id) or id == "",
+  defp record(_tool, id, _opts) when not is_binary(id) or id == "",
     do: {:invalid, plain("default", gettext_noop("Name the record to change by its \"id\"."), [])}
 
-  defp record(resource, id, opts) do
-    case Ash.get(resource, id, opts) do
+  # A master twin reads its record with the twin of the primary read, as its call does
+  # (`MishkaAutomation.Hub.Tool.read_action/1`).
+  defp record(tool, id, opts) do
+    opts =
+      case Tool.read_action(tool) do
+        nil -> opts
+        read -> Keyword.put(opts, :action, read)
+      end
+
+    case Ash.get(tool.resource, id, opts) do
       {:ok, record} ->
         {:ok, record}
 

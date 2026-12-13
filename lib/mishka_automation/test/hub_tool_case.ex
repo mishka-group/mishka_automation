@@ -55,6 +55,24 @@ defmodule MishkaAutomation.Test.HubToolCase do
         end
       end
 
+  A master's call runs your action's `master_` twin, on the site of the address unless it names
+  another with the `site` option (ADR 0027). `on_site/2` adds that option, and
+  `assert_site_refused/1` reads the refusal a site user gets for sending it:
+
+      test "a master reads another site's orders; a site user may not ask", %{site: site, other: other} = people do
+        theirs = MyShop.Factory.order!(site_id: other.id)
+
+        answer =
+          people.master
+          |> caller(site.id)
+          |> call_tool("shop.orders", on_site(%{}, other))
+          |> assert_allowed()
+
+        assert theirs.id in record_ids(answer)
+
+        people.admin |> caller(site.id) |> call_tool("shop.orders", on_site(%{}, other)) |> assert_site_refused()
+      end
+
   Use your own records, made through your actions (`Ash.Generator`), and assert on what is in an
   answer, not on its sentences, which are translated. Without `module:` the `use` line only
   imports the helpers.
@@ -85,6 +103,8 @@ defmodule MishkaAutomation.Test.HubToolCase do
           call_tool: 3,
           assert_allowed: 1,
           assert_denied: 1,
+          assert_site_refused: 1,
+          on_site: 2,
           record_ids: 1
         ]
 
@@ -202,6 +222,21 @@ defmodule MishkaAutomation.Test.HubToolCase do
     assert {outcome, reason} = answer
     assert outcome in [:refused, :failed], "the call was not denied: #{inspect(answer)}"
     reason
+  end
+
+  @doc """
+  `args` with the `site` option naming `site` (a site, or its id or host as a text): a master's
+  call then acts on that site (ADR 0027).
+  """
+  @spec on_site(map(), map() | String.t()) :: map()
+  def on_site(args, %{id: id}), do: Map.put(args, "site", id)
+  def on_site(args, site) when is_binary(site), do: Map.put(args, "site", site)
+
+  @doc "Asserts the door refused a call for naming a site the caller may not name: a site user's."
+  @spec assert_site_refused(Call.answer()) :: :site
+  def assert_site_refused(answer) do
+    assert {:refused, :site} = answer, "the site was not refused: #{inspect(answer)}"
+    :site
   end
 
   @doc "The ids of the records a read answered."
