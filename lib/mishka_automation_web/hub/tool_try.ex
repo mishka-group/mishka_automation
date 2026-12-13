@@ -14,6 +14,12 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
       without the tool's permission, Never on this site or a check is refused by the door; Ask
       first opens a decision card for the person and the call waits for it.
 
+  **Dry run** sends the same arguments to `MishkaAutomation.Hub.Call.dry_run/3` instead: the
+  door's checks hold as for the call, then the action's inputs, validations and policies are
+  checked as the person and what it would set is shown (`MishkaAutomation.Hub.DryRun`), with
+  nothing saved and no row in the call log. Ask first does not ask for a dry run, since nothing
+  runs; the real call still asks.
+
   A tool that only reads keeps the hub's own Try it (`MishkaAutomationWeb.Hub.Tryout`), which
   calls as the person, read only. The call goes through a hub group that holds the tool
   and may change things (`MishkaAutomation.Hub.Catalog.groups/0`); a master picks a site first.
@@ -24,7 +30,8 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
   ## Test ids
 
   `tool-try-window` (the window's id), `tool-try-form` (the form's id), `tool-try-args-error`,
-  `tool-try-result` with `data-tone` `ok`, `asked` or `refused`, `tool-try-no-site`.
+  `tool-try-result` with `data-tone` `ok`, `asked`, `refused` or `dry` (a dry run that would
+  run), `tool-try-no-site`, `tool-try-call`, `tool-try-dry-run`.
   """
 
   use Phoenix.LiveComponent
@@ -47,14 +54,18 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     do: {:ok, assign(socket, args: "{}", as: "change", args_error: nil, result: nil)}
 
   @impl true
-  def handle_event("call", %{"try" => %{"args" => args, "as" => as}}, socket) do
+  def handle_event("call", %{"try" => %{"args" => args, "as" => as} = form}, socket) do
     read_only? = as == "read_only"
+    dry? = form["run"] == "dry"
     base = assign(socket, args: args, as: as)
 
     new_socket =
       case decoded(args) do
         {:ok, decoded} ->
-          assign(base, args_error: nil, result: called(socket.assigns, decoded, read_only?))
+          assign(base,
+            args_error: nil,
+            result: called(socket.assigns, decoded, read_only?, dry?)
+          )
 
         :error ->
           assign(base,
@@ -78,7 +89,7 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     end
   end
 
-  defp called(%{tool: tool, actor: actor, site_id: site_id}, args, read_only?) do
+  defp called(%{tool: tool, actor: actor, site_id: site_id}, args, read_only?, dry?) do
     with %Group{key: group} <- group(tool.name),
          {:ok, caller} <-
            Caller.builder(%{
@@ -88,9 +99,10 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
              group: group,
              read_only: read_only?
            }) do
-      caller
-      |> Call.run(tool.name, args)
-      |> shown(read_only?)
+      case dry? do
+        true -> caller |> Call.dry_run(tool.name, args) |> dry_shown(read_only?)
+        false -> caller |> Call.run(tool.name, args) |> shown(read_only?)
+      end
     else
       nil ->
         %{
@@ -127,6 +139,31 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
     }
 
   defp shown(answer, _read_only?), do: Tryout.shown(answer)
+
+  defp dry_shown({:ok, preview}, _read_only?),
+    do: %{
+      tone: :dry,
+      title: gettext("Dry run · it would run"),
+      body:
+        gettext(
+          "Checked as you, nothing saved: {$preview}",
+          preview: preview |> JSON.encode!() |> String.slice(0, 1200)
+        )
+    }
+
+  defp dry_shown({:invalid, sentence}, _read_only?),
+    do: %{tone: :refused, title: gettext("Dry run · it would be refused"), body: sentence}
+
+  defp dry_shown({:refused, :forbidden}, _read_only?),
+    do: %{
+      tone: :refused,
+      title: gettext("Dry run · it would be refused"),
+      body: gettext("Your permissions do not let you do this to this record.")
+    }
+
+  defp dry_shown(answer, read_only?) do
+    %{shown(answer, read_only?) | title: gettext("Dry run · it would be refused")}
+  end
 
   @impl true
   def render(assigns) do
@@ -180,6 +217,11 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
               {@args_error}
             </span>
           </div>
+          <p class="m-0 text-[12px] font-medium text-[#6f6d68]">
+            {gettext(
+              "Dry run checks the arguments, the action's rules and your permissions, and shows what it would set. Nothing is saved, and Ask first does not ask."
+            )}
+          </p>
           <div class="flex flex-col gap-1">
             <label for="tool-try-as" class="text-[12.5px] font-semibold text-[#17161a]">
               {gettext("Call it as")}
@@ -214,9 +256,21 @@ defmodule MishkaAutomationWeb.Hub.ToolTry do
           </Components.action_button>
           <Components.action_button
             :if={@site_id}
+            type="submit"
+            form="tool-try-form"
+            name="try[run]"
+            value="dry"
+            data-testid="tool-try-dry-run"
+          >
+            {gettext("Dry run")}
+          </Components.action_button>
+          <Components.action_button
+            :if={@site_id}
             variant={:primary}
             type="submit"
             form="tool-try-form"
+            name="try[run]"
+            value="call"
             data-testid="tool-try-call"
           >
             {gettext("Call it")}

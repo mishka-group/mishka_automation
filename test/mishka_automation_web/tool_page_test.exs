@@ -543,6 +543,46 @@ defmodule MishkaAutomationWeb.ToolPageTest do
       assert hub_calls(ctx) == []
     end
 
+    test "Dry run checks it as the person and shows what it would set, and nothing is saved or logged",
+         ctx do
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :ask)
+      {:ok, view, _html} = live(ctx.boss_conn, Routes.tool_path(@create))
+      view |> element("[data-testid=tool-try]") |> render_click()
+      assert has_element?(view, "[data-testid=tool-try-dry-run]")
+
+      try_it(view, ~s({"input": {"name": "Only a dry run"}}), "change", "dry")
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-try-result][data-tone=dry]",
+               words("Only a dry run")
+             )
+
+      try_it(view, ~s({"input": {"name": ""}}), "change", "dry")
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-try-result][data-tone=refused]",
+               words("Name is required")
+             )
+
+      try_it(view, ~s({"input": {"name": "Read only"}}), "read_only", "dry")
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-try-result][data-tone=refused]",
+               words("A read-only key cannot call a tool that changes things.")
+             )
+
+      assert hub_calls(ctx) == []
+
+      refute MishkaAutomation.Project
+             |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+             |> Enum.any?(&(&1.name == "Only a dry run"))
+
+      assert Ash.read!(MishkaAutomation.Wait, tenant: ctx.site.id, authorize?: false) == []
+    end
+
     test "a reader without the tool's permission is refused by the door", ctx do
       {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create))
       view |> element("[data-testid=tool-try]") |> render_click()
@@ -553,10 +593,10 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     end
   end
 
-  defp try_it(view, args, as) do
+  defp try_it(view, args, as, run \\ "call") do
     view
     |> form("#tool-try-form", try: %{args: args, as: as})
-    |> render_submit()
+    |> render_submit(%{try: %{run: run}})
   end
 
   defp hub_calls(ctx) do

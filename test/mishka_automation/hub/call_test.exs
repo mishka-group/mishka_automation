@@ -154,6 +154,115 @@ defmodule MishkaAutomation.Hub.CallTest do
     assert projects(ctx) == []
   end
 
+  describe "a dry run" do
+    test "a create is checked and shows what it would make, and nothing is written or logged",
+         ctx do
+      ref = watch_telemetry([Call.dry_run_event() ++ [:stop]])
+
+      assert {:ok, %{"would" => "create", "changes" => %{"name" => "Dry"}} = preview} =
+               Call.dry_run(caller(ctx), "hub_test:project:create", %{
+                 "input" => %{"name" => "Dry"}
+               })
+
+      refute Map.has_key?(preview["changes"], "site_id")
+      assert projects(ctx) == []
+      assert calls(ctx) == []
+
+      assert_receive {[:mishka_cms, :automation_hub, :dry_run, :stop], ^ref, _measurements,
+                      %{outcome: :ok, tool: "hub_test:project:create"}}
+    end
+
+    test "arguments the action refuses answer its sentence, and an unknown one is named", ctx do
+      assert {:invalid, sentence} =
+               Call.dry_run(caller(ctx), "hub_test:project:create", %{"input" => %{"name" => ""}})
+
+      assert sentence =~ "Name is required"
+
+      assert {:invalid, unknown} =
+               Call.dry_run(caller(ctx), "hub_test:project:create", %{
+                 "input" => %{"name" => "Fine", "colour" => "red"}
+               })
+
+      assert unknown =~ "colour"
+      assert projects(ctx) == []
+    end
+
+    test "an update shows each field from and to, and the record stays as it was", ctx do
+      project =
+        MishkaAutomation.Test.Factory.create_project!([name: "One"],
+          actor: ctx.staff,
+          tenant: ctx.site.id
+        )
+
+      assert {:ok, %{"would" => "update", "record" => id, "changes" => changes}} =
+               Call.dry_run(caller(ctx), "hub_test:project:update", %{
+                 "id" => project.id,
+                 "input" => %{"name" => "Two"}
+               })
+
+      assert id == project.id
+      assert changes == %{"name" => %{"from" => "One", "to" => "Two"}}
+      assert [%{name: "One"}] = projects(ctx)
+
+      assert {:invalid, _no_id} =
+               Call.dry_run(caller(ctx), "hub_test:project:update", %{"input" => %{"name" => "x"}})
+
+      assert {:invalid, _missing} =
+               Call.dry_run(caller(ctx), "hub_test:project:update", %{
+                 "id" => Ash.UUID.generate(),
+                 "input" => %{"name" => "x"}
+               })
+    end
+
+    test "the action's policy decides: a member who may not change it is refused", ctx do
+      project =
+        MishkaAutomation.Test.Factory.create_project!([name: "Theirs"],
+          actor: ctx.admin,
+          tenant: ctx.site.id
+        )
+
+      Ash.Seed.seed!(MishkaAutomation.ProjectMember, %{
+        site_id: ctx.site.id,
+        project_id: project.id,
+        user_id: ctx.staff.id,
+        role: :viewer
+      })
+
+      assert {:refused, :forbidden} =
+               Call.dry_run(caller(ctx), "hub_test:project:update", %{
+                 "id" => project.id,
+                 "input" => %{"name" => "Mine now"}
+               })
+
+      assert [%{name: "Theirs"}] = projects(ctx)
+    end
+
+    test "the door's checks hold, and Ask first does not ask since nothing runs", ctx do
+      policy(ctx, "hub_test:project:create", :ask)
+
+      assert {:ok, %{"would" => "create"}} =
+               Call.dry_run(caller(ctx), "hub_test:project:create", %{
+                 "input" => %{"name" => "Asked?"}
+               })
+
+      assert Ash.read!(MishkaAutomation.Wait, authorize?: false, tenant: ctx.site.id) == []
+
+      assert {:refused, :not_found} =
+               Call.dry_run(caller(ctx, read_only: true), "hub_test:project:create", %{
+                 "input" => %{"name" => "x"}
+               })
+
+      policy(ctx, "hub_test:project:create", :never)
+
+      assert {:refused, :not_found} =
+               Call.dry_run(caller(ctx), "hub_test:project:create", %{
+                 "input" => %{"name" => "x"}
+               })
+
+      assert calls(ctx) == []
+    end
+  end
+
   describe "ask first" do
     setup ctx do
       policy(ctx, "hub_test:project:create", :ask)

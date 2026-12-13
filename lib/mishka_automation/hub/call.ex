@@ -50,11 +50,22 @@ defmodule MishkaAutomation.Hub.Call do
     7. **The sinks** (`"hub:call_sinks"`): each plugin is handed `%{call: %HubCall{}}` after the
        row is written; what it answers is not read.
 
+  ## A dry run
+
+  `dry_run/3` (One tool's "Dry run", #182) passes steps 1 to 4 as a call does, so a dry run is
+  refused where the call would be, then answers what the tool would do
+  (`MishkaAutomation.Hub.DryRun`) instead of running it. Ask first does not ask: nothing runs, so
+  there is nothing for a person to approve, and the real call still asks. It writes no row of the
+  call log (it is not a call; only a caller over its calls a minute is logged, once a minute, as
+  for a call) and hands nothing to the sinks.
+
   ## Telemetry
 
-  `[:mishka_cms, :automation_hub, :call]` (`event/0`), a span: `:start` and `:stop` with the
-  metadata `:site_id`, `:client_id`, `:user_id`, `:group`, `:tool`, and on `:stop` the `:outcome`
-  (`:ok`, `:asked`, `:refused`, `:failed`).
+    * `[:mishka_cms, :automation_hub, :call]` (`event/0`), a span: `:start` and `:stop` with the
+      metadata `:site_id`, `:client_id`, `:user_id`, `:group`, `:tool`, and on `:stop` the
+      `:outcome` (`:ok`, `:asked`, `:refused`, `:failed`).
+    * `[:mishka_cms, :automation_hub, :dry_run]` (`dry_run_event/0`), a span of `dry_run/3` with
+      the same metadata, its `:outcome` `:ok`, `:invalid` or `:refused`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -63,7 +74,7 @@ defmodule MishkaAutomation.Hub.Call do
 
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Caller, Catalog, DryRun, Tool}
   alias MishkaAutomation.{HubCall, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
@@ -74,6 +85,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaInstaller.Event.Hook
 
   @event [:mishka_cms, :automation_hub, :call]
+  @dry_run [:mishka_cms, :automation_hub, :dry_run]
   @window :timer.minutes(1)
   @limit 20
   @pending_salt "mishka_automation hub pending call"
@@ -107,6 +119,36 @@ defmodule MishkaAutomation.Hub.Call do
 
     :telemetry.span(@event, meta, fn ->
       answer = door(caller, name, args, Keyword.get(opts, :asked, false))
+      {answer, Map.put(meta, :outcome, elem(answer, 0))}
+    end)
+  end
+
+  @doc "The telemetry span of every dry run, see the moduledoc."
+  @spec dry_run_event() :: [atom()]
+  def dry_run_event, do: @dry_run
+
+  @doc """
+  What calling the tool `name` with `args` as `caller` would do, without running it: refused as
+  the call would be, else `MishkaAutomation.Hub.DryRun.preview/3`'s answer. See "A dry run" in
+  the moduledoc.
+  """
+  @spec dry_run(Caller.t(), String.t(), map()) :: DryRun.answer() | {:refused, refusal()}
+  def dry_run(%Caller{} = caller, name, args) when is_binary(name) and is_map(args) do
+    meta = meta(caller, name)
+
+    :telemetry.span(@dry_run, meta, fn ->
+      answer =
+        with :ok <- room(caller, name),
+             {:ok, tool} <- found(caller, name),
+             {:ok, _choice} <- allowed(caller, tool),
+             :ok <- checked(caller, tool, args) do
+          DryRun.preview(tool, args,
+            actor: caller.user,
+            tenant: caller.site_id,
+            context: %{shared: shared(caller)}
+          )
+        end
+
       {answer, Map.put(meta, :outcome, elem(answer, 0))}
     end)
   end

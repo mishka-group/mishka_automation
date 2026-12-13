@@ -37,7 +37,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   tool that reads opens the hub's Try it with the tool described, ready to call as the person,
   read only; of a tool that changes things it opens a window on this page
   (`MishkaAutomationWeb.Hub.ToolTry`) that calls it once through the hub's door as the person,
-  with its arguments, as a key that may change things or a read-only one. Under
+  with its arguments, as a key that may change things or a read-only one, or only checks it
+  and shows what it would set (Dry run, `MishkaAutomation.Hub.Call.dry_run/3`). Under
   the Overview come the `:panel` parts of `automation.tool` (`MishkaCmsCoreWeb.Live.Admin.PageParts`):
   the hub's own "On the MCP hub" (`MishkaAutomationWeb.Hub.ToolHub`) and any extension's, each
   given the tool as `record` and `%{actor:, site_id:, origin:}`.
