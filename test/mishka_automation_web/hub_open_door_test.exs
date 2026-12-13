@@ -116,7 +116,11 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
     test "initialize answers with no session, a notification is 202", ctx do
       assert {200, %{"capabilities" => %{"tools" => _tools}}} =
                ctx
-               |> open_post("initialize", %{"protocolVersion" => "2025-06-18"})
+               |> open_post("initialize", %{
+                 "protocolVersion" => "2025-06-18",
+                 "capabilities" => %{"roots" => %{}},
+                 "clientInfo" => %{"name" => "claude-code", "version" => "2.1.0"}
+               })
                |> hub_answer()
 
       conn =
@@ -377,6 +381,76 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
 
       batch = ~s([{"jsonrpc":"2.0","id":1,"method":"tools/list"}])
       assert raw(ctx, batch, [{"content-type", "application/json"}]).status == 400
+    end
+
+    test "a message with a key the spec does not name is a JSON-RPC error that names it", ctx do
+      body =
+        Jason.encode!(%{
+          "jsonrpc" => "2.0",
+          "id" => 7,
+          "method" => "tools/list",
+          "params" => %{"limit" => 5},
+          "status" => "draft"
+        })
+
+      conn = raw(ctx, body, [{"content-type", "application/json"}])
+
+      assert {400, %{"id" => 7, "error" => %{"code" => -32_600, "message" => message}}} =
+               hub_answer(conn)
+
+      assert message == "status is not taken here."
+
+      body =
+        Jason.encode!(%{
+          "jsonrpc" => "2.0",
+          "id" => 8,
+          "method" => "tools/list",
+          "params" => %{"limit" => 5}
+        })
+
+      assert {400,
+              %{
+                "id" => 8,
+                "error" => %{"code" => -32_602, "message" => "params.limit is not taken here."}
+              }} =
+               ctx |> raw(body, [{"content-type", "application/json"}]) |> hub_answer()
+    end
+
+    test "a fixed tool's arguments are its flat schema's: an unknown key or a long text fails",
+         ctx do
+      for {name, arguments, named} <- [
+            {"find_tools", %{"text" => "notices", "filter" => %{}}, "filter is not taken here."},
+            {"find_tools", %{"text" => String.duplicate("t", 201)}, "text is too long"},
+            {"describe_tool", %{}, "name is missing."},
+            {"call_tool", %{"name" => "board-notices", "arguments" => "x"},
+             "arguments is a JSON object."}
+          ] do
+        answer =
+          ctx
+          |> open_post("tools/call", %{"name" => name, "arguments" => arguments})
+          |> call_text()
+
+        assert %{"status" => "failed", "message" => message} = answer
+        assert message =~ named
+      end
+    end
+
+    test "an own tool's limit over twenty or a key beside input is named, and nothing runs",
+         ctx do
+      notice!(ctx.site.id)
+
+      for {arguments, named} <- [
+            {%{"limit" => 500}, "limit is too long or too large."},
+            {%{"input" => %{"language" => "en"}, "status" => "draft"}, "does not take status"}
+          ] do
+        answer =
+          ctx
+          |> open_post("tools/call", %{"name" => "board-notices", "arguments" => arguments})
+          |> call_text()
+
+        assert %{"status" => "failed", "message" => message} = answer
+        assert message =~ named
+      end
     end
 
     test "a foreign Origin is 403", ctx do

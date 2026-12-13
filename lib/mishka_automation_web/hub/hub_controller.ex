@@ -22,7 +22,18 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   | `403` | an `Origin` that is not one of the site's own addresses |
   | `404` | no such group on this site (a paused MCP included), or the site has no hub (Automation not installed or switched off) |
   | `405` | `GET` or `DELETE`: the server keeps no stream and no session |
+  | `400` | a message the hub does not take (`MishkaAutomation.Hub.Message`): a JSON-RPC error that names what was wrong |
+  | `413` | a body over #{1024} KiB |
   | `429` | too many failed sign-ins from this address, or too many calls of an open MCP; `retry-after` says how long |
+
+  ## The message
+
+  A signed-in request is read only once its key or sign-in is known, so a stranger learns
+  nothing of the hub from its refusals. Its body is then at most #{1024} KiB and one message the
+  hub takes (`MishkaAutomation.Hub.Message.check/1`): a key the spec does not name, a wrong type,
+  an over-long text or an open object (`capabilities`, `_meta`) too big or too deep is the
+  JSON-RPC error `-32600` or `-32602` with one sentence that names it, logged once as a warning,
+  and nothing runs.
 
   ## An open MCP
 
@@ -58,7 +69,8 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   use Phoenix.Controller, formats: [:json]
 
   alias AshAuthentication.Oauth2Server.Metadata
-  alias MishkaAutomation.Hub.{Auth, Catalog, Group, OAuth, Open, OpenLimits, OpenLog, Protocol}
+  alias MishkaAutomation.Hub.{Auth, Catalog, Group, Message, OAuth, Open, OpenLimits, OpenLog}
+  alias MishkaAutomation.Hub.{Protocol, Strict}
 
   @closed [:mishka_cms, :automation_hub, :open, :closed]
 
@@ -92,11 +104,35 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   defp signed_in(conn, group) do
     case Auth.caller(conn, group) do
-      {:ok, caller} -> Protocol.for(group).handle(conn, caller, group)
+      {:ok, caller} -> checked(conn, caller, group)
       {:error, :closed} -> missing(conn)
       {:error, :unauthorized} -> unauthorized(conn, group)
       {:error, {:slow_down, ms}} -> slow_down(conn, ms)
     end
+  end
+
+  # The body is at most `Message.biggest/0` and a message the hub takes, before any protocol
+  # reads it (see "The message" in the moduledoc).
+  defp checked(conn, caller, group) do
+    with true <- Message.fits?(conn, Message.biggest()) || :too_big,
+         :ok <- Message.check(conn.body_params) do
+      Protocol.for(group).handle(conn, caller, group)
+    else
+      :too_big ->
+        Strict.warn("MCP message", "too big", %{site_id: caller.site_id, group: group.key})
+        too_big(conn)
+
+      {:refused, id, code, sentence} ->
+        Strict.warn("MCP message", sentence, %{site_id: caller.site_id, group: group.key})
+        Protocol.refused(conn, id, code, sentence)
+    end
+  end
+
+  @doc "Answers `413`: the body is bigger than the door takes."
+  @spec too_big(Plug.Conn.t()) :: Plug.Conn.t()
+  def too_big(conn) do
+    new_conn = put_status(conn, 413)
+    json(new_conn, %{error: "The message is too big."})
   end
 
   # An open MCP: nobody, whatever the request carries (see "An open MCP" in the moduledoc).

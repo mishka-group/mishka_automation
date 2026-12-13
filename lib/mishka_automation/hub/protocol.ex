@@ -21,6 +21,21 @@ defmodule MishkaAutomation.Hub.Protocol do
   @doc "Answers `conn`, a request of `caller` on `group`; the answer is sent when it returns."
   @callback handle(Plug.Conn.t(), Caller.t(), Group.t()) :: Plug.Conn.t()
 
+  @doc """
+  Answers the JSON-RPC error `code` with `sentence` for the request `id` (left out when the
+  message had no readable one), with `400`: the 2026-07-28 transport's status for a message the
+  server does not take, which every earlier revision allows. A refusal of
+  `MishkaAutomation.Hub.Message.check/1` is answered so, whichever protocol serves the group.
+  """
+  @spec refused(Plug.Conn.t(), String.t() | number() | nil, integer(), String.t()) ::
+          Plug.Conn.t()
+  def refused(conn, id, code, sentence) do
+    error = %{"jsonrpc" => "2.0", "error" => %{"code" => code, "message" => sentence}}
+    body = if is_nil(id), do: error, else: Map.put(error, "id", id)
+    new_conn = Plug.Conn.put_status(conn, 400)
+    Phoenix.Controller.json(new_conn, body)
+  end
+
   @doc "The protocol that answers `group`."
   @spec for(Group.t()) :: module()
   def for(%Group{mode: :full}), do: MishkaAutomation.Hub.Protocol.Full

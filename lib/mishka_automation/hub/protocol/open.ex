@@ -8,7 +8,9 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
   own, not Ash AI's server, so a stranger reaches only what is written here.
 
     * the body is `application/json` (else `415`), one message, never a batch (else `400`), and
-      #{16} KB at most (else `413`);
+      #{16} KB at most (else `413`), and a message the hub takes (`MishkaAutomation.Hub.Message`:
+      a key the spec does not name, a wrong type or an open object too big is a JSON-RPC error
+      with `400` that names it, logged once as a warning);
     * `initialize` answers the server's name and the tools capability, with no session;
       `notifications/initialized` and any other notification are `202` with no body; `ping`
       answers an empty result;
@@ -18,7 +20,9 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
       each with the input schema a stranger may send (`MishkaAutomation.Hub.Open.schema/1`);
     * `tools/call` runs a fixed tool, or an own tool by its wire name as `call_tool` of its real
       name, through `MishkaAutomation.HubDoor` and so the door (`MishkaAutomation.Hub.Call`);
-      `call_tool` and `describe_tool` take a tool's wire name as well as its real name;
+      `call_tool` and `describe_tool` take a tool's wire name as well as its real name; a fixed
+      tool's arguments are checked first (`MishkaAutomation.Hub.DoorInput.check/3`), and a key it
+      does not take, a wrong type or a text over #{200} letters fails with one sentence;
       `decision_status`, `lua_docs` and `lua_eval` are not here, and a name that is no tool of the
       list goes to the door as it came, which refuses it as `not_found`;
     * any other method is the JSON-RPC error `-32601`.
@@ -28,7 +32,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
 
   @behaviour MishkaAutomation.Hub.Protocol
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Open}
+  alias MishkaAutomation.Hub.{Caller, Catalog, DoorInput, Message, Open, Strict}
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.HubDoor
 
@@ -49,10 +53,16 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
   def handle(conn, %Caller{open: true} = caller, group) do
     with :ok <- json?(conn),
          :ok <- small?(conn),
-         {:ok, message} <- one(conn.body_params) do
+         {:ok, message} <- one(conn.body_params),
+         :ok <- Message.check(message) do
       answer(conn, message, caller, group)
     else
-      {:refused, status, text} -> refused(conn, status, text)
+      {:refused, status, text} ->
+        refused(conn, status, text)
+
+      {:refused, id, code, sentence} ->
+        Strict.warn("open MCP message", sentence, %{site_id: caller.site_id, group: group.key})
+        MishkaAutomation.Hub.Protocol.refused(conn, id, code, sentence)
     end
   end
 
@@ -64,20 +74,11 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
   end
 
   defp small?(conn) do
-    size =
-      case Plug.Conn.get_req_header(conn, "content-length") do
-        [length] -> length |> Integer.parse() |> sized()
-        _none -> conn.body_params |> Jason.encode!() |> byte_size()
-      end
-
-    case is_integer(size) and size <= @biggest do
+    case Message.fits?(conn, @biggest) do
       true -> :ok
       false -> {:refused, 413, "The message is too big."}
     end
   end
-
-  defp sized({size, ""}) when size >= 0, do: size
-  defp sized(_bad), do: nil
 
   defp one(%{"_json" => _batch}), do: {:refused, 400, "Send one message, not a batch."}
 
@@ -111,11 +112,13 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     arguments = if is_map(params["arguments"]), do: params["arguments"], else: %{}
 
     answer =
-      case name do
-        "find_tools" -> door(:find_tools, %{text: text(arguments["text"])}, caller)
-        "describe_tool" -> door(:describe_tool, %{name: named(caller, arguments)}, caller)
-        "call_tool" -> door(:call_tool, called(caller, arguments), caller)
-        wire -> door(:call_tool, %{name: real_name(caller, wire), arguments: arguments}, caller)
+      case fixed_checked(name, arguments) do
+        :ok ->
+          ran(name, arguments, caller)
+
+        {:error, sentence} ->
+          Strict.warn("open " <> name, sentence, %{site_id: caller.site_id, group: caller.group})
+          %{"status" => "failed", "message" => sentence}
       end
 
     result(conn, id, %{
@@ -131,6 +134,22 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     new_conn = Plug.Conn.send_resp(conn, 202, "")
     new_conn
   end
+
+  defp ran(name, arguments, caller) do
+    case name do
+      "find_tools" -> door(:find_tools, %{text: text(arguments["text"])}, caller)
+      "describe_tool" -> door(:describe_tool, %{name: named(caller, arguments)}, caller)
+      "call_tool" -> door(:call_tool, called(caller, arguments), caller)
+      wire -> door(:call_tool, %{name: real_name(caller, wire), arguments: arguments}, caller)
+    end
+  end
+
+  # A fixed tool's arguments are its flat schema's (`schema/1`), checked before it runs; an own
+  # tool's are the door's (`MishkaAutomation.Hub.Open.arranged/2`).
+  defp fixed_checked(name, arguments) when name in @fixed,
+    do: DoorInput.check(String.to_existing_atom(name), arguments)
+
+  defp fixed_checked(_name, _arguments), do: :ok
 
   defp called(caller, arguments),
     do: %{

@@ -8,11 +8,16 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
   `MishkaAutomation.HubDoor`'s six fixed tools, however many tools its group holds, or four on a
   site that turned Lua off (no `lua_docs` and `lua_eval`, `MishkaAutomation.Script.enabled?/1`). The caller's person is the actor, the site
   the tenant, and the caller itself is in the context (`:hub_caller`) with the hub facts under
-  `shared.hub`, so each door action knows whom it serves. A full group
+  `shared.hub`, so each door action knows whom it serves. Each fixed tool's arguments are checked
+  before it runs (`MishkaAutomation.Hub.DoorInput.arranged/3`, Ash AI's
+  `tool_argument_transformer`): a key beside `"input"`, a key the tool does not take or a wrong
+  value is refused with one sentence. A full group
   (`MishkaAutomation.Hub.Protocol.Full`) is answered here too, with its own instructions.
   """
 
   @behaviour MishkaAutomation.Hub.Protocol
+
+  alias MishkaAutomation.Hub.DoorInput
 
   @tools [:find_tools, :describe_tool, :call_tool, :decision_status]
   @code_mode [:lua_docs, :lua_eval]
@@ -42,6 +47,7 @@ defmodule MishkaAutomation.Hub.Protocol.AshAi do
       actions: [{MishkaAutomation.HubDoor, :*}],
       tools: tools(caller.site_id),
       mcp_name: "Mishka #{group.label}",
+      tool_argument_transformer: &DoorInput.arranged/3,
       instructions: instructions(group)
     )
   end
