@@ -10,14 +10,14 @@ ROOT = KIT.parent
 LAYOUT = [
     [["Map"], ["Main"], ["Workflows", "Workflow", "Editor"], ["Runs", "Run"], ["Templates"], ["Decisions"], ["Control"]],
     [["Bots", "Team", "Bot", "Channel", "Connect"], ["People", "Person"]],
-    [["Library", "Tool", "Skill", "StepType"], ["Hub", "Server", "Client"], ["Knowledge", "Note"]],
+    [["Library", "Tool", "Skill", "StepType"], ["Hub", "Server", "Client"], ["Knowledge", "Note"], ["Mcp"]],
     [["Trust"], ["Checks"], ["Evals", "Suite"], ["Agents", "Task", "Machine"]],
     [["Settings", "Connection", "Provider", "Plugin"], ["Mobile"], ["Patterns"]],
 ]
-ORDER = [n for row in LAYOUT for fam in row for n in fam if n != "Control"] + ["Control"]  # added later: it keeps the numbers of the other boards
+ORDER = [n for row in LAYOUT for fam in row for n in fam if n not in ("Control", "Mcp")] + ["Control", "Mcp"]  # added later: it keeps the numbers of the other boards
 NUM = {n: i + 1 for i, n in enumerate(ORDER)}
 NAMES = {"Main": "Overview", "Control": "Control room", "Editor": "Workflow builder", "Run": "One run", "Workflow": "One workflow", "Team": "One team", "Bot": "One bot", "Channel": "One social channel", "Connect": "Connect a platform", "Person": "One person",
-         "Library": "Library", "Tool": "One tool", "Skill": "One skill", "StepType": "One step type", "Hub": "MCP hub", "Server": "One server", "Client": "One client", "Note": "One note", "Trust": "Trust and budgets",
+         "Library": "Library", "Tool": "One tool", "Skill": "One skill", "StepType": "One step type", "Hub": "MCP hub", "Server": "One server", "Client": "One client", "Mcp": "One MCP", "Note": "One note", "Trust": "Trust and budgets",
          "Checks": "Checks and learning", "Suite": "One eval suite", "Agents": "Coding agents", "Task": "One coding job", "Machine": "One paired machine", "Connection": "One connection", "Provider": "One model provider", "Plugin": "One plugin",
          "Mobile": "On a phone", "Patterns": "Shared patterns"}
 name = lambda f: NAMES.get(f, f)
@@ -29,7 +29,7 @@ FAMILIES = [
      [("Workflow", "a row or a card", [("Editor", "Edit in the builder"), ("Run", "one of its runs"), ("Suite", "its eval suite"), ("Person", "its owner"), ("Tool", "a tool it uses"), ("Connection", "the connection of a trigger")])]),
     ("Decisions", "Cards only people answer", [], [("Run", "Open the run", []), ("Workflow", "its level", []), ("Person", "who may answer", [])]),
     ("Bots", "Teams of bots and their channels", [], [("Team", "a team card", [("Bot", "a member"), ("Run", "a wake"), ("Channel", "a room")]), ("Channel", "a connected platform", []), ("Connect", "a platform that is not connected", [])]),
-    ("Library", "Steps, tools and skills", [("Hub", [("Server", "a server"), ("Client", "a client")]), ("Knowledge", [("Note", "a note")])], [("StepType", "a step type", []), ("Tool", "a tool", [("Workflow", "a workflow that uses it")]), ("Skill", "a skill", [])]),
+    ("Library", "Steps, tools and skills", [("Hub", [("Server", "a server"), ("Client", "a client"), ("Mcp", "an MCP")]), ("Knowledge", [("Note", "a note")])], [("StepType", "a step type", []), ("Tool", "a tool", [("Workflow", "a workflow that uses it")]), ("Skill", "a skill", [])]),
     ("Trust", "Levels, limits and spend", [("Checks", [("Run", "the run of a finding")]), ("Evals", [("Suite", "a suite")])], [("Workflow", "a request to go up", []), ("Workflows", "a level of the ladder", [])]),
     ("Agents", "Coding agents and where they run", [], [("Task", "a job", [("Run", "Open the run")]), ("Machine", "a machine", [])]),
     ("People", "Who made what and who answers", [], [("Person", "a person", [("Workflow", "what they made"), ("Bot", "their bot"), ("Machine", "their machine"), ("Decisions", "a card that waits")])]),

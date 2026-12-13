@@ -114,6 +114,7 @@
     if (!f || !H.forms[f.id]) { return { open: false, fields: [], tabs: [], hasTabs: false }; }
     var def = H.forms[f.id]; var fv = st.fv || {}; var fe = st.fe || {}; var tab = st.ftab || 0; var busy = !!st.fbusy;
     var all = def.fields || [];
+    var clean = function (o) { var n = {}; Object.keys(o).forEach(function (k) { if (k.indexOf('#') < 0) { n[k] = o[k]; } }); return n; };
     var passes = function (x, vals) { if (!x.when) { return true; } var v = vals[x.when.k]; return x.when.is !== undefined ? v === x.when.is : (x.when.in || []).indexOf(v) >= 0; };
     var tabs = (def.tabs || []).map(function (t, i) { var on = i === tab; var bad = all.some(function (x) { return (x.tab || 0) === i && fe[x.k]; });
       return { label: t, fg: on ? '#17161a' : '#6f6d68', line: on ? '#5b57d6' : 'transparent', fw: on ? 800 : 600, bad: bad, pick: function () { self.setState({ ftab: i }); } }; });
@@ -122,9 +123,9 @@
     var fields = all.filter(function (x) { return (!(def.tabs || []).length || (x.tab || 0) === tab) && passes(x, fv); }).map(function (x) {
       var kind = x.kind || 'text'; var v = fv[x.k]; var err = fe[x.k] || '';
       var short = ['text', 'num', 'select', 'secret'].indexOf(kind) >= 0;
-      var o = { label: x.label || '', help: x.help || '', hasHelp: !!x.help, req: !!x.req, err: err, hasErr: !!err, col: 'span ' + (x.span || (short ? 1 : 2)), ph: x.ph || '', unit: x.unit || '', hasUnit: !!x.unit, bd: err ? '#d98a9a' : '#e2e0d9',
-        value: v === undefined || v === null ? '' : v, text: x.text || '', rows: x.rows || 3,
-        isTitle: kind === 'title', isField: kind !== 'title', isText: kind === 'text', isNum: kind === 'num', isArea: kind === 'area', isCode: kind === 'code', isSelect: kind === 'select', isSeg: kind === 'seg', isCards: kind === 'cards', isMulti: kind === 'multi', isToggle: kind === 'toggle', isSecret: kind === 'secret', isLevel: kind === 'level', isInfo: kind === 'info', isKv: kind === 'kv',
+      var hp = typeof x.help === 'function' ? x.help(fv) : x.help; var o = { label: x.label || '', help: hp || '', hasHelp: !!hp, req: !!x.req, err: err, hasErr: !!err, col: 'span ' + (x.span || (short ? 1 : 2)), ph: x.ph || '', unit: x.unit || '', hasUnit: !!x.unit, bd: err ? '#d98a9a' : '#e2e0d9',
+        value: v === undefined || v === null ? '' : v, text: (typeof x.text === 'function' ? x.text(fv) : x.text) || '', rows: x.rows || 3,
+        isTitle: kind === 'title', isField: kind !== 'title', isText: kind === 'text', isNum: kind === 'num', isArea: kind === 'area', isCode: kind === 'code', isSelect: kind === 'select', isSeg: kind === 'seg', isCards: kind === 'cards', isMulti: kind === 'multi', isToggle: kind === 'toggle', isSecret: kind === 'secret', isLevel: kind === 'level', isInfo: kind === 'info', isKv: kind === 'kv', isPicker: kind === 'picker',
         hasLabel: !!x.label && ['title', 'toggle', 'info'].indexOf(kind) < 0,
         set: function (e) { set(x.k, e.target.value); } };
       if (kind === 'select') { o.opts = (x.opts || []).map(function (p) { return typeof p === 'string' ? { v: p, label: p } : { v: p[0], label: p[1] }; }); }
@@ -138,6 +139,27 @@
       if (kind === 'multi') { var arr = Array.isArray(v) ? v : [];
         o.opts = (x.opts || []).map(function (p) { var id = typeof p === 'string' ? p : p[0]; var on = arr.indexOf(id) >= 0;
           return { label: typeof p === 'string' ? p : p[1], bd: on ? '#5b57d6' : '#e2e0d9', bg: on ? '#f2f1fc' : '#ffffff', fg: on ? '#4f4bcc' : '#3a382f', mark: on ? '✓ ' : '', pick: function () { set(x.k, on ? arr.filter(function (z) { return z !== id; }) : arr.concat([id])); } }; }); }
+      if (kind === 'picker') { // a long list to search, filter, page and tick: its own view state lives in fv under "<key>#" and is never saved
+        var ui = fv[x.k + '#'] || {}; var pq = ui.q || ''; var srcSel = ui.s || ''; var onlyR = !!ui.r; var per = x.per || 20; var picked = Array.isArray(v) ? v : [];
+        var all0 = typeof x.items === 'function' ? x.items(fv) : (x.items || []);
+        var setUi = function (p) { set(x.k + '#', Object.assign({}, ((self.state || {}).fv || {})[x.k + '#'] || {}, p)); };
+        var hay = function (it) { return (it.name + ' ' + (it.desc || '') + ' ' + (it.src || '')).toLowerCase(); };
+        var byText = all0.filter(function (it) { return (!onlyR || it.read) && (!pq || hay(it).indexOf(pq.toLowerCase()) >= 0); });
+        var hit = byText.filter(function (it) { return !srcSel || it.src === srcSel; });
+        var pages = Math.max(1, Math.ceil(hit.length / per)); var pg = Math.min(ui.p || 0, pages - 1);
+        var srcs = []; all0.forEach(function (it) { if (it.src && srcs.indexOf(it.src) < 0) { srcs.push(it.src); } });
+        o.pq = pq; o.ph = x.ph || 'Search'; o.setQ = function (e) { setUi({ q: e.target.value, p: 0 }); };
+        o.hasReads = !!x.reads; o.rOn = onlyR; o.rBd = onlyR ? '#5b57d6' : '#e2e0d9'; o.rBg = onlyR ? '#f2f1fc' : '#ffffff'; o.rFg = onlyR ? '#4f4bcc' : '#3a382f'; o.rMark = onlyR ? '✓ ' : ''; o.rFlip = function () { setUi({ r: !onlyR, p: 0 }); };
+        o.hasSrc = srcs.length > 1; o.srcChips = [{ label: 'All', n: byText.length, on: !srcSel, pick: function () { setUi({ s: '', p: 0 }); } }].concat(srcs.map(function (s) { return { label: s, n: byText.filter(function (it) { return it.src === s; }).length, on: srcSel === s, pick: function () { setUi({ s: srcSel === s ? '' : s, p: 0 }); } }; })).filter(function (c) { return c.n > 0 || c.on; }).map(function (c) { return Object.assign(c, { bd: c.on ? '#5b57d6' : '#e2e0d9', bg: c.on ? '#f2f1fc' : '#ffffff', fg: c.on ? '#4f4bcc' : '#3a382f', nFg: c.on ? '#4f4bcc' : '#6f6d68' }); });
+        o.rows = hit.slice(pg * per, pg * per + per).map(function (it) { var on = picked.indexOf(it.id) >= 0;
+          return { name: it.name, desc: it.desc || '', hasDesc: !!it.desc, src: it.src || '', hasSrc: !!it.src && !x.hideSrc, hasRisk: !!it.rl, rl: it.rl || '', rbg: it.rbg || '#f2f1ec', rfg: it.rfg || '#5c5a54', mono: x.plain ? 'inherit' : "'JetBrains Mono', monospace", fw: x.plain ? 700 : 600, bd: on ? '#c3c1f0' : '#f0efea', bg: on ? '#faf9ff' : '#ffffff', boxBg: on ? '#5b57d6' : '#ffffff', boxBd: on ? '#5b57d6' : '#cfcdc6', tick: on, pick: function () { set(x.k, on ? picked.filter(function (z) { return z !== it.id; }) : picked.concat([it.id])); } }; });
+        o.hasRows = o.rows.length > 0; o.none = o.rows.length === 0; o.noneTitle = all0.length ? 'Nothing matches' : (x.emptyTitle || 'Nothing to pick'); o.noneText = all0.length ? 'Try other words' + (srcSel ? ', or all sources' : '') + (onlyR ? ', or turn off "Only reads"' : '') + '.' : (x.emptyText || '');
+        o.hasClearQ = !!(pq || srcSel || onlyR) && all0.length > 0; o.clearQ = function () { setUi({ q: '', s: '', r: false, p: 0 }); };
+        o.range = hit.length ? (pg * per + 1) + ' to ' + Math.min(hit.length, pg * per + per) + ' of ' + hit.length : '0 found'; o.hasPager = pages > 1; o.pageText = 'Page ' + (pg + 1) + ' of ' + pages;
+        o.prev = function () { if (pg > 0) { setUi({ p: pg - 1 }); } }; o.next = function () { if (pg < pages - 1) { setUi({ p: pg + 1 }); } }; o.prevOp = pg > 0 ? '1' : '0.4'; o.nextOp = pg < pages - 1 ? '1' : '0.4';
+        var noun = x.noun || 'tool'; o.pickedText = picked.length + ' picked'; o.hasPicked = picked.length > 0; o.noPicked = picked.length === 0; o.noneYet = x.noneYet || ('No ' + noun + ' picked yet. Press one to add it.');
+        o.picked = picked.map(function (id) { var it = all0.filter(function (z) { return z.id === id; })[0]; return { name: it ? it.name : id, off: !it, bg: it ? '#f2f1fc' : '#fdf3dc', fg: it ? '#4f4bcc' : '#8a5a00', title: it ? 'Take it off' : 'Not offered here now: take it off', label: 'Take off ' + (it ? it.name : id), drop: function () { set(x.k, picked.filter(function (z) { return z !== id; })); } }; });
+        o.clear = function () { set(x.k, []); }; }
       if (kind === 'toggle') { o.on = !!v; o.knob = v ? '18px' : '2px'; o.track = v ? '#5b57d6' : '#d6d3cb'; o.note = x.note || ''; o.flip = function () { set(x.k, !v); }; }
       if (kind === 'kv') { var rows = Array.isArray(v) ? v : [];
         o.phA = x.phA || 'name'; o.phB = x.phB || 'value';
@@ -148,7 +170,7 @@
       return o;
     });
     var submit = function () {
-      var vals = (self.state || {}).fv || {}; var errs = {};
+      var vals = clean((self.state || {}).fv || {}); var errs = {};
       all.forEach(function (x) {
         if (!passes(x, vals) || x.kind === 'title' || x.kind === 'info') { return; }
         var v = vals[x.k]; var empty = v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
@@ -170,7 +192,7 @@
       hasErr: nErr > 0, errText: nErr === 1 ? 'One field needs a look.' : nErr + ' fields need a look.',
       hasNext: !last, next: function () { self.setState({ ftab: tab + 1 }); }, hasBack: (def.tabs || []).length > 0 && tab > 0, back: function () { self.setState({ ftab: tab - 1 }); },
       close: function () { if (busy) { return; } var shut = function () { self.setState({ form: null, fv: {}, fe: {}, ftab: 0 }); };
-        if (st.fv0 !== undefined && JSON.stringify(fv) !== st.fv0) { self.setState({ cf: { title: 'Discard your changes?', text: 'What you changed in "' + def.title + '" is not saved yet.', ok: 'Discard', cancelText: 'Keep editing', tone: 'danger', then: shut }, cfText: '', cfErr: '' }); } else { shut(); } } };
+        if (st.fv0 !== undefined && JSON.stringify(clean(fv)) !== st.fv0) { self.setState({ cf: { title: 'Discard your changes?', text: 'What you changed in "' + def.title + '" is not saved yet.', ok: 'Discard', cancelText: 'Keep editing', tone: 'danger', then: shut }, cfText: '', cfErr: '' }); } else { shut(); } } };
   }
   drawerVals(H) {
     var self = this; var st = this.state || {}; var d = st.dr; var P = this.icons();

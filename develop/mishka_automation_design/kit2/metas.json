@@ -65,7 +65,7 @@
  },
  "Hub": {
   "title": "MCP hub: one address for every agent",
-  "height": "2240",
+  "height": "3030",
   "tab": "hub",
   "eval": "1"
  },
@@ -96,6 +96,11 @@
   "height": "1990",
   "tab": "overview",
   "shell": "bare"
+ },
+ "Mcp": {
+  "title": "Opens from the MCP hub: one MCP, its tools, people, keys and calls",
+  "height": "1600",
+  "tab": "hub"
  },
  "Mobile": {
   "title": "On a phone: the menu and the main pages",

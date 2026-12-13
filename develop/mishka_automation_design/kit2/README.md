@@ -35,7 +35,7 @@ realistic sample data that agrees across pages, and every state drawn. This kit 
 - `H.seg('key', [['id', 'Label', count]], default)` items for `<seg>`/`<utabs>`; the chosen id is `H.val('key', default)`.
 - Forms: declare `H.forms.id = {title, sub, icon, w, submit, note, tabs: [...], fields: [...], done: function (values, init) {}}`
   and open with `onClick="{{x}}"` where `x = H.form('id', initialValues)`. Field kinds: text, num (unit, min, max), area, code,
-  select, seg, cards, multi, toggle, secret, level, kv, info, title. Per field: `k, label, kind, req, reqText, len, val, opts,
+  select, seg, cards, multi, toggle, secret, level, kv, info, title, picker (a searchable, paged list to tick: `items` or `items(values)` of `{id, name, desc, src, read, rl, rbg, rfg}`, `reads` for the Only reads chip, `per`, `noun`; its view state sits in `fv` under `<key>#` and is never saved). `help` and `text` may be a function of the values typed so far. Per field: `k, label, kind, req, reqText, len, val, opts,
   help, ph, span, tab, when: {k, is|in}, check(v, values)`. Required and range errors show under the field, the tab with an
   error gets a dot, Save shows "Saving…" then calls `done`.
 - Drawer for small things: `H.drawer({title, sub, icon, tone, chips: [[text, tone]], sections: [{t, rows|text|code|list|bars|chips|table|note}], actions: [{label, kind, file, sel, do}]})`.
@@ -58,10 +58,13 @@ Main overview · Control control (under Overview in the menu) · Workflows workf
 Templates templates · Decisions decisions `card` · Bots bots · Team bots `team` (newsroom support release solo) · Bot bots `bot` ·
 Channel bots `chan` (telegram slack discord) · Connect bots `platform` · People people · Person people `person` ·
 Library library · Tool library `tool` · Skill library `skill` · StepType library `stepType` · Hub hub · Server hub `server` ·
-Client hub `client` · Knowledge knowledge · Note knowledge `note` · Trust trust · Checks checks · Evals evals · Suite evals `suite` ·
+Client hub `client` · Mcp hub `mcp` (a key such as shop, readers, or a built in one: all content dev read account) · Knowledge knowledge · Note knowledge `note` · Trust trust · Checks checks · Evals evals · Suite evals `suite` ·
 Agents agents · Task agents `task` · Machine agents `machine` · Settings settings · Connection settings `conn` ·
 Provider settings `provider` · Plugin settings `plugin`.
 A detail page must work for ANY value of its key (other pages link names it has never seen): fall back to a generic record built from the name.
+
+## The MCPs of the hub (`data/mcp.js`, `pages/Hub.page`, `pages/Mcp.page`)
+`D.mcp(key, S, T)` is one MCP as a page shows it (tools looked up, keys and sign-ins with their calls, totals counted from its rows), `D.mcpSim(S, T)` the list with its totals, `D.mcpGets(v, person, S)` what a person gets on it, `D.mcpLog`, `D.connect(agent, mode, v)` the ready lines of an agent (`claude codex opencode cursor any`; mode `key`, `browser`, `open`), `D.F.mcp(H, S, init, done)` the New MCP / Edit window. State that the pages keep in the store: `mcpMade`, `mcpEdit`, `mcpState`, `mcpPeople`, `mcpKeys`, `mcpKeyGone`.
 
 ## The control room (`pages/Control.page`, `data/control.js`)
 `D.CR.graph(sim, S)` gives the boxes and lines of the live map, counted from the same world as every page. `D.CR.trace(k, all)` is one run as a trace
