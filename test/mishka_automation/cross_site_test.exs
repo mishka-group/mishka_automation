@@ -44,6 +44,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     HubOAuthCode,
     HubOAuthConsent,
     HubOAuthToken,
+    HubServer,
+    HubSignIn,
     LevelChange,
     LogExport,
     ProjectMember,
@@ -309,6 +311,29 @@ defmodule MishkaAutomation.CrossSiteTest do
       )
       |> Ash.create!()
 
+    server =
+      HubServer
+      |> Ash.Changeset.for_create(
+        :add,
+        %{name: "Issues", url: "http://localhost:1/mcp", auth: "oauth", prefix: "issues"},
+        opts
+      )
+      |> Ash.create!()
+
+    :ok =
+      MishkaAutomation.Hub.Servers.OAuthSignIn.put_token(
+        nil,
+        admin.id,
+        %AshAi.Mcp.OAuth.Token{
+          access_token: "outside-token",
+          token_type: "Bearer",
+          expires_at: DateTime.add(DateTime.utc_now(), 3600),
+          server_url: server.url,
+          resource: server.url
+        },
+        %{site_id: site.id, server_id: server.id}
+      )
+
     {:ok, _site_id, receipt} =
       site.id |> MishkaAutomation.Test.Receipts.public() |> MishkaAutomation.Receipts.input()
 
@@ -341,7 +366,8 @@ defmodule MishkaAutomation.CrossSiteTest do
       workflow: workflow,
       run: run,
       digest: MishkaAutomation.Hub.Key.digest(key.__metadata__.token),
-      sign_in: agent.sign_in
+      sign_in: agent.sign_in,
+      server: server
     }
     |> with_rows()
   end
@@ -365,7 +391,9 @@ defmodule MishkaAutomation.CrossSiteTest do
       version_id: hd(rows[MishkaAutomation.Version]).id,
       receipt_id: hd(rows[MishkaAutomation.Receipt]).receipt_id,
       digest: world.digest,
-      sign_in: world.sign_in
+      sign_in: world.sign_in,
+      user_id: world.admin.id,
+      server_ids: [world.server.id]
     }
 
     Map.merge(world, %{rows: rows, ids: ids})
@@ -404,7 +432,8 @@ defmodule MishkaAutomation.CrossSiteTest do
     q: "Every",
     per_state: 5,
     workflow_level: 1,
-    workflow_state: :paused
+    workflow_state: :paused,
+    hash: "no such state"
   }
 
   defp args(resource, action, world, which) do
@@ -864,6 +893,18 @@ defmodule MishkaAutomation.CrossSiteTest do
            home.site.id
          )
        end},
+      # The hub's door calls it as the caller on the address's site, a master included.
+      {HubServer, [:call_tool], "calls a tool of another site's outside server",
+       fn actor, home, there ->
+         HubServer
+         |> Ash.ActionInput.for_action(
+           :call_tool,
+           %{server_id: there.server.id, tool: "list_issues"},
+           actor: actor,
+           tenant: home.site.id
+         )
+         |> Ash.run_action()
+       end},
       {MishkaAutomation.LedgerExport, [:make],
        "exports the level history of a workflow of another site",
        fn actor, home, there ->
@@ -920,7 +961,10 @@ defmodule MishkaAutomation.CrossSiteTest do
     {HubOAuthCode, :create},
     {HubOAuthToken, :issue},
     {HubOAuthToken, :rotate},
-    {HubOAuthConsent, :grant}
+    {HubOAuthConsent, :grant},
+    # A person's sign-in at an outside server is kept by the hub's OAuth store alone.
+    {HubSignIn, :keep_token},
+    {HubSignIn, :keep_pending}
   ]
 
   defp fresh(world, resource, id),
