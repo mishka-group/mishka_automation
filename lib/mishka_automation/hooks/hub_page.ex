@@ -173,7 +173,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
       },
       %{
         key: "automation.hub.workflows",
-        label: gettext_noop("Your workflows, from your own agent"),
+        label: gettext_noop("Automation's own tools in the hub"),
         order: 50,
         area: "wide",
         render: {Sections, :workflows}

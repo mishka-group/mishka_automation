@@ -734,11 +734,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             id="hub-workflows-title"
             class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}
           >
-            {gettext("Your workflows, from your own agent")}
+            {gettext("Automation's own tools in the hub")}
           </h2>
           <p class="m-0 mt-[3px] text-xs font-medium text-[#6f6d68]">
             {gettext(
-              "Automation is one of the servers behind the hub. Add the address once and your agent works with every workflow you may see, as you. Press a tool to open it."
+              "The workflow tools among the hub's tools: the same ones the Library lists under Automation. Your agent gets them from the hub address above, as you. Press a tool to open its Library page and choose what it may do."
             )}
           </p>
         </div>
