@@ -17,7 +17,12 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   A refusal of a tool that is not open to the caller here (`"reason": "not_found"`) says where its
   tools are, by how its group lists them (`MishkaAutomation.Hub.Group`'s `mode`): in `:search`
   mode find them with `find_tools`; in `:full` mode, which lists no `find_tools`, they are the
-  ones `tools/list` names, read with `describe_tool`.
+  ones `tools/list` names, read with `describe_tool`. A full group's list over its budget
+  (`MishkaAutomation.Hub.Protocol.Full.budget/0`) names only the fixed tools, and `find_tools`
+  says so in a `"message"` beside the tools it found.
+
+  A call that sends `site` from a site user is refused with `"reason": "site"` and a sentence
+  (ADR 0027).
   """
 
   use Ash.Resource.Actions.Implementation
@@ -26,6 +31,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Open, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
+  alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.Hub.Strict.Refused
 
   @counted %{
@@ -67,14 +73,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp caller(%{source_context: %{hub_caller: %Caller{} = caller}}), do: caller
   defp caller(_context), do: nil
 
-  defp answer(:find, caller, arguments) do
-    tools =
-      caller
-      |> Catalog.find(caller.group, arguments[:text])
-      |> Enum.map(&listed/1)
-
-    %{"status" => "ok", "tools" => tools}
-  end
+  defp answer(:find, caller, arguments), do: found(listing(caller), caller, arguments[:text])
 
   defp answer(:describe, caller, %{name: name}) do
     case Catalog.describe(caller, caller.group, name) do
@@ -115,6 +114,28 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     do: tool |> listed() |> Map.put("arguments", Open.schema(tool))
 
   defp described(_caller, tool), do: described(tool)
+
+  # A full group whose list is over its budget names only the fixed tools in tools/list
+  # (`MishkaAutomation.Hub.Protocol.Full`): find_tools says so, from the one list it reads.
+  defp found(:full, caller, text) do
+    tools = Catalog.for(caller, caller.group)
+    answer = shown(Catalog.find(caller, caller.group, text, tools))
+
+    if tools == [] or Full.fits?(tools),
+      do: answer,
+      else: Map.put(answer, "message", over_budget(length(tools)))
+  end
+
+  defp found(_search, caller, text), do: shown(Catalog.find(caller, caller.group, text))
+
+  defp shown(tools), do: %{"status" => "ok", "tools" => Enum.map(tools, &listed/1)}
+
+  defp over_budget(count),
+    do:
+      gettext(
+        "You may use {$count} tools here, more than tools/list can name in a small window, so it names only these fixed tools. Find yours with find_tools, read one with describe_tool and run it with call_tool.",
+        count: count
+      )
 
   defp ran({:ok, %{result: result, log: log, calls: calls}}),
     do: %{"status" => "ok", "result" => result, "log" => log, "calls" => calls}
@@ -183,6 +204,13 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     do: %{"status" => "refused", "reason" => "person", "message" => sentence}
 
   defp refused(:not_found), do: %{"status" => "refused", "reason" => "not_found"}
+
+  defp refused(:site),
+    do: %{
+      "status" => "refused",
+      "reason" => "site",
+      "message" => gettext("Only a master names a site. Leave site out: you act on this site.")
+    }
 
   defp refused(:call_not_found),
     do: %{

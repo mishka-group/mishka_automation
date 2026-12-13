@@ -22,6 +22,14 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
       and logs it.
     * A batch body (2025-03-26 only) is answered as search mode: the fixed tools.
 
+  ## A list that stays bounded
+
+  A caller's list may not take more than `budget/0` tokens (#200): the CMS's derived tools
+  (ADR 0026) can make a full group hold hundreds. A list over it is not added: `tools/list` names
+  only the fixed tools, as search mode does (ADR 0021), and `find_tools` says why in its
+  `"message"`, so the agent searches instead. The tokens are counted as the hub page counts them
+  (`tokens/1`: the definitions' JSON bytes over four).
+
   ## Names on the wire
 
   A tool's name is written `:` as `__` and `.` as `-` (`wire_name/1`, ADR 0021 point 7), the
@@ -39,6 +47,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   @behaviour MishkaAutomation.Hub.Protocol
 
   alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Protocol.AshAi
 
   @fixed ~w(find_tools describe_tool call_tool decision_status lua_docs lua_eval)
@@ -155,10 +164,30 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
     end
   end
 
+  @doc """
+  The most tokens a caller's list of a full group may take: `config :mishka_automation,
+  :hub_full_budget`, by default the window the hub page measures a list against
+  (`MishkaAutomation.Hub.Page.Facts.context/0`), so a list the page draws as full is the last one
+  that is listed.
+  """
+  @spec budget() :: pos_integer()
+  def budget, do: Application.get_env(:mishka_automation, :hub_full_budget, Facts.context())
+
+  @doc "The tokens `definitions` take in a list: their JSON bytes over four, at least one."
+  @spec tokens([map()]) :: pos_integer()
+  def tokens(definitions) when is_list(definitions),
+    do: definitions |> JSON.encode!() |> byte_size() |> div(4) |> max(1)
+
+  @doc "Whether the list of `tools` (or of their definitions) fits in `budget/0`. No query."
+  @spec fits?([Tool.t() | map()]) :: boolean()
+  def fits?([%Tool{} | _rest] = tools), do: tools |> definitions() |> fits?()
+  def fits?(definitions) when is_list(definitions), do: tokens(definitions) <= budget()
+
   defp listed(%Plug.Conn{status: 200} = conn, caller) do
     case Jason.decode(IO.iodata_to_binary(conn.resp_body)) do
       {:ok, %{"result" => %{"tools" => fixed} = result} = answer} when is_list(fixed) ->
-        tools = Enum.sort_by(fixed ++ definitions(caller, caller.group), & &1["name"])
+        own = definitions(caller, caller.group)
+        tools = Enum.sort_by(fixed ++ ((fits?(own) && own) || []), & &1["name"])
         %{conn | resp_body: Jason.encode!(%{answer | "result" => %{result | "tools" => tools}})}
 
       _not_a_list ->

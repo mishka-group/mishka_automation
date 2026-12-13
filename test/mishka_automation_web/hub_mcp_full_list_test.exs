@@ -125,6 +125,42 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
     end
   end
 
+  describe "a list over its budget" do
+    setup do
+      before = Application.get_env(:mishka_automation, :hub_full_budget)
+      Application.put_env(:mishka_automation, :hub_full_budget, 1)
+
+      on_exit(fn ->
+        if before,
+          do: Application.put_env(:mishka_automation, :hub_full_budget, before),
+          else: Application.delete_env(:mishka_automation, :hub_full_budget)
+      end)
+    end
+
+    test "tools/list names only the door, find_tools says why and finds them, and a call still runs",
+         ctx do
+      assert ctx.staff |> list() |> names() |> picks() == []
+
+      assert {200, %{"content" => [%{"text" => text} | _rest]}} =
+               build_conn_for_host()
+               |> call_hub(ctx.staff, "trio", "tools/call", %{
+                 "name" => "find_tools",
+                 "arguments" => %{"input" => %{"text" => "project"}}
+               })
+               |> hub_answer()
+
+      assert %{"status" => "ok", "message" => message, "tools" => found} = Jason.decode!(text)
+      assert MishkaCmsCore.Test.Text.unmarked(message) =~ "3 tools"
+      assert message =~ "find_tools"
+      assert "hub_test:project:read" in Enum.map(found, & &1["name"])
+
+      assert %{"status" => "ok"} =
+               refusal(ctx.staff, "trio", "call_tool", %{
+                 "input" => %{"name" => "hub_test:project:read"}
+               })
+    end
+  end
+
   describe "a tool not open here" do
     test "in full mode the refusal points to the list and describe_tool, never find_tools", ctx do
       assert %{"reason" => "not_found", "message" => message} =

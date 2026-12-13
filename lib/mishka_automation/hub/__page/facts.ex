@@ -404,14 +404,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   defp tokens(:search, _held, door), do: max(div(door, 4), 1)
 
-  defp tokens(:full, tools, _door) do
-    tools
-    |> Full.definitions()
-    |> JSON.encode!()
-    |> byte_size()
-    |> div(4)
-    |> max(1)
-  end
+  defp tokens(:full, tools, _door), do: tools |> Full.definitions() |> Full.tokens()
 
   # The tools each group hands `caller`, with one read of the outside servers for them all.
   defp listed(_groups, nil), do: %{}
@@ -455,7 +448,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   most tools first. The CMS's own tools are one, whether their resource names an application or
   not, as in the Library. On `site_id`, `tools` counts the ones the site offers, `off` the ones it
   turned off or set to Never, and `health` says how the server stands there (see the moduledoc;
-  `numbered/2` adds the calls); on All sites (nil) every tool counts.
+  `numbered/2` adds the calls); on All sites (nil) every tool counts. A tool kept for a person by
+  its own rule (a derived destroy, ADR 0026) is offered on no site, so every site counts it `off`.
   """
   @spec servers([MishkaAutomation.Hub.Tool.t()], String.t() | nil) :: [server()]
   def servers(tools \\ Catalog.tools(), site_id \\ nil) do
