@@ -14,7 +14,7 @@ defmodule MishkaAutomationWeb.Trust.Request do
     * what we measured, each with its target under the site's rule
       (`MishkaAutomation.Workflow.Trust.rule/1`): `runs` ("24 of 30", finished runs only), `days`
       (the days they spread over, `spread_days`), `in_a_row` ("18 of 20") and `failed` (failed runs
-      in the last 7 days, none allowed);
+      in the site's window of days, none allowed);
     * the checklist: only the person lines this move needs (`MishkaAutomation.Trust.Checklist.required/2`),
       each on record or not (`MishkaAutomation.Workflow.Trust.on_record/3`: an end date already
       past is not), with what was recorded;

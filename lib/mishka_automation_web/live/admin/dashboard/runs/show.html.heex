@@ -41,6 +41,13 @@
     <:actions>
       <MishkaAutomationWeb.Live.switch held={@live_held} />
       <Components.action_button
+        icon="back"
+        navigate={MishkaAutomationWeb.Routes.workflow_path(@run.workflow_id)}
+        data-testid="run-back"
+      >
+        {gettext("Back to the workflow")}
+      </Components.action_button>
+      <Components.action_button
         :if={@may.stop and @run.state in [:held, :queued, :running, :waiting]}
         variant={:danger_outline}
         icon="pause"

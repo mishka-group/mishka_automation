@@ -105,6 +105,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
   defp banner(view, kind),
     do: has_element?(view, "[data-testid=workflow-banner][data-kind=#{kind}]")
 
+  test "the back arrow in the head goes back to the workflows list", ctx do
+    view = open(ctx.conn, draft!(ctx))
+
+    assert has_element?(view, "[data-testid=workflow-back][href='#{@root}']", "Back to Workflows")
+
+    view |> element("[data-testid=workflow-back]") |> render_click()
+    assert_redirect(view, @root)
+  end
+
   test "a draft: its pill, the builder and Publish, and its to-do list", ctx do
     workflow = draft!(ctx)
     view = open(ctx.conn, workflow)
