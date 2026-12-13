@@ -13,7 +13,7 @@ defmodule MishkaAutomationWeb.HubUiTest do
 
   alias MishkaAutomation.Test.Hub
 
-  @dark_theme "[data-theme=dark]_&]:[filter:invert(1)_hue-rotate(180deg)]"
+  @dark_theme "[data-theme=dark]_&]:[filter:invert(1)_contrast(1.19)_hue-rotate(180deg)]"
 
   defp classes(view, selector) do
     view
