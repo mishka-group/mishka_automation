@@ -586,7 +586,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               ]}>
                 {tool.name}
               </span>
-              <span :if={tool.summary} class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+              <span :if={tool.summary} class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]">
                 {tool.summary}
               </span>
             </.link>

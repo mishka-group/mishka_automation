@@ -169,6 +169,7 @@ The vital signs of runs now (with the site's places for them), runs today and of
 
 ## MCP hub
 
+- [ ] **The hub page has no Evals pill and no "Do a step" column** (the design's "Evals: 38 of 38 pass" and `tasks.list`, `tasks.claim`, `tasks.submit` under Your workflows, from your own agent). Both belong to the AI and coding-agent work: the pill needs eval suites, the column the coding-agent jobs of #40. Issue: [#40](https://github.com/mishka-group/mishka_automation/issues/40). `hub/sections.ex` `workflows/1`
 - [ ] **A script killed by its time limit in the middle of a tool call may leave that call without its log row.** The door writes a call's row after its action returns; when the sandbox kills the script's process between the action's commit and that write, the change stays and the call log misses it (the script's own `lua_eval` row and its answer's `calls` still end before it). Issue: [#186](https://github.com/mishka-group/mishka_automation/issues/186). `hub/lua.ex`, `hub/call.ex`
 - [ ] **An outside server over the old SSE transport is not reached.** `AshAi.Mcp.Client` speaks Streamable HTTP; a server that only speaks the 2024 SSE transport fails its first read with a sentence. `hub/servers/mcp.ex`. Issue: [#183](https://github.com/mishka-group/mishka_automation/issues/183)
 - [ ] **No API or bridge kind of outside server.** Only `mcp` is on `"hub:server_kinds"`; a REST API or a local program behind a bridge is a plugin still to write. `hooks/hub_server_kinds.ex`. Issue: [#183](https://github.com/mishka-group/mishka_automation/issues/183)
