@@ -717,6 +717,23 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {String.to_integer(tools), String.to_integer(sources)}
     end
 
+    test "the MCP cards say whose tools they count: the site's, or every site's on All sites",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      render_async(view)
+      assert has_element?(view, "[data-testid=hub-groups-scope][data-scope=site]", "this site")
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+      render_async(view)
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-groups-scope][data-scope=all]",
+               "every site"
+             )
+    end
+
     test "a full group's cost is counted from what tools/list answers the same person", ctx do
       key = hub_key!(ctx, name: "editor", group: "content", read_only: false)
 

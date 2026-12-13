@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   `hub-address` (with `hub-address-url`, `hub-address-copy`, `hub-address-health` (`data-answer`,
   `data-servers`), the agent picker and its lines (`MishkaAutomationWeb.Hub.Connect`),
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
-  `hub-mcps` (with `hub-mcp-new`, `hub-groups` and its cards, each `hub-group-<key>` with
+  `hub-mcps` (with `hub-mcp-new`, `hub-groups-scope` (`data-scope` `site` or `all`), `hub-groups`
+  and its cards, each `hub-group-<key>` with
   `hub-group-numbers` (`data-people`, `data-calls`), and `hub-mcps-made`, the "Made here" table
   of `MishkaAutomationWeb.Templates.HubMcpRows`), `hub-servers` (with `hub-servers-view`, each
   `hub-server-row`, `hub-servers-outside` with the table's `hub-outside-row`s), `hub-workflows`
@@ -373,7 +374,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   its calls today (`context.mcp_numbers`, an `AsyncResult` of
   `MishkaAutomation.Hub.Numbers.by_group/3`), pressed to open its page; then "Made here", the
   live table of the MCPs the site's admins made (`MishkaAutomation.HubMcp`'s `:hub_mcps`), with
-  New MCP for the hub's manage area (`context.manage?`).
+  New MCP for the hub's manage area (`context.manage?`). A line under the title says whose tools
+  the cards count: the site's, or every site's for a master on All sites (`context.site_id` nil),
+  so a count that changes when a site is picked reads as it should.
   """
   def mcps(assigns) do
     groups = (assigns.record.ok? && assigns.record.result.groups) || []
@@ -383,6 +386,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       |> assign(:groups, groups)
       |> assign(:numbers, numbers_of(assigns.context[:mcp_numbers]))
       |> assign(:manage?, assigns.context[:manage?] == true)
+      |> assign(:all_sites?, is_nil(assigns.context[:site_id]))
       |> assign(:resource, MishkaAutomation.HubMcp)
 
     ~H"""
@@ -399,6 +403,17 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             {gettext(
               "One address for each set of tools. The built in ones come with the site. Make your own with the tools you pick and the people who may use it. Press one to open it."
             )}
+          </p>
+          <p
+            class="m-0 mt-1 text-[11.5px] font-medium text-[#8a877f]"
+            data-testid="hub-groups-scope"
+            data-scope={(@all_sites? && "all") || "site"}
+          >
+            {(@all_sites? &&
+                gettext(
+                  "Each count is the tools of every site together. Pick a site to see what it offers."
+                )) ||
+              gettext("Each count is the tools this site offers, from its installed extensions.")}
           </p>
         </div>
         <Components.action_button
