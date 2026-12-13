@@ -48,7 +48,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   alias MishkaAutomation.Hub.Page.ServerKeyForm
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, ServerCells}
+  alias MishkaAutomationWeb.Hub.{Actions, ServerCells, ServerTabs}
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
   alias Phoenix.LiveView.AsyncResult
@@ -315,8 +315,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
           %{label: gettext("MCP hub"), navigate: Routes.hub_path()},
           %{label: gettext("Server")}
         ]}
-        tabs={@tab_links}
-        tab={@tab && @tab.key}
         title_class={Components.serif_font()}
         testid="hub-server"
       >
@@ -329,16 +327,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
             <span class={["h-1.5 w-1.5 rounded-full", ServerCells.dot(@server.health)]}></span>
             {(@server.removed_at && gettext("Removed")) || ServerCells.health_text(@server.health)}
           </span>
+          <Components.chip testid="hub-server-group">{@server.group}</Components.chip>
+          <Components.chip testid="hub-server-auth">
+            {ServerCells.auth_text(@server.auth)}
+          </Components.chip>
           <Components.site_label :if={@site} name={@site} testid="hub-server-site" />
         </:pill>
         <:sub>
           <span class={Components.mono_font()}>{@server.url}</span>
-          · {ServerCells.auth_text(@server.auth)}
         </:sub>
         <:actions>
           <Components.action_button
             :for={part <- @header_parts}
-            variant={(part.tone == :danger && :danger) || :secondary}
+            variant={(part.tone == :danger && :danger_outline) || :secondary}
+            class="h-10!"
             icon={part.icon}
             phx-click={"head_" <> part.key}
             phx-disable-with={busy_text(part.key)}
@@ -347,6 +349,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
+        <ServerTabs.banner server={@server} />
+        <ServerTabs.tiles record={@server} numbers={@numbers} />
+        <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
           :if={@tab}
           part={@tab}

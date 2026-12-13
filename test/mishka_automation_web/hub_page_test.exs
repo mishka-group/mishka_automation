@@ -401,6 +401,45 @@ defmodule MishkaAutomationWeb.HubPageTest do
     end
   end
 
+  describe "one client, as the design lays it out" do
+    test "its numbers are over the tabs, and each bar holds the calls of its hour", ctx do
+      other_key = hub_key!(ctx, name: "other-key")
+      hour = DateTime.utc_now() |> Map.merge(%{minute: 5, second: 0, microsecond: {0, 6}})
+
+      for {client, ago} <- [{ctx.key, 0}, {ctx.key, 0}, {ctx.key, 3_600}, {other_key, 0}] do
+        Ash.Seed.seed!(HubCall, %{
+          site_id: ctx.site.id,
+          client_id: client.id,
+          group: "read",
+          tool: "blog:blog_post:read",
+          outcome: :ok,
+          ms: 12,
+          inserted_at: DateTime.add(hour, -ago, :second)
+        })
+      end
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=hub-client-numbers] ~ [data-testid=record-tabs]")
+      assert has_element?(view, "[data-testid=hub-client-bars] [data-calls]:nth-child(24)")
+      refute has_element?(view, "[data-testid=hub-client-bars] [data-calls]:nth-child(25)")
+      assert has_element?(view, "[data-testid=hub-client-bars] [data-calls='2']:nth-child(24)")
+      assert has_element?(view, "[data-testid=hub-client-bars] [data-calls='1']:nth-child(23)")
+      assert has_element?(view, "[data-testid=hub-client-bars]", "now")
+      assert has_element?(view, "[data-testid=hub-client-number-calls]", "3")
+    end
+
+    test "the Who it is block holds whom it acts as, and What the hub does for it is there",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, ctx.key)
+
+      assert has_element?(view, "[data-testid=hub-client-facts]", "Who it is")
+      assert has_element?(view, "[data-testid=hub-client-facts]", "Acts as")
+      assert has_element?(view, "[data-testid=hub-client-overview]", "What the hub does for it")
+    end
+  end
+
   describe "one client" do
     test "a site admin opens their site's client; another site's is not here", ctx do
       other = create_site!()

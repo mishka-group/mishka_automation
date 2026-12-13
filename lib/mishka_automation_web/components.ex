@@ -370,6 +370,112 @@ defmodule MishkaAutomationWeb.Components do
     """
   end
 
+  @doc """
+  One block of a record page, as the design lays an Overview out: a white card of a 12-column
+  grid with the title and a muted line over its body, `span` columns wide (the whole row on a
+  narrow window).
+  """
+  attr(:title, :string, required: true)
+  attr(:sub, :string, default: nil)
+  attr(:span, :integer, default: 12, values: [5, 7, 12])
+  attr(:testid, :string, default: nil)
+  slot(:inner_block, required: true)
+  slot(:actions, doc: "buttons on the right of the head")
+
+  def block(assigns) do
+    ~H"""
+    <section
+      class={[
+        "min-w-0 overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]",
+        "max-[980px]:col-span-12",
+        span_class(@span)
+      ]}
+      data-testid={@testid}
+    >
+      <div class="flex flex-wrap items-center justify-between gap-2.5 px-5 pt-4 pb-3">
+        <div class="min-w-0">
+          <h2 class={["m-0 text-base font-semibold tracking-[-0.01em] text-[#17161a]", space_font()]}>
+            {@title}
+          </h2>
+          <div :if={@sub} class="mt-[3px] text-xs font-medium text-[#6f6d68]">{@sub}</div>
+        </div>
+        <div :if={@actions != []} class="flex flex-wrap items-center gap-2">
+          {render_slot(@actions)}
+        </div>
+      </div>
+      {render_slot(@inner_block)}
+    </section>
+    """
+  end
+
+  defp span_class(5), do: "col-span-5"
+  defp span_class(7), do: "col-span-7"
+  defp span_class(12), do: "col-span-12"
+
+  @doc """
+  The facts of a `block/1`: one `{key, value}` or `{key, value, testid}` a row between hairlines,
+  the value bold on the right; the keys in `mono` have their value in the mono type.
+  """
+  attr(:rows, :list, required: true)
+  attr(:mono, :list, default: [])
+
+  def facts(assigns) do
+    ~H"""
+    <div class="px-5 pb-3.5">
+      <div
+        :for={row <- @rows}
+        class="flex items-baseline justify-between gap-3.5 border-t border-[#f0efea] py-[9px]"
+      >
+        <span class="flex-none text-xs font-medium text-[#6f6d68]">{elem(row, 0)}</span>
+        <span
+          class={[
+            "min-w-0 text-right text-[12.5px] font-bold text-[#17161a] [overflow-wrap:anywhere]",
+            elem(row, 0) in @mono && mono_font()
+          ]}
+          data-testid={tuple_size(row) == 3 && elem(row, 2)}
+        >
+          {elem(row, 1)}
+        </span>
+      </div>
+    </div>
+    """
+  end
+
+  @doc """
+  The bars of a `block/1`, one a number of `bars` (the last one in the strong colour), as tall
+  as it is against the top, over a line with the first and the last hour. All zero draws the
+  line only.
+  """
+  attr(:bars, :list, required: true)
+  attr(:from, :string, required: true)
+  attr(:to, :string, required: true)
+  attr(:testid, :string, default: nil)
+
+  def spark(assigns) do
+    top = Enum.max([1 | assigns.bars])
+    assigns = assign(assigns, :top, top)
+
+    ~H"""
+    <div class="px-5 pb-4" data-testid={@testid}>
+      <div class="flex h-16 items-end gap-[3px] border-b border-[#ecebe6]" aria-hidden="true">
+        <span
+          :for={{bar, index} <- Enum.with_index(@bars)}
+          class={[
+            "min-h-0.5 flex-1 rounded-t-[2px]",
+            (index == length(@bars) - 1 && "bg-[#6d69e6]") || "bg-[#b9b6f2]"
+          ]}
+          style={"height: #{div(bar * 58, @top) + 2}px"}
+          data-calls={bar}
+        ></span>
+      </div>
+      <div class={["mt-[5px] flex justify-between text-[10px] text-[#6f6d68]", mono_font()]}>
+        <span>{@from}</span>
+        <span>{@to}</span>
+      </div>
+    </div>
+    """
+  end
+
   @doc "A soft, lightly tinted panel inside a card."
   attr(:class, :any, default: nil)
   attr(:testid, :string, default: nil)
@@ -402,14 +508,14 @@ defmodule MishkaAutomationWeb.Components do
     <.link
       :if={@navigate}
       navigate={@navigate}
-      class="mk-card block rounded-2xl border border-[#ecebe6] bg-white p-4 text-inherit no-underline shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      class="mk-card block rounded-2xl border border-[#ecebe6] bg-white px-4 py-3.5 text-inherit no-underline shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
       data-testid={@testid}
     >
       <.stat_tile_body label={@label} value={@value} note={@note} tone={@tone} />
     </.link>
     <div
       :if={!@navigate}
-      class="rounded-2xl border border-[#ecebe6] bg-white p-4 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
+      class="rounded-2xl border border-[#ecebe6] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
       data-testid={@testid}
     >
       <.stat_tile_body label={@label} value={@value} note={@note} tone={@tone} />
@@ -424,17 +530,17 @@ defmodule MishkaAutomationWeb.Components do
 
   defp stat_tile_body(assigns) do
     ~H"""
-    <div class="flex items-center gap-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-      <span :if={@tone} class={["h-2 w-2 rounded-full", Design.tone(@tone).dot]}></span>
+    <div class="flex items-center gap-1.5 text-[10.5px] font-bold text-[#6f6d68]">
+      <span :if={@tone} class={["size-2 rounded-full", Design.tone(@tone).dot]}></span>
       {@label}
     </div>
     <div class={[
-      "mt-2 overflow-hidden text-[28px] font-semibold leading-none tracking-[-0.02em] text-[#17161a]",
+      "mt-1 h-[27px] overflow-hidden text-[22px] font-semibold tracking-[-0.02em] text-[#17161a]",
       space_font()
     ]}>
       <span class="mk-tick" id={"tick-#{:erlang.phash2({@label, @value})}"}>{@value}</span>
     </div>
-    <div :if={@note} class="mt-1.5 text-xs font-medium text-[#6f6d68]">{@note}</div>
+    <div :if={@note} class="mt-0.5 text-[11.5px] font-medium text-[#6f6d68]">{@note}</div>
     """
   end
 
@@ -983,6 +1089,7 @@ defmodule MishkaAutomationWeb.Components do
   (`:note` and `:tone` may be left out; tones as `drawer_note/1`).
   """
   attr(:items, :list, required: true)
+  attr(:roomy, :boolean, default: false, doc: "as a block of a record page lays them out")
 
   def drawer_list(assigns) do
     items =
@@ -992,10 +1099,13 @@ defmodule MishkaAutomationWeb.Components do
     assigns = assign(assigns, :items, items)
 
     ~H"""
-    <div class="flex flex-col gap-1.5">
+    <div class={["flex flex-col", (@roomy && "gap-2 px-5 pb-4") || "gap-1.5"]}>
       <div
         :for={item <- @items}
-        class="flex items-start gap-2.5 rounded-[11px] border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+        class={[
+          "flex items-start gap-2.5 border border-[#ecebe6] bg-[#faf9f6]",
+          (@roomy && "rounded-xl px-3 py-2.5") || "rounded-[11px] px-[11px] py-[9px]"
+        ]}
       >
         <span class={["mt-[5px] size-2 flex-none rounded-full", item.dot]}></span>
         <span class="min-w-0 flex-auto">

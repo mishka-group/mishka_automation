@@ -9,13 +9,14 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   `record` and `%{actor:, site_id:, record:, sign_ins:}` as its context (`sign_ins`, how many
   people signed in there, for a server where each person signs in):
 
-    * `overview/1`: an amber banner while it answers slowly and a rose one while it does not, each
-      with Try again now (the head's Check now); its four numbers of the day (Tools, Calls today,
-      Usual wait, Asked a person, `MishkaAutomation.Hub.Numbers.of/2` with `server:`, one
-      aggregate read, handed in the context's `numbers`); its last error; its last health checks
-      (when, answered, slow or missed, how long, the failure's sentence; the server's own
-      `checks`, so no read of their own) with Check now; and what it is (kind, address, sign-in,
-      tool names, group, protocol, who added it);
+    * `banner/1` and `tiles/1`, over the tabs: an amber banner while it answers slowly and a rose
+      one while it does not, each with Try again now (the head's Check now); its four numbers of
+      the day (Tools, Calls today, Usual wait, Asked a person, `MishkaAutomation.Hub.Numbers.of/3`
+      with `server:`, one aggregate read, handed in the context's `numbers`);
+    * `overview/1`: its last error; what it is (kind, address, sign-in, tool names, group,
+      protocol, who added it); its calls of each hour; and its last health checks (when, answered,
+      slow or missed, how long, the failure's sentence; the server's own `checks`, so no read of
+      their own) with Check now;
     * `tools/1`: each tool it listed, by its name on the hub, whether it only reads and what it
       may do on this site (alone, ask first, never), each linked to its page in the Library, where
       the site changes it;
@@ -29,7 +30,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   ## Test ids
 
-  `hub-server-overview`, `hub-server-banner` (with `data-tone`), `hub-server-try-again`,
+  `hub-server-overview`, `hub-server-numbers`, `hub-server-bars`, `hub-server-banner` (with `data-tone`), `hub-server-try-again`,
   `hub-server-number-<tools|calls|wait|asked>`, `hub-server-facts`, `hub-server-error`,
   `hub-server-checks`, `hub-server-check` (with `data-outcome`), `hub-server-checks-empty`,
   `hub-server-check-now`,
@@ -50,6 +51,53 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
+  @doc """
+  The four numbers of the day over the tabs, as the design puts them: `numbers` is the
+  `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/3` for the server.
+  """
+  attr(:record, :map, required: true)
+  attr(:numbers, :any, default: nil)
+
+  def tiles(assigns) do
+    numbers = assigns.numbers
+
+    assigns = assign(assigns, :numbers, (numbers && numbers.ok? && numbers.result) || nil)
+
+    ~H"""
+    <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-server-numbers">
+      <Components.stat_tile
+        label={gettext("Tools")}
+        value={length(@record.tools || [])}
+        note={gettext("what it offers the hub")}
+        testid="hub-server-number-tools"
+      />
+      <Components.stat_tile
+        label={gettext("Calls today")}
+        value={(@numbers && @numbers.calls) || "—"}
+        note={answered_note(@numbers)}
+        testid="hub-server-number-calls"
+      />
+      <Components.stat_tile
+        label={gettext("Usual wait")}
+        value={wait_text(@numbers)}
+        note={gettext("the middle of its latest calls")}
+        testid="hub-server-number-wait"
+      />
+      <Components.stat_tile
+        label={gettext("Asked a person")}
+        value={(@numbers && @numbers.asked) || "—"}
+        note={gettext("before an outside action")}
+        testid="hub-server-number-asked"
+      />
+    </div>
+    """
+  end
+
+  defp answered_note(%{calls: calls, answered: answered}) when calls > 0,
+    do: gettext("{$percent}% answered", percent: div(answered * 100, calls))
+
+  defp answered_note(_numbers), do: gettext("nothing yet today")
+
   @doc "The Overview tab."
   def overview(assigns) do
     server = assigns.record
@@ -59,32 +107,10 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       assigns
       |> assign(:facts, facts(server))
       |> assign(:numbers, (numbers && numbers.ok? && numbers.result) || nil)
+      |> assign(:first_hour, DateTime.add(DateTime.utc_now(), -23, :hour))
 
     ~H"""
     <div class="flex flex-col gap-4" data-testid="hub-server-overview">
-      <.banner :if={is_nil(@record.removed_at)} server={@record} />
-      <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2">
-        <Components.stat_tile
-          label={gettext("Tools")}
-          value={length(@record.tools || [])}
-          testid="hub-server-number-tools"
-        />
-        <Components.stat_tile
-          label={gettext("Calls today")}
-          value={(@numbers && @numbers.calls) || "—"}
-          testid="hub-server-number-calls"
-        />
-        <Components.stat_tile
-          label={gettext("Usual wait")}
-          value={wait_text(@numbers)}
-          testid="hub-server-number-wait"
-        />
-        <Components.stat_tile
-          label={gettext("Asked a person")}
-          value={(@numbers && @numbers.asked) || "—"}
-          testid="hub-server-number-asked"
-        />
-      </div>
       <Components.drawer_note :if={@record.last_error} tone={:danger} testid="hub-server-error">
         {@record.last_error}
       </Components.drawer_note>
@@ -94,21 +120,46 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       <Components.drawer_note :if={@record.health == :paused} tone={:warn}>
         {gettext("Paused: {$why}", why: @record.paused_why || "—")}
       </Components.drawer_note>
-      <.checks server={@record} />
-      <section class={[card(), "p-5"]} data-testid="hub-server-facts">
-        <Components.drawer_section title={gettext("What it is")}>
-          <Components.drawer_rows rows={@facts} mono={[gettext("Address"), gettext("Tool names")]} />
-        </Components.drawer_section>
-      </section>
+      <div class="grid grid-cols-12 items-start gap-4">
+        <Components.block
+          title={gettext("What it is")}
+          sub={
+            gettext(
+              "The hub talks to it for every caller. A caller never gets its address or its key."
+            )
+          }
+          span={7}
+          testid="hub-server-facts"
+        >
+          <Components.facts rows={@facts} mono={[gettext("Address"), gettext("Tool names")]} />
+        </Components.block>
+        <Components.block
+          :if={@numbers}
+          title={gettext("Calls, last 24 hours")}
+          sub={gettext("Each bar is one hour.")}
+          span={5}
+          testid="hub-server-bars"
+        >
+          <Components.spark
+            bars={@numbers.bars}
+            from={Calendar.strftime(@first_hour, "%H:00")}
+            to={gettext("now")}
+          />
+        </Components.block>
+        <.checks server={@record} />
+      </div>
     </div>
     """
   end
 
   attr(:server, :map, required: true)
 
-  # Amber while the server answers slowly, rose while it does not answer; each with Try again now,
-  # the head's Check now.
-  defp banner(%{server: %{health: health}} = assigns) when health in [:slow, :unreachable] do
+  @doc """
+  Amber while the server answers slowly, rose while it does not answer; each with Try again now,
+  the head's Check now. Over the numbers, on every tab.
+  """
+  def banner(%{server: %{health: health, removed_at: nil}} = assigns)
+      when health in [:slow, :unreachable] do
     ~H"""
     <div
       class={[
@@ -131,7 +182,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     """
   end
 
-  defp banner(assigns), do: ~H""
+  def banner(assigns), do: ~H""
 
   defp banner_class(:slow), do: "border-[#f3dfb5] bg-[#fdf5e6] text-[#9a6412]"
   defp banner_class(_unreachable), do: "border-[#f1ccd5] bg-[#fbeef1] text-[#a23a52]"
@@ -155,19 +206,17 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   # The last health checks, newest first, from the server's own `checks`.
   defp checks(assigns) do
     ~H"""
-    <section class={[card(), "flex flex-col gap-3 p-5"]} data-testid="hub-server-checks">
-      <div class="flex flex-wrap items-start justify-between gap-3">
-        <div class="min-w-0">
-          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
-            {gettext("Health checks")}
-          </h2>
-          <p class="m-0 text-xs font-medium text-[#6f6d68]">
-            {gettext(
-              "The hub asks it every minute. {$count} misses in a row open the circuit breaker.",
-              count: @server.stop_after
-            )}
-          </p>
-        </div>
+    <Components.block
+      title={gettext("Health checks")}
+      sub={
+        gettext(
+          "The hub asks it every minute. {$count} misses in a row open the circuit breaker.",
+          count: @server.stop_after
+        )
+      }
+      testid="hub-server-checks"
+    >
+      <:actions>
         <Components.action_button
           :if={is_nil(@server.removed_at) and @server.health != :paused}
           phx-click={JS.push("head_check")}
@@ -176,37 +225,37 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         >
           {gettext("Check now")}
         </Components.action_button>
-      </div>
+      </:actions>
       <div
         :if={@server.checks == []}
-        class="rounded-xl border border-dashed border-[#e1dfd8] px-4 py-5 text-center text-xs font-medium text-[#6f6d68]"
+        class="mx-5 mb-4 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-5 text-center text-xs font-medium text-[#6f6d68]"
         data-testid="hub-server-checks-empty"
       >
         {gettext("No check yet. The first one runs within a minute.")}
       </div>
-      <div :if={@server.checks != []} class="flex flex-col gap-1.5">
+      <div :if={@server.checks != []} class="flex flex-col gap-2 px-5 pb-4">
         <div
           :for={check <- @server.checks}
-          class="flex items-start gap-2.5 rounded-[11px] border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+          class="flex flex-wrap items-start gap-2.5 rounded-xl border border-[#ecebe6] bg-[#faf9f6] px-3 py-2.5"
           data-testid="hub-server-check"
           data-outcome={check["outcome"]}
         >
           <span class={["mt-[5px] size-2 flex-none rounded-full", check_dot(check["outcome"])]}></span>
           <span class={[
-            Components.mono_font(),
-            "w-[52px] flex-none text-[11.5px] font-bold leading-[1.45] text-[#5c5a54]"
-          ]}>
-            {check_time(check["at"])}
-          </span>
-          <span class={[
-            "min-w-0 flex-auto text-[12.5px] font-semibold leading-[1.45]",
+            "min-w-0 flex-[1_1_200px] text-[12.5px] font-bold leading-[1.45]",
             check_tone(check["outcome"])
           ]}>
             {check_text(check)}
           </span>
+          <span class={[
+            Components.mono_font(),
+            "mt-0.5 whitespace-nowrap text-[10.5px] font-semibold text-[#6f6d68]"
+          ]}>
+            {check_time(check["at"])}
+          </span>
         </div>
       </div>
-    </section>
+    </Components.block>
     """
   end
 

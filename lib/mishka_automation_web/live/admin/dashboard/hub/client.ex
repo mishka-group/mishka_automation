@@ -52,7 +52,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
   alias MishkaAutomation.Hub.Page.{Facts, ScopeForm}
   alias MishkaAutomation.{HubCall, HubClient, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Cells, KeyWindow}
+  alias MishkaAutomationWeb.Hub.{Cells, ClientTabs, KeyWindow}
   alias MishkaCmsCore.Localized
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, RecordPage, Windows}
   alias MishkaGervaz.Toast
@@ -388,8 +388,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           %{label: gettext("MCP hub"), navigate: Routes.hub_path()},
           %{label: gettext("Client")}
         ]}
-        tabs={@tab_links}
-        tab={@tab && @tab.key}
         title_class={Components.serif_font()}
         testid="hub-client"
       >
@@ -403,15 +401,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           >
             {Cells.state_text(@state)}
           </span>
+          <Components.chip testid="hub-client-group">{@client.group}</Components.chip>
           <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
         </:pill>
         <:sub>
-          {Cells.kind_text(@client)} · {gettext("as {$who}", who: Cells.who(@client))} · {@client.group}
+          {gettext("as {$who}", who: Cells.who(@client))} · {Cells.kind_text(@client)}
         </:sub>
         <:actions>
           <Components.action_button
             :for={part <- @header_parts}
-            variant={(part.tone == :danger && :danger) || :secondary}
+            variant={(part.tone == :danger && :danger_outline) || :secondary}
+            class="h-10!"
             icon={part.icon}
             phx-click={"head_" <> part.key}
             data-testid={"hub-client-head-" <> part.key}
@@ -419,6 +419,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}
           </Components.action_button>
         </:actions>
+        <ClientTabs.tiles record={@client} numbers={@numbers} />
+        <RecordPage.tabs tabs={@tab_links} tab={@tab && @tab.key} />
         <PageParts.part
           :if={@tab}
           part={@tab}

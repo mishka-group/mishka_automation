@@ -9,16 +9,19 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   `%{actor:, site_id:, record:, numbers:, origin:}` as its context (`numbers`, an
   `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/2` for the client):
 
-    * `overview/1`: four numbers of the day (calls, answered, asked a person, refused) with the
-      calls of each hour, and what it is (kind, group and its address, whom it acts as, who made
-      it, read only, calls a minute, made, ends, last used);
+    * `tiles/1`, over the tabs: four numbers of the day (calls, answered, asked a person,
+      refused);
+    * `overview/1`: who it is (whom it acts as, kind, its address, group, who made it, when, calls
+      a minute), the calls of each hour with the first hour and "now" under them, and what the
+      hub does for every client;
     * `calls/1`: its calls, the hub's call log kept to it (`fixed_filters`), live;
     * `key/1`: its key's first letters (the key itself is never shown again), what rotating and
       revoking do, and why it was last changed or revoked.
 
   ## Test ids
 
-  `hub-client-overview`, `hub-client-number-<calls|answered|asked|refused>`, `hub-client-facts`,
+  `hub-client-overview`, `hub-client-numbers`, `hub-client-number-<calls|answered|asked|refused>`,
+  `hub-client-facts`, `hub-client-bars`,
   `hub-client-calls`, `hub-client-key`, `hub-client-prefix`, `hub-client-revoked`.
   """
 
@@ -32,6 +35,51 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
 
+  @doc """
+  The four numbers of the day over the tabs, as the design puts them: `numbers` is the
+  `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Numbers.of/3` for the client.
+  """
+  attr(:record, :map, required: true)
+  attr(:numbers, :any, default: nil)
+
+  def tiles(assigns) do
+    numbers = assigns.numbers
+
+    assigns = assign(assigns, :numbers, (numbers && numbers.ok? && numbers.result) || nil)
+
+    ~H"""
+    <div class="grid grid-cols-4 gap-3.5 max-[980px]:grid-cols-2" data-testid="hub-client-numbers">
+      <Components.stat_tile
+        label={gettext("Calls today")}
+        value={(@numbers && @numbers.calls) || "—"}
+        note={Cells.used_text(@record)}
+        testid="hub-client-number-calls"
+      />
+      <Components.stat_tile
+        label={gettext("Answered")}
+        value={(@numbers && @numbers.answered) || "—"}
+        note={gettext("the tool ran and said so")}
+        testid="hub-client-number-answered"
+      />
+      <Components.stat_tile
+        label={gettext("Asked a person")}
+        value={(@numbers && @numbers.asked) || "—"}
+        note={gettext("before an outside action")}
+        testid="hub-client-number-asked"
+      />
+      <Components.stat_tile
+        label={gettext("Refused")}
+        value={(@numbers && @numbers.refused) || "—"}
+        note={refused_note(@numbers)}
+        testid="hub-client-number-refused"
+      />
+    </div>
+    """
+  end
+
+  defp refused_note(%{refused: refused}) when refused > 0, do: gettext("turned away by the hub")
+  defp refused_note(_numbers), do: gettext("nothing today")
+
   @doc "The Overview tab."
   def overview(assigns) do
     client = assigns.record
@@ -41,74 +89,81 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       assigns
       |> assign(:numbers, (numbers && numbers.ok? && numbers.result) || nil)
       |> assign(:facts, facts(client, assigns.context[:origin] || ""))
+      |> assign(:first_hour, DateTime.add(DateTime.utc_now(), -23, :hour))
+      |> assign(:does, does(client))
 
     ~H"""
-    <div class="flex flex-col gap-4" data-testid="hub-client-overview">
-      <div class="grid grid-cols-4 gap-3 max-[980px]:grid-cols-2">
-        <Components.stat_tile
-          label={gettext("Calls today")}
-          value={(@numbers && @numbers.calls) || "—"}
-          testid="hub-client-number-calls"
+    <div class="grid grid-cols-12 items-start gap-4" data-testid="hub-client-overview">
+      <Components.block
+        title={gettext("Who it is")}
+        sub={gettext("A client never has rights of its own. It acts as a person, with that account.")}
+        span={7}
+        testid="hub-client-facts"
+      >
+        <Components.facts rows={@facts} mono={[gettext("Connects to"), gettext("Key starts")]} />
+      </Components.block>
+      <Components.block
+        :if={@numbers}
+        title={gettext("Calls, last 24 hours")}
+        sub={gettext("Each bar is one hour.")}
+        span={5}
+        testid="hub-client-bars"
+      >
+        <Components.spark
+          bars={@numbers.bars}
+          from={Calendar.strftime(@first_hour, "%H:00")}
+          to={gettext("now")}
         />
-        <Components.stat_tile
-          label={gettext("Answered")}
-          value={(@numbers && @numbers.answered) || "—"}
-          tone={:ok}
-          testid="hub-client-number-answered"
-        />
-        <Components.stat_tile
-          label={gettext("Asked a person")}
-          value={(@numbers && @numbers.asked) || "—"}
-          tone={:warn}
-          testid="hub-client-number-asked"
-        />
-        <Components.stat_tile
-          label={gettext("Refused")}
-          value={(@numbers && @numbers.refused) || "—"}
-          tone={:bad}
-          testid="hub-client-number-refused"
-        />
-      </div>
-      <section :if={@numbers} class={[card(), "px-5 py-4"]}>
-        <div class="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-          {gettext("Calls of each hour, the last 24 hours")}
-        </div>
-        <div class="mt-2 flex h-10 items-end gap-0.5" aria-hidden="true">
-          <span
-            :for={bar <- @numbers.bars}
-            class="flex-1 rounded-[2px] bg-[#b9b6f2]"
-            style={"height: #{height(bar, @numbers.bars)}px"}
-          ></span>
-        </div>
-      </section>
-      <section class={[card(), "p-5"]} data-testid="hub-client-facts">
-        <Components.drawer_section title={gettext("What it is")}>
-          <Components.drawer_rows rows={@facts} mono={[gettext("Address"), gettext("Key starts")]} />
-        </Components.drawer_section>
-      </section>
+      </Components.block>
+      <Components.block
+        title={gettext("What the hub does for it")}
+        sub={gettext("The same for every client.")}
+      >
+        <Components.drawer_list items={@does} roomy />
+      </Components.block>
     </div>
     """
   end
 
-  defp height(0, _bars), do: 2
-
-  defp height(bar, bars) do
-    top = Enum.max(bars)
-    max(2, div(bar * 40, max(top, 1)))
+  defp does(client) do
+    [
+      %{
+        title: gettext("It sees only its group, filtered by its account"),
+        note:
+          gettext("The tools of \"{$group}\", fewer when the account lacks a permission",
+            group: client.group
+          ),
+        tone: :ok
+      },
+      %{
+        title: gettext("Every call is logged with its name"),
+        note: gettext("Kept 30 days, with inputs and answers"),
+        tone: :ok
+      },
+      %{
+        title: gettext("An outside action still asks a person"),
+        note: gettext("The default of the tool decides, not the client"),
+        tone: :warn
+      },
+      %{
+        title: gettext("Only a person can publish, answer a card or raise a level"),
+        note: gettext("A client can prepare these and ask"),
+        tone: :danger
+      }
+    ]
   end
 
   defp facts(client, origin) do
     [
+      {gettext("Acts as"), Cells.who(client)},
       {gettext("Kind"), Cells.kind_text(client)},
-      {gettext("State"), client |> Cells.state() |> Cells.state_text()},
+      {gettext("Connects to"), Facts.address(origin, client.group)},
       {gettext("Tool group"), client.group},
-      {gettext("Address"), Facts.address(origin, client.group)},
-      {gettext("It acts as"), Cells.who(client)},
       {gettext("Made by"), made_by(client)},
-      {gettext("Calls a minute, at most"), to_string(client.calls_a_minute)},
       {gettext("Made"), day(client.inserted_at)},
       {gettext("Ends"), day(client.ends_at)},
-      {gettext("Last used"), Cells.used_text(client)},
+      {gettext("Last seen"), Cells.used_text(client)},
+      {gettext("Calls a minute, at most"), to_string(client.calls_a_minute)},
       {gettext("Key starts"), (client.prefix && client.prefix <> "…") || "—"}
     ]
   end
