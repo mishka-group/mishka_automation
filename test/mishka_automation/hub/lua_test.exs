@@ -105,7 +105,7 @@ defmodule MishkaAutomation.Hub.LuaTest do
     script = ~s"""
     local _, a = hub.call("hub_test:project:create", {input = {name = "Outside"}})
     local _, b = hub.call("hub_test:project:update", {id = "#{project.id}", input = {name = "Changed"}})
-    return { a = a and a.reason, b = b and b.reason }
+    return { a = a and a.errors[1].code, b = b and b.errors[1].code }
     """
 
     content = lua_eval(writer(ctx, group: "content"), script)
@@ -157,8 +157,10 @@ defmodule MishkaAutomation.Hub.LuaTest do
     test "lua_docs lists only the tools a script may call without asking", ctx do
       policy(ctx, "hub_test:project:update", :never)
 
-      assert %{"status" => "ok", "guide" => guide, "tools" => tools} = lua_docs(writer(ctx))
+      assert %{"status" => "ok", "guide" => guide} = lua_docs(writer(ctx))
       assert guide =~ "hub.call"
+
+      assert %{"tools" => tools} = lua_docs(writer(ctx), "cms.hub_test.project")
       names = Enum.map(tools, & &1["name"])
 
       assert "hub_test:project:read" in names
@@ -181,7 +183,7 @@ defmodule MishkaAutomation.Hub.LuaTest do
       lua_eval(writer(ctx), ~s"""
       local read = hub.call("hub_test:project:read", {})
       local _, err = hub.call("hub_test:project:update", {id = "#{theirs.id}", input = {name = "Mine now"}})
-      return { count = #read.records, err = err.status }
+      return { count = #read.records, err = err.errors[1].code }
       """)
 
     assert %{"status" => "ok", "result" => %{"count" => 0, "err" => "failed"}} = answer

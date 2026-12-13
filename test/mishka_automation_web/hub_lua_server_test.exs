@@ -98,6 +98,46 @@ defmodule MishkaAutomationWeb.HubLuaServerTest do
            |> Enum.sort() == ["hub_test.my_projects", "hub_test:project:read", "lua_eval"]
   end
 
+  defp tool_call(key, name, input),
+    do:
+      key
+      |> mcp(rpc("tools/call", %{"name" => name, "arguments" => %{"input" => input}}))
+
+  defp answered(conn) do
+    %{"content" => [%{"text" => text} | _rest]} = result(conn)
+    Jason.decode!(text)
+  end
+
+  test "lua_docs searches the key's tools, a namespace calls one, and a revoked key runs nothing",
+       ctx do
+    assert %{"tools" => [_first | _rest] = found} =
+             ctx.key |> tool_call("lua_docs", %{"search" => "project"}) |> answered()
+
+    assert "cms.hub_test.project.read" in Enum.map(found, & &1["lua"])
+
+    script = "return #cms.hub_test.project.read{ fields = { \"name\" } }.records"
+
+    assert %{"status" => "ok", "result" => 0} =
+             ctx.key |> tool_call("lua_eval", %{"script" => script}) |> answered()
+
+    revoked =
+      ctx.key
+      |> Ash.Changeset.for_update(:revoke, %{why: "gone"}, authorize?: false, tenant: ctx.site.id)
+      |> Ash.update!()
+      |> Map.put(:__metadata__, ctx.key.__metadata__)
+
+    before = Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id) |> Enum.map(& &1.id)
+
+    for {name, input} <- [{"lua_eval", %{"script" => script}}, {"lua_docs", %{}}],
+        do: assert(tool_call(revoked, name, input).status == 401)
+
+    # A refused sign-in leaves its one refused row; nothing ran, so no tool's row.
+    assert HubCall
+           |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+           |> Enum.reject(&(&1.id in before))
+           |> Enum.all?(&(&1.outcome == :refused and &1.tool != "hub_test:project:read"))
+  end
+
   test "a site with Lua off lists neither code-mode tool", ctx do
     {:ok, _} = Settings.put(Script.enabled_key(), false, site_id: ctx.site.id)
 

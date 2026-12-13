@@ -4,22 +4,32 @@
 
 defmodule MishkaAutomation.Hub.Lua.Api do
   @moduledoc """
-  The one function a code-mode script of the MCP hub has (`MishkaAutomation.Hub.Lua`), under
-  `hub`:
+  What a code-mode script of the MCP hub (`MishkaAutomation.Hub.Lua`) may call: `hub.call` and
+  the namespaces under `cms` (ADR 0029).
 
-      local posts, err = hub.call("blog:blog_post:read", {})
-      if err then return nil, err end
-      return { drafts = #posts.records }
+      local posts = assert(cms.blog.blog_post.read({ limit = 5, fields = { "title", "slug" } }))
+      -- the same as hub.call("blog:blog_post:read", { limit = 5, fields = { "title", "slug" } })
 
-  `hub.call(name, arguments)` passes the door (`MishkaAutomation.Hub.Call.run/3`) as the script's
-  caller, so each call is counted, checked and logged as one `call_tool` would be. It answers
-  the tool's result as a table, or `nil` and an error table (`status` `refused` or `failed`,
-  `reason`, `message`) the script may read and go on.
+      local post, err = cms.blog.blog_post.create({ input = { title = "" } })
+      if not post then return err.errors[1].code end
+
+  `hub.call(name, arguments)` passes the door (`MishkaAutomation.Hub.Call.run/3`) as the
+  script's caller, so each call is counted, checked and logged as one `call_tool` would be. It
+  answers the tool's result as a table, or `nil` and the error table of
+  `MishkaAutomation.Hub.Error` (`class`, and `errors` each with its `code`, `fields` and
+  `message`), so `assert(...)` raises it and the script may read the code and go on.
+
+  `cms` is the caller's surface (`MishkaAutomation.Hub.Lua.Docs.surface/1`) as plain Lua tables,
+  set when the script starts (`install/3`): one table per namespace, and at each tool's path a
+  function that is `hub.call` with that tool's name, so it passes the same door. A tool the
+  caller may not call has no path (`cms.<its path>` is nil), and a namespace lists its tools with
+  `pairs`. Call a tool with a dot and one table of arguments (`cms.x.y.read({})` or
+  `cms.x.y.read{}`); a call with a colon or more than one argument raises.
 
   A tool that asks a person first stops the script there: the door opened the card, the call
-  raises, and every `hub.call` after it raises too, so a `pcall` cannot carry on writing. The
-  script's process remembers that it stopped (its own process dictionary; the process ends with
-  the script).
+  raises, and every call after it raises too, so a `pcall` cannot carry on writing. The script's
+  process remembers that it stopped (its own process dictionary; the process ends with the
+  script).
 
   Each call is told to the process that started the script (`{ref, :call, map}`), in order, so
   the answer says which ran even when the script was stopped by a limit.
@@ -28,7 +38,7 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   use Lua.API, scope: "hub"
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.Call
+  alias MishkaAutomation.Hub.{Call, Error}
   alias MishkaAutomation.Script
 
   @stopped {__MODULE__, :stopped}
@@ -40,6 +50,36 @@ defmodule MishkaAutomation.Hub.Lua.Api do
   deflua call(name, args), lua do
     called(name, args, lua, Process.get(@stopped, false))
   end
+
+  @doc """
+  Sets `cms` from the namespaces the script's starter handed it (`spaces` in
+  `MishkaAutomation.Script.given/1`'s `hub`), each tool a function that calls it through the door.
+  """
+  @impl Lua.API
+  def install(lua, _scope, _data) do
+    case Script.given(lua) do
+      %{hub: %{spaces: %{} = spaces}} -> Lua.set!(lua, [:cms], callable(spaces))
+      _none -> lua
+    end
+  end
+
+  defp callable(branch),
+    do:
+      Map.new(branch, fn
+        {key, %{} = deeper} -> {key, callable(deeper)}
+        {key, name} -> {key, fn args, lua -> path_called(name, args, lua) end}
+      end)
+
+  defp path_called(name, [], lua), do: called(name, nil, lua, Process.get(@stopped, false))
+  defp path_called(name, [args], lua), do: called(name, args, lua, Process.get(@stopped, false))
+
+  defp path_called(_name, _more, _lua),
+    do:
+      runtime_exception!(
+        gettext(
+          "Call a tool with a dot and one table of arguments: cms.blog.blog_post.read(\\{\\})."
+        )
+      )
 
   defp called(_name, _args, _lua, true),
     do: runtime_exception!(gettext("The script stopped: a call before asks a person first."))
@@ -73,20 +113,9 @@ defmodule MishkaAutomation.Hub.Lua.Api do
     runtime_exception!(gettext("A person decides first."))
   end
 
-  defp answered({:refused, {:invalid, sentence}}, lua),
-    do:
-      encoded([nil, %{"status" => "refused", "reason" => "invalid", "message" => sentence}], lua)
+  defp answered(not_run, lua), do: encoded([nil, Error.of(not_run)], lua)
 
-  defp answered({:refused, reason}, lua),
-    do: encoded([nil, %{"status" => "refused", "reason" => reason(reason)}], lua)
-
-  defp answered({:failed, message}, lua),
-    do: encoded([nil, %{"status" => "failed", "reason" => "failed", "message" => message}], lua)
-
-  defp encoded(values, lua) do
-    {refs, lua} = Enum.map_reduce(values, lua, &Lua.encode!(&2, &1))
-    {refs, lua}
-  end
+  defp encoded(values, lua), do: Enum.map_reduce(values, lua, &Lua.encode!(&2, &1))
 
   defp told(name, {:asked, %{call: call, card: card}}),
     do: %{"tool" => name, "status" => "asked", "call" => call, "card" => card}

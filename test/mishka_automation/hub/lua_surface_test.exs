@@ -1,0 +1,286 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.LuaSurfaceTest do
+  @moduledoc """
+  Code mode reads the caller's own catalogue (#202, ADR 0029): `lua_docs` in its three modes,
+  the namespaces under `cms` over `hub.call`, `fields` on a read, errors by code, a master's
+  `site`, and the sandbox's limits with the namespaces loaded. Written with the kit an
+  extension's suite uses (`MishkaAutomation.Test.HubLua`).
+  """
+  # The test's tools are plugins on global events, and the kept surfaces are the node's.
+  use MishkaAutomation.Test.Case, async: false
+  use MishkaAutomation.Test.HubToolCase
+
+  require Ash.Query
+
+  import MishkaAutomation.Test.HubLua
+
+  alias MishkaAutomation.Hub.Lua.Docs
+  alias MishkaAutomation.Hub.Rules
+  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubManyTools, HubOperations, HubTools}
+  alias MishkaAutomation.Test.HubLedger.Entry
+  alias MishkaAutomation.Tools
+  alias MishkaCmsCore.Agent.{Actions, Operation}
+  alias MishkaCmsCore.Settings
+  alias MishkaCmsCore.Test.Factory
+
+  @moduletag :capture_log
+  @read "hub_ledger:entry:read"
+  @create "hub_ledger:entry:create"
+
+  setup do
+    :ok = plug_in(Actions.event(), HubLedgerActions)
+    :ok = plug_in(Operation.event(), HubOperations)
+    :ok = plug_in("hub:tools", HubTools)
+    people = people!(["admin:dashboard:automation:*"])
+    {:ok, _} = StandIns.set_tool_policy(people.admin, people.site.id, Tools.of(@create), :alone)
+
+    for {site, title} <- [{people.site, "Mine"}, {people.other, "Theirs"}],
+        do: Ash.Seed.seed!(Entry, %{site_id: site.id, title: title, note: "for masters"})
+
+    Map.put(people, :user, Factory.create_user_with_permissions!([], site_id: people.site.id))
+  end
+
+  defp staff(ctx, opts \\ []),
+    do: caller(ctx.admin, ctx.site.id, Keyword.merge([group: "all", read_only: false], opts))
+
+  defp master(ctx), do: caller(ctx.master, ctx.site.id, group: "dev", read_only: false)
+  defp site_user(ctx), do: caller(ctx.user, ctx.site.id, group: "account")
+
+  defp rows(ctx, tool),
+    do:
+      HubCall
+      |> Ash.Query.filter(tool == ^tool)
+      |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.read!(authorize?: false, tenant: ctx.site.id)
+
+  describe "lua_docs" do
+    test "the index names the namespaces, their counts and the topics; a name reads one page",
+         ctx do
+      assert %{"status" => "ok", "count" => count, "topics" => topics, "namespaces" => spaces} =
+               lua_docs(staff(ctx))
+
+      assert "errors" in topics and "fields" in topics
+      assert %{"name" => "cms.hub_ledger", "tools" => ledger} = find(spaces, "cms.hub_ledger")
+      assert ledger >= 2 and count >= ledger
+
+      assert %{"namespaces" => [%{"name" => "cms.hub_ledger.entry"} | _rest]} =
+               lua_docs(staff(ctx), "cms.hub_ledger")
+
+      page = lua_docs(staff(ctx), "cms.hub_ledger.entry")
+      assert @read in docs_tools(page) and @create in docs_tools(page)
+
+      assert %{"lua" => "cms.hub_ledger.entry.read", "summary" => _summary} =
+               find(page["tools"], @read)
+
+      for name <- [@read, "cms.hub_ledger.entry.read"] do
+        assert %{"status" => "ok", "name" => @read, "arguments" => arguments} =
+                 lua_docs(staff(ctx), name)
+
+        assert "title" in get_in(arguments, ["properties", "fields", "items", "enum"])
+      end
+
+      assert %{"topic" => "sites", "text" => master_text} = lua_docs(master(ctx), "sites")
+      assert %{"topic" => "sites", "text" => staff_text} = lua_docs(staff(ctx), "sites")
+      assert master_text != staff_text
+
+      assert %{"status" => "refused", "reason" => "not_found", "message" => _hint} =
+               lua_docs(staff(ctx), "cms.nothing_here")
+    end
+
+    test "search ranks the caller's tools by their words, and costs no query once kept", ctx do
+      caller = staff(ctx)
+
+      assert %{"tools" => [%{"name" => "hub_ledger:entry:" <> _} | _]} =
+               lua_search(caller, "entry")
+
+      {answers, queried} =
+        queries(fn ->
+          [
+            lua_docs(caller),
+            lua_docs(caller, "cms.hub_ledger.entry"),
+            lua_search(caller, "entry")
+          ]
+        end)
+
+      assert Enum.all?(answers, &(&1["status"] == "ok"))
+      assert queried == []
+    end
+
+    test "name and search together are refused, nothing answered", ctx do
+      assert {:error, %Ash.Error.Invalid{}} =
+               MishkaAutomation.HubDoor
+               |> Ash.ActionInput.for_action(:lua_docs, %{name: "errors", search: "entry"},
+                 actor: ctx.admin,
+                 tenant: ctx.site.id,
+                 context: %{hub_caller: staff(ctx)}
+               )
+               |> Ash.run_action()
+    end
+
+    test "a site user reads only its own tools: staff tools are in no mode", ctx do
+      user = site_user(ctx)
+      assert %{"namespaces" => spaces} = lua_docs(user)
+      assert Enum.map(spaces, & &1["name"]) == ["cms.hub_test"]
+      assert ["hub_test.my_projects"] = docs_tools(lua_docs(user, "cms.hub_test"))
+
+      for tool <- [@read, @create], do: assert_hidden(user, tool)
+    end
+
+    test "a Never tool and a read-only key's change are in no mode and no namespace", ctx do
+      {:ok, _} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :never)
+      Docs.forget()
+
+      assert_hidden(staff(ctx), @create)
+      assert_hidden(staff(ctx, read_only: true, client_id: Ecto.UUID.generate()), @create)
+      assert @read in docs_tools(lua_docs(staff(ctx), "cms.hub_ledger.entry"))
+    end
+  end
+
+  describe "namespaces" do
+    test "a namespace call leaves the same call-log row as hub.call, and lists its tools", ctx do
+      answer =
+        lua_eval(staff(ctx), ~S"""
+        local a = cms.hub_ledger.entry.read{}
+        local b = hub.call("hub_ledger:entry:read", {})
+        local names = {}
+        for name in pairs(cms.hub_ledger.entry) do names[#names + 1] = name end
+        table.sort(names)
+        return { a = #a.records, b = #b.records, names = names }
+        """)
+
+      assert %{"status" => "ok", "result" => %{"a" => 1, "b" => 1, "names" => names}} = answer
+      assert "read" in names and "create" in names
+      assert ran(answer) == [@read, @read]
+
+      assert [one, two] = rows(ctx, @read)
+      assert {one.outcome, one.user_id, one.args} == {two.outcome, two.user_id, two.args}
+    end
+
+    test "a call with a colon or two tables raises", ctx do
+      for code <- [
+            "return cms.hub_ledger.entry:read{}",
+            "return cms.hub_ledger.entry.read({}, {})"
+          ],
+          do: assert(%{"status" => "failed", "reason" => "script"} = lua_eval(staff(ctx), code))
+    end
+
+    test "the caller's calls a minute hold: past them a namespace call answers slow_down", ctx do
+      lua_eval(staff(ctx, calls_a_minute: 2), ~S"""
+      cms.hub_ledger.entry.read{}
+      local _, err = cms.hub_ledger.entry.read{}
+      return err
+      """)
+      |> assert_error_code("slow_down")
+      |> then(&assert(&1["errors"] |> hd() |> Map.fetch!("wait_ms") > 0))
+    end
+  end
+
+  describe "fields" do
+    test "a read through a namespace answers the named fields and the id; a forbidden one is absent",
+         ctx do
+      script = ~S"""
+      local page = assert(cms.hub_ledger.entry.read{ fields = { "title", "note" } })
+      local keys = {}
+      for key in pairs(page.records[1]) do keys[#keys + 1] = key end
+      table.sort(keys)
+      return keys
+      """
+
+      assert %{"result" => ["id", "title"]} = lua_eval(staff(ctx), script)
+      assert %{"result" => ["id", "note", "title"]} = lua_eval(master(ctx), script)
+    end
+  end
+
+  describe "errors by code" do
+    test "each refusal answers nil and a table with its stable code", ctx do
+      say = fn caller, call -> lua_eval(caller, "local _, err = #{call}\nreturn err") end
+
+      say.(staff(ctx), ~S|hub.call("hub_ledger:nope:read", {})|)
+      |> assert_error_code("not_found")
+      |> then(&assert(&1["class"] == "not_found"))
+
+      say.(staff(ctx), ~S|cms.hub_ledger.entry.read{ fields = { "secret" } }|)
+      |> assert_error_code("invalid_input")
+      |> then(&assert(&1["class"] == "invalid"))
+
+      say.(staff(ctx), ~s|cms.hub_ledger.entry.read{ site = "#{ctx.other.id}" }|)
+      |> assert_error_code("site")
+      |> then(&assert(&1["errors"] |> hd() |> Map.fetch!("fields") == ["site"]))
+
+      {:ok, _rule} =
+        Rules.add(ctx.admin, ctx.site.id, %{tool: "hub_ledger:entry:touch", cap: :person})
+
+      say.(staff(ctx), ~S|hub.call("hub_ledger:entry:touch", { id = "x" })|)
+      |> assert_error_code("person")
+
+      say.(staff(ctx), ~S|cms.hub_ledger.entry.create{ input = { status = "draft" } }|)
+      |> assert_error_code("failed")
+      |> then(&assert(&1["class"] == "unknown"))
+    end
+
+    test "assert(...) raises a refusal, so the script fails there", ctx do
+      assert %{"status" => "failed", "reason" => "script", "calls" => [%{"status" => "refused"}]} =
+               lua_eval(staff(ctx), ~S|return assert(hub.call("hub_ledger:nope:read", {}))|)
+    end
+  end
+
+  describe "a master's site" do
+    test "a master names another site per call; the namespace reads that site", ctx do
+      answer =
+        lua_eval(master(ctx), ~s"""
+        local here = assert(cms.hub_ledger.entry.read{ fields = { "title" } })
+        local there = assert(cms.hub_ledger.entry.read{ fields = { "title" }, site = "#{ctx.other.id}" })
+        return { here = here.records[1].title, there = there.records[1].title }
+        """)
+
+      assert %{"status" => "ok", "result" => %{"here" => "Mine", "there" => "Theirs"}} = answer
+    end
+
+    test "a site admin reads only its own site's records", ctx do
+      assert %{"result" => ["Mine"]} =
+               lua_eval(staff(ctx), ~S"""
+               local titles = {}
+               for _, record in ipairs(cms.hub_ledger.entry.read{}.records) do titles[#titles + 1] = record.title end
+               return titles
+               """)
+    end
+  end
+
+  describe "the limits with two thousand tools loaded" do
+    setup do
+      :ok = plug_in("hub:tools", HubManyTools)
+      Docs.forget()
+      :ok
+    end
+
+    test "every tool has its namespace; time, memory and nesting still stop a script", ctx do
+      {:ok, _} = Settings.put("automation.scripts.max_ms", 1_000, site_id: ctx.site.id)
+
+      assert %{"status" => "ok", "result" => 2_000} =
+               lua_eval(staff(ctx), ~S"""
+               local n = 0
+               for _ in pairs(cms.hub_many.entry) do n = n + 1 end
+               return n
+               """)
+
+      assert %{"status" => "failed", "reason" => "time"} =
+               lua_eval(staff(ctx), "while true do end")
+
+      assert %{"status" => "failed", "reason" => "memory"} =
+               lua_eval(staff(ctx), "return string.rep('x', 64 * 1024 * 1024)")
+
+      assert %{"status" => "failed", "reason" => "script"} =
+               lua_eval(staff(ctx), ~S"""
+               local function deeper(n) return 1 + deeper(n + 1) end
+               return deeper(1)
+               """)
+    end
+  end
+
+  defp find(entries, name), do: Enum.find(entries, &(&1["name"] == name))
+end

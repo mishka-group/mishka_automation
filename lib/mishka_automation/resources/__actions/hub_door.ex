@@ -29,8 +29,9 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Open, Tool}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, DoorInput, Group, Open, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
+  alias MishkaAutomation.Hub.Lua.Docs
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.Hub.Strict.Refused
 
@@ -90,19 +91,33 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
 
   defp answer(:status, caller, %{call: call_id}), do: caller |> Call.status(call_id) |> said()
 
-  defp answer(:lua_docs, caller, %{name: name}) when is_binary(name) and name != "" do
-    case Enum.find(CodeMode.tools(caller), &(&1.name == name)) do
-      %Tool{} = tool -> Map.merge(%{"status" => "ok"}, described(tool))
-      nil -> refused(:not_found)
+  defp answer(:lua_docs, caller, arguments) do
+    asked =
+      for {key, value} <- arguments,
+          key in [:name, :search],
+          value != nil,
+          into: %{},
+          do: {key, value}
+
+    case DoorInput.check(:lua_docs, asked) do
+      :ok -> caller |> Docs.answer(asked[:name], asked[:search]) |> documented()
+      {:error, _kind, sentence} -> Refused.exception(sentence: sentence)
     end
   end
 
-  defp answer(:lua_docs, caller, _arguments) do
-    %{guide: guide, tools: tools} = CodeMode.docs(caller)
-    %{"status" => "ok", "guide" => guide, "tools" => Enum.map(tools, &listed/1)}
-  end
-
   defp answer(:lua_eval, caller, %{script: script}), do: caller |> CodeMode.eval(script) |> ran()
+
+  defp documented({:refused, :not_found}),
+    do: %{
+      "status" => "refused",
+      "reason" => "not_found",
+      "message" =>
+        gettext(
+          "No tool, namespace or topic of this name is open to you here. Call lua_docs with no argument for the index, or with search."
+        )
+    }
+
+  defp documented(answer), do: answer
 
   defp listed(tool),
     do: %{"name" => tool.name, "summary" => tool.summary, "risk" => to_string(tool.risk)}
@@ -223,8 +238,9 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp refused(reason), do: %{"status" => "refused", "reason" => to_string(reason)}
 
   # A tool not found here: where the caller's tools are, by how its group lists them.
-  defp hinted(%{"reason" => "not_found"} = answer, caller),
-    do: Map.put(answer, "message", not_found(listing(caller)))
+  defp hinted(%{"reason" => "not_found"} = answer, caller)
+       when not is_map_key(answer, "message"),
+       do: Map.put(answer, "message", not_found(listing(caller)))
 
   defp hinted(answer, _caller), do: answer
 

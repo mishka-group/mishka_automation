@@ -15,7 +15,7 @@ defmodule MishkaAutomation.HubDoor do
     * `call_tool(name, arguments)`: runs it through the door (`MishkaAutomation.Hub.Call.run/3`);
     * `decision_status(call)`: how a call that asked a person first stands; approved, it runs now
       (`MishkaAutomation.Hub.Call.status/2`);
-    * `lua_docs(name)` and `lua_eval(script)`: code mode (#184, `MishkaAutomation.Hub.Lua`): one
+    * `lua_docs(name or search)` and `lua_eval(script)`: code mode (#184, `MishkaAutomation.Hub.Lua`): one
       Lua script calls several tools in one round trip, each through the door.
 
   Each action only reads the `MishkaAutomation.Hub.Caller` the server put in its context
@@ -60,17 +60,21 @@ defmodule MishkaAutomation.HubDoor do
     end
 
     action :lua_docs, :map do
-      description "Code mode: how to write one Lua script that calls several tools at once, and the tools a script may call here (those that run without asking a person). With a name, that tool's arguments as a JSON schema."
+      description "Code mode: how to write one Lua script that calls several tools at once. With no argument, an index: the namespaces under cms with their counts, and the topics. With name, one namespace (cms.blog), one tool by its name or namespace with its arguments, or one topic (filters, pagination, fields, errors, sites). With search, the tools that match the words. Lists only the tools a script may call here (those that run without asking a person)."
 
       argument :name, :string,
         allow_nil?: true,
-        description: "A tool's name, for its arguments; empty for the guide and the list."
+        description: "A namespace, a tool or a topic to read; empty for the index."
+
+      argument :search, :string,
+        allow_nil?: true,
+        description: "Words to find tools by; send name or search, not both."
 
       run {Door, op: :lua_docs}
     end
 
     action :lua_eval, :map do
-      description "Code mode: runs one Lua script as you, on this site, within the site's time and memory limits. Inside it, hub.call(name, arguments) calls a tool as call_tool does. Answers status ok with the script's result and every call it made, asked with a call id when a tool asks a person first (the script stops there), or failed with the reason."
+      description "Code mode: runs one Lua script as you, on this site, within the site's time and memory limits. Inside it, cms.<namespace>.<tool>(arguments) or hub.call(name, arguments) calls a tool as call_tool does; a call that did not run answers nil and an error table with a code. Answers status ok with the script's result and every call it made, asked with a call id when a tool asks a person first (the script stops there), or failed with the reason."
       argument :script, :string, allow_nil?: false
       run {Door, op: :lua_eval}
     end

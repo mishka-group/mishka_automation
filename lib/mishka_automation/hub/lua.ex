@@ -9,17 +9,20 @@ defmodule MishkaAutomation.Hub.Lua do
   `MishkaAutomation.HubDoor`).
 
       Hub.Lua.eval(caller, ~S'''
-      local a = hub.call("blog:blog_post:read", {})
-      local b = hub.call("document:page:read", {})
-      return { posts = #a.records, pages = #b.records }
+      local posts = assert(cms.blog.blog_post.read({ limit = 5, fields = { "title" } }))
+      local pages, err = cms.document.page.read({})
+      if not pages then return err.errors[1].code end
+      return { posts = #posts.records, pages = #pages.records }
       ''')
       #=> {:ok, %{result: %{"posts" => 3, "pages" => 8}, log: [], calls: [%{"tool" => …, "status" => "ok"}, …]}}
 
   The script runs in the sandbox every Automation script runs in (`MishkaAutomation.Script.run/2`,
   ADR 0013): its own process, the site's time and memory limits, 200 nested calls, no `os`, `io`,
   `load` or `require`. What differs is its surface: no Automation action and no
-  `"automation:script_api"` module, only `hub.call(name, arguments)`
-  (`MishkaAutomation.Hub.Lua.Api`), and each of those calls passes the door
+  `"automation:script_api"` module, only `hub.call(name, arguments)` and the namespaces under
+  `cms` that call it by a tool's path (`cms.blog.blog_post.read(arguments)`, built from the
+  caller's surface, `MishkaAutomation.Hub.Lua.Docs.surface/1`; both in
+  `MishkaAutomation.Hub.Lua.Api`), and each of those calls passes the door
   (`MishkaAutomation.Hub.Call.run/3`) as the script's caller, so its calls a minute, the
   catalogue, Never, the checks, Ask first, the action's own policies, the caller's site and the
   call log hold for every one, as they do for `call_tool`.
@@ -36,8 +39,13 @@ defmodule MishkaAutomation.Hub.Lua do
   Every answer names the inner calls in order (`calls`: `tool`, `status` and, when refused, its
   `reason`), also when a limit stopped the script part way.
 
+  A call that did not run answers `nil` and the error table of `MishkaAutomation.Hub.Error`
+  (`class`, and `errors` each with a stable `code`, its `fields` and a `message`), so
+  `assert(...)` raises it and a script may branch on `err.errors[1].code`.
+
   `tools/1` is what a script may call: the caller's tools (`MishkaAutomation.Hub.Catalog.for/2`)
-  that run without asking; `lua_docs` lists only those.
+  that run without asking; `lua_docs` (`MishkaAutomation.Hub.Lua.Docs`) and the namespaces name
+  only those, and `hub.call` still reaches a tool that asks first, which stops the script.
 
   ## Telemetry
 
@@ -47,9 +55,8 @@ defmodule MishkaAutomation.Hub.Lua do
   is also its own `MishkaAutomation.Hub.Call.event/0` span.
   """
 
-  use Gettext, backend: MishkaCmsCore.Gettext
-
   alias MishkaAutomation.Hub.{Call, Caller, Catalog, Rules, Tool}
+  alias MishkaAutomation.Hub.Lua.Docs
   alias MishkaAutomation.Script
 
   @event [:mishka_cms, :automation_hub, :lua]
@@ -112,7 +119,9 @@ defmodule MishkaAutomation.Hub.Lua do
           actor: caller.user,
           manifest: surface(),
           apis: [MishkaAutomation.Hub.Lua.Api],
-          given: %{hub: %{caller: caller, to: self(), ref: ref}}
+          given: %{
+            hub: %{caller: caller, to: self(), ref: ref, spaces: Docs.surface(caller).spaces}
+          }
         )
 
       calls = drained(ref, [])
@@ -172,23 +181,4 @@ defmodule MishkaAutomation.Hub.Lua do
         surface
     end
   end
-
-  @doc """
-  What `lua_docs` answers for `caller`: how a script calls a tool, and the tools it may call
-  (`tools/1`), each by name, risk and summary.
-  """
-  @spec docs(Caller.t()) :: %{guide: String.t(), tools: [Tool.t()]}
-  def docs(%Caller{} = caller), do: %{guide: guide(), tools: tools(caller)}
-
-  defp guide,
-    do:
-      gettext("""
-      Write one Lua script; it runs as you, on this site, within the site's time and memory limits.
-      Call a tool with hub.call(name, arguments): arguments is a table, as call_tool takes them.
-      It answers the tool's result as a table, or nil and an error table (status refused or failed, reason, message).
-      A read answers records and more (true when there are more); limit and offset page it, filter and sort narrow it, result_type "count" counts.
-      A tool that asks a person first stops the script there: the answer is asked, with the call id for decision_status, and the calls before it.
-      print(...) lines come back in log. Return a value to answer it.
-      There is no os, io, load or require. lua_docs with a name gives one tool's arguments.
-      """)
 end

@@ -304,7 +304,9 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
         {"call_tool", %{"input" => %{"arguments" => %{}}}, "input.name is missing.", "value"},
         {"lua_eval", %{"input" => %{"script" => String.duplicate("x", 20_001)}},
          "input.script is at most 20000 letters.", "long"},
-        {"lua_docs", %{"input" => %{"name" => 5}}, "input.name is text.", "value"}
+        {"lua_docs", %{"input" => %{"name" => 5}}, "input.name is text.", "value"},
+        {"lua_docs", %{"input" => %{"name" => "errors", "search" => "entry"}},
+         "Send name or search, not both: search finds names, name reads one.", "value"}
       ]
 
       for {name, arguments, said, _kind} <- refusals do
@@ -322,7 +324,7 @@ defmodule MishkaAutomationWeb.HubStrictDoorTest do
                  {name, :refused, "invalid", said, kind}
                end)
 
-      assert {:ok, %{calls: 8, refused: 8}} = Numbers.of(ctx.site.id)
+      assert {:ok, %{calls: 9, refused: 9}} = Numbers.of(ctx.site.id)
     end
 
     @tag :capture_log

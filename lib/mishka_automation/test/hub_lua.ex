@@ -80,9 +80,68 @@ defmodule MishkaAutomation.Test.HubLua do
   @spec lua_eval(Caller.t(), String.t()) :: map()
   def lua_eval(%Caller{} = caller, code), do: door(caller, :lua_eval, %{script: code})
 
-  @doc "What `lua_docs` answers `caller`: the guide and the tools a script may call, or one tool."
+  @doc """
+  What `lua_docs` answers `caller` (`MishkaAutomation.Hub.Lua.Docs`): with no `name`, the index;
+  with a `name`, one namespace (`"cms.shop"`), one tool by its name or namespace, or one topic.
+  """
   @spec lua_docs(Caller.t(), String.t() | nil) :: map()
   def lua_docs(%Caller{} = caller, name \\ nil), do: door(caller, :lua_docs, %{name: name})
+
+  @doc "What `lua_docs` with `search` answers `caller`: the tools that match the words, the best first."
+  @spec lua_search(Caller.t(), String.t()) :: map()
+  def lua_search(%Caller{} = caller, text), do: door(caller, :lua_docs, %{search: text})
+
+  @doc "The names of the tools a `lua_docs` answer lists (a namespace's, a search's, or the one tool's)."
+  @spec docs_tools(map()) :: [String.t()]
+  def docs_tools(%{"tools" => tools}), do: Enum.map(tools, & &1["name"])
+  def docs_tools(%{"name" => name, "arguments" => _arguments}), do: [name]
+  def docs_tools(_answer), do: []
+
+  @doc """
+  Asserts `tool` is out of `caller`'s code mode: in none of the docs modes (the index's
+  namespaces, its own namespace's page, a search by its words, its own page) and absent from
+  `cms` in a script, so a script that names its path finds nil. Answers the caller.
+  """
+  @spec assert_hidden(Caller.t(), String.t()) :: Caller.t()
+  def assert_hidden(%Caller{} = caller, tool) do
+    path = MishkaAutomation.Hub.Lua.Docs.path(tool)
+    space = path |> String.split(".") |> Enum.drop(-1) |> Enum.join(".")
+    words = tool |> String.split([":", ".", "_"]) |> Enum.join(" ")
+
+    refute tool in docs_tools(lua_docs(caller, space)), "#{tool} is listed in #{space}"
+    refute tool in docs_tools(lua_search(caller, words)), "a search finds #{tool}"
+    assert %{"status" => "refused", "reason" => "not_found"} = lua_docs(caller, tool)
+    assert %{"status" => "refused", "reason" => "not_found"} = lua_docs(caller, path)
+
+    assert %{"status" => "ok", "result" => true} =
+             lua_eval(caller, "return #{lookup(path)} == nil"),
+           "a script finds #{path}"
+
+    caller
+  end
+
+  # `cms.a.b` read one key at a time, so a missing namespace answers nil rather than raising.
+  defp lookup(path) do
+    [root | keys] = String.split(path, ".")
+    Enum.reduce(keys, root, fn key, read -> "(#{read} or {})[#{inspect(key)}]" end)
+  end
+
+  @doc """
+  Asserts a script's answer returned an error table (`MishkaAutomation.Hub.Error`) whose first
+  error has `code`, as `return err` hands it back; answers the table.
+  """
+  @spec assert_error_code(map(), String.t()) :: map()
+  def assert_error_code(answer, code) do
+    assert %{
+             "status" => "ok",
+             "result" => %{"class" => _class, "errors" => [first | _rest]} = err
+           } =
+             answer,
+           "the script returned no error table: #{inspect(answer)}"
+
+    assert first["code"] == code, "the error's code is #{first["code"]}, not #{code}"
+    err
+  end
 
   @doc "The names of the tools the script called that ran, in order."
   @spec ran(map()) :: [String.t()]

@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Hub.DoorInput do
   | `describe_tool` | `name` (required): up to #{200} letters |
   | `call_tool` | `name` (required): up to #{200} letters; `arguments`: an object, at most #{1024} KiB and #{32} levels deep |
   | `decision_status` | `call` (required): the call's id |
-  | `lua_docs` | `name`: up to #{200} letters |
+  | `lua_docs` | `name` or `search`, not both: each up to #{200} letters |
   | `lua_eval` | `script` (required): up to #{20_000} letters, as a Lua step's |
 
   A signed-in agent sends them under `"input"`, as Ash AI's schema shows (`arranged/3`, Ash AI's
@@ -68,10 +68,35 @@ defmodule MishkaAutomation.Hub.DoorInput do
   defmodule LuaDocs do
     @moduledoc "The arguments of `lua_docs`, see `MishkaAutomation.Hub.DoorInput`."
     use GuardedStruct
+    use Gettext, backend: MishkaCmsCore.Gettext
+    import MishkaCmsCore.Localized, only: [plain: 3]
 
-    guardedstruct authorized_fields: true do
+    guardedstruct authorized_fields: true, main_validator: {__MODULE__, :one_mode} do
       field :name, String.t(), derives: "validate(optional=[string, max_len=200])"
+      field :search, String.t(), derives: "validate(optional=[string, max_len=200])"
     end
+
+    @doc false
+    def one_mode(%{name: name, search: search})
+        when is_binary(name) and name != "" and is_binary(search) and search != "",
+        do:
+          {:error,
+           [
+             %{
+               field: :search,
+               action: :validator,
+               message:
+                 plain(
+                   "default",
+                   gettext_noop(
+                     "Send name or search, not both: search finds names, name reads one."
+                   ),
+                   []
+                 )
+             }
+           ]}
+
+    def one_mode(attrs), do: {:ok, attrs}
   end
 
   defmodule LuaEval do
