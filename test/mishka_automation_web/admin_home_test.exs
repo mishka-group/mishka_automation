@@ -130,7 +130,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
              %{key: "automation.library", parent: "automation"},
              %{
                key: "automation.hub",
-               parent: "automation.library",
+               parent: "automation",
                path: "/admin/dashboard/automation/hub"
              },
              %{key: "automation.hub.client", nav: false, mark: "automation.hub"},
