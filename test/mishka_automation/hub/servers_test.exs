@@ -168,6 +168,60 @@ defmodule MishkaAutomation.Hub.ServersTest do
     end
   end
 
+  describe "what it lists and answers is checked" do
+    test "a tool that does not build is left out of the read, logged once, the others kept",
+         ctx do
+      deep =
+        Enum.reduce(1..20, %{"type" => "string"}, fn _level, inner -> %{"items" => inner} end)
+
+      OutsideServer.set!(ctx.outside, :tools, [
+        OutsideServer.tool("list_issues", read: true),
+        %{"name" => String.duplicate("n", 129), "inputSchema" => %{"type" => "object"}},
+        %{
+          "name" => "too_deep",
+          "inputSchema" => %{"type" => "object", "properties" => %{"a" => deep}}
+        },
+        %{"name" => "wrong_title", "title" => %{"x" => 1}, "inputSchema" => %{"type" => "object"}}
+      ])
+
+      log =
+        capture_log(fn ->
+          server = read!(ctx, add!(ctx))
+          assert [%{"name" => "list_issues"}] = server.tools
+        end)
+
+      assert log |> String.split("outside server issues refused") |> length() == 2
+      assert log =~ "3 of its tools were left out"
+      assert log =~ "too_deep: inputSchema is too big"
+      assert log =~ "wrong_title: title is text."
+    end
+
+    test "a kept tool keeps the fields the hub does not read, as they came" do
+      tool = %{
+        "name" => "list_issues",
+        "inputSchema" => %{"type" => "object"},
+        "execution" => %{"taskSupport" => "optional"},
+        "icons" => [%{"src" => "https://example.com/i.png"}]
+      }
+
+      assert {[^tool], [why]} = MishkaAutomation.Hub.Servers.Definition.split([tool, "not a map"])
+      assert why =~ "tool is a JSON object."
+    end
+
+    test "structured data over its bounds is left out with a line that says so" do
+      server = %{shorten_after: 1000, prefix: "issues", name: "Issues"}
+      deep = Enum.reduce(1..40, 1, fn _level, inner -> %{"a" => inner} end)
+
+      assert %{"answer" => %{"data" => %{"a" => %{"a" => 1}}}} =
+               Servers.shaped(%{content: [], structured_content: %{"a" => %{"a" => 1}}}, server)
+
+      assert %{"answer" => %{"data" => said}} =
+               Servers.shaped(%{content: [], structured_content: deep}, server)
+
+      assert said =~ "structured data was left out"
+    end
+  end
+
   describe "calling through the door" do
     setup ctx do
       server = ctx |> add!() |> then(&read!(ctx, &1))

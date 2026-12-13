@@ -25,7 +25,12 @@ defmodule MishkaAutomation.Hub.Servers do
           config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]
 
     * **Limits.** Calls a minute per caller and server, a time to give up, an answer of at most
-      4 MiB, shortened to the server's `shorten_after` tokens for the model.
+      4 MiB, shortened to the server's `shorten_after` tokens for the model; its structured
+      data only when it is at most 1024 KiB and 32 levels deep, else a line that says it was
+      left out.
+    * **What it lists is checked.** Each tool a read lists builds as
+      `MishkaAutomation.Hub.Servers.Definition` (a name of 1 to 128 letters, an input schema of
+      at most 64 KiB and 16 levels…) or is left out, and the read logs once how many and why.
     * **The circuit breaker.** A call or a check that fails counts one more failure in a row
       (`:note_failure`, atomic); at `stop_after` the server is `unreachable` and every call
       answers at once that it is off, until `try_again_after` has passed. The `:check` job asks
@@ -56,7 +61,8 @@ defmodule MishkaAutomation.Hub.Servers do
   require Logger
 
   alias MishkaAutomation.{Events, HubServer, HubSignIn, Tools}
-  alias MishkaAutomation.Hub.{Caller, ServerAuth, ServerKind, Tool}
+  alias MishkaAutomation.Hub.{Caller, ServerAuth, ServerKind, Strict, Tool}
+  alias MishkaAutomation.Hub.Servers.Definition
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaInstaller.Event.Hook
 
@@ -357,9 +363,31 @@ defmodule MishkaAutomation.Hub.Servers do
 
       with {:ok, kind} <- kind_of(server),
            {:ok, tools, facts} <- kind.module.tools(server, signed(server, user)) do
-        {:ok, %{tools: tools, protocol_version: facts[:protocol_version], ms: ms(started)}}
+        kept = kept_tools(server, tools)
+        {:ok, %{tools: kept, protocol_version: facts[:protocol_version], ms: ms(started)}}
       end
     end)
+  end
+
+  # What an outside server lists is input from outside: a tool that does not build is left out,
+  # logged once a read (`MishkaAutomation.Hub.Servers.Definition`).
+  defp kept_tools(server, tools) do
+    case Definition.split(tools) do
+      {kept, []} ->
+        kept
+
+      {kept, left} ->
+        sentence =
+          plain(
+            "default",
+            gettext_noop("{$count} of its tools were left out. {$why}"),
+            count: Integer.to_string(length(left)),
+            why: left |> Enum.take(5) |> Enum.join(" ")
+          )
+
+        Strict.warn("outside server #{server.prefix}", sentence, %{site_id: server.site_id})
+        kept
+    end
   end
 
   @doc """
@@ -519,8 +547,14 @@ defmodule MishkaAutomation.Hub.Servers do
 
     data =
       case result[:structured_content] do
-        nil -> nil
-        value -> value |> Jason.encode!() |> shortened(limit) |> decoded()
+        nil ->
+          nil
+
+        value ->
+          case Strict.within?(value, :tool_input) do
+            true -> value |> Jason.encode!() |> shortened(limit) |> decoded()
+            false -> left_out()
+          end
       end
 
     %{
@@ -541,6 +575,17 @@ defmodule MishkaAutomation.Hub.Servers do
         )
     }
   end
+
+  defp left_out,
+    do:
+      plain(
+        "default",
+        gettext_noop(
+          "[its structured data was left out: it is over {$kib} KiB or {$levels} levels deep]"
+        ),
+        kib: "1024",
+        levels: "32"
+      )
 
   defp block_text(%{"type" => "text", "text" => text}) when is_binary(text), do: text
 
