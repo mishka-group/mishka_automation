@@ -220,6 +220,52 @@ defmodule MishkaAutomationWeb.HubServerTest do
     end
   end
 
+  test "every refused key gets the very same answer, so none tells which keys exist", ctx do
+    other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
+    cache_site(other)
+    :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+    person =
+      create_user_with_permissions!([@area, "admin:dashboard:automation:hub:keys"],
+        site_id: other.id
+      )
+
+    revoked = key!(ctx.staff, ctx.site, "dev")
+
+    revoked
+    |> Ash.Changeset.for_update(:revoke, %{why: "gone"}, actor: ctx.staff, tenant: ctx.site.id)
+    |> Ash.update!()
+
+    ended = key!(ctx.staff, ctx.site, "dev")
+    Ash.Seed.update!(ended, %{ends_at: DateTime.add(DateTime.utc_now(), -1, :second)})
+
+    tokens = [
+      "mhub_" <> String.duplicate("A", 43),
+      "mhub_short",
+      "not-a-key",
+      "a.b.c",
+      revoked.__metadata__.token,
+      ended.__metadata__.token,
+      key!(person, other, "dev").__metadata__.token,
+      key!(ctx.staff, ctx.site, "read").__metadata__.token
+    ]
+
+    answers =
+      for token <- tokens do
+        conn =
+          mcp(
+            nil,
+            "/mcp/dev",
+            rpc("tools/list"),
+            put_req_header(build_conn_for_host(), "authorization", "Bearer " <> token)
+          )
+
+        {conn.status, get_resp_header(conn, "www-authenticate"), conn.resp_body}
+      end
+
+    assert [{401, [_challenge], _body}] = Enum.uniq(answers)
+  end
+
   test "a key of another site is 401 on this site's address" do
     other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
     cache_site(other)
