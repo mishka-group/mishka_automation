@@ -83,7 +83,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           tools: non_neg_integer(),
           sources: [%{name: String.t(), tools: pos_integer()}],
           tokens: pos_integer(),
-          share: non_neg_integer()
+          share: non_neg_integer(),
+          off?: boolean()
         }
 
   @typedoc "One server behind the hub: an installed application and its tools."
@@ -128,7 +129,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
            tools
            |> servers(site_id)
            |> Enum.map(&numbered(&1, Map.get(by_server, &1.key))),
-         groups: groups(offered ++ outside_tools, listed),
+         groups: groups(offered ++ outside_tools, listed, site_id),
          findable: listed |> Map.get("all", []) |> Enum.count(&(&1.risk == :read)),
          agent:
            Agent.of(site_id, Enum.filter(tools, &Catalog.app_on?(&1.app, site_id)) ++ outside_all),
@@ -291,11 +292,16 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   `tools` and `sources` count the tools of `tools` it holds (`Catalog.held/2`): the tools the site
   offers, as the MCP's own page counts them (`MishkaAutomation.Hub.Page.McpPage`). Its cost is of
   what a person would be handed, `listed` by group key (`Catalog.for_each/2`), the held tools for
-  a group `listed` does not name.
+  a group `listed` does not name. `off?` says whether `site_id` (nil: All sites' own value) turned
+  it off (`MishkaAutomation.Hub.Settings.group_off?/2`, ADR 0028): it is still listed, so it can be
+  turned on again.
   """
-  @spec groups([MishkaAutomation.Hub.Tool.t()], %{String.t() => [MishkaAutomation.Hub.Tool.t()]}) ::
-          [group()]
-  def groups(tools \\ Catalog.tools(), listed \\ %{}) do
+  @spec groups(
+          [MishkaAutomation.Hub.Tool.t()],
+          %{String.t() => [MishkaAutomation.Hub.Tool.t()]},
+          String.t() | nil
+        ) :: [group()]
+  def groups(tools \\ Catalog.tools(), listed \\ %{}, site_id \\ nil) do
     door = door_bytes()
 
     for %Group{} = group <- Catalog.groups() do
@@ -312,7 +318,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         tools: length(held),
         sources: sources(held),
         tokens: tokens,
-        share: min(100, div(tokens * 100, @context))
+        share: min(100, div(tokens * 100, @context)),
+        off?: MishkaAutomation.Hub.Settings.group_off?(group.key, site_id)
       }
     end
   end

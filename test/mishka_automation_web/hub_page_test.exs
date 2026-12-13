@@ -153,7 +153,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
         assert has_element?(
                  view,
-                 "[data-testid=hub-group-read][href$='/automation/hub/mcps/read']"
+                 "[data-testid=hub-group-read] [data-testid=hub-group-open][href$='/automation/hub/mcps/read']"
                )
 
         assert has_element?(view, "[data-testid=hub-section-automation\\.hub\\.tryout]")
@@ -582,7 +582,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
       {:error, {:live_redirect, %{to: to}}} =
-        view |> element("[data-testid=hub-group-read]") |> render_click()
+        view
+        |> element("[data-testid=hub-group-read] [data-testid=hub-group-open]")
+        |> render_click()
 
       assert to =~ "/automation/hub/mcps/read"
     end

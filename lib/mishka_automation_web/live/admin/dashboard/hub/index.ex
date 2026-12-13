@@ -41,6 +41,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     * A built-in MCP's card opens its page (`Hub.Mcp`). New MCP (the hub's manage area, in the
       head and above the MCPs) opens a window with the MCP's form; once made, its page opens.
       A "Made here" row's Pause pauses it with Undo, Resume resumes it, Remove asks why first.
+    * A built-in MCP's Turn off (the hub's manage area) asks first, naming the live keys and
+      sign-ins that wait; its card then stays, muted and Off, with Turn on (#198, ADR 0028). It
+      is never deleted: it is code. A master on All sites turns it off or on for every site that
+      does not set its own.
     * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
     * The servers' All / Inside / Outside are in the address (`servers=out`), and so are the
       Clients card's Connected now / All (`clients=all`): the card shows four clients of its tab,
@@ -55,7 +59,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   call slides into its table, and the numbers are read again once for a burst of changes. The
   Live button of the head holds them. A tool turned off or set to Never on the site reads the
   counts again too, and a master's closing or opening of sites to MCPs without sign-in reads the
-  "Made here" rows again, so an open MCP on a closed site says "Closed by a master".
+  "Made here" rows again, so an open MCP on a closed site says "Closed by a master". A built-in MCP
+  turned off or on, on this page or another, reads the facts again, so every open hub page draws
+  its card at once.
 
   When the page's facts cannot be read, each section drawn only from them (the address card, Tool
   groups, Servers behind the hub, the workflows and Try it) says so with Try again, which reads
@@ -214,7 +220,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     |> Panel.read(:mcp_numbers, fn -> built_in_numbers(user.site_id) end)
   end
 
-  # The built-in MCPs' people and calls today: two reads for them all, none on All sites.
+  # The built-in MCPs' people and calls today: two reads for them all, none on All sites, where
+  # the cards ask to pick a site.
   defp built_in_numbers(site_id),
     do: Numbers.by_group(site_id, Enum.map(Catalog.groups(), & &1.key))
 
@@ -265,6 +272,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {_done, new_socket} = Actions.remove_mcp(socket, id, params["reason"])
     {:noreply, new_socket}
   end
+
+  def handle_event("hub_group_ask_off", %{"key" => _key} = params, socket),
+    do: {:noreply, Actions.ask_group_off(socket, params)}
+
+  def handle_event("hub_group_off", %{"key" => key}, socket) when is_binary(key),
+    do: {:noreply, Actions.switch_group(socket, key, true)}
+
+  def handle_event("hub_group_on", %{"key" => _key} = params, socket),
+    do: {:noreply, Actions.group_on(socket, params)}
 
   def handle_event("hub_rule_new", _params, socket) do
     new_socket =
@@ -475,6 +491,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &read_soon/1)}
 
   def handle_info({:automation_settings, _site_id, "automation.tools." <> _key}, socket),
+    do: {:noreply, LivePage.soon(socket, &read_facts/1)}
+
+  def handle_info({:automation_settings, _site_id, "automation.hub.group_off." <> _key}, socket),
     do: {:noreply, LivePage.soon(socket, &read_facts/1)}
 
   # A master closed or opened sites to MCPs without sign-in: the rows of open MCPs say so at once.

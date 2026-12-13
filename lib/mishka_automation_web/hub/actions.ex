@@ -19,6 +19,13 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   it ends, before `remove_mcp/3` removes it for good (the page's `hub_mcp_remove`). The page hears
   the change on `MishkaAutomation.Topics.hub_mcps/1`.
 
+  A built-in MCP (#198, ADR 0028), from its card on the hub page (with the card's `"key"`) and from
+  its own page's head (its `view`): `ask_group_off/2` asks before it is turned off, saying how many
+  live keys and sign-ins of the site wait (the page's `hub_group_off`), `group_on/2` turns it on at
+  once, and `switch_group/3` does either through `MishkaAutomation.switch_hub_group/3`. It is
+  never deleted: it is code, and would be back after a restart. The page hears the change on the
+  settings topics (`{:automation_settings, site_id, key}`).
+
   One client (#67): `change_scope/2` opens the "Change its access" window
   (`MishkaAutomation.Hub.Page.ScopeForm`), `ask_rotate/2` asks before it gives the key a new one
   (the page's `hub_do_rotate`), `ask_end_agent/2` asks before an agent's sign-in ends
@@ -41,6 +48,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   import Phoenix.Component, only: [assign: 3, update: 3]
 
   alias MishkaAutomation.Hub.Numbers
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubClient, HubMcp, HubServer, HubSignIn}
   alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
@@ -215,6 +223,87 @@ defmodule MishkaAutomationWeb.Hub.Actions do
       |> Ash.update()
     end
   end
+
+  @doc """
+  Asks before the built-in MCP of the press (`"key"`) or of the page (`view`) is turned off, saying
+  what stops: on one site its live keys and sign-ins (two reads); on All sites every site that
+  does not set its own. The answer is the page's `hub_group_off` with the `"key"`.
+  """
+  @spec ask_group_off(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_group_off(socket, params) do
+    case group_key(socket, params) do
+      nil ->
+        socket
+
+      key ->
+        confirm = [
+          title: gettext("Turn off \"{$name}\"?", name: Facts.group_label(key)),
+          body: group_off_text(socket.assigns.current_user.site_id, key),
+          tone: :danger,
+          confirm_label: gettext("Turn it off")
+        ]
+
+        Ask.ask(socket, confirm, nil, "hub_group_off", %{"key" => key})
+    end
+  end
+
+  defp group_off_text(nil, key) do
+    gettext(
+      "On every site that does not set its own, /mcp/{$key} stops answering at once and its keys and sign-ins wait. Nothing is deleted: turn it on again and they work. Pick a site to see its keys.",
+      key: key
+    )
+  end
+
+  defp group_off_text(site_id, key) do
+    {:ok, numbers} = Numbers.by_group(site_id, [key])
+
+    gettext(
+      ".input {$count :number}\n.match $count\none {{/mcp/{$key} stops answering at once, and its 1 live key or sign-in waits. Nothing is deleted: turn it on again and it works.}}\n* {{/mcp/{$key} stops answering at once, and its {$count} live keys and sign-ins wait. Nothing is deleted: turn it on again and they work.}}",
+      count: numbers |> Map.fetch!(key) |> Map.fetch!(:keys),
+      key: key
+    )
+  end
+
+  @doc "Turns the built-in MCP of the press (`\"key\"`) or of the page (`view`) on at once."
+  @spec group_on(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def group_on(socket, params) do
+    case group_key(socket, params) do
+      nil -> socket
+      key -> switch_group(socket, key, false)
+    end
+  end
+
+  @doc """
+  Turns the built-in MCP `key` off (`off` true) or on for the page's site, or for every site for a
+  master on All sites, as the page's person: refused without the hub's manage area, on another
+  site, or for the group new keys start on, each with its sentence.
+  """
+  @spec switch_group(Phoenix.LiveView.Socket.t(), String.t(), boolean()) ::
+          Phoenix.LiveView.Socket.t()
+  def switch_group(socket, key, off) when is_binary(key) and is_boolean(off) do
+    user = socket.assigns.current_user
+
+    case MishkaAutomation.switch_hub_group(key, off, actor: user, tenant: user.site_id) do
+      {:ok, _line} -> Toast.push(socket, :ok, switched_text(off, Facts.group_label(key)))
+      {:error, error} -> Toast.push(socket, :error, switch_refusal(error))
+    end
+  end
+
+  defp switched_text(true, name),
+    do: gettext("\"{$name}\" is off. Its keys wait until it is turned on.", name: name)
+
+  defp switched_text(false, name),
+    do: gettext("\"{$name}\" is on. Its keys work again.", name: name)
+
+  defp switch_refusal(%Ash.Error.Invalid{errors: [%{message: message} | _rest]})
+       when is_binary(message),
+       do: message
+
+  defp switch_refusal(_error), do: gettext("You may not turn MCPs off or on here.")
+
+  defp group_key(_socket, %{"key" => key}) when is_binary(key), do: key
+  defp group_key(%{assigns: %{view: %{built_in?: true, key: key}}}, _params), do: key
+  defp group_key(_socket, _params), do: nil
 
   @doc "The window that changes a client's group, read only and calls a minute, with a reason."
   @spec change_scope(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()

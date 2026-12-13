@@ -15,7 +15,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   given the MCP as `record` (`MishkaAutomation.Hub.Page.McpPage`) and
   `%{actor:, site_id:, record:, origin:, registration?:}`.
 
-    * A built-in MCP opens the same page, read only: no Edit, Pause or Remove, no list to change.
+    * A built-in MCP opens the same page: no Edit, Pause or Remove, no list to change, and for the
+      hub's manage area Turn off (it asks first, naming the keys that wait) or Turn on, for the
+      site or, for a master on All sites, every site (#198, ADR 0028). It is never deleted: it
+      is code. Turned off, the page still opens, says Off and makes no key.
     * Edit opens the MCP's form (`MishkaAutomationWeb.Hub.McpWindow`); its address never changes.
     * Pause pauses it at once with Undo; Remove asks why and says how many live keys and sign-ins
       it ends, then goes back to the hub.
@@ -28,8 +31,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   the site when two sites made the same key). Another site's MCP or an unknown key reads as "not
   here".
 
-  Live: it follows the site's MCPs, their lists and the hub's clients and calls; a change reads the
-  MCP again, once for a burst. An MCP open to anyone on a site a master closes says "Closed by a
+  Live: it follows the site's MCPs, their lists, the hub's clients and calls, and the site's and
+  All sites' settings; a change reads the MCP again, once for a burst, and a built-in MCP turned
+  off or on in another tab says so at once. An MCP open to anyone on a site a master closes says "Closed by a
   master", with no Pause or Resume, at once, and is on again once a master opens the site.
 
   ## Test ids
@@ -83,13 +87,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
   @doc """
   What the page follows for `site_id`: the site's MCPs, their lists, its clients and calls, and
-  the sites a master opened to MCPs without sign-in (`MishkaAutomation.Topics.hub_open_sites/0`).
+  the site's and All sites' settings (`MishkaAutomation.Settings.Store.topics/1`): the sites a
+  master opened to MCPs without sign-in and a built-in MCP turned off or on.
   """
   @spec topics(String.t() | nil) :: [String.t()]
   def topics(site_id),
     do:
       Topics.hub_mcps(site_id) ++
-        Topics.hub_mcp_people(site_id) ++ Topics.hub(site_id) ++ Topics.hub_open_sites()
+        Topics.hub_mcp_people(site_id) ++
+        Topics.hub(site_id) ++ MishkaAutomation.Settings.Store.topics(site_id)
 
   defp load(socket) do
     user = socket.assigns.reader
@@ -148,6 +154,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
 
     {:noreply, new_socket}
   end
+
+  def handle_event("hub_group_off", %{"key" => key}, socket) when is_binary(key),
+    do: {:noreply, Actions.switch_group(socket, key, true)}
 
   def handle_event("hub_row_rule_new", _params, socket),
     do: {:noreply, RowRules.open(socket, RowRules.target(socket.assigns.view))}
@@ -312,6 +321,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   def handle_info(%Phoenix.Socket.Broadcast{topic: "automation:hub_" <> _rest} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &load/1)}
 
+  # A built-in MCP turned off or on, here or in another tab: its state and buttons follow at once.
+  def handle_info({:automation_settings, _site_id, "automation.hub.group_off." <> key}, socket) do
+    case key == socket.assigns.key do
+      true -> {:noreply, load(socket)}
+      false -> {:noreply, socket}
+    end
+  end
+
   # A master closed or opened sites to MCPs without sign-in: an open MCP's state follows at once.
   def handle_info({:automation_settings, nil, key}, socket) do
     case key == Open.sites_key() do
@@ -351,7 +368,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         Facts.address(assigns.origin || "", view.path)
       )
       |> assign(:site, view.record && MishkaAutomationWeb.Helpers.site_name(view.record))
-      |> assign(:state, McpWindow.state(view.closed?, view.paused?))
+      |> assign(:state, (view.off? && "off") || McpWindow.state(view.closed?, view.paused?))
       |> assign(:manage?, McpWindow.manage?(assigns.reader))
       |> assign(
         :tab_links,
@@ -408,8 +425,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
           <MishkaAutomationWeb.Hub.Cells.master_site :if={is_nil(@view.site_id)} />
         </:pill>
         <:sub>
-          <span class={Components.mono_font()}>{@address}</span>
+          <span class={Components.mono_font()} data-testid="hub-mcp-address">
+            {(@origin in [nil, ""] && gettext("Pick a site to see its address")) || @address}
+          </span>
           <span :if={@view.summary}> · {@view.summary}</span>
+          <span :if={@view.built_in?} data-testid="hub-mcp-built-in-note">
+            · {gettext("Built in: it can be turned off, not deleted.")}
+          </span>
         </:sub>
         <:actions>
           <Components.action_button

@@ -19,7 +19,8 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
       and no `keys` tab, and no `new_key`;
     * `:header_action`: `copy` (5, copied in the browser: the page draws it with
       `MishkaCmsCoreWeb.Live.Admin.LivePage.copy/2`), `edit` (10), `pause` (20) or `resume` (20), `remove` (30),
-      each for the hub's manage area on a made MCP only (a built-in MCP is read only), and
+      each for the hub's manage area on a made MCP only; `turn_off` (20) or `turn_on` (20) for
+      the hub's manage area on a built-in MCP, which is never deleted (#198, ADR 0028); and
       `new_key` (40, the hub's keys area, while it is on).
   """
 
@@ -123,6 +124,25 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
         handle: {Actions, :resume_mcp}
       },
       %{
+        key: "turn_off",
+        label: gettext_noop("Turn off"),
+        order: 20,
+        icon: "pause",
+        tone: :danger,
+        permissions: @manage,
+        shown?: {__MODULE__, :built_in_on?},
+        handle: {Actions, :ask_group_off}
+      },
+      %{
+        key: "turn_on",
+        label: gettext_noop("Turn on"),
+        order: 20,
+        icon: "play",
+        permissions: @manage,
+        shown?: {__MODULE__, :built_in_off?},
+        handle: {Actions, :group_on}
+      },
+      %{
         key: "remove",
         label: gettext_noop("Remove"),
         order: 30,
@@ -182,9 +202,23 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
   def paused?(%{record: %{built_in?: false, paused?: true, closed?: false}}), do: true
   def paused?(_context), do: false
 
-  @doc "Whether a key can be made on the page's MCP: it is on, on one site, and not open to anyone."
+  @doc "Whether the page's MCP is a built-in one that is on where the page looks."
+  @spec built_in_on?(map()) :: boolean()
+  def built_in_on?(%{record: %{built_in?: true, off?: false}}), do: true
+  def built_in_on?(_context), do: false
+
+  @doc "Whether the page's MCP is a built-in one turned off where the page looks."
+  @spec built_in_off?(map()) :: boolean()
+  def built_in_off?(%{record: %{built_in?: true, off?: true}}), do: true
+  def built_in_off?(_context), do: false
+
+  @doc """
+  Whether a key can be made on the page's MCP: it is on (a built-in one not turned off), on one
+  site, and not open to anyone.
+  """
   @spec usable?(map()) :: boolean()
   def usable?(%{record: %{access: :open}}), do: false
+  def usable?(%{record: %{off?: true}}), do: false
   def usable?(%{record: %{paused?: false, site_id: site_id}}) when is_binary(site_id), do: true
   def usable?(_context), do: false
 

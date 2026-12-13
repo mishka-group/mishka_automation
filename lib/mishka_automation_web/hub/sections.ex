@@ -17,12 +17,16 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## Test ids
 
-  `hub-address` (with `hub-address-url`, `hub-address-copy`, `hub-address-health` (`data-answer`,
+  `hub-address` (with `hub-address-url` (`data-known`: false while the site's address is not
+  known, when it says "Pick a site to see its address"), `hub-address-copy`, `hub-address-health` (`data-answer`,
   `data-servers`), the agent picker and its lines (`MishkaAutomationWeb.Hub.Connect`),
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
   `hub-mcps` (with `hub-mcp-new`, `hub-groups-scope` (`data-scope` `site` or `all`), `hub-groups`
-  and its cards, each `hub-group-<key>` with
-  `hub-group-numbers` (`data-people`, `data-calls`), and `hub-mcps-made`, the "Made here" table
+  and its cards, each `hub-group-<key>` (`data-state` `on` or `off`) with `hub-group-open` (the
+  link to its page), `hub-group-tokens`, `hub-group-numbers` (`data-people`, `data-calls`) or
+  `hub-group-pick-site` on All sites or `hub-group-off-note`, `hub-group-off`, and for the hub's
+  manage area `hub-group-turn-off` or `hub-group-turn-on` and `hub-group-built-in-note`), and
+  `hub-mcps-made`, the "Made here" table
   of `MishkaAutomationWeb.Templates.HubMcpRows`), `hub-servers` (with `hub-servers-view`, each
   `hub-server-row`, `hub-servers-outside` with the table's `hub-outside-row`s), `hub-workflows`
   (each `hub-workflow-tool`), `hub-calls` (with `hub-calls-state`, `hub-calls-asked`).
@@ -63,6 +67,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       |> assign(:health, health(facts))
       |> assign(:steps, steps())
       |> assign(:one_site?, is_binary(assigns.context[:site_id]))
+      |> assign(:known?, origin != "")
 
     ~H"""
     <Components.dark_block
@@ -84,8 +89,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             "min-w-0 text-[17px] font-semibold text-white [overflow-wrap:normal]"
           ]}
           data-testid="hub-address-url"
+          data-known={to_string(@known?)}
         >
-          {breakable(@url)}
+          {(@known? && breakable(@url)) || gettext("Pick a site to see its address")}
         </span>
         <MishkaAutomationWeb.Hub.Cells.master_site :if={!@one_site?} dark />
         <span
@@ -109,6 +115,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           )}
         </span>
         <button
+          :if={@known?}
           type="button"
           phx-click={LivePage.copy(@url)}
           class="mk-btn ml-auto inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11.5px] font-bold text-white max-[640px]:min-h-11"
@@ -118,7 +125,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {gettext("Copy")}
         </button>
       </div>
-      <div class="mt-3">
+      <div :if={@known?} class="mt-3">
         <.live_component
           module={MishkaAutomationWeb.Hub.Connect}
           id="hub-address-connect"
@@ -378,7 +385,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   live table of the MCPs the site's admins made (`MishkaAutomation.HubMcp`'s `:hub_mcps`), with
   New MCP for the hub's manage area (`context.manage?`). A line under the title says whose tools
   the cards count: the site's, or every site's for a master on All sites (`context.site_id` nil),
-  so a count that changes when a site is picked reads as it should.
+  so a count that changes when a site is picked reads as it should. On All sites a card has no
+  people or calls (they are per site) and says "Pick a site" instead.
+
+  A card's bar is the estimated share of a #{MishkaAutomation.Hub.Page.Facts.context()}-token
+  window its list takes, and says so. For the hub's manage area a card has Turn off (the page's
+  `hub_group_ask_off`) or, turned off, Turn on (`hub_group_on`): an off card stays, muted and
+  "Off", so it can be turned on again (#198, ADR 0028). A built-in MCP has no Delete.
   """
   def mcps(assigns) do
     groups = (assigns.record.ok? && assigns.record.result.groups) || []
@@ -443,51 +456,111 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,17.5rem),1fr))] gap-3.5"
         data-testid="hub-groups"
       >
-        <.link
+        <div
           :for={group <- @groups}
-          navigate={Routes.hub_mcp_path(group.key)}
-          class={[card(), "mk-card flex flex-col p-4 text-left text-[#1b1a18] no-underline"]}
+          class={[
+            card(),
+            "flex flex-col p-4 text-left text-[#1b1a18]",
+            group.off? && "bg-[#faf9f6] opacity-75"
+          ]}
           data-testid={"hub-group-" <> group.key}
+          data-state={(group.off? && "off") || "on"}
         >
-          <span class="flex items-center justify-between gap-2">
-            <span class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-              {group.label}
+          <.link
+            navigate={Routes.hub_mcp_path(group.key)}
+            class="mk-card flex flex-1 flex-col text-[#1b1a18] no-underline"
+            data-testid="hub-group-open"
+          >
+            <span class="flex items-center justify-between gap-2">
+              <span class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+                {group.label}
+              </span>
+              <span
+                :if={group.off?}
+                class="flex-none rounded-[7px] bg-[#ecebe6] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+                data-testid="hub-group-off"
+              >
+                {gettext("Off")}
+              </span>
+              <span
+                :if={!group.off?}
+                class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]"
+              >
+                {gettext(
+                  ".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+                  count: group.tools
+                )}
+              </span>
             </span>
-            <span class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]">
-              {gettext(".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
-                count: group.tools
-              )}
+            <span class={[Components.mono_font(), "mt-1 block text-[11.5px] text-[#6f6d68]"]}>
+              /mcp/{group.path} · {gettext("built in")}
             </span>
-          </span>
-          <span class={[Components.mono_font(), "mt-1 block text-[11.5px] text-[#6f6d68]"]}>
-            /mcp/{group.path} · {gettext("built in")}
-          </span>
-          <span class="mt-3 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-            {gettext("What the tool list costs a model")}
-          </span>
-          <span class="mt-1.5 flex h-2.5 gap-0.5 overflow-hidden rounded-[5px] bg-[#f0efea]">
-            <span
-              class={[(group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"]}
-              style={"flex: #{max(group.share, 1)} 1 0"}
-            ></span>
-            <span class="bg-[#f0efea]" style={"flex: #{100 - max(group.share, 1)} 1 0"}></span>
-          </span>
-          <span class={[
-            Components.mono_font(),
-            "mt-[5px] flex justify-between text-[11px] text-[#6f6d68]"
-          ]}>
-            <span>{gettext("about {$count} tokens", count: group.tokens)}</span>
-            <span>{mode_text(group.mode)}</span>
-          </span>
-          <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
-            {group.summary}
-          </span>
+            <span class="mt-3 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+              {gettext("What the tool list costs a model")}
+            </span>
+            <span class="mt-1.5 flex h-2.5 gap-0.5 overflow-hidden rounded-[5px] bg-[#f0efea]">
+              <span
+                class={[(group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"]}
+                style={"flex: #{max(group.share, 1)} 1 0"}
+              ></span>
+              <span class="bg-[#f0efea]" style={"flex: #{100 - max(group.share, 1)} 1 0"}></span>
+            </span>
+            <span class={[
+              Components.mono_font(),
+              "mt-[5px] flex justify-between text-[11px] text-[#6f6d68]"
+            ]}>
+              <span data-testid="hub-group-tokens">
+                {gettext("about {$count} tokens of a {$window}-token window, estimated",
+                  count: group.tokens,
+                  window: Facts.context()
+                )}
+              </span>
+              <span>{mode_text(group.mode)}</span>
+            </span>
+            <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
+              {group.summary}
+            </span>
+          </.link>
           <span class="mt-auto pt-3">
-            <span class="flex items-center gap-2 border-t border-[#f0efea] pt-3 text-xs font-semibold text-[#3a382f]">
-              <.mcp_numbers numbers={@numbers} key={group.key} />
+            <span class="flex flex-wrap items-center gap-2 border-t border-[#f0efea] pt-3 text-xs font-semibold text-[#3a382f]">
+              <.mcp_numbers
+                numbers={@numbers}
+                key={group.key}
+                all_sites?={@all_sites?}
+                off?={group.off?}
+              />
+              <button
+                :if={@manage? and not group.off?}
+                type="button"
+                phx-click="hub_group_ask_off"
+                phx-value-key={group.key}
+                title={gettext("Built in: it can be turned off, not deleted.")}
+                class="mk-b2 ml-auto inline-flex h-8 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#a23a52] max-[640px]:h-11"
+                data-testid="hub-group-turn-off"
+              >
+                {gettext("Turn off")}
+              </button>
+              <button
+                :if={@manage? and group.off?}
+                type="button"
+                phx-click="hub_group_on"
+                phx-value-key={group.key}
+                phx-disable-with={gettext("Turning on…")}
+                class="mk-b2 ml-auto inline-flex h-8 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#177a53] max-[640px]:h-11"
+                data-testid="hub-group-turn-on"
+              >
+                {gettext("Turn on")}
+              </button>
+            </span>
+            <span
+              :if={@manage?}
+              class="mt-2 block text-[11px] font-medium text-[#8a877f]"
+              data-testid="hub-group-built-in-note"
+            >
+              {gettext("Built in: it can be turned off, not deleted.")}
             </span>
           </span>
-        </.link>
+        </div>
       </div>
       <div class={card()} data-testid="hub-mcps-made">
         <.live_component
@@ -510,6 +583,26 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   attr(:numbers, :map, default: nil)
   attr(:key, :string, required: true)
+  attr(:all_sites?, :boolean, default: false)
+  attr(:off?, :boolean, default: false)
+
+  defp mcp_numbers(%{off?: true} = assigns) do
+    ~H"""
+    <span class="text-[#8a877f]" data-testid="hub-group-off-note">
+      {(@all_sites? &&
+          gettext("Off on every site that does not set its own: its address answers 404.")) ||
+        gettext("Off on this site: its address answers 404 and its keys wait.")}
+    </span>
+    """
+  end
+
+  defp mcp_numbers(%{all_sites?: true} = assigns) do
+    ~H"""
+    <span class="text-[#8a877f]" data-testid="hub-group-pick-site">
+      {gettext("Pick a site to see its people and calls")}
+    </span>
+    """
+  end
 
   defp mcp_numbers(%{numbers: nil} = assigns) do
     ~H"""

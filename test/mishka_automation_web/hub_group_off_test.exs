@@ -20,7 +20,16 @@ defmodule MishkaAutomationWeb.HubGroupOffTest do
   alias MishkaAutomation.Hub.{Catalog, Settings}
   alias MishkaAutomation.ToolChange
   alias MishkaCmsCore.Install.Extensions
+  alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Factory
+
+  setup %{site: site} do
+    on_exit(fn ->
+      for key <- ~w(all read content dev account),
+          site_id <- [nil, site.id],
+          do: SettingsState.delete(site_id, Settings.group_off_key(key))
+    end)
+  end
 
   defp list(token, path, host \\ "localhost"),
     do: host |> build_conn_for_host() |> call_hub(token, path, "tools/list") |> hub_answer()

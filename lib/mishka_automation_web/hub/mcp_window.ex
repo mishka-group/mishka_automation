@@ -170,10 +170,11 @@ defmodule MishkaAutomationWeb.Hub.McpWindow do
   def state(false, true), do: "paused"
   def state(false, false), do: "on"
 
-  @doc "The words of a state of `state/2`."
+  @doc "The words of a state of `state/2`, or of `\"off\"`, a built-in MCP turned off (ADR 0028)."
   @spec state_text(String.t()) :: String.t()
   def state_text("closed"), do: gettext("Closed by a master")
   def state_text("paused"), do: gettext("Paused")
+  def state_text("off"), do: gettext("Off")
   def state_text(_on), do: gettext("On")
 
   @doc ~s(Whether the form's "Who may use it" is Anyone: the why and the limits show, the people do not.)
