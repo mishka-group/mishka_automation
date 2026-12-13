@@ -5,8 +5,8 @@
 defmodule MishkaAutomation.HubClientTest do
   @moduledoc """
   The MCP hub's access keys (#172): a key is shown once and kept only as a digest, ends within six
-  months, is one user on one site, and only a master lets one change things. Who may make, read,
-  rotate, revoke and rescope a key, and as whom it may act.
+  months, is one user on one site, and only a master or staff of its site lets one change things.
+  Who may make, read, rotate, revoke and rescope a key, and as whom it may act.
   """
   # The remind trigger drains the shared automation queue.
   use MishkaAutomation.Test.Case, async: false
@@ -126,10 +126,14 @@ defmodule MishkaAutomation.HubClientTest do
       assert {:error, %Ash.Error.Invalid{}} = issue(person, bare)
     end
 
-    test "made by a site user is read only; only a master makes one that changes things", ctx do
-      assert {:error, %Ash.Error.Invalid{}} = issue(ctx.manager, ctx.site, %{read_only: false})
+    test "a site admin makes a key that changes things on their own site; a master on any", ctx do
+      writer = issue!(ctx.maker, ctx.site, %{name: "deploy", group: "dev", read_only: false})
+      refute writer.read_only
+      assert writer.user_id == ctx.maker.id
 
-      {:ok, writer} =
+      assert issue!(ctx.maker, ctx.site, %{name: "reader"}).read_only
+
+      {:ok, master_writer} =
         HubClient
         |> Ash.Changeset.for_create(
           :master_issue,
@@ -138,8 +142,8 @@ defmodule MishkaAutomation.HubClientTest do
         )
         |> Ash.create()
 
-      refute writer.read_only
-      assert writer.site_id == ctx.site.id and writer.user_id == ctx.master.id
+      refute master_writer.read_only
+      assert master_writer.site_id == ctx.site.id and master_writer.user_id == ctx.master.id
 
       assert {:error, %Ash.Error.Invalid{}} =
                HubClient
@@ -149,6 +153,18 @@ defmodule MishkaAutomation.HubClientTest do
                  actor: ctx.manager
                )
                |> Ash.create()
+    end
+
+    test "a person with nothing under admin:dashboard cannot make one, nor a site admin on another site",
+         ctx do
+      api_only =
+        create_user_with_permissions!(["admin:api:automation:hub:keys"], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :read_only}]}} =
+               issue(api_only, ctx.site, %{read_only: false})
+
+      assert {:error, _refused} = issue(ctx.maker, ctx.other, %{read_only: false})
+      assert Ash.read!(HubClient, authorize?: false, tenant: ctx.other.id) == []
     end
   end
 
@@ -246,7 +262,7 @@ defmodule MishkaAutomation.HubClientTest do
                update(client, :revoke, %{why: "audit"}, ctx.master)
     end
 
-    test "rescoping takes the manage area and a reason, and only a master opens writes", ctx do
+    test "rescoping takes the manage area and a reason; staff of the site open writes", ctx do
       client = issue!(ctx.maker, ctx.site)
 
       assert {:error, %Ash.Error.Forbidden{}} =
@@ -257,11 +273,32 @@ defmodule MishkaAutomation.HubClientTest do
 
       assert moved.group == "content" and moved.scope_why == "docs work"
 
-      assert {:error, %Ash.Error.Invalid{}} =
-               update(moved, :change_scope, %{read_only: false, why: "x"}, ctx.manager)
+      assert {:ok, %{read_only: false} = opened} =
+               update(moved, :change_scope, %{read_only: false, why: "edits"}, ctx.manager)
+
+      assert {:ok, %{read_only: true} = closed} =
+               update(opened, :change_scope, %{read_only: true, why: "done"}, ctx.manager)
 
       assert {:ok, %{read_only: false}} =
-               update(moved, :change_scope, %{read_only: false, why: "deploys"}, ctx.master)
+               update(closed, :change_scope, %{read_only: false, why: "deploys"}, ctx.master)
+    end
+
+    test "rescoping to writes is refused to a person with nothing under admin:dashboard, and on another site",
+         ctx do
+      client = issue!(ctx.maker, ctx.site)
+
+      api_manager =
+        create_user_with_permissions!(["admin:api:automation:hub:manage"], site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :read_only}]}} =
+               update(client, :change_scope, %{read_only: false, why: "x"}, api_manager)
+
+      other_manager = create_user_with_permissions!([@manage], site_id: ctx.other.id)
+
+      assert {:error, _refused} =
+               update(client, :change_scope, %{read_only: false, why: "x"}, other_manager)
+
+      assert Ash.get!(HubClient, client.id, authorize?: false, tenant: ctx.site.id).read_only
     end
   end
 

@@ -201,6 +201,38 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert html =~ client.prefix
     end
 
+    test "a site admin's key starts read only, and turning it off makes one that may change things",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      render_async(view)
+
+      assert has_element?(view, "[id^=hub-key-form] input[name='form[read_only]'][checked]")
+
+      view
+      |> form("[id^=hub-key-form] form")
+      |> render_submit(%{
+        "form" => %{
+          "name" => "page-editor",
+          "group" => "content",
+          "read_only" => "false",
+          "calls_a_minute" => "30"
+        }
+      })
+
+      assert has_element?(view, "[data-testid=hub-key-token]")
+
+      client =
+        HubClient
+        |> Ash.Query.for_read(:read, %{}, tenant: ctx.site.id, authorize?: false)
+        |> Ash.Query.filter(name == "page-editor")
+        |> Ash.read_one!()
+
+      refute client.read_only
+      assert client.user_id == ctx.site_admin.id
+    end
+
     test "a name that is not small letters, digits and - is refused", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 

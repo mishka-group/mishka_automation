@@ -35,8 +35,10 @@ defmodule MishkaAutomation.HubClient do
     * A key acts as its maker, unless the maker holds manage and names another person of the same
       site (`user_id`) who holds no permission the maker lacks
       (`MishkaAutomation.Resources.Validations.HubActsAs`).
-    * Only a master makes a key that may change something (`read_only: false`); every other key is
-      read only (`MishkaAutomation.Resources.Validations.HubWrites`).
+    * A key may change something (`read_only: false`) only when a master or staff of its site
+      (anything under `admin:dashboard`) makes or rescopes it; it stays capped by its person's own
+      permissions, on every call. Read only is the default, and a key of one's own (`:issue_own`)
+      is always read only (`MishkaAutomation.Resources.Validations.HubWrites`).
     * A master works on any site: `:master_issue` names it; the other actions take the record's site
       as the tenant (`MishkaCmsCore.Runtime.Resources.Validations.TenantContext` lets a master
       give any).
@@ -175,8 +177,8 @@ defmodule MishkaAutomation.HubClient do
     end
 
     create :issue do
-      description "Makes an access key on the person's own site, read only; the clear key comes back once in `token`."
-      accept @fields
+      description "Makes an access key on the person's own site, read only unless staff of the site let it change things; the clear key comes back once in `token`."
+      accept [:read_only | @fields]
       argument :user_id, :uuid, description: "Whom it acts as; the maker unless given."
 
       argument :ends_in_days, :integer,
@@ -187,8 +189,8 @@ defmodule MishkaAutomation.HubClient do
       validate {TenantContext, require_master: false}
       validate HubOnSite
       validate HubGroup
+      validate HubWrites
       change set_attribute(:kind, :key)
-      change set_attribute(:read_only, true)
       change HubIssue
       validate HubActsAs
       change HubKey
@@ -209,6 +211,7 @@ defmodule MishkaAutomation.HubClient do
       change TenantFromSite
       validate HubOnSite
       validate HubGroup
+      validate HubWrites
       change set_attribute(:kind, :key)
       change HubIssue
       validate HubActsAs

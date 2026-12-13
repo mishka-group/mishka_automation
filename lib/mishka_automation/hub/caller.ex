@@ -41,8 +41,23 @@ defmodule MishkaAutomation.Hub.Caller do
   Everyone else is a site user, who gets only the tools open to site users.
   """
   @spec staff?(t()) :: boolean()
-  def staff?(%__MODULE__{user: %{site_id: nil}}), do: true
-  def staff?(%__MODULE__{user: user}), do: AccessPermissions.holds_under?(user, "admin:dashboard")
+  def staff?(%__MODULE__{user: user}), do: staff_user?(user)
+
+  @doc """
+  Whether `user` is staff of the site `site_id`: a master, or a user of that site who holds
+  anything under `admin:dashboard`. Who may let an agent change things there
+  (`MishkaAutomation.Resources.Validations.HubWrites`, the consent page).
+  """
+  @spec staff_of?(map() | nil, String.t() | nil) :: boolean()
+  def staff_of?(%{site_id: nil} = user, _site_id), do: staff_user?(user)
+
+  def staff_of?(%{site_id: site_id} = user, site_id) when is_binary(site_id),
+    do: staff_user?(user)
+
+  def staff_of?(_user, _site_id), do: false
+
+  defp staff_user?(%{site_id: nil}), do: true
+  defp staff_user?(user), do: AccessPermissions.holds_under?(user, "admin:dashboard")
 
   @doc """
   Whether the caller's user belongs to the caller's site: a master belongs to every site, anyone

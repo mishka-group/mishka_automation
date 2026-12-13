@@ -20,8 +20,9 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
   ## The form
 
-  "New access key" runs `:master_issue` for a master on All sites (who picks the site and may let
-  the key change things) and `:issue` for everyone else (`MishkaAutomation.HubClient`). Its name
+  "New access key" runs `:master_issue` for a master on All sites (who picks the site) and `:issue`
+  for everyone else (`MishkaAutomation.HubClient`). Read only starts on; a master or staff of the
+  site turns it off to let the key change what its person may change. Its name
   is small letters, digits and `-`, starting with a letter. The clear key comes back once, in the
   saved record's `token` metadata, and the page shows it in a drawer.
 
@@ -208,15 +209,13 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         end
 
         field :read_only, :toggle do
-          restricted true
-
           ui do
             label fn -> dgettext("mishka_gervaz", "Read only") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Tools that change something are not in its list. Only a master turns this off."
+                "Tools that change something are not in its list. Turn it off to let the agent change what you may change."
               )
             end
           end

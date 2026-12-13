@@ -72,6 +72,17 @@ defmodule MishkaAutomation.Hub.OwnKeysTest do
         do: assert({:error, %Ash.Error.Invalid{}} = own(ctx, group: staff_group))
   end
 
+  test "a key of one's own never changes things, even when the request asks for it", ctx do
+    :ok = open_to_site_users!(ctx.site.id)
+
+    case own(ctx, read_only: false) do
+      {:ok, key} -> assert key.read_only
+      {:error, %Ash.Error.Invalid{}} -> :refused
+    end
+
+    assert Enum.all?(Ash.read!(HubClient, authorize?: false, tenant: ctx.site.id), & &1.read_only)
+  end
+
   test "as many keys and as long as the site allows", ctx do
     :ok = open_to_site_users!(ctx.site.id)
 

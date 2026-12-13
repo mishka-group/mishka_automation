@@ -6,8 +6,9 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
   @moduledoc """
   One client's "Change its access" (#67): its tool group, read only and calls a minute, with a
   reason, saved through `MishkaAutomation.HubClient`'s `:change_scope` as the person on the page,
-  so its policies decide (the hub's manage area; only a master lets a client change things). The
-  next call of the client uses what was saved.
+  so its policies decide (the hub's manage area; a master or staff of the site lets a client change
+  things, `MishkaAutomation.Resources.Validations.HubWrites`). The next call of the client uses
+  what was saved.
 
   The page opens it with the client's `client_id` and what it holds now in its `defaults`; the
   answer is the client after the change, its `client`.
@@ -48,15 +49,13 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
         end
 
         field :read_only, :toggle do
-          restricted true
-
           ui do
             label fn -> dgettext("mishka_gervaz", "Read only") end
 
             description fn ->
               dgettext(
                 "mishka_gervaz",
-                "Tools that change something are not in its list. Only a master turns this off."
+                "Tools that change something are not in its list. Turn it off to let the agent change what you may change."
               )
             end
           end
