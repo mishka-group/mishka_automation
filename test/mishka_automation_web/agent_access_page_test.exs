@@ -74,8 +74,23 @@ defmodule MishkaAutomationWeb.AgentAccessPageTest do
     |> form("[data-agent-access=new] form", key: %{name: "long", days: "999"})
     |> render_submit()
 
-    assert has_element?(view, "[data-agent-access=errors]")
+    assert has_element?(view, "[data-agent-access=field-error][data-field=days]")
+    assert has_element?(view, "input[name='key[days]'][aria-invalid=true]")
+    refute has_element?(view, "[data-agent-access=errors]")
     assert Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id) == []
+  end
+
+  test "the New key line names the keys in use, the site's most and its longest life", ctx do
+    :ok = open_to_site_users!(ctx.site.id)
+    own_hub_key!(actor: ctx.member, tenant: ctx.site.id)
+    {:ok, view, _html} = AgentAccessPage.open(ctx.member, ctx.site)
+    render_async(view)
+
+    assert has_element?(
+             view,
+             "[data-agent-access=new] p",
+             words("1 of 3 keys in use. A key reads only, as you, and lasts at most 90 days.")
+           )
   end
 
   test "a form sent past the browser's checks shows one sentence a field and makes no key", ctx do
@@ -83,26 +98,27 @@ defmodule MishkaAutomationWeb.AgentAccessPageTest do
     {:ok, view, _html} = AgentAccessPage.open(ctx.member, ctx.site)
     render_async(view)
 
-    for {key, sentence} <- [
-          {%{name: "laptop", days: "999"}, "A key here lasts from 1 to 90 days."},
-          {%{name: "laptop", days: "0"}, "A key here lasts from 1 to 90 days."},
-          {%{name: "laptop", days: "-1"}, "A key here lasts from 1 to 90 days."},
-          {%{name: "", days: "30"}, "Give the key a name of at most 80 characters."}
+    for {key, field, sentence} <- [
+          {%{name: "laptop", days: "999"}, "days", "A key here lasts from 1 to 90 days."},
+          {%{name: "laptop", days: "0"}, "days", "A key here lasts from 1 to 90 days."},
+          {%{name: "laptop", days: "-1"}, "days", "A key here lasts from 1 to 90 days."},
+          {%{name: "", days: "30"}, "name", "Give the key a name of at most 80 characters."}
         ] do
       view |> form("[data-agent-access=new] form", key: key) |> render_submit()
 
-      shown =
-        view
-        |> element("[data-agent-access=errors]")
-        |> render()
-        |> LazyHTML.from_fragment()
-        |> LazyHTML.query("li")
-        |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
-
-      assert shown == [sentence], "#{inspect(key)}"
+      assert shown_errors(view) == [{field, sentence}], "#{inspect(key)}"
+      assert has_element?(view, "input[name='key[#{field}]'][aria-invalid=true]")
+      refute has_element?(view, "[data-agent-access=errors]")
     end
 
     assert Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id) == []
+
+    view
+    |> form("[data-agent-access=new] form", key: %{name: "laptop", days: "30"})
+    |> render_submit()
+
+    assert shown_errors(view) == []
+    refute has_element?(view, "[aria-invalid=true]")
   end
 
   test "the person answers their own agent's card, and the page follows only their changes",
@@ -148,5 +164,16 @@ defmodule MishkaAutomationWeb.AgentAccessPageTest do
       authorize?: false
     )
     |> Ash.create!()
+  end
+
+  defp shown_errors(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-agent-access=field-error]")
+    |> Enum.map(fn error ->
+      {error |> LazyHTML.attribute("data-field") |> hd(),
+       error |> LazyHTML.text() |> unmarked() |> String.trim()}
+    end)
   end
 end

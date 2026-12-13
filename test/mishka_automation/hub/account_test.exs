@@ -45,7 +45,7 @@ defmodule MishkaAutomation.Hub.AccountTest do
   end
 
   test "a refusal is sentences, and the site's limits are on the page", ctx do
-    assert {:error, [sentence | _]} =
+    assert {:error, %{group: [sentence | _]}} =
              Account.make(ctx.member, %{"name" => "x", "group" => "all"})
 
     assert byte_size(sentence) > 0
@@ -60,7 +60,8 @@ defmodule MishkaAutomation.Hub.AccountTest do
   describe "a form sent without the browser's checks" do
     test "more days than the site allows is refused with the site's own limit", ctx do
       for days <- ["999", "181", "120", "91"] do
-        assert {:error, sentences} = make(ctx, days: days)
+        assert {:error, %{days: sentences} = by_input} = make(ctx, days: days)
+        assert Map.keys(by_input) == [:days]
 
         assert Enum.map(sentences, &unmarked/1) == ["A key here lasts from 1 to 90 days."],
                "days #{days}"
@@ -72,7 +73,7 @@ defmodule MishkaAutomation.Hub.AccountTest do
           category: "automation"
         )
 
-      assert {:error, sentences} = make(ctx, days: "45")
+      assert {:error, %{days: sentences}} = make(ctx, days: "45")
       assert Enum.map(sentences, &unmarked/1) == ["A key here lasts from 1 to 30 days."]
       assert Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id) == []
     end
@@ -80,7 +81,8 @@ defmodule MishkaAutomation.Hub.AccountTest do
     test "days that are not a whole number of at least 1 are refused, never the site's most",
          ctx do
       for days <- ["0", "-1", "abc", "1.5", "9999999999999999999999"] do
-        assert {:error, sentences} = make(ctx, days: days)
+        assert {:error, %{days: sentences} = by_input} = make(ctx, days: days)
+        assert Map.keys(by_input) == [:days]
 
         assert Enum.map(sentences, &unmarked/1) == ["A key here lasts from 1 to 90 days."],
                "days #{days}"
@@ -98,7 +100,8 @@ defmodule MishkaAutomation.Hub.AccountTest do
 
     test "an empty or too long name is refused with a sentence about the name", ctx do
       for name <- ["", "   ", String.duplicate("a", 81)] do
-        assert {:error, sentences} = make(ctx, name: name)
+        assert {:error, %{name: sentences} = by_input} = make(ctx, name: name)
+        assert Map.keys(by_input) == [:name]
 
         assert Enum.map(sentences, &unmarked/1) == [
                  "Give the key a name of at most 80 characters."
@@ -108,19 +111,23 @@ defmodule MishkaAutomation.Hub.AccountTest do
 
     test "a missing or closed group is refused with a sentence about the group", ctx do
       for group <- ["", "all", "no-such-group"] do
-        assert {:error, [sentence]} = make(ctx, group: group)
+        assert {:error, %{group: [sentence]} = by_input} = make(ctx, group: group)
+        assert Map.keys(by_input) == [:group]
         assert unmarked(sentence) == "This site does not open this group to its users."
       end
     end
 
-    test "every fault at once: one sentence a field", ctx do
-      assert {:error, sentences} = make(ctx, name: "", group: "", days: "abc")
+    test "every fault at once: one sentence a field, under the input it belongs to", ctx do
+      assert {:error, by_input} = make(ctx, name: "", group: "", days: "abc")
 
-      assert Enum.sort(Enum.map(sentences, &unmarked/1)) == [
-               "A key here lasts from 1 to 90 days.",
-               "Give the key a name of at most 80 characters.",
-               "This site does not open this group to its users."
-             ]
+      assert Map.new(by_input, fn {input, sentences} ->
+               {input, Enum.map(sentences, &unmarked/1)}
+             end) ==
+               %{
+                 days: ["A key here lasts from 1 to 90 days."],
+                 name: ["Give the key a name of at most 80 characters."],
+                 group: ["This site does not open this group to its users."]
+               }
     end
   end
 

@@ -9,7 +9,8 @@ defmodule MishkaAutomation.ProvisionTest do
 
   alias MishkaAutomation.Provision
   alias MishkaCmsCore.Accounts.Permission
-  alias MishkaCmsCore.Runtime.Seo
+  alias MishkaCmsCore.Runtime.{ExtensionProvision, Seo}
+  alias MishkaCmsCore.Runtime.Handlers.UiKitUpgrade
 
   @site_admin "admin:dashboard:runtime:site"
   @writer ~w(admin:dashboard:runtime:site admin:dashboard:runtime:component admin:dashboard:runtime:page)
@@ -112,5 +113,46 @@ defmodule MishkaAutomation.ProvisionTest do
     assert %{error: message} = Provision.install(site.id, nobody)
     assert message =~ @site_admin
     assert names() == []
+  end
+
+  test "the kit's words are MF2 messages, with no gettext %{name} placeholder" do
+    [component] = bundle()["components"]
+    code = Enum.map_join(component["helpers"], "\n", & &1["code"])
+
+    assert Regex.scan(~r/gettext\("[^"]*%\{\w+\}/, component["template"] <> code) == []
+  end
+
+  @tag :tmp_dir
+  test "a site on the earlier Agent access block is offered the new one by Check for updates",
+       %{tmp_dir: dir} do
+    site = create_site!()
+    admin = create_user_with_permissions!(@writer, site_id: site.id)
+    earlier = Path.join(dir, "mishka_automation.json")
+    File.write!(earlier, Jason.encode!(earlier_bundle()))
+
+    ExtensionProvision.ensure!(
+      %{Provision.manifest() | bundle_path: earlier},
+      site.id,
+      %{},
+      actor: admin
+    )
+
+    assert {:ok, plan} = UiKitUpgrade.plan(Provision.bundle_path(), site.id, admin)
+    assert Enum.map(plan.outdated, & &1.name) == ["automation-agent-access"]
+
+    assert {:ok, %{updated: ["automation-agent-access"]}} =
+             UiKitUpgrade.upgrade!(Provision.bundle_path(), site.id, actor: admin)
+
+    assert {:ok, %{outdated: [], current: [_current]}} =
+             UiKitUpgrade.plan(Provision.bundle_path(), site.id, admin)
+  end
+
+  defp bundle, do: Provision.bundle_path() |> File.read!() |> Jason.decode!()
+
+  # The block as it shipped before its words were MF2 messages and its refusals went under each input.
+  defp earlier_bundle do
+    Map.update!(bundle(), "components", fn [component] ->
+      [Map.update!(component, "template", &Regex.replace(~r/\{\$(\w+)\}/, &1, "%{\\1}"))]
+    end)
   end
 end

@@ -17,8 +17,9 @@ defmodule MishkaAutomation.Hub.Account do
     * `answer/3`: yes or no on one of their own agents' cards
       (`MishkaAutomation.Resources.Checks.OwnHubCard`).
 
-  A refusal is `{:error, sentences}`, the short sentences a person reads; the Ash error goes to the
-  log only.
+  A refusal is `{:error, sentences}`, the short sentences a person reads; `make/2`'s is
+  `{:error, %{field => sentences}}`, so the page draws each under its input (`name`, `group`,
+  `days`) and the rest (`form`) above the form. The Ash error goes to the log only.
 
   The person is the signed-in user with `site_id` set to the page's site: a master, who belongs to
   no site, acts on the site of the page they opened (`in_site/2`).
@@ -74,9 +75,11 @@ defmodule MishkaAutomation.Hub.Account do
   Makes a key for `person` from the page's form: `name`, `group` and `days`. Empty or missing
   `days` is the site's longest life (`MishkaAutomation.Hub.Settings.site_user_days/1`); anything
   else goes to the action as sent, so a form sent past the browser's checks is refused, never
-  changed. A refused field gets one sentence: the action's own, or the form's sentence for it.
+  changed. A refused field gets one sentence: the action's own, or the form's sentence for it,
+  under the input it belongs to (`:name`, `:group`, `:days`); any other refusal is under `:form`.
   """
-  @spec make(map(), map()) :: {:ok, HubClient.t()} | {:error, [String.t()]}
+  @spec make(map(), map()) ::
+          {:ok, HubClient.t()} | {:error, %{optional(atom()) => [String.t()]}}
   def make(%{site_id: site_id} = person, params) when is_map(params) do
     most_days = Settings.site_user_days(site_id)
 
@@ -90,7 +93,16 @@ defmodule MishkaAutomation.Hub.Account do
     |> Ash.Changeset.for_create(:issue_own, input, actor: person, tenant: site_id)
     |> Ash.create()
     |> answered(form_words(most_days))
+    |> by_input()
   end
+
+  @inputs %{name: :name, group: :group, ends_in_days: :days}
+
+  defp by_input({:error, sentences}) do
+    {:error, Enum.group_by(sentences, &Map.get(@inputs, elem(&1, 0), :form), &elem(&1, 1))}
+  end
+
+  defp by_input({:ok, _key} = made), do: made
 
   @doc "Gives `person`'s own key `id` a new key; the old one stops at once."
   @spec rotate(map(), String.t()) :: {:ok, HubClient.t()} | {:error, [String.t()]}
@@ -112,6 +124,7 @@ defmodule MishkaAutomation.Hub.Account do
       |> Ash.update()
       |> answered()
     end
+    |> plain()
   end
 
   @doc "The topics the page of `person` follows, see the moduledoc."
@@ -184,6 +197,7 @@ defmodule MishkaAutomation.Hub.Account do
       |> Ash.update()
       |> answered()
     end
+    |> plain()
   end
 
   defp own(resource, read, %{site_id: site_id} = person, id) do
@@ -195,7 +209,7 @@ defmodule MishkaAutomation.Hub.Account do
            |> Ash.read!() do
       {:ok, record}
     else
-      _none -> {:error, [gettext("This is not yours, or it is gone.")]}
+      _none -> {:error, [{nil, gettext("This is not yours, or it is gone.")}]}
     end
   end
 
@@ -206,22 +220,25 @@ defmodule MishkaAutomation.Hub.Account do
     case sentences(Ash.Error.to_error_class(error).errors, words) do
       [] ->
         Logger.warning("an agent access change was refused: #{inspect(error)}")
-        {:error, [gettext("That could not be done.")]}
+        {:error, [{nil, gettext("That could not be done.")}]}
 
       sentences ->
         {:error, sentences}
     end
   end
 
+  defp plain({:error, sentences}), do: {:error, Enum.map(sentences, &elem(&1, 1))}
+  defp plain(done), do: done
+
   defp sentences(errors, words) do
     read = Enum.map(errors, &{field(&1), said(&1)})
     said_fields = MapSet.new(for {field, text} when is_binary(text) <- read, do: field)
 
-    for one <- read,
+    for {field, _text} = one <- read,
         sentence <- [sentence(one, said_fields, words)],
         is_binary(sentence),
         uniq: true,
-        do: sentence
+        do: {field, sentence}
   end
 
   defp sentence({_field, text}, _said_fields, _words) when is_binary(text), do: text
