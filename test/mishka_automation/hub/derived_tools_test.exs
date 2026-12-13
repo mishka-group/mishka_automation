@@ -531,7 +531,8 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
     end
   end
 
-  test "two thousand tools are built once and found without a query", ctx do
+  test "two thousand tools are built once, their words split once, and found without a query",
+       ctx do
     hub = hub(ctx.master, ctx.site, group: "all")
     {_found, before} = queries(fn -> Catalog.find(hub, "all", "copy 1999") end)
 
@@ -546,6 +547,9 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
                      _meta}
 
     assert count > 2_000
+
+    many = Enum.find(tools, &(&1.name == "hub_many:entry:read_1999"))
+    assert "1999" in many.words.named
 
     {found, reads} = queries(fn -> Catalog.find(hub, "all", "copy 1999") end)
     assert "hub_many:entry:read_1999" in Enum.map(found, & &1.name)

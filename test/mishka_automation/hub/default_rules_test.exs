@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Hub.DefaultRulesTest do
   @moduledoc """
-  A fresh site with no rule of its own is safe (#201, ADR 0029): the classes of `Tools` decide
+  A fresh site with no rule of its own is safe (#201, ADR 0030): the classes of `Tools` decide
   what runs alone, and the hub's own `"hub:rules"` plugin (`HubDefaultRules`) prevents what it
   names, for a master and for a site admin.
   """

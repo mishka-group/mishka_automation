@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Hooks.HubDefaultRules do
   @moduledoc """
-  What an agent is kept from whatever a tool's class says (#201, ADR 0029): the hub's own
+  What an agent is kept from whatever a tool's class says (#201, ADR 0030): the hub's own
   `"hub:rules"` plugin, so a fresh site that set no rule is safe. With every Ash action a tool
   (ADR 0026), the classes decide what an agent does alone (`MishkaAutomation.Tools`: a read and
   an undoable change run alone, a permanent change and an outside action ask first, a person's

@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Hub.ReachTest do
   @moduledoc """
   What a caller certainly cannot run, read from an action's policies with no query (#201,
-  ADR 0029): refused only when a policy that surely applies surely forbids.
+  ADR 0030): refused only when a policy that surely applies surely forbids.
   """
   use MishkaAutomation.Test.Case, async: false
 

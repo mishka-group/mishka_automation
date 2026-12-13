@@ -30,7 +30,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     * the site has not turned it off;
     * the user holds one of its `needs` (see `MishkaAutomation.Hub.Tool`); a derived tool names
       none, and is left out when its action's policies certainly refuse the user
-      (`MishkaAutomation.Hub.Reach`, ADR 0029, no query);
+      (`MishkaAutomation.Hub.Reach`, ADR 0030, no query);
     * the hub's rules leave it open (`MishkaAutomation.Hub.Rules.verdict/4`, #193): the site's
       Runs alone / Asks first / Never, the rules of the plugins, of All sites and of the site, of
       the caller's MCP (`reads_only` among them) and key (`read_only` among them), the Ash rule of
@@ -631,8 +631,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   defp score(tool, words) do
-    named = MapSet.new(words(tool.name))
-    told = MapSet.new(words(tool.summary || ""))
+    %{named: named, told: told} = words_of(tool)
 
     Enum.reduce(words, 0, fn word, score ->
       score + 2 * matches(named, word) + matches(told, word)
@@ -641,6 +640,12 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   defp matches(set, word),
     do: if(Enum.any?(set, &String.starts_with?(&1, word)), do: 1, else: 0)
+
+  # A tool's words, split once when the catalogue builds it; an outside server's now.
+  defp words_of(%Tool{words: %{named: _named, told: _told} = words}), do: words
+
+  defp words_of(tool),
+    do: %{named: MapSet.new(words(tool.name)), told: MapSet.new(words(tool.summary || ""))}
 
   defp words(text) do
     text
@@ -726,7 +731,7 @@ defmodule MishkaAutomation.Hub.Catalog do
   defp build(tool, facts) do
     with {:ok, built} <- tool |> Tool.fields() |> Map.merge(facts) |> Tool.builder(),
          :ok <- Tool.open_problem(built) do
-      [built]
+      [%{built | words: words_of(built)}]
     else
       {:error, errors} when is_list(errors) or is_map(errors) ->
         drop(tool.name, :invalid, inspect(errors))

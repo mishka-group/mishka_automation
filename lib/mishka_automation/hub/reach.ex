@@ -5,7 +5,7 @@
 defmodule MishkaAutomation.Hub.Reach do
   @moduledoc """
   Whether a caller certainly cannot run an action, read from the action's own policies with no
-  query (#201, ADR 0029): the catalogue leaves such a derived tool out, so a staff member finds
+  query (#201, ADR 0030): the catalogue leaves such a derived tool out, so a staff member finds
   only what their permissions may pass, as the admin shows them only their areas.
 
       plan = Reach.plan(MishkaCmsCore.Runtime.Redirect, :create)
