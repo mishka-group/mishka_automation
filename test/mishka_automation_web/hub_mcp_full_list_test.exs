@@ -17,6 +17,7 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
   import MishkaCmsCore.Test.Admin
   import MishkaAutomation.Test.Hub
 
+  alias MishkaAutomation.Hub.Page.{Facts, McpPage}
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubTools}
   alias MishkaCmsCore.Agent.Operation
   alias MishkaCmsCore.Install.Extensions
@@ -125,6 +126,13 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
     end
   end
 
+  describe "a list in its budget" do
+    test "its page and the hub page say it is listed in full", ctx do
+      assert {:ok, %{group: %{mode: :full}}} = McpPage.read(ctx.admin, "trio")
+      assert %{mode: :full} = Enum.find(Facts.groups(), &(&1.key == "dev"))
+    end
+  end
+
   describe "a list over its budget" do
     setup do
       before = Application.get_env(:mishka_automation, :hub_full_budget)
@@ -159,16 +167,24 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
                  "input" => %{"name" => "hub_test:project:read"}
                })
     end
+
+    test "its page and the hub page say it is searched, as tools/list hands it", ctx do
+      assert {:ok, %{group: %{mode: :search}}} = McpPage.read(ctx.admin, "trio")
+      assert {:ok, %{group: %{mode: :search}}} = McpPage.read(ctx.admin, "dev")
+
+      assert %{mode: :search} = Enum.find(Facts.groups(), &(&1.key == "dev"))
+    end
   end
 
   describe "a tool not open here" do
-    test "in full mode the refusal points to the list and describe_tool, never find_tools", ctx do
+    test "in full mode the refusal points to the list and describe_tool, and to find_tools for a list over its budget",
+         ctx do
       assert %{"reason" => "not_found", "message" => message} =
                refusal(ctx.theirs, "trio", "hub_test__project__read")
 
       assert message =~ "tools/list"
       assert message =~ "describe_tool"
-      refute message =~ "find_tools"
+      assert message =~ "find_tools when it names only the fixed tools"
     end
 
     test "in search mode the refusal points to find_tools", ctx do

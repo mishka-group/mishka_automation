@@ -73,12 +73,10 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       end
     end
 
-    test "a tool of a group listed in full says the name a client lists it by; a searched one does not",
+    test "a tool of a group listed in full says the name a client lists it by; a searched one, or a full one over its budget, does not",
          ctx do
-      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read")
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "dev")
 
-      # The first page of the group's tools, whichever they are: the CMS's derived reads sort
-      # among them (ADR 0026).
       [first | _rest] =
         view
         |> render()
@@ -99,9 +97,11 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
              |> unmarked() =~
                "in your client: #{wire}"
 
-      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "all")
-      assert has_element?(view, "[data-testid=hub-mcp-tool]")
-      refute has_element?(view, "[data-testid=hub-tool-wire]")
+      for searched <- ["all", "read"] do
+        {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, searched)
+        assert has_element?(view, "[data-testid=hub-mcp-tool]")
+        refute has_element?(view, "[data-testid=hub-tool-wire]")
+      end
     end
 
     test "an unknown key and another site's MCP read as not here", ctx do

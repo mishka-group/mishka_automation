@@ -182,7 +182,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
           gettext("{$reads} read, {$changes} change · {$mode}",
             reads: @risks.reads,
             changes: @risks.changes,
-            mode: mode_text(@view.tools)
+            mode: mode_text(@view)
           )
         }
         testid="hub-mcp-number-tools"
@@ -215,8 +215,8 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
   defp people_number(%{access: :people, listed: listed}) when is_integer(listed), do: listed
   defp people_number(%{numbers: %{people: people}}), do: people
 
-  defp mode_text(tools) do
-    case HubMcp.mode(tools) do
+  defp mode_text(view) do
+    case mode(view) do
       :full -> gettext("seen at once")
       :search -> gettext("found by search")
     end

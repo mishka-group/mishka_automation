@@ -247,7 +247,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp not_found(:full),
     do:
       gettext(
-        "No tool of this name is open to you here. Call one of the tools tools/list names; read one with describe_tool."
+        "No tool of this name is open to you here. Call one of the tools tools/list names, or use find_tools when it names only the fixed tools; read one with describe_tool."
       )
 
   defp not_found(_search),

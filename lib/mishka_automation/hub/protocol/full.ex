@@ -46,7 +46,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
 
   @behaviour MishkaAutomation.Hub.Protocol
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Tool}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Protocol.AshAi
 
@@ -177,6 +177,22 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   @spec tokens([map()]) :: pos_integer()
   def tokens(definitions) when is_list(definitions),
     do: definitions |> JSON.encode!() |> byte_size() |> div(4) |> max(1)
+
+  @doc """
+  `group` as it really lists `tools`, the tools a person there may use: a `:full` group whose
+  list does not fit in `budget/0` names only the fixed tools, so it reads as `:search`; any other
+  group as it is. The hub page and an MCP's page draw this mode, its words and its wire names.
+  No query.
+  """
+  @spec as_listed(Group.t(), [Tool.t()]) :: Group.t()
+  def as_listed(%Group{mode: :full} = group, tools) do
+    case fits?(tools) do
+      true -> group
+      false -> %{group | mode: :search}
+    end
+  end
+
+  def as_listed(group, _tools), do: group
 
   @doc "Whether the list of `tools` (or of their definitions) fits in `budget/0`. No query."
   @spec fits?([Tool.t() | map()]) :: boolean()

@@ -331,14 +331,14 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
     for %Group{} = group <- Catalog.groups() do
       held = Catalog.held(tools, group)
-      tokens = tokens(group.mode, Map.get(listed, group.key, held), door)
+      {mode, tokens} = cost(group.mode, Map.get(listed, group.key, held), door)
 
       %{
         key: group.key,
         label: words(group.label),
         summary: group.summary && words(group.summary),
         path: Group.address(group),
-        mode: group.mode,
+        mode: mode,
         open_to: group.open_to,
         tools: length(held),
         sources: sources(held),
@@ -402,9 +402,14 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   defp words(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 
-  defp tokens(:search, _held, door), do: max(div(door, 4), 1)
+  # The mode a group really lists in and what that costs: a full group over the budget names only
+  # the fixed tools (`MishkaAutomation.Hub.Protocol.Full.budget/0`), so it is drawn as searched.
+  defp cost(:full, tools, door) do
+    tokens = tools |> Full.definitions() |> Full.tokens()
+    if tokens <= Full.budget(), do: {:full, tokens}, else: cost(:search, tools, door)
+  end
 
-  defp tokens(:full, tools, _door), do: tools |> Full.definitions() |> Full.tokens()
+  defp cost(:search, _held, door), do: {:search, max(div(door, 4), 1)}
 
   # The tools each group hands `caller`, with one read of the outside servers for them all.
   defp listed(_groups, nil), do: %{}

@@ -32,6 +32,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group, Numbers, Open}
+  alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.User
@@ -80,8 +81,11 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
   end
 
   defp built_in(group, site_id) do
+    held = site_id |> Catalog.site_tools() |> Catalog.held(group)
+    group = Full.as_listed(group, held)
+
     tools =
-      for tool <- site_id |> Catalog.site_tools() |> Catalog.held(group) do
+      for tool <- held do
         %{
           name: tool.name,
           summary: tool.summary,
@@ -126,7 +130,7 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
            name: mcp.name,
            summary: mcp.summary,
            built_in?: false,
-           group: Catalog.group(mcp.site_id, mcp.key),
+           group: listed_as(Catalog.group(mcp.site_id, mcp.key), mcp.tools),
            record: mcp,
            site_id: mcp.site_id,
            access: mcp.access,
@@ -142,6 +146,14 @@ defmodule MishkaAutomation.Hub.Page.McpPage do
         {:error, :not_found}
     end
   end
+
+  # A made MCP's group as it really lists its picks (`Full.as_listed/2`): over the budget a full
+  # one names only the fixed tools, so its page draws it as searched. The CMS's own picks are
+  # measured, no query; an outside server's are not read for it.
+  defp listed_as(nil, _picks), do: nil
+
+  defp listed_as(group, picks),
+    do: Full.as_listed(group, Enum.filter(Catalog.tools(), &(&1.name in picks)))
 
   @doc """
   Whether `mcp` is open to anyone on a site a master closed to MCPs without sign-in: its address

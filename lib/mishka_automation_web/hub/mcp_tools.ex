@@ -357,19 +357,19 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
     """
   end
 
-  defp foot_text(%{built_in?: true, tools: tools}),
-    do: gettext("Its tools come from code. {$mode}", mode: mode_words(tools))
+  defp foot_text(%{built_in?: true} = view),
+    do: gettext("Its tools come from code. {$mode}", mode: mode_words(view))
 
   defp foot_text(view) do
     case McpPage.gone(view) do
       0 ->
-        mode_words(view.tools)
+        mode_words(view)
 
       gone ->
         gettext(
           ".input {$count :number}\n.match $count\none {{1 of its tools is not on this site now. {$mode}}}\n* {{{$count} of its tools are not on this site now. {$mode}}}",
           count: gone,
-          mode: mode_words(view.tools)
+          mode: mode_words(view)
         )
     end
   end
@@ -377,8 +377,13 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   defp full?(%{group: %{mode: :full}}), do: true
   defp full?(_view), do: false
 
-  defp mode_words(tools) do
-    case MishkaAutomation.HubMcp.mode(tools) do
+  defp listing(%{group: %{mode: mode}}), do: mode
+  defp listing(%{tools: tools}), do: MishkaAutomation.HubMcp.mode(tools)
+
+  # A built-in MCP says how it really lists (its group's mode, `:search` once over the budget,
+  # `MishkaAutomation.Hub.Protocol.Full.as_listed/2`), a made one by its count.
+  defp mode_words(view) do
+    case listing(view) do
       :full ->
         gettext("Up to {$most} tools: an agent sees them all at once.",
           most: MishkaAutomation.HubMcp.listed_at_once()

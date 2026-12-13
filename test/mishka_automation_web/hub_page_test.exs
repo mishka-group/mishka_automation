@@ -936,10 +936,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-tool]", "hub_test:project:read")
       assert has_element?(view, "[data-testid=hub-client-tools-count]", "read only")
 
-      assert has_element?(
-               view,
-               "[data-testid=hub-client-tool] [data-testid=hub-tool-wire][data-wire=hub_test__project__read]"
-             )
+      # Every read of the CMS is more than a list in full holds, so the key's client searches
+      # them and the page draws no wire name (#201).
+      refute has_element?(view, "[data-testid=hub-tool-wire]")
 
       writer =
         hub_key!(ctx,
