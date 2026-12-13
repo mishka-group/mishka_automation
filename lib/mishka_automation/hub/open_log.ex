@@ -10,8 +10,9 @@ defmodule MishkaAutomation.Hub.OpenLog do
     * **Counts.** Each call adds one to a counter in the core's
       `MishkaCmsCore.Runtime.States.RateLimitState` (ETS), by MCP, minute and outcome (`ok`,
       `refused`, `failed`, `slowed`). The first call of a newer minute writes the minute before
-      as one `MishkaAutomation.HubCall` row (`tool: "open"`, outcome `ok`, the four counts and the
-      minute in `args`), and the `:flush_open` trigger of `MishkaAutomation.HubMcp` writes the
+      as one `MishkaAutomation.HubCall` row (`tool: "open"`, `reason: "minute"`, the four counts,
+      how many of them were written as rows of their own (`written`) and the minute in `args`, the outcome its worst call's: `failed`, else `refused` when any
+      was refused or slowed, else `ok`), and the `:flush_open` trigger of `MishkaAutomation.HubMcp` writes the
       last minute of an MCP that went quiet (`flush_quiet/2`). So an open MCP writes at most one
       count row a minute, however many calls it gets.
     * **One row a minute for what an admin must see**: a tool name that is forged or hidden
@@ -19,6 +20,9 @@ defmodule MishkaAutomation.Hub.OpenLog do
       each at most once a minute for each MCP, as `MishkaAutomation.Hub.Call` does for a key.
 
   A row has no client, no person and no address; its arguments are the cut and redacted ones.
+  A refused row is one call, and its minute's row counts it too but says so (`written`), so a page
+  sums the calls each row stands for (`MishkaAutomation.HubCall`'s `calls`, the minute row's
+  counts less `written`) and adds the minute not written yet (`unwritten/2`), never counting rows.
   The counters live in one node's memory: on two nodes each node writes its own rows, and the last
   minute of a node that stops is lost (counts, not money).
 
@@ -116,10 +120,11 @@ defmodule MishkaAutomation.Hub.OpenLog do
 
       written(mcp, %{
         tool: "open",
-        outcome: :ok,
-        reason: nil,
+        outcome: worst(full),
+        reason: "minute",
         args:
           Map.new(full, fn {outcome, count} -> {Atom.to_string(outcome), count} end)
+          |> Map.put("written", RateLimitState.get(written_key(mcp_id, at), @keep))
           |> Map.put(
             "minute",
             at |> Kernel.*(60) |> DateTime.from_unix!() |> DateTime.to_iso8601()
@@ -137,6 +142,35 @@ defmodule MishkaAutomation.Hub.OpenLog do
     :ok
   end
 
+  # The minute row's outcome is its worst call's, so its line is never "answered" over refusals.
+  defp worst(%{failed: failed}) when failed > 0, do: :failed
+  defp worst(%{refused: refused, slowed: slowed}) when refused + slowed > 0, do: :refused
+  defp worst(_all_answered), do: :ok
+
+  @doc """
+  The counts of `mcp_id`'s minute not written yet (the one a later call or `:flush_open` will
+  write), by outcome, with `:written` the refused, failed or slowed calls of it already written as
+  rows of their own, when that minute is at or after `since` (a `DateTime`); zeros otherwise. From
+  memory, no query: what a page adds to the day's rows so its count of calls is the calls.
+  """
+  @spec unwritten(String.t(), DateTime.t()) :: %{atom() => non_neg_integer()}
+  def unwritten(mcp_id, %DateTime{} = since) do
+    case RateLimitState.get(pending_key(mcp_id), @keep) do
+      pending when pending > 0 ->
+        if pending * 60 >= DateTime.to_unix(since),
+          do:
+            mcp_id
+            |> counts(pending)
+            |> Map.put(:written, RateLimitState.get(written_key(mcp_id, pending), @keep)),
+          else: none()
+
+      _none ->
+        none()
+    end
+  end
+
+  defp none, do: @outcomes |> Map.new(&{&1, 0}) |> Map.put(:written, 0)
+
   defp seen(_mcp, :ok, _facts, _at), do: :ok
 
   defp seen(%{mcp_id: mcp_id} = mcp, outcome, facts, at) do
@@ -145,6 +179,8 @@ defmodule MishkaAutomation.Hub.OpenLog do
 
     case RateLimitState.hit("hub:open:l:#{mcp_id}:#{kind}:#{at}", @keep, 1) do
       {:allow, _count} ->
+        RateLimitState.inc(written_key(mcp_id, at), @keep)
+
         written(mcp, %{
           tool: String.slice(Map.get(facts, :tool) || "open", 0, 160),
           outcome: if(outcome == :slowed, do: :refused, else: outcome),
@@ -189,4 +225,5 @@ defmodule MishkaAutomation.Hub.OpenLog do
 
   defp count_key(mcp_id, at, outcome), do: "hub:open:n:#{mcp_id}:#{at}:#{outcome}"
   defp pending_key(mcp_id), do: "hub:open:p:#{mcp_id}"
+  defp written_key(mcp_id, at), do: "hub:open:w:#{mcp_id}:#{at}"
 end

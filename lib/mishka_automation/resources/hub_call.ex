@@ -23,8 +23,12 @@ defmodule MishkaAutomation.HubCall do
       (`MishkaAutomation.Tools.Use`) count it there and leave this row out.
 
   An open MCP's calls (#188 stage 7) are not a row each: a minute's counts are one row with no
-  client, no user and no address (`tool: "open"`, `MishkaAutomation.Hub.OpenLog`), written by the
-  next call or by `:flush_open`, every minute.
+  client, no user and no address (`tool: "open"`, `reason: "minute"`, the counts in `args`,
+  `MishkaAutomation.Hub.OpenLog`), written by the next call or by `:flush_open`, every minute;
+  the refused rows it wrote on their own (once a minute a reason) are in those counts too, and the
+  row says how many (`written`). So the calls a row stands for are the calculations `calls`,
+  `answered_calls` and `refused_calls`, which `MishkaAutomation.Hub.Numbers` sums instead of
+  counting rows.
 
   Kept `keep_days/0` days (the `:forget` trigger, nightly). Every new row is announced on
   `automation:<site_id>:hub`.
@@ -230,6 +234,69 @@ defmodule MishkaAutomation.HubCall do
       domain MishkaCmsCore.Accounts
       public? true
       description "Whom the call acted as."
+    end
+  end
+
+  # An open MCP's minute row holds its minute's counts in `args` (`MishkaAutomation.Hub.OpenLog`),
+  # and how many of them were written as rows of their own (`written`), each one call already.
+  calculations do
+    calculate :calls,
+              :integer,
+              expr(
+                if reason == "minute" and is_nil(client_id) do
+                  fragment(
+                    "COALESCE((?->>'ok')::bigint, 0) + COALESCE((?->>'refused')::bigint, 0) + COALESCE((?->>'failed')::bigint, 0) + COALESCE((?->>'slowed')::bigint, 0) - COALESCE((?->>'written')::bigint, 0)",
+                    args,
+                    args,
+                    args,
+                    args,
+                    args
+                  )
+                else
+                  1
+                end
+              ) do
+      description "How many calls the row stands for: one, or an open MCP's minute of calls less those written as rows of their own."
+    end
+
+    calculate :answered_calls,
+              :integer,
+              expr(
+                cond do
+                  reason == "minute" and is_nil(client_id) ->
+                    fragment("COALESCE((?->>'ok')::bigint, 0)", args)
+
+                  outcome == :ok ->
+                    1
+
+                  true ->
+                    0
+                end
+              ) do
+      description "How many of the row's calls were answered."
+    end
+
+    calculate :refused_calls,
+              :integer,
+              expr(
+                cond do
+                  reason == "minute" and is_nil(client_id) ->
+                    fragment(
+                      "COALESCE((?->>'refused')::bigint, 0) + COALESCE((?->>'failed')::bigint, 0) + COALESCE((?->>'slowed')::bigint, 0) - COALESCE((?->>'written')::bigint, 0)",
+                      args,
+                      args,
+                      args,
+                      args
+                    )
+
+                  outcome in [:refused, :failed] ->
+                    1
+
+                  true ->
+                    0
+                end
+              ) do
+      description "How many of the row's calls were refused, failed or slowed."
     end
   end
 

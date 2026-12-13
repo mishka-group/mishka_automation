@@ -16,6 +16,13 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   `usual_ms` is the average time of today's calls that were timed, nil with none. The day is UTC. A site of nil (a master on All sites) has nothing to count.
 
+  The numbers are calls, not rows: an open MCP writes one row a minute with its counts
+  (`MishkaAutomation.Hub.OpenLog`), so each row is summed by the calls it stands for
+  (`MishkaAutomation.HubCall`'s `calls`, `answered_calls`, `refused_calls`), and the open MCPs'
+  minute not written yet is added from memory (`OpenLog.unwritten/2`, no query) to a site's
+  numbers and to each open MCP's; a refused row of an open MCP is one call, and the minute's row
+  leaves it out of its own count.
+
   ## One read for every tool group
 
   The hub page's MCPs (#188) draw, for each tool group, its live keys and sign-ins, the people
@@ -34,7 +41,10 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   require Ash.Query
 
+  alias MishkaAutomation.Hub.OpenLog
   alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomation.Resources.Changes.HubOpenIndex
+  alias MishkaCmsCore.Settings
 
   @typedoc """
   What one server draws: its calls, how many of them failed (the tool answered an error), the
@@ -92,10 +102,44 @@ defmodule MishkaAutomation.Hub.Numbers do
     |> narrowed(by)
     |> Ash.aggregate(aggregates(today, first), tenant: site_id, authorize?: false)
     |> case do
-      {:ok, counts} -> {:ok, numbers(counts, first)}
+      {:ok, counts} -> {:ok, counts |> numbers(first) |> with_unwritten(site_id, by, today)}
       {:error, error} -> {:error, error}
     end
   end
+
+  # The site's open MCPs' calls of the minute not written yet, from memory (no query).
+  # They are of the last minute or two, so they go on the last bar (this hour).
+  defp with_unwritten(numbers, site_id, [], today) do
+    counts = site_id |> open_mcps() |> Map.values() |> unwritten(today)
+    calls = calls_of(counts)
+
+    %{
+      numbers
+      | calls: numbers.calls + calls,
+        answered: numbers.answered + counts.ok,
+        refused: numbers.refused + calls - counts.ok,
+        bars: List.update_at(numbers.bars, -1, &(&1 + calls))
+    }
+  end
+
+  defp with_unwritten(numbers, _site_id, _by, _today), do: numbers
+
+  # The open MCPs of a site, key to id, from the settings memory.
+  defp open_mcps(site_id) do
+    for {key, %{"id" => id}} <- Settings.get_own(HubOpenIndex.key(), %{}, site_id) || %{},
+        into: %{},
+        do: {key, id}
+  end
+
+  defp unwritten(mcp_ids, today) do
+    Enum.reduce(mcp_ids, %{ok: 0, refused: 0, failed: 0, slowed: 0, written: 0}, fn id, sum ->
+      Map.merge(sum, OpenLog.unwritten(id, today), fn _outcome, a, b -> a + b end)
+    end)
+  end
+
+  # The calls not written as rows yet: those already a refused row of their own count there.
+  defp calls_of(counts),
+    do: counts.ok + counts.refused + counts.failed + counts.slowed - counts.written
 
   defp narrowed(query, tool: tool), do: Ash.Query.filter(query, tool == ^tool)
   defp narrowed(query, client_id: id), do: Ash.Query.filter(query, client_id == ^id)
@@ -111,10 +155,10 @@ defmodule MishkaAutomation.Hub.Numbers do
     of_today = Ash.Query.filter(HubCall, inserted_at >= ^today)
 
     [
-      {:calls, :count, query: of_today},
-      {:answered, :count, query: Ash.Query.filter(of_today, outcome == :ok)},
+      {:calls, :sum, field: :calls, query: of_today},
+      {:answered, :sum, field: :answered_calls, query: of_today},
       {:asked, :count, query: Ash.Query.filter(of_today, not is_nil(card_id))},
-      {:refused, :count, query: Ash.Query.filter(of_today, outcome in [:refused, :failed])},
+      {:refused, :sum, field: :refused_calls, query: of_today},
       {:usual_ms, :avg, field: :ms, query: Ash.Query.filter(of_today, not is_nil(ms))}
     ] ++ for(hour <- 0..23, do: bar(first, hour))
   end
@@ -123,8 +167,8 @@ defmodule MishkaAutomation.Hub.Numbers do
     from = DateTime.add(first, hour, :hour)
     to = DateTime.add(from, 1, :hour)
 
-    {{:hour, hour}, :count,
-     query: Ash.Query.filter(HubCall, inserted_at >= ^from and inserted_at < ^to)}
+    {{:hour, hour}, :sum,
+     field: :calls, query: Ash.Query.filter(HubCall, inserted_at >= ^from and inserted_at < ^to)}
   end
 
   defp numbers(counts, first),
@@ -168,6 +212,8 @@ defmodule MishkaAutomation.Hub.Numbers do
     with {:ok, clients} <- live_clients(site_id, keys, now),
          {:ok, calls} <- calls_by_group(site_id, keys, now) do
       by_key = Enum.group_by(clients, & &1.group, & &1.user_id)
+      open = open_mcps(site_id)
+      today = today(now)
 
       {:ok,
        Map.new(keys, fn key ->
@@ -177,13 +223,22 @@ defmodule MishkaAutomation.Hub.Numbers do
           %{
             keys: length(users),
             people: users |> Enum.uniq() |> length(),
-            calls: calls[{:calls, key}] || 0
+            calls: (calls[{:calls, key}] || 0) + open_unwritten(open, key, today)
           }}
        end)}
     end
   end
 
   defp none_of_group, do: %{keys: 0, people: 0, calls: 0}
+
+  defp open_unwritten(open, key, today) do
+    case Map.fetch(open, key) do
+      {:ok, id} -> [id] |> unwritten(today) |> calls_of()
+      :error -> 0
+    end
+  end
+
+  defp today(now), do: %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
 
   defp live_clients(site_id, keys, now) do
     HubClient
@@ -193,14 +248,14 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   defp calls_by_group(site_id, keys, now) do
-    today = %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
+    today = today(now)
 
     HubCall
     |> Ash.Query.filter(inserted_at >= ^today and group in ^keys)
     |> Ash.aggregate(
       for(
         key <- keys,
-        do: {{:calls, key}, :count, query: Ash.Query.filter(HubCall, group == ^key)}
+        do: {{:calls, key}, :sum, field: :calls, query: Ash.Query.filter(HubCall, group == ^key)}
       ),
       tenant: site_id,
       authorize?: false

@@ -93,8 +93,27 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def used_text(%{last_used_at: %DateTime{} = at}), do: gettext("used {$ago}", ago: Parts.ago(at))
   def used_text(_client), do: gettext("not used yet")
 
-  @doc ~s(A call's outcome in words: "answered", "waits for a person", "refused: never".)
+  @doc ~s"""
+  A call's outcome in words: "answered", "waits for a person", "refused: never". An open MCP's
+  minute row (`MishkaAutomation.Hub.OpenLog`) says how its calls ended: "3 answered, 2 refused".
+  """
   @spec outcome_text(map()) :: String.t()
+  def outcome_text(%{reason: "minute", client_id: nil, args: %{} = counts}) do
+    ok = count(counts, "ok")
+    refused = count(counts, "refused")
+    failed = count(counts, "failed")
+    slowed = count(counts, "slowed")
+
+    [
+      gettext("{$count} answered", count: ok),
+      refused > 0 && gettext("{$count} refused", count: refused),
+      failed > 0 && gettext("{$count} failed", count: failed),
+      slowed > 0 && gettext("{$count} slowed down", count: slowed)
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join(", ")
+  end
+
   def outcome_text(%{outcome: :ok}), do: gettext("answered")
   def outcome_text(%{outcome: :asked}), do: gettext("waits for a person")
   def outcome_text(%{outcome: :failed}), do: gettext("failed")
@@ -113,8 +132,19 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def refused_text("not_allowed"), do: gettext("refused: its person may no longer use it")
   def refused_text(_reason), do: gettext("refused")
 
-  @doc "A call's time on its line: \"14:05:09\" (UTC)."
+  @doc """
+  A call's time on its line: "14:05:09" (UTC); an open MCP's minute row the minute it counts,
+  which it is written after.
+  """
   @spec time_text(map()) :: String.t()
+  def time_text(%{reason: "minute", client_id: nil, args: %{"minute" => minute}})
+      when is_binary(minute) do
+    case DateTime.from_iso8601(minute) do
+      {:ok, at, _offset} -> Calendar.strftime(at, "%H:%M:%S")
+      _bad -> ""
+    end
+  end
+
   def time_text(%{inserted_at: %DateTime{} = at}), do: Calendar.strftime(at, "%H:%M:%S")
   def time_text(_call), do: ""
 
@@ -124,15 +154,40 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def ms_text(%{ms: ms}) when is_integer(ms), do: gettext("{$ms} ms", ms: ms)
   def ms_text(_call), do: ""
 
-  @doc "The name of a call's client, or \"This page\" for a call made with Try it."
+  @doc """
+  The name of a call's client: "Anyone (no sign-in)" for a call of an MCP open to anyone (no
+  client and no person), "Try it" for a call a person made on a hub page.
+  """
   @spec client_name(map()) :: String.t()
   def client_name(%{client: %{name: name}}) when is_binary(name), do: name
+  def client_name(%{client_id: nil, user_id: nil}), do: gettext("Anyone (no sign-in)")
   def client_name(%{client_id: nil}), do: gettext("Try it")
   def client_name(_call), do: gettext("a client")
 
-  @doc "A call's line: \"ci-read · blog:blog_post:read · answered\"."
+  @doc """
+  A call's line: "ci-read · blog:blog_post:read · answered"; an open MCP's minute row
+  "Anyone (no sign-in) · 5 calls: 3 answered, 2 refused".
+  """
   @spec line_text(map()) :: String.t()
+  def line_text(%{reason: "minute", client_id: nil, args: %{} = counts} = call) do
+    calls = Enum.sum(for key <- ~w(ok refused failed slowed), do: count(counts, key))
+
+    client_name(call) <>
+      " · " <>
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call}}\n* {{{$count} calls}}",
+        count: calls
+      ) <> ": " <> outcome_text(call)
+  end
+
   def line_text(call), do: Enum.join([client_name(call), call.tool, outcome_text(call)], " · ")
+
+  defp count(counts, key) do
+    case Map.get(counts, key) do
+      count when is_integer(count) and count >= 0 -> count
+      _none -> 0
+    end
+  end
 
   @doc "The colour class of a call's line by its outcome."
   @spec line_tone(map()) :: String.t()

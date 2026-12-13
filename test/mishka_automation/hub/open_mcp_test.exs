@@ -25,6 +25,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
     Auth,
     Caller,
     Catalog,
+    Numbers,
     Open,
     OpenLimits,
     OpenLog,
@@ -36,6 +37,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
   alias MishkaAutomation.Resources.Changes.{HubMcpOpened, HubOpenIndex}
   alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubRefusingCheck}
   alias MishkaAutomation.Test.HubBoard.Notice
+  alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCore.Install.Extensions
 
   @manage "admin:dashboard:automation:hub:manage"
@@ -620,6 +622,37 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       refute inspect(row) =~ "127.0.0.1"
     end
 
+    test "a minute's row counts every call, answered and refused, and the day sums the calls",
+         ctx do
+      mcp = %{site_id: ctx.site.id, group: "board", mcp_id: ctx.mcp.id}
+      minute = OpenLog.minute()
+
+      for _n <- 1..3, do: OpenLog.note(mcp, :ok, %{tool: "board.notices"}, at: minute)
+
+      for _n <- 1..2,
+          do: OpenLog.note(mcp, :refused, %{tool: "board.hide", reason: "not_found"}, at: minute)
+
+      ref = :telemetry_test.attach_event_handlers(self(), [OpenLog.flushed_event()])
+      OpenLog.note(mcp, :ok, %{tool: "board.notices"}, at: minute + 1)
+      assert_receive {_event, ^ref, %{ok: 3, refused: 2}, _meta}
+
+      rows = Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+      assert [counted] = Enum.filter(rows, &(&1.reason == "minute"))
+      assert [refused] = Enum.filter(rows, &(&1.reason == "not_found"))
+
+      assert counted.outcome == :refused
+
+      assert plain(Cells.line_text(counted)) ==
+               "Anyone (no sign-in) · 5 calls: 3 answered, 2 refused"
+
+      assert plain(Cells.line_text(refused)) ==
+               "Anyone (no sign-in) · board.hide · refused: not a tool it may use"
+
+      # Five calls written in the minute's row and one of this minute in memory: six, not two rows.
+      assert {:ok, %{"board" => %{calls: 6}}} = Numbers.by_group(ctx.site.id, ["board"])
+      assert {:ok, %{calls: 6, answered: 4, refused: 2}} = Numbers.of(ctx.site.id)
+    end
+
     test "an address's hash is another the next day" do
       today = Date.utc_today()
       hash = OpenLimits.address_hash("203.0.113.9", today)
@@ -629,6 +662,8 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       refute hash =~ "203"
     end
   end
+
+  defp plain(text), do: String.replace(text, ["\u2068", "\u2069"], "")
 
   defp attach_dropped do
     ref = make_ref()
