@@ -153,6 +153,69 @@ defmodule MishkaAutomationWeb.ControlPageTest do
              )
     end
 
+    test "the tool calls a minute and the hub's servers are the call log's and the site's",
+         ctx do
+      other = create_site!()
+      now = DateTime.utc_now()
+
+      call =
+        &Ash.Seed.seed!(
+          MishkaAutomation.HubCall,
+          Map.merge(
+            %{
+              group: "dev",
+              tool: "workflows.read",
+              outcome: :ok,
+              inserted_at: DateTime.add(now, -5, :second)
+            },
+            &1
+          )
+        )
+
+      call.(%{site_id: ctx.site.id})
+      call.(%{site_id: ctx.site.id, outcome: :failed})
+      call.(%{site_id: ctx.site.id, run_id: Ash.UUID.generate()})
+      call.(%{site_id: ctx.site.id, inserted_at: DateTime.add(now, -10, :minute)})
+      call.(%{site_id: other.id})
+
+      down =
+        Ash.Seed.seed!(MishkaAutomation.HubServer, %{
+          site_id: ctx.site.id,
+          name: "Tracker",
+          url: "https://tracker.example.com/mcp",
+          auth: "oauth",
+          prefix: "tracker",
+          health: :unreachable,
+          tools: [%{"name" => "list"}, %{"name" => "close"}]
+        })
+
+      read = Page.read(ctx.admin)
+      assert %{count: 2, bad: 1} = read.tool_calls
+      assert Enum.sum(read.tool_calls.spans) == 2
+      assert [%{id: id, tools: 2, health: :unreachable} | _cms] = read.hub_servers
+      assert id == down.id
+
+      nodes = Map.new(ControlMap.graph(read).nodes, &{&1.id, &1})
+      assert %{state: :fail, n: "2", sample?: false} = nodes["srv:out:tracker"]
+      refute Enum.any?(Map.keys(nodes), &(&1 in ["srv:github", "srv:shop"]))
+
+      view = open(ctx.admin)
+      assert value(view, "tools") == "2"
+
+      assert text(view, "[data-testid=control-vital-tools] [data-role=note]") =~
+               "1 refused or failed"
+
+      refute has_element?(
+               view,
+               "[data-testid=control-vital-tools] [data-testid=control-vital-sample]"
+             )
+
+      master = create_user_with_permissions!(["admin:dashboard:*"])
+      every = Page.read(%{master | site_id: nil})
+      assert every.tool_calls.count == 3
+      assert Enum.all?(every.hub_servers, &is_nil(&1.id))
+    end
+
     @tag :capture_log
     test "the map's workflows and their states are the Workflows list's", ctx do
       read = Page.read(ctx.admin)
@@ -845,7 +908,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       {read, many} = queries(fn -> Page.read(ctx.admin) end)
 
       assert length(few) == length(many)
-      assert length(many) <= 13
+      assert length(many) <= 16
 
       work = read.work
       assert work.total == 1_006

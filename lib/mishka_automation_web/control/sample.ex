@@ -5,8 +5,9 @@
 defmodule MishkaAutomationWeb.Control.Sample do
   @moduledoc """
   What the Control room draws from samples, because it needs AI steps, bots, coding agents, model
-  providers, the MCP hub, skills, knowledge, checks or evals, none of which Automation records
-  yet: two vital signs (model calls and tool calls a minute) and the map's boxes of those parts.
+  providers, skills, knowledge, checks or evals, none of which Automation records yet: the model
+  calls a minute and the map's boxes of those parts. The tool calls a minute and the MCP hub's
+  servers are real (`MishkaAutomationWeb.Control.Page.tool_calls/2` and `hub_servers/1`).
   The spend of the month and the teams of bots are the Overview's own samples
   (`MishkaAutomationWeb.Overview.Sample`), so both pages say the same.
 
@@ -28,11 +29,6 @@ defmodule MishkaAutomationWeb.Control.Sample do
         }
   def model_calls,
     do: %{count: 16, tokens: 49_334, spans: [3, 1, 2, 4, 2, 1, 3, 2, 4, 1, 2, 3]}
-
-  @doc "The tool calls of the last minute, how many were slow or failed, and twelve spans."
-  # TODO: count the tool calls of the last minute from the hub's call log (HubCall) and the steps' calls
-  @spec tool_calls() :: %{count: non_neg_integer(), bad: non_neg_integer(), spans: [integer()]}
-  def tool_calls, do: %{count: 23, bad: 4, spans: [2, 3, 2, 2, 4, 3, 2, 3, 2, 2, 5, 3]}
 
   @doc "The spend of this month, as the Overview says it."
   @spec month() :: map()
@@ -66,21 +62,14 @@ defmodule MishkaAutomationWeb.Control.Sample do
     }
   end
 
-  # NarratorDoc matches words inside others ("providers" and "servers"), not a doc that restates the name.
-  # credo:disable-for-next-line ExSlop.Check.Readability.NarratorDoc
-  @doc "The model providers, the MCP hub's servers, and the library's skills and knowledge."
-  # TODO: read the providers, the hub's servers, skills and knowledge once the AI plugins add them
-  @spec uses() :: %{providers: [map()], servers: [map()], skills: map(), knowledge: map()}
+  @doc "The model providers, and the library's skills and knowledge."
+  # TODO: read the providers, skills and knowledge once the AI plugins add them
+  @spec uses() :: %{providers: [map()], skills: map(), knowledge: map()}
   def uses do
     %{
       providers: [
         %{key: "anthropic", name: "Anthropic", sub: gettext("4 models"), n: "14,131"},
         %{key: "openai", name: "OpenAI", sub: gettext("2 models"), n: "212"}
-      ],
-      servers: [
-        %{key: "cms", name: gettext("Mishka CMS"), n: "24", state: :ok},
-        %{key: "github", name: "GitHub", n: "11", state: :ok},
-        %{key: "shop", name: gettext("Internal shop API"), n: "7", state: :warn}
       ],
       skills: %{n: "18"},
       knowledge: %{n: "4"}
@@ -116,7 +105,7 @@ defmodule MishkaAutomationWeb.Control.Sample do
   @doc "What the Sample chip of a part says."
   @spec why(atom()) :: String.t()
   def why(:calls),
-    do: gettext("Model and tool calls come with the AI steps plugin. These numbers are samples.")
+    do: gettext("Model calls come with the AI steps plugin. These numbers are samples.")
 
   def why(:usage),
     do: gettext("Tokens and cost come with the AI steps plugin. This number is a sample.")
@@ -125,10 +114,7 @@ defmodule MishkaAutomationWeb.Control.Sample do
   def why(:bots), do: OverviewSample.why(:bots)
 
   def why(:uses),
-    do:
-      gettext(
-        "Models, the MCP hub, skills and knowledge come with the AI plugins. These boxes are samples."
-      )
+    do: gettext("Models, skills and knowledge come with the AI plugins. These boxes are samples.")
 
   def why(:guards),
     do: gettext("Checks and evals come with the checks plugin. These boxes are samples.")

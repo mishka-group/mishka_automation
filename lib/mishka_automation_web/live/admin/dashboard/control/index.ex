@@ -1139,7 +1139,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
   defp vitals(data, assigns) do
     %{runs: runs, pulse: pulse, cards: cards} = data
     calls = Sample.model_calls()
-    tools = Sample.tool_calls()
+    tools = data.tool_calls
     month = Sample.month()
 
     [
@@ -1201,13 +1201,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Control.Index do
         label: gettext("Tool calls a minute"),
         short: gettext("Tool calls a min"),
         value: to_string(tools.count),
-        note: gettext("{$count} slow or failed", count: tools.bad),
+        note: gettext("{$count} refused or failed", count: tools.bad),
         ink: "#3d55b8",
         fill: "rgba(61,85,184,0.12)",
         spark: tools.spans,
         href: Routes.library_path(),
         blink: false,
-        sample: Sample.why(:calls),
+        sample: nil,
         phone: true,
         order: 4
       },

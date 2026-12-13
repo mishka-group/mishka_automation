@@ -11,13 +11,17 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   ## Queries
 
-  `read/2`, the vital signs and the map, reads in at most sixteen queries whatever the number of workflows
-  and runs:
+  `read/2`, the vital signs and the map, reads in at most nineteen queries whatever the number of
+  workflows and runs:
 
     * the runs (`MishkaAutomation.Run.List.run_counts/3`, the Runs page's tiles): one aggregate.
     * the runs of the last two minutes (`pulse/2`): one aggregate read, the runs started and the
       runs in flight in each of twelve spans of ten seconds, those started in the last minute, and
       the runs going now and held for a free place.
+    * the tool calls of the last two minutes (`tool_calls/2`): one aggregate read of the workflow
+      steps' calls and one of the MCP hub's.
+    * the servers behind the MCP hub (`hub_servers/1`): one read of the site's outside servers;
+      the CMS's own sources of tools come from memory.
     * the cards (`cards/2`): the reader's deck as the Overview counts it
       (`MishkaAutomation.Run.List.cards/3`), and one aggregate read of the site's cards: those
       waiting, asked, answered and expired today, and those asked in each span of ten seconds.
@@ -43,12 +47,12 @@ defmodule MishkaAutomationWeb.Control.Page do
 
   require Ash.Query
 
-  alias MishkaAutomation.{Alert, ConnectionCall, ProjectMember, Run, RunEvent, Scope, Wait}
+  alias MishkaAutomation.{Alert, ConnectionCall, HubCall, HubServer, ProjectMember, Run}
   alias MishkaAutomation.Alert.Watch
   alias MishkaAutomation.Helpers.Reads
   alias MishkaAutomation.Run.List, as: RunList
   alias MishkaAutomation.Run.Log
-  alias MishkaAutomation.Workflow
+  alias MishkaAutomation.{RunEvent, Scope, StepRun, Wait, Workflow}
   alias MishkaAutomationWeb.Design
   alias MishkaAutomationWeb.Run.Page, as: RunPage
   alias MishkaCmsCore.Runtime.States.SiteState
@@ -69,14 +73,16 @@ defmodule MishkaAutomationWeb.Control.Page do
   def page_size, do: @page
 
   @doc """
-  The vital signs and the map for `user` at `now`: `%{runs:, pulse:, cards:, work:,
-  connections:, asks:, step_types:, people:}`. See the moduledoc for its queries.
+  The vital signs and the map for `user` at `now`: `%{runs:, pulse:, tool_calls:, hub_servers:,
+  cards:, work:, connections:, asks:, step_types:, people:}`. See the moduledoc for its queries.
   """
   @spec read(map(), DateTime.t()) :: map()
   def read(user, now \\ DateTime.utc_now()) do
     %{
       runs: RunList.run_counts(user, "today"),
       pulse: pulse(user, now),
+      tool_calls: tool_calls(user, now),
+      hub_servers: hub_servers(user),
       cards: cards(user, now),
       work: work(user),
       connections: connections(user),
@@ -171,6 +177,126 @@ defmodule MishkaAutomationWeb.Control.Page do
     do: MishkaAutomation.Settings.Defaults.at_once(site_id)
 
   defp at_once(_every_site), do: nil
+
+  ## The tool calls of the last two minutes
+
+  @doc """
+  The tool calls `user` reads around `now`, counted as the Library counts them
+  (`MishkaAutomation.Tools.Use`): the workflow steps' own ("Use a CMS tool", the last row of each
+  step's visit) and the MCP hub's calls an agent or a page made, since a hub call a step made is
+  that step's. `:count` are those of the last 60 seconds, `:bad` those of them refused or failed,
+  and `:spans` twelve counts of ten seconds over the last two minutes, the oldest first. Two
+  aggregate reads, one of each log; every site's on All sites.
+  """
+  @spec tool_calls(map(), DateTime.t()) :: %{
+          count: non_neg_integer(),
+          bad: non_neg_integer(),
+          spans: [non_neg_integer()]
+        }
+  def tool_calls(user, now \\ DateTime.utc_now()) do
+    from = DateTime.add(now, -@spans * @span, :second)
+    minute = DateTime.add(now, -60, :second)
+    opts = [actor: user, tenant: user.site_id, authorize?: false]
+    {steps_read, hub_read} = call_reads(user.site_id)
+
+    steps =
+      StepRun
+      |> Ash.Query.for_read(steps_read, %{}, opts)
+      |> Ash.Query.filter(not is_nil(tool) and not superseded? and inserted_at >= ^from)
+      |> Ash.aggregate(call_counts(StepRun, from, minute), opts)
+      |> Reads.counted()
+
+    hub =
+      HubCall
+      |> Ash.Query.for_read(hub_read, %{}, opts)
+      |> Ash.Query.filter(is_nil(run_id) and inserted_at >= ^from)
+      |> Ash.aggregate(call_counts(HubCall, from, minute), opts)
+      |> Reads.counted()
+
+    %{
+      count: got(steps, :count) + got(hub, :count),
+      bad: got(steps, :bad) + got(hub, :bad),
+      spans: Enum.zip_with(spans(steps, :calls), spans(hub, :calls), &(&1 + &2))
+    }
+  end
+
+  defp call_reads(nil), do: {:every_site, :engine_read}
+  defp call_reads(_site_id), do: {:read, :read}
+
+  defp call_counts(resource, from, minute) do
+    last_minute = Ash.Query.filter(resource, inserted_at >= ^minute)
+
+    [{:count, :count, query: last_minute}, {:bad, :count, query: bad_calls(last_minute)}] ++
+      for index <- 0..(@spans - 1) do
+        start = DateTime.add(from, index * @span, :second)
+        to = DateTime.add(start, @span, :second)
+
+        {Reads.key(:calls, index), :count,
+         query: Ash.Query.filter(resource, inserted_at >= ^start and inserted_at < ^to)}
+      end
+  end
+
+  defp bad_calls(%{resource: StepRun} = query),
+    do: Ash.Query.filter(query, state in [:failed, :cancelled])
+
+  defp bad_calls(query), do: Ash.Query.filter(query, outcome in [:refused, :failed])
+
+  ## The servers behind the MCP hub
+
+  @doc """
+  The servers behind the MCP hub `user` reads, as the map's Uses column draws them, at most four:
+  the site's outside servers (`MishkaAutomation.HubServer`, removed ones aside) first, each with
+  its id, name, tools and `health`, then the CMS's own sources of tools as the hub page lists them
+  (`MishkaAutomation.Hub.Page.Facts.servers/2`, `health` `:healthy`, `:some_off` or `:off`), the
+  most tools first. One read on a site; on All sites the CMS's own only, with no query, since an
+  outside server is one site's.
+  """
+  @spec hub_servers(map()) :: [map()]
+  def hub_servers(user) do
+    inside =
+      for server <-
+            MishkaAutomation.Hub.Page.Facts.servers(
+              MishkaAutomation.Hub.Catalog.tools(),
+              user.site_id
+            ) do
+        %{
+          key: server.app || :other,
+          id: nil,
+          name: server.name,
+          tools: server.tools,
+          health: server.health
+        }
+      end
+
+    user.site_id
+    |> outside_servers()
+    |> Kernel.++(inside)
+    |> Enum.take(4)
+  end
+
+  defp outside_servers(nil), do: []
+
+  defp outside_servers(site_id) do
+    HubServer
+    |> Ash.Query.for_read(:live, %{}, tenant: site_id, authorize?: false)
+    |> Ash.Query.select([:id, :name, :prefix, :health, :tools])
+    |> Ash.Query.sort(name: :asc)
+    |> Ash.read()
+    |> case do
+      {:ok, servers} ->
+        for server <- servers,
+            do: %{
+              key: server.prefix,
+              id: server.id,
+              name: server.name,
+              tools: length(server.tools || []),
+              health: server.health
+            }
+
+      {:error, _error} ->
+        []
+    end
+  end
 
   ## The cards
 

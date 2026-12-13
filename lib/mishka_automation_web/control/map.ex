@@ -16,8 +16,9 @@ defmodule MishkaAutomationWeb.Control.Map do
       thousand workflows as for one of six.
     * Done by: the engine (the runs going now and today, the step types the site may use), then
       the teams of bots and the coding agents' machines, which are samples.
-    * Uses: the model providers, the MCP hub's servers, skills and knowledge (samples), and the
-      site's connections, by health.
+    * Uses: the model providers, skills and knowledge (samples), the servers behind the MCP hub
+      (the site's outside servers by health, then the CMS's own sources of tools,
+      `MishkaAutomationWeb.Control.Page.hub_servers/1`), and the site's connections, by health.
     * Guarded by: the cards waiting for a person, the trust levels and the requests to go up, the
       people of the projects, and the budgets, checks and evals (samples).
 
@@ -424,24 +425,7 @@ defmodule MishkaAutomationWeb.Control.Map do
         })
       end
 
-    servers =
-      for server <- sample.servers do
-        box(%{
-          id: "srv:#{server.key}",
-          col: 3,
-          grp: gettext("MCP hub"),
-          kind: gettext("Hub server"),
-          name: server.name,
-          n: server.n,
-          slim: true,
-          state: server.state,
-          note: gettext("Tools the AI steps call."),
-          rows: [{gettext("Tools"), server.n}],
-          sample?: true,
-          href: Routes.library_path(),
-          opens: gettext("the library")
-        })
-      end
+    servers = Enum.map(data.hub_servers, &server_box/1)
 
     library = [
       box(%{
@@ -478,6 +462,56 @@ defmodule MishkaAutomationWeb.Control.Map do
 
     providers ++ servers ++ library ++ connections(data.connections)
   end
+
+  defp server_box(%{id: nil} = server) do
+    box(%{
+      id: server_id(server),
+      col: 3,
+      grp: gettext("MCP hub"),
+      kind: gettext("Tools in the CMS"),
+      name: server.name,
+      n: to_string(server.tools),
+      slim: true,
+      state: server_state(server.health),
+      note: gettext("Tools agents and workflow steps call through the hub."),
+      rows: [{gettext("Tools"), to_string(server.tools)}],
+      href: Routes.hub_path(),
+      opens: gettext("the MCP hub")
+    })
+  end
+
+  defp server_box(server) do
+    box(%{
+      id: server_id(server),
+      col: 3,
+      grp: gettext("MCP hub"),
+      kind: gettext("Outside server"),
+      name: server.name,
+      n: to_string(server.tools),
+      slim: true,
+      state: server_state(server.health),
+      note: gettext("An outside server whose tools the hub hands on."),
+      rows: [
+        {gettext("Tools"), to_string(server.tools)},
+        {gettext("Health"), health_text(server.health)}
+      ],
+      href: Routes.hub_server_path(server.id),
+      opens: gettext("its page")
+    })
+  end
+
+  defp server_id(%{id: nil, key: key}), do: "srv:cms:#{key}"
+  defp server_id(%{key: key}), do: "srv:out:#{key}"
+
+  defp server_state(health) when health in [:healthy, :some_off], do: :ok
+  defp server_state(:slow), do: :warn
+  defp server_state(:unreachable), do: :fail
+  defp server_state(_off_or_unknown), do: :idle
+
+  defp health_text(:healthy), do: gettext("Answers")
+  defp health_text(:slow), do: gettext("Answers slowly")
+  defp health_text(:unreachable), do: gettext("Does not answer")
+  defp health_text(_unknown), do: gettext("Not checked yet")
 
   defp connections(nil), do: []
 
@@ -680,6 +714,7 @@ defmodule MishkaAutomationWeb.Control.Map do
   defp fixed_links(data) do
     sample = Sample.done_by()
     conns = if data.connections && data.connections.look > 0, do: :warn, else: :idle
+    servers = Enum.map(data.hub_servers, &{server_id(&1), &1.health})
 
     team_links =
       Enum.flat_map(sample.teams, fn team ->
@@ -687,31 +722,32 @@ defmodule MishkaAutomationWeb.Control.Map do
 
         [
           link(id, "prov:anthropic", :idle),
-          link(id, "srv:cms", :idle),
           link(id, "skills", :idle),
           link(id, "knowledge", :idle)
         ] ++ if(team.held?, do: [link(id, "budget", :wait)], else: [])
+      end)
+
+    server_links =
+      Enum.flat_map(servers, fn {id, health} ->
+        [link("engine", id, server_tone(health)), link(id, "trust", :idle)]
       end)
 
     [
       link("engine", "conns", conns),
       link("engine", "prov:anthropic", :idle),
       link("engine", "prov:openai", :idle),
-      link("engine", "srv:cms", :idle),
-      link("engine", "srv:shop", :warn),
-      link("mach:server", "srv:github", :idle),
       link("mach:server", "prov:anthropic", :idle),
-      link("mach:laptop", "srv:github", :idle),
       link("prov:anthropic", "budget", :idle),
       link("prov:openai", "budget", :idle),
-      link("srv:cms", "trust", :idle),
-      link("srv:github", "trust", :idle),
-      link("srv:shop", "checks", :idle),
       link("skills", "evals", :idle),
       link("knowledge", "evals", :idle),
       link("conns", "trust", :idle)
-    ] ++ team_links
+    ] ++ server_links ++ team_links
   end
+
+  defp server_tone(:slow), do: :warn
+  defp server_tone(:unreachable), do: :fail
+  defp server_tone(_answers), do: :idle
 
   defp link(a, b, tone), do: %{a: a, b: b, tone: tone}
 
