@@ -198,6 +198,36 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       end
     end
 
+    test "a master's twin update by id that names a site changes only a record of that site",
+         ctx do
+      hub = hub(ctx.master, ctx.site)
+
+      assert {:refused, {:invalid, sentence}} =
+               call_tool(
+                 hub,
+                 @update,
+                 on_site(%{"id" => ctx.theirs.id, "input" => %{"title" => "Moved"}}, ctx.site)
+               )
+
+      assert sentence =~ "No record of this id is on the site site names."
+      assert stored(ctx.theirs.id).title == "Theirs"
+
+      hub
+      |> call_tool(
+        @update,
+        on_site(%{"id" => ctx.theirs.id, "input" => %{"title" => "There"}}, ctx.other.host)
+      )
+      |> assert_allowed()
+
+      assert stored(ctx.theirs.id).title == "There"
+
+      hub
+      |> call_tool(@update, %{"id" => ctx.theirs.id, "input" => %{"title" => "By id"}})
+      |> assert_allowed()
+
+      assert stored(ctx.theirs.id).title == "By id"
+    end
+
     test "a master's tenant action acts in the call's site; a twin and a site user's actor stay as they are",
          ctx do
       master = hub(ctx.master, ctx.site)

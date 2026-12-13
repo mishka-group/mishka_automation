@@ -37,7 +37,9 @@ defmodule MishkaAutomation.Hub.Call do
        (ADR 0027): a site's lower-case id or its host, which must name a site of this CMS (the
        core's site state, no query), else `{:refused, {:invalid, sentence}}`. The tool is then
        judged on that site too and the stricter verdict holds, and the row is written on the
-       address's site. Anyone else who sends `site` is `{:refused, :site}`, with one warning in
+       address's site. A master twin's update or removal by `id` that names a site reads the
+       record first (one read, only for such a call) and is refused with a sentence when the
+       record is of another site (#201). Anyone else who sends `site` is `{:refused, :site}`, with one warning in
        the log and a `refused` row (reason `site`), and runs nothing. A master runs the tool's
        `master_action` twin (`MishkaAutomation.Hub.Tool.for_caller/2`) with no tenant; a tool
        with no twin runs as the master acting in that site
@@ -539,9 +541,40 @@ defmodule MishkaAutomation.Hub.Call do
       {site, true} ->
         with {:ok, site_id} <- site_of(site),
              {:ok, verdict} <- there(caller, tool, site_id, verdict),
+             :ok <- record_there(caller, tool, args, site_id),
              do: {:ok, site_id, verdict}
     end
   end
+
+  # A master's twin update or removal by id reads its record with the twin's read on any site
+  # (ADR 0027 point 3). When the call names a site, the record must be of that site: one read of
+  # the record, only for this kind of call, else it is refused before anything runs.
+  defp record_there(caller, tool, args, site_id) do
+    with read when not is_nil(read) <- Tool.read_action(tool),
+         attribute when not is_nil(attribute) <-
+           Ash.Resource.Info.multitenancy_attribute(tool.resource),
+         id when is_binary(id) <- args["id"] do
+      case Ash.get(tool.resource, id,
+             action: read,
+             actor: caller.user,
+             context: %{shared: shared(caller, false)}
+           ) do
+        {:ok, %{^attribute => ^site_id}} -> :ok
+        _elsewhere -> {:refused, {:invalid, :value, not_there()}}
+      end
+    else
+      _not_by_id -> :ok
+    end
+  end
+
+  defp not_there,
+    do:
+      plain(
+        "default",
+        gettext_noop("No record of this {$id} is on the site {$site} names."),
+        id: "id",
+        site: "site"
+      )
 
   defp site_refused(caller, tool) do
     Logger.warning(
