@@ -216,11 +216,21 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert length(records) == 20
 
       [only] =
-        assert_open_answers(nobody, "board.notices", %{
-          "input" => %{"language" => "fr", "published" => false, "author_id" => ctx.admin.id}
-        })
+        assert_open_answers(nobody, "board.notices", %{"input" => %{"language" => "fr"}})
 
       assert only["id"] == fr.id
+
+      # An input the tool does not take is refused before anything runs.
+      assert {:failed, sentence} =
+               MishkaAutomation.Hub.Call.run(nobody, "board.notices", %{
+                 "input" => %{
+                   "language" => "fr",
+                   "published" => false,
+                   "author_id" => ctx.admin.id
+                 }
+               })
+
+      assert sentence =~ "does not take author_id, published"
 
       assert Open.arguments(assert_open(nobody, "board.notices"), %{
                "input" => %{"language" => "fr", "secret" => "x"},
@@ -258,7 +268,7 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
       assert {:refused, {:check, _sentence}} =
                MishkaAutomation.Hub.Call.run(nobody(ctx), "board.notices", %{
-                 "input" => %{"name" => "blocked"}
+                 "input" => %{"language" => "blocked"}
                })
     end
   end

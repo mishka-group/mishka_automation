@@ -69,11 +69,14 @@ defmodule MishkaAutomation.Test.Hooks.HubBrokenTools do
 end
 
 defmodule MishkaAutomation.Test.Hooks.HubRefusingCheck do
-  @moduledoc "A `\"hub:checks\"` plugin that refuses every call whose input names `blocked`."
+  @moduledoc "A `\"hub:checks\"` plugin that refuses every call whose input's name or language is `blocked`."
   use MishkaInstaller.Event.Hook, event: "hub:checks", initial: %{priority: 50}
 
   @impl true
   def call(%{args: %{"input" => %{"name" => "blocked"}}} = data),
+    do: {:reply, %{data | refused: "This name is blocked on this site."}}
+
+  def call(%{args: %{"input" => %{"language" => "blocked"}}} = data),
     do: {:reply, %{data | refused: "This name is blocked on this site."}}
 
   def call(data), do: {:reply, data}
