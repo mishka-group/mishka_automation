@@ -21,7 +21,13 @@ defmodule MishkaAutomation.Hub.OAuth do
   A scope names one group: `mcp:<group>` lets the agent read, `mcp:<group>:write` lets it change
   things too, which only a master or staff of the site may approve, never a site user (the consent
   page); the agent still changes only what its person may change. The scopes are read from the
-  groups of `"hub:groups"` when asked (`scopes/0`), so an extension's group is a scope at once.
+  groups of `"hub:groups"` on the request's site when asked (`all_scopes/1`, `groups_of/2`), so
+  an extension's group, and an MCP the site made (#188), is a scope at once, on that site only.
+
+  The library's own scope list has no site, so its check is off (`enforce_scopes?: false`, ADR
+  0022) and the consent page is the one check: every word of a requested scope must name a group
+  of the site (`groups_of/2`), or the request is `invalid_scope`. The library is handed the groups
+  every site has (`all_scopes/0`) for what it writes on a registered agent.
 
   Client metadata documents (an https address as `client_id`) are on. Dynamic registration
   (`POST /oauth/register`) is on in the library and closed per site by the site's own setting,
@@ -43,6 +49,7 @@ defmodule MishkaAutomation.Hub.OAuth do
     refresh_token_resource: MishkaAutomation.HubOAuthToken,
     consent_resource: MishkaAutomation.HubOAuthConsent,
     scopes: {MishkaAutomation.Hub.OAuth, :all_scopes, []},
+    enforce_scopes?: false,
     dcr_enabled?: true,
     cimd_enabled?: true,
     cimd_fetcher:
@@ -57,9 +64,13 @@ defmodule MishkaAutomation.Hub.OAuth do
   @lead "mcp:"
   @write ":write"
 
-  @doc "Every scope the server knows: `mcp:<group>` and `mcp:<group>:write` for each group."
-  @spec all_scopes() :: [String.t()]
-  def all_scopes, do: Enum.flat_map(Catalog.groups(), &[scope(&1), scope(&1) <> @write])
+  @doc """
+  Every scope of `site_id`: `mcp:<group>` and `mcp:<group>:write` for each of its groups; with no
+  site those of the groups every site has (one read of the site's MCPs otherwise).
+  """
+  @spec all_scopes(String.t() | nil) :: [String.t()]
+  def all_scopes(site_id \\ nil),
+    do: Enum.flat_map(Catalog.groups(site_id), &[scope(&1), scope(&1) <> @write])
 
   @doc "The scope that lets an agent read the group `group` (`mcp:content`)."
   @spec scope(Group.t()) :: String.t()
@@ -86,13 +97,56 @@ defmodule MishkaAutomation.Hub.OAuth do
   def grants(_scopes, _group), do: nil
 
   @doc """
-  The groups a scope string names, each with what it gives, in the order of the groups:
-  `[{%Group{key: "content"}, :read}]`.
+  The groups of `site_id` a scope string names, each with what it gives, in the scope's order:
+  `{:ok, [{%Group{key: "content"}, :read}]}`; `:error` when one of its words names no group of the
+  site (`mcp:nope`, another site's MCP, `openid`). Each word is one look-up
+  (`MishkaAutomation.Hub.Catalog.group/2`): none for a group in code, one read for a made MCP.
   """
-  @spec groups_of(String.t() | nil) :: [{Group.t(), :read | :write}]
-  def groups_of(scopes) do
-    for group <- Catalog.groups(), given = grants(scopes, group), given != nil, do: {group, given}
+  @spec groups_of(String.t() | nil, String.t()) :: {:ok, [{Group.t(), :read | :write}]} | :error
+  def groups_of(scopes, site_id) when is_binary(scopes) do
+    scopes
+    |> String.split(" ", trim: true)
+    |> Enum.reduce_while({:ok, []}, fn word, {:ok, found} ->
+      case named(word, site_id) do
+        {%Group{}, _given} = one -> {:cont, {:ok, [one | found]}}
+        nil -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, found} -> {:ok, found |> Enum.reverse() |> merged()}
+      :error -> :error
+    end
   end
+
+  def groups_of(_scopes, _site_id), do: {:ok, []}
+
+  # One entry a group, `:write` when any of its words gives it.
+  defp merged(found) do
+    found
+    |> Enum.group_by(&elem(&1, 0).key)
+    |> Enum.map(fn {_key, [{group, _given} | _rest] = all} ->
+      {group, if(Enum.any?(all, &(elem(&1, 1) == :write)), do: :write, else: :read)}
+    end)
+    |> Enum.sort_by(fn {group, _given} ->
+      Enum.find_index(found, &(elem(&1, 0).key == group.key))
+    end)
+  end
+
+  defp named(@lead <> rest, site_id) do
+    {key, given} =
+      case String.split(rest, ":") do
+        [key] -> {key, :read}
+        [key, "write"] -> {key, :write}
+        _other -> {nil, nil}
+      end
+
+    case is_binary(key) and Catalog.group(site_id, key) do
+      %Group{} = group -> {group, given}
+      _none -> nil
+    end
+  end
+
+  defp named(_word, _site_id), do: nil
 
   @doc "The ids of every site, from the site cache, for the library's expunger (one pass per site)."
   @spec site_ids() :: [String.t()]

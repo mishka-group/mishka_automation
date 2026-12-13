@@ -9,13 +9,15 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   from the session, CSRF on the form).
 
   `GET` checks the agent's request (`AshAuthentication.Oauth2Server.Authorize.validate_request/3`:
-  a known client and one of its own addresses to go back to, PKCE with `S256`, scopes the server
-  knows, the site's own resource) and then the person:
+  a known client and one of its own addresses to go back to, PKCE with `S256`, the site's own
+  resource; the library's scope check is off, ADR 0022) and then the scope and the person:
 
     * nobody signed in: off to the site's sign-in page, which comes back here
       (`MishkaCmsCoreWeb.ReturnTo`);
     * the person must be of this site, or a master;
-    * the scope must name exactly one group (`mcp:<group>`), and `mcp:<group>:write` only for a
+    * the scope must name exactly one group of this site (`mcp:<group>`, a group in code or an MCP
+      the site made, `MishkaAutomation.Hub.OAuth.groups_of/2`), and nothing else: any other word
+      is `invalid_scope`; `mcp:<group>:write` only for a
       master or staff of this site (`MishkaAutomation.Hub.Caller.staff_of?/2`), never for a site
       user; the agent then changes only what its person may change;
     * the person must be allowed the group on this site, as on every call
@@ -180,7 +182,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
   defp allowed(user, site_id, validated) do
     with true <- is_nil(user.site_id) or user.site_id == site_id,
-         [{group, given}] <- one_group(validated.scope),
+         [{group, given}] <- one_group(validated.scope, site_id),
          :ok <- write_for_staff(user, site_id, given),
          {:ok, caller} <-
            Caller.builder(%{user: user, site_id: site_id, group: group.key}),
@@ -188,7 +190,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
       {:ok, group, given}
     else
       :many ->
-        {:error, "invalid_scope", "name exactly one group, as mcp:<group>"}
+        {:error, "invalid_scope", "name exactly one group of this site, as mcp:<group>"}
 
       :write ->
         {:error, "invalid_scope", "only staff of this site may let an agent change things"}
@@ -198,10 +200,10 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
     end
   end
 
-  defp one_group(scope) do
-    case OAuth.groups_of(scope) do
-      [one] -> [one]
-      _none_or_many -> :many
+  defp one_group(scope, site_id) do
+    case OAuth.groups_of(scope, site_id) do
+      {:ok, [one]} -> [one]
+      _unknown_none_or_many -> :many
     end
   end
 

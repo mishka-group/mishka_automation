@@ -331,17 +331,33 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     [%{key: "see", tools: reads}, %{key: "change", tools: changes}]
   end
 
-  @doc "The tool groups as a key form's choice cards."
-  @spec group_options() :: [keyword()]
-  def group_options do
-    for group <- groups() do
-      [
-        label: gettext("{$group} · {$count} tools", group: group.label, count: group.tools),
-        value: group.key,
-        description: group.summary
-      ]
-    end
+  @doc """
+  The tool groups of `site_id` as a key form's choice cards: the groups in code, then the MCPs the
+  site made (#188), each with its count of tools; one read of the site's MCPs, none with no site.
+  """
+  @spec group_options(String.t() | nil) :: [keyword()]
+  def group_options(site_id \\ nil) do
+    built_in =
+      for group <- groups() do
+        [
+          label: gettext("{$group} · {$count} tools", group: group.label, count: group.tools),
+          value: group.key,
+          description: group.summary
+        ]
+      end
+
+    built_in ++ for(group <- made(site_id), do: made_option(group))
   end
+
+  defp made(nil), do: []
+  defp made(site_id), do: site_id |> Catalog.groups() |> Enum.filter(&Group.made?/1)
+
+  defp made_option(group),
+    do: [
+      label: gettext("{$group} · {$count} tools", group: group.label, count: length(group.tools)),
+      value: group.key,
+      description: group.summary
+    ]
 
   @doc "The tool groups as the server form's choices."
   @spec server_group_options() :: [{String.t(), String.t()}]

@@ -30,6 +30,7 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Caller
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.HubClient
   alias MishkaAutomation.Resources.Validations.HubWrites
   alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
@@ -90,6 +91,13 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   end
 
   defp site_user?(_maker, _state), do: false
+
+  @doc """
+  The key form's Tool group choices on the form's site (`MishkaAutomationWeb.Pickers.site_id/1`):
+  the groups in code and the MCPs that site made (`MishkaAutomation.Hub.Page.Facts.group_options/1`).
+  """
+  @spec group_options(map()) :: [keyword()]
+  def group_options(state), do: Facts.group_options(Pickers.site_id(state))
 
   @doc "Whether the key form's Read only is locked on: it acts as a site user (`person_picked/2`)."
   @spec writes_locked?(map()) :: boolean()

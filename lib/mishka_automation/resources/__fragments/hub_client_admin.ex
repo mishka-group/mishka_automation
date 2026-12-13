@@ -238,7 +238,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         field :group, :choice_cards do
           required true
           default "read"
-          options &MishkaAutomation.Hub.Page.Facts.group_options/0
+          options &MishkaAutomationWeb.Hub.KeyWindow.group_options/1
 
           ui do
             span 2

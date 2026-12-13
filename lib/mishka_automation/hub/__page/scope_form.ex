@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
       fields do
         field :group, :choice_cards do
           required true
-          options &MishkaAutomation.Hub.Page.Facts.group_options/0
+          options &MishkaAutomationWeb.Hub.KeyWindow.group_options/1
 
           ui do
             label fn -> dgettext("mishka_gervaz", "Tool group") end

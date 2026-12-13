@@ -20,7 +20,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   | the protocol's | a live key or token of this site and group (`MishkaAutomation.Hub.Protocol`) |
   | `401` | none or a bad one, with `WWW-Authenticate: Bearer resource_metadata="…", scope="mcp:<group>"` |
   | `403` | an `Origin` that is not one of the site's own addresses |
-  | `404` | no such group, or the site has no hub (Automation not installed or switched off) |
+  | `404` | no such group on this site (a paused MCP included), or the site has no hub (Automation not installed or switched off) |
   | `405` | `GET` or `DELETE`: the server keeps no stream and no session |
   | `429` | too many failed sign-ins from this address; `retry-after` says how long |
 
@@ -28,7 +28,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   the `401` points to: one resource for the whole hub, `https://<site host>/mcp`, whose
   authorization server is the site itself (`MishkaAutomationWeb.Hub.OAuthController`).
   `/.well-known/oauth-protected-resource/mcp/<group>` answers the same, with only that group's
-  scopes.
+  scopes. The scopes are the site's own groups: those in code and the MCPs it made (#188).
   """
 
   use Phoenix.Controller, formats: [:json]
@@ -36,17 +36,23 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   alias AshAuthentication.Oauth2Server.Metadata
   alias MishkaAutomation.Hub.{Auth, Catalog, Group, OAuth, Protocol}
 
-  @doc "`POST /mcp/:group`: one MCP message, or a batch."
-  def post(conn, %{"group" => key}) do
-    with %Group{} = group <- Catalog.group(key),
+  @doc """
+  `POST /mcp/:group`: one MCP message, or a batch. The group is read once, on the request's site
+  (`MishkaAutomation.Hub.Catalog.at/2`: nothing for a group in code, one read for an MCP the site
+  made), and handed on to the sign-in and the protocol.
+  """
+  def post(conn, %{"group" => path}) do
+    with {:ok, site_id} <- site_of(conn),
+         %Group{} = group <- Catalog.at(site_id, path),
          :ok <- origin(conn) do
-      case Auth.caller(conn, key) do
+      case Auth.caller(conn, group) do
         {:ok, caller} -> Protocol.for(group).handle(conn, caller, group)
         {:error, :closed} -> missing(conn)
-        {:error, :unauthorized} -> unauthorized(conn, key)
+        {:error, :unauthorized} -> unauthorized(conn, group)
         {:error, {:slow_down, ms}} -> slow_down(conn, ms)
       end
     else
+      :missing -> missing(conn)
       nil -> missing(conn)
       :forbidden -> forbidden(conn)
     end
@@ -68,7 +74,7 @@ defmodule MishkaAutomationWeb.Hub.HubController do
   """
   def resource_metadata(conn, params) do
     with {:ok, site_id} <- open_site(conn),
-         {:ok, scopes} <- scopes(params) do
+         {:ok, scopes} <- scopes(site_id, params) do
       document =
         OAuth
         |> Metadata.protected_resource(%{tenant: site_id})
@@ -93,9 +99,9 @@ defmodule MishkaAutomationWeb.Hub.HubController do
 
   defp own?(_no_site, _origin), do: false
 
-  defp unauthorized(conn, key) do
+  defp unauthorized(conn, group) do
     metadata = base(conn) <> "/.well-known/oauth-protected-resource/mcp"
-    scope = OAuth.scope(Catalog.group(key))
+    scope = OAuth.scope(group)
 
     new_conn =
       conn
@@ -108,6 +114,13 @@ defmodule MishkaAutomationWeb.Hub.HubController do
     json(new_conn, %{error: "A valid access key or sign-in for this site and group is needed."})
   end
 
+  defp site_of(conn) do
+    case conn.assigns[:current_site] do
+      %{id: site_id} when is_binary(site_id) -> {:ok, site_id}
+      _no_site -> :missing
+    end
+  end
+
   defp open_site(conn) do
     case conn.assigns[:current_site] do
       %{id: site_id} when is_binary(site_id) ->
@@ -118,14 +131,14 @@ defmodule MishkaAutomationWeb.Hub.HubController do
     end
   end
 
-  defp scopes(%{"group" => key}) do
-    case Catalog.group(key) do
+  defp scopes(site_id, %{"group" => path}) do
+    case Catalog.at(site_id, path) do
       %Group{} = group -> {:ok, [OAuth.scope(group), OAuth.scope(group) <> ":write"]}
       nil -> :missing
     end
   end
 
-  defp scopes(_params), do: {:ok, OAuth.all_scopes()}
+  defp scopes(site_id, _params), do: {:ok, OAuth.all_scopes(site_id)}
 
   defp slow_down(conn, ms) do
     new_conn =

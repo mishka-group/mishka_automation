@@ -119,8 +119,11 @@ defmodule MishkaAutomation.Hub.Auth do
       Extensions.installed?(site_id, @app) and Extensions.active?(site_id, @app) and
         MishkaAutomation.Settings.Switch.on?(site_id)
 
-  @doc "The caller of `conn` on the tool group `group`, see the moduledoc."
-  @spec caller(Plug.Conn.t(), String.t()) :: {:ok, Caller.t()} | {:error, refusal()}
+  @doc """
+  The caller of `conn` on the tool group `group`, see the moduledoc: the group the door read
+  (`MishkaAutomation.Hub.Catalog.at/2`), or its address, read here on the request's site.
+  """
+  @spec caller(Plug.Conn.t(), Group.t() | String.t()) :: {:ok, Caller.t()} | {:error, refusal()}
   def caller(conn, group) do
     site = conn.assigns[:current_site]
 
@@ -143,7 +146,7 @@ defmodule MishkaAutomation.Hub.Auth do
 
   defp signed_in(conn, site_id, group) do
     with {:ok, token} <- bearer(conn),
-         %Group{key: key} = group <- Catalog.group(group),
+         %Group{key: key} = group <- group_on(site_id, group),
          %{client: %HubClient{site_id: ^site_id, group: ^key} = client} <-
            Hook.call(Events.hub_sign_ins(), %{
              token: token,
@@ -151,13 +154,17 @@ defmodule MishkaAutomation.Hub.Auth do
              group: group,
              client: nil
            }),
-         {:ok, caller} <- caller_of(client) do
+         {:ok, caller} <- caller_of(client, group) do
       touch(client)
       {:ok, caller}
     else
       _refused -> {:error, :unauthorized}
     end
   end
+
+  defp group_on(_site_id, %Group{} = group), do: group
+  defp group_on(site_id, path) when is_binary(path), do: Catalog.at(site_id, path)
+  defp group_on(_site_id, _none), do: nil
 
   defp bearer(conn) do
     with ["Bearer " <> token] <- get_req_header(conn, "authorization"),
@@ -195,11 +202,16 @@ defmodule MishkaAutomation.Hub.Auth do
 
   The one check behind both the door (`caller/2`) and every page that says what a client may
   call (`MishkaAutomation.Hub.Catalog.for/2` on this caller), so the two never disagree. Reads
-  the person only when `client` does not carry them (`person/1`).
+  the person only when `client` does not carry them (`person/1`), and the client's group on its
+  own site (`MishkaAutomation.Hub.Catalog.group/2`, one read for an MCP the site made) unless
+  `group` is the one the door already read.
   """
-  @spec caller_of(HubClient.t()) :: {:ok, Caller.t()} | {:error, :unauthorized | term()}
-  def caller_of(%HubClient{} = client) do
-    with %Group{} = group <- Catalog.group(client.group) || {:error, :unauthorized},
+  @spec caller_of(HubClient.t(), Group.t() | nil) ::
+          {:ok, Caller.t()} | {:error, :unauthorized | term()}
+  def caller_of(%HubClient{} = client, group \\ nil) do
+    with %Group{} = group <-
+           group || Catalog.group(client.site_id, client.group) || {:error, :unauthorized},
+         true <- group.key == client.group || {:error, :unauthorized},
          {:ok, user} <- person(client),
          true <- live?(client, user) || {:error, :unauthorized},
          true <- maker_allows?(client, user) || {:error, :unauthorized},
@@ -246,6 +258,7 @@ defmodule MishkaAutomation.Hub.Auth do
       client_id: client.id,
       client_name: client.name,
       group: group.key,
+      tool_group: group,
       read_only: client.read_only,
       calls_a_minute: client.calls_a_minute
     })

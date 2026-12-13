@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
 
   | Address | Answer |
   |---|---|
-  | `GET /.well-known/oauth-authorization-server` | the server's metadata (RFC 8414), `registration_endpoint` only on a site that opened registration |
+  | `GET /.well-known/oauth-authorization-server` | the server's metadata (RFC 8414), its scopes the site's own groups, `registration_endpoint` only on a site that opened registration |
   | `POST /oauth/token` | a code or a refresh token for tokens (PKCE checked, refresh tokens rotated) |
   | `POST /oauth/revoke` | ends a refresh token's whole family (RFC 7009) |
   | `POST /oauth/register` | an agent registers itself (RFC 7591); `404` unless the site opened it |
@@ -39,6 +39,7 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
       document =
         OAuth
         |> Metadata.authorization_server(%{tenant: site_id})
+        |> Map.put("scopes_supported", OAuth.all_scopes(site_id))
         |> drop_registration(Settings.registration?(site_id))
 
       new_conn = put_resp_header(conn, "cache-control", "no-store")
