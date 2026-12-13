@@ -914,6 +914,32 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=tool-hub-number-calls]", "—")
     end
 
+    test "its tiles count the hub's calls for the master's picked site, and on All sites ask for a site",
+         ctx do
+      Ash.Seed.seed!(HubCall, %{
+        site_id: ctx.site.id,
+        client_id: ctx.key.id,
+        group: "read",
+        tool: "hub_test:project:read",
+        outcome: :ok,
+        ms: 30
+      })
+
+      :ok = AdminSite.keep(ctx.master, ctx.site.id)
+      {:ok, view, _html} = open_hub(ctx.master_conn, :tool, "hub_test:project:read")
+      render_async(view)
+      assert text_of(view, "[data-testid=tool-stat-calls]") =~ ~r/Calls today\s*1\D/
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn, :tool, "hub_test:project:read")
+      render_async(view)
+      calls = text_of(view, "[data-testid=tool-stat-calls]")
+      assert calls =~ "—"
+      assert calls =~ "pick a site"
+      refute calls =~ "nobody called it"
+      refute render(view) =~ "Nobody called it in the last day."
+    end
+
     test "a name no extension declares is on no group", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :tool, "nothing:here:at_all")
       assert has_element?(view, "[data-testid=tool-hub-none]")

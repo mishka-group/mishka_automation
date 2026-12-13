@@ -31,7 +31,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   workflow steps' and the agents' through the MCP hub, newest first together
   (`MishkaAutomation.Tools.Use.merged/2`). A new or changed call of this tool, from a step or the
   hub, reads them again in place, once for a burst (`MishkaAutomation.Topics.tool_calls/1`,
-  `MishkaAutomation.Topics.hub_calls/1`).
+  `MishkaAutomation.Topics.hub_calls/1`). A call is always one site's, so a master on All sites
+  sees "—" in the numbers and is asked to pick a site, never "nobody called it".
 
   Its place on the MCP hub is real: the third way names the addresses of the hub's groups that
   hold it (`MishkaAutomation.Hub.Page.Facts.groups_of/1`, no query) and opens the hub. Try it of a
@@ -518,14 +519,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-calls"
             label={gettext("Calls today")}
-            value={Frame.number(@use.calls)}
-            note={calls_note(@off?, @policy, @use)}
+            value={(@site_id && Frame.number(@use.calls)) || "—"}
+            note={
+              (@site_id && calls_note(@off?, @policy, @use)) ||
+                gettext("a call is one site's: pick a site")
+            }
           />
           <Frame.stat
             compact
             testid="tool-stat-asked"
             label={gettext("Asked a person")}
-            value={@use.asked}
+            value={(@site_id && @use.asked) || "—"}
             note={
               if @policy == :ask,
                 do: gettext("before the call went out"),
@@ -536,7 +540,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
             compact
             testid="tool-stat-refused"
             label={gettext("Refused")}
-            value={@use.refused}
+            value={(@site_id && @use.refused) || "—"}
             note={
               if @policy == :never,
                 do: gettext("every call, by its default"),
@@ -554,6 +558,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         use={@use}
         used={@used}
         off?={@off?}
+        site_id={@site_id}
         read={@use_read}
         hub_groups={@hub_groups}
         origin={@origin}
@@ -756,6 +761,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   attr(:use, :map, required: true)
   attr(:used, :map, required: true)
   attr(:off?, :boolean, required: true)
+  attr(:site_id, :string, default: nil, doc: "nil for a master on All sites")
   attr(:read, Phoenix.LiveView.AsyncResult, required: true)
   attr(:hub_groups, :list, required: true)
   attr(:origin, :string, required: true)
@@ -799,7 +805,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
         >
           <Frame.part
             title={gettext("Calls, last 24 hours")}
-            sub={bars_text(@off?, @use)}
+            sub={bars_text(@off?, @use, @site_id)}
             testid="tool-bars"
           >
             <div class="mt-3.5 flex h-16 items-end gap-[3px] border-b border-[#ecebe6]">
@@ -915,9 +921,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   defp hub_where(groups, origin),
     do: Enum.map_join(groups, " · ", &Facts.address(origin, &1.path))
 
-  defp bars_text(true, %{bars: @no_bars}), do: gettext("It is off, so nothing calls it.")
-  defp bars_text(false, %{bars: @no_bars}), do: gettext("Nobody called it in the last day.")
-  defp bars_text(_off?, _use), do: gettext("Each bar is one hour. The last one is this hour.")
+  defp bars_text(_off?, _use, nil),
+    do: gettext("A call is always one site's. Pick a site to see its calls of the last day.")
+
+  defp bars_text(true, %{bars: @no_bars}, _site_id),
+    do: gettext("It is off, so nothing calls it.")
+
+  defp bars_text(false, %{bars: @no_bars}, _site_id),
+    do: gettext("Nobody called it in the last day.")
+
+  defp bars_text(_off?, _use, _site_id),
+    do: gettext("Each bar is one hour. The last one is this hour.")
 
   attr(:name, :string, required: true)
   attr(:where, :string, required: true)
