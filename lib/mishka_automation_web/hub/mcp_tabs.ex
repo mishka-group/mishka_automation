@@ -178,7 +178,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         testid="hub-mcp-number-keys"
       />
       <Components.stat_tile
-        label={gettext("Calls today")}
+        label={gettext("Calls today (UTC)")}
         value={(@one_site? && @view.numbers.calls) || "—"}
         note={gettext("across its keys")}
         testid="hub-mcp-number-calls"
@@ -331,7 +331,8 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
          MishkaAutomation.Hub.Connect.client_name(view.path)},
         {"scope", gettext("Sign-in scope"), "mcp:" <> view.key},
         {"access", gettext("Who may use it"), access_words(view)},
-        {"sees", gettext("The agent sees"), sees(view)}
+        {"sees", gettext("The agent sees"), sees(view)},
+        {"servers", gettext("Servers in it"), servers(view.tools)}
       ])
 
     ~H"""
@@ -380,25 +381,59 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
     """
   end
 
-  defp access_words(%{built_in?: true, access: :everyone}),
-    do: gettext("Everyone of this site, with their permissions")
+  defp access_words(%{access: :everyone, site_id: site_id} = view) do
+    case (is_binary(site_id) and view.group) &&
+           MishkaAutomation.Hub.Settings.open_to_site_users?(site_id, view.group) do
+      true ->
+        gettext(
+          "Every signed-in person of the site, for their own things, and its staff and masters."
+        )
 
-  defp access_words(%{built_in?: true}), do: gettext("Staff, with their permissions")
-  defp access_words(%{access: :people}), do: gettext("Only the people I list")
-  defp access_words(%{access: :everyone}), do: gettext("Everyone of this site")
-  defp access_words(_staff), do: gettext("Staff of this site")
+      _closed ->
+        gettext(
+          "People who work in this site's admin, and masters. Site users may not until the site lets them, in Settings, Limits."
+        )
+    end
+  end
 
-  defp sees(%{tools: tools}) do
-    case HubMcp.mode(tools) do
+  defp access_words(%{built_in?: true}),
+    do: gettext("People who work in this site's admin, and masters.")
+
+  defp access_words(%{access: :people}), do: gettext("Only the people I list, and masters.")
+  defp access_words(_staff), do: gettext("People who work in this site's admin, and masters.")
+
+  defp sees(view) do
+    count = length(view.tools)
+
+    case mode(view) do
       :full ->
         gettext(
           ".input {$count :number}\n.match $count\none {{its 1 tool at once}}\n* {{all {$count} tools at once}}",
-          count: length(tools)
+          count: count
         )
 
       :search ->
-        gettext("three tools that find the {$count} by words", count: length(tools))
+        door = Facts.door()
+
+        gettext("{$count} fixed tools ({$names}), and it searches the {$tools} by words",
+          count: length(door),
+          names: Enum.join(door, ", "),
+          tools: count
+        )
     end
+  end
+
+  defp mode(%{group: %{mode: mode}}), do: mode
+  defp mode(%{tools: tools}), do: HubMcp.mode(tools)
+
+  # The servers its tools come from, the most tools first.
+  defp servers([]), do: gettext("None on this site now")
+
+  defp servers(tools) do
+    tools
+    |> Enum.frequencies_by(&(&1.source || gettext("Other")))
+    |> Enum.sort_by(fn {name, count} -> {-count, name} end)
+    |> Enum.map_join(", ", fn {name, count} -> "#{name} #{count}" end)
   end
 
   attr(:title, :string, required: true)

@@ -156,7 +156,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         />
         <.number
           key="calls"
-          label={gettext("Calls today")}
+          label={gettext("Calls today (UTC)")}
           value={@facts && @one_site? && @facts.numbers.calls}
           note={@facts && calls_note(@facts, @one_site?)}
           tone="text-[#4fd39f]"
@@ -172,7 +172,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           key="asked"
           label={gettext("Asked a person")}
           value={@facts && @one_site? && @facts.numbers.asked}
-          note={gettext("today, before a tool ran")}
+          note={gettext("today (UTC), before a tool ran")}
           tone="text-[#f0b453]"
         />
       </div>
@@ -501,7 +501,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         ".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
         count: @one.people
       )} · {gettext(
-        ".input {$count :number}\n.match $count\none {{1 call today}}\n* {{{$count} calls today}}",
+        ".input {$count :number}\n.match $count\none {{1 call today (UTC)}}\n* {{{$count} calls today (UTC)}}",
         count: @one.calls
       )}
     </span>

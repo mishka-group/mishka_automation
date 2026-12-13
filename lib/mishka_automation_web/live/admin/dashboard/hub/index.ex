@@ -509,7 +509,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   # The hub's own sections drawn only from the page's facts: while their read failed each says so,
   # with Try again. Clients and Every call read their own tables and stay; another extension's
   # section is given the read as it is and draws its own.
-  @from_facts ~w(automation.hub.address automation.hub.groups automation.hub.servers
+  @from_facts ~w(automation.hub.address automation.hub.mcps automation.hub.servers
                  automation.hub.workflows automation.hub.tryout)
 
   defp unread?(%AsyncResult{ok?: false, loading: nil, failed: failed}, %{key: key})

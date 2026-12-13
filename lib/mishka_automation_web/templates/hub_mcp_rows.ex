@@ -124,7 +124,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
         <span class="text-right">{gettext("Tools")}</span>
         <span>{gettext("Who may use it")}</span>
         <span class="text-right">{gettext("Keys and sign-ins")}</span>
-        <span class="text-right">{gettext("Calls today")}</span>
+        <span class="text-right">{gettext("Calls today (UTC)")}</span>
         <span>{gettext("State")}</span>
         <span></span>
       </div>

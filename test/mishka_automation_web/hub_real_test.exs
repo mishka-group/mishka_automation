@@ -397,13 +397,13 @@ defmodule MishkaAutomationWeb.HubRealTest do
     end
   end
 
-  describe "a tool group's drawer" do
-    defp open_group(conn, key) do
-      {:ok, view, _html} = open_hub(conn)
-      view |> element("[data-testid=hub-group-#{key}]") |> render_click()
-      render_async(view)
+  describe "a built-in MCP's page" do
+    defp open_group(conn, key, tab \\ "connect") do
+      {:ok, view, _html} = open_hub(conn, :mcp, key, tab: tab)
       view
     end
+
+    defp row(view, key), do: text(view, "[data-testid=hub-mcp-connect-row][data-row=#{key}]")
 
     test "a searched group names the door's fixed tools and the servers its tools come from",
          ctx do
@@ -411,20 +411,20 @@ defmodule MishkaAutomationWeb.HubRealTest do
       all = Enum.find(groups, &(&1.key == "all"))
       assert all.mode == :search and length(all.sources) > 1
 
-      drawer = ctx.master_conn |> open_group("all") |> text("[data-testid=hub-drawer-group]")
+      view = open_group(ctx.master_conn, "all")
       door = Facts.door()
 
       assert door == ~w(find_tools describe_tool call_tool decision_status lua_docs lua_eval)
-      assert drawer =~ "gets #{length(door)} fixed tools (#{Enum.join(door, ", ")})"
+      assert row(view, "sees") =~ "#{length(door)} fixed tools (#{Enum.join(door, ", ")})"
 
       for source <- all.sources do
-        assert drawer =~ ~r/#{source.name} #{source.tools} tools?/
+        assert row(view, "servers") =~ "#{source.name} #{source.tools}"
       end
     end
 
     test "who may connect to a group open to site users follows the site's switch", ctx do
       view = open_group(ctx.site_admin_conn, "account")
-      assert text(view, "[data-testid=hub-drawer-group-who]") =~ "Site users may not"
+      assert row(view, "access") =~ "Site users may not"
 
       {:ok, _} =
         MishkaCmsCore.Settings.put(MishkaAutomation.Hub.Settings.keys().site_users, true,
@@ -432,19 +432,15 @@ defmodule MishkaAutomationWeb.HubRealTest do
         )
 
       view = open_group(ctx.site_admin_conn, "account")
-
-      assert text(view, "[data-testid=hub-drawer-group-who]") =~
-               "Every signed-in user of the site"
+      assert row(view, "access") =~ "Every signed-in person of the site"
     end
 
-    test "Clients on it now lists the group's clients that call, and no other group's", ctx do
-      now = DateTime.utc_now()
-      Ash.Seed.update!(ctx.key, %{last_used_at: now})
-      ctx |> hub_key!(name: "dev-key", group: "dev") |> Ash.Seed.update!(%{last_used_at: now})
+    test "Keys and sign-ins lists the group's clients, and no other group's", ctx do
+      hub_key!(ctx, name: "dev-key", group: "dev")
 
-      view = open_group(ctx.site_admin_conn, "read")
-      assert has_element?(view, "#hub-group-clients-read [data-testid=hub-client-row]", "ci-read")
-      refute has_element?(view, "#hub-group-clients-read [data-testid=hub-client-row]", "dev-key")
+      view = open_group(ctx.site_admin_conn, "read", "keys")
+      assert has_element?(view, "#hub-mcp-clients [data-testid=hub-client-row]", "ci-read")
+      refute has_element?(view, "#hub-mcp-clients [data-testid=hub-client-row]", "dev-key")
     end
   end
 
@@ -607,7 +603,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       assert has_element?(
                view,
-               "[data-testid=hub-section-automation\\.hub\\.groups] [data-testid=hub-section-unread]"
+               "[data-testid=hub-section-automation\\.hub\\.mcps] [data-testid=hub-section-unread]"
              )
 
       refute has_element?(
@@ -619,7 +615,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
 
       view
       |> element(
-        "[data-testid=hub-section-automation\\.hub\\.groups] [data-testid=hub-section-retry]"
+        "[data-testid=hub-section-automation\\.hub\\.mcps] [data-testid=hub-section-retry]"
       )
       |> render_click()
 
