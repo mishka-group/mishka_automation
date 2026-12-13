@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
 
   alias MishkaAutomation.Hub.{Auth, Catalog, Group}
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
 
   @per 10
@@ -48,14 +49,19 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   defp read_once(%{assigns: %{tools: _read}} = socket), do: socket
 
   defp read_once(%{assigns: %{record: client}} = socket) do
-    MishkaGervaz.Messages.assign_async(socket, :tools, fn -> tools(client) end)
+    MishkaGervaz.Messages.assign_async(socket, [:tools, :full?], fn -> tools(client) end)
   end
 
   defp tools(client) do
     case Auth.caller_of(client) do
-      {:ok, caller} -> {:ok, %{tools: Catalog.for(caller, caller.group)}}
-      {:error, :unauthorized} -> {:ok, %{tools: []}}
-      {:error, reason} -> {:error, reason}
+      {:ok, caller} ->
+        {:ok, %{tools: Catalog.for(caller, caller.group), full?: caller.tool_group.mode == :full}}
+
+      {:error, :unauthorized} ->
+        {:ok, %{tools: [], full?: false}}
+
+      {:error, reason} ->
+        {:error, reason}
     end
   end
 
@@ -147,6 +153,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
             ]}>
               {tool.name}
             </span>
+            <Cells.wire_name name={tool.name} full?={@full?.ok? and @full?.result} />
             <span class="block truncate text-[11.5px] font-medium text-[#6f6d68]">{tool.summary}</span>
           </span>
           <span class={[

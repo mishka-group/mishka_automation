@@ -781,6 +781,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
               ]}>
                 {tool.name}
               </span>
+              <MishkaAutomationWeb.Hub.Cells.wire_name name={tool.name} />
               <span :if={tool.summary} class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]">
                 {tool.summary}
               </span>

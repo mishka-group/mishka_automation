@@ -778,6 +778,11 @@ defmodule MishkaAutomationWeb.HubPageTest do
       refute has_element?(view, "[data-testid=hub-client-tool][data-risk=change]")
       assert has_element?(view, "[data-testid=hub-client-tools-count]", "read only")
 
+      assert has_element?(
+               view,
+               "[data-testid=hub-client-tool] [data-testid=hub-tool-wire][data-wire=hub_test__project__read]"
+             )
+
       writer =
         hub_key!(ctx,
           actor: ctx.master,
@@ -788,6 +793,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
         )
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, writer, tab: "tools")
+      render_async(view)
+      refute has_element?(view, "[data-testid=hub-tool-wire]")
 
       assert has_element?(
                view,
@@ -870,6 +877,11 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=tool-hub-group][data-key=read]")
       refute has_element?(view, "[data-testid=tool-hub-group][data-key=account]")
       assert has_element?(view, "[data-testid=tool-hub-number-calls]", "1")
+
+      assert has_element?(
+               view,
+               "[data-testid=tool-hub] [data-testid=hub-tool-wire][data-wire=hub_test__project__read]"
+             )
 
       assert has_element?(
                view,

@@ -312,7 +312,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def door, do: Enum.map(@door, &Atom.to_string/1)
 
   @doc """
-  The groups of the hub that hold the tool `name`, each `%{key, label, path, open_to}`, in the
+  The groups of the hub that hold the tool `name`, each `%{key, label, path, open_to, mode}`, in the
   catalogue's order: `[]` when no installed extension declares it. No query.
   """
   @spec groups_of(String.t()) :: [map()]
@@ -327,7 +327,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
             key: group.key,
             label: words(group.label),
             path: Group.address(group),
-            open_to: group.open_to
+            open_to: group.open_to,
+            mode: group.mode
           }
         end
     end

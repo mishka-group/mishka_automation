@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
   alias MishkaAutomation.People
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
   alias Phoenix.LiveView.AsyncResult
 
@@ -152,6 +153,7 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
             ]}>
               {tool.name}
             </span>
+            <Cells.wire_name name={tool.name} full?={full?(@record)} />
             <span
               class="line-clamp-2 text-[11.5px] font-medium text-[#6f6d68]"
               title={tool.summary}
@@ -288,8 +290,14 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
             data-tool={got.name}
             data-gets={got.gets}
           >
-            <span class={["truncate text-[12.5px] font-bold text-[#17161a]", Components.mono_font()]}>
-              {got.name}
+            <span class="min-w-0">
+              <span class={[
+                "block truncate text-[12.5px] font-bold text-[#17161a]",
+                Components.mono_font()
+              ]}>
+                {got.name}
+              </span>
+              <Cells.wire_name name={got.name} full?={full?(@record)} />
             </span>
             <span>
               <span class={[
@@ -330,6 +338,9 @@ defmodule MishkaAutomationWeb.Hub.McpTools do
         )
     end
   end
+
+  defp full?(%{group: %{mode: :full}}), do: true
+  defp full?(_view), do: false
 
   defp mode_words(tools) do
     case MishkaAutomation.HubMcp.mode(tools) do

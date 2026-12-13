@@ -70,6 +70,26 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       end
     end
 
+    test "a tool of a group listed in full says the name a client lists it by; a searched one does not",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-mcp-tool][data-tool='#{@tool}'] [data-testid=hub-tool-wire][data-wire='workflows-read']"
+             )
+
+      assert view
+             |> element("[data-testid=hub-tool-wire][data-wire='workflows-read']")
+             |> render()
+             |> unmarked() =~
+               "in your client: workflows-read"
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "all")
+      assert has_element?(view, "[data-testid=hub-mcp-tool]")
+      refute has_element?(view, "[data-testid=hub-tool-wire]")
+    end
+
     test "an unknown key and another site's MCP read as not here", ctx do
       other = create_site!()
 

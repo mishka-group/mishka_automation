@@ -140,6 +140,43 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def line_tone(%{outcome: :asked}), do: "text-[#f0b453]"
   def line_tone(_call), do: "text-[#f08aa0]"
 
+  @doc """
+  The name an MCP client lists a tool by, under the tool's own name on a page, when the two differ
+  and the group lists its tools in full (`MishkaAutomation.Hub.Protocol.Full.wire_name/1`):
+  "in your client: workflows-read" under `workflows.read`. In a searched group an agent finds and
+  calls a tool by its own name, so nothing is drawn; nor when the names are the same.
+  """
+  attr(:name, :string, required: true)
+
+  attr(:full?, :boolean,
+    default: true,
+    doc: "whether the group lists every tool by its wire name"
+  )
+
+  def wire_name(assigns) do
+    assigns = assign(assigns, :wire, wire(assigns.name, assigns.full?))
+
+    ~H"""
+    <span
+      :if={@wire}
+      class="block truncate text-[11px] font-medium text-[#8a877f]"
+      data-testid="hub-tool-wire"
+      data-wire={@wire}
+    >
+      {gettext("in your client: {$name}", name: @wire)}
+    </span>
+    """
+  end
+
+  defp wire(name, true) do
+    case MishkaAutomation.Hub.Protocol.Full.wire_name(name) do
+      ^name -> nil
+      wire -> wire
+    end
+  end
+
+  defp wire(_name, _searched), do: nil
+
   @doc "The Clients column of a table with no template of its own: the client's name."
   @spec client_cell(map()) :: Phoenix.LiveView.Rendered.t()
   def client_cell(assigns) do

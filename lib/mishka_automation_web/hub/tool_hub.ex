@@ -20,7 +20,8 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
   ## Test ids
 
   `tool-hub`, `tool-hub-group` (`data-key`), `tool-hub-none`, `tool-hub-number-<calls|answered|asked|refused>`,
-  `tool-hub-open`, `tool-hub-try`.
+  `tool-hub-open`, `tool-hub-try`, and `hub-tool-wire` (`data-wire`, the name a client that lists every
+  tool sees, `MishkaAutomationWeb.Hub.Cells.wire_name/1`).
   """
 
   use Phoenix.LiveComponent
@@ -92,6 +93,11 @@ defmodule MishkaAutomationWeb.Hub.ToolHub do
             {Facts.address(@origin, group.path)}
           </span>
         </div>
+
+        <MishkaAutomationWeb.Hub.Cells.wire_name
+          :if={Enum.any?(@groups, &(&1.mode == :full))}
+          name={@record.name}
+        />
 
         <div class="mt-3.5 grid grid-cols-4 gap-2 max-[640px]:grid-cols-2">
           <div
