@@ -134,6 +134,7 @@ defmodule MishkaAutomationWeb.AdminHomeTest do
                path: "/admin/dashboard/automation/hub"
              },
              %{key: "automation.hub.client", nav: false, mark: "automation.hub"},
+             %{key: "automation.hub.server", nav: false, mark: "automation.hub"},
              %{key: "automation.trust", parent: "automation"},
              %{key: "automation.people", parent: "automation"},
              %{key: "automation.people.person", nav: false, mark: "automation.people"},
