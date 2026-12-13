@@ -542,6 +542,13 @@ A set of hub tools with its own address, `/mcp/<group>` (`MishkaAutomation.Hub.G
 a sign-in is given one group, so it sees only what its work needs.
 _Avoid_: scope (an OAuth word), toolset, namespace
 
+**Strict door**:
+What the MCP hub takes from outside, checked before anything reads it (`MishkaAutomation.Hub.Message`,
+`Hub.DoorInput`, `Hub.Tool.Options`, `Hub.OAuth.Request`, `Hub.Servers.Definition`): a key a
+closed shape does not name is refused with one sentence that names it, and an object the spec
+leaves open passes within a size and a depth. One warning per refusal, no query added.
+_Avoid_: sanitising, filtering (nothing is dropped without a word)
+
 **Made MCP**:
 A tool group an admin makes on one site (`MishkaAutomation.HubMcp`, #188): its own address
 `/mcp/<key>` and scope `mcp:<key>`, the tools picked by name, read only or not, and who may use
