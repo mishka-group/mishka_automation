@@ -17,8 +17,10 @@ defmodule MishkaAutomationWeb.HubPageTest do
   alias MishkaAutomation.Hub.{Auth, Call, Caller, Catalog, Key}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomationWeb.Hub.Sections
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias Phoenix.LiveView.AsyncResult
 
   defp settled(view, fun) do
     ref = watch_telemetry([LivePage.settled_event()])
@@ -613,6 +615,61 @@ defmodule MishkaAutomationWeb.HubPageTest do
 
       assert {:ok, %Caller{group: "dev", calls_a_minute: 12}} =
                sign_in(ctx.site, ctx.key.__metadata__.token, "dev")
+    end
+  end
+
+  describe "the hub's first paint" do
+    defp section(fun, record, context) do
+      assigns = %{record: record, context: Map.merge(%{actor: nil, site_id: nil}, context)}
+
+      fun
+      |> render_component(assigns)
+      |> LazyHTML.from_fragment()
+    end
+
+    defp count_of(html, option),
+      do:
+        html
+        |> LazyHTML.query("[data-testid=hub-servers-view-#{option}]")
+        |> LazyHTML.text()
+        |> unmarked()
+
+    test "the servers card draws skeleton rows and no count until the facts are read", ctx do
+      html = section(&Sections.servers/1, AsyncResult.loading(), %{site_id: ctx.site.id})
+
+      assert html |> LazyHTML.query("[data-testid=hub-servers-skeleton]") |> Enum.count() == 1
+      assert html |> LazyHTML.query("[data-testid=hub-server-row]") |> Enum.count() == 0
+      assert html |> LazyHTML.query("[data-testid=hub-servers-outside]") |> Enum.count() == 0
+
+      for option <- ~w(all in out), do: refute(count_of(html, option) =~ ~r/\d/)
+      refute html |> LazyHTML.text() |> unmarked() =~ "No outside server yet"
+    end
+
+    test "the servers card draws its rows and counts once the facts are read", ctx do
+      rows = Facts.servers()
+      facts = %{server_rows: rows, tools: 9, outside: 2}
+      record = AsyncResult.ok(AsyncResult.loading(), facts)
+      html = section(&Sections.servers/1, record, %{site_id: ctx.site.id, servers: "in"})
+
+      assert html |> LazyHTML.query("[data-testid=hub-servers-skeleton]") |> Enum.count() == 0
+
+      assert html |> LazyHTML.query("[data-testid=hub-server-row]") |> Enum.count() ==
+               length(rows)
+
+      assert count_of(html, "all") =~ to_string(length(rows) + 2)
+      assert count_of(html, "in") =~ to_string(length(rows))
+      assert count_of(html, "out") =~ "2"
+    end
+
+    test "the tool groups and Automation's tools draw skeletons until the facts are read", ctx do
+      groups = section(&Sections.groups/1, AsyncResult.loading(), %{site_id: ctx.site.id})
+      assert groups |> LazyHTML.query("[data-testid=hub-groups-skeleton]") |> Enum.count() == 1
+
+      tools = section(&Sections.workflows/1, AsyncResult.loading(), %{site_id: ctx.site.id})
+      assert tools |> LazyHTML.query("[data-testid=hub-workflows-skeleton]") |> Enum.count() == 2
+
+      down = section(&Sections.down/1, AsyncResult.loading(), %{site_id: ctx.site.id})
+      assert down |> LazyHTML.query("[data-testid=hub-down]") |> Enum.count() == 0
     end
   end
 

@@ -22,6 +22,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   `hub-groups` (each `hub-group-<key>`), `hub-servers` (with `hub-servers-view`, each
   `hub-server-row`, `hub-servers-outside` with the table's `hub-outside-row`s), `hub-workflows`
   (each `hub-workflow-tool`), `hub-calls` (with `hub-calls-state`, `hub-calls-asked`).
+
+  ## Before the facts are read
+
+  The facts are read after the first paint, so until they are the sections that draw them show
+  skeletons (`mk-skel`, `mk-late`) and no number: `hub-groups-skeleton`, `hub-servers-skeleton`
+  (no counts, no Outside table, so no "No outside server yet") and each `hub-workflows-skeleton`;
+  the banner of a server that does not answer waits for them too.
   """
 
   use Phoenix.Component
@@ -306,7 +313,17 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     assigns = assign(assigns, :groups, groups)
 
     ~H"""
+    <div
+      :if={!@record.ok? and @record.loading}
+      class="mk-late grid grid-cols-4 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
+      aria-busy="true"
+      aria-label={gettext("Loading")}
+      data-testid="hub-groups-skeleton"
+    >
+      <div :for={_ <- 1..4} class="mk-skel h-[168px] rounded-2xl"></div>
+    </div>
     <section
+      :if={@record.ok?}
       class="grid grid-cols-4 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
       aria-label={gettext("Tool groups")}
       data-testid="hub-groups"
@@ -430,24 +447,42 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   defp server_facts(%{ok?: true, result: facts}),
     do: {facts.server_rows, facts.tools, Map.get(facts, :outside, 0)}
 
-  defp server_facts(_loading), do: {[], nil, 0}
+  defp server_facts(_not_read), do: :not_read
 
-  @doc "The servers behind the hub: inside (the CMS and its extensions) and outside (#183)."
+  defp server_options({servers, _tools, outside}) do
+    [
+      %{value: "all", label: gettext("All"), count: length(servers) + outside},
+      %{value: "in", label: gettext("Inside"), count: length(servers)},
+      %{value: "out", label: gettext("Outside"), count: outside}
+    ]
+  end
+
+  defp server_options(:not_read) do
+    [
+      %{value: "all", label: gettext("All")},
+      %{value: "in", label: gettext("Inside")},
+      %{value: "out", label: gettext("Outside")}
+    ]
+  end
+
+  @doc """
+  The servers behind the hub: inside (the CMS and its extensions) and outside (#183). Until the
+  page's facts are read it draws skeleton rows and no count, and no Outside table, so the card
+  never says 0 or "No outside server yet" before it knows.
+  """
   def servers(assigns) do
-    {servers, tools, outside} = server_facts(assigns.record)
+    read = server_facts(assigns.record)
+    {servers, tools} = (read == :not_read && {[], nil}) || {elem(read, 0), elem(read, 1)}
     view = assigns.context[:servers] || "all"
 
     assigns =
       assigns
+      |> assign(:read?, read != :not_read)
       |> assign(:rows, (view == "out" && []) || servers)
       |> assign(:view, view)
       |> assign(:tools, tools)
       |> assign(:resource, HubServer)
-      |> assign(:options, [
-        %{value: "all", label: gettext("All"), count: length(servers) + outside},
-        %{value: "in", label: gettext("Inside"), count: length(servers)},
-        %{value: "out", label: gettext("Outside"), count: outside}
-      ])
+      |> assign(:options, server_options(read))
 
     ~H"""
     <section
@@ -491,7 +526,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           />
         </div>
       </div>
-      <ServerCells.head :if={@rows != [] or @view != "in"} />
+      <Components.list_state
+        :if={!@read? and @record.loading}
+        status={:loading}
+        rows={3}
+        testid="hub-servers-skeleton"
+      />
+      <ServerCells.head :if={@read? and (@rows != [] or @view != "in")} />
       <ServerCells.row
         :for={server <- @rows}
         testid="hub-server-row"
@@ -506,7 +547,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         health={:healthy}
         health_text={ServerCells.health_text(:healthy)}
       />
-      <div :if={@view != "in"} data-testid="hub-servers-outside">
+      <div :if={@read? and @view != "in"} data-testid="hub-servers-outside">
         <.live_component
           module={MishkaGervaz.Table.Web.Live}
           id="hub-servers-table"
@@ -556,6 +597,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         </div>
       </div>
       <div class="mt-3.5 grid grid-cols-[repeat(2,minmax(0,1fr))_minmax(0,1.1fr)] items-stretch gap-3 max-[980px]:grid-cols-1">
+        <div
+          :for={_ <- ((!@record.ok? and @record.loading) && [1, 2]) || []}
+          class="mk-skel mk-late min-h-[120px] rounded-xl"
+          aria-busy="true"
+          data-testid="hub-workflows-skeleton"
+        >
+        </div>
         <div
           :for={list <- @lists}
           class="rounded-xl border border-[#ecebe6] bg-[#faf9f6] p-3"
