@@ -33,3 +33,7 @@ mishka_automation-*.tar
 # The installer's Mnesia registry and the files the CMS compiler writes while tests set up a site.
 /.mnesia/
 /priv/static/temp/
+
+# Built by develop/mishka_automation_design/build.py from kit2 sources
+/develop/mishka_automation_design/preview/
+/develop/mishka_automation_design/project2/*.dc.html
