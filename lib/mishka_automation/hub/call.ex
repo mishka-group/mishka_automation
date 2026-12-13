@@ -30,7 +30,9 @@ defmodule MishkaAutomation.Hub.Call do
     4. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, refused:
        nil}` and may set `refused` to a sentence; `{:refused, {:check, sentence}}`.
     5. **Ask first.** A decision card opens in Decisions for the caller's person (ADR 0007, `Wait
-       :open_hub`) and the call answers at once with `{:asked, …}`. `status/2` (the
+       :open_hub`) and the call answers at once with `{:asked, …}`. A person who cannot open
+       Decisions (a site user, or staff without its area, `deciders/0`) cannot answer there, so
+       the card also asks the site's people who hold that area, and any of them decides. `status/2` (the
        `decision_status` tool) reads it; approved, the call runs then, once, after the catalogue,
        Never and the checks are asked again as they stand then. Its clear arguments wait sealed
        in the row (`MishkaCmsCore.Settings.seal/2`), so a copy of the database holds none of them.
@@ -79,6 +81,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType.ToolCall
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Agent.Redactor
   alias MishkaCmsCore.Runtime.States.RateLimitState
   alias MishkaCmsCore.Settings
@@ -89,6 +92,7 @@ defmodule MishkaAutomation.Hub.Call do
   @window :timer.minutes(1)
   @limit 20
   @pending_salt "mishka_automation hub pending call"
+  @deciders ["admin:dashboard:automation:decision", "admin:dashboard:automation:workflow"]
 
   @type refusal ::
           :not_found
@@ -251,11 +255,29 @@ defmodule MishkaAutomation.Hub.Call do
     end
   end
 
+  @doc """
+  The permissions that open Decisions, where a card is answered: the decisions area or the
+  workflow area (`MishkaAutomationWeb.SidebarMenu`'s Decisions entry). A master opens it too.
+  """
+  @spec deciders() :: [String.t()]
+  def deciders, do: @deciders
+
+  # Whom an Ask-first card asks: the caller's person, and when they cannot open Decisions, the
+  # site's people who can (`permission:<name>`, read and answered as `Wait`'s `MayAnswer` says).
+  defp asked(%{site_id: nil, id: id}), do: ["user:" <> id]
+
+  defp asked(%{id: id} = user) do
+    case AccessPermissions.match?(user, %{}, permissions: @deciders) do
+      true -> ["user:" <> id]
+      false -> ["user:" <> id | Enum.map(@deciders, &("permission:" <> &1))]
+    end
+  end
+
   defp card(caller, tool, args) do
     now = DateTime.utc_now()
     defaults = Cards.get(caller.site_id)
     until = DateTime.add(now, defaults.ends_after * 3600, :second)
-    people = ["user:" <> caller.user.id]
+    people = asked(caller.user)
     title = plain("default", gettext_noop("An agent asks to use {$name}"), name: tool.name)
 
     decision = %{
