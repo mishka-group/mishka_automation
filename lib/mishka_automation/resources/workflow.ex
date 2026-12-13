@@ -89,7 +89,7 @@ defmodule MishkaAutomation.Workflow do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    extensions: [GuardedStruct.AshResource, AshStateMachine],
+    extensions: [GuardedStruct.AshResource, AshStateMachine, MishkaAutomation.Hub.AgentRules],
     notifiers: [
       Ash.Notifier.PubSub,
       MishkaCmsCore.Runtime.Resources.Notifiers.PluginHook,
@@ -210,6 +210,11 @@ defmodule MishkaAutomation.Workflow do
       transition :unarchive, from: :archived, to: [:paused, :draft]
       transition :master_unarchive, from: :archived, to: [:paused, :draft]
     end
+  end
+
+  # What an agent may do through the MCP hub (#193): publishing stays with a person.
+  agent_rules do
+    rule [:publish, :master_publish], :person, line: "Publish a version of a workflow"
   end
 
   actions do

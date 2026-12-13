@@ -732,12 +732,12 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   @doc "Automation's own tools an agent may use, by what they may do, and what only a person does."
   def workflows(assigns) do
-    lists = (assigns.record.ok? && assigns.record.result.workflow_tools) || []
+    facts = (assigns.record.ok? && assigns.record.result) || %{}
 
     assigns =
       assigns
-      |> assign(:lists, lists)
-      |> assign(:only_person, only_person())
+      |> assign(:lists, Map.get(facts, :workflow_tools, []))
+      |> assign(:only_person, Map.get(facts, :only_person, []))
 
     ~H"""
     <section
@@ -819,7 +819,9 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             <span class="text-[12.5px] font-bold text-[#17161a]">{gettext("Only a person")}</span>
           </div>
           <div class="mt-2.5 flex flex-col gap-[7px] text-xs font-semibold text-[#3a382f]">
-            <span :for={line <- @only_person}>{line}</span>
+            <span :for={line <- @only_person} data-testid="hub-only-person-line">
+              {Gettext.gettext(MishkaCmsCore.Gettext, line)}
+            </span>
           </div>
           <div class="mt-2.5 text-[11.5px] font-medium text-[#6f6d68]">
             {gettext("Your agent can prepare each of these and ask you. It cannot do them.")}
@@ -828,15 +830,6 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       </div>
     </section>
     """
-  end
-
-  defp only_person do
-    [
-      gettext("Publish a version of a workflow"),
-      gettext("Answer a decision card"),
-      gettext("Raise a level or a budget"),
-      gettext("Let a tool run alone")
-    ]
   end
 
   ## Every call

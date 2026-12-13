@@ -41,6 +41,7 @@ defmodule MishkaAutomation.LevelChange do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
+    extensions: [MishkaAutomation.Hub.AgentRules],
     fragments: [
       MishkaAutomation.Resources.Fragments.WorkflowRecordPolicies,
       MishkaAutomation.Resources.Fragments.LevelChangeTable
@@ -62,6 +63,11 @@ defmodule MishkaAutomation.LevelChange do
       index [:site_id, :inserted_at]
       index [:by_id], all_tenants?: true
     end
+  end
+
+  # What an agent may do through the MCP hub (#193): a level or a budget is raised by a person.
+  agent_rules do
+    rule :record, :person, line: "Raise a level or a budget"
   end
 
   actions do

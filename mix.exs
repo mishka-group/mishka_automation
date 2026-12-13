@@ -31,6 +31,7 @@ defmodule MishkaAutomation.MixProject do
           "README.md",
           "docs/testing-plugins.md",
           "docs/hub-plugins.md",
+          "documentation/dsls/DSL-MishkaAutomation.Hub.AgentRules.md",
           "docs/when-a-step-runs-twice.md",
           "CHANGELOG.md",
           LICENSE: [title: "License"]
@@ -213,11 +214,17 @@ defmodule MishkaAutomation.MixProject do
       # The suite's database is made from the resources it reaches, the core's included
       # (`mix ash.codegen` writes the gitignored migrations; `ash.setup` runs them).
       test: ["ash.setup --quiet", "test"],
+      # The DSL of agent rules (`MishkaAutomation.Hub.AgentRules`): its formatter entry and its
+      # cheat sheet are written by Spark and checked in `ci`.
+      "spark.formatter": "spark.formatter --extensions MishkaAutomation.Hub.AgentRules",
+      "spark.cheat_sheets": "spark.cheat_sheets --extensions MishkaAutomation.Hub.AgentRules",
       ci: [
         # First: after `compile` Mix has pruned the code path and the Hex archive's task is gone.
         "hex.audit",
         "compile --warnings-as-errors",
         "format --check-formatted",
+        "spark.formatter --check --extensions MishkaAutomation.Hub.AgentRules",
+        "spark.cheat_sheets --check --extensions MishkaAutomation.Hub.AgentRules",
         "credo --strict",
         "mishka_automation.credence",
         "sobelow --config",

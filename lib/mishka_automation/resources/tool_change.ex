@@ -37,7 +37,8 @@ defmodule MishkaAutomation.ToolChange do
     otp_app: :mishka_automation,
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
-    authorizers: [Ash.Policy.Authorizer]
+    authorizers: [Ash.Policy.Authorizer],
+    extensions: [MishkaAutomation.Hub.AgentRules]
 
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
@@ -63,6 +64,13 @@ defmodule MishkaAutomation.ToolChange do
       index [:site_id], where: "site_id IS NOT NULL", all_tenants?: true
       index [:at], all_tenants?: true
     end
+  end
+
+  # What an agent may do through the MCP hub (#193): what a tool and an agent may do is a
+  # person's choice.
+  agent_rules do
+    rule :record, :person, line: "Let a tool run alone"
+    rule :rule, :person, line: "Change what agents may do"
   end
 
   actions do

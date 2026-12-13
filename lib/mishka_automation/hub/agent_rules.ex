@@ -1,0 +1,107 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.AgentRules do
+  @rule %Spark.Dsl.Entity{
+    name: :rule,
+    describe: """
+    What an agent may do with one or more actions of this resource, through the MCP hub: ask a
+    person first (`:ask`), leave it to a person (`:person`, with the line the hub shows and
+    answers), or never (`:never`). A person on a page is never stopped by it.
+    """,
+    examples: [
+      "rule :refund, :person, line: \"Refund an order\"",
+      "rule [:cancel, :ship], :ask",
+      "rule :permanent_destroy, :never"
+    ],
+    target: MishkaAutomation.Hub.AgentRules.Rule,
+    args: [:actions, :cap],
+    schema: [
+      actions: [
+        type: {:wrap_list, :atom},
+        required: true,
+        doc: "The action or actions the rule is on."
+      ],
+      cap: [
+        type: {:one_of, [:ask, :person, :never]},
+        required: true,
+        doc: "`:ask`, `:person` or `:never`."
+      ],
+      line: [
+        type: :string,
+        doc: "What a person does here, in a few words: the hub's line and the agent's answer."
+      ]
+    ]
+  }
+
+  @agent_rules %Spark.Dsl.Section{
+    name: :agent_rules,
+    describe: """
+    The rules for agents that call this resource's actions through the MCP hub (#193, ADR 0023).
+    Each rule becomes a policy put before every other one, bypasses included, that forbids the
+    action for a call carrying the hub's context (`MishkaAutomation.Hub.Checks.Agent`), and the
+    hub reads the same rule (`source: :ash`) to list and answer the tool.
+    """,
+    examples: [
+      """
+      agent_rules do
+        rule :refund, :person, line: "Refund an order"
+        rule [:cancel, :ship], :ask
+      end
+      """
+    ],
+    entities: [@rule]
+  }
+
+  @moduledoc """
+  The rules for agents an Ash resource keeps with its actions (#193, ADR 0023): the final word,
+  since a rule here holds even when every other step of the hub is skipped.
+
+      defmodule MyShop.Order do
+        use Ash.Resource,
+          domain: MyShop,
+          authorizers: [Ash.Policy.Authorizer],
+          extensions: [MishkaAutomation.Hub.AgentRules]
+
+        agent_rules do
+          rule :refund, :person, line: "Refund an order"
+          rule [:cancel, :ship], :ask
+          rule :permanent_destroy, :never
+        end
+      end
+
+  Each rule adds, before every other policy, the policy written by hand as:
+
+      policy action(:refund) do
+        forbid_if {MishkaAutomation.Hub.Checks.Agent, cap: :person}
+        authorize_if always()
+      end
+
+  So the rule only forbids, and only a call through the hub: the other policies of the action
+  still decide everything else. A rule on an action no other policy covers would let that
+  action through for everyone, so the verifier refuses it
+  (`MishkaAutomation.Hub.AgentRules.Verifier`).
+
+  The hub reads a tool's rule from the compiled resource with
+  `MishkaAutomation.Hub.AgentRules.Info.hub_rules/3`, no query.
+
+  <!--- ash-hq-hide-start --> <!--- -->
+
+  ## DSL Documentation
+
+  ### Index
+
+  #{Spark.Dsl.Extension.doc_index([@agent_rules])}
+
+  ### Docs
+
+  #{Spark.Dsl.Extension.doc([@agent_rules])}
+  <!--- ash-hq-hide-stop --> <!--- -->
+  """
+
+  use Spark.Dsl.Extension,
+    sections: [@agent_rules],
+    transformers: [MishkaAutomation.Hub.AgentRules.Transformer],
+    verifiers: [MishkaAutomation.Hub.AgentRules.Verifier]
+end

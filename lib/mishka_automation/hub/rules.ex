@@ -60,7 +60,7 @@ defmodule MishkaAutomation.Hub.Rules do
   require Logger
 
   alias MishkaAutomation.{Events, ToolChange, Topics}
-  alias MishkaAutomation.Hub.{Caller, Group, Rule}
+  alias MishkaAutomation.Hub.{AgentRules, Caller, Group, Rule}
   alias MishkaAutomation.Hub.Rules.Kept
   alias MishkaAutomation.Settings.StandIns
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -353,7 +353,34 @@ defmodule MishkaAutomation.Hub.Rules do
 
   defp named(%Rule{source: source}), do: Map.get(@named, source, 9)
 
+  # The rule the tool's action declares (`MishkaAutomation.Hub.AgentRules`), from the compiled
+  # resource: the same rule its policy holds, so the list and the action agree.
+  defp ash(%{resource: resource, action: action, name: name}) when is_atom(resource),
+    do: AgentRules.Info.hub_rules(resource, action, name)
+
   defp ash(_tool), do: []
+
+  @doc """
+  What only a person does on `site_id`, as the hub card says it: the line of every `:person` rule
+  the Ash actions of Automation and of the hub's tools declare (`MishkaAutomation.Hub.AgentRules`),
+  then of the site's rules (`of/1`), each once. No query.
+  """
+  @spec person_lines(String.t() | nil) :: [String.t()]
+  def person_lines(site_id) do
+    resources =
+      Enum.uniq(
+        Ash.Domain.Info.resources(MishkaAutomation) ++
+          Enum.map(MishkaAutomation.Hub.Catalog.tools(), & &1.resource)
+      )
+
+    declared =
+      for {_resource, %{cap: :person, line: line}} <- AgentRules.Info.declared(resources),
+          is_binary(line),
+          do: line
+
+    kept = for %Rule{cap: :person, line: line} <- of(site_id).rules, is_binary(line), do: line
+    Enum.uniq(declared ++ kept)
+  end
 
   ## Kept rules
 

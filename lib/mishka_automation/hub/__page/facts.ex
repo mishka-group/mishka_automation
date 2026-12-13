@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Servers}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Rules, Servers}
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
   alias MishkaAutomation.Resources.Preparations.HubClientRows
@@ -129,6 +129,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          groups: groups(offered ++ outside_tools, listed),
          findable: listed |> Map.get("all", []) |> Enum.count(&(&1.risk == :read)),
          workflow_tools: workflow_tools(offered),
+         only_person: Rules.person_lines(site_id),
          numbers: numbers,
          connected: clients.connected,
          clients: clients,

@@ -41,7 +41,7 @@ defmodule MishkaAutomation.Wait do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshOban],
+    extensions: [AshOban, MishkaAutomation.Hub.AgentRules],
     fragments: [
       MishkaAutomation.Resources.Fragments.LevelRequestTable,
       MishkaAutomation.Resources.Fragments.WaitLevel,
@@ -127,6 +127,11 @@ defmodule MishkaAutomation.Wait do
         scheduler_module_name(MishkaAutomation.Engine.Schedulers.Expire)
       end
     end
+  end
+
+  # What an agent may do through the MCP hub (#193): a decision is a person's.
+  agent_rules do
+    rule [:answer, :master_answer], :person, line: "Answer a decision card"
   end
 
   actions do
