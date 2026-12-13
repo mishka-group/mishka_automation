@@ -5,7 +5,9 @@
 defmodule MishkaAutomationWeb.Templates.HubClientRows do
   @moduledoc """
   The rows of the MCP hub page's Clients (#181), the template of `MishkaAutomation.HubClient`'s
-  `:hub_clients` table: one soft card a client, the newest first, with its state dot (green
+  `:hub_clients` table: one soft card a client, the newest first (the hub's card, kept to `first: 4`,
+  draws four and no "Show more clients"; the Clients page draws its own filter row in the table's
+  `filter_actions` slot), with its state dot (green
   connected now, rose revoked or ended, grey not connected), its name, its kind, whom it acts
   as and when it was last used, its tool group, how many calls it made today and, for a master on All sites, its site. Pressing a
   card opens One client (#67).
@@ -34,6 +36,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
+  alias MishkaAutomationWeb.Templates.Helpers
   alias MishkaCmsCoreWeb.TableTemplate
   alias MishkaGervaz.Table.Templates.Shared
   alias Phoenix.LiveView.JS
@@ -66,10 +69,13 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
     assigns =
       assigns
       |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
-      |> assign(:filtered?, Map.get(state.filter_values, :connected) == "true")
+      |> assign(:filtered?, Enum.any?([:q, :state], &Helpers.filter_value(state, &1)))
+      |> assign(:card?, Map.has_key?(state.fixed_filters || %{}, :first))
+      |> assign(:filter_actions, assigns[:filter_actions] || [])
 
     ~H"""
     <div id={@static.id} data-testid="hub-client-table">
+      {render_slot(@filter_actions, %{state: @state, static: @static, myself: @myself})}
       <div :if={@loading?} class="mk-late flex flex-col gap-2" data-testid="hub-client-skeleton">
         <span :for={_ <- 1..3} class="mk-skel h-[50px] rounded-xl"></span>
       </div>
@@ -97,16 +103,15 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
         data-testid="hub-client-empty"
       >
         <div class={["text-[14px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {(@filtered? && gettext("No client is connected now")) || gettext("No client yet")}
+          {(@filtered? && gettext("No client matches")) || gettext("No client yet")}
         </div>
         <div class="mt-1 text-xs font-medium text-[#6f6d68]">
-          {(@filtered? &&
-              gettext("A client shows here while it calls the hub. Show All to see every one.")) ||
+          {(@filtered? && gettext("Clear the search or pick All to see every client.")) ||
             gettext("Make an access key for a script, or add the address to your agent.")}
         </div>
       </div>
 
-      <div :if={@state.has_more?} class="flex justify-center pt-3">
+      <div :if={@state.has_more? and !@card?} class="flex justify-center pt-3">
         <Shared.render_load_more
           static={@static}
           state={@state}

@@ -4,15 +4,18 @@
 
 defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
   @moduledoc """
-  The MCP hub page's (#181) half of `MishkaAutomation.HubClient`: the Clients table, the "New
-  access key" form, and the reads One client (#67) opens a client with.
+  The MCP hub page's (#181) half of `MishkaAutomation.HubClient`: the Clients table (the hub's
+  card of four, its own page of every client and One person's Agent access tab), the "New access
+  key" form, and the reads One client (#67) opens a client with.
 
   ## The reads
 
   `:hub_list` reads one site's clients, `:master_hub_list` every site's (a master on All sites),
   the newest first, a page at a time. `connected: true` keeps those connected now: not revoked,
   and used in the last 5 minutes (`connected_minutes/0`; the sign-in notes a client's use at
-  most once a minute). `:master_get` reads one client of any site, for a master.
+  most once a minute). `first: 4` reads only four: the ones connected now first, then the most
+  recently used (the card). `q` keeps the clients whose name or person every word of it finds.
+  `:master_get` reads one client of any site, for a master.
 
   Each row loads whom it acts as as the reader may see them (`user_text`,
   `MishkaAutomation.Resources.Calculations.PersonText`; on All sites the account itself) and
@@ -46,6 +49,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Resources.Calculations.PersonText
+  alias MishkaAutomation.Resources.Preparations.HubClientRows
   alias MishkaAutomationWeb.Hub.KeyWindow
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
@@ -57,6 +61,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       description "One site's clients of the MCP hub, the newest first, a page at a time; `connected` keeps those connected now."
       argument :connected, :boolean
       argument :person, :uuid
+      argument :q, :string
+      argument :first, :integer
 
       pagination offset?: true,
                  keyset?: true,
@@ -64,7 +70,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
                  default_limit: 20,
                  required?: false
 
-      prepare MishkaAutomation.Resources.Preparations.HubClientRows
+      prepare HubClientRows
     end
 
     read :master_hub_list do
@@ -72,6 +78,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       multitenancy :bypass
       argument :connected, :boolean
       argument :person, :uuid
+      argument :q, :string
+      argument :first, :integer
       validate {TenantContext, require_master: true}
 
       pagination offset?: true,
@@ -80,7 +88,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
                  default_limit: 20,
                  required?: false
 
-      prepare MishkaAutomation.Resources.Preparations.HubClientRows
+      prepare HubClientRows
     end
 
     read :master_get do
@@ -88,7 +96,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       get? true
       multitenancy :bypass
       validate {TenantContext, require_master: true}
-      prepare MishkaAutomation.Resources.Preparations.HubClientRows
+      prepare HubClientRows
     end
 
     read :master_of_calls do
@@ -346,19 +354,39 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       end
 
       filters do
-        filter :connected, :text do
-          visible false
-
-          apply fn query, value, _assigns ->
-            Ash.Query.set_argument(query, :connected, value == "true")
-          end
-        end
-
         filter :person, :text do
           visible false
 
           apply fn query, value, _assigns ->
             Ash.Query.set_argument(query, :person, value)
+          end
+        end
+
+        filter :first, :text do
+          visible false
+
+          apply fn query, value, _assigns ->
+            Ash.Query.set_argument(query, :first, value)
+          end
+        end
+
+        filter :q, :text do
+          apply fn query, value, _assigns -> Ash.Query.set_argument(query, :q, value) end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Search") end
+            placeholder fn -> dgettext("mishka_gervaz", "A name or a person…") end
+          end
+        end
+
+        filter :state, :select do
+          options &MishkaAutomationWeb.Hub.Cells.state_options/0
+          apply fn query, value, _assigns -> HubClientRows.in_state(query, value) end
+          counts &HubClientRows.state_counts/2
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "State") end
+            prompt dgettext_noop("mishka_gervaz", "Every client")
           end
         end
       end
@@ -379,6 +407,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         type :load_more
         page_size 20
         max_page_size 50
+
+        ui do
+          show_total false
+        end
       end
 
       url_sync do
@@ -388,7 +420,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       end
 
       empty_state message: dgettext_noop("mishka_gervaz", "No client yet"),
-                  filtered_message: dgettext_noop("mishka_gervaz", "No client is connected now"),
+                  filtered_message: dgettext_noop("mishka_gervaz", "No client matches"),
                   icon: "key"
 
       error_state message: dgettext_noop("mishka_gervaz", "The clients could not be read."),

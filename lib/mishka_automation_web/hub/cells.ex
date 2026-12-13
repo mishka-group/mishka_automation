@@ -48,6 +48,15 @@ defmodule MishkaAutomationWeb.Hub.Cells do
   def state_text(:connected), do: gettext("Connected now")
   def state_text(:idle), do: gettext("Not connected")
 
+  @doc "The states the Clients list is kept to, each as `{label, value}`: the choices of its State filter."
+  @spec state_options() :: [{String.t(), String.t()}]
+  def state_options,
+    do: [
+      {gettext("Connected now"), "connected"},
+      {gettext("Active"), "active"},
+      {gettext("Revoked"), "revoked"}
+    ]
+
   @doc "A client's kind and what it may do: \"access key · read only\"."
   @spec kind_text(map()) :: String.t()
   def kind_text(%{kind: :agent} = client),

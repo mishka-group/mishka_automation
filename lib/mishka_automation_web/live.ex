@@ -128,12 +128,19 @@ defmodule MishkaAutomationWeb.Live do
   defp newer_seen(_event, _params, socket), do: {:cont, socket}
 
   @doc """
-  A gervaz table's `on_realtime` hook: a new row of a table that shows page 2 or later, on a page
-  that asked for its line (`newer/2`), is kept out of the table and counted on the page; any other
-  change goes on to the table.
+  A gervaz table's `on_realtime` hook: a table kept to its `first` rows (a card of the newest)
+  takes no change itself, since a new row would be its fifth, and its page reads it again. A new
+  row of a table that shows page 2 or later, on a page that asked for its line (`newer/2`), is
+  kept out of the table and counted on the page; any other change goes on to the table.
   """
   @spec on_realtime(Ash.Notifier.Notification.t(), Phoenix.LiveView.Socket.t()) ::
           {:halt | :cont, Phoenix.LiveView.Socket.t()}
+  def on_realtime(
+        _notification,
+        %{assigns: %{table_state: %{fixed_filters: %{first: _}}}} = socket
+      ),
+      do: {:halt, socket}
+
   def on_realtime(%{action: %{type: :create}, resource: resource}, socket) do
     case {socket.assigns.table_state, Process.get(@newer_tables, MapSet.new())} do
       {%{page: page}, tables} when page > 1 ->
