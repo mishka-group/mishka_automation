@@ -151,6 +151,25 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
   end
 
   describe "New MCP" do
+    test "with the window open the page binds no key but Escape and arrows, and a tool row is a button, never a submit",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      html = view |> open_new() |> render() |> LazyHTML.from_fragment()
+
+      keys =
+        html
+        |> LazyHTML.query("[phx-window-keydown], [phx-keydown], [phx-window-keyup], [phx-keyup]")
+        |> LazyHTML.attribute("phx-key")
+        |> Enum.map(&String.downcase/1)
+
+      assert Enum.all?(keys, &(&1 in ~w(escape arrowdown arrowup)))
+
+      rows = LazyHTML.query(html, "[data-testid=tools-pick-row]")
+      refute Enum.empty?(rows)
+      assert rows |> LazyHTML.attribute("type") |> Enum.uniq() == ["button"]
+      assert rows |> LazyHTML.attribute("role") |> Enum.uniq() == ["checkbox"]
+    end
+
     test "a site admin ticks tools, saves, and lands on its page", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       open_new(view)
