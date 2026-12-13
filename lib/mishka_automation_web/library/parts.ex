@@ -502,7 +502,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
         last: min(total, page * Page.per()),
         asks: Enum.count(assigns.tools, &(&1.policy == :ask)),
         nevers: Enum.count(assigns.tools, &(&1.policy == :never)),
-        counted: Catalog.count(assigns.tools)
+        counted: assigns.tools |> Enum.filter(& &1.offered?) |> Catalog.count(),
+        held_back: Enum.count(assigns.tools, &(not &1.offered?))
       )
 
     ~H"""
@@ -516,6 +517,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
               sources: @counted.sources,
               site: @site,
               count: @counted.tools
+            )}
+          </div>
+          <div :if={@held_back > 0} class={["mt-[3px]", muted()]} data-testid="library-tools-held">
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 more is listed but not offered here: turned off, set to Never, or of an extension off on this site.}}\n* {{{$count} more are listed but not offered here: turned off, set to Never, or of an extension off on this site.}}",
+              count: @held_back
             )}
           </div>
           <div

@@ -227,8 +227,9 @@ defmodule MishkaAutomationWeb.Library.Page do
   ## Tools
 
   @doc """
-  The tools of `site_id`, each with what it may do there (`policy`), whether it is `off?` and how
-  much it is used (`use`, its calls today and the workflows that call it,
+  The tools of `site_id`, each with what it may do there (`policy`), whether it is `off?`, whether
+  the site offers it (`offered?`, `MishkaAutomation.Hub.Catalog.on_site/2`: the set the MCP hub
+  page counts) and how much it is used (`use`, its calls today and the workflows that call it,
   `MishkaAutomation.Tools.Use.library/3`, two queries): the tools that can be called and the
   site's outside servers' (`MishkaAutomation.Hub.Catalog.library/1`, one query, the set the MCP
   hub page counts) with the site's own choices.
@@ -238,6 +239,7 @@ defmodule MishkaAutomationWeb.Library.Page do
     policies = StandIns.tool_policies(site_id)
     off = StandIns.tools_off(site_id)
     tools = Catalog.library(site_id)
+    offered = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
     uses = tools |> Enum.map(& &1.name) |> Use.library(site_id)
 
     for tool <- tools do
@@ -249,6 +251,7 @@ defmodule MishkaAutomationWeb.Library.Page do
         tool: tool,
         policy: policy,
         off?: MapSet.member?(off, tool.name),
+        offered?: MapSet.member?(offered, tool.name),
         use: Map.get(uses, tool.name, %{calls: 0, workflows: 0})
       })
     end

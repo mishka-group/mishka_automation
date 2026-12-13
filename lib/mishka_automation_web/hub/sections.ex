@@ -595,8 +595,8 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         auth={gettext("As the person")}
         tools={server.tools}
         numbers={server.numbers}
-        health={:healthy}
-        health_text={ServerCells.health_text(:healthy)}
+        health={server.health}
+        health_text={ServerCells.inside_health_text(server)}
       />
       <div :if={@read? and @view != "in"} data-testid="hub-servers-outside">
         <.live_component

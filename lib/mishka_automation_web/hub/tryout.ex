@@ -17,6 +17,9 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
       the call is a line of the call log like an agent's. A tool that needs arguments answers
       what it misses; its own page's Try it takes them.
 
+  Its count ("You may find N tools here") is the page's facts' `findable`: the tools of `all` the
+  person may find read only, as this caller does (`MishkaAutomation.Hub.Page.Facts`).
+
   A tool's own page opens the hub with `?try=<name>` (its Try it): the tool comes described, ready
   to call. A tool the person may not call read only is not found, as in a search.
 
@@ -28,7 +31,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
 
   `hub-tryout`, `hub-tryout-query`, `hub-tryout-found` (each `hub-tryout-tool`),
   `hub-tryout-none`, `hub-tryout-picked`, `hub-tryout-call`, `hub-tryout-result`,
-  `hub-tryout-site`, `hub-more-<keys|oauth|sign_ins|long>`.
+  `hub-tryout-site`, `hub-tryout-count`, `hub-more-<keys|oauth|sign_ins|long>`.
   """
 
   use Phoenix.LiveComponent
@@ -187,7 +190,7 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
     assigns =
       assigns
       |> assign(:site?, is_binary(assigns.context[:site_id]))
-      |> assign(:tools, (assigns.record.ok? && assigns.record.result.tools) || nil)
+      |> assign(:tools, (assigns.record.ok? && assigns.record.result[:findable]) || nil)
       |> assign(
         :policy,
         assigns.picked && ToolCall.policy(assigns.picked, assigns.context[:site_id])
@@ -210,8 +213,8 @@ defmodule MishkaAutomationWeb.Hub.Tryout do
         {gettext(
           "An agent on /mcp/all does not get every tool. It gets a few and searches by words. Try it as an agent would, as you, read only."
         )}
-        <span :if={@tools}>{gettext(
-          ".input {$count :number}\n.match $count\none {{1 tool here.}}\n* {{{$count} tools here.}}",
+        <span :if={@tools} data-testid="hub-tryout-count">{gettext(
+          ".input {$count :number}\n.match $count\none {{You may find 1 tool here.}}\n* {{You may find {$count} tools here.}}",
           count: @tools
         )}</span>
       </p>

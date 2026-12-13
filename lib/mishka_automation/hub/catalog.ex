@@ -96,6 +96,41 @@ defmodule MishkaAutomation.Hub.Catalog do
   end
 
   @doc """
+  The tools of `tools` (hub tools or the Library's) that `site_id` offers, whoever asks: their
+  application is installed and switched on there (or always on, as the core's), and the site has
+  neither turned them off nor set them to Never; a locked tool keeps its own default. The tools a
+  caller finds are these, fewer by the caller's group, permissions and keys (`for/2`). On All
+  sites (nil) there is no site to ask, so every tool counts. No query: the settings cache.
+  """
+  @spec on_site([Tool.t() | Tools.t()], String.t() | nil) :: [Tool.t() | Tools.t()]
+  def on_site(tools, nil), do: tools
+
+  def on_site(tools, site_id) do
+    policies = StandIns.tool_policies(site_id)
+    off = StandIns.tools_off(site_id)
+    installable = installable()
+
+    Enum.filter(tools, fn tool ->
+      on_site?(tool.app, site_id, installable) and not MapSet.member?(off, tool.name) and
+        site_policy(tool, policies) != :never
+    end)
+  end
+
+  @doc """
+  Whether the application `app` is on for `site_id`: always for the core's own, a tool with no
+  application and any application a site does not install; otherwise installed there and switched
+  on. On All sites (nil) every application counts as on. No query.
+  """
+  @spec app_on?(atom() | nil, String.t() | nil) :: boolean()
+  def app_on?(_app, nil), do: true
+  def app_on?(app, site_id), do: on_site?(app, site_id, installable())
+
+  defp installable, do: MapSet.new(Extensions.installable(), & &1.app)
+
+  defp site_policy(%{locked?: true, default: default}, _policies), do: default
+  defp site_policy(tool, policies), do: Map.get(policies, tool.name, tool.default)
+
+  @doc """
   How many operations the installed extensions declare that nobody can call, because the resource
   or the action they name is not there: they are in neither `tools/0` nor `library/1`. No query.
   """
@@ -235,7 +270,7 @@ defmodule MishkaAutomation.Hub.Catalog do
         policies: StandIns.tool_policies(caller.site_id),
         off: StandIns.tools_off(caller.site_id),
         staff?: Caller.staff?(caller),
-        installable: MapSet.new(Extensions.installable(), & &1.app)
+        installable: installable()
       }
 
       Enum.filter(

@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   The hub page's Servers table draws, for each server, the calls of each of the last 24 hours and
   its usual wait. `inside/3` and `outside/3` read the calls of the last 24 hours of a site once, for
-  every server, with the tool, the time and the milliseconds only, and count each server's in
+  every server, with the tool, the time, the milliseconds and the outcome only, and count each server's in
   memory: a call belongs to the server that owns its tool, so the query count never grows with the
   servers.
   """
@@ -29,9 +29,13 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   alias MishkaAutomation.HubCall
 
-  @typedoc "What one server draws: its calls, the calls of each of the last 24 hours, its usual wait."
+  @typedoc """
+  What one server draws: its calls, how many of them failed (the tool answered an error), the
+  calls of each of the last 24 hours, its usual wait.
+  """
   @type server_numbers :: %{
           calls: non_neg_integer(),
+          failed: non_neg_integer(),
           bars: [non_neg_integer()],
           usual_ms: non_neg_integer() | nil
         }
@@ -167,7 +171,7 @@ defmodule MishkaAutomation.Hub.Numbers do
     HubCall
     |> Ash.Query.filter(inserted_at >= ^first)
     |> narrow.()
-    |> Ash.Query.select([:tool, :inserted_at, :ms])
+    |> Ash.Query.select([:tool, :inserted_at, :ms, :outcome])
     |> Ash.read(tenant: site_id, authorize?: false)
   end
 
@@ -188,6 +192,7 @@ defmodule MishkaAutomation.Hub.Numbers do
 
     %{
       calls: length(rows),
+      failed: Enum.count(rows, &(&1.outcome == :failed)),
       bars: for(hour <- 0..23, do: Map.get(bars, hour, 0)),
       usual_ms: rows |> Enum.map(& &1.ms) |> Enum.reject(&is_nil/1) |> median()
     }

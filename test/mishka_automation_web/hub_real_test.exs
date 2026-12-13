@@ -10,8 +10,12 @@ defmodule MishkaAutomationWeb.HubRealTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  alias MishkaAutomation.Hub.Servers
-  alias MishkaAutomation.{HubCall, HubServer}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Servers}
+  alias MishkaAutomation.Hub.Page.Facts
+  alias MishkaAutomation.{HubCall, HubServer, Tools}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaAutomationWeb.Hub.ServerCells
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
 
   defp text(view, selector) do
     view
@@ -214,6 +218,94 @@ defmodule MishkaAutomationWeb.HubRealTest do
       assert_patch(view, "/admin/dashboard/automation/hub?clients=all")
       assert [row] = card_rows(view, "hub-clients-latest")
       assert named?(row, "ci-read")
+    end
+  end
+
+  describe "counts that respect the site" do
+    setup ctx do
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      [off, never | _rest] =
+        Catalog.tools() |> Enum.filter(&(&1.source == "Mishka CMS")) |> Enum.map(& &1.name)
+
+      {:ok, _} = StandIns.set_tool(admin, ctx.site.id, Tools.of(off), false)
+      {:ok, _} = StandIns.set_tool_policy(admin, ctx.site.id, Tools.of(never), :never)
+      %{off: off, never: never}
+    end
+
+    defp page_caller(ctx, read_only) do
+      {:ok, caller} =
+        Caller.builder(%{
+          user: AccessPermissions.with_permissions(ctx.site_admin),
+          site_id: ctx.site.id,
+          group: "all",
+          read_only: read_only
+        })
+
+      caller
+    end
+
+    test "a tool turned off or set to Never on the site is not counted, on the hub or the Library",
+         ctx do
+      {:ok, facts} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      {:ok, every} = Facts.read(ctx.master, nil, "http://localhost")
+
+      assert facts.tools == every.tools - 2
+      cms = Enum.find(facts.server_rows, &(&1.name == "Mishka CMS"))
+      assert cms.health == :some_off and cms.off == 2
+
+      {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
+
+      assert has_element?(
+               hub,
+               ~s([data-testid=hub-server-row][data-server="Mishka CMS"] [data-testid=hub-server-health]),
+               "2 tools off here"
+             )
+
+      {:ok, library, _html} = live(ctx.site_admin_conn, "/admin/dashboard/automation/library")
+      render_async(library)
+      assert text(library, "[data-testid=library-tools-sub]") =~ "#{facts.tools} tools from"
+      assert text(library, "[data-testid=library-tools-held]") =~ "2 more are listed"
+    end
+
+    test "a group's tools and its cost are the same list the person is handed", ctx do
+      {:ok, %{groups: groups, findable: findable}} =
+        Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+
+      caller = page_caller(ctx, false)
+
+      for group <- groups do
+        handed = Catalog.for(caller, group.key)
+        assert group.tools == length(handed), "#{group.key} counts another list"
+        refute Enum.any?(handed, &(&1.name in [ctx.off, ctx.never]))
+      end
+
+      assert findable == length(Catalog.for(page_caller(ctx, true), "all"))
+
+      {:ok, hub, _html} = open_hub(ctx.site_admin_conn)
+      assert text(hub, "[data-testid=hub-tryout-count]") =~ "You may find #{findable} tool"
+    end
+
+    test "an inside server whose calls failed says how many; one off on the site says so", ctx do
+      [tool | _rest] = Catalog.tools() |> Enum.filter(&(&1.source == "Mishka Automation"))
+      call!(ctx, %{tool: tool.name, outcome: :failed})
+      call!(ctx, %{tool: tool.name, outcome: :refused, reason: "never"})
+
+      {:ok, facts} = Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+      own = Enum.find(facts.server_rows, &(&1.name == "Mishka Automation"))
+      assert own.health == :failing and own.numbers.failed == 1
+      assert ServerCells.inside_health_text(own) == "1 call failed, last 24 h"
+
+      {:ok, _} =
+        MishkaCmsCore.Settings.put("mishka_automation.active", false, site_id: ctx.site.id)
+
+      off =
+        Enum.find(Facts.servers(Catalog.tools(), ctx.site.id), &(&1.name == "Mishka Automation"))
+
+      assert off.health == :off and off.tools == 0
+      assert Facts.numbered(off, own.numbers).health == :off
+      assert ServerCells.inside_health_text(off) == "Off on this site"
     end
   end
 end

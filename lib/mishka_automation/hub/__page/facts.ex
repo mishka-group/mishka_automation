@@ -16,9 +16,23 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   two counts of the clients the reader may see, one read of the outside servers (a count on All
   sites) and the full groups' read of them as the reader (none on All sites); the catalogue is in
   memory, from the installed extensions. `tools` and `sources` count what the Library counts
-  (`MishkaAutomation.Hub.Catalog.count/1`): the tools that can be called, the site's outside
-  servers' among them. A master on All sites (`site_id` nil) has no day's numbers: they are per
-  site.
+  (`MishkaAutomation.Hub.Catalog.count/1`): the tools the site offers
+  (`MishkaAutomation.Hub.Catalog.on_site/2`: its extension on there, not turned off, not Never),
+  the site's outside servers' among them. A master on All sites (`site_id` nil) has no day's
+  numbers: they are per site, and every tool counts.
+
+  ## Per site
+
+    * Each inside server's row (`server_rows`) counts the tools the site offers and says how it
+      stands there (`health`): `:off` when its extension is not installed or is switched off on
+      the site, `:failing` when a call of its tools failed in the last 24 hours (`failed`, the
+      tool answered an error; a refusal is the hub's own answer, not the server's), `:some_off`
+      when the site turned some of its tools off or set them to Never (`off`), else `:healthy`.
+    * A group's `tools` and its cost come from the same list: what the page's person would be
+      handed on this site (`MishkaAutomation.Hub.Catalog.for_each/2`, every group at once, one
+      read of the outside servers); on All sites every offered tool the group holds.
+    * `findable` is how many tools Try it finds: the tools of `all` the page's person may find
+      read only, as Try it's caller is.
 
   ## What the tool list costs a model
 
@@ -71,7 +85,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           key: String.t() | :other,
           name: String.t(),
           tools: non_neg_integer(),
+          off: non_neg_integer(),
           reads: non_neg_integer(),
+          health: :healthy | :some_off | :failing | :off,
           numbers: MishkaAutomation.Hub.Numbers.server_numbers() | nil
         }
 
@@ -84,21 +100,29 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @spec read(map(), String.t() | nil, String.t()) :: {:ok, map()} | {:error, term()}
   def read(actor, site_id, origin) do
     tools = Catalog.tools()
+    offered = Catalog.on_site(tools, site_id)
 
     with {:ok, numbers} <- Numbers.of(site_id),
          {:ok, by_server} <- Numbers.inside(site_id, owners(tools)),
          {:ok, clients} <- clients(actor, site_id),
          {:ok, {outside, servers}} <- outside_servers(actor, site_id) do
-      counted = Catalog.count(tools ++ Enum.flat_map(servers, &Servers.hub_tools/1))
+      outside_tools = servers |> Enum.flat_map(&Servers.hub_tools/1) |> Catalog.on_site(site_id)
+      counted = Catalog.count(offered ++ outside_tools)
+      caller = page_caller(actor, site_id)
+      listed = listed(Catalog.groups(), caller)
 
       {:ok,
        %{
          address: address(origin),
          tools: counted.tools,
          sources: counted.sources,
-         server_rows: Enum.map(servers(tools), &%{&1 | numbers: Map.get(by_server, &1.key)}),
-         groups: groups(tools, page_caller(actor, site_id)),
-         workflow_tools: workflow_tools(tools),
+         server_rows:
+           tools
+           |> servers(site_id)
+           |> Enum.map(&numbered(&1, Map.get(by_server, &1.key))),
+         groups: groups(offered, listed),
+         findable: listed |> Map.get("all", []) |> Enum.count(&(&1.risk == :read)),
+         workflow_tools: workflow_tools(offered),
          numbers: numbers,
          connected: clients.connected,
          clients: clients,
@@ -184,18 +208,20 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   def command(address), do: "claude mcp add --transport http mishka " <> address
 
   @doc """
-  Every tool group with its tools and the estimated cost of its list (see the moduledoc); a full
-  group's cost as `caller` would be handed it, every tool it holds when there is no caller.
+  Every tool group with its tools and the estimated cost of its list (see the moduledoc). `listed`
+  holds, by group key, the tools a person would be handed (`Catalog.for_each/2`); a group it does
+  not name counts the tools of `tools` it holds. Its `tools` and its cost are of the same list.
   """
-  @spec groups([MishkaAutomation.Hub.Tool.t()], Caller.t() | nil) :: [group()]
-  def groups(tools \\ Catalog.tools(), caller \\ nil) do
+  @spec groups([MishkaAutomation.Hub.Tool.t()], %{String.t() => [MishkaAutomation.Hub.Tool.t()]}) ::
+          [group()]
+  def groups(tools \\ Catalog.tools(), listed \\ %{}) do
     door = door_bytes()
-    groups = Catalog.groups()
-    listed = listed(groups, caller)
 
-    for %Group{} = group <- groups do
-      held = Enum.filter(tools, &Group.holds?(group, &1))
-      tokens = tokens(group.mode, Map.get(listed, group.key, held), door)
+    for %Group{} = group <- Catalog.groups() do
+      held =
+        Map.get_lazy(listed, group.key, fn -> Enum.filter(tools, &Group.holds?(group, &1)) end)
+
+      tokens = tokens(group.mode, held, door)
 
       %{
         key: group.key,
@@ -259,11 +285,9 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     |> max(1)
   end
 
-  # The tools each full group hands `caller`, with one read of the outside servers for them all.
+  # The tools each group hands `caller`, with one read of the outside servers for them all.
   defp listed(_groups, nil), do: %{}
-
-  defp listed(groups, caller),
-    do: Catalog.for_each(caller, for(%Group{mode: :full, key: key} <- groups, do: key))
+  defp listed(groups, caller), do: Catalog.for_each(caller, Enum.map(groups, & &1.key))
 
   defp page_caller(_actor, nil), do: nil
 
@@ -296,24 +320,46 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @doc """
   The servers behind the hub: each source of tools (`MishkaAutomation.Hub.Catalog.count/1`), the
   most tools first. The CMS's own tools are one, whether their resource names an application or
-  not, as in the Library.
+  not, as in the Library. On `site_id`, `tools` counts the ones the site offers, `off` the ones it
+  turned off or set to Never, and `health` says how the server stands there (see the moduledoc;
+  `numbered/2` adds the calls); on All sites (nil) every tool counts.
   """
-  @spec servers([MishkaAutomation.Hub.Tool.t()]) :: [server()]
-  def servers(tools \\ Catalog.tools()) do
+  @spec servers([MishkaAutomation.Hub.Tool.t()], String.t() | nil) :: [server()]
+  def servers(tools \\ Catalog.tools(), site_id \\ nil) do
+    offered = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
+
     tools
     |> Enum.group_by(& &1.source)
     |> Enum.map(fn {source, held} ->
+      app = Enum.find_value(held, & &1.app)
+      on? = Catalog.app_on?(app, site_id)
+      kept = Enum.filter(held, &MapSet.member?(offered, &1.name))
+      off = if on?, do: length(held) - length(kept), else: 0
+
       %{
-        app: Enum.find_value(held, & &1.app),
+        app: app,
         key: source || :other,
         name: source || gettext("Other"),
-        tools: length(held),
-        reads: Enum.count(held, &(&1.risk == :read)),
+        tools: length(kept),
+        off: off,
+        reads: Enum.count(kept, &(&1.risk == :read)),
+        health: (on? && ((off > 0 && :some_off) || :healthy)) || :off,
         numbers: nil
       }
     end)
     |> Enum.sort_by(&{-&1.tools, &1.name})
   end
+
+  @doc """
+  `server` with its last 24 hours' `numbers` (`MishkaAutomation.Hub.Numbers.inside/3`, nil with
+  no call): a server on the site whose calls failed reads `:failing`.
+  """
+  @spec numbered(server(), Numbers.server_numbers() | nil) :: server()
+  def numbered(%{health: health} = server, %{failed: failed} = numbers)
+      when failed > 0 and health != :off,
+      do: %{server | numbers: numbers, health: :failing}
+
+  def numbered(server, numbers), do: %{server | numbers: numbers}
 
   # The server each tool belongs to, as `servers/1` keys them.
   defp owners(tools), do: Map.new(tools, &{&1.name, &1.source || :other})

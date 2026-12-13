@@ -30,7 +30,10 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
     slow: "bg-[#fdf3dc] text-[#8a5a00]",
     unreachable: "bg-[#fbeef1] text-[#a23a52]",
     paused: "bg-[#f2f1ec] text-[#5c5a54]",
-    reading: "bg-[#f2f1fc] text-[#4f4bcc]"
+    reading: "bg-[#f2f1fc] text-[#4f4bcc]",
+    off: "bg-[#f2f1ec] text-[#5c5a54]",
+    failing: "bg-[#fdf3dc] text-[#8a5a00]",
+    some_off: "bg-[#edf7f1] text-[#177a53]"
   }
 
   @dots %{
@@ -38,7 +41,10 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
     slow: "bg-[#d99a2b]",
     reading: "bg-[#d99a2b] animate-[mk-pulse_2s_infinite]",
     unreachable: "bg-[#c4566f]",
-    paused: "bg-[#cfcdc6]"
+    paused: "bg-[#cfcdc6]",
+    off: "bg-[#cfcdc6]",
+    failing: "bg-[#d99a2b]",
+    some_off: "bg-[#2fa36b]"
   }
 
   @doc "The columns of the Servers table's head and rows."
@@ -60,7 +66,30 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   def health_text(:reading), do: gettext("Reading its tools")
   def health_text(:unreachable), do: gettext("Unreachable")
   def health_text(:paused), do: gettext("Paused")
+  def health_text(:off), do: gettext("Off on this site")
   def health_text(_health), do: gettext("Unknown")
+
+  @doc """
+  How an inside server stands on the site, in words (`MishkaAutomation.Hub.Page.Facts.servers/2`):
+  off there, how many of its calls failed in the last 24 hours, how many of its tools the site
+  turned off or set to Never, or healthy.
+  """
+  @spec inside_health_text(map()) :: String.t()
+  def inside_health_text(%{health: :failing, numbers: %{failed: failed}}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 call failed, last 24 h}}\n* {{{$count} calls failed, last 24 h}}",
+        count: failed
+      )
+
+  def inside_health_text(%{health: :some_off, off: off}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 tool off here}}\n* {{{$count} tools off here}}",
+        count: off
+      )
+
+  def inside_health_text(%{health: health}), do: health_text(health)
 
   @doc "The kind of an outside server in words."
   @spec kind_text(String.t() | nil) :: String.t()
@@ -123,7 +152,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
 
   @doc "One row of the Servers table, an inside server's or an outside one's."
   def row(assigns) do
-    assigns = assign(assigns, :off?, assigns.health in [:unreachable, :paused, :reading])
+    assigns = assign(assigns, :off?, assigns.health in [:unreachable, :paused, :reading, :off])
 
     ~H"""
     <div
