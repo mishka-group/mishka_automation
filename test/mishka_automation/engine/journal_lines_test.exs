@@ -166,7 +166,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
       start_run!(
         %{
           workflow_id: workflow!(ctx, [http("a")]).id,
-          input: %{"api_token" => "t0k", "lang" => "fa"}
+          input: %{"api_token" => "t0k", "lang" => "ar"}
         },
         opts(ctx)
       )
@@ -175,7 +175,7 @@ defmodule MishkaAutomation.Engine.JournalLinesTest do
 
     [%{input: input}] = step_runs(run, opts(ctx))
     assert %{"url" => @url, "method" => "POST"} = input["settings"]
-    assert input["input"] == %{"api_token" => "[hidden]", "lang" => "fa"}
+    assert input["input"] == %{"api_token" => "[hidden]", "lang" => "ar"}
     refute inspect(input) =~ "t0k"
 
     assert Lines.received(%{"headers" => %{"Authorization" => "Bearer x", "X-Plain" => "shown"}}) ==
