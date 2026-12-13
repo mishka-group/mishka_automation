@@ -83,8 +83,7 @@ defmodule MishkaAutomation.Test.Case do
           queries: 1,
           stub_net: 1,
           watch_telemetry: 1,
-          words: 1,
-          attribute_words: 3
+          words: 1
         ]
     end
   end
@@ -220,26 +219,4 @@ defmodule MishkaAutomation.Test.Case do
     |> Enum.map_join(@isolates, &Regex.escape/1)
     |> Regex.compile!("u")
   end
-
-  @doc """
-  The values of the attribute `name` of every element `selector` finds in `page` (a LiveView, or
-  its rendered HTML), without the bidi isolates the core's MF2 messages put around each
-  placeholder: for a `title`, `aria-label`, `value` or `placeholder` that holds a sentence, where
-  an attribute selector would have to spell the marks.
-
-      assert attribute_words(view, "[data-testid=trust-raise]", "title") == ["It can't ask yet."]
-  """
-  @spec attribute_words(Phoenix.LiveViewTest.View.t() | String.t(), String.t(), String.t()) ::
-          [String.t()]
-  def attribute_words(page, selector, name) when is_binary(selector) and is_binary(name) do
-    page
-    |> html()
-    |> LazyHTML.from_fragment()
-    |> LazyHTML.query(selector)
-    |> LazyHTML.attribute(name)
-    |> Enum.map(&MishkaCmsCore.Test.Text.unmarked/1)
-  end
-
-  defp html(html) when is_binary(html), do: html
-  defp html(view), do: Phoenix.LiveViewTest.render(view)
 end

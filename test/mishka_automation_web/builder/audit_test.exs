@@ -684,8 +684,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{edge: edge, fixes: [%{fix: "cap", label: "Cap it at 3"}]}] =
              ruled(Audit.findings(doc, ctx(ctx)), "loop_cap")
 
-    assert {:ops, ops, "Fixed: capped a loop at 3"} =
-             Audit.fix("loop_cap", "cap", [{:edge, edge}], doc, ctx(ctx))
+    assert {:ops, ops, said} = Audit.fix("loop_cap", "cap", [{:edge, edge}], doc, ctx(ctx))
+    assert unmarked(said) == "Fixed: capped a loop at 3"
 
     fixed = applied(doc, ops)
     assert ruled(Audit.findings(fixed, ctx(ctx)), "loop_cap") == []
