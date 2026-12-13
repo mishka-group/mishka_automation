@@ -54,6 +54,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
 
   A site admin reads their site, a master the site picked, or every site on All sites.
 
+  Setting Automation up again is here too (`MishkaAutomationWeb.Overview.Setup`, the core's
+  `ExtensionInstallerPanel`): a site not set up shows "Not set up" in the page head, which opens
+  the installer; a set-up site shows the Doctor (the wrench), whose Repair puts back what the site
+  lost (the Agent access page, its block, the header's link), for whoever may write the site's
+  pages.
+
   Below 640px it is the phone design: no page head (the admin's menu bar names the page), the
   band's four tiles with their short words, then the rest one under another.
 
@@ -81,8 +87,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   alias MishkaAutomation.Topics
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
-  alias MishkaAutomationWeb.Overview.{Page, Parts, Sample}
+  alias MishkaAutomationWeb.Overview.{Page, Parts, Sample, Setup}
   alias MishkaCmsCore.Accounts.AdminSite
+  alias MishkaCmsCoreWeb.Live.Admin.Components.ExtensionInstallerPanel
   alias MishkaCmsCoreWeb.Live.Admin.{LivePage, PageParts}
 
   on_mount(
@@ -116,7 +123,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
   def read_failed_event, do: @failed_event
 
   @impl true
-  def mount(_params, _session, socket) do
+  def mount(_params, session, socket) do
     context = %{actor: socket.assigns.current_user, site_id: socket.assigns.current_user.site_id}
 
     new_socket =
@@ -127,6 +134,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
       |> assign(started?: false, view: nil)
       |> assign(context: context, blocks: PageParts.all(@page, :panel, context))
       |> LivePage.follow(&topics/1)
+      |> Setup.assign_setup(session)
       |> put_view()
 
     {:ok, new_socket}
@@ -333,7 +341,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Home.Index do
     end
   end
 
-  def handle_event(_event, _params, socket), do: {:noreply, socket}
+  def handle_event(event, params, socket) when is_binary(event) do
+    case event in Setup.events() do
+      true -> {:noreply, Setup.handle(event, params, socket)}
+      false -> {:noreply, socket}
+    end
+  end
 
   defp open_lines(open, key), do: %{open | lines: Map.update(open.lines, key, 1, &(&1 + 1))}
 

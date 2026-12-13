@@ -47,6 +47,8 @@ defmodule MishkaAutomation.Provision do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  @nav [%{label: gettext_noop("Agent access"), to: "/account/agent-access", signed_in_only: true}]
+
   use MishkaInstaller.Event.Hook,
     event: "installer:extension:install",
     initial: %{
@@ -55,13 +57,17 @@ defmodule MishkaAutomation.Provision do
         %{
           label: gettext_noop("Automation"),
           summary: gettext_noop("Workflows, runs and the decisions people make on them"),
-          fields: []
+          fields: [],
+          nav: @nav
         }
       ]
     }
 
+  require Ash.Query
+
   alias MishkaCmsCore.Install
-  alias MishkaCmsCore.Runtime.{ExtensionProvision, Seo, SiteLayout}
+  alias MishkaCmsCore.Install.{Extensions, StarterContent}
+  alias MishkaCmsCore.Runtime.{ExtensionProvision, Page, Seo, SiteLayout}
 
   @permissions [
     {"admin:dashboard:automation:*", "All of Automation on the dashboard."},
@@ -159,6 +165,43 @@ defmodule MishkaAutomation.Provision do
   @spec page_path() :: String.t()
   def page_path, do: @page_path
 
+  @doc """
+  The pages Automation ships for `site`, as the Doctor's kit check compares them
+  (`MishkaCmsCoreWeb.Live.Admin.Components.KitUpgradePanel`, `:pages`), the same ones `install/2`
+  writes.
+  """
+  @spec sample_pages(map() | String.t(), map() | nil) :: [map()]
+  def sample_pages(site, actor \\ nil), do: ExtensionProvision.pages(manifest(), site, actor)
+
+  @doc """
+  The links Automation adds to a site's header (its installer `:extra`'s `nav`): the Agent access
+  page, for a signed-in visitor only (`MishkaCmsCore.Install.Extensions.nav/1`).
+  """
+  @spec nav() :: [Extensions.nav_link()]
+  def nav, do: Extensions.nav(@nav)
+
+  @doc """
+  The path of `site_id`'s Agent access page, found by what it is (`"record" =>
+  "automation:agent_access"`, wherever the owner moved it) or by its first path, or nil when the
+  site has none yet. One read, as the system: a page's address is no secret.
+  """
+  @spec agent_access_path(String.t()) :: String.t() | nil
+  def agent_access_path(site_id) when is_binary(site_id) do
+    Page
+    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
+    |> Ash.Query.filter(
+      site_id == ^site_id and
+        (path == ^@page_path or get_path(extra, [:record]) == "automation:agent_access")
+    )
+    |> Ash.Query.select([:path])
+    |> Ash.Query.limit(1)
+    |> Ash.read_one(authorize?: false)
+    |> case do
+      {:ok, %{path: path}} -> path
+      _none -> nil
+    end
+  end
+
   defp pages(%{id: site_id, name: site_name}) do
     [
       %{
@@ -189,12 +232,20 @@ defmodule MishkaAutomation.Provision do
   Installs Automation on `site_id` as `actor` and answers the report the installer shows, in the
   shape of `t:MishkaCmsCore.Runtime.ExtensionProvision.report/0` (`permissions` names the ones
   created by this install), or `%{error: message}` when `actor` may not.
+
+  Every run, the first and each Repair (the Overview's Doctor) or "Set it up" (the hub page's
+  Agent access card), writes only what the site is missing: the kit's component and the page when
+  they are gone, never over an edit, and the header's Agent access link when the header has no
+  link to that path (`MishkaCmsCore.Install.StarterContent.add_nav_link/2`, never a second one).
   """
   @spec install(String.t(), map() | nil) :: ExtensionProvision.report() | %{error: String.t()}
   def install(site_id, actor), do: site_id |> refusal(actor) |> installed()
 
-  defp installed({nil, site_id, actor}),
-    do: ExtensionProvision.ensure!(manifest(), site_id, %{}, actor: actor)
+  defp installed({nil, site_id, actor}) do
+    report = ExtensionProvision.ensure!(manifest(), site_id, %{}, actor: actor)
+    Enum.each(nav(), &StarterContent.add_nav_link(site_id, &1))
+    report
+  end
 
   defp installed({message, _site_id, _actor}), do: %{error: message}
 

@@ -15,10 +15,12 @@ defmodule MishkaAutomation.Hooks.HubPage do
       `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Page.Facts.read/2`) and its
       context `%{actor:, site_id:, origin:}`; `area` is `"wide"` for a section across the page,
       else it takes one of two columns:
-      `automation.hub.address` (10), `automation.hub.clients` (20), `automation.hub.groups` (30,
-      wide), `automation.hub.servers` (40, wide), `automation.hub.workflows` (50, wide),
+      `automation.hub.address` (10), `automation.hub.clients` (20),
+      `automation.hub.agent_access` (25, wide, `MishkaAutomationWeb.Hub.AgentAccessCard`),
+      `automation.hub.groups` (30, wide), `automation.hub.servers` (40, wide), `automation.hub.workflows` (50, wide),
       `automation.hub.calls` (60), `automation.hub.tryout` (70);
-    * `:header_action`: `automation.hub.new_key` (10, for a holder of the hub's keys area) and
+    * `:header_action`: `automation.hub.new_key` (10, for a holder of the hub's keys area),
+      `automation.hub.own_access` (15, the reader's own Agent access page, on one site) and
       `automation.hub.add_server` (20, the hub's manage area).
 
   One outside server of the hub (`automation.hub.server`,
@@ -51,6 +53,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
 
   alias MishkaAutomationWeb.Hub.{
     Actions,
+    AgentAccessCard,
     ClientTabs,
     ClientTools,
     Sections,
@@ -122,6 +125,13 @@ defmodule MishkaAutomation.Hooks.HubPage do
         render: {Sections, :clients}
       },
       %{
+        key: "automation.hub.agent_access",
+        label: gettext_noop("Agent access page"),
+        order: 25,
+        area: "wide",
+        component: AgentAccessCard
+      },
+      %{
         key: "automation.hub.groups",
         label: gettext_noop("Tool groups"),
         order: 30,
@@ -168,6 +178,14 @@ defmodule MishkaAutomation.Hooks.HubPage do
         icon: "key",
         permissions: @keys,
         handle: {Actions, :new_key}
+      },
+      %{
+        key: "automation.hub.own_access",
+        label: gettext_noop("Your own agent access"),
+        order: 15,
+        icon: "user",
+        shown?: {__MODULE__, :one_site?},
+        handle: {Actions, :own_access}
       },
       %{
         key: "automation.hub.add_server",
@@ -355,6 +373,10 @@ defmodule MishkaAutomation.Hooks.HubPage do
   @doc "Whether the reader can sign in at the page's server: it is running and wants each person."
   @spec sign_in?(map()) :: boolean()
   def sign_in?(context), do: running?(context) and per_person?(context)
+  @doc "Whether the page reads one site (not a master on All sites)."
+  @spec one_site?(map()) :: boolean()
+  def one_site?(%{site_id: site_id}) when is_binary(site_id), do: true
+  def one_site?(_context), do: false
 
   @doc "Whether the page's client is not revoked: it can be changed or revoked."
   @spec live?(map()) :: boolean()
