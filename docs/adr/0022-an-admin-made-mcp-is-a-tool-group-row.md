@@ -58,8 +58,9 @@ address of their own, choose its tools, or say who may use it.
 
 ## Not built yet
 
-An MCP with no sign-in (stage 7, `calls_a_minute` comes with it; the New MCP form offers no open
-card until then) and an MCP for all sites (stage 8) are #188's later stages.
+An MCP for all sites (stage 8) was dropped from #188's plan: "Copy to other sites" is a TODO.md
+line. An MCP with no sign-in (stage 7, `access: :open`, with `calls_a_minute` and
+`calls_a_minute_each`) is built: ADR 0024.
 
 ## The pages (stages 4 to 6, 2026-12-13)
 

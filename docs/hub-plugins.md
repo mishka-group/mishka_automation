@@ -69,6 +69,47 @@ defmodule MyShop.HubToolsTest do
 end
 ```
 
+### A tool anyone may call
+
+A tool may be offered in an MCP that needs no sign-in (an open MCP, #188 stage 7, ADR 0024) when
+it says `open_to: :anyone` and reads only what the site's public pages show. It names the fields a
+stranger may read and the action's arguments they may send; nothing else is answered or taken.
+
+```elixir
+%{name: "blog:blog_post:public_list", resource: MishkaBlog.BlogPost, action: :public_list,
+  group: "content", open_to: :anyone, default: :alone,
+  open_fields: [:title, :slug, :excerpt, :published_at, :language], open_args: []},
+%{name: "blog:blog_post:public_get", resource: MishkaBlog.BlogPost, action: :public_get,
+  group: "content", open_to: :anyone, default: :alone, get_by: [:slug],
+  open_fields: [:title, :slug, :content]}
+```
+
+- **The catalogue drops one that is not such a read**, with one warning and the telemetry
+  `[:mishka_cms, :automation_hub, :tool, :dropped]` (`%{tool:, reason:}`): a change, a tool that
+  `needs` a permission, an outside server's, a generic action, a `multitenancy :bypass` read, a
+  filter that names `^actor`, no `open_fields`, or a field or argument the resource does not make
+  public (`MishkaAutomation.Hub.Tool.open_problem/1`).
+- **It runs with `actor: nil`**, the site as tenant, `authorize?: true` and
+  `context.shared.hub.open == true`: the action's own policy and preparations decide what a visitor
+  reads. A stranger's `filter` and `sort` are dropped, `limit` is at most 20 and `offset` 500.
+- **It opens nothing by itself.** A master opens the site (Settings, MCPs without sign-in), an
+  admin makes an MCP with "Anyone, with no sign-in" and picks the tool, and its verdict on the site
+  must be Runs alone.
+- **The resource may name its open actions** in its rules for agents, so a read it does not name
+  is refused to nobody even if a plugin marks it `:anyone`:
+
+  ```elixir
+  agent_rules do
+    open [:public_list, :public_get]
+  end
+  ```
+
+Prove it with `MishkaAutomation.Test.HubOpenCase`: `use ..., module: MyBlog.Hub.Tools` checks every
+entry with no query, and `open_site!/2`, `anyone/2`, `assert_open/2`, `refute_open/2`,
+`assert_open_answers/3` and `assert_only_fields/3` call it through the real door as nobody. A
+package that must not depend on Automation runs the same read by hand (no actor, its site, the
+hub's context, the open fields), as the blog's and the documentation's `HubToolsTest` do.
+
 ## A tool group
 
 A group is a set of tools with its own address, so a key is given only what its work needs. A

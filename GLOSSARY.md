@@ -570,6 +570,24 @@ or `everyone` (any signed-in person of the site). A person who is not staff stay
 user rules: only while the site lets its users in, only the tools open to them, never a change.
 _Avoid_: visibility, sharing, audience
 
+**Open MCP** (a made MCP's `access: :open`):
+A made MCP that needs no sign-in (#188 stage 7, ADR 0024): any agent calls it with no key, only on
+a site a master opened, only the tools declared `open_to: :anyone`, always read only, within its
+calls a minute. It takes no key and no people; its answers hold only each tool's `open_fields`.
+_Avoid_: public MCP (a page is public, the MCP is open), anonymous MCP, guest MCP
+
+**Nobody** (a caller):
+The hub caller of an open MCP (`MishkaAutomation.Hub.Caller` with `open: true` and no user): it
+runs a tool with `actor: nil`, as a visitor's page does, and any verdict that would ask a person
+is Never for it.
+_Avoid_: guest (a signed-in reader may be a guest of a site), anonymous user, visitor (a person on a page)
+
+**Open to anyone** (a tool's `open_to: :anyone`):
+A hub tool an open MCP may hold: a read of what the site's public pages show, with the fields a
+stranger may read (`open_fields`) and the inputs they may send (`open_args`). The catalogue drops
+one that is not such a read (`MishkaAutomation.Hub.Tool.open_problem/1`).
+_Avoid_: public tool, unauthenticated tool
+
 **Hub caller**:
 One user on one site as one request to the hub names them (`MishkaAutomation.Hub.Caller`): never
 more than the user's own permissions, on that site only.
