@@ -341,7 +341,7 @@ defmodule MishkaAutomationWeb.Trust.Parts do
     entry = Design.level(level)
 
     case level do
-      4 -> "border-[#17161a] bg-[#17161a] text-white"
+      4 -> ["border-[#17161a] text-white", Components.dark_block_class()]
       _lighter -> [entry.bg, entry.border, "text-[#17161a]"]
     end
   end

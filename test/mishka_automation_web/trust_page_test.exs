@@ -150,6 +150,14 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
   end
 
+  defp attr_of(view, selector, name) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(name)
+  end
+
   defp raiser!(site),
     do: create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: site.id)
 
@@ -233,6 +241,21 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-level-3]", "confidence")
       assert has_element?(view, "[data-testid=trust-level-1]")
       assert has_element?(view, "[data-testid=trust-level-4]")
+    end
+
+    test "the level 4 card keeps its dark ground in the CMS dark theme, the lighter ones do not carry the dark block",
+         ctx do
+      view = open(as(ctx.admin))
+      dark = MishkaAutomationWeb.Components.dark_block_class()
+
+      assert [class] = attr_of(view, "[data-testid=trust-level-4]", "class")
+      assert class =~ dark
+      assert class =~ "[[data-theme=dark]_&]:[filter:invert(1)"
+
+      for level <- 1..3 do
+        assert [class] = attr_of(view, "[data-testid=trust-level-#{level}]", "class")
+        refute class =~ "[[data-theme=dark]_&]"
+      end
     end
 
     test "every part is on one page; the jump bar patches ?tab= with its part's #hash, which the browser scrolls to the top",
