@@ -173,8 +173,22 @@ defmodule MishkaAutomation.Memory.PlanTest do
     assert %{module: MishkaAutomation.StepType.Http, tries: 2} = plan.steps["h"]
     assert %{to: "l"} = plan.edges[{"h", "ok"}]
     assert plan.entries == %{"trigger" => "h"}
-    assert plan.min_level == 3
     assert plan.memory.sample_every == 1000
+
+    # A POST reaches another system, which waits for a person up to level 3 when no confidence
+    # source says it is sure (`MishkaAutomation.Trust.Gate`); a GET only reads, alone from level 2.
+    assert plan.min_level == 4
+
+    reads =
+      plan!([
+        %{
+          "id" => "h",
+          "type" => "http",
+          "settings" => %{"method" => "GET", "url" => "https://example.com"}
+        }
+      ])
+
+    assert reads.min_level == 2
   end
 
   test "a workflow's superseded plan is retired, and erased one a sweep once its grace has passed" do
