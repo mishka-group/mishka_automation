@@ -189,6 +189,49 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
       assert has_element?(view, "[data-testid=automation-hub-clients-page]")
     end
 
+    test "the card, the page's All chip and its rows count the same clients, read after read",
+         ctx do
+      helper =
+        create_user_with_permissions!(["admin:dashboard:automation:hub:keys"],
+          site_id: ctx.site.id
+        )
+
+      hub_key!(ctx, name: "helper-own", actor: helper, user_id: helper.id)
+      hub_key!(ctx, name: "made-for-helper", user_id: helper.id)
+      gone = hub_key!(ctx, name: "gone-key")
+      revoke!(gone, ctx.site_admin, ctx.site.id)
+      ended = hub_key!(ctx, name: "ended-key")
+      Ash.Seed.update!(ended, %{ends_at: ago(60)})
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      far =
+        create_user_with_permissions!(["admin:dashboard:automation:hub:keys"], site_id: other.id)
+
+      hub_key!(%{site: other, site_admin: far}, name: "far-key")
+
+      :ok = AdminSite.keep(ctx.master, ctx.site.id)
+
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, hub, _html} = open_hub(conn, :hub, nil, clients: "all")
+        render_async(hub)
+        assert has_element?(hub, "[data-testid=hub-clients-all]", words("See all 5 clients"))
+
+        {:ok, again, _html} = open_hub(conn, :hub, nil, clients: "all")
+        render_async(again)
+        assert has_element?(again, "[data-testid=hub-clients-all]", words("See all 5 clients"))
+
+        {:ok, page, _html} = open_hub(conn, :clients)
+        assert has_element?(page, "[data-testid=hub-clients-state-all]", "5")
+        assert length(names(page)) == 5
+        {:ok, page, _html} = open_hub(conn, :clients)
+        assert has_element?(page, "[data-testid=hub-clients-state-all]", "5")
+        assert length(names(page)) == 5
+      end
+    end
+
     test "counts its chips: All, Connected now, Active and Revoked", ctx do
       used!(ctx.key, 20)
       gone = hub_key!(ctx, name: "gone-key")
