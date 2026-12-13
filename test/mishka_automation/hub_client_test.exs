@@ -177,6 +177,75 @@ defmodule MishkaAutomation.HubClientTest do
       assert issue!(ctx.manager, ctx.site, %{user_id: runner.id}).user_id == runner.id
     end
 
+    test "a key that changes things never acts as a site user, whoever makes it", ctx do
+      site_user = create_user!(site_id: ctx.site.id)
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :read_only} = error]}} =
+               issue(ctx.manager, ctx.site, %{user_id: site_user.id, read_only: false})
+
+      assert error.message =~ "Only staff of this site may hold a key that changes things."
+
+      assert {:error, %Ash.Error.Invalid{errors: [%{field: :read_only}]}} =
+               HubClient
+               |> Ash.Changeset.for_create(
+                 :master_issue,
+                 %{
+                   site_id: ctx.site.id,
+                   name: "x",
+                   group: "dev",
+                   user_id: site_user.id,
+                   read_only: false
+                 },
+                 actor: ctx.master
+               )
+               |> Ash.create()
+
+      assert issue!(ctx.manager, ctx.site, %{user_id: site_user.id}).read_only
+      assert Ash.read!(HubClient, authorize?: false, tenant: ctx.site.id) |> length() == 1
+    end
+
+    test "a key that changes things acts as staff of the site, made by a manager or a master",
+         ctx do
+      staff =
+        create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
+
+      refute issue!(ctx.manager, ctx.site, %{
+               name: "by-manager",
+               user_id: staff.id,
+               read_only: false
+             }).read_only
+
+      {:ok, by_master} =
+        HubClient
+        |> Ash.Changeset.for_create(
+          :master_issue,
+          %{
+            site_id: ctx.site.id,
+            name: "by-master",
+            group: "dev",
+            user_id: staff.id,
+            read_only: false
+          },
+          actor: ctx.master
+        )
+        |> Ash.create()
+
+      refute by_master.read_only
+      assert by_master.user_id == staff.id
+    end
+
+    test "rescoping a site user's key to change things is refused, even to a master", ctx do
+      site_user = create_user!(site_id: ctx.site.id)
+      client = issue!(ctx.manager, ctx.site, %{user_id: site_user.id})
+
+      for actor <- [ctx.manager, ctx.master] do
+        assert {:error, %Ash.Error.Invalid{errors: [%{field: :read_only}]}} =
+                 update(client, :change_scope, %{read_only: false, why: "x"}, actor)
+      end
+
+      assert Ash.get!(HubClient, client.id, authorize?: false, tenant: ctx.site.id).read_only
+    end
+
     test "never as someone who holds more, of another site, or a master", ctx do
       wider = create_user_with_permissions!(["admin:dashboard:*"], site_id: ctx.site.id)
 

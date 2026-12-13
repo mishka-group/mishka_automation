@@ -22,7 +22,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
   "New access key" runs `:master_issue` for a master on All sites (who picks the site) and `:issue`
   for everyone else (`MishkaAutomation.HubClient`). Read only starts on; a master or staff of the
-  site turns it off to let the key change what its person may change. Its name
+  site turns it off to let the key change what its person may change, unless the key acts as a
+  site user: then it is locked on (`MishkaAutomationWeb.Hub.KeyWindow.person_picked/2`). Its name
   is small letters, digits and `-`, starting with a letter. The clear key comes back once, in the
   saved record's `token` metadata, and the page shows it in a drawer.
 
@@ -42,6 +43,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Resources.Calculations.PersonText
+  alias MishkaAutomationWeb.Hub.KeyWindow
   alias MishkaCmsCore.Runtime.Resources.Validations.TenantContext
 
   @connected 5
@@ -234,17 +236,18 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
         end
 
         field :read_only, :toggle do
+          readonly &KeyWindow.writes_locked?/1
+
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "Read only") end
-
-            description fn ->
-              dgettext(
-                "mishka_gervaz",
-                "Tools that change something are not in its list. Turn it off to let the agent change what you may change."
-              )
-            end
+            description &KeyWindow.read_only_text/1
           end
+        end
+
+        field :site_user, :hidden do
+          virtual true
+          show_on :create
         end
 
         field :ends_in_days, :select do
@@ -272,6 +275,10 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
             end
           end
         end
+      end
+
+      hooks do
+        on_validate &KeyWindow.person_picked/2
       end
 
       presentation do

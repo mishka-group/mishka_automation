@@ -13,6 +13,14 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   The page hears `{:form_saved, :create, %HubClient{}}` with the new key's token in its
   `__metadata__`, and `{:form_cancelled, HubClient}`.
 
+  ## A site user's key
+
+  A site user's key never changes things (`MishkaAutomation.Resources.Validations.HubWrites`), so
+  when "It acts as" names one, Read only is on and locked, with the sentence that says why
+  (`person_picked/2`, the form's `on_validate` hook; `writes_locked?/1` and `read_only_text/1`
+  draw it). The person is read once a pick, with their permissions; what the read found rides in
+  the form's hidden `site_user` field until the next pick.
+
   ## Test ids
 
   `hub-key-window`, `hub-key-save`.
@@ -21,8 +29,11 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Caller
   alias MishkaAutomation.HubClient
-  alias MishkaAutomationWeb.{Components, UIAdapter}
+  alias MishkaAutomation.Resources.Validations.HubWrites
+  alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
+  alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCoreWeb.Live.Admin.Windows
 
   @id "hub-key-window"
@@ -48,6 +59,54 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
       read_only: client.read_only,
       calls_a_minute: client.calls_a_minute
     })
+  end
+
+  @doc """
+  The key form's `on_validate` hook: on a pick of "It acts as" (or on the first change of a form
+  that came filled in), whether that person is a site user of the form's site, kept as
+  `site_user`; while they are, `read_only` stays on. No pick, the maker, is staff: they hold the
+  keys area.
+  """
+  @spec person_picked(map(), map()) :: map()
+  def person_picked(%{"form" => %{} = form} = params, state) do
+    site_user =
+      case {params["_target"], form["site_user"]} do
+        {["form", "user_id"], _known} -> site_user?(form["user_id"], state)
+        {_target, known} when known in ["true", "false"] -> known == "true"
+        {_target, _unknown} -> site_user?(form["user_id"], state)
+      end
+
+    picked = Map.put(form, "site_user", to_string(site_user))
+    %{params | "form" => (site_user && Map.put(picked, "read_only", "true")) || picked}
+  end
+
+  def person_picked(params, _state), do: params
+
+  defp site_user?(user_id, state) when is_binary(user_id) and user_id != "" do
+    case Ash.get(User, user_id, load: [permissions: [:name]], authorize?: false) do
+      {:ok, person} -> not Caller.staff_of?(person, Pickers.site_id(state))
+      {:error, _gone} -> false
+    end
+  end
+
+  defp site_user?(_maker, _state), do: false
+
+  @doc "Whether the key form's Read only is locked on: it acts as a site user (`person_picked/2`)."
+  @spec writes_locked?(map()) :: boolean()
+  def writes_locked?(state), do: FormState.value(state, :site_user, "false") == "true"
+
+  @doc "What the key form says under Read only: why it is locked, or what turning it off does."
+  @spec read_only_text(map()) :: String.t()
+  def read_only_text(state) do
+    case writes_locked?(state) do
+      true ->
+        HubWrites.only_staff()
+
+      false ->
+        gettext(
+          "Tools that change something are not in its list. Turn it off to let the agent change what you may change."
+        )
+    end
   end
 
   attr(:round, :integer, required: true)

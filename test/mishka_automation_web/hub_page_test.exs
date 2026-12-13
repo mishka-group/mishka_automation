@@ -321,6 +321,37 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert client.user_id == ctx.site_admin.id
     end
 
+    test "a key that acts as a site user is read only, its toggle locked; staff unlock it", ctx do
+      site_user = create_user!(site_id: ctx.site.id, email: unique_email("plain"))
+
+      staff =
+        create_user_with_permissions!(["admin:dashboard:automation:run"], site_id: ctx.site.id)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-head-automation\\.hub\\.new_key]") |> render_click()
+      render_async(view)
+
+      toggle = "[id^=hub-key-form] input[name='form[read_only]']"
+      picker = "[id^=search-select-hub-key-form][id$=-user_id]"
+
+      pick =
+        &render_hook(element(view, picker), "relation_select", %{
+          "filter" => "user_id",
+          "id" => &1.id,
+          "label" => to_string(&1.email)
+        })
+
+      refute has_element?(view, toggle <> "[disabled]")
+
+      pick.(site_user)
+      assert has_element?(view, toggle <> "[checked][disabled]")
+      assert render(view) =~ "Only staff of this site may hold a key that changes things."
+
+      pick.(staff)
+      refute has_element?(view, toggle <> "[disabled]")
+      refute render(view) =~ "Only staff of this site may hold a key that changes things."
+    end
+
     test "a name that is not small letters, digits and - is refused", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
