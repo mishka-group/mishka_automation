@@ -68,6 +68,41 @@ A live check against the local CMS found two shapes: a tool's own arguments refu
    so `Hub.Strict.sentence/3` reads the refused field's `derives` in its shape
    (`GuardedStruct.Info.field/2`): a number its range, a text its letters, a list its items.
 
+## Amended 2026-12-13: the leftovers of the live re-check
+
+A second live check against the local CMS passed every case and found four leftovers.
+
+11. **A refused input says what it did wrong in a word.** One reason, `invalid`, keeps its kind
+   beside the sentence in the row's `answer` (`HubCall.said/2`, `Hub.Strict.kind/2`):
+   `unknown` (a key the tool does not take), `value` (missing, out of range or of the wrong
+   type) or `long` (a text, a list or an open object over its bound). The Calls list and both
+   drawers say "refused: a key the tool does not take", "refused: a value out of range or of
+   the wrong type" or "refused: input too long", and the sentence under it stays. Separate
+   reasons were weighed and not taken: the agent's answer (`"reason": "invalid"`), an open
+   MCP's one refused row a minute a reason and the counts would each have split in three, for a
+   word the page can read from the row it already writes. The list now selects `answer` with
+   the row (one column, no query).
+12. **Every refused envelope answers alike.** A message with no `method` that is not a client's
+   answer (no `result`, no `error`) is "method is missing." (`-32600`, `400`, one warning) at
+   the door, not Ash AI's own `-32600` with `200` and none. A body that is not JSON is the
+   JSON-RPC Parse error `-32700` with `"id": null`, `400` and one warning, answered by the door
+   once the key is known, as every other refused message: the hub's own parser
+   (`MishkaAutomationWeb.Hub.BodyParser`, listed before `:json`) reads a body to `/mcp/<group>`
+   up to the hub's 1 MiB, before the host's 8 MB, and decodes it with Elixir's `JSON`, which
+   answers an error instead of raising, so the path holds no `rescue`; it keeps what it found
+   on the request, and over the limit it reads no further and the door answers `413`. The
+   host's endpoint runs before any route, so only a parser it lists can do this: the suite's
+   endpoint lists it, and the host's must too once Automation is one of its committed
+   dependencies (TODO.md, FRICTION.md). Until then a body that is not JSON gets the host's
+   plain `400`.
+13. **A catalogue read leaves no row.** `find_tools`, `describe_tool`, `lua_docs` and
+   `decision_status` read and change nothing, so they write no row: ADR 0021 already said a
+   find costs no query beyond the sign-in, and a row each would be a write per lookup, a loop
+   of finds a loop of inserts. They still count against the key's calls a minute (ADR 0021,
+   2026-12-13), so the limit holds. A tool's call (`call_tool`, a full-mode tool), a Lua script
+   (`lua_eval`, which runs calls of its own) and a refused input each leave a row. The hub
+   page's call log says so under its title, so its counts make sense.
+
 ## Consequences
 
 - A call that sent a stray key beside `input` and worked before now fails, naming the key.
@@ -75,4 +110,5 @@ A live check against the local CMS found two shapes: a tool's own arguments refu
   `{"status": "failed"}` in the text of a refused call now reads the sentence alone.
 - An open MCP's limit over 20 or offset over 500 is refused instead of cut; a signed-in limit up
   to 10000 is taken and the hub still cuts it to 20.
-- The host's body parser (8 MB) still reads a body before the hub's 1 MiB check (TODO.md).
+- The host's body parser (8 MB) still reads a body before the hub's 1 MiB check until the host
+  lists `MishkaAutomationWeb.Hub.BodyParser` (point 12, TODO.md).

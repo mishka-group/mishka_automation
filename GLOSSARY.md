@@ -548,8 +548,9 @@ What the MCP hub takes from outside, checked before anything reads it (`MishkaAu
 closed shape does not name is refused with one sentence that names it, and an object the spec
 leaves open passes within a size and a depth. One warning per refusal, no query added. A refused
 input of a tool is a tool error (`isError: true`, the sentence its only text) and one **refused
-input** row of the call log (reason `invalid`, the sentence kept); a refused message is a JSON-RPC
-error and leaves no row (ADR 0025).
+input** row of the call log (reason `invalid`, the sentence kept with its kind: an unknown key, a
+wrong value or one too long); a refused message is a JSON-RPC error and leaves no row, a body that
+is not JSON the Parse error `-32700` (`MishkaAutomationWeb.Hub.BodyParser`, ADR 0025).
 _Avoid_: sanitising, filtering (nothing is dropped without a word)
 
 **Made MCP**:
