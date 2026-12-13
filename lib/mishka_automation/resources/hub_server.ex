@@ -27,6 +27,11 @@ defmodule MishkaAutomation.HubServer do
     * `health`: `reading` (its tools are being read), `healthy`, `slow`, `unreachable` (the
       breaker is open: calls answer at once that it is off, until `retry_at`) or `paused`;
       `failures` in a row, `checked_at`, `last_ms`, `last_error` (a sentence, never a body).
+    * `checks`: its last health checks, newest first, at most `kept_checks/0`, each
+      `%{"at", "outcome", "ms", "error"}` (`outcome` is `answered`, `slow` or `missed`; `error` the
+      failure's sentence), written by every read and check of
+      `MishkaAutomation.Resources.Changes.HubServerHealth` (never by a call), shaped by this
+      resource's `guardedstruct`. One server's Overview lists them, with no read of its own.
     * `tools`: the tool definitions as the server listed them when they were last read
       (`:refresh`), at most 200, each `%{"name", "description", "inputSchema", "annotations"}`.
 
@@ -54,7 +59,7 @@ defmodule MishkaAutomation.HubServer do
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
     notifiers: [Ash.Notifier.PubSub],
-    extensions: [AshOban],
+    extensions: [AshOban, GuardedStruct.AshResource],
     # The MCP hub page's server form and table, and the reads One server opens one with (#66).
     fragments: [MishkaAutomation.Resources.Fragments.HubServerAdmin]
 
@@ -75,6 +80,7 @@ defmodule MishkaAutomation.HubServer do
   @healths [:reading, :healthy, :slow, :unreachable, :paused]
   @setup [:name, :kind, :url, :auth, :key_header, :prefix, :group, :first_rule]
   @limits [:calls_a_minute, :give_up_after, :stop_after, :try_again_after, :shorten_after]
+  @kept_checks 5
 
   postgres do
     table "mishka_automation_hub_servers"
@@ -135,6 +141,20 @@ defmodule MishkaAutomation.HubServer do
         worker_module_name(MishkaAutomation.HubServer.Workers.ReadTools)
         scheduler_module_name(MishkaAutomation.HubServer.Schedulers.ReadTools)
       end
+    end
+  end
+
+  # The shape of one health check; `HubServerHealth` builds the list through `__guarded_change__/1`.
+  guardedstruct do
+    sub_field :checks, list(struct()), structs: true do
+      field :at, String.t(), enforce: true, derives: "validate(datetime)"
+
+      field :outcome, String.t(),
+        enforce: true,
+        derives: "validate(enum=String[answered::slow::missed])"
+
+      field :ms, integer(), derives: "validate(optional=[integer])"
+      field :error, String.t(), derives: "validate(optional=[string, max_len=300])"
     end
   end
 
@@ -523,6 +543,14 @@ defmodule MishkaAutomation.HubServer do
     attribute :checked_at, :utc_datetime_usec, public?: true
     attribute :last_ms, :integer, public?: true
     attribute :last_error, :string, public?: true, constraints: [max_length: 300]
+
+    attribute :checks, {:array, :map} do
+      allow_nil? false
+      public? true
+      default []
+      description "Its last health checks, newest first; see the moduledoc."
+    end
+
     attribute :tools, {:array, :map}, allow_nil?: false, public?: true, default: []
     attribute :tools_read_at, :utc_datetime_usec, public?: true
     attribute :protocol_version, :string, public?: true, constraints: [max_length: 20]
@@ -571,6 +599,10 @@ defmodule MishkaAutomation.HubServer do
   @doc "`server` with its sealed key and OAuth client taken out."
   @spec sealed_out(t) :: t when t: struct()
   def sealed_out(%__MODULE__{} = server), do: %{server | sealed_key: nil, oauth_client: nil}
+
+  @doc "How many health checks a server keeps."
+  @spec kept_checks() :: pos_integer()
+  def kept_checks, do: @kept_checks
 
   @doc "What a server's health may be."
   @spec healths() :: [atom()]

@@ -12,8 +12,10 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     * `overview/1`: an amber banner while it answers slowly and a rose one while it does not, each
       with Try again now (the head's Check now); its four numbers of the day (Tools, Calls today,
       Usual wait, Asked a person, `MishkaAutomation.Hub.Numbers.of/2` with `server:`, one
-      aggregate read, handed in the context's `numbers`); its last error, and what it is (kind,
-      address, sign-in, tool names, group, protocol, who added it);
+      aggregate read, handed in the context's `numbers`); its last error; its last health checks
+      (when, answered, slow or missed, how long, the failure's sentence; the server's own
+      `checks`, so no read of their own) with Check now; and what it is (kind, address, sign-in,
+      tool names, group, protocol, who added it);
     * `tools/1`: each tool it listed, by its name on the hub, whether it only reads and what it
       may do on this site (alone, ask first, never), each linked to its page in the Library, where
       the site changes it;
@@ -29,6 +31,8 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
 
   `hub-server-overview`, `hub-server-banner` (with `data-tone`), `hub-server-try-again`,
   `hub-server-number-<tools|calls|wait|asked>`, `hub-server-facts`, `hub-server-error`,
+  `hub-server-checks`, `hub-server-check` (with `data-outcome`), `hub-server-checks-empty`,
+  `hub-server-check-now`,
   `hub-server-key`, `hub-server-tools`,
   `hub-server-tool` (with `data-policy`), `hub-server-sign-ins`, `hub-server-calls`,
   `hub-server-safety`.
@@ -90,6 +94,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       <Components.drawer_note :if={@record.health == :paused} tone={:warn}>
         {gettext("Paused: {$why}", why: @record.paused_why || "—")}
       </Components.drawer_note>
+      <.checks server={@record} />
       <section class={[card(), "p-5"]} data-testid="hub-server-facts">
         <Components.drawer_section title={gettext("What it is")}>
           <Components.drawer_rows rows={@facts} mono={[gettext("Address"), gettext("Tool names")]} />
@@ -144,6 +149,87 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         "It does not answer: {$count} checks in a row failed. Its tools wait until it answers again.",
         count: failures
       )
+
+  attr(:server, :map, required: true)
+
+  # The last health checks, newest first, from the server's own `checks`.
+  defp checks(assigns) do
+    ~H"""
+    <section class={[card(), "flex flex-col gap-3 p-5"]} data-testid="hub-server-checks">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2 class={["m-0 text-base font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Health checks")}
+          </h2>
+          <p class="m-0 text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "The hub asks it every minute. {$count} misses in a row open the circuit breaker.",
+              count: @server.stop_after
+            )}
+          </p>
+        </div>
+        <Components.action_button
+          :if={is_nil(@server.removed_at) and @server.health != :paused}
+          phx-click={JS.push("head_check")}
+          phx-disable-with={gettext("Checking…")}
+          data-testid="hub-server-check-now"
+        >
+          {gettext("Check now")}
+        </Components.action_button>
+      </div>
+      <div
+        :if={@server.checks == []}
+        class="rounded-xl border border-dashed border-[#e1dfd8] px-4 py-5 text-center text-xs font-medium text-[#6f6d68]"
+        data-testid="hub-server-checks-empty"
+      >
+        {gettext("No check yet. The first one runs within a minute.")}
+      </div>
+      <div :if={@server.checks != []} class="flex flex-col gap-1.5">
+        <div
+          :for={check <- @server.checks}
+          class="flex items-start gap-2.5 rounded-[11px] border border-[#ecebe6] bg-[#faf9f6] px-[11px] py-[9px]"
+          data-testid="hub-server-check"
+          data-outcome={check["outcome"]}
+        >
+          <span class={["mt-[5px] size-2 flex-none rounded-full", check_dot(check["outcome"])]}></span>
+          <span class={[
+            Components.mono_font(),
+            "w-[52px] flex-none text-[11.5px] font-bold leading-[1.45] text-[#5c5a54]"
+          ]}>
+            {check_time(check["at"])}
+          </span>
+          <span class={[
+            "min-w-0 flex-auto text-[12.5px] font-semibold leading-[1.45]",
+            check_tone(check["outcome"])
+          ]}>
+            {check_text(check)}
+          </span>
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  defp check_dot("answered"), do: "bg-[#1f9d6b]"
+  defp check_dot("slow"), do: "bg-[#e0a23a]"
+  defp check_dot(_missed), do: "bg-[#c8546d]"
+
+  defp check_tone("answered"), do: "text-[#17161a]"
+  defp check_tone("slow"), do: "text-[#8a5a00]"
+  defp check_tone(_missed), do: "text-[#a23a52]"
+
+  defp check_text(%{"outcome" => "missed", "error" => error}) when is_binary(error), do: error
+  defp check_text(%{"outcome" => "missed"}), do: gettext("No answer.")
+  defp check_text(%{"ms" => ms}), do: gettext("Answered in {$ms} ms", ms: ms)
+
+  defp check_time(at) when is_binary(at) do
+    case DateTime.from_iso8601(at) do
+      {:ok, at, _offset} -> Calendar.strftime(at, "%H:%M")
+      {:error, _reason} -> "—"
+    end
+  end
+
+  defp check_time(_at), do: "—"
 
   defp wait_text(%{usual_ms: ms}) when is_integer(ms), do: gettext("{$ms} ms", ms: ms)
   defp wait_text(_numbers), do: "—"

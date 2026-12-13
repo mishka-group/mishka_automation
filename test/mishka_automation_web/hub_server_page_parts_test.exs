@@ -125,6 +125,59 @@ defmodule MishkaAutomationWeb.HubServerPagePartsTest do
     assert has_element?(view, "[data-testid=hub-server-number-asked]", "1")
   end
 
+  test "the Overview lists its last health checks with Check now, and says when there is none",
+       ctx do
+    now = DateTime.utc_now()
+
+    server =
+      server!(ctx, %{
+        checks: [
+          %{
+            "at" => DateTime.to_iso8601(now),
+            "outcome" => "missed",
+            "ms" => nil,
+            "error" => "The server did not answer within 20 seconds, so the hub gave up."
+          },
+          %{
+            "at" => DateTime.to_iso8601(DateTime.add(now, -60)),
+            "outcome" => "slow",
+            "ms" => 1400,
+            "error" => nil
+          },
+          %{
+            "at" => DateTime.to_iso8601(DateTime.add(now, -120)),
+            "outcome" => "answered",
+            "ms" => 310,
+            "error" => nil
+          }
+        ]
+      })
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_hub(conn, :server, server)
+
+      assert view
+             |> element("[data-testid=hub-server-check][data-outcome=missed]")
+             |> render() =~ "within 20 seconds"
+
+      assert view
+             |> element("[data-testid=hub-server-check][data-outcome=slow]")
+             |> render() =~ words("Answered in 1,400 ms")
+
+      assert view
+             |> element("[data-testid=hub-server-check][data-outcome=answered]")
+             |> render() =~ words("Answered in 310 ms")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-server-checks] [data-testid=hub-server-check-now]"
+             )
+    end
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server!(ctx, %{}))
+    assert has_element?(view, "[data-testid=hub-server-checks-empty]")
+  end
+
   test "Pause has Undo, which lets it run again", ctx do
     server = server!(ctx, %{})
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)

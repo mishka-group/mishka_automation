@@ -340,6 +340,43 @@ defmodule MishkaAutomation.Hub.ServersTest do
     end
   end
 
+  describe "its health checks" do
+    defp check!(ctx, server),
+      do:
+        server
+        |> Ash.Changeset.for_update(:check, %{}, actor: ctx.admin, tenant: ctx.site.id)
+        |> Ash.update!()
+
+    test "each check is kept on the server, newest first, the last five", ctx do
+      server = ctx |> add!() |> then(&read!(ctx, &1))
+      assert [%{"outcome" => outcome, "ms" => ms, "at" => at, "error" => nil}] = server.checks
+      assert outcome in ["answered", "slow"]
+      assert is_integer(ms)
+      assert {:ok, %DateTime{}, 0} = DateTime.from_iso8601(at)
+
+      OutsideServer.set!(ctx.outside, :status, 503)
+      server = check!(ctx, server)
+
+      assert [%{"outcome" => "missed", "ms" => nil, "error" => error}, %{"outcome" => ^outcome}] =
+               server.checks
+
+      assert error == server.last_error
+
+      server = Enum.reduce(1..5, server, fn _round, server -> check!(ctx, server) end)
+      assert length(server.checks) == 5
+      assert Enum.all?(server.checks, &(&1["outcome"] == "missed"))
+    end
+
+    test "a call through the door is not a check, so it adds none", ctx do
+      server = ctx |> add!() |> then(&read!(ctx, &1))
+      OutsideServer.set!(ctx.outside, :status, 503)
+      assert {:failed, _} = Call.run(caller(ctx, ctx.admin), "outside:issues:list_issues", %{})
+
+      assert [_read] =
+               Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id).checks
+    end
+  end
+
   describe "a server that fails" do
     test "a slow one is given up on with a sentence", ctx do
       server = ctx |> add!(%{give_up_after: 1}) |> then(&read!(ctx, &1))

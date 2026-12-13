@@ -17,6 +17,13 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
     * `failed: true` (`:note_failure`, the door after a call that failed): one more failure;
     * `answered: true` (`:note_answer`, the door after an answer that followed failures).
 
+  Each read and each check (never a call through the door) also keeps one line on the server's
+  `checks`, newest first, the last `MishkaAutomation.HubServer.kept_checks/0`: when, whether it
+  answered, answered slowly or missed, how long it took, and the failure's sentence. The lines are
+  shaped by the server's `guardedstruct` (`checks`), and the list is written from the row the
+  change read, so a Check now pressed while the minute's job checks the same server may keep one
+  line of the two.
+
   A failure is counted in the database (`failures + 1`, an atomic update), so two failing calls
   at once count two; at `stop_after` the server is `unreachable` until `try_again_after` has
   passed. An answer closes it: `healthy`, or `slow` past half its time to give up. A paused
@@ -34,6 +41,7 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
 
   alias Ash.Changeset
   alias MishkaAutomation.Hub.Servers
+  alias MishkaAutomation.HubServer
 
   @impl true
   def change(changeset, opts, context) do
@@ -98,6 +106,7 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
       {:ok, %{tools: tools, protocol_version: version, ms: ms}} ->
         changeset
         |> answer(ms)
+        |> kept(ms, nil)
         |> Changeset.force_change_attributes(
           tools: tools,
           tools_read_at: DateTime.utc_now(),
@@ -105,7 +114,7 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
         )
 
       {:error, reason} ->
-        failure(changeset, Servers.sentence(reason, server))
+        missed(changeset, Servers.sentence(reason, server))
     end
   end
 
@@ -113,8 +122,45 @@ defmodule MishkaAutomation.Resources.Changes.HubServerHealth do
     server = changeset.data
 
     case Servers.check(server) do
-      {:ok, ms} -> answer(changeset, ms)
-      {:error, reason} -> failure(changeset, Servers.sentence(reason, server))
+      {:ok, ms} -> changeset |> answer(ms) |> kept(ms, nil)
+      {:error, reason} -> missed(changeset, Servers.sentence(reason, server))
+    end
+  end
+
+  defp missed(changeset, sentence),
+    do: changeset |> failure(sentence) |> kept(nil, sentence)
+
+  # One more line of the server's health checks, newest first, through the server's own shape.
+  defp kept(changeset, ms, error) do
+    server = changeset.data
+
+    line = %{
+      at: DateTime.to_iso8601(DateTime.utc_now()),
+      outcome: outcome(server, ms),
+      ms: ms,
+      error: error
+    }
+
+    checks = Enum.take([line | server.checks || []], HubServer.kept_checks())
+
+    case HubServer.__guarded_change__(%{checks: checks}) do
+      {:ok, %{checks: checks}} ->
+        Changeset.force_change_attribute(changeset, :checks, checks)
+
+      {:error, _errors} ->
+        Changeset.add_error(changeset,
+          field: :checks,
+          message: gettext("The hub could not keep this check.")
+        )
+    end
+  end
+
+  defp outcome(_server, nil), do: "missed"
+
+  defp outcome(server, ms) do
+    case Servers.answered_health(server, ms) do
+      :slow -> "slow"
+      :healthy -> "answered"
     end
   end
 
