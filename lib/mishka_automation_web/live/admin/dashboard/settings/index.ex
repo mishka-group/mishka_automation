@@ -476,7 +476,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Settings.Index do
             <div
               :if={@master?}
               class={[
-                "mt-1.5 [&_label]:sr-only [&_[data-role=gervaz-search-clear]]:hidden",
+                "relative mt-1.5 [&_label]:sr-only [&_[data-role=gervaz-search-clear]]:hidden",
                 "[&_input[role=combobox]]:h-[42px] [&_input[role=combobox]]:rounded-[11px] [&_input[role=combobox]]:border-[#ecebe6] [&_input[role=combobox]]:px-2.5 [&_input[role=combobox]]:text-[12.5px] [&_input[role=combobox]]:font-bold [&_input[role=combobox]]:text-[#3a382f]"
               ]}
               data-testid="settings-site-picker"

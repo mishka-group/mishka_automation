@@ -26,7 +26,10 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Settings.Frame
 
-  @grid "grid-cols-[minmax(0,1.4fr)_minmax(0,1.25fr)_108px_minmax(0,1.25fr)_76px]"
+  # Five columns while the field is 780px wide or more, the two selects 190px at least so a model's
+  # name is not cut; below that a job is a card of two columns: its name across, then the two
+  # selects, the effort and the calls.
+  @grid "grid-cols-[minmax(150px,1.2fr)_minmax(190px,1.4fr)_108px_minmax(190px,1.4fr)_64px] @max-[779px]:grid-cols-2"
 
   @impl true
   def render(assigns, _config) do
@@ -54,9 +57,9 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
     assigns = assign(assigns, rows: rows, models: models, grid: @grid)
 
     ~H"""
-    <div data-role="automation-job-rows">
+    <div class="@container" data-role="automation-job-rows">
       <div class={[
-        "grid gap-3 px-3 pb-[7px] text-[10.5px] font-bold text-[#6f6d68]",
+        "grid gap-3 px-3 pb-[7px] text-[10.5px] font-bold text-[#6f6d68] @max-[779px]:hidden",
         @grid
       ]}>
         <span>{gettext("Job")}</span>
@@ -75,7 +78,7 @@ defmodule MishkaAutomationWeb.FieldTypes.JobRows do
           ]}
           data-testid={"settings-job-" <> row.job.id}
         >
-          <div class="flex min-w-0 items-center gap-[9px]">
+          <div class="flex min-w-0 items-center gap-[9px] @max-[779px]:col-span-2">
             <Frame.tile tone={row.job.tone} icon={row.job.icon} size={28} radius="rounded-lg" />
             <span class="min-w-0">
               <span class="block text-[12.5px] font-bold text-[#17161a]">{row.job.name}</span>
