@@ -516,9 +516,10 @@ defmodule MishkaAutomationWeb.Library.Parts do
         first: (page - 1) * Page.per() + 1,
         last: min(total, page * Page.per()),
         asks: Enum.count(assigns.tools, &(&1.policy == :ask)),
-        nevers: Enum.count(assigns.tools, &(&1.policy == :never)),
+        nevers: Enum.count(assigns.tools, &(&1.policy == :never and not Page.person?(&1))),
+        persons: Enum.count(assigns.tools, &Page.person?/1),
         counted: assigns.tools |> Enum.filter(& &1.offered?) |> Catalog.count(),
-        held_back: Enum.count(assigns.tools, &(not &1.offered?))
+        held_back: Enum.count(assigns.tools, &(not &1.offered? and not Page.person?(&1)))
       )
 
     ~H"""
@@ -544,6 +545,12 @@ defmodule MishkaAutomationWeb.Library.Parts do
               count: @held_back
             )}
           </div>
+          <div :if={@persons > 0} class={["mt-[3px]", muted()]} data-testid="library-tools-persons">
+            {gettext(
+              ".input {$count :number}\n.match $count\none {{1 more is a person's: only a person runs it, in the admin.}}\n* {{{$count} more are a person's: only a person runs them, in the admin.}}",
+              count: @persons
+            )}
+          </div>
           <div
             :if={@uncallable > 0}
             class={["mt-[3px]", muted()]}
@@ -560,7 +567,8 @@ defmodule MishkaAutomationWeb.Library.Parts do
             options={[
               %{value: "all", label: gettext("All"), count: length(@tools)},
               %{value: "ask", label: gettext("Asks first"), count: @asks},
-              %{value: "never", label: gettext("Never"), count: @nevers}
+              %{value: "never", label: gettext("Never"), count: @nevers},
+              %{value: "person", label: gettext("A person's"), count: @persons}
             ]}
             value={@pol}
             event="pol"

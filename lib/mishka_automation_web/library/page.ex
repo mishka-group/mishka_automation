@@ -267,8 +267,8 @@ defmodule MishkaAutomationWeb.Library.Page do
   def policy(%Tools{name: name, default: default}, policies), do: Map.get(policies, name, default)
 
   @doc """
-  The tools that pass the default filter `pol` (`"all"`, `"ask"`, `"never"`), the source `source`
-  and the words `q`.
+  The tools that pass the default filter `pol` (`"all"`, `"ask"`, `"never"`, `"person"`: a
+  person's, `person?/1`), the source `source` and the words `q`.
   """
   @spec filter_tools([map()], String.t(), String.t(), String.t() | nil) :: [map()]
   def filter_tools(tools, pol, source, q) do
@@ -280,8 +280,20 @@ defmodule MishkaAutomationWeb.Library.Page do
 
   defp policy_hit?(_tool, "all"), do: true
   defp policy_hit?(%{policy: :ask}, "ask"), do: true
-  defp policy_hit?(%{policy: :never}, "never"), do: true
+  defp policy_hit?(tool, "person"), do: person?(tool)
+  defp policy_hit?(%{policy: :never} = tool, "never"), do: not person?(tool)
   defp policy_hit?(_tool, _pol), do: false
+
+  @doc """
+  Whether a person runs `tool` and an agent never does: it is locked to a person (`:person`
+  risk), or the strictest rule on it for everyone (`cap`, else its own `rule`) keeps it for a
+  person (#201). It counts as a person's, not as Never or held back.
+  """
+  @spec person?(map()) :: boolean()
+  def person?(%{locked?: true}), do: true
+  def person?(%{cap: %{cap: cap}}), do: cap == :person
+  def person?(%{rule: rule}), do: rule == :person
+  def person?(_tool), do: false
 
   @doc "Whether `tool` matches the words `q` (its name, what it does or where it comes from)."
   @spec tool_hit?(map(), String.t() | nil) :: boolean()

@@ -101,6 +101,15 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
         count: count
       )
 
+  @doc "How many of a server's tools a rule keeps for a person to run in the admin."
+  @spec persons_text(pos_integer()) :: String.t()
+  def persons_text(count),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 a person's}}\n* {{{$count} a person's}}",
+        count: count
+      )
+
   @doc "The kind of an outside server in words."
   @spec kind_text(String.t() | nil) :: String.t()
   def kind_text(key) do
@@ -164,6 +173,11 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   attr(:held_back, :integer,
     default: 0,
     doc: "how many of its tools the site turned off or set to Never"
+  )
+
+  attr(:persons, :integer,
+    default: 0,
+    doc: "how many of its tools a rule keeps for a person to run in the admin"
   )
 
   attr(:numbers, :map, default: nil, doc: "`MishkaAutomation.Hub.Numbers.server_numbers/0`")
@@ -250,6 +264,13 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
           data-testid="hub-server-held-back"
         >
           {held_back_text(@held_back)}
+        </span>
+        <span
+          :if={@persons > 0}
+          class="block text-[10.5px] font-semibold whitespace-nowrap text-[#a23a52]"
+          data-testid="hub-server-persons"
+        >
+          {persons_text(@persons)}
         </span>
       </span>
       <.bars numbers={@numbers} off?={@off?} />

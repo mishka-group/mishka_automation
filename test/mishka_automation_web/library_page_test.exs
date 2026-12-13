@@ -388,6 +388,17 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       assert render(view) =~ "This is the last page."
     end
 
+    test "a tool a person runs counts as a person's, not as Never or held back", ctx do
+      query = "&q=" <> URI.encode_www_form(@locked)
+
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=person" <> query)
+      assert @locked in tools(view)
+      assert has_element?(view, "[data-testid=library-tools-persons]")
+
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=never" <> query)
+      refute @locked in tools(view)
+    end
+
     test "Asks first and Never filter by the default, and a source by where it comes from",
          ctx do
       {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :never)

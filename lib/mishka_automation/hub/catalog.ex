@@ -233,14 +233,16 @@ defmodule MishkaAutomation.Hub.Catalog do
 
   @doc """
   How the tools of the group `key` stand on `site_id`, the site's own rules for them: how many it
-  offers there (`tools`), how many of those ask a person before they run (`ask`), and how many the
-  site or its rules keep from agents (`never`: Never, or kept for a person). The tools of
+  offers there (`tools`), how many of those ask a person before they run (`ask`), how many the
+  site or its rules keep from agents (`never`), and how many a rule keeps for a person to run in
+  the admin (`person`, #201). The tools of
   extensions off there or turned off count in none. The hub's own tools only, not an outside server's; no query but a made group's row (`group/2`).
   """
   @spec site_rules(String.t(), String.t()) :: %{
           tools: non_neg_integer(),
           ask: non_neg_integer(),
-          never: non_neg_integer()
+          never: non_neg_integer(),
+          person: non_neg_integer()
         }
   def site_rules(site_id, key) do
     case group(site_id, key) do
@@ -255,22 +257,33 @@ defmodule MishkaAutomation.Hub.Catalog do
             Group.holds?(group, tool) and on_site?(tool.app, site_id, installable) and
               not MapSet.member?(off, tool.name)
           end)
-          |> Enum.frequencies_by(&Rules.verdict(set, &1, nil, group).cap)
-
-        never = Map.get(caps, :never, 0) + Map.get(caps, :person, 0)
+          |> Enum.frequencies_by(
+            &((person?(set, &1, group) && :person) || Rules.verdict(set, &1, nil, group).cap)
+          )
 
         %{
-          tools: caps |> Map.values() |> Enum.sum() |> Kernel.-(never),
+          tools: Map.get(caps, :alone, 0) + Map.get(caps, :ask, 0),
           ask: Map.get(caps, :ask, 0),
-          never: never
+          never: Map.get(caps, :never, 0),
+          person: Map.get(caps, :person, 0)
         }
 
       nil ->
-        %{tools: 0, ask: 0, never: 0}
+        %{tools: 0, ask: 0, never: 0, person: 0}
     end
   end
 
   defp installable, do: MapSet.new(Extensions.installable(), & &1.app)
+
+  @doc """
+  Whether `tool` is a person's under the rules `set` (through `group`): only a person runs it,
+  in the admin, never an agent. Its class says so (`:person`, a permanent removal locked to
+  Never) or a rule keeps it for a person. The hub page and the Library count these apart from
+  the tools set to Never or turned off (#201). No query.
+  """
+  @spec person?(Rules.t(), Tool.t(), Group.t() | nil) :: boolean()
+  def person?(set, tool, group \\ nil),
+    do: tool.risk == :person or Rules.verdict(set, tool, nil, group).cap == :person
 
   @doc """
   How many operations the installed extensions declare that nobody can call, because the resource

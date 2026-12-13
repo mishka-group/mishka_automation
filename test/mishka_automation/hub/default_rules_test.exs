@@ -15,6 +15,7 @@ defmodule MishkaAutomation.Hub.DefaultRulesTest do
 
   alias MishkaAutomation.Hooks.HubDefaultRules
   alias MishkaAutomation.Hub.{Catalog, Rule, Rules}
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Test.Hooks.HubOperations
   alias MishkaCmsCore.Agent.Operation
 
@@ -114,4 +115,27 @@ defmodule MishkaAutomation.Hub.DefaultRulesTest do
   end
 
   defp library(name), do: Enum.find(Catalog.library(nil), &(&1.name == name))
+
+  describe "the counts" do
+    test "a tool a rule keeps for a person counts as a person's, not as Never or off", ctx do
+      before = Catalog.site_rules(ctx.site.id, "all")
+      assert before.person > 0
+
+      {:ok, _rule} =
+        Rules.add(ctx.master, ctx.site.id, %{tool: "hub_test:project:read", cap: :person})
+
+      rules = Catalog.site_rules(ctx.site.id, "all")
+      assert rules.person == before.person + 1
+      assert rules.never == before.never
+      assert rules.tools == before.tools - 1
+
+      server =
+        Enum.find(Facts.servers(Catalog.tools(), ctx.site.id), fn server ->
+          server.name == tool("hub_test:project:read").source
+        end)
+
+      assert server.person >= 1
+      assert server.off == 0
+    end
+  end
 end

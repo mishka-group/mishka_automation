@@ -187,6 +187,15 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         tone: :danger
       },
       %{
+        title:
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 tool of its group is a person's here}}\n* {{{$count} tools of its group are a person's here}}",
+            count: rules.person
+          ),
+        note: gettext("Only a person runs them, in the admin"),
+        tone: :danger
+      },
+      %{
         title: gettext("Only a person can publish, answer a card or raise a level"),
         note: gettext("A client can prepare these and ask"),
         tone: :danger

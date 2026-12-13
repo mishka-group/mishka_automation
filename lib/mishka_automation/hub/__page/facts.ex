@@ -49,7 +49,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Servers}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Numbers, Rules, Servers}
   alias MishkaAutomation.Hub.Page.Agent
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.{HubClient, HubOAuthClient, HubServer}
@@ -94,6 +94,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
           name: String.t(),
           tools: non_neg_integer(),
           off: non_neg_integer(),
+          person: non_neg_integer(),
           reads: non_neg_integer(),
           health: :healthy | :some_off | :failing | :off,
           numbers: MishkaAutomation.Hub.Numbers.server_numbers() | nil
@@ -452,21 +453,23 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   The servers behind the hub: each source of tools (`MishkaAutomation.Hub.Catalog.count/1`), the
   most tools first. The CMS's own tools are one, whether their resource names an application or
   not, as in the Library. On `site_id`, `tools` counts the ones the site offers, `off` the ones it
-  turned off or set to Never, and `health` says how the server stands there (see the moduledoc;
-  `numbered/2` adds the calls); on All sites (nil) every tool counts. A tool kept for a person by
-  its own rule (a derived destroy, ADR 0026) is offered on no site, so every site counts it `off`.
+  turned off or set to Never, `person` the ones a rule keeps for a person to run in the admin (a
+  permanent removal, a payment, #201), and `health` says how the server stands there (see the
+  moduledoc; `numbered/2` adds the calls); on All sites (nil) every tool counts. No query.
   """
   @spec servers([MishkaAutomation.Hub.Tool.t()], String.t() | nil) :: [server()]
   def servers(tools \\ Catalog.tools(), site_id \\ nil) do
     offered = tools |> Catalog.on_site(site_id) |> MapSet.new(& &1.name)
+    person? = person_kept(site_id)
 
     tools
     |> Enum.group_by(& &1.source)
     |> Enum.map(fn {source, held} ->
       app = Enum.find_value(held, & &1.app)
       on? = Catalog.app_on?(app, site_id)
-      kept = Enum.filter(held, &MapSet.member?(offered, &1.name))
-      off = if on?, do: length(held) - length(kept), else: 0
+      {kept, held_back} = Enum.split_with(held, &MapSet.member?(offered, &1.name))
+      person = if on?, do: Enum.count(held_back, person?), else: 0
+      off = if on?, do: length(held_back) - person, else: 0
 
       %{
         app: app,
@@ -474,12 +477,22 @@ defmodule MishkaAutomation.Hub.Page.Facts do
         name: source || gettext("Other"),
         tools: length(kept),
         off: off,
+        person: person,
         reads: Enum.count(kept, &(&1.risk == :read)),
         health: (on? && ((off > 0 && :some_off) || :healthy)) || :off,
         numbers: nil
       }
     end)
     |> Enum.sort_by(&{-&1.tools, &1.name})
+  end
+
+  # Whether a tool the site does not offer is a person's there (`Catalog.person?/2`), from the
+  # rules in memory.
+  defp person_kept(nil), do: fn _tool -> false end
+
+  defp person_kept(site_id) do
+    set = Rules.of(site_id)
+    &Catalog.person?(set, &1)
   end
 
   @doc """

@@ -56,7 +56,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaGervaz.Toast
 
   @risks ~w(all flow read change outside person missing)
-  @pols ~w(all ask never)
+  @pols ~w(all ask never person)
   @cats ["all" | Sample.categories()]
   @keys ~w(q risk pol source page cat all)
   @no_library %{types: [], shelves: [], top: [], missing: [], workflows: 0}
