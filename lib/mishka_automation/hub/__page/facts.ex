@@ -233,6 +233,19 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     end
   end
 
+  @doc """
+  What the tool group `key` reads as where a person sees it: its catalogue label, translated now
+  (`"dev"` reads "Automation"), or the key itself when no installed extension declares that group
+  any more. No query.
+  """
+  @spec group_label(String.t() | nil) :: String.t()
+  def group_label(key) do
+    case Catalog.group(key) do
+      %Group{label: label} -> words(label)
+      nil -> to_string(key)
+    end
+  end
+
   defp words(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 
   defp tokens(:search, _held, door), do: max(div(door, 4), 1)

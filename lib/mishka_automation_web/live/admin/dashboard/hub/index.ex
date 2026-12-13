@@ -427,7 +427,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           </Components.drawer_section>
           <Components.drawer_section title={gettext("What it is")}>
             <Components.drawer_rows rows={[
-              {gettext("Tool group"), @new_key.group},
+              {gettext("Tool group"), Facts.group_label(@new_key.group)},
               {gettext("May"),
                (@new_key.read_only && gettext("read only")) || gettext("change things")},
               {gettext("Ends"), Calendar.strftime(@new_key.ends_at, "%-d %b %Y")}
@@ -600,7 +600,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           rows={[
             {gettext("Tool"), @call.tool},
             {gettext("Client"), Cells.client_name(@call)},
-            {gettext("Tool group"), @call.group},
+            {gettext("Tool group"), Facts.group_label(@call.group)},
             {gettext("How it ended"), Cells.outcome_text(@call)},
             {gettext("Took"), Cells.ms_text(@call)},
             {gettext("At"), Calendar.strftime(@call.inserted_at, "%-d %b %Y, %H:%M:%S UTC")}

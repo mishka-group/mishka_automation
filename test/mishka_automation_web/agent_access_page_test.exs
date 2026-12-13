@@ -65,6 +65,33 @@ defmodule MishkaAutomationWeb.AgentAccessPageTest do
     assert has_element?(view, "[data-key='#{key.id}'][data-state=revoked]")
   end
 
+  test "a key's row names its tool group, never the group's key", ctx do
+    :ok = open_to_site_users!(ctx.site.id)
+
+    manager =
+      create_user_with_permissions!(["admin:dashboard:automation:hub:manage"],
+        site_id: ctx.site.id
+      )
+
+    key =
+      hub_key!(
+        name: "builder",
+        group: "dev",
+        user_id: ctx.member.id,
+        actor: manager,
+        tenant: ctx.site.id
+      )
+
+    {:ok, view, _html} = AgentAccessPage.open(ctx.member, ctx.site)
+    render_async(view)
+
+    row = view |> element("[data-key='#{key.id}']") |> render() |> LazyHTML.from_fragment()
+    text = row |> LazyHTML.text() |> unmarked()
+
+    assert text =~ "Automation"
+    refute text =~ ~r/·\s*dev\s*·/
+  end
+
   test "a refusal shows its sentence and writes nothing", ctx do
     :ok = open_to_site_users!(ctx.site.id)
     {:ok, view, _html} = AgentAccessPage.open(ctx.member, ctx.site)

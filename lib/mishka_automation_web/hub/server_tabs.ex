@@ -42,6 +42,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Servers
   alias MishkaAutomation.{HubCall, HubSignIn}
   alias MishkaAutomation.Settings.StandIns
@@ -312,7 +313,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       {gettext("How callers sign in"), ServerCells.auth_text(server.auth)},
       {gettext("Key starts"), (server.key_hint && server.key_hint <> "…") || "—"},
       {gettext("Tool names"), "outside:" <> server.prefix <> ":…"},
-      {gettext("Tool group"), server.group},
+      {gettext("Tool group"), Facts.group_label(server.group)},
       {gettext("Protocol"), server.protocol_version || "—"},
       {gettext("Tools read"), day(server.tools_read_at)},
       {gettext("Last checked"), day(server.checked_at)},

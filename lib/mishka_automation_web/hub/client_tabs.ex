@@ -131,7 +131,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         title: gettext("It sees only its group, filtered by its account"),
         note:
           gettext("The tools of \"{$group}\", fewer when the account lacks a permission",
-            group: client.group
+            group: Facts.group_label(client.group)
           ),
         tone: :ok
       },
@@ -158,7 +158,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       {gettext("Acts as"), Cells.who(client)},
       {gettext("Kind"), Cells.kind_text(client)},
       {gettext("Connects to"), Facts.address(origin, client.group)},
-      {gettext("Tool group"), client.group},
+      {gettext("Tool group"), Facts.group_label(client.group)},
       {gettext("Made by"), made_by(client)},
       {gettext("Made"), day(client.inserted_at)},
       {gettext("Ends"), day(client.ends_at)},
@@ -252,7 +252,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         tone: (client.read_only && :ok) || :warn
       },
       %{
-        title: gettext("Only the tool group {$group}", group: client.group),
+        title: gettext("Only the tool group {$group}", group: Facts.group_label(client.group)),
         note: gettext("At most {$count} calls a minute.", count: client.calls_a_minute),
         tone: :mute
       }

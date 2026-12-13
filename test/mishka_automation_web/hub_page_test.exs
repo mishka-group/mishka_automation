@@ -39,6 +39,16 @@ defmodule MishkaAutomationWeb.HubPageTest do
     |> unmarked()
   end
 
+  defp text_of(view, selector) do
+    view
+    |> element(selector)
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.text()
+    |> unmarked()
+    |> String.trim()
+  end
+
   defp sign_in(site, token, group) do
     build_conn()
     |> Plug.Conn.assign(:current_site, site)
@@ -472,6 +482,23 @@ defmodule MishkaAutomationWeb.HubPageTest do
   end
 
   describe "one client" do
+    test "a tool group reads as its label, and a group no extension declares as its key" do
+      assert Facts.group_label("dev") == "Automation"
+      assert Facts.group_label("read") == "Read only"
+      assert Facts.group_label("gone-away") == "gone-away"
+    end
+
+    test "its tool group reads as the group's name, never its key", ctx do
+      key = hub_key!(ctx, name: "builder", group: "dev")
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :client, key)
+      assert text_of(view, "[data-testid=hub-client-group]") == "Automation"
+
+      facts = text_of(view, "[data-testid=hub-client-facts]")
+      assert facts =~ ~r/Tool group\s*Automation/
+      refute facts =~ ~r/Tool group\s*dev/
+    end
+
     test "a site admin opens their site's client; another site's is not here", ctx do
       other = create_site!()
 

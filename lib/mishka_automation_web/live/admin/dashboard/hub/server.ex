@@ -45,7 +45,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.{Numbers, Servers}
-  alias MishkaAutomation.Hub.Page.ServerKeyForm
+  alias MishkaAutomation.Hub.Page.{Facts, ServerKeyForm}
   alias MishkaAutomation.{HubServer, HubSignIn, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Actions, ServerCells, ServerTabs}
@@ -327,7 +327,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
             <span class={["h-1.5 w-1.5 rounded-full", ServerCells.dot(@server.health)]}></span>
             {(@server.removed_at && gettext("Removed")) || ServerCells.health_text(@server.health)}
           </span>
-          <Components.chip testid="hub-server-group">{@server.group}</Components.chip>
+          <Components.chip testid="hub-server-group">
+            {Facts.group_label(@server.group)}
+          </Components.chip>
           <Components.chip testid="hub-server-auth">
             {ServerCells.auth_text(@server.auth)}
           </Components.chip>

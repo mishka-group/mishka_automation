@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
     features [:paginate]
   end
 
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaCmsCoreWeb.TableTemplate
@@ -215,7 +216,7 @@ defmodule MishkaAutomationWeb.Templates.HubClientRows do
         class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54] max-[640px]:hidden"
         data-testid="hub-client-group"
       >
-        {@record.group}
+        {Facts.group_label(@record.group)}
       </span>
       <span
         class={[

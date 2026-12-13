@@ -401,7 +401,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
           >
             {Cells.state_text(@state)}
           </span>
-          <Components.chip testid="hub-client-group">{@client.group}</Components.chip>
+          <Components.chip testid="hub-client-group">
+            {Facts.group_label(@client.group)}
+          </Components.chip>
           <Components.site_label :if={@site} name={@site} testid="hub-client-site" />
         </:pill>
         <:sub>
