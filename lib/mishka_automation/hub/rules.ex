@@ -386,11 +386,15 @@ defmodule MishkaAutomation.Hub.Rules do
   end
 
   # The stricter of two, then the better named reason; past that, a fixed order of what a person
-  # reads, so the verdict is the same in whatever order the rules came.
+  # reads, then of every other field, so two rules tie only when they are the same rule and the
+  # verdict is the same in whatever order the rules came.
   defp stricter(%Rule{} = rule, %Rule{} = held),
     do: if(key(rule) > key(held), do: rule, else: held)
 
-  defp key(rule), do: {@rank[rule.cap], -named(rule), rule.line || "", rule.tool}
+  defp key(rule),
+    do:
+      {@rank[rule.cap], -named(rule), rule.line || "", rule.tool, rule.source, rule.risks,
+       rule.scope, rule.id}
 
   defp named(%Rule{source: source}), do: Map.get(@named, source, 9)
 

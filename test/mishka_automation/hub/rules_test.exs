@@ -135,6 +135,16 @@ defmodule MishkaAutomation.Hub.RulesTest do
       assert %Rule{source: :ash} = Rules.verdict(set([plugin, site, ash]), refund, nil)
     end
 
+    # The case the order property found: same cap, source, line and tool, another scope.
+    test "two rules alike but for their scope give one verdict in either order" do
+      refund = tool("shop:order:refund", :change)
+      everyone = rule(%{tool: "shop:*", cap: :never, line: "two"})
+      outside = rule(%{tool: "shop:*", cap: :never, line: "two", scope: %{via: :outside}})
+
+      assert Rules.verdict(set([everyone, outside]), refund, nil) ==
+               Rules.verdict(set([outside, everyone]), refund, nil)
+    end
+
     test "a scope holds only where it says" do
       refund = tool("shop:order:refund", :change)
       other = Ecto.UUID.generate()
