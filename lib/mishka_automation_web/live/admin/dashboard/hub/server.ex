@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
   Its tabs and head buttons are parts of `automation.hub.server`
   (`MishkaAutomation.Events.hub_server_page/0`) on `"dashboard:page_parts"`: the hub's own from
   `MishkaAutomation.Hooks.HubPage` (Overview, Tools, Sign-ins, Calls, Limits and safety; Sign in,
-  Check now, Refresh its tools, Edit, Pause or Turn it on, Remove), and an extension adds its own
+  Check now, Refresh its tools, Edit, Pause or Resume, Remove), and an extension adds its own
   the same way, given the server as `record` and `%{actor:, site_id:, record:, sign_ins:,
   signed_in?:}`.
 

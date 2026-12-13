@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       server's own limit.
     * A built-in MCP's card opens its page (`Hub.Mcp`). New MCP (the hub's manage area, in the
       head and above the MCPs) opens a window with the MCP's form; once made, its page opens.
-      A "Made here" row's Pause pauses it with Undo, Turn on turns it on, Remove asks why first.
+      A "Made here" row's Pause pauses it with Undo, Resume resumes it, Remove asks why first.
     * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
     * The servers' All / Inside / Outside are in the address (`servers=out`), and so are the
       Clients card's Connected now / All (`clients=all`): the card shows four clients of its tab,

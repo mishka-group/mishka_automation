@@ -9,7 +9,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   its name and what it is for, its address with Copy, its count of tools, who may use it (a chip:
   Staff, N people, Everyone), its live keys and sign-ins, its calls today and whether it is on or
   paused; for a master on All sites also its site. Open goes to its page; for the hub's manage
-  area Pause, Turn on and Remove send the hub page `hub_mcp_pause`, `hub_mcp_resume` and
+  area Pause, Resume and Remove send the hub page `hub_mcp_pause`, `hub_mcp_resume` and
   `hub_mcp_ask_remove`.
 
   Below 980px a row stacks: its name over its numbers, its buttons last.
@@ -326,7 +326,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f]"
           data-testid="hub-mcp-resume"
         >
-          {gettext("Turn on")}
+          {gettext("Resume")}
         </button>
         <button
           :if={@manage?}

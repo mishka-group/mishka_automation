@@ -15,7 +15,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   head (its `mcp`): `new_mcp/2` opens the New MCP window (`MishkaAutomationWeb.Hub.McpWindow`),
   `edit_mcp/2` the same window on the page's MCP, `new_mcp_key/2` the New access key window
   on it, `pause_mcp/2` pauses it at once with Undo,
-  `resume_mcp/2` turns it on, `ask_remove_mcp/2` asks why, saying how many live keys and sign-ins
+  `resume_mcp/2` resumes it, `ask_remove_mcp/2` asks why, saying how many live keys and sign-ins
   it ends, before `remove_mcp/3` removes it for good (the page's `hub_mcp_remove`). The page hears
   the change on `MishkaAutomation.Topics.hub_mcps/1`.
 
@@ -32,7 +32,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   One outside server (#66): `sign_in/2` sends the person to sign in there, `check_server/2` and
   `refresh_server/2` ask the server now, `edit_server/2` opens the server's form, `ask_pause/2`
-  asks before it pauses (the page's `hub_do_pause`), `resume_server/2` turns it on, and
+  asks before it pauses (the page's `hub_do_pause`), `resume_server/2` resumes it, and
   `ask_remove/2` asks why before it removes it (the page's `hub_do_remove`).
   """
 
@@ -103,7 +103,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
         Toast.push(
           socket,
           :ok,
-          gettext("\"{$name}\" is paused. Its keys wait until it is on again.", name: mcp.name),
+          gettext("\"{$name}\" is paused. Its keys wait until it is resumed.", name: mcp.name),
           undo: {:hub_mcp_resume, mcp.id}
         )
 
@@ -112,15 +112,19 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     end
   end
 
-  @doc "Turns a paused MCP on again: its keys work again."
+  @doc "Resumes a paused MCP: its keys work again."
   @spec resume_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def resume_mcp(socket, params) do
     case mcp_act(socket, params, :resume) do
       {:ok, mcp} ->
-        Toast.push(socket, :ok, gettext("\"{$name}\" is on again.", name: mcp.name))
+        Toast.push(
+          socket,
+          :ok,
+          gettext("\"{$name}\" is resumed. Its keys work again.", name: mcp.name)
+        )
 
       {:error, _error} ->
-        Toast.push(socket, :error, gettext("It could not be turned on."))
+        Toast.push(socket, :error, gettext("It could not be resumed."))
     end
   end
 
@@ -389,15 +393,13 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> Windows.open("hub-server-window")
   end
 
-  @doc "Asks before the page's server is paused: its tools leave the hub until it is turned on."
+  @doc "Asks before the page's server is paused: its tools leave the hub until it is resumed."
   @spec ask_pause(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def ask_pause(%{assigns: %{server: server}} = socket, _params) do
     confirm = [
       title: gettext("Pause \"{$name}\"?", name: server.name),
       body:
-        gettext(
-          "Its tools leave the hub and every call to one is refused, until you turn it on again."
-        ),
+        gettext("Its tools leave the hub and every call to one is refused, until you resume it."),
       confirm_label: gettext("Pause it"),
       reason: [label: gettext("Why"), placeholder: gettext("It answers wrongly today")]
     ]
@@ -405,7 +407,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     Ask.ask(socket, confirm, server, "hub_do_pause", %{"id" => server.id})
   end
 
-  @doc "Turns the page's server on again: the hub reads its tools again."
+  @doc "Resumes the page's server: the hub reads its tools again."
   @spec resume_server(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def resume_server(%{assigns: %{server: server, current_user: user}} = socket, _params) do
     result =
@@ -420,7 +422,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
         |> Toast.push(:ok, gettext("It is on. The hub reads its tools now."))
 
       {:error, _error} ->
-        Toast.push(socket, :error, gettext("It could not be turned on."))
+        Toast.push(socket, :error, gettext("It could not be resumed."))
     end
   end
 

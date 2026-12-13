@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         </div>
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
           {gettext(
-            "Its address answers 404 and its keys wait. Turned on, they work again as they were."
+            "Its address answers 404 and its keys wait. Resumed, they work again as they were."
           )}
         </div>
       </div>

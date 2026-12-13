@@ -102,13 +102,14 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert has_element?(view, "[data-testid=hub-mcp-segment-paused]", "0")
     end
 
-    test "Pause stops it at once and Undo turns it on again", ctx do
+    test "Pause stops it at once, its row says Resume, and Undo resumes it", ctx do
       mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
       view |> element(row("shop") <> " [data-testid=hub-mcp-pause]") |> render_click()
       assert Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false).paused_at
       assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-state]", "Paused")
+      assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-resume]", "Resume")
 
       send(view.pid, {:toast_undo, {:hub_mcp_resume, mcp.id}})
       render(view)

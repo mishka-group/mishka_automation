@@ -389,7 +389,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
       },
       %{
         key: "resume",
-        label: gettext_noop("Turn it on"),
+        label: gettext_noop("Resume"),
         order: 40,
         icon: "play",
         permissions: @manage,
@@ -428,7 +428,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
   def running?(%{record: %{removed_at: nil, health: health}}), do: health != :paused
   def running?(_context), do: false
 
-  @doc "Whether the page's server is paused and not removed: it can be turned on."
+  @doc "Whether the page's server is paused and not removed: it can be resumed."
   @spec paused?(map()) :: boolean()
   def paused?(%{record: %{removed_at: nil, health: :paused}}), do: true
   def paused?(_context), do: false

@@ -104,7 +104,7 @@ defmodule MishkaAutomation.Hooks.HubMcpPage do
       },
       %{
         key: "resume",
-        label: gettext_noop("Turn on"),
+        label: gettext_noop("Resume"),
         order: 20,
         icon: "play",
         permissions: @manage,

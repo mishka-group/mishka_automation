@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
   Its tabs and head buttons are parts of `automation.hub.mcp`
   (`MishkaAutomation.Events.hub_mcp_page/0`) on `"dashboard:page_parts"`: the hub's own from
   `MishkaAutomation.Hooks.HubMcpPage` (Tools, People, Keys and sign-ins, Calls, Connect; Copy the
-  address, Edit, Pause or Turn on, Remove, New key), and an extension adds its own the same way,
+  address, Edit, Pause or Resume, Remove, New key), and an extension adds its own the same way,
   given the MCP as `record` (`MishkaAutomation.Hub.Page.McpPage`) and
   `%{actor:, site_id:, record:, origin:, registration?:}`.
 

@@ -260,7 +260,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
     assert has_element?(view, "[data-testid=hub-server-not-here]")
   end
 
-  test "Check now, Pause and Turn it on work from the head", ctx do
+  test "Check now, Pause and Resume work from the head", ctx do
     server = add!(ctx)
     {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
 
@@ -272,6 +272,7 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
     assert has_element?(view, "[data-testid=hub-server-health][data-health=paused]")
     assert outside_tools(ctx) == []
 
+    assert has_element?(view, "[data-testid=hub-server-head-resume]", "Resume")
     view |> element("[data-testid=hub-server-head-resume]") |> render_click()
     assert has_element?(view, "[data-testid=hub-server-health][data-health=reading]")
   end
