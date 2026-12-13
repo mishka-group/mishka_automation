@@ -119,8 +119,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server do
          do: {:ok, Map.put(numbers, :waiting, steps)}
   end
 
-  defp waiting(%{health: :unreachable, removed_at: nil} = server),
-    do: Numbers.server_steps(server.site_id, server.prefix)
+  defp waiting(%{health: :unreachable, removed_at: nil} = server) do
+    with {:ok, steps} <- Numbers.server_steps(server.site_id, [server.prefix]),
+         do: {:ok, Map.get(steps, server.prefix)}
+  end
 
   defp waiting(_server), do: {:ok, nil}
 

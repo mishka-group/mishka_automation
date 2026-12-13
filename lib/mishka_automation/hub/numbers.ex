@@ -264,34 +264,48 @@ defmodule MishkaAutomation.Hub.Numbers do
   end
 
   @doc """
-  The steps of `site_id`'s workflows (archived ones left out) that call a tool of the outside
-  server whose prefix is `prefix` (`outside:<prefix>:<tool>`), and how many workflows hold them:
-  what stops while the server does not answer. One read of the workflows whose tools name the
-  server, their drafts counted in memory (`MishkaAutomation.Tools.Use.tool_of/1`); none with no
-  site.
+  The steps of `site_id`'s workflows (archived ones left out) that call a tool of each outside
+  server whose prefix is in `prefixes` (`outside:<prefix>:<tool>`), and how many workflows hold
+  them: what fails while that server does not answer. `%{prefix => %{steps:, workflows:}}`, every
+  prefix asked answered. One read of the workflows whose tools name one of the servers, the
+  steps of each one's draft counted in memory (`MishkaAutomation.Tools.Use.tool_of/1`); nothing
+  with no site or no prefix.
   """
-  @spec server_steps(String.t() | nil, String.t()) ::
-          {:ok, %{steps: non_neg_integer(), workflows: non_neg_integer()}} | {:error, term()}
-  def server_steps(nil, _prefix), do: {:ok, %{steps: 0, workflows: 0}}
+  @spec server_steps(String.t() | nil, [String.t()]) ::
+          {:ok, %{String.t() => %{steps: non_neg_integer(), workflows: non_neg_integer()}}}
+          | {:error, term()}
+  def server_steps(nil, _prefixes), do: {:ok, %{}}
+  def server_steps(_site_id, []), do: {:ok, %{}}
 
-  def server_steps(site_id, prefix) when is_binary(prefix) do
-    start = "outside:" <> prefix <> ":"
+  def server_steps(site_id, prefixes) when is_list(prefixes) do
+    starts = Enum.map(prefixes, &("outside:" <> &1 <> ":"))
 
     Workflow
     |> Ash.Query.filter(
       state != :archived and
-        fragment("EXISTS (SELECT 1 FROM unnest(?) AS t WHERE starts_with(t, ?))", tools, ^start)
+        fragment(
+          "EXISTS (SELECT 1 FROM unnest(?) AS t, unnest(?::text[]) AS s WHERE starts_with(t, s))",
+          tools,
+          ^starts
+        )
     )
     |> Ash.Query.select([:id, :draft])
     |> Ash.read(tenant: site_id, authorize?: false)
     |> case do
       {:ok, workflows} ->
-        steps = Enum.map(workflows, &server_steps_of(&1.draft, start))
-        {:ok, %{steps: Enum.sum(steps), workflows: Enum.count(steps, &(&1 > 0))}}
+        {:ok,
+         Map.new(Enum.zip(prefixes, starts), fn {prefix, start} ->
+           {prefix, steps_of(workflows, start)}
+         end)}
 
       {:error, error} ->
         {:error, error}
     end
+  end
+
+  defp steps_of(workflows, start) do
+    steps = Enum.map(workflows, &server_steps_of(&1.draft, start))
+    %{steps: Enum.sum(steps), workflows: Enum.count(steps, &(&1 > 0))}
   end
 
   defp server_steps_of(%{"steps" => steps}, start) when is_list(steps),

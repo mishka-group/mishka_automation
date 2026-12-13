@@ -47,7 +47,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
   alias MishkaAutomation.{HubCall, HubServer, HubSignIn}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomationWeb.{Components, Routes}
-  alias MishkaAutomationWeb.Hub.ServerCells
+  alias MishkaAutomationWeb.Hub.{Sections, ServerCells}
   alias Phoenix.LiveView.JS
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
@@ -188,7 +188,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
           {banner_text(@server)}
           <span :if={@waiting} data-testid="hub-server-waiting" data-steps={@waiting.steps}>
-            {waiting_text(@waiting)}
+            {Sections.waiting_text(@waiting)}
           </span>
         </div>
       </div>
@@ -210,16 +210,6 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
     do: waiting
 
   defp waiting(_unread), do: nil
-
-  defp waiting_text(%{steps: 0}), do: gettext("No workflow step uses its tools.")
-
-  defp waiting_text(%{steps: steps, workflows: workflows}),
-    do:
-      gettext(
-        ".input {$count :number}\n.match $count\none {{1 step of {$workflows} workflow calls its tools and fails until it answers.}}\n* {{{$count} steps of {$workflows} workflows call its tools and fail until it answers.}}",
-        count: steps,
-        workflows: workflows
-      )
 
   defp banner_class(:slow), do: "border-[#f0e1b8] bg-[#fffdf6]"
   defp banner_class(_unreachable), do: "border-[#f0d5dc] bg-[#fdf4f6]"

@@ -129,12 +129,22 @@ defmodule MishkaAutomation.Hub.PageNumbersTest do
 
       create_workflow!(%{project_id: ctx.project.id, draft: draft(~w(workflows.read))}, opts(ctx))
 
-      {{:ok, steps}, queries} = queries(fn -> Numbers.server_steps(ctx.site.id, "crm") end)
-      assert steps == %{steps: 3, workflows: 2}
+      {{:ok, steps}, queries} =
+        queries(fn -> Numbers.server_steps(ctx.site.id, ~w(crm shop mail)) end)
+
+      assert steps == %{
+               "crm" => %{steps: 3, workflows: 2},
+               "shop" => %{steps: 1, workflows: 1},
+               "mail" => %{steps: 0, workflows: 0}
+             }
+
       assert length(queries) == 1
 
-      assert {:ok, %{steps: 0, workflows: 0}} = Numbers.server_steps(ctx.other.id, "crm")
-      assert {:ok, %{steps: 1, workflows: 1}} = Numbers.server_steps(ctx.site.id, "shop")
+      assert {:ok, %{"crm" => %{steps: 0, workflows: 0}}} =
+               Numbers.server_steps(ctx.other.id, ["crm"])
+
+      assert {{:ok, %{}}, []} = queries(fn -> Numbers.server_steps(nil, ["crm"]) end)
+      assert {{:ok, %{}}, []} = queries(fn -> Numbers.server_steps(ctx.site.id, []) end)
     end
   end
 

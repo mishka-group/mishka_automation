@@ -637,7 +637,11 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## A server that does not answer
 
-  @doc "The rose banner of each outside server that does not answer: Open the server, Try again now."
+  @doc """
+  The rose banner of each outside server that does not answer: how many tools are off the hub
+  with it and how many workflow steps call them (`waiting`,
+  `MishkaAutomation.Hub.Numbers.server_steps/2`), Open the server, Try again now.
+  """
   def down(assigns) do
     servers = (assigns.record.ok? && Map.get(assigns.record.result, :unreachable, [])) || []
     assigns = assign(assigns, :servers, Enum.take(servers, 3))
@@ -659,6 +663,13 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           </div>
           <div class="mt-[3px] text-[12.5px] font-medium leading-[1.55] text-[#5c5a54]">
             {down_text(server)}
+            <span
+              :if={is_map(server[:waiting])}
+              data-testid="hub-down-waiting"
+              data-steps={server.waiting.steps}
+            >
+              {waiting_text(server.waiting)}
+            </span>
           </div>
         </div>
         <.link
@@ -682,6 +693,18 @@ defmodule MishkaAutomationWeb.Hub.Sections do
     </div>
     """
   end
+
+  @doc "How many workflow steps call a server's tools while it does not answer, in words."
+  @spec waiting_text(%{steps: non_neg_integer(), workflows: non_neg_integer()}) :: String.t()
+  def waiting_text(%{steps: 0}), do: gettext("No workflow step uses its tools.")
+
+  def waiting_text(%{steps: steps, workflows: workflows}),
+    do:
+      gettext(
+        ".input {$count :number}\n.match $count\none {{1 step of {$workflows} workflow calls its tools and fails until it answers.}}\n* {{{$count} steps of {$workflows} workflows call its tools and fail until it answers.}}",
+        count: steps,
+        workflows: workflows
+      )
 
   defp down_text(%{since: %DateTime{} = since} = server) do
     gettext(

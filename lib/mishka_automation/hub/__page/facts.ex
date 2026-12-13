@@ -138,21 +138,30 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          clients: clients,
          outside: outside,
          per_person: Enum.count(servers, &Servers.per_person?(&1.auth)),
-         unreachable: unreachable(servers),
+         unreachable: unreachable(servers, site_id),
          site_id: site_id
        }}
     end
   end
 
-  # The outside servers that do not answer, for the banner: who, since when, and how many tools
-  # are off the hub with it.
-  defp unreachable(servers) do
-    for %{health: :unreachable} = server <- servers do
+  # The outside servers that do not answer, for the banner: who, since when, how many tools are
+  # off the hub with it and how many workflow steps call them (one read, only when one is down).
+  defp unreachable(servers, site_id) do
+    down = Enum.filter(servers, &(&1.health == :unreachable))
+
+    waiting =
+      case Numbers.server_steps(site_id, Enum.map(down, & &1.prefix)) do
+        {:ok, waiting} -> waiting
+        {:error, _error} -> %{}
+      end
+
+    for server <- down do
       %{
         id: server.id,
         name: server.name,
         since: server.down_since,
-        tools: length(server.tools || [])
+        tools: length(server.tools || []),
+        waiting: Map.get(waiting, server.prefix)
       }
     end
   end

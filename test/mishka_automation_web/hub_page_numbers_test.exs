@@ -94,7 +94,8 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
     assert has_element?(view, "[data-testid=hub-client-number-sees]", "it cannot connect now")
   end
 
-  test "an unreachable server's banner counts the workflow steps that call its tools", ctx do
+  test "an unreachable server's banners, on its page and the hub's, count the steps that call it",
+       ctx do
     project =
       MishkaAutomation.Test.Factory.create_project!(%{name: "Ops"},
         actor: ctx.master,
@@ -136,6 +137,15 @@ defmodule MishkaAutomationWeb.HubPageNumbersTest do
     for conn <- [ctx.site_admin_conn, ctx.master_conn] do
       {:ok, view, _html} = open_hub(conn, :server, down)
       assert has_element?(view, "[data-testid=hub-server-waiting][data-steps='1']")
+
+      {:ok, hub, _html} = open_hub(conn, :hub)
+      render_async(hub)
+
+      assert has_element?(
+               hub,
+               "[data-testid=hub-down-banner] [data-testid=hub-down-waiting][data-steps='1']",
+               "calls its tools and fails until it answers"
+             )
     end
   end
 end
