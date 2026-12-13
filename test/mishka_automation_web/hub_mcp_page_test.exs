@@ -1,0 +1,287 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubMcpPageTest do
+  @moduledoc """
+  One MCP's page (#188, stage 5): a built-in MCP opens read only; a made one shows its tools and
+  what a chosen person gets of them, its list of people (put on and taken off with Undo), its keys
+  (a new one made here, shown once with each agent's setup), its calls and how to connect. Another
+  site's MCP and an unknown key read as not here; a master opens any site's.
+  """
+  use MishkaAutomation.Test.HubPageCase
+
+  require Ash.Query
+
+  alias MishkaAutomation.Hub.{Call, Caller}
+  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
+  alias MishkaAutomation.Test.Hub
+  alias MishkaCmsCore.Accounts.AdminSite
+
+  @tool "workflows.read"
+
+  defp mcp!(ctx, attrs) do
+    {actor, attrs} = Keyword.pop(attrs, :actor, ctx.site_admin)
+
+    Hub.hub_mcp!(
+      [key: "shop", name: "Shop helper", tools: [@tool]] ++
+        attrs ++ [actor: actor, tenant: ctx.site.id]
+    )
+  end
+
+  defp person!(ctx, permissions \\ ["admin:dashboard:automation:hub:keys"]),
+    do: create_user_with_permissions!(permissions, site_id: ctx.site.id)
+
+  defp caller(client, user) do
+    {:ok, caller} =
+      Caller.builder(%{
+        user: user,
+        site_id: client.site_id,
+        client_id: client.id,
+        client_name: client.name,
+        group: client.group,
+        read_only: client.read_only
+      })
+
+    caller
+  end
+
+  describe "a built-in MCP" do
+    test "opens read only, with its tools and how to connect, for a master and a site admin",
+         ctx do
+      for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+        {:ok, view, _html} = open_hub(conn, :mcp, "read")
+
+        assert has_element?(view, "h1", "Read only")
+        assert has_element?(view, "[data-testid=hub-mcp-banner][data-tone=built_in]", "Built in")
+        assert has_element?(view, "[data-testid=hub-mcp-tool]")
+        assert has_element?(view, "[data-testid=hub-mcp-head-copy]")
+        assert has_element?(view, "[data-testid=hub-mcp-head-new_key]")
+
+        for press <- ~w(edit pause remove) do
+          refute has_element?(view, "[data-testid=hub-mcp-head-#{press}]")
+        end
+      end
+    end
+
+    test "an unknown key and another site's MCP read as not here", ctx do
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      Hub.hub_mcp!(
+        key: "far",
+        tools: [@tool],
+        site_id: other.id,
+        actor: ctx.master,
+        tenant: other.id
+      )
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "nothing_here")
+      assert has_element?(view, "[data-testid=hub-mcp-not-here]")
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "far")
+      assert has_element?(view, "[data-testid=hub-mcp-not-here]")
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, "far", site: other.id)
+      refute has_element?(view, "[data-testid=hub-mcp-not-here]")
+      assert has_element?(view, "[data-testid=hub-mcp-site]")
+    end
+  end
+
+  describe "a made MCP" do
+    test "its page counts its tools, keys and calls, and lists its tools", ctx do
+      mcp = mcp!(ctx, [])
+      hub_key!(ctx, name: "on-shop", group: mcp.key)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+
+      assert has_element?(view, "h1", "Shop helper")
+      assert has_element?(view, "[data-testid=hub-mcp-number-tools]", "1")
+      assert has_element?(view, "[data-testid=hub-mcp-number-keys]", "1")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-mcp-tool][data-tool='#{@tool}'][data-here=true]"
+             )
+
+      assert has_element?(view, "[data-testid=hub-mcp-state][data-state=on]")
+    end
+
+    test "Edit changes its name and tools, never its address", ctx do
+      mcp = mcp!(ctx, [])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+
+      view |> element("[data-testid=hub-mcp-head-edit]") |> render_click()
+      render_async(view)
+      refute has_element?(view, "[id^=hub-mcp-form] input[name='form[key]']")
+
+      view
+      |> form("[id^=hub-mcp-form] form")
+      |> render_submit(%{"form" => %{"name" => "Orders helper"}})
+
+      assert has_element?(view, "h1", "Orders helper")
+
+      assert %HubMcp{key: "shop", name: "Orders helper"} =
+               Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "Pause shows the paused banner and Turn on, and Remove goes back to the hub", ctx do
+      mcp = mcp!(ctx, [])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+
+      view |> element("[data-testid=hub-mcp-head-pause]") |> render_click()
+      assert has_element?(view, "[data-testid=hub-mcp-state][data-state=paused]")
+      assert has_element?(view, "[data-testid=hub-mcp-head-resume]")
+
+      view |> element("[data-testid=hub-mcp-head-remove]") |> render_click()
+      render_submit(view, "question_confirm", %{"reason" => "Not needed"})
+      {to, _flash} = assert_redirect(view)
+      assert to =~ "/automation/hub"
+      assert {:error, _gone} = Ash.get(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "What I get: a person who may not use it gets nothing, one who may gets the tool", ctx do
+      mcp = mcp!(ctx, access: :people)
+      listed = person!(ctx)
+      Hub.hub_mcp_person!(mcp, listed, actor: ctx.site_admin)
+      hub_key!(ctx, name: "listed-key", group: mcp.key, user_id: listed.id)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp)
+      assert has_element?(view, "[data-testid=hub-mcp-gets-person][data-user='#{listed.id}']")
+
+      view
+      |> element("[data-testid=hub-mcp-gets-person][data-user='#{listed.id}']")
+      |> render_click()
+
+      render_async(view)
+      assert has_element?(view, "[data-testid=hub-mcp-got][data-tool='#{@tool}']")
+    end
+  end
+
+  describe "its people" do
+    test "Add people lists this site's people only and puts one on the list; Take off has Undo",
+         ctx do
+      mcp = mcp!(ctx, access: :people)
+      here = person!(ctx)
+      other = create_site!()
+
+      far =
+        create_user_with_permissions!(["admin:dashboard:automation:hub:keys"], site_id: other.id)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "people")
+      assert has_element?(view, "[data-testid=hub-mcp-people-empty]")
+
+      view |> element("[data-testid=hub-mcp-people-add]") |> render_click()
+      render_async(view)
+
+      picker = "[id^=search-select-hub-mcp-person-form][id$=-user_id]"
+
+      search =
+        &render_hook(element(view, picker), "relation_search", %{
+          "filter" => "user_id",
+          "value" => &1
+        })
+
+      search.(to_string(far.email))
+      refute has_element?(view, picker, to_string(far.email))
+      search.(to_string(here.email))
+      assert has_element?(view, picker, to_string(here.email))
+
+      view
+      |> element(picker)
+      |> render_hook("relation_select", %{
+        "filter" => "user_id",
+        "id" => here.id,
+        "label" => to_string(here.email)
+      })
+
+      view |> form("[id^=hub-mcp-person-form] form") |> render_submit(%{})
+      render_async(view)
+
+      assert [%HubMcpPerson{user_id: user_id} = listed] =
+               Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false)
+
+      assert user_id == here.id
+      assert has_element?(view, "[data-testid=hub-mcp-person]")
+
+      view |> element("[data-testid=hub-mcp-person-off]") |> render_click()
+      assert Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false) == []
+
+      send(view.pid, {:toast_undo, {:hub_mcp_person_back, listed.user_id}})
+      render(view)
+      assert [%HubMcpPerson{}] = Ash.read!(HubMcpPerson, tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "an MCP for staff shows who uses it instead of a list", ctx do
+      mcp = mcp!(ctx, [])
+      hub_key!(ctx, name: "on-shop", group: mcp.key)
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "people")
+      refute has_element?(view, "[data-testid=hub-mcp-people-add]")
+      render_async(view)
+      assert has_element?(view, "[data-testid=hub-mcp-user]")
+    end
+  end
+
+  describe "its keys and calls" do
+    test "New key here makes a key on this MCP, shown once with each agent's setup", ctx do
+      mcp = mcp!(ctx, [])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "keys")
+
+      view |> element("[data-testid=hub-mcp-new-key]") |> render_click()
+      render_async(view)
+
+      view
+      |> form("[id^=hub-key-form] form")
+      |> render_submit(%{"form" => %{"name" => "shop-ci", "calls_a_minute" => "60"}})
+
+      render_async(view)
+      assert has_element?(view, "[data-testid=hub-key-token]")
+
+      assert has_element?(
+               view,
+               "#hub-key-drawer [data-testid=hub-connect-text]",
+               "/mcp/shop"
+             )
+
+      assert %HubClient{group: "shop"} =
+               Ash.read_one!(HubClient |> Ash.Query.filter(name == "shop-ci"),
+                 tenant: ctx.site.id,
+                 authorize?: false
+               )
+
+      view |> element("[data-testid=hub-key-done]") |> render_click()
+      refute has_element?(view, "[data-testid=hub-key-token]")
+    end
+
+    test "Calls lists this MCP's calls only", ctx do
+      mcp = mcp!(ctx, [])
+      key = hub_key!(ctx, name: "on-shop", group: mcp.key)
+      Call.run(caller(key, ctx.site_admin), "nothing:here:at_all", %{})
+      Call.run(caller(ctx.key, ctx.site_admin), "elsewhere:tool:read", %{})
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "calls")
+      assert has_element?(view, "[data-testid=hub-call-row]", "nothing:here:at_all")
+      refute has_element?(view, "[data-testid=hub-call-row]", "elsewhere:tool:read")
+    end
+
+    test "Connect shows this MCP's address and its setup for the chosen agent", ctx do
+      mcp = mcp!(ctx, [])
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, mcp, tab: "connect")
+
+      assert has_element?(view, "[data-testid=hub-mcp-connect-row]", "http://localhost/mcp/shop")
+
+      assert has_element?(
+               view,
+               "[data-testid=hub-connect-text]",
+               "claude mcp add --transport http mishka-shop http://localhost/mcp/shop"
+             )
+
+      view |> element("[data-testid=hub-connect-agent-cursor]") |> render_click()
+      assert has_element?(view, "[data-testid=hub-connect][data-agent=cursor]")
+    end
+  end
+end

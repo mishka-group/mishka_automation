@@ -28,7 +28,8 @@ defmodule MishkaAutomation.HubMcpPerson do
     domain: MishkaAutomation,
     data_layer: AshPostgres.DataLayer,
     authorizers: [Ash.Policy.Authorizer],
-    notifiers: [Ash.Notifier.PubSub]
+    notifiers: [Ash.Notifier.PubSub],
+    fragments: [MishkaAutomation.Resources.Fragments.HubMcpPersonAdmin]
 
   alias MishkaAutomation.Resources.Validations.HubMcpPersonOnSite
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
@@ -55,6 +56,7 @@ defmodule MishkaAutomation.HubMcpPerson do
     end
 
     custom_indexes do
+      index [:mcp_id], all_tenants?: true
       index [:user_id], all_tenants?: true
       index [:added_by_id], where: "added_by_id IS NOT NULL", all_tenants?: true
     end
@@ -67,7 +69,7 @@ defmodule MishkaAutomation.HubMcpPerson do
       description "Puts a person of the site on an MCP's list."
       accept [:mcp_id, :user_id]
       validate {TenantContext, require_master: false}
-      validate HubMcpPersonOnSite
+      validate HubMcpPersonOnSite, before_action?: true
       change relate_actor(:added_by, allow_nil?: true)
     end
 
@@ -77,7 +79,7 @@ defmodule MishkaAutomation.HubMcpPerson do
       validate present(:site_id)
       validate {TenantContext, require_master: true}
       change TenantFromSite
-      validate HubMcpPersonOnSite
+      validate HubMcpPersonOnSite, before_action?: true
       change relate_actor(:added_by, allow_nil?: true)
     end
 

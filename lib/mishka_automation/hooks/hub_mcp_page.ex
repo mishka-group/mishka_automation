@@ -1,0 +1,170 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hooks.HubMcpPage do
+  @moduledoc """
+  One MCP's own parts (`automation.hub.mcp`, `MishkaAutomation.Events.hub_mcp_page/0`, #188),
+  registered on `"dashboard:page_parts"` like any extension's, so an extension adds a tab or a
+  button to the page the same way. Each is given the MCP as `record` (a
+  `MishkaAutomation.Hub.Page.McpPage` map, built in or made) and
+  `%{actor:, site_id:, record:, origin:, registration?:}` as its context.
+
+    * `:tab`: `tools` (10, its tools, and "What I get" for one person), `people` (20: the people
+      on its list, with Add people and Take off the list, for an MCP of listed people; else who
+      has a key or a sign-in on it), `keys` (30, "Keys and sign-ins", with New key and End it),
+      `calls` (40) and `connect` (50, its address and each agent's setup,
+      `MishkaAutomationWeb.Hub.Connect`);
+    * `:header_action`: `copy` (5, copied in the browser: the page draws it with
+      `MishkaCmsCoreWeb.Live.Admin.LivePage.copy/2`), `edit` (10), `pause` (20) or `resume` (20), `remove` (30),
+      each for the hub's manage area on a made MCP only (a built-in MCP is read only), and
+      `new_key` (40, the hub's keys area, while it is on).
+  """
+
+  use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  alias MishkaAutomationWeb.Hub.{Actions, McpTabs}
+
+  @page MishkaAutomation.Events.hub_mcp_page()
+  @keys [
+    "admin:dashboard:automation:hub:keys",
+    "admin:dashboard:automation:hub:manage",
+    "admin:api:automation:hub:keys",
+    "admin:api:automation:hub:manage"
+  ]
+  @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+
+  @impl true
+  def call(%{page: @page, kind: :tab, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ tabs()}}
+
+  def call(%{page: @page, kind: :header_action, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ actions()}}
+
+  def call(data), do: {:reply, data}
+
+  @doc "One MCP's own tabs."
+  @spec tabs() :: [map()]
+  def tabs do
+    [
+      %{
+        key: "tools",
+        label: gettext_noop("Tools"),
+        order: 10,
+        count: {__MODULE__, :tools_count},
+        component: MishkaAutomationWeb.Hub.McpTools
+      },
+      %{
+        key: "people",
+        label: gettext_noop("People"),
+        order: 20,
+        count: {__MODULE__, :people_count},
+        render: {McpTabs, :people}
+      },
+      %{
+        key: "keys",
+        label: gettext_noop("Keys and sign-ins"),
+        order: 30,
+        count: {__MODULE__, :keys_count},
+        render: {McpTabs, :keys}
+      },
+      %{key: "calls", label: gettext_noop("Calls"), order: 40, render: {McpTabs, :calls}},
+      %{key: "connect", label: gettext_noop("Connect"), order: 50, render: {McpTabs, :connect}}
+    ]
+  end
+
+  @doc "One MCP's own buttons in its head."
+  @spec actions() :: [map()]
+  def actions do
+    [
+      %{
+        key: "copy",
+        label: gettext_noop("Copy the address"),
+        order: 5,
+        icon: "copy"
+      },
+      %{
+        key: "edit",
+        label: gettext_noop("Edit"),
+        order: 10,
+        icon: "edit",
+        permissions: @manage,
+        shown?: {__MODULE__, :made?},
+        handle: {Actions, :edit_mcp}
+      },
+      %{
+        key: "pause",
+        label: gettext_noop("Pause"),
+        order: 20,
+        icon: "pause",
+        permissions: @manage,
+        shown?: {__MODULE__, :on?},
+        handle: {Actions, :pause_mcp}
+      },
+      %{
+        key: "resume",
+        label: gettext_noop("Turn on"),
+        order: 20,
+        icon: "play",
+        permissions: @manage,
+        shown?: {__MODULE__, :paused?},
+        handle: {Actions, :resume_mcp}
+      },
+      %{
+        key: "remove",
+        label: gettext_noop("Remove"),
+        order: 30,
+        icon: "trash",
+        tone: :danger,
+        permissions: @manage,
+        shown?: {__MODULE__, :made?},
+        handle: {Actions, :ask_remove_mcp}
+      },
+      %{
+        key: "new_key",
+        label: gettext_noop("New key"),
+        order: 40,
+        icon: "lock",
+        permissions: @keys,
+        shown?: {__MODULE__, :usable?},
+        handle: {Actions, :new_mcp_key}
+      }
+    ]
+  end
+
+  @doc "The count on the Tools tab: every tool the MCP holds."
+  @spec tools_count(map()) :: non_neg_integer()
+  def tools_count(%{tools: tools}), do: length(tools)
+
+  @doc "The count on the People tab: the people on its list, else the people on its keys."
+  @spec people_count(map()) :: non_neg_integer() | nil
+  def people_count(%{access: :people, listed: listed}) when is_integer(listed), do: listed
+  def people_count(%{numbers: %{people: people}}), do: people
+  def people_count(_view), do: nil
+
+  @doc "The count on the Keys and sign-ins tab: its live keys and sign-ins."
+  @spec keys_count(map()) :: non_neg_integer() | nil
+  def keys_count(%{numbers: %{keys: keys}}), do: keys
+  def keys_count(_view), do: nil
+
+  @doc "Whether the page's MCP was made on a site: only such an MCP is changed here."
+  @spec made?(map()) :: boolean()
+  def made?(%{record: %{built_in?: false}}), do: true
+  def made?(_context), do: false
+
+  @doc "Whether the page's MCP is a made one that is on."
+  @spec on?(map()) :: boolean()
+  def on?(%{record: %{built_in?: false, paused?: false}}), do: true
+  def on?(_context), do: false
+
+  @doc "Whether the page's MCP is a made one that is paused."
+  @spec paused?(map()) :: boolean()
+  def paused?(%{record: %{built_in?: false, paused?: true}}), do: true
+  def paused?(_context), do: false
+
+  @doc "Whether a key can be made on the page's MCP: it is on, and on one site."
+  @spec usable?(map()) :: boolean()
+  def usable?(%{record: %{paused?: false, site_id: site_id}}) when is_binary(site_id), do: true
+  def usable?(_context), do: false
+end

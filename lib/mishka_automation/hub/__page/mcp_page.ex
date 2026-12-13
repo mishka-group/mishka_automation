@@ -1,0 +1,339 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomation.Hub.Page.McpPage do
+  @moduledoc """
+  What One MCP (`MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp`, #188, design board MCP)
+  shows of one MCP, built in or made on a site, as one map (`t:t/0`), so its tabs draw the two
+  kinds the same way.
+
+  `read/3` finds the MCP of a key for a reader: a group in code by its key (no query), else the
+  MCP the reader's site made (one read, by its unique key), or for a master on All sites the
+  MCP of that key on the site `site` names (any site's when none is named), then its count of
+  listed people in that site's tenant (a second read; an aggregate over a bypassed read has no
+  tenant to count in). Another site's MCP,
+  or a key nobody declared, is `{:error, :not_found}`.
+
+  Its `tools` are the MCP's own: a made MCP's picks by name, each resolved against what the site
+  offers now (`MishkaAutomation.Hub.Catalog.library/1`, one read of the outside servers); a pick
+  no extension or server offers any more is kept with `here?: false`. A built-in MCP holds the
+  tools in code its group holds (`MishkaAutomation.Hub.Group.holds?/2`), as the hub page's card
+  counts them. `numbers` are `MishkaAutomation.Hub.Numbers.by_group/3`'s for its key (two reads;
+  zeros on All sites).
+  """
+
+  require Ash.Query
+
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group, Numbers}
+  alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
+  alias MishkaAutomation.Settings.StandIns
+  alias MishkaCmsCore.Accounts.User
+
+  @typedoc "One tool of the MCP, as its Tools tab draws it."
+  @type tool :: %{
+          name: String.t(),
+          summary: String.t() | nil,
+          source: String.t() | nil,
+          risk: atom() | nil,
+          needs: [String.t()],
+          default: atom(),
+          here?: boolean()
+        }
+
+  @typedoc "One MCP as its page draws it."
+  @type t :: %{
+          key: String.t(),
+          path: String.t(),
+          name: String.t(),
+          summary: String.t() | nil,
+          built_in?: boolean(),
+          group: Group.t(),
+          record: HubMcp.t() | nil,
+          site_id: String.t() | nil,
+          access: atom(),
+          reads_only: boolean(),
+          paused?: boolean(),
+          tools: [tool()],
+          listed: non_neg_integer() | nil,
+          numbers: Numbers.group_numbers()
+        }
+
+  @doc """
+  The MCP of `key` for `user` (see the moduledoc); `site` is the site a master on All sites asked
+  for (`?site=`), ignored for anyone else.
+  """
+  @spec read(map(), String.t(), String.t() | nil) :: {:ok, t()} | {:error, :not_found}
+  def read(user, key, site \\ nil) when is_binary(key) do
+    case Catalog.group(key) do
+      %Group{} = group -> {:ok, built_in(group, user.site_id)}
+      nil -> made(user, key, site)
+    end
+  end
+
+  defp built_in(group, site_id) do
+    tools =
+      for tool <- Catalog.tools(), Group.holds?(group, tool) do
+        %{
+          name: tool.name,
+          summary: tool.summary,
+          source: tool.source,
+          risk: tool.risk,
+          needs: tool.needs,
+          default: tool.default,
+          here?: true
+        }
+      end
+
+    view(%{
+      key: group.key,
+      path: Group.address(group),
+      name: words(group.label),
+      summary: group.summary && words(group.summary),
+      built_in?: true,
+      group: group,
+      record: nil,
+      site_id: site_id,
+      access: (group.open_to == :site_user && :everyone) || :staff,
+      reads_only: group.reads_only,
+      paused?: false,
+      tools: tools,
+      listed: nil
+    })
+  end
+
+  defp made(user, key, site) do
+    case read_made(user, key, site) do
+      {:ok, %HubMcp{} = mcp} ->
+        offered = Map.new(Catalog.library(mcp.site_id), &{&1.name, &1})
+
+        {:ok,
+         view(%{
+           key: mcp.key,
+           path: mcp.key,
+           name: mcp.name,
+           summary: mcp.summary,
+           built_in?: false,
+           group: Catalog.group(mcp.site_id, mcp.key),
+           record: mcp,
+           site_id: mcp.site_id,
+           access: mcp.access,
+           reads_only: mcp.reads_only,
+           paused?: not is_nil(mcp.paused_at),
+           tools: Enum.map(mcp.tools, &picked(&1, offered)),
+           listed: mcp.listed
+         })}
+
+      _not_here ->
+        {:error, :not_found}
+    end
+  end
+
+  defp read_made(%{site_id: nil} = user, key, site) do
+    read =
+      HubMcp
+      |> Ash.Query.for_read(:master_get, %{}, actor: user)
+      |> Ash.Query.filter(key == ^key)
+      |> on_site(site)
+      |> Ash.Query.sort(inserted_at: :asc)
+      |> Ash.Query.load([:made_by, :site])
+      |> Ash.Query.limit(1)
+      |> Ash.read_one()
+
+    with {:ok, %HubMcp{} = mcp} <- read do
+      Ash.load(mcp, :listed, actor: user, tenant: mcp.site_id)
+    end
+  end
+
+  defp read_made(user, key, _site) do
+    HubMcp
+    |> Ash.Query.for_read(:read, %{}, actor: user, tenant: user.site_id)
+    |> Ash.Query.filter(key == ^key)
+    |> Ash.Query.load([:listed, :made_by])
+    |> Ash.read_one()
+  end
+
+  defp on_site(query, site) when is_binary(site) and byte_size(site) == 36,
+    do: Ash.Query.filter(query, site_id == ^site)
+
+  defp on_site(query, _site), do: query
+
+  defp picked(name, offered) do
+    case Map.get(offered, name) do
+      nil ->
+        %{
+          name: name,
+          summary: nil,
+          source: nil,
+          risk: nil,
+          needs: [],
+          default: :ask,
+          here?: false
+        }
+
+      tool ->
+        %{
+          name: name,
+          summary: tool.summary,
+          source: tool.source,
+          risk: tool.risk,
+          needs: tool.needs || [],
+          default: tool.default,
+          here?: true
+        }
+    end
+  end
+
+  defp view(%{} = fields) do
+    {:ok, numbers} = Numbers.by_group(fields.site_id, [fields.key])
+    Map.put(fields, :numbers, Map.fetch!(numbers, fields.key))
+  end
+
+  defp words(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
+
+  @doc "How many of `view`'s tools no extension or outside server offers on its site now."
+  @spec gone(t()) :: non_neg_integer()
+  def gone(%{tools: tools}), do: Enum.count(tools, &(not &1.here?))
+
+  @doc "How many of `view`'s tools only read, and how many change something, of those here now."
+  @spec risks(t()) :: %{reads: non_neg_integer(), changes: non_neg_integer()}
+  def risks(%{tools: tools}) do
+    here = Enum.filter(tools, & &1.here?)
+    reads = Enum.count(here, &(&1.risk == :read))
+    %{reads: reads, changes: length(here) - reads}
+  end
+
+  @typedoc """
+  Whether one person gets one tool on the MCP: `gets` is `:yes`, `:asks` (in their list, a person
+  answers a card first) or `:no`, and `why` the reason: `:held` (its permission is held), `:asks`,
+  `:not_here` (nothing offers it on the site now), `:off` (the site turned it off or set it to
+  Never), `:may_not_use` (the person may not use this MCP at all), `:reads_only` (the MCP only
+  reads), `:staff_only` (it is for staff and they are not) or `{:needs, names}`.
+  """
+  @type got :: %{name: String.t(), gets: :yes | :asks | :no, why: atom() | {:needs, [String.t()]}}
+
+  @doc """
+  The people "What I get" offers on `view`: those on its list for an MCP of listed people, else
+  the people on its live keys and sign-ins, at most `limit`, by email. One read, none on All sites.
+  """
+  @spec people(t(), pos_integer()) :: [User.t()]
+  def people(view, limit \\ 8)
+  def people(%{site_id: nil}, _limit), do: []
+
+  def people(%{access: :people, record: %HubMcp{id: id}, site_id: site_id}, limit) do
+    HubMcpPerson
+    |> Ash.Query.filter(mcp_id == ^id)
+    |> Ash.Query.load(:user)
+    |> Ash.Query.limit(limit)
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.map(& &1.user)
+    |> Enum.reject(&is_nil/1)
+    |> Enum.sort_by(&to_string(&1.email))
+  end
+
+  def people(view, limit), do: view |> users() |> Enum.map(& &1.user) |> Enum.take(limit)
+
+  @doc """
+  Who has a live key or sign-in on `view` (not revoked, not ended), each once with how many they
+  hold and when one was last used, by email: one read of the live clients with their people,
+  none on All sites.
+  """
+  @spec users(t()) :: [
+          %{user: User.t(), keys: pos_integer(), last_used_at: DateTime.t() | nil}
+        ]
+  def users(%{site_id: nil}), do: []
+
+  def users(%{key: key, site_id: site_id}) do
+    now = DateTime.utc_now()
+
+    HubClient
+    |> Ash.Query.filter(group == ^key and is_nil(revoked_at) and ends_at > ^now)
+    |> Ash.Query.load(:user)
+    |> Ash.read!(tenant: site_id, authorize?: false)
+    |> Enum.reject(&is_nil(&1.user))
+    |> Enum.group_by(& &1.user_id)
+    |> Enum.map(fn {_id, [first | _more] = clients} ->
+      used = clients |> Enum.map(& &1.last_used_at) |> Enum.reject(&is_nil/1)
+
+      %{
+        user: first.user,
+        keys: length(clients),
+        last_used_at: (used != [] && Enum.max(used, DateTime)) || nil
+      }
+    end)
+    |> Enum.sort_by(&to_string(&1.user.email))
+  end
+
+  @doc """
+  What `person` gets of each of `view`'s tools, as the hub works it out on a call of a key that
+  may change things (`t:got/0`): one read of the person's permissions, and the MCP's list once.
+  """
+  @spec what_gets(t(), User.t()) :: [got()]
+  def what_gets(%{site_id: site_id} = view, %User{} = person) when is_binary(site_id) do
+    person = Ash.load!(person, [permissions: [:name]], tenant: nil, authorize?: false)
+
+    {:ok, caller} =
+      Caller.builder(%{
+        user: person,
+        site_id: site_id,
+        group: view.key,
+        tool_group: view.group,
+        read_only: false
+      })
+
+    allowed? = is_struct(view.group, Group) and Auth.may_use?(caller, view.group)
+    got = (allowed? && MapSet.new(Catalog.for(caller, view.key), & &1.name)) || MapSet.new()
+
+    choices = %{
+      policies: StandIns.tool_policies(site_id),
+      off: StandIns.tools_off(site_id),
+      staff?: Caller.staff?(caller),
+      allowed?: allowed?,
+      person: person
+    }
+
+    Enum.map(view.tools, &got(&1, view, got, choices))
+  end
+
+  def what_gets(view, _person),
+    do: Enum.map(view.tools, &%{name: &1.name, gets: :no, why: :not_here})
+
+  defp got(tool, view, got, choices) do
+    cond do
+      MapSet.member?(got, tool.name) and
+          Map.get(choices.policies, tool.name, tool.default) == :ask ->
+        %{name: tool.name, gets: :asks, why: :asks}
+
+      MapSet.member?(got, tool.name) ->
+        %{name: tool.name, gets: :yes, why: :held}
+
+      true ->
+        %{name: tool.name, gets: :no, why: why_not(tool, view, choices)}
+    end
+  end
+
+  defp why_not(%{here?: false}, _view, _choices), do: :not_here
+  defp why_not(_tool, _view, %{allowed?: false}), do: :may_not_use
+
+  defp why_not(tool, view, choices) do
+    cond do
+      MapSet.member?(choices.off, tool.name) or Map.get(choices.policies, tool.name) == :never ->
+        :off
+
+      view.reads_only and tool.risk != :read ->
+        :reads_only
+
+      not choices.staff? ->
+        :staff_only
+
+      true ->
+        {:needs, missing(tool.needs, choices.person)}
+    end
+  end
+
+  defp missing(needs, person) do
+    Enum.reject(needs, fn need ->
+      MishkaCmsCore.Accounts.Checks.AccessPermissions.match?(person, %{}, permissions: [need])
+    end)
+  end
+end
