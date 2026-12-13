@@ -33,6 +33,7 @@ defmodule MishkaAutomation.Hub.Settings do
   @keys "automation.hub.site_user_keys"
   @days "automation.hub.site_user_days"
   @shipped %{site_user_keys: 3, site_user_days: 90}
+  @longest_days 180
 
   @typedoc "A site's hub settings, as `get/1` reads them."
   @type t :: %{
@@ -97,10 +98,13 @@ defmodule MishkaAutomation.Hub.Settings do
   def site_user_keys(site_id),
     do: positive(Settings.get(@keys, nil, site_id), @shipped.site_user_keys)
 
-  @doc "The longest life, in days, of a site user's key on `site_id` (90 unless set)."
+  @doc """
+  The longest life, in days, of a site user's key on `site_id`: 90 unless set, and never more than
+  180, the longest any key lives (`MishkaAutomation.HubClient`).
+  """
   @spec site_user_days(String.t() | nil) :: pos_integer()
   def site_user_days(site_id),
-    do: positive(Settings.get(@days, nil, site_id), @shipped.site_user_days)
+    do: min(positive(Settings.get(@days, nil, site_id), @shipped.site_user_days), @longest_days)
 
   @doc "Whether a site user of `site_id` may use the group `group`: the switch and the group's own."
   @spec open_to_site_users?(String.t() | nil, Group.t() | String.t()) :: boolean()

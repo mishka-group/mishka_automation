@@ -221,12 +221,11 @@ defmodule MishkaAutomation.HubClient do
 
       argument :ends_in_days, :integer,
         default: 90,
-        constraints: [min: 1, max: 180],
-        description: "Days until the key ends: 90 unless given, at most what the site allows."
+        description:
+          "Days until the key ends: 90 unless given, from 1 to what the site allows (`HubOwnKey`)."
 
       validate {TenantContext, require_master: false}
       validate HubOnSite
-      validate HubGroup
       validate HubOwnKey
       change set_attribute(:kind, :key)
       change set_attribute(:read_only, true)

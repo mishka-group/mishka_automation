@@ -11,10 +11,14 @@ defmodule MishkaAutomation.Resources.Validations.HubOwnKey do
       who is staff (`MishkaAutomation.Hub.Caller.staff?/1`) may use any group open to site users,
       as on every call (`MishkaAutomation.Hub.Auth.may_use?/2`);
     * a person of this site, or a master;
-    * fewer live keys of their own than the site allows (3 unless set), counted in one query;
-    * a life of no more days than the site allows (90 unless set).
+    * a life of 1 day to as many days as the site allows (90 unless set,
+      `MishkaAutomation.Hub.Settings.site_user_days/1`); the action's argument has no bounds of
+      its own, so the sentence names the site's limit;
+    * fewer live keys of their own than the site allows (3 unless set), counted in one query once
+      the group and the days pass.
 
-  Each refusal is one sentence under its field.
+  Each refusal is one sentence under its field, `:group` or `:ends_in_days`; a wrong group and
+  wrong days are both refused at once.
   """
 
   use Ash.Resource.Validation
@@ -33,9 +37,11 @@ defmodule MishkaAutomation.Resources.Validations.HubOwnKey do
     days = Ash.Changeset.get_argument(changeset, :ends_in_days) || 90
 
     with :ok <- of_site(actor, site_id),
-         :ok <- group_open(actor, site_id, group),
-         :ok <- days_allowed(site_id, days) do
+         [] <- refusals([group_open(actor, site_id, group), days_allowed(site_id, days)]) do
       room(actor, site_id)
+    else
+      [_one | _more] = refused -> {:error, refused}
+      {:error, _refused} = refused -> refused
     end
   end
 
@@ -64,10 +70,12 @@ defmodule MishkaAutomation.Resources.Validations.HubOwnKey do
       {:error,
        field: :group, message: gettext("This site does not open this group to its users.")}
 
+  defp refusals(checks), do: for({:error, refused} <- checks, do: refused)
+
   defp days_allowed(site_id, days) do
     most = Settings.site_user_days(site_id)
 
-    case days <= most do
+    case days in 1..most//1 do
       true ->
         :ok
 
@@ -75,7 +83,7 @@ defmodule MishkaAutomation.Resources.Validations.HubOwnKey do
         {:error,
          field: :ends_in_days,
          message:
-           plain("default", gettext_noop("A key here lasts at most {$days} days."), days: most)}
+           plain("default", gettext_noop("A key here lasts from 1 to {$days} days."), days: most)}
     end
   end
 
