@@ -9,11 +9,8 @@ defmodule MishkaAutomation.ProvisionTest do
 
   alias MishkaAutomation.Provision
   alias MishkaCmsCore.Accounts.Permission
-  alias MishkaCmsCore.Runtime.{ExtensionProvision, Seo}
-  alias MishkaCmsCore.Runtime.Handlers.UiKitUpgrade
 
   @site_admin "admin:dashboard:runtime:site"
-  @writer ~w(admin:dashboard:runtime:site admin:dashboard:runtime:component admin:dashboard:runtime:page)
 
   defp names do
     wanted = Enum.map(Provision.permissions(), &elem(&1, 0))
@@ -49,58 +46,37 @@ defmodule MishkaAutomation.ProvisionTest do
     assert {:reply, %{key: "other"}} = Provision.call(%{key: "other"})
   end
 
-  test "an admin of the site creates the permission names, the kit and the Agent access page once" do
+  test "an admin of the site creates the permission names once, and nothing for the site's visitors" do
     site = create_site!()
-    admin = create_user_with_permissions!(@writer, site_id: site.id)
+    admin = create_user_with_permissions!([@site_admin], site_id: site.id)
 
-    assert %{permissions: created, components: ["automation-agent-access"], pages: [path]} =
+    assert %{permissions: created, components: [], pages: [], snippets: []} =
              Provision.install(site.id, admin)
 
-    assert path == Provision.page_path()
     assert Enum.sort(created) == Enum.sort(Enum.map(Provision.permissions(), &elem(&1, 0)))
     assert names() == Enum.sort(created)
+    assert %{permissions: []} = Provision.install(site.id, admin)
 
-    assert [%{extra: %{"signed_in_only" => true}, section: "mishka_automation"}] =
-             MishkaCmsCore.Runtime.Page
-             |> Ash.Query.filter(path == ^path)
-             |> Ash.read!(authorize?: false, tenant: site.id)
+    assert MishkaCmsCore.Runtime.Page
+           |> Ash.Query.filter(section == "mishka_automation")
+           |> Ash.read!(authorize?: false, tenant: site.id) == []
 
-    assert %{permissions: [], components: [], pages: []} = Provision.install(site.id, admin)
+    assert Provision.allowed?(admin)
+    refute Provision.allowed?(create_user!(site_id: site.id))
+    refute Provision.allowed?(nil)
   end
 
-  test "the Agent access page shows no record, so its head asks no permission" do
-    site = create_site!()
-    admin = create_user_with_permissions!(@writer, site_id: site.id)
-    %{pages: [path]} = Provision.install(site.id, admin)
+  test "ships no page, block, header link or kit for a signed-in visitor's own agent keys" do
+    refute Map.has_key?(Provision.manifest(), :bundle_path)
+    refute Map.has_key?(Provision.manifest(), :pages)
+    refute File.exists?(Application.app_dir(:mishka_automation, "priv/cms_ui_kits"))
 
-    [page] =
-      MishkaCmsCore.Runtime.Page
-      |> Ash.Query.filter(path == ^path)
-      |> Ash.read!(authorize?: false, tenant: site.id)
+    for extra <- Provision.config(:__initial__).extra,
+        do: assert(Map.get(extra, :nav, []) == [])
 
-    assert Seo.record_of(page.extra) == nil
-
-    assert %{permissions: []} =
-             Seo.resolve(page, site_id: site.id, record: Seo.record_of(page.extra))
-
-    assert Provision.agent_access_path(site.id) == path
-  end
-
-  test "finds the Agent access page by what it is after the owner moves it" do
-    site = create_site!()
-    admin = create_user_with_permissions!(@writer, site_id: site.id)
-    %{pages: [path]} = Provision.install(site.id, admin)
-
-    [page] =
-      MishkaCmsCore.Runtime.Page
-      |> Ash.Query.filter(path == ^path)
-      |> Ash.read!(authorize?: false, tenant: site.id)
-
-    page
-    |> Ash.Changeset.for_update(:update, %{path: "/me/agents"}, authorize?: false)
-    |> Ash.update!(authorize?: false)
-
-    assert Provision.agent_access_path(site.id) == "/me/agents"
+    refute function_exported?(Provision, :agent_access_path, 1)
+    refute Ash.Resource.Info.action(MishkaAutomation.HubClient, :issue_own)
+    refute Code.ensure_loaded?(MishkaAutomation.Hub.Account)
   end
 
   test "refuses an admin of another site and a user without the site permission" do
@@ -113,46 +89,5 @@ defmodule MishkaAutomation.ProvisionTest do
     assert %{error: message} = Provision.install(site.id, nobody)
     assert message =~ @site_admin
     assert names() == []
-  end
-
-  test "the kit's words are MF2 messages, with no gettext %{name} placeholder" do
-    [component] = bundle()["components"]
-    code = Enum.map_join(component["helpers"], "\n", & &1["code"])
-
-    assert Regex.scan(~r/gettext\("[^"]*%\{\w+\}/, component["template"] <> code) == []
-  end
-
-  @tag :tmp_dir
-  test "a site on the earlier Agent access block is offered the new one by Check for updates",
-       %{tmp_dir: dir} do
-    site = create_site!()
-    admin = create_user_with_permissions!(@writer, site_id: site.id)
-    earlier = Path.join(dir, "mishka_automation.json")
-    File.write!(earlier, Jason.encode!(earlier_bundle()))
-
-    ExtensionProvision.ensure!(
-      %{Provision.manifest() | bundle_path: earlier},
-      site.id,
-      %{},
-      actor: admin
-    )
-
-    assert {:ok, plan} = UiKitUpgrade.plan(Provision.bundle_path(), site.id, admin)
-    assert Enum.map(plan.outdated, & &1.name) == ["automation-agent-access"]
-
-    assert {:ok, %{updated: ["automation-agent-access"]}} =
-             UiKitUpgrade.upgrade!(Provision.bundle_path(), site.id, actor: admin)
-
-    assert {:ok, %{outdated: [], current: [_current]}} =
-             UiKitUpgrade.plan(Provision.bundle_path(), site.id, admin)
-  end
-
-  defp bundle, do: Provision.bundle_path() |> File.read!() |> Jason.decode!()
-
-  # The block as it shipped before its words were MF2 messages and its refusals went under each input.
-  defp earlier_bundle do
-    Map.update!(bundle(), "components", fn [component] ->
-      [Map.update!(component, "template", &Regex.replace(~r/\{\$(\w+)\}/, &1, "%{\\1}"))]
-    end)
   end
 end

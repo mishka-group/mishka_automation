@@ -28,7 +28,6 @@ defmodule MishkaAutomation.Application do
   # The MCP hub's own tool groups (`hub:groups`, #171), its pages' parts (`dashboard:page_parts`,
   # #181), its ways of signing in: an access key and an agent's OAuth token (`hub:sign_ins`, #175),
   # who besides staff may sign in, as rows of the Limits part (`automation:settings:limits`, #176),
-  # the account page that follows a person's own agents (`RuntimeLive.OnMount.AfterCompile`, #176),
   # and Automation's own tools (`hub:tools`, #177).
   @hub [
     MishkaAutomation.Hooks.HubGroups,
@@ -37,7 +36,6 @@ defmodule MishkaAutomation.Application do
     MishkaAutomation.Hooks.HubKeySignIn,
     MishkaAutomation.Hooks.HubOAuthSignIn,
     MishkaAutomation.Hooks.HubLimits,
-    MishkaAutomation.Hooks.AgentAccessLive,
     MishkaAutomation.Hooks.HubTools
   ]
 

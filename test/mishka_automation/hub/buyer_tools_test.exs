@@ -4,7 +4,7 @@
 
 defmodule MishkaAutomation.Hub.BuyerToolsTest do
   @moduledoc """
-  A buyer's key on the MCP hub (#180), with a test shop's tools
+  A buyer's key on the MCP hub (#180), made by an admin acting as the buyer, with a test shop's tools
   (`MishkaAutomation.Test.Hooks.HubShopTools`): the `account` group hands a buyer only reads, so
   they see their own purchases, files and licences, never another buyer's nor another site's,
   and are never handed a tool that changes anything, a refund among them, though the refund's own
@@ -14,7 +14,9 @@ defmodule MishkaAutomation.Hub.BuyerToolsTest do
   use MishkaAutomation.Test.Case, async: false
   use MishkaAutomation.Test.HubToolCase, module: MishkaAutomation.Test.Hooks.HubShopTools
 
-  alias MishkaAutomation.Hub.Catalog
+  import MishkaAutomation.Test.Hub, only: [hub_key!: 1, open_to_site_users!: 1]
+
+  alias MishkaAutomation.Hub.{Auth, Catalog}
   alias MishkaAutomation.Test.HubShop.Purchase
 
   setup do
@@ -91,6 +93,37 @@ defmodule MishkaAutomation.Hub.BuyerToolsTest do
     |> key(ctx.site.id)
     |> call_tool("hub_shop.my_purchases")
     |> assert_denied()
+  end
+
+  test "an admin's key acting as the buyer reaches the buyer's own tools through the key's door",
+       ctx do
+    manager =
+      create_user_with_permissions!(["admin:dashboard:automation:hub:manage"],
+        site_id: ctx.site.id
+      )
+
+    key =
+      hub_key!(
+        name: "buyer-agent",
+        group: "account",
+        user_id: ctx.buyer.id,
+        actor: manager,
+        tenant: ctx.site.id
+      )
+
+    assert key.read_only and key.user_id == ctx.buyer.id
+    :ok = open_to_site_users!(ctx.site.id)
+
+    conn =
+      Plug.Test.conn(:post, "/mcp/account")
+      |> Plug.Conn.assign(:current_site, ctx.site)
+      |> Plug.Conn.put_req_header("authorization", "Bearer " <> key.__metadata__.token)
+
+    assert {:ok, caller} = Auth.caller(conn, "account")
+    answer = caller |> call_tool("hub_shop.my_purchases") |> assert_allowed()
+
+    assert record_ids(answer) == [ctx.mine.id]
+    caller |> call_tool("hub_shop.refund", %{"id" => ctx.mine.id}) |> assert_denied()
   end
 
   test "staff and a master on this key see only their own purchases in account", ctx do

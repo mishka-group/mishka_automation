@@ -13,7 +13,7 @@ SPDX-License-Identifier: Apache-2.0
   title={gettext("Automation")}
   blurb={
     gettext(
-      "Workflows, runs and the decisions people make on them, with the MCP hub. Setting it up adds Automation's permission names, and installs its block and the Agent access page on this site, with a link to it in the site's header for signed-in visitors."
+      "Workflows, runs and the decisions people make on them, with the MCP hub. Setting it up adds Automation's permission names and lets this site's admins make MCP hub keys."
     )
   }
 />
@@ -45,11 +45,6 @@ SPDX-License-Identifier: Apache-2.0
         <ExtensionInstallerPanel.badge
           setup={@extension_install}
           id="automation-provision"
-          allowed?={@may_provision?}
-        />
-        <ExtensionInstallerPanel.doctor_button
-          setup={@extension_install}
-          id="automation-kit-upgrade"
           allowed?={@may_provision?}
         />
         <Components.action_button
@@ -84,7 +79,10 @@ SPDX-License-Identifier: Apache-2.0
   </div>
 
   <div
-    :if={@may_provision?}
+    :if={
+      @may_provision? and
+        not Extensions.installed?(@extension_install.site_id || "", :mishka_automation)
+    }
     class="hidden items-center justify-end gap-2 max-[640px]:flex"
     data-testid="home-phone-actions"
   >
@@ -92,12 +90,6 @@ SPDX-License-Identifier: Apache-2.0
       setup={@extension_install}
       id="automation-provision"
       button_id="automation-provision-phone-badge"
-      allowed?={@may_provision?}
-    />
-    <ExtensionInstallerPanel.doctor_button
-      setup={@extension_install}
-      id="automation-kit-upgrade"
-      button_id="automation-kit-upgrade-phone-open"
       allowed?={@may_provision?}
     />
   </div>
@@ -215,16 +207,4 @@ SPDX-License-Identifier: Apache-2.0
       context={@context}
     />
   </div>
-
-  <ExtensionInstallerPanel.doctor_modal
-    id="automation-kit-upgrade"
-    install_id="automation-provision"
-    setup={@extension_install}
-    kit={@kit_upgrade}
-    sites={@provision_sites}
-    site_name={@provision_site_name}
-    allowed?={@may_provision?}
-    actor={@current_user}
-    title={gettext("Automation on this site")}
-  />
 </div>

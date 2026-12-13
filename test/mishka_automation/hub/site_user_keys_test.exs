@@ -2,10 +2,11 @@
 #
 # SPDX-License-Identifier: Apache-2.0
 
-defmodule MishkaAutomation.Hub.OwnKeysTest do
+defmodule MishkaAutomation.Hub.SiteUserKeysTest do
   @moduledoc """
-  A site user's own agent keys (#176): off until the site lets its users in, only the groups it
-  opens, read only and as the person, as many and as long as the site allows; nobody reads,
+  A site user's agent keys (#176), made only by an admin on the dashboard (owner, 2026-12-13): a
+  manager makes one acting as the person, read only; it works only while the site lets its users
+  in, and only in the groups it opens. A site user makes no key of their own, nobody reads,
   rotates or revokes another person's key, and the person answers only their own agent's cards.
   """
   # Marking Automation installed and the hub settings refresh the settings cache from its process.
@@ -20,24 +21,27 @@ defmodule MishkaAutomation.Hub.OwnKeysTest do
   alias MishkaAutomation.Wait
   alias MishkaCmsCore.Install.Extensions
 
+  @manage "admin:dashboard:automation:hub:manage"
+
   setup do
     site = create_site!()
     :ok = Extensions.mark_installed!(site.id, :mishka_automation, "0.0.1")
     member = create_user_with_permissions!([], site_id: site.id)
-    %{site: site, member: member}
+    manager = create_user_with_permissions!([@manage], site_id: site.id)
+    %{site: site, member: member, manager: manager}
   end
 
-  defp own(ctx, opts \\ []),
-    do: Ash.create(own_changeset(ctx, opts))
-
-  defp own_changeset(ctx, opts) do
+  defp for_member(ctx, opts \\ []) do
     HubClient
     |> Ash.Changeset.for_create(
-      :issue_own,
-      Map.new(Keyword.merge([name: "mine", group: "account"], opts)),
-      actor: Keyword.get(opts, :actor, ctx.member),
+      :issue,
+      [name: "for-member", group: "account", user_id: ctx.member.id]
+      |> Keyword.merge(Keyword.delete(opts, :actor))
+      |> Map.new(),
+      actor: Keyword.get(opts, :actor, ctx.manager),
       tenant: ctx.site.id
     )
+    |> Ash.create()
   end
 
   defp conn(site, token) do
@@ -46,15 +50,16 @@ defmodule MishkaAutomation.Hub.OwnKeysTest do
     |> Plug.Conn.put_req_header("authorization", "Bearer " <> token)
   end
 
-  test "the site's users are kept out until it lets them in", ctx do
+  test "an admin's key acting as a site user is read only and works while the site lets them in",
+       ctx do
     assert Settings.get(ctx.site.id).site_users == false
-    assert {:error, %Ash.Error.Invalid{}} = own(ctx)
-
-    :ok = open_to_site_users!(ctx.site.id)
-    key = own_hub_key!(actor: ctx.member, tenant: ctx.site.id)
+    assert {:ok, key} = for_member(ctx)
 
     assert %HubClient{kind: :key, read_only: true, group: "account"} = key
-    assert key.user_id == ctx.member.id and key.made_by_id == ctx.member.id
+    assert key.user_id == ctx.member.id and key.made_by_id == ctx.manager.id
+    assert {:error, _closed} = Auth.caller(conn(ctx.site, key.__metadata__.token), "account")
+
+    :ok = open_to_site_users!(ctx.site.id)
     assert {:ok, caller} = Auth.caller(conn(ctx.site, key.__metadata__.token), "account")
     assert caller.user.id == ctx.member.id and caller.read_only
 
@@ -62,52 +67,26 @@ defmodule MishkaAutomation.Hub.OwnKeysTest do
     assert {:error, _refused} = Auth.caller(conn(ctx.site, key.__metadata__.token), "account")
   end
 
-  test "only the groups the site opens, never a staff group", ctx do
-    :ok = open_to_site_users!(ctx.site.id, [])
-    assert {:error, %Ash.Error.Invalid{errors: [%{field: :group}]}} = own(ctx)
-
-    :ok = open_to_site_users!(ctx.site.id)
-
-    for staff_group <- ["read", "all"],
-        do: assert({:error, %Ash.Error.Invalid{}} = own(ctx, group: staff_group))
+  test "a key acting as a site user never changes things", ctx do
+    assert {:error, %Ash.Error.Invalid{errors: errors}} = for_member(ctx, read_only: false)
+    assert Enum.any?(errors, &(Map.get(&1, :field) == :read_only))
   end
 
-  test "a key of one's own never changes things, even when the request asks for it", ctx do
+  test "a site user makes no key of their own: there is no action and :issue refuses them", ctx do
+    refute Ash.Resource.Info.action(HubClient, :issue_own)
+    refute Ash.Resource.Info.action(Wait, :own_hub_cards)
     :ok = open_to_site_users!(ctx.site.id)
 
-    case own(ctx, read_only: false) do
-      {:ok, key} -> assert key.read_only
-      {:error, %Ash.Error.Invalid{}} -> :refused
-    end
+    assert {:error, %Ash.Error.Forbidden{}} =
+             for_member(ctx, actor: ctx.member, user_id: ctx.member.id)
 
-    assert Enum.all?(Ash.read!(HubClient, authorize?: false, tenant: ctx.site.id), & &1.read_only)
-  end
-
-  test "as many keys and as long as the site allows", ctx do
-    :ok = open_to_site_users!(ctx.site.id)
-
-    assert {:error, %Ash.Error.Invalid{errors: [%{field: :ends_in_days}]}} =
-             own(ctx, ends_in_days: Settings.site_user_days(ctx.site.id) + 1)
-
-    for _key <- 1..Settings.site_user_keys(ctx.site.id),
-        do: own_hub_key!(actor: ctx.member, tenant: ctx.site.id)
-
-    assert {:error, %Ash.Error.Invalid{}} = own(ctx)
-
-    [first | _rest] = Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id)
-
-    first
-    |> Ash.Changeset.for_update(:revoke, %{why: "lost"}, actor: ctx.member, tenant: ctx.site.id)
-    |> Ash.update!()
-
-    assert {:ok, _room_again} = own(ctx)
+    assert Ash.read!(HubClient, authorize?: false, tenant: ctx.site.id) == []
   end
 
   test "a person never reads, rotates or revokes another person's key", ctx do
-    :ok = open_to_site_users!(ctx.site.id)
     other = create_user_with_permissions!([], site_id: ctx.site.id)
-    theirs = own_hub_key!(actor: other, tenant: ctx.site.id)
-    mine = own_hub_key!(actor: ctx.member, tenant: ctx.site.id)
+    {:ok, theirs} = for_member(ctx, user_id: other.id, name: "for-other")
+    {:ok, mine} = for_member(ctx)
 
     assert [%{id: id}] = Ash.read!(HubClient, actor: ctx.member, tenant: ctx.site.id)
     assert id == mine.id
@@ -118,14 +97,14 @@ defmodule MishkaAutomation.Hub.OwnKeysTest do
                |> Ash.Changeset.for_update(action, args, actor: ctx.member, tenant: ctx.site.id)
                |> Ash.update()
     end
-  end
 
-  test "a member of another site makes no key here", ctx do
-    :ok = open_to_site_users!(ctx.site.id)
-    elsewhere = create_site!()
-    stranger = create_user_with_permissions!([], site_id: elsewhere.id)
-
-    assert {:error, _refused} = own(ctx, actor: stranger)
+    assert {:ok, %HubClient{revoked_at: %DateTime{}}} =
+             mine
+             |> Ash.Changeset.for_update(:revoke, %{why: "lost"},
+               actor: ctx.member,
+               tenant: ctx.site.id
+             )
+             |> Ash.update()
   end
 
   test "the person answers their own agent's card, and no one else's", ctx do
@@ -133,18 +112,12 @@ defmodule MishkaAutomation.Hub.OwnKeysTest do
     mine = card!(ctx, ctx.member)
     theirs = card!(ctx, other)
 
-    assert [%{id: id}] =
-             Wait
-             |> Ash.Query.for_read(:own_hub_cards, %{}, actor: ctx.member, tenant: ctx.site.id)
-             |> Ash.read!()
-
-    assert id == mine.id
-
     assert {:error, _forbidden} = answer(theirs, ctx.member, ctx.site.id)
     assert {:ok, %Wait{state: :answered}} = answer(mine, ctx.member, ctx.site.id)
   end
 
-  test "the hub's settings are rows of the Limits part, closed by default", ctx do
+  test "the hub's settings are rows of the Limits part, closed by default, with no own-key limits",
+       ctx do
     rows = SiteLimits.rows(ctx.site.id)
     names = MapSet.new(rows, & &1.name)
 
@@ -152,6 +125,7 @@ defmodule MishkaAutomation.Hub.OwnKeysTest do
 
     assert %{default: false} = Enum.find(rows, &(&1.key == Settings.keys().site_users))
     assert %{default: true} = Enum.find(rows, &(&1.key == Settings.group_key("account")))
+    refute "hub.site_user_keys" in names or "hub.site_user_days" in names
   end
 
   defp card!(ctx, person) do

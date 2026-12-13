@@ -8,8 +8,7 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   page's socket and the press's params, answering the socket.
 
   The hub page (#181): `new_key/2` opens the "New access key" window (a gervaz form of
-  `MishkaAutomation.HubClient`, `:issue` or `:master_issue`), `own_access/2` the reader's own
-  Agent access page, `add_server/2` the "Add a server"
+  `MishkaAutomation.HubClient`, `:issue` or `:master_issue`), `add_server/2` the "Add a server"
   window (a gervaz form of `MishkaAutomation.HubServer`, `:add` or `:master_add`).
 
   One client (#67): `change_scope/2` opens the "Change its access" window
@@ -47,28 +46,6 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> update(:form_round, &(&1 + 1))
     |> Windows.open("hub-key-window")
   end
-
-  @doc """
-  Opens the reader's own Agent access page on the page's site, wherever the owner moved it
-  (`MishkaAutomation.Provision.agent_access_path/1`), or says the site has none yet.
-  """
-  @spec own_access(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
-  def own_access(%{assigns: %{current_user: %{site_id: site_id}}} = socket, _params)
-      when is_binary(site_id) do
-    case MishkaAutomation.Provision.agent_access_path(site_id) do
-      path when is_binary(path) ->
-        Phoenix.LiveView.redirect(socket, to: path)
-
-      nil ->
-        Phoenix.LiveView.put_flash(
-          socket,
-          :error,
-          gettext("This site has no Agent access page yet: set it up on this page first.")
-        )
-    end
-  end
-
-  def own_access(socket, _params), do: socket
 
   @doc "The window of a new outside server, made afresh (#183)."
   @spec add_server(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()

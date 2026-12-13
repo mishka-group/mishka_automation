@@ -12,9 +12,7 @@ defmodule MishkaAutomation.Hooks.HubLimits do
     * agents may register themselves (off);
     * site users may connect agents (off);
     * one switch per group open to site users, "site users may use My account" (on for
-      `account`, off for the rest), so a group an extension adds is a row at once;
-    * agent keys for one site user (3, at most 20);
-    * the longest life of a site user's key (90 days, at most 180).
+      `account`, off for the rest), so a group an extension adds is a row at once.
   """
 
   use MishkaInstaller.Event.Hook, event: "automation:settings:limits", initial: %{priority: 20}
@@ -30,7 +28,6 @@ defmodule MishkaAutomation.Hooks.HubLimits do
   @spec rows() :: [map()]
   def rows do
     keys = Settings.keys()
-    shipped = Settings.shipped()
 
     [
       %{
@@ -53,28 +50,6 @@ defmodule MishkaAutomation.Hooks.HubLimits do
         note: gettext_noop("anyone signed in to this site, to the groups switched on below"),
         default: false,
         order: 301
-      },
-      %{
-        name: "hub.site_user_keys",
-        key: keys.site_user_keys,
-        type: :integer,
-        label: gettext_noop("Agent keys for one site user"),
-        unit: gettext_noop("keys"),
-        min: 1,
-        max: 20,
-        default: shipped.site_user_keys,
-        order: 320
-      },
-      %{
-        name: "hub.site_user_days",
-        key: keys.site_user_days,
-        type: :integer,
-        label: gettext_noop("Longest life of a site user's key"),
-        unit: gettext_noop("days"),
-        min: 1,
-        max: 180,
-        default: shipped.site_user_days,
-        order: 321
       }
       | group_rows()
     ]

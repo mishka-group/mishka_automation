@@ -4,21 +4,19 @@
 
 defmodule MishkaAutomationWeb.Overview.Setup do
   @moduledoc """
-  Setting Automation up on a site from the Overview, with the core's own pieces, as the Blog and
-  Document dashboards do (`MishkaCmsCoreWeb.Live.Admin.Components.ExtensionInstallerPanel` and
-  `KitUpgradePanel`): the "Not set up" badge on a site that never was, and on one that was the
-  Doctor (the wrench in the page head) with its kit check and its Repair, which runs
-  `MishkaAutomation.Provision.install/2` again and writes only what the site is missing: the Agent
-  access page and its component when gone, and the header's link to it, never over an edit.
+  Setting Automation up on a site from the Overview, with the core's own installer, as the Blog and
+  Document dashboards do (`MishkaCmsCoreWeb.Live.Admin.Components.ExtensionInstallerPanel`): the
+  "Not set up" badge on a site that never was, which opens the installer, whose press runs
+  `MishkaAutomation.Provision.install/2`. Automation ships no kit or page, so a set-up site has no
+  Doctor or Repair here; its MCP hub keys are made on the hub's own dashboard pages.
 
   Unlike the Blog, the Overview is not replaced by the installer on a site not set up (Automation's
   pages work there); the badge opens it, and "Not now" closes it.
 
-  Only a person who holds every name a provision needs
-  (`MishkaCmsCore.Runtime.ExtensionProvision.allowed?/2`) is shown any of it, and it is asked
-  again on every press. A site admin sets up their own site; a master picks one of the sites the
-  page offered, the one picked in the top bar first (`MishkaCmsCore.Accounts.AdminSite`), and a
-  site id the page never offered is refused.
+  Only a person who may set Automation up (`MishkaAutomation.Provision.allowed?/1`) is shown any
+  of it, and it is asked again on every press. A site admin sets up their own site; a master picks
+  one of the sites the page offered, the one picked in the top bar first
+  (`MishkaCmsCore.Accounts.AdminSite`), and a site id the page never offered is refused.
 
   ## Wiring
 
@@ -27,9 +25,8 @@ defmodule MishkaAutomationWeb.Overview.Setup do
       def handle_event(event, params, socket) when event in Setup.events(),
         do: {:noreply, Setup.handle(event, params, socket)}
 
-  The template draws `ExtensionInstallerPanel.badge/1`, `doctor_button/1`, `doctor_modal/1` and,
-  when `@showing_installer?`, `first_run_screen/1`, with the ids `"automation-provision"` and
-  `"automation-kit-upgrade"`.
+  The template draws `ExtensionInstallerPanel.badge/1` and, when `@showing_installer?`,
+  `first_run_screen/1`, with the id `"automation-provision"`.
   """
 
   use Gettext, backend: MishkaCmsCore.Gettext
@@ -39,20 +36,19 @@ defmodule MishkaAutomationWeb.Overview.Setup do
   require Ash.Query
 
   alias MishkaAutomation.Provision
-  alias MishkaCmsCore.Runtime.{ExtensionProvision, Site}
-  alias MishkaCmsCoreWeb.Live.Admin.Components.{ExtensionInstallerPanel, KitUpgradePanel}
+  alias MishkaCmsCore.Runtime.Site
+  alias MishkaCmsCoreWeb.Live.Admin.Components.ExtensionInstallerPanel
 
-  @events ~w(extension_install extension_site extension_retry extension_open extension_skip kit_check kit_upgrade page_drafts)
+  @events ~w(extension_install extension_site extension_open extension_skip)
 
   @doc "The events `handle/3` answers."
   @spec events() :: [String.t()]
   def events, do: @events
 
   @doc """
-  Puts the installer, the kit check and who may run them on `socket`: `may_provision?`,
-  `provision_sites` (a master's choices, `{name, id}`), `provision_site_id`, `provision_site_name`
-  (a site admin's own site) and `showing_installer?`. One read of the sites for a master who may
-  provision, one of the site's name for a site admin; nothing for anyone else.
+  Puts the installer and who may run it on `socket`: `may_provision?`, `provision_sites` (a
+  master's choices, `{name, id}`), `provision_site_id` and `showing_installer?`. One read of the
+  sites for a master who may provision; nothing for anyone else.
   """
   @spec assign_setup(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
   def assign_setup(socket, session) do
@@ -60,12 +56,6 @@ defmodule MishkaAutomationWeb.Overview.Setup do
     |> assign_provision(session)
     |> ExtensionInstallerPanel.setup(app: :mishka_automation, noun: gettext("automation"))
     |> then(&ExtensionInstallerPanel.start_on(&1, &1.assigns.provision_site_id))
-    |> KitUpgradePanel.setup(
-      bundle: Provision.bundle_path(),
-      noun: gettext("automation components"),
-      pages: &Provision.sample_pages/2,
-      draft_label: gettext("Automation page")
-    )
     |> gate()
   end
 
@@ -77,14 +67,6 @@ defmodule MishkaAutomationWeb.Overview.Setup do
     |> gate()
   end
 
-  def handle("extension_retry", params, socket) do
-    answers = Map.take(params, ["paths", "prefix"])
-
-    socket
-    |> ExtensionInstallerPanel.install(chosen_site(socket, params), allowed?(socket), answers)
-    |> gate()
-  end
-
   def handle("extension_site", params, socket),
     do: socket |> ExtensionInstallerPanel.choose(chosen_site(socket, params)) |> gate()
 
@@ -93,20 +75,6 @@ defmodule MishkaAutomationWeb.Overview.Setup do
 
   def handle("extension_skip", _params, socket),
     do: socket |> ExtensionInstallerPanel.close() |> gate()
-
-  def handle("kit_check", params, socket) do
-    site_id = chosen_site(socket, params)
-
-    socket
-    |> ExtensionInstallerPanel.choose(site_id)
-    |> KitUpgradePanel.check(site_id, allowed?(socket))
-  end
-
-  def handle("kit_upgrade", %{"mode" => mode}, socket),
-    do: KitUpgradePanel.upgrade(socket, mode, allowed?(socket))
-
-  def handle("page_drafts", _params, socket),
-    do: KitUpgradePanel.offer(socket, allowed?(socket))
 
   def handle(_event, _params, socket), do: socket
 
@@ -127,15 +95,14 @@ defmodule MishkaAutomationWeb.Overview.Setup do
   def chosen_site(_socket, _params), do: :none
 
   # Asked again on every press: a hidden button hides nothing from a socket.
-  defp allowed?(socket),
-    do: ExtensionProvision.allowed?(Provision.manifest(), socket.assigns[:current_user])
+  defp allowed?(socket), do: Provision.allowed?(socket.assigns[:current_user])
 
   defp gate(socket),
     do: assign(socket, :showing_installer?, socket.assigns.extension_install.showing == true)
 
   defp assign_provision(socket, session) do
     user = socket.assigns[:current_user]
-    allowed? = ExtensionProvision.allowed?(Provision.manifest(), user)
+    allowed? = Provision.allowed?(user)
 
     {sites, chosen} =
       case {allowed?, user} do
@@ -147,8 +114,7 @@ defmodule MishkaAutomationWeb.Overview.Setup do
     assign(socket,
       may_provision?: allowed?,
       provision_sites: sites,
-      provision_site_id: chosen,
-      provision_site_name: (sites == [] && site_name(chosen)) || nil
+      provision_site_id: chosen
     )
   end
 
@@ -170,18 +136,4 @@ defmodule MishkaAutomationWeb.Overview.Setup do
 
   defp host_site(%{"current_site" => %{id: id}}), do: id
   defp host_site(_session), do: nil
-
-  defp site_name(site_id) when is_binary(site_id) do
-    Site
-    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
-    |> Ash.Query.filter(id == ^site_id)
-    |> Ash.Query.select([:name])
-    |> Ash.read_one(authorize?: false)
-    |> case do
-      {:ok, %{name: name}} -> name
-      _no_site -> nil
-    end
-  end
-
-  defp site_name(_no_site), do: nil
 end

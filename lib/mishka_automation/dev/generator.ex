@@ -563,24 +563,6 @@ defmodule MishkaAutomation.Dev.Generator do
     )
   end
 
-  @doc """
-  A key a person makes for themselves on their account page (`MishkaAutomation.HubClient
-  :issue_own`, #176): the group `account`, read only, acting as `actor`, ending in 90 days unless
-  `ends_in_days` says. The site must open the group to its users (`MishkaAutomation.Hub.Settings`).
-  """
-  @spec own_hub_key(keyword()) :: Ash.Generator.stream_data()
-  def own_hub_key(opts \\ []) do
-    changeset_generator(
-      HubClient,
-      twin(HubClient, :issue_own, opts),
-      options(opts,
-        name: sequence(:automation_own_hub_key_name, &"My key #{&1}"),
-        group: "account",
-        ends_in_days: 90
-      )
-    )
-  end
-
   ## History
 
   @doc """

@@ -8,27 +8,16 @@ defmodule MishkaAutomation.Provision do
   by, so a site's admin can be granted them. The names are shared by every site, so the first
   site's install creates them and every later one finds them; the system writes them, whoever
   asked, through `MishkaCmsCore.Install.Bootstrap.ensure_permissions/1`, as
-  `MishkaCmsCore.Runtime.ExtensionProvision` does for every extension; then the one page a site's
-  users see, written only where the site has none (`ExtensionProvision.ensure!/4`, never over an
-  edit), and the kit's component on it (`priv/cms_ui_kits/mishka_automation.json`):
-
-  | Page | Path | Component |
-  |---|---|---|
-  | Agent access | `/account/agent-access` | `automation-agent-access`: a signed-in person's own agent keys and sign-ins, their agents' calls and the calls that wait for their yes (`MishkaAutomation.Hub.Account`, #176) |
-
-  The page says `"signed_in_only" => true` and `"automation" => "agent_access"` in its `extra`,
-  and `noindex, nofollow` in its robots meta, so the sitemap never lists it; the owner moves it,
-  renames it or changes its words in the page builder. Its marker is not `"record"`: a page that
-  shows a record opens only for whom a `runtime:page:seo` plugin admits, and no plugin answers for
-  this one (`MishkaCmsCore.Runtime.Seo.resolve/2`), so it would be locked to `*`.
+  `MishkaCmsCore.Runtime.ExtensionProvision` does for every extension. Automation ships no
+  components, pages or snippets: every agent key and sign-in of every person is made and managed
+  by an admin on the MCP hub's dashboard pages, never on a page of the site (owner, 2026-12-13).
 
   The module is the extension's plugin on `installer:extension:install`
   (`MishkaCmsCore.Install.Extensions`): subscribing is what makes the extension installable, and
   `:extra` is what the installer's picker shows. It answers the payload whose `key` is
   `"mishka_automation"` with `install/2`'s report, appended to `reports`, and hands every other
-  payload on untouched. Installing needs what writing a kit and a page needs
-  (`MishkaCmsCore.Runtime.ExtensionProvision.required/1`); a site's admin installs it only on their
-  own site. With no actor it runs only while the CMS itself is being installed.
+  payload on untouched. Installing needs `admin:dashboard:runtime:site`; a site's admin installs it
+  only on their own site. With no actor it runs only while the CMS itself is being installed.
 
   ## The names
 
@@ -49,8 +38,6 @@ defmodule MishkaAutomation.Provision do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  @nav [%{label: gettext_noop("Agent access"), to: "/account/agent-access", signed_in_only: true}]
-
   use MishkaInstaller.Event.Hook,
     event: "installer:extension:install",
     initial: %{
@@ -59,17 +46,14 @@ defmodule MishkaAutomation.Provision do
         %{
           label: gettext_noop("Automation"),
           summary: gettext_noop("Workflows, runs and the decisions people make on them"),
-          fields: [],
-          nav: @nav
+          fields: []
         }
       ]
     }
 
-  require Ash.Query
-
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Install
-  alias MishkaCmsCore.Install.{Extensions, StarterContent}
-  alias MishkaCmsCore.Runtime.{ExtensionProvision, Page, Seo, SiteLayout}
+  alias MishkaCmsCore.Runtime.ExtensionProvision
 
   @permissions [
     {"admin:dashboard:automation:*", "All of Automation on the dashboard."},
@@ -109,7 +93,7 @@ defmodule MishkaAutomation.Provision do
      "Every MCP client of the site over the admin API: read, change, rotate, revoke, and keys that act as another person."}
   ]
 
-  @page_path "/account/agent-access"
+  @required ["admin:dashboard:runtime:site"]
 
   @key "mishka_automation"
 
@@ -144,126 +128,54 @@ defmodule MishkaAutomation.Provision do
   end
 
   @doc """
-  What Automation declares about itself for `MishkaCmsCore.Runtime.ExtensionProvision`: its app,
-  its kit bundle, its section, its one page and the permission names it ships.
+  What Automation declares about itself, the part of `MishkaCmsCore.Runtime.ExtensionProvision`'s
+  manifest it has: its app, its section and the permission names it ships. It has no bundle, pages
+  or snippet, so `install/2` creates the names itself; the manifest is how the host and the core
+  read which names an extension ships.
   """
-  @spec manifest() :: ExtensionProvision.manifest()
-  def manifest do
-    %{
-      app: :mishka_automation,
-      bundle_path: bundle_path(),
-      section: @key,
-      pages: &pages/1,
-      permissions: permissions()
-    }
-  end
-
-  @doc "The kit bundle's absolute path inside Automation's `priv`."
-  @spec bundle_path() :: String.t()
-  def bundle_path,
-    do: Application.app_dir(:mishka_automation, "priv/cms_ui_kits/mishka_automation.json")
-
-  @doc "Where the Agent access page is written unless the site holds that path."
-  @spec page_path() :: String.t()
-  def page_path, do: @page_path
+  @spec manifest() :: %{
+          app: atom(),
+          section: String.t(),
+          permissions: [{String.t(), String.t()}]
+        }
+  def manifest, do: %{app: :mishka_automation, section: @key, permissions: permissions()}
 
   @doc """
-  The pages Automation ships for `site`, as the Doctor's kit check compares them
-  (`MishkaCmsCoreWeb.Live.Admin.Components.KitUpgradePanel`, `:pages`), the same ones `install/2`
-  writes.
+  Whether `actor` may set Automation up on their site: they hold `admin:dashboard:runtime:site`.
+  The Overview's "Not set up" badge and installer ask it (`MishkaAutomationWeb.Overview.Setup`).
   """
-  @spec sample_pages(map() | String.t(), map() | nil) :: [map()]
-  def sample_pages(site, actor \\ nil), do: ExtensionProvision.pages(manifest(), site, actor)
-
-  @doc """
-  The links Automation adds to a site's header (its installer `:extra`'s `nav`): the Agent access
-  page, for a signed-in visitor only (`MishkaCmsCore.Install.Extensions.nav/1`).
-  """
-  @spec nav() :: [Extensions.nav_link()]
-  def nav, do: Extensions.nav(@nav)
-
-  @doc """
-  The path of `site_id`'s Agent access page, found by what it is (`"automation" =>
-  "agent_access"`, wherever the owner moved it) or by its first path, or nil when the
-  site has none yet. One read, as the system: a page's address is no secret.
-  """
-  @spec agent_access_path(String.t()) :: String.t() | nil
-  def agent_access_path(site_id) when is_binary(site_id) do
-    Page
-    |> Ash.Query.for_read(:read_any, %{}, authorize?: false)
-    |> Ash.Query.filter(
-      site_id == ^site_id and
-        (path == ^@page_path or get_path(extra, [:automation]) == "agent_access")
-    )
-    |> Ash.Query.select([:path])
-    |> Ash.Query.limit(1)
-    |> Ash.read_one(authorize?: false)
-    |> case do
-      {:ok, %{path: path}} -> path
-      _none -> nil
-    end
-  end
-
-  defp pages(%{id: site_id, name: site_name}) do
-    [
-      %{
-        name: "Agent access",
-        title: "Agent access",
-        path: @page_path,
-        description: nil,
-        extra: %{"automation" => "agent_access", "signed_in_only" => true},
-        seo_tags: [Seo.stored_tag("meta", %{"name" => "robots"}, "noindex, nofollow")],
-        format: :heex,
-        template: """
-        <div data-role="automation-page" class="pt-10 sm:pt-16">
-          <.component
-            component_name="automation-agent-access"
-            site="#{site_name}"
-            id="automation-agent-access"
-            current_user={assigns[:current_user]}
-          />
-        </div>
-        """,
-        layout_id: SiteLayout.layout_id(site_id),
-        active: true
-      }
-    ]
-  end
+  @spec allowed?(map() | nil) :: boolean()
+  def allowed?(nil), do: false
+  def allowed?(actor), do: not_held(actor) == []
 
   @doc """
   Installs Automation on `site_id` as `actor` and answers the report the installer shows, in the
   shape of `t:MishkaCmsCore.Runtime.ExtensionProvision.report/0` (`permissions` names the ones
-  created by this install), or `%{error: message}` when `actor` may not.
-
-  Every run, the first and each Repair (the Overview's Doctor) or "Set it up" (the hub page's
-  Agent access card), writes only what the site is missing: the kit's component and the page when
-  they are gone, never over an edit, and the header's Agent access link when the header has no
-  link to that path (`MishkaCmsCore.Install.StarterContent.add_nav_link/2`, never a second one).
+  created by this install), or `%{error: message}` when `actor` may not. A second run creates
+  nothing more.
   """
   @spec install(String.t(), map() | nil) :: ExtensionProvision.report() | %{error: String.t()}
-  def install(site_id, actor), do: site_id |> refusal(actor) |> installed()
+  def install(site_id, actor), do: site_id |> refused(actor) |> installed()
 
-  defp installed({nil, site_id, actor}) do
-    report = ExtensionProvision.ensure!(manifest(), site_id, %{}, actor: actor)
-    Enum.each(nav(), &StarterContent.add_nav_link(site_id, &1))
-    report
-  end
-
-  defp installed({message, _site_id, _actor}), do: %{error: message}
-
-  defp refusal(site_id, actor), do: {refused(site_id, actor), site_id, actor}
+  defp installed(nil), do: report(ExtensionProvision.ensure_permissions(manifest()))
+  defp installed(message), do: %{error: message}
 
   defp refused(_site_id, nil), do: wizard_refusal(Install.installed?())
 
   defp refused(site_id, %{site_id: own}) when is_binary(own) and own != site_id,
     do: gettext("A site's admin sets Automation up on their own site only.")
 
-  defp refused(_site_id, actor), do: manifest() |> ExtensionProvision.missing(actor) |> missing()
+  defp refused(_site_id, actor), do: actor |> not_held() |> missing()
+
+  defp not_held(actor) do
+    actor = AccessPermissions.with_permissions(actor)
+    Enum.reject(@required, &AccessPermissions.match?(actor, %{}, permissions: [&1]))
+  end
 
   defp missing([]), do: nil
   defp missing(names), do: missing_message(names)
 
-  defp wizard_refusal(true), do: missing_message(ExtensionProvision.required(manifest()))
+  defp wizard_refusal(true), do: missing_message(@required)
   defp wizard_refusal(false), do: nil
 
   defp missing_message(names),
@@ -271,4 +183,16 @@ defmodule MishkaAutomation.Provision do
       gettext("Setting Automation up needs these permissions: {$names}",
         names: Enum.join(names, ", ")
       )
+
+  defp report(created) do
+    %{
+      version: :mishka_automation |> Application.spec(:vsn) |> to_string(),
+      permissions: created,
+      components: [],
+      pages: [],
+      snippets: [],
+      renamed_pages: [],
+      skipped_pages: []
+    }
+  end
 end

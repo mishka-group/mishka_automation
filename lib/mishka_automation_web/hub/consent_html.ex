@@ -67,7 +67,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentHTML do
 
         <p class="mt-5 rounded-xl bg-[#f7f6f2] p-3 text-xs text-[#6f6d68]" data-consent="promise">
           {gettext(
-            "It never gets more than you hold. A tool this site set to Ask first waits for a person. You can end this sign-in at any time."
+            "It never gets more than you hold. A tool this site set to Ask first waits for a person. This site's admins can end this sign-in at any time."
           )}
         </p>
 

@@ -9,8 +9,8 @@ defmodule MishkaAutomation.Wait do
   `MishkaAutomation.Resources.Fragments.WaitLevel`), or an alert's card (`purpose: :alert`, no
   run, `MishkaAutomation.Alert.Deliver`; answering it or its end closes it, nothing more), an MCP
   hub call that asks first (`purpose: :hub`, no run, `MishkaAutomation.Hub.Call`; approved, the
-  call runs on its caller's next look; the person it asks reads it with `:own_hub_cards` and
-  answers it without the Decisions page, `MishkaAutomation.Resources.Checks.OwnHubCard`): a timer (`until`), a
+  call runs on its caller's next look; the person it asks answers it without the Decisions
+  area, `MishkaAutomation.Resources.Checks.OwnHubCard`): a timer (`until`), a
   person's decision (`decision`: the prompt, who answers, the form, when it expires), or the
   backoff before a failed step's next attempt (`purpose: :retry`). Its answer, or its time, wakes
   the run: it emits `:wait_ended` (`MishkaAutomation.Engine.Signals`), which the run listens to. `open` until then; `answered`,
@@ -214,12 +214,6 @@ defmodule MishkaAutomation.Wait do
       change set_attribute(:card_class, "hub")
     end
 
-    read :own_hub_cards do
-      description "The MCP hub calls' cards that ask the actor, open, newest first: their own agents' (#176)."
-      filter expr(purpose == :hub and state == :open and has(asked, "user:" <> ^actor(:id)))
-      prepare build(sort: [inserted_at: :desc], limit: 50)
-    end
-
     update :answer do
       description "A person answers a decision; its run goes on."
       require_atomic? false
@@ -306,11 +300,7 @@ defmodule MishkaAutomation.Wait do
   end
 
   policies do
-    # The person whose agent made an MCP hub call reads and answers its card (#176).
-    bypass action(:own_hub_cards) do
-      authorize_if actor_present()
-    end
-
+    # The person whose agent made an MCP hub call answers its card (#176).
     bypass action(:answer) do
       authorize_if MishkaAutomation.Resources.Checks.OwnHubCard
     end
