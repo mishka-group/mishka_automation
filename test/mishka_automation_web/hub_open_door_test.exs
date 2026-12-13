@@ -142,6 +142,87 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       refute Enum.any?(answer["result"]["records"], &Map.has_key?(&1, "secret"))
     end
 
+    test "the tools' schemas name only what a stranger may send", ctx do
+      {200, %{"tools" => tools}} = ctx |> open_post("tools/list") |> hub_answer()
+      list = Enum.find(tools, &(&1["name"] == "board-notices"))["inputSchema"]
+      one = Enum.find(tools, &(&1["name"] == "board-notice"))["inputSchema"]
+
+      assert list["properties"] |> Map.keys() |> Enum.sort() == ~w(input limit offset)
+      assert list["properties"]["limit"]["maximum"] == 20
+      assert Map.keys(one["properties"]) == ["input"]
+
+      described =
+        ctx
+        |> open_post("tools/call", %{
+          "name" => "describe_tool",
+          "arguments" => %{"name" => "board.notices"}
+        })
+        |> call_text()
+
+      assert described["arguments"] == list
+      refute Jason.encode!(tools) =~ ~r/"filter"|"sort"|"result_type"|secret/
+    end
+
+    test "call_tool and describe_tool take a tool's name on the wire too", ctx do
+      shown = notice!(ctx.site.id)
+
+      answer =
+        ctx
+        |> open_post("tools/call", %{
+          "name" => "call_tool",
+          "arguments" => %{"name" => "board-notices", "arguments" => %{}}
+        })
+        |> call_text()
+
+      assert answer["status"] == "ok"
+      assert shown.id in Enum.map(answer["result"]["records"], & &1["id"])
+
+      described =
+        ctx
+        |> open_post("tools/call", %{
+          "name" => "describe_tool",
+          "arguments" => %{"name" => "board-notices"}
+        })
+        |> call_text()
+
+      assert described["name"] == "board.notices"
+    end
+
+    test "a draft never leaks, whichever way a stranger asks", ctx do
+      shown = notice!(ctx.site.id)
+      draft = notice!(ctx.site.id, %{published: false})
+
+      listed =
+        ctx
+        |> open_post("tools/call", %{"name" => "board-notices", "arguments" => %{"limit" => 20}})
+        |> call_text()
+
+      ids = Enum.map(listed["result"]["records"], & &1["id"])
+      assert shown.id in ids
+      refute draft.id in ids
+
+      one =
+        ctx
+        |> open_post("tools/call", %{
+          "name" => "board-notice",
+          "arguments" => %{"input" => %{"slug" => draft.slug}}
+        })
+        |> call_text()
+
+      assert one["status"] == "failed"
+
+      filtered =
+        ctx
+        |> open_post("tools/call", %{
+          "name" => "board-notices",
+          "arguments" => %{"filter" => %{"published" => false}}
+        })
+        |> call_text()
+
+      assert filtered["status"] == "failed"
+      refute Jason.encode!(filtered) =~ draft.id
+    end
+
     test "a call costs no read of the MCP's row and no write but the counters", ctx do
       notice!(ctx.site.id)
 

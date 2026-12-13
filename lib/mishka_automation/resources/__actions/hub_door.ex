@@ -20,7 +20,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   use Gettext, backend: MishkaCmsCore.Gettext
   import MishkaCmsCore.Localized, only: [plain: 3]
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Tool}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Open, Tool}
   alias MishkaAutomation.Hub.Lua, as: CodeMode
 
   @counted %{
@@ -68,7 +68,7 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
   defp answer(:describe, caller, %{name: name}) do
     case Catalog.describe(caller, caller.group, name) do
       {:ok, tool} ->
-        Map.merge(%{"status" => "ok"}, described(tool))
+        Map.merge(%{"status" => "ok"}, described(caller, tool))
 
       {:error, :not_found} ->
         refused(:not_found)
@@ -98,6 +98,12 @@ defmodule MishkaAutomation.Resources.Actions.HubDoor do
     do: %{"name" => tool.name, "summary" => tool.summary, "risk" => to_string(tool.risk)}
 
   defp described(tool), do: tool |> listed() |> Map.put("arguments", Tool.schema(tool))
+
+  # Nobody is shown only what an open call takes (`MishkaAutomation.Hub.Open.schema/1`).
+  defp described(%Caller{open: true}, tool),
+    do: tool |> listed() |> Map.put("arguments", Open.schema(tool))
+
+  defp described(_caller, tool), do: described(tool)
 
   defp ran({:ok, %{result: result, log: log, calls: calls}}),
     do: %{"status" => "ok", "result" => result, "log" => log, "calls" => calls}

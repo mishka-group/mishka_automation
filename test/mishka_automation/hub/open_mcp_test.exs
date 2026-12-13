@@ -21,7 +21,17 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
 
   require Ash.Query
 
-  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Open, OpenLimits, OpenLog, Rule, Rules}
+  alias MishkaAutomation.Hub.{
+    Auth,
+    Caller,
+    Catalog,
+    Open,
+    OpenLimits,
+    OpenLog,
+    Rule,
+    Rules
+  }
+
   alias MishkaAutomation.{HubCall, HubClient, ToolChange}
   alias MishkaAutomation.Resources.Changes.{HubMcpOpened, HubOpenIndex}
   alias MishkaAutomation.Test.Hooks.{HubBoardTools, HubRefusingCheck}
@@ -249,6 +259,50 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
                "filter" => %{"published" => false},
                "offset" => 9000
              }) == %{"input" => %{"language" => "fr"}, "limit" => 20, "offset" => 500}
+    end
+
+    test "a filter, a sort, a load or a result type is refused before it runs", ctx do
+      hidden = notice!(ctx.site.id, %{published: false})
+      nobody = nobody(ctx)
+
+      for {key, value} <- [
+            {"filter", %{"published" => false}},
+            {"sort", [%{"field" => "secret", "direction" => "asc"}]},
+            {"load", ["secret"]},
+            {"result_type", "count"}
+          ],
+          args <- [%{key => value}, %{"input" => %{"language" => "en"}, key => value}] do
+        assert {:failed, sentence} = MishkaAutomation.Hub.Call.run(nobody, "board.notices", args)
+        assert sentence =~ "does not take #{key}"
+        assert sentence =~ "(limit, offset)"
+      end
+
+      # A read of one record takes no limit or offset either.
+      assert {:failed, sentence} =
+               MishkaAutomation.Hub.Call.run(nobody, "board.notice", %{
+                 "input" => %{"slug" => hidden.slug},
+                 "limit" => 5
+               })
+
+      assert sentence =~ "does not take limit"
+    end
+
+    test "the schema a stranger is shown names only what it may send", ctx do
+      nobody = nobody(ctx)
+      list = Open.schema(assert_open(nobody, "board.notices"))
+
+      assert list["properties"] |> Map.keys() |> Enum.sort() == ~w(input limit offset)
+      assert list["properties"]["limit"]["maximum"] == Open.limit()
+      assert list["properties"]["offset"]["maximum"] == Open.deepest()
+      assert Map.keys(list["properties"]["input"]["properties"]) == ["language"]
+      assert list["additionalProperties"] == false
+
+      one = Open.schema(assert_open(nobody, "board.notice"))
+      assert Map.keys(one["properties"]) == ["input"]
+      assert one["required"] == ["input"]
+
+      for schema <- [list, one],
+          do: refute(Jason.encode!(schema) =~ ~r/filter|sort|result_type|secret|author_id/)
     end
 
     test "one notice by its slug, never an unpublished one", ctx do

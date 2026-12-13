@@ -197,7 +197,7 @@ defmodule MishkaAutomation.Hub.Call do
       answer =
         with :ok <- room(caller, name),
              {:ok, tool, verdict} <- found(caller, name),
-             {:ok, args} <- arranged(tool, args),
+             {:ok, args} <- arranged(caller, tool, args),
              {:ok, _ask?} <- checked(caller, tool, args, verdict) do
           DryRun.preview(tool, args,
             actor: caller.user,
@@ -237,7 +237,7 @@ defmodule MishkaAutomation.Hub.Call do
 
     with :ok <- room(caller, name),
          {:ok, tool, verdict} <- found(caller, name),
-         {:ok, args} <- arranged(tool, args),
+         {:ok, args} <- arranged(caller, tool, args),
          {:ok, ask?} <- checked(caller, tool, args, verdict) do
       case {ask?, asked?} do
         {true, false} -> ask(caller, tool, args, verdict)
@@ -495,13 +495,20 @@ defmodule MishkaAutomation.Hub.Call do
     |> shaped(action, tool, args)
   end
 
-  defp arranged(tool, args) do
-    case Tool.arranged(tool, args) do
+  # Nobody sends only what the open schema names (`MishkaAutomation.Hub.Open.arranged/2`).
+  defp arranged(%Caller{open: true}, tool, args),
+    do: tool |> Open.arranged(args) |> arranged_or_said(tool, Open.schema(tool))
+
+  defp arranged(_caller, tool, args),
+    do: tool |> Tool.arranged(args) |> arranged_or_said(tool, nil)
+
+  defp arranged_or_said(arranged, tool, schema) do
+    case arranged do
       {:ok, arranged} ->
         {:ok, arranged}
 
       {:unknown, unknown, sent} ->
-        schema = Tool.schema(tool)
+        schema = schema || Tool.schema(tool)
         own = schema |> get_in(["properties", "input", "properties"]) |> listed()
         options = schema["properties"] |> Map.delete("input") |> listed()
 

@@ -14,9 +14,11 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
       answers an empty result;
     * `tools/list` answers the three fixed tools `find_tools`, `describe_tool` and `call_tool`
       and the MCP's own tools that nobody may call, each by its wire name
-      (`MishkaAutomation.Hub.Protocol.Full.definitions/1`), at most #{50}, so always the full list;
+      (`MishkaAutomation.Hub.Protocol.Full.definitions/2`), at most #{50}, so always the full list,
+      each with the input schema a stranger may send (`MishkaAutomation.Hub.Open.schema/1`);
     * `tools/call` runs a fixed tool, or an own tool by its wire name as `call_tool` of its real
       name, through `MishkaAutomation.HubDoor` and so the door (`MishkaAutomation.Hub.Call`);
+      `call_tool` and `describe_tool` take a tool's wire name as well as its real name;
       `decision_status`, `lua_docs` and `lua_eval` are not here, and a name that is no tool of the
       list goes to the door as it came, which refuses it as `not_found`;
     * any other method is the JSON-RPC error `-32601`.
@@ -26,7 +28,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
 
   @behaviour MishkaAutomation.Hub.Protocol
 
-  alias MishkaAutomation.Hub.{Caller, Catalog}
+  alias MishkaAutomation.Hub.{Caller, Catalog, Open}
   alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.HubDoor
 
@@ -99,7 +101,7 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
   defp answer(conn, %{"method" => "ping", "id" => id}, _caller, _group), do: result(conn, id, %{})
 
   defp answer(conn, %{"method" => "tools/list", "id" => id}, caller, _group) do
-    own = caller |> Catalog.for(caller.group) |> Full.definitions()
+    own = caller |> Catalog.for(caller.group) |> Full.definitions(&Open.schema/1)
     result(conn, id, %{"tools" => fixed_tools() ++ own})
   end
 
@@ -111,8 +113,8 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     answer =
       case name do
         "find_tools" -> door(:find_tools, %{text: text(arguments["text"])}, caller)
-        "describe_tool" -> door(:describe_tool, %{name: text(arguments["name"])}, caller)
-        "call_tool" -> door(:call_tool, called(arguments), caller)
+        "describe_tool" -> door(:describe_tool, %{name: named(caller, arguments)}, caller)
+        "call_tool" -> door(:call_tool, called(caller, arguments), caller)
         wire -> door(:call_tool, %{name: real_name(caller, wire), arguments: arguments}, caller)
       end
 
@@ -130,23 +132,22 @@ defmodule MishkaAutomation.Hub.Protocol.Open do
     new_conn
   end
 
-  defp called(arguments),
+  defp called(caller, arguments),
     do: %{
-      name: text(arguments["name"]),
+      name: named(caller, arguments),
       arguments: if(is_map(arguments["arguments"]), do: arguments["arguments"], else: %{})
     }
+
+  # A fixed tool's `name` is a tool's real name or its name on the wire, as `tools/list` showed it.
+  defp named(caller, %{"name" => name}) when is_binary(name), do: real_name(caller, name)
+  defp named(_caller, _arguments), do: ""
 
   defp text(value) when is_binary(value), do: String.slice(value, 0, 200)
   defp text(_value), do: ""
 
   # The real name of an own tool by its wire name; any other name goes on as it came.
-  defp real_name(caller, wire) when is_binary(wire) do
-    caller
-    |> Catalog.for(caller.group)
-    |> Enum.find_value(String.slice(wire, 0, 200), fn tool ->
-      if Full.wire_name(tool) == wire, do: tool.name
-    end)
-  end
+  defp real_name(caller, wire) when is_binary(wire),
+    do: caller |> Catalog.for(caller.group) |> Full.real_name(String.slice(wire, 0, 200))
 
   defp real_name(_caller, _wire), do: ""
 

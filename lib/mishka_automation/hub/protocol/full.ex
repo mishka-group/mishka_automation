@@ -56,7 +56,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
       %{"method" => "tools/call", "params" => %{"name" => name} = params} = message
       when is_binary(name) and name not in @fixed ->
         conn
-        |> called(message, params, real_name(caller, name))
+        |> called(message, params, caller |> Catalog.for(caller.group) |> real_name(name))
         |> AshAi.handle(caller, group)
 
       _batch_or_other ->
@@ -65,28 +65,46 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   end
 
   @doc """
-  The list definitions of the tools `caller` may use in the group `key`, as `tools/list` adds
-  them (see `definitions/1`).
-  """
-  @spec definitions(Caller.t(), String.t()) :: [map()]
-  def definitions(%Caller{} = caller, key), do: caller |> Catalog.for(key) |> definitions()
-
-  @doc """
   The list definitions of `tools`: each `%{"name", "description", "inputSchema"}`, its wire name,
   its summary (its name when it has none) and `MishkaAutomation.Hub.Tool.schema/1`, sorted by
   name. A tool whose wire name is not one every client takes, or that two tools share, is left
   out. The hub page counts the same definitions (`MishkaAutomation.Hub.Page.Facts`).
   """
   @spec definitions([Tool.t()]) :: [map()]
-  def definitions(tools) when is_list(tools) do
+  def definitions(tools) when is_list(tools), do: definitions(tools, &Tool.schema/1)
+
+  @doc """
+  The list definitions of the tools `caller` may use in the group `key`, as `tools/list` adds
+  them (see `definitions/1`); or of `tools` with the input schema `schema` gives each (an open
+  MCP hands `MishkaAutomation.Hub.Open.schema/1`).
+  """
+  @spec definitions(Caller.t(), String.t()) :: [map()]
+  @spec definitions([Tool.t()], (Tool.t() -> map())) :: [map()]
+  def definitions(%Caller{} = caller, key), do: caller |> Catalog.for(key) |> definitions()
+
+  def definitions(tools, schema) when is_list(tools) and is_function(schema, 1) do
     tools
     |> listable()
     |> Enum.map(fn {wire, tool} ->
       %{
         "name" => wire,
         "description" => tool.summary || tool.name,
-        "inputSchema" => Tool.schema(tool)
+        "inputSchema" => schema.(tool)
       }
+    end)
+  end
+
+  @doc """
+  The real name of the tool whose wire name is `wire` among `tools`, else `wire` as it came: the
+  door then refuses it as not found.
+  """
+  @spec real_name([Tool.t()], String.t()) :: String.t()
+  def real_name(tools, wire) when is_list(tools) and is_binary(wire) do
+    tools
+    |> listable()
+    |> Enum.find_value(wire, fn
+      {^wire, tool} -> tool.name
+      _other -> nil
     end)
   end
 
@@ -111,16 +129,6 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
       {_wire, _shared} -> []
     end)
     |> Enum.sort_by(&elem(&1, 0))
-  end
-
-  defp real_name(caller, wire) do
-    caller
-    |> Catalog.for(caller.group)
-    |> listable()
-    |> Enum.find_value(wire, fn
-      {^wire, tool} -> tool.name
-      _other -> nil
-    end)
   end
 
   defp called(conn, message, params, name) do

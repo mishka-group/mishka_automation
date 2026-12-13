@@ -23,9 +23,13 @@ defmodule MishkaAutomation.Hub.Open do
 
   ## What a stranger sends and gets
 
-  `arguments/2` cuts a call's arguments to the tool's `open_args` under `"input"`, `"limit"` (at
-  most #{20}) and `"offset"` (at most #{500}), and its `get_by` fields for a read of one record:
-  `filter`, `sort`, `load` and `result_type` never reach the action. `run/3` reads with a time
+  A stranger is shown only what it may send (`schema/1`: the tool's `open_args` under `"input"`,
+  its `get_by` fields, and for a read of many `"limit"` and `"offset"`), and a call that sends
+  anything else, a `filter`, a `sort`, a `load` or a `result_type` among them, is refused with
+  the names it does not take (`arranged/2`), before anything runs. `arguments/2` then cuts what
+  is left to the tool's `open_args` under `"input"`, `"limit"` (at most #{20}) and `"offset"` (at
+  most #{500}), and its `get_by` fields for a read of one record, so nothing else can reach the
+  action even past the door. `run/3` reads with a time
   limit of #{5} seconds and cuts each record to its id and the tool's `open_fields`, after Ash's
   own field policies; an answer over #{64} KB is cut to fewer records, with `"more": true`.
   Ash AI hands no time limit on to a read (ADR 0024), so an open read runs as an Ash read of its
@@ -128,6 +132,106 @@ defmodule MishkaAutomation.Hub.Open do
       })
 
     Tool.args(tool, cut)
+  end
+
+  @doc """
+  The input schema a stranger is shown for `tool` (`tools/list`, `describe_tool`): only what
+  `arranged/2` takes. `"input"` with the tool's `open_args` (left out when it opens none), its
+  `get_by` fields beside it, and for a read of many `"limit"` (at most #{20}) and `"offset"` (at
+  most #{500}); no `filter`, `sort`, `load` or `result_type`, and no other field's name.
+  """
+  @spec schema(Tool.t()) :: map()
+  def schema(%Tool{} = tool) do
+    full = Tool.schema(tool)
+    allowed = Enum.map(tool.open_args, &Atom.to_string/1)
+    input = full |> get_in(["properties", "input"]) |> opened_input(allowed)
+    get_by = Map.new(tool.get_by, &{Atom.to_string(&1), get_by_schema(full, &1)})
+
+    properties =
+      get_by
+      |> Map.merge(if(input, do: %{"input" => input}, else: %{}))
+      |> Map.merge(if(many?(tool), do: paging(), else: %{}))
+
+    required =
+      Map.keys(get_by) ++ if input && input["required"] != [], do: ["input"], else: []
+
+    %{
+      "type" => "object",
+      "properties" => properties,
+      "required" => Enum.sort(required),
+      "additionalProperties" => false
+    }
+  end
+
+  defp opened_input(_input, []), do: nil
+
+  defp opened_input(%{} = input, allowed) do
+    properties = input |> Map.get("properties", %{}) |> Map.take(allowed)
+
+    %{
+      "type" => "object",
+      "properties" => properties,
+      "required" => input |> Map.get("required", []) |> Enum.filter(&(&1 in allowed)),
+      "additionalProperties" => false
+    }
+  end
+
+  defp opened_input(_none, _allowed), do: nil
+
+  defp get_by_schema(full, field),
+    do: get_in(full, ["properties", Atom.to_string(field)]) || %{"type" => "string"}
+
+  defp paging,
+    do: %{
+      "limit" => %{
+        "type" => "integer",
+        "minimum" => 0,
+        "maximum" => @limit,
+        "default" => @limit,
+        "description" => "The most records to return, at most #{@limit}"
+      },
+      "offset" => %{
+        "type" => "integer",
+        "minimum" => 0,
+        "maximum" => @deepest,
+        "default" => 0,
+        "description" => "The records to skip, at most #{@deepest}"
+      }
+    }
+
+  # A read of many records, which pages: not a get action, and no `get_by` fields.
+  defp many?(%Tool{get_by: [_ | _]}), do: false
+
+  defp many?(%Tool{} = tool) do
+    case Info.action(tool.resource, tool.action) do
+      %{get?: true} -> false
+      _many -> true
+    end
+  end
+
+  @doc """
+  `args` of a stranger's call of `tool` in the shape `schema/1` names, or the names it does not
+  take: `MishkaAutomation.Hub.Tool.arranged/2` first (the tool's own arguments under `"input"` or
+  flat), then every key beside `"input"` must be one of `schema/1`'s and every key inside it one
+  of the tool's `open_args`. A `filter`, a `sort`, a `load` or a `result_type` is named, never
+  dropped in silence, so the stranger knows the answer is not filtered.
+  """
+  @spec arranged(Tool.t(), map()) :: {:ok, map()} | {:unknown, [String.t()], [String.t()]}
+  def arranged(%Tool{} = tool, args) do
+    with {:ok, arranged} <- Tool.arranged(tool, args) do
+      properties = schema(tool)["properties"]
+      allowed = Enum.map(tool.open_args, &Atom.to_string/1)
+      input = if is_map(arranged["input"]), do: Map.keys(arranged["input"]), else: []
+
+      unknown =
+        Enum.reject(Map.keys(arranged), &(&1 == "input" or Map.has_key?(properties, &1))) ++
+          Enum.reject(input, &(&1 in allowed))
+
+      case unknown do
+        [] -> {:ok, arranged}
+        unknown -> {:unknown, Enum.sort(unknown), Map.keys(args)}
+      end
+    end
   end
 
   defp bounded(value, _default, most) when is_integer(value) and value >= 0, do: min(value, most)
