@@ -29,7 +29,7 @@ eval=1
 <sc-for list="{{groups}}" as="g" hint-placeholder-count="8"><div style="display: grid; grid-template-columns: 112px minmax(0, 1fr); gap: 10px; align-items: start"><div style="display: flex; align-items: center; gap: 8px; padding-top: 4px"><span style="width: 28px; height: 28px; $tile; border-radius: 8px; background: {{g.tile}}; color: {{g.ink}}"><ic d="{{g.icon}}" s="14"/></span><span style="min-width: 0"><span style="display: block; font-size: 12px; font-weight: 700; color: #17161a">{{g.name}}</span><span style="display: block; $sub; font-size: 10.5px">{{g.n}}</span></span></div><div style="display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px">
 <sc-for list="{{g.items}}" as="t" hint-placeholder-count="5"><a class="mk-card" href="StepType.dc.html" onClick="{{t.go}}" title="{{t.tip}}" style="position: relative; display: block; text-decoration: none; border-radius: 10px; border: 1px {{t.line}} {{t.bd}}; background: {{t.bg}}; padding: 8px 8px 8px 12px; min-height: 56px; box-sizing: border-box; overflow: hidden; opacity: {{t.op}}"><span style="position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: {{t.risk}}"></span><span style="display: block; font-family: 'JetBrains Mono', monospace; font-size: 9.5px; font-weight: 600; color: {{t.ink}}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.key}}</span><span style="display: block; margin-top: 3px; font-size: 11.5px; font-weight: 700; line-height: 1.25; color: {{t.fg}}">{{t.title}}</span></a></sc-for>
 </div></div></sc-for>
-<sc-if value="{{noSteps}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 30px 20px"><span style="width: 40px; height: 40px; $tile; border-radius: 12px; background: #f2f1ec; color: #5c5a54"><ic n="search" s="18"/></span><div style="font-size: 14px; font-weight: 700; color: #17161a">No step type matches</div><div style="$sub; max-width: 420px">{{noStepsText}}</div><button type="button" class="mk-b2" onClick="{{clearSteps}}" style="$btn2; margin-top: 6px">Show all 36</button></div></sc-if>
+<sc-if value="{{noSteps}}" hint-placeholder-val="{{false}}"><div style="$empty; padding: 30px 20px"><span style="width: 40px; height: 40px; $tile; border-radius: 12px; background: #f2f1ec; color: #5c5a54"><ic n="search" s="18"/></span><div style="font-size: 14px; font-weight: 700; color: #17161a">No step type matches</div><div style="$sub; max-width: 420px">{{noStepsText}}</div><button type="button" class="mk-b2" onClick="{{clearSteps}}" style="$btn2; margin-top: 6px">Show all 37</button></div></sc-if>
 </div>
 </section>
 
@@ -109,7 +109,7 @@ eval=1
     return {
       newSkill: H.form('newSkill'), evalText: '58 of 62 pass', evalBd: '#f0e1b8', evalBg: '#fdf8ea', evalFg: '#7a5200', goBuilder: H.go({ wf: 'publish-post' }),
       q: q, setQ: function (e) { H.set({ q: e.target.value, page: 1 }); }, hasQ: !!q, clearQ: function () { H.set({ q: '', page: 1 }); },
-      counts: [{ t: 'Step types', n: ql ? shownSteps + ' of 36' : '36', href: '#steps' }, { t: 'Tools', n: ql ? all.length + ' of 62' : '62', href: '#tools' }, { t: 'Skills', n: ql ? allSkills.length + ' of ' + (18 + made.length) : String(18 + made.length), href: '#skills' }],
+      counts: [{ t: 'Step types', n: ql ? shownSteps + ' of 37' : '37', href: '#steps' }, { t: 'Tools', n: ql ? all.length + ' of 62' : '62', href: '#tools' }, { t: 'Skills', n: ql ? allSkills.length + ' of ' + (18 + made.length) : String(18 + made.length), href: '#skills' }],
       anatomy: [
         { href: 'Settings.dc.html', go: H.go({}, { section: 'models' }), k: 'Model', v: 'Claude Sonnet 5.5', n: 'effort medium · falls back to Opus', icon: P.spark, tile: '#eeedfb', ink: '#4f4bcc', plus: '+' },
         { href: '#tools', go: function () {}, k: 'Tools', v: '3 tools', n: '2 run alone · 1 asks first', icon: P.plug, tile: '#eef1fb', ink: '#3d55b8', plus: '+' },
@@ -117,7 +117,7 @@ eval=1
         { href: 'Checks.dc.html', go: H.go({}), k: 'Checks', v: 'Content, standard', n: 'links, grammar, a rubric judge', icon: P.beaker, tile: '#fbf0e3', ink: '#8a5a00', plus: '+' },
         { href: 'Trust.dc.html', go: H.go({}), k: 'Guard', v: 'Level 2 · $0.40 a run', n: 'at most 12 rounds, 2 fix rounds', icon: P.shield, tile: '#fbeef1', ink: '#a23a52', plus: '' }
       ],
-      stepSub: shownSteps === 36 ? '36 kinds of step from 8 plugins. The strip on the left of each tile is its risk class. Press one to open it.' : 'Showing ' + shownSteps + ' of 36.',
+      stepSub: shownSteps === 37 ? '37 kinds of step from 8 plugins. The strip on the left of each tile is its risk class. Press one to open it.' : 'Showing ' + shownSteps + ' of 37.',
       legend: LEG.map(function (l) { var on = rf === l[0]; return { t: l[1], c: l[2], on: on, bd: on ? '#17161a' : '#ecebe6', bg: on ? '#17161a' : '#ffffff', fg: on ? '#ffffff' : '#3a382f', pick: function () { H.set({ risk: l[0] }); } }; }),
       groups: groups, noSteps: shownSteps === 0, noStepsText: ql ? 'Nothing fits "' + q + '"' + (rf === 'all' ? '.' : ' in this risk class.') : 'No step type has this risk class.', clearSteps: function () { H.set({ risk: 'all', q: '' }); },
       top: top, goMissing: H.go({ stepType: 'x.send_dm' }),

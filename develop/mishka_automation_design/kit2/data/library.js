@@ -1,5 +1,5 @@
   // ===== Library, MCP hub and Knowledge: step types, tools, skills, servers, clients, memories and notes =====
-  // 36 step types from 8 plugins, 62 tools on 6 servers (37 run alone, 19 ask first, 6 never), 18 skills, 6 clients, 5,882 notes.
+  // 37 step types from 8 plugins, 62 tools on 6 servers (37 run alone, 19 ask first, 6 never), 18 skills, 6 clients, 5,882 notes.
   D.RISK = {
     flow: ['No side effect', '#cfcdc6', '#f2f1ec', '#5c5a54'], read: ['Read', '#1f9d6b', '#edf7f1', '#177a53'], change: ['Change it can undo', '#5a7be0', '#eef1fb', '#3d55b8'],
     outside: ['Outside action', '#6d69e6', '#f2f1fc', '#4f4bcc'], risky: ['Always a person', '#c8546d', '#fbeef1', '#a23a52'], missing: ['Missing step type', '#c8546d', '#fbeef1', '#a23a52']
@@ -20,11 +20,18 @@
       ['flow.subflow', 'Subflow', 'flow', 'None', 'Which workflow,Input', '{ run_id, output }', 63, 'Runs another workflow as one step.'],
       ['flow.log', 'Log', 'flow', 'None', 'Message', '{ }', 312, 'Writes a line to the run journal.'],
       ['human.decision', 'Ask a person', 'flow', 'None', 'Who may answer,Expires after,If it expires', '{ answer, by, reason }', 488, 'Stops the run on a decision card until a person answers.']]],
-    ['Core', '4 steps', 'grid', 'n', 'mishka_automation', [
+    ['Core', '3 steps', 'grid', 'n', 'mishka_automation', [
       ['http.request', 'HTTP request', 'outside', 'HTTP key', 'Method,Address,Body', '{ status, body }', 176, 'Calls an address and returns the answer.'],
       ['data.transform', 'Transform', 'flow', 'None', 'Pick,Rename,Template', '{ ...fields }', 402, 'Picks, renames and reshapes data between steps.'],
-      ['cms.notify', 'Notify', 'change', 'None', 'Who,Message', '{ notified: 3 }', 220, 'Sends a notice inside the CMS admin.'],
       ['script.lua', 'Script', 'flow', 'None', 'Code,Time limit,Memory limit', '{ result }', 41, 'Runs a small Lua script in a sandbox with a time and a memory limit.']]],
+    ['Messages', '7 steps', 'chat', 'b', 'mishka_automation', [
+      ['cms.send_email', 'Send an email', 'outside', 'None', 'To,Subject,Text', '{ sent: 1 }', 131, 'Sends one email through the site\'s mailer.'],
+      ['cms.notify', 'Notify people', 'change', 'None', 'Who,Message', '{ notified: 3 }', 220, 'Sends a notice inside the CMS admin.'],
+      ['telegram.send', 'Telegram message', 'outside', 'Telegram bot', 'Chat,Message', '{ message_id }', 19, 'Sends a message to a chat the bot belongs to.', 'mishka_automation_channels'],
+      ['slack.send', 'Slack message', 'outside', 'Slack workspace', 'Channel,Message', '{ ts }', 14, 'Posts to a Slack channel.', 'mishka_automation_channels'],
+      ['discord.send', 'Discord message', 'outside', 'Discord bot', 'Channel,Message', '{ message_id }', 0, 'Posts to a Discord channel.', 'mishka_automation_channels'],
+      ['github.comment', 'GitHub comment', 'outside', 'GitHub', 'Issue or pull request,Body', '{ comment_id }', 26, 'Comments on an issue or a pull request.', 'mishka_automation_channels'],
+      ['x.send_dm', 'X direct message', 'missing', 'Not installed', 'Plugin not installed', 'nothing', 1, 'Missing step type. Its plugin is not installed, so a workflow that uses it cannot be published. Nothing crashes.']]],
     ['CMS', '6 steps', 'doc', 'a', 'mishka_automation_mcp', [
       ['blog.create_post', 'Create a post', 'change', 'None', 'Title,Body,Site', '{ post_id, slug }', 96, 'Saves a draft post in Mishka Blog.'],
       ['blog.publish_post', 'Publish a post', 'outside', 'None', 'Post,When', '{ url }', 88, 'Makes a post public. A public change, so it asks below level 3.'],
@@ -41,12 +48,6 @@
     ['Knowledge', '2 steps', 'book', 'g', 'mishka_automation_knowledge', [
       ['knowledge.save', 'Save a note', 'change', 'None', 'Text or link,Tags,Scope', '{ note_id }', 82, 'Keeps a summary, tags and the source for later runs.'],
       ['knowledge.search', 'Search notes', 'read', 'None', 'Query,Widest scope', '{ notes: [...] }', 138, 'Finds notes by meaning, from the narrowest scope outward.']]],
-    ['Channels', '5 steps', 'chat', 'b', 'mishka_automation_channels', [
-      ['telegram.send', 'Telegram message', 'outside', 'Telegram bot', 'Chat,Message', '{ message_id }', 19, 'Sends a message to a chat the bot belongs to.'],
-      ['slack.send', 'Slack message', 'outside', 'Slack workspace', 'Channel,Message', '{ ts }', 14, 'Posts to a Slack channel.'],
-      ['discord.send', 'Discord message', 'outside', 'Discord bot', 'Channel,Message', '{ message_id }', 0, 'Posts to a Discord channel.'],
-      ['github.comment', 'GitHub comment', 'outside', 'GitHub', 'Issue or pull request,Body', '{ comment_id }', 26, 'Comments on an issue or a pull request.'],
-      ['x.send_dm', 'X direct message', 'missing', 'Not installed', 'Plugin not installed', 'nothing', 1, 'Missing step type. Its plugin is not installed, so a workflow that uses it cannot be published. Nothing crashes.']]],
     ['Coding', '4 steps', 'git', 'b', 'mishka_automation_coding', [
       ['agent.session', 'Coding agent', 'outside', 'Runner', 'Agent,Repository,Task,Fix rounds', '{ branch, diff, evidence }', 19, 'Runs Claude Code, Codex or OpenCode in a sandbox on its own branch.'],
       ['git.branch', 'Branch per run', 'change', 'GitHub', 'Repository,From', '{ branch }', 19, 'Creates the run its own branch.'],
@@ -58,7 +59,7 @@
   ];
   D.stepTypes = [];
   D.STEPGROUPS.forEach(function (g) { g[5].forEach(function (t) {
-    D.stepTypes.push({ key: t[0], title: t[1], risk: t[2], conn: t[3], ins: t[4].split(','), out: t[5], used: t[6], desc: t[7], group: g[0], gicon: g[2], tone: g[3], plugin: t[2] === 'missing' ? 'mishka_automation_x' : g[4], missing: t[2] === 'missing', known: true }); }); });
+    D.stepTypes.push({ key: t[0], title: t[1], risk: t[2], conn: t[3], ins: t[4].split(','), out: t[5], used: t[6], desc: t[7], group: g[0], gicon: g[2], tone: g[3], plugin: t[2] === 'missing' ? 'mishka_automation_x' : (t[8] || g[4]), missing: t[2] === 'missing', known: true }); }); });
   D.stepType = function (key) {
     var k = String(key || 'ai.agent'); var hit = D.stepTypes.filter(function (t) { return t.key === k || D.slug(t.title) === D.slug(k); })[0];
     if (hit) { return hit; }
