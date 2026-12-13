@@ -8,7 +8,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   `automation.hub` (`MishkaAutomation.Hooks.HubPage`) drawn with the page's facts as `record` (an
   `Phoenix.LiveView.AsyncResult` of `MishkaAutomation.Hub.Page.Facts.read/2`) and its `context`
   (`%{actor:, site_id:, origin:, servers:, live_held:}`). A press sends the page an event
-  (`hub_group_open`, `hub_servers_view`, `hub_call_open`, `hub_more`), so a section draws and the
+  (`hub_mcp_new`, `hub_servers_view`, `hub_call_open`, `hub_more`), so a section draws and the
   page decides.
 
   Every number is counted: the tools and servers from the catalogue, the calls from the call log
@@ -17,9 +17,12 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## Test ids
 
-  `hub-address` (with `hub-address-url`, `hub-address-copy`, `hub-command`, `hub-command-copy`,
+  `hub-address` (with `hub-address-url`, `hub-address-copy`, `hub-address-health` (`data-answer`,
+  `data-servers`), the agent picker and its lines (`MishkaAutomationWeb.Hub.Connect`),
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-all`, the link to the Clients page),
-  `hub-groups` (each `hub-group-<key>`), `hub-servers` (with `hub-servers-view`, each
+  `hub-mcps` (with `hub-mcp-new`, `hub-groups` and its cards, each `hub-group-<key>` with
+  `hub-group-numbers` (`data-people`, `data-calls`), and `hub-mcps-made`, the "Made here" table
+  of `MishkaAutomationWeb.Templates.HubMcpRows`), `hub-servers` (with `hub-servers-view`, each
   `hub-server-row`, `hub-servers-outside` with the table's `hub-outside-row`s), `hub-workflows`
   (each `hub-workflow-tool`), `hub-calls` (with `hub-calls-state`, `hub-calls-asked`).
 
@@ -42,7 +45,6 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   @card "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)]"
   @dark "rounded-2xl bg-[#17161a] text-white"
-  @works ["Claude Code", "Codex", "OpenCode", "Cursor"]
 
   ## The address card
 
@@ -56,8 +58,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       assigns
       |> assign(:facts, facts)
       |> assign(:url, url)
-      |> assign(:command, Facts.command(url))
-      |> assign(:works, @works)
+      |> assign(:health, health(facts))
       |> assign(:steps, steps())
       |> assign(:one_site?, is_binary(assigns.context[:site_id]))
 
@@ -83,9 +84,25 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         >
           {@url}
         </span>
-        <span class="inline-flex items-center gap-1.5 rounded-full bg-[rgba(79,211,159,0.16)] px-2.5 py-1 text-[11px] font-bold text-[#4fd39f]">
-          <span class="mk-blink h-1.5 w-1.5 rounded-full bg-[#4fd39f]"></span>
-          {gettext("Open on this site")}
+        <span
+          :if={@health}
+          class={[
+            "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold",
+            (@health.all? && "bg-[rgba(79,211,159,0.16)] text-[#4fd39f]") ||
+              "bg-[rgba(240,180,83,0.16)] text-[#f0b453]"
+          ]}
+          data-testid="hub-address-health"
+          data-answer={@health.answer}
+          data-servers={@health.servers}
+        >
+          <span class={[
+            "mk-blink h-1.5 w-1.5 rounded-full",
+            (@health.all? && "bg-[#4fd39f]") || "bg-[#f0b453]"
+          ]}></span>
+          {gettext("{$answer} of {$servers} servers answer",
+            answer: @health.answer,
+            servers: @health.servers
+          )}
         </span>
         <button
           type="button"
@@ -97,38 +114,15 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {gettext("Copy")}
         </button>
       </div>
-      <div class="mt-3.5 flex items-center gap-2.5 rounded-xl border border-[#2c2a31] bg-[#1f1e24] py-2.5 pr-3 pl-3.5">
-        <span
-          class={[
-            Components.mono_font(),
-            "min-w-0 flex-auto text-xs leading-[1.6] text-[#c9c7d1] [overflow-wrap:anywhere]"
-          ]}
-          data-testid="hub-command"
-        >
-          {@command}
-        </span>
-        <button
-          type="button"
-          phx-click={LivePage.copy(@command)}
-          aria-label={gettext("Copy the command")}
-          class="mk-btn inline-flex flex-none cursor-pointer items-center gap-1.5 rounded-lg border border-white/20 bg-transparent px-2.5 py-1 text-[11.5px] font-bold text-white"
-          data-testid="hub-command-copy"
-        >
-          <Components.glyph name="copy" size={12} />
-          {gettext("Copy")}
-        </button>
-      </div>
-      <div class="mt-3 flex flex-wrap items-center gap-1.5">
-        <span class="mr-0.5 text-[11px] font-semibold text-[#a8a5a0]">{gettext("Works with")}</span>
-        <span
-          :for={name <- @works}
-          class="rounded-[7px] border border-[#3a3842] bg-[#26252c] px-[9px] py-[3px] text-[11px] font-semibold text-[#e8e6ef]"
-        >
-          {name}
-        </span>
-        <span class="rounded-[7px] border border-[#3a3842] bg-[#26252c] px-[9px] py-[3px] text-[11px] font-semibold text-[#e8e6ef]">
-          {gettext("any MCP client")}
-        </span>
+      <div class="mt-3.5">
+        <.live_component
+          module={MishkaAutomationWeb.Hub.Connect}
+          id="hub-address-connect"
+          look={:dark}
+          address={@url}
+          path="all"
+          registration?={@context[:registration?] != false}
+        />
       </div>
       <div class="mt-4 grid grid-cols-3 gap-2.5 max-[980px]:grid-cols-1">
         <div
@@ -214,6 +208,16 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   defp calls_note(%{numbers: %{calls: calls, answered: answered}}, true),
     do: gettext("{$share}% answered", share: div(answered * 100, calls))
 
+  # How many servers behind the hub answer: the inside ones always do, an outside one unless it
+  # is unreachable. Nil before the facts are read.
+  defp health(nil), do: nil
+
+  defp health(facts) do
+    servers = length(facts.server_rows) + facts.outside
+    answer = servers - length(facts.unreachable)
+    %{servers: servers, answer: answer, all?: answer == servers}
+  end
+
   defp steps do
     [
       %{
@@ -223,10 +227,10 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       },
       %{
         n: "2",
-        title: gettext("Give it a key"),
+        title: gettext("Sign in once"),
         text:
           gettext(
-            "Make an access key here and give it to the agent. It acts as you, read only unless a master says otherwise."
+            "A browser opens. You sign in to this site, and the agent acts as you. A script uses an access key instead."
           )
       },
       %{
@@ -353,70 +357,154 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## Tool groups
 
-  @doc "One card a tool group: its address, its tools and what its list costs a model."
-  def groups(assigns) do
+  @doc """
+  MCPs (#188): the built-in ones as cards, each with the people on its live keys and sign-ins and
+  its calls today (`context.mcp_numbers`, an `AsyncResult` of
+  `MishkaAutomation.Hub.Numbers.by_group/3`), pressed to open its page; then "Made here", the
+  live table of the MCPs the site's admins made (`MishkaAutomation.HubMcp`'s `:hub_mcps`), with
+  New MCP for the hub's manage area (`context.manage?`).
+  """
+  def mcps(assigns) do
     groups = (assigns.record.ok? && assigns.record.result.groups) || []
-    assigns = assign(assigns, :groups, groups)
+
+    assigns =
+      assigns
+      |> assign(:groups, groups)
+      |> assign(:numbers, numbers_of(assigns.context[:mcp_numbers]))
+      |> assign(:manage?, assigns.context[:manage?] == true)
+      |> assign(:resource, MishkaAutomation.HubMcp)
 
     ~H"""
-    <div
-      :if={!@record.ok? and @record.loading}
-      class="mk-late grid grid-cols-4 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
-      aria-busy="true"
-      aria-label={gettext("Loading")}
-      data-testid="hub-groups-skeleton"
-    >
-      <div :for={_ <- 1..4} class="mk-skel h-[168px] rounded-2xl"></div>
-    </div>
-    <section
-      :if={@record.ok?}
-      class="grid grid-cols-4 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
-      aria-label={gettext("Tool groups")}
-      data-testid="hub-groups"
-    >
-      <button
-        :for={group <- @groups}
-        type="button"
-        phx-click="hub_group_open"
-        phx-value-key={group.key}
-        class={[card(), "mk-card cursor-pointer p-4 text-left text-[#1b1a18]"]}
-        data-testid={"hub-group-" <> group.key}
-      >
-        <span class="flex items-center justify-between gap-2">
-          <span class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
-            {group.label}
-          </span>
-          <span class="rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]">
-            {gettext(".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
-              count: group.tools
+    <section class="flex flex-col gap-3.5" aria-labelledby="hub-mcps-title" data-testid="hub-mcps">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div class="min-w-0 max-w-[640px]">
+          <h2
+            id="hub-mcps-title"
+            class={["m-0 text-[15px] font-semibold text-[#17161a]", Components.space_font()]}
+          >
+            {gettext("MCPs")}
+          </h2>
+          <p class="m-0 mt-0.5 text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "One address for each set of tools. The built in ones come with the site. Make your own with the tools you pick and the people who may use it. Press one to open it."
             )}
+          </p>
+        </div>
+        <Components.action_button
+          :if={@manage?}
+          variant={:primary}
+          icon="plus"
+          phx-click="hub_mcp_new"
+          data-testid="hub-mcp-new"
+        >
+          {gettext("New MCP")}
+        </Components.action_button>
+      </div>
+      <div
+        :if={!@record.ok? and @record.loading}
+        class="mk-late grid grid-cols-5 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
+        aria-busy="true"
+        aria-label={gettext("Loading")}
+        data-testid="hub-groups-skeleton"
+      >
+        <div :for={_ <- 1..5} class="mk-skel h-[190px] rounded-2xl"></div>
+      </div>
+      <div
+        :if={@record.ok?}
+        class="grid grid-cols-5 gap-3.5 max-[1180px]:grid-cols-2 max-[640px]:grid-cols-1"
+        data-testid="hub-groups"
+      >
+        <.link
+          :for={group <- @groups}
+          navigate={Routes.hub_mcp_path(group.key)}
+          class={[card(), "mk-card flex flex-col p-4 text-left text-[#1b1a18] no-underline"]}
+          data-testid={"hub-group-" <> group.key}
+        >
+          <span class="flex items-center justify-between gap-2">
+            <span class={["text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+              {group.label}
+            </span>
+            <span class="flex-none rounded-[7px] bg-[#f2f1ec] px-2 py-0.5 text-[11px] font-bold text-[#5c5a54]">
+              {gettext(".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
+                count: group.tools
+              )}
+            </span>
           </span>
-        </span>
-        <span class={[Components.mono_font(), "mt-1 block text-[11.5px] text-[#6f6d68]"]}>
-          /mcp/{group.path}
-        </span>
-        <span class="mt-3 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
-          {gettext("What the tool list costs a model")}
-        </span>
-        <span class="mt-1.5 flex h-2.5 gap-0.5 overflow-hidden rounded-[5px] bg-[#f0efea]">
-          <span
-            class={[(group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"]}
-            style={"flex: #{max(group.share, 1)} 1 0"}
-          ></span>
-          <span class="bg-[#f0efea]" style={"flex: #{100 - max(group.share, 1)} 1 0"}></span>
-        </span>
-        <span class={[
-          Components.mono_font(),
-          "mt-[5px] flex justify-between text-[11px] text-[#6f6d68]"
-        ]}>
-          <span>{gettext("about {$count} tokens", count: group.tokens)}</span>
-          <span>{mode_text(group.mode)}</span>
-        </span>
-        <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
-          {group.summary}
-        </span>
-      </button>
+          <span class={[Components.mono_font(), "mt-1 block text-[11.5px] text-[#6f6d68]"]}>
+            /mcp/{group.path} · {gettext("built in")}
+          </span>
+          <span class="mt-3 block text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+            {gettext("What the tool list costs a model")}
+          </span>
+          <span class="mt-1.5 flex h-2.5 gap-0.5 overflow-hidden rounded-[5px] bg-[#f0efea]">
+            <span
+              class={[(group.mode == :search && "bg-[#4fd39f]") || "bg-[#b9b6f2]"]}
+              style={"flex: #{max(group.share, 1)} 1 0"}
+            ></span>
+            <span class="bg-[#f0efea]" style={"flex: #{100 - max(group.share, 1)} 1 0"}></span>
+          </span>
+          <span class={[
+            Components.mono_font(),
+            "mt-[5px] flex justify-between text-[11px] text-[#6f6d68]"
+          ]}>
+            <span>{gettext("about {$count} tokens", count: group.tokens)}</span>
+            <span>{mode_text(group.mode)}</span>
+          </span>
+          <span :if={group.summary} class="mt-2.5 block text-xs font-medium text-[#6f6d68]">
+            {group.summary}
+          </span>
+          <span class="mt-auto pt-3">
+            <span class="flex items-center gap-2 border-t border-[#f0efea] pt-3 text-xs font-semibold text-[#3a382f]">
+              <.mcp_numbers numbers={@numbers} key={group.key} />
+            </span>
+          </span>
+        </.link>
+      </div>
+      <div class={card()} data-testid="hub-mcps-made">
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id={mcps_table()}
+          resource={@resource}
+          current_user={@context.actor}
+        />
+      </div>
     </section>
+    """
+  end
+
+  @doc "The id of the hub page's \"Made here\" table."
+  @spec mcps_table() :: String.t()
+  def mcps_table, do: "hub-mcps-table"
+
+  defp numbers_of(%Phoenix.LiveView.AsyncResult{ok?: true, result: numbers}), do: numbers
+  defp numbers_of(_unread), do: nil
+
+  attr(:numbers, :map, default: nil)
+  attr(:key, :string, required: true)
+
+  defp mcp_numbers(%{numbers: nil} = assigns) do
+    ~H"""
+    <span class="mk-skel h-3 w-[120px] rounded-md" data-testid="hub-group-numbers-skeleton"></span>
+    """
+  end
+
+  defp mcp_numbers(assigns) do
+    assigns = assign(assigns, :one, Map.get(assigns.numbers, assigns.key, %{people: 0, calls: 0}))
+
+    ~H"""
+    <span class={[
+      "h-1.5 w-1.5 flex-none rounded-full",
+      (@one.people > 0 && "bg-[#2fa36b]") || "bg-[#cfcdc6]"
+    ]}></span>
+    <span data-testid="hub-group-numbers" data-people={@one.people} data-calls={@one.calls}>
+      {gettext(
+        ".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
+        count: @one.people
+      )} · {gettext(
+        ".input {$count :number}\n.match $count\none {{1 call today}}\n* {{{$count} calls today}}",
+        count: @one.calls
+      )}
+    </span>
     """
   end
 

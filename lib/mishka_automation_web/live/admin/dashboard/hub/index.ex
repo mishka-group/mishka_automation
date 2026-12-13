@@ -38,10 +38,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       outside servers where each person signs in, each with how many did and a link to it; the
       most records a read hands an agent (`MishkaAutomation.Hub.Call.limit/0`) and each outside
       server's own limit.
-    * A tool group opens its drawer: its address with Copy, what it is for (the door's fixed tools by
-      name for a searched group), what its list costs, the servers its tools come from, who may
-      connect (site users only while the site opens the group to them,
-      `MishkaAutomation.Hub.Settings.open_to_site_users?/2`) and its clients connected now.
+    * A built-in MCP's card opens its page (`Hub.Mcp`). New MCP (the hub's manage area, in the
+      head and above the MCPs) opens a window with the MCP's form; once made, its page opens.
+      A "Made here" row's Pause pauses it with Undo, Turn on turns it on, Remove asks why first.
     * A call of the log opens its drawer: its tool, client, person, outcome and what it kept.
     * The servers' All / Inside / Outside are in the address (`servers=out`), and so are the
       Clients card's Connected now / All (`clients=all`): the card shows four clients of its tab,
@@ -80,17 +79,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
-  alias MishkaAutomation.Hub.Call
+  alias MishkaAutomation.Hub.{Call, Catalog, Numbers}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.Hub.Settings, as: HubSettings
-  alias MishkaAutomation.{HubCall, HubClient, HubServer, Topics}
+  alias MishkaAutomation.{HubCall, HubClient, HubMcp, HubServer, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
-  alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, Sections}
+  alias MishkaAutomationWeb.Hub.{Actions, Cells, KeyWindow, McpWindow, Sections}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts, Panel, Windows}
   alias MishkaGervaz.Toast
   alias MishkaInstaller.Event.Hook
-  alias Phoenix.LiveView.{AsyncResult, JS}
+  alias Phoenix.LiveView.AsyncResult
 
   @page MishkaAutomation.Events.hub_page()
   @key_window "hub-key-window"
@@ -101,24 +101,32 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   @impl true
   def mount(_params, _session, socket) do
-    user = socket.assigns.current_user
+    user = AccessPermissions.with_permissions(socket.assigns.current_user)
     context = %{actor: user, site_id: user.site_id}
+    header_parts = PageParts.all(@page, :header_action, context)
 
     new_socket =
       socket
-      |> assign(page_title: gettext("MCP hub"), origin: nil, started?: false)
-      |> assign(hub: AsyncResult.loading(), servers: "all", clients: "connected")
+      |> assign(page_title: gettext("MCP hub"), origin: nil, started?: false, reader: user)
+      |> assign(hub: AsyncResult.loading(), mcp_numbers: AsyncResult.loading())
+      |> assign(servers: "all", clients: "connected")
       |> assign(drawer: nil, call: nil, new_key: nil, making_key?: false, form_round: 0)
-      |> assign(adding_server?: false, ways_in: AsyncResult.loading())
-      |> assign(header_parts: PageParts.all(@page, :header_action, context))
+      |> assign(adding_server?: false, ways_in: AsyncResult.loading(), mcp_form: nil)
+      |> assign(registration?: HubSettings.registration?(user.site_id))
+      |> assign(manage?: Enum.any?(header_parts, &(&1.key == "automation.hub.new_mcp")))
+      |> assign(header_parts: header_parts)
       |> assign(sections: sections(context))
       |> Ask.attach()
       |> Windows.attach(start_over: :form_round)
       |> Toast.attach()
-      |> MishkaAutomationWeb.Live.tables(&Topics.hub/1, &read_soon/1, halt: false)
+      |> MishkaAutomationWeb.Live.tables(&hub_topics/1, &read_soon/1, halt: false)
 
     {:ok, new_socket}
   end
+
+  @doc "What the page follows for `site_id`: its clients, calls and servers, and its MCPs."
+  @spec hub_topics(String.t() | nil) :: [String.t()]
+  def hub_topics(site_id), do: Topics.hub(site_id) ++ Topics.hub_mcps(site_id)
 
   @doc """
   The sections of the page for `context`: the `:panel` parts of `automation.hub`, as the plugins of
@@ -144,7 +152,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
     new_socket =
       socket
-      |> assign(origin: origin(url))
+      |> assign(origin: MishkaAutomationWeb.Helpers.origin(url))
       |> assign(servers: Helpers.pick(params["servers"], ~w(all in out), "all"))
       |> assign(clients: Helpers.pick(params["clients"], ~w(connected all), "connected"))
       |> assign(try: tried(params["try"]))
@@ -173,15 +181,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp tried(name) when is_binary(name) and byte_size(name) in 1..200, do: name
   defp tried(_name), do: nil
 
-  defp origin(%URI{scheme: scheme, host: host, port: port}) do
-    case {scheme, port} do
-      {"http", 80} -> "http://#{host}"
-      {"https", 443} -> "https://#{host}"
-      {scheme, nil} -> "#{scheme}://#{host}"
-      {scheme, port} -> "#{scheme}://#{host}:#{port}"
-    end
-  end
-
   defp read_first(%{assigns: %{started?: false}} = socket) do
     case connected?(socket) do
       true -> socket |> assign(started?: true) |> read_facts()
@@ -194,8 +193,15 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp read_facts(socket) do
     user = socket.assigns.current_user
     origin = socket.assigns.origin
-    Panel.read(socket, :hub, fn -> Facts.read(user, user.site_id, origin) end)
+
+    socket
+    |> Panel.read(:hub, fn -> Facts.read(user, user.site_id, origin) end)
+    |> Panel.read(:mcp_numbers, fn -> built_in_numbers(user.site_id) end)
   end
+
+  # The built-in MCPs' people and calls today: two reads for them all, none on All sites.
+  defp built_in_numbers(site_id),
+    do: Numbers.by_group(site_id, Enum.map(Catalog.groups(), & &1.key))
 
   defp read_soon(socket) do
     send_update(MishkaGervaz.Table.Web.Live,
@@ -228,12 +234,20 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_clients_view", %{"view" => view}, socket),
     do: {:noreply, push_patch(socket, to: page_path(socket, %{"clients" => view}))}
 
-  def handle_event("hub_group_open", %{"key" => key}, socket) do
-    new_socket =
-      socket
-      |> assign(:drawer, {:group, key})
-      |> Windows.open(@drawer, :drawer)
+  def handle_event("hub_mcp_new", params, %{assigns: %{manage?: true}} = socket),
+    do: {:noreply, Actions.new_mcp(socket, params)}
 
+  def handle_event("hub_mcp_pause", %{"id" => _id} = params, socket),
+    do: {:noreply, Actions.pause_mcp(socket, params)}
+
+  def handle_event("hub_mcp_resume", %{"id" => _id} = params, socket),
+    do: {:noreply, Actions.resume_mcp(socket, params)}
+
+  def handle_event("hub_mcp_ask_remove", %{"id" => _id} = params, socket),
+    do: {:noreply, Actions.ask_remove_mcp(socket, params)}
+
+  def handle_event("hub_mcp_remove", %{"id" => id} = params, socket) when is_binary(id) do
+    {_done, new_socket} = Actions.remove_mcp(socket, id, params["reason"])
     {:noreply, new_socket}
   end
 
@@ -295,7 +309,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       socket
       |> Windows.close(@key_window)
       |> assign(:making_key?, false)
-      |> assign(:new_key, made(client, socket.assigns.origin))
+      |> assign(:new_key, KeyWindow.made(client, socket.assigns.origin))
       |> Windows.open(@key_drawer, :drawer)
       |> read_facts()
 
@@ -311,6 +325,28 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
     {:noreply, new_socket}
   end
+
+  def handle_info({:form_saved, :create, %HubMcp{} = mcp}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(McpWindow.id())
+      |> assign(:mcp_form, nil)
+      |> push_navigate(to: Routes.hub_mcp_path(mcp.key, site: site_query(socket, mcp)))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, HubMcp}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(McpWindow.id())
+      |> assign(:mcp_form, nil)
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:toast_undo, {:hub_mcp_resume, id}}, socket),
+    do: {:noreply, Actions.resume_mcp(socket, %{"id" => id})}
 
   def handle_info({:form_cancelled, HubServer}, socket) do
     new_socket =
@@ -335,17 +371,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp made(client, origin) do
-    %{
-      name: client.name,
-      group: client.group,
-      read_only: client.read_only,
-      token: client.__metadata__[:token],
-      address: Facts.address(origin || "", client.group),
-      ends_at: client.ends_at,
-      id: client.id
-    }
-  end
+  defp site_query(%{assigns: %{current_user: %{site_id: nil}}}, mcp), do: mcp.site_id
+  defp site_query(_socket, _mcp), do: nil
 
   ## Drawing
 
@@ -354,9 +381,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     assigns =
       assigns
       |> assign(:context, %{
-        actor: assigns.current_user,
+        actor: assigns.reader,
         site_id: assigns.current_user.site_id,
         origin: assigns.origin,
+        manage?: assigns.manage?,
+        registration?: assigns.registration?,
+        mcp_numbers: assigns.mcp_numbers,
         servers: assigns.servers,
         clients: assigns.clients,
         try: assigns[:try],
@@ -390,7 +420,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         <:actions>
           <Components.action_button
             :for={part <- @header_parts}
-            variant={(part.key == "automation.hub.add_server" && :primary) || :secondary}
+            variant={(part.key == "automation.hub.new_mcp" && :primary) || :secondary}
             icon={part.icon}
             phx-click={"head_" <> part.key}
             data-testid={"hub-head-" <> part.key}
@@ -424,6 +454,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         defaults={KeyWindow.defaults(@current_user.site_id)}
       />
 
+      <McpWindow.window
+        :if={@mcp_form == :new}
+        round={@form_round}
+        user={@current_user}
+        site_id={@current_user.site_id}
+      />
+
       <.server_window
         :if={@adding_server?}
         round={@form_round}
@@ -431,69 +468,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
         site_id={@current_user.site_id}
       />
 
-      <UIAdapter.drawer
-        id="hub-key-drawer"
-        title={
-          (@new_key && gettext("The key \"{$name}\"", name: @new_key.name)) || gettext("The key")
-        }
-        sub={gettext("Shown once. Copy it now.")}
-        icon="key"
-        request_close={JS.push("hub_key_done")}
-        data-testid="hub-key-drawer"
-      >
-        <div :if={@new_key} class="flex flex-col gap-4">
-          <Components.drawer_section title={gettext("Key")}>
-            <div class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
-              <span
-                class={[
-                  Components.mono_font(),
-                  "text-[12.5px] text-[#e8e6f0] [overflow-wrap:anywhere]"
-                ]}
-                data-testid="hub-key-token"
-              >
-                {@new_key.token}
-              </span>
-            </div>
-          </Components.drawer_section>
-          <Components.drawer_note tone={:warn}>
-            {gettext(
-              "This is the only time the key is readable. Put it where your script keeps its secrets, never in a repository."
-            )}
-          </Components.drawer_note>
-          <Components.drawer_section title={gettext("How to use it")}>
-            <div class={[
-              Components.mono_font(),
-              "whitespace-pre-wrap rounded-xl bg-[#17161a] px-[13px] py-[11px] text-[11.5px] text-[#e8e6f0] [overflow-wrap:anywhere]"
-            ]}>
-              {"curl #{@new_key.address} \\\n  -H \"Authorization: Bearer <key>\""}
-            </div>
-          </Components.drawer_section>
-          <Components.drawer_section title={gettext("What it is")}>
-            <Components.drawer_rows rows={[
-              {gettext("Tool group"), Facts.group_label(@new_key.group)},
-              {gettext("May"),
-               (@new_key.read_only && gettext("read only")) || gettext("change things")},
-              {gettext("Ends"), Calendar.strftime(@new_key.ends_at, "%-d %b %Y")}
-            ]} />
-          </Components.drawer_section>
-        </div>
-        <:actions>
-          <Components.action_button
-            :if={@new_key}
-            phx-click={LivePage.copy(@new_key.token)}
-            data-testid="hub-key-copy"
-          >
-            {gettext("Copy the key")}
-          </Components.action_button>
-          <Components.action_button
-            variant={:primary}
-            phx-click="hub_key_done"
-            data-testid="hub-key-done"
-          >
-            {gettext("I saved it")}
-          </Components.action_button>
-        </:actions>
-      </UIAdapter.drawer>
+      <KeyWindow.drawer new_key={@new_key} registration?={@registration?} />
 
       <Windows.drawer
         id="hub-drawer"
@@ -635,62 +610,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   attr(:ways_in, AsyncResult, default: nil)
   attr(:actor, :map, default: nil)
 
-  defp drawer_body(%{drawer: {:group, key}} = assigns) do
-    group = group(assigns.hub, key)
-    assigns = assign(assigns, :group, group)
-
-    ~H"""
-    <div :if={@group} class="flex flex-col gap-4" data-testid="hub-drawer-group">
-      <Components.drawer_section title={gettext("Address")}>
-        <div class={[
-          Components.mono_font(),
-          "rounded-xl bg-[#17161a] px-[13px] py-[11px] text-[12px] text-[#e8e6f0] [overflow-wrap:anywhere]"
-        ]}>
-          {Facts.address(@origin || "", @group.path)}
-        </div>
-      </Components.drawer_section>
-      <Components.drawer_section title={gettext("What it is for")}>
-        <p class="m-0 text-[12.5px] font-medium leading-[1.55] text-[#3a382f]">
-          {@group.summary}
-          {group_text(@group)}
-        </p>
-      </Components.drawer_section>
-      <Components.drawer_section title={gettext("What the list costs a model")}>
-        <Components.drawer_rows rows={[
-          {gettext("Tokens for the tool list, estimated"), to_string(@group.tokens)},
-          {gettext("Share of a {$count}-token window", count: Facts.context()), "#{@group.share}%"},
-          {gettext("Sent"),
-           (@group.mode == :search && gettext("once, and it never grows")) ||
-             gettext("with every request of the agent")}
-        ]} />
-      </Components.drawer_section>
-      <Components.drawer_section title={gettext("Servers in it")}>
-        <Components.drawer_rows
-          :if={@group.sources != []}
-          rows={for source <- @group.sources, do: {source.name, tools_text(source.tools)}}
-        />
-        <span :if={@group.sources == []} class="text-[12px] font-medium text-[#6f6d68]">
-          {gettext("No tool of this group is offered to you on this site.")}
-        </span>
-      </Components.drawer_section>
-      <Components.drawer_section title={gettext("Who may connect")}>
-        <p class="m-0 text-[12.5px] font-medium text-[#3a382f]" data-testid="hub-drawer-group-who">
-          {who_text(@group, @actor.site_id)}
-        </p>
-      </Components.drawer_section>
-      <Components.drawer_section title={gettext("Clients on it now")}>
-        <.live_component
-          module={MishkaGervaz.Table.Web.Live}
-          id={"hub-group-clients-" <> @group.key}
-          resource={HubClient}
-          current_user={@actor}
-          fixed_filters={%{group: @group.key, state: "connected", first: "4"}}
-        />
-      </Components.drawer_section>
-    </div>
-    """
-  end
-
   defp drawer_body(%{drawer: {:call, _id}, call: %HubCall{}} = assigns) do
     ~H"""
     <div class="flex flex-col gap-4" data-testid="hub-drawer-call">
@@ -753,47 +672,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     ~H"""
     """
   end
-
-  defp group_text(%{mode: :search} = group) do
-    door = Facts.door()
-
-    gettext(
-      "A client that connects here gets {$count} fixed tools ({$names}) and searches the {$tools} by words.",
-      count: length(door),
-      names: Enum.join(door, ", "),
-      tools: group.tools
-    )
-  end
-
-  defp group_text(group),
-    do:
-      gettext("A client that connects here gets the full list of its {$count} tools.",
-        count: group.tools
-      )
-
-  defp tools_text(count),
-    do:
-      gettext(".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
-        count: count
-      )
-
-  # Who may connect: staff always; site users only while the site lets them use this group.
-  defp who_text(%{open_to: :site_user, key: key}, site_id) do
-    case HubSettings.open_to_site_users?(site_id, key) do
-      true ->
-        gettext(
-          "Every signed-in user of the site, for their own things, and its staff and masters."
-        )
-
-      false ->
-        gettext(
-          "People who work in this site's admin, and masters. Site users may not until the site lets them, in Settings, Limits."
-        )
-    end
-  end
-
-  defp who_text(_group, _site_id),
-    do: gettext("People who work in this site's admin, and masters.")
 
   defp kept_rows(map) do
     map
@@ -890,30 +768,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       </span>
     </Components.drawer_section>
     """
-  end
-
-  defp group(%AsyncResult{ok?: true, result: %{groups: groups}}, key),
-    do: Enum.find(groups, &(&1.key == key))
-
-  defp group(_hub, _key), do: nil
-
-  defp drawer_words({:group, key}, hub, origin) do
-    case group(hub, key) do
-      nil ->
-        %{title: gettext("A tool group"), sub: nil, icon: "layers"}
-
-      group ->
-        %{
-          title: group.label,
-          sub:
-            gettext(
-              ".input {$count :number}\n.match $count\none {{1 tool}}\n* {{{$count} tools}}",
-              count: group.tools
-            ),
-          icon: "layers",
-          copy: Facts.address(origin || "", group.path)
-        }
-    end
   end
 
   defp drawer_words({:call, _id}, _hub, _origin),

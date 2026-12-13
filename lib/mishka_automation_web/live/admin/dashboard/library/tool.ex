@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
   def handle_params(%{"name" => name} = params, uri, socket) do
     new_socket =
       socket
-      |> assign(origin: origin(URI.parse(uri)))
+      |> assign(origin: MishkaAutomationWeb.Helpers.origin(URI.parse(uri)))
       |> assign(params: Map.take(params, ["tab"]))
       |> assign(tab: if(params["tab"] in @tabs, do: params["tab"], else: "overview"))
       |> read(String.slice(name, 0, 200))
@@ -130,15 +130,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Tool do
       parts: PageParts.all(Events.tool_page(), :panel, context),
       hub_groups: Facts.groups_of(tool.name)
     )
-  end
-
-  defp origin(%URI{scheme: scheme, host: host, port: port}) do
-    case {scheme, port} do
-      {"http", 80} -> "http://#{host}"
-      {"https", 443} -> "https://#{host}"
-      {scheme, nil} -> "#{scheme}://#{host}"
-      {scheme, port} -> "#{scheme}://#{host}:#{port}"
-    end
   end
 
   # The pattern of the site's first block rule that refuses every call of `tool`, or nil: on All

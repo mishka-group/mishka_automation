@@ -264,10 +264,6 @@ defmodule MishkaAutomation.Hub.Page.Facts do
   @spec address(String.t(), String.t()) :: String.t()
   def address(origin, path \\ "all"), do: String.trim_trailing(origin, "/") <> "/mcp/" <> path
 
-  @doc "The command that adds the hub to Claude Code."
-  @spec command(String.t()) :: String.t()
-  def command(address), do: "claude mcp add --transport http mishka " <> address
-
   @doc """
   Every tool group with its tools and the estimated cost of its list (see the moduledoc). `listed`
   holds, by group key, the tools a person would be handed (`Catalog.for_each/2`); a group it does

@@ -101,11 +101,24 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
   defp site_user?(_maker, _state), do: false
 
   @doc """
-  The key form's Tool group choices on the form's site (`MishkaAutomationWeb.Pickers.site_id/1`):
-  the groups in code and the MCPs that site made (`MishkaAutomation.Hub.Page.Facts.group_options/1`).
+  The key form's MCP choices on the form's site (`MishkaAutomationWeb.Pickers.site_id/1`), for its
+  searchable select: "Built in", the groups in code, then "Made here", the MCPs that site made
+  (`MishkaAutomation.Hub.Page.Facts.group_options/1`, one read of the site's MCPs).
   """
-  @spec group_options(map()) :: [keyword()]
-  def group_options(state), do: Facts.group_options(Pickers.site_id(state))
+  @spec group_options(map()) :: [{String.t(), [{String.t(), String.t()}]}]
+  def group_options(state) do
+    built_in_keys = Enum.map(MishkaAutomation.Hub.Catalog.groups(), & &1.key)
+
+    {built_in, made} =
+      state
+      |> Pickers.site_id()
+      |> Facts.group_options()
+      |> Enum.map(&{&1[:label], &1[:value]})
+      |> Enum.split_with(fn {_label, key} -> key in built_in_keys end)
+
+    [{gettext("Built in"), built_in}] ++
+      for options <- [made], options != [], do: {gettext("Made here"), options}
+  end
 
   @doc """
   The key form's "It ends after" choices on the form's site, the site's own days for a new key
@@ -183,6 +196,110 @@ defmodule MishkaAutomationWeb.Hub.KeyWindow do
         </Components.action_button>
       </:footer>
     </UIAdapter.window>
+    """
+  end
+
+  @doc """
+  What the drawer of a new key shows of the saved `client`: its name, group, read only, end, and
+  the clear key once (its `token` metadata), with its full address on `origin`.
+  """
+  @spec made(HubClient.t(), String.t() | nil) :: map()
+  def made(%HubClient{} = client, origin) do
+    %{
+      name: client.name,
+      group: client.group,
+      read_only: client.read_only,
+      token: client.__metadata__[:token],
+      address: Facts.address(origin || "", client.group),
+      path: path(client.group),
+      ends_at: client.ends_at,
+      id: client.id
+    }
+  end
+
+  defp path(group) do
+    case MishkaAutomation.Hub.Catalog.group(group) do
+      %MishkaAutomation.Hub.Group{} = built_in -> MishkaAutomation.Hub.Group.address(built_in)
+      nil -> group
+    end
+  end
+
+  attr(:new_key, :map, default: nil)
+  attr(:registration?, :boolean, default: true)
+
+  @doc """
+  The drawer that shows a new key once (`made/2`): the key with Copy, then how to connect an agent
+  with it (`MishkaAutomationWeb.Hub.Connect`, the key written into the lines), and what it is.
+  "I saved it" and closing it send the page `hub_key_done`, which drops the key for good.
+
+  Test ids: `hub-key-drawer`, `hub-key-token`, `hub-key-copy`, `hub-key-done`.
+  """
+  def drawer(assigns) do
+    ~H"""
+    <UIAdapter.drawer
+      id="hub-key-drawer"
+      title={(@new_key && gettext("The key \"{$name}\"", name: @new_key.name)) || gettext("The key")}
+      sub={gettext("Shown once. Copy it now.")}
+      icon="key"
+      request_close={Phoenix.LiveView.JS.push("hub_key_done")}
+      data-testid="hub-key-drawer"
+    >
+      <div :if={@new_key} class="flex flex-col gap-4">
+        <Components.drawer_section title={gettext("Key")}>
+          <div class="rounded-xl bg-[#17161a] px-[13px] py-[11px]">
+            <span
+              class={[
+                Components.mono_font(),
+                "text-[12.5px] text-[#e8e6f0] [overflow-wrap:anywhere]"
+              ]}
+              data-testid="hub-key-token"
+            >
+              {@new_key.token}
+            </span>
+          </div>
+        </Components.drawer_section>
+        <Components.drawer_note tone={:warn}>
+          {gettext(
+            "This is the only time the key is readable. Put it where your agent keeps its secrets, never in a repository."
+          )}
+        </Components.drawer_note>
+        <Components.drawer_section title={gettext("Connect an agent with it")}>
+          <.live_component
+            module={MishkaAutomationWeb.Hub.Connect}
+            id={"hub-key-connect-" <> @new_key.id}
+            address={@new_key.address}
+            path={@new_key.path}
+            ways={[:key]}
+            token={@new_key.token}
+            registration?={@registration?}
+          />
+        </Components.drawer_section>
+        <Components.drawer_section title={gettext("What it is")}>
+          <Components.drawer_rows rows={[
+            {gettext("MCP"), Facts.group_label(@new_key.group)},
+            {gettext("May"),
+             (@new_key.read_only && gettext("read only")) || gettext("change things")},
+            {gettext("Ends"), Calendar.strftime(@new_key.ends_at, "%-d %b %Y")}
+          ]} />
+        </Components.drawer_section>
+      </div>
+      <:actions>
+        <Components.action_button
+          :if={@new_key}
+          phx-click={MishkaCmsCoreWeb.Live.Admin.LivePage.copy(@new_key.token)}
+          data-testid="hub-key-copy"
+        >
+          {gettext("Copy the key")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          phx-click="hub_key_done"
+          data-testid="hub-key-done"
+        >
+          {gettext("I saved it")}
+        </Components.action_button>
+      </:actions>
+    </UIAdapter.drawer>
     """
   end
 end

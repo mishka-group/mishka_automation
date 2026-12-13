@@ -1,0 +1,358 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Templates.HubMcpRows do
+  @moduledoc """
+  The rows of the hub page's "Made here" (#188, design board Hub), the template of
+  `MishkaAutomation.HubMcp`'s `:hub_mcps` table: one row an MCP a site made, by name. Each row has
+  its name and what it is for, its address with Copy, its count of tools, who may use it (a chip:
+  Staff, N people, Everyone), its live keys and sign-ins, its calls today and whether it is on or
+  paused; for a master on All sites also its site. Open goes to its page; for the hub's manage
+  area Pause, Turn on and Remove send the hub page `hub_mcp_pause`, `hub_mcp_resume` and
+  `hub_mcp_ask_remove`.
+
+  Below 980px a row stacks: its name over its numbers, its buttons last.
+
+  ## Test ids
+
+  `hub-mcp-row` (with `data-key` and `data-state`), `hub-mcp-name`, `hub-mcp-address`,
+  `hub-mcp-copy`, `hub-mcp-tools`, `hub-mcp-access`, `hub-mcp-keys`, `hub-mcp-calls`,
+  `hub-mcp-state`, `hub-mcp-open`, `hub-mcp-pause`, `hub-mcp-resume`, `hub-mcp-remove`,
+  `hub-mcp-site`, `hub-mcp-skeleton`, `hub-mcp-empty`.
+  """
+
+  use MishkaCmsCoreWeb.TableTemplate
+
+  table_template do
+    features [:paginate]
+  end
+
+  alias MishkaAutomationWeb.{Components, Routes}
+  alias MishkaAutomationWeb.Hub.McpWindow
+  alias MishkaAutomationWeb.Templates.Helpers
+  alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias MishkaCmsCoreWeb.TableTemplate
+  alias MishkaGervaz.Table.Templates.Shared
+
+  @grid "grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_56px_110px_92px_80px_84px_minmax(150px,auto)]"
+
+  @impl true
+  def name, do: :hub_mcp_rows
+
+  @impl true
+  def label, do: gettext("Made here")
+
+  @impl true
+  def icon, do: "hero-squares-2x2"
+
+  @impl true
+  def description, do: gettext("One row an MCP a site made on the hub")
+
+  @impl true
+  def render(assigns) do
+    state = assigns.state
+
+    assigns =
+      assigns
+      |> assign(:loading?, state.loading == :loading and state.loading_type != :more)
+      |> assign(:grid, @grid)
+      |> assign(:shown, Helpers.filter_value(state, :state) || "all")
+      |> assign(:counts, Map.get(state.filter_counts || %{}, :state) || %{})
+      |> assign(:segments, segments())
+
+    ~H"""
+    <div id={@static.id} data-testid="hub-mcp-table">
+      <div class="flex flex-wrap items-start justify-between gap-3 px-5 pt-[18px] pb-3">
+        <div class="min-w-0">
+          <h2 class={["m-0 text-[15px] font-semibold text-[#17161a]", Components.space_font()]}>
+            {gettext("Made here")}
+          </h2>
+          <p class="m-0 mt-0.5 text-xs font-medium text-[#6f6d68]">
+            {gettext(
+              "Made by the admins of this site. A person sees only the MCPs of their own site."
+            )}
+          </p>
+        </div>
+        <form
+          id={"#{@static.id}-filter"}
+          phx-change="filter"
+          phx-submit="filter"
+          phx-target={@myself}
+        >
+          <fieldset
+            class="m-0 flex gap-[3px] rounded-[10px] border border-[#ecebe6] bg-[#f6f5f2] p-[3px]"
+            data-testid="hub-mcp-segments"
+          >
+            <legend class="sr-only">{gettext("Show")}</legend>
+            <label
+              :for={{value, label} <- @segments}
+              data-testid={"hub-mcp-segment-" <> value}
+              class={[
+                "flex h-7 cursor-pointer items-center gap-1.5 rounded-[7px] px-3 text-[11.5px] font-bold whitespace-nowrap transition-colors has-focus-visible:ring-2 has-focus-visible:ring-[#c3c1f0]",
+                (value == @shown && "bg-white text-[#17161a] shadow-[0_1px_2px_rgba(30,28,24,0.1)]") ||
+                  "text-[#6f6d68]"
+              ]}
+            >
+              <input
+                type="radio"
+                name="state"
+                value={value}
+                checked={value == @shown}
+                class="sr-only"
+              />
+              {label}
+              <span
+                :if={is_integer(@counts[value])}
+                class={[
+                  "rounded-[20px] px-1.5 text-[10px] font-extrabold",
+                  (value == @shown && "bg-[#eeedfb] text-[#4f4bcc]") || "bg-[#ebeae5] text-[#6f6d68]"
+                ]}
+              >
+                {@counts[value]}
+              </span>
+            </label>
+          </fieldset>
+        </form>
+      </div>
+      <div class={[
+        "grid gap-3 border-y border-[#f0efea] bg-[#faf9f6] px-5 py-2 text-[10.5px] font-bold uppercase tracking-[0.08em] text-[#8a877f] max-[980px]:hidden",
+        @grid
+      ]}>
+        <span>{gettext("MCP")}</span>
+        <span>{gettext("Address")}</span>
+        <span class="text-right">{gettext("Tools")}</span>
+        <span>{gettext("Who may use it")}</span>
+        <span class="text-right">{gettext("Keys and sign-ins")}</span>
+        <span class="text-right">{gettext("Calls today")}</span>
+        <span>{gettext("State")}</span>
+        <span></span>
+      </div>
+
+      <div
+        :if={@loading?}
+        class="mk-late flex flex-col gap-2 px-5 py-3"
+        data-testid="hub-mcp-skeleton"
+      >
+        <span :for={_ <- 1..2} class="mk-skel h-[50px] rounded-xl"></span>
+      </div>
+
+      <div :if={@failed?}>{render_error(assigns)}</div>
+
+      <div id={"#{@static.id}-rows"} phx-update="stream" class={[@loading? && "mk-stale"]}>
+        <.render_item
+          :for={{id, record} <- @stream}
+          id={id}
+          record={record}
+          static={@static}
+          state={@state}
+        />
+      </div>
+
+      <div
+        :if={@empty? and !@failed? and !@loading?}
+        class="mx-5 my-4 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-6 text-center"
+        data-testid="hub-mcp-empty"
+      >
+        <div class={["text-[14px] font-semibold text-[#17161a]", Components.space_font()]}>
+          {(@shown == "all" && gettext("No MCP made here yet")) || gettext("No MCP matches")}
+        </div>
+        <div class="mt-1 text-xs font-medium text-[#6f6d68]">
+          {gettext(
+            "Make one with the tools you pick and the people who may use it. It gets its own address."
+          )}
+        </div>
+      </div>
+
+      <div :if={@state.has_more?} class="flex justify-center py-3">
+        <Shared.render_load_more
+          static={@static}
+          state={@state}
+          myself={@myself}
+          label={gettext("Show more MCPs")}
+          class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[10px] border border-[#ecebe6] bg-white px-[13px] text-xs font-bold text-[#3a382f]"
+        />
+      </div>
+      <div class="flex items-center gap-2 px-5 py-[11px] text-[11.5px] font-medium text-[#6f6d68]">
+        <span class="h-1.5 w-1.5 rounded-full bg-[#2fa36b]"></span>
+        {gettext(
+          "Updates as it happens: a new MCP, a pause or a key shows here at once, on every admin page."
+        )}
+      </div>
+      {Shared.render_overlays(assigns)}
+    </div>
+    """
+  end
+
+  defp segments,
+    do: [{"all", gettext("All")}, {"on", gettext("On")}, {"paused", gettext("Paused")}]
+
+  @impl true
+  def render_item(assigns) do
+    mcp = assigns.record
+    numbers = numbers(mcp)
+
+    assigns =
+      assigns
+      |> assign(:grid, @grid)
+      |> assign(:new?, TableTemplate.just_arrived?(mcp))
+      |> assign(:site, MishkaAutomationWeb.Helpers.row_site(mcp, assigns.state))
+      |> assign(:paused?, not is_nil(mcp.paused_at))
+      |> assign(:numbers, numbers)
+      |> assign(:path, "/mcp/" <> mcp.key)
+      |> assign(:page, Routes.hub_mcp_path(mcp.key, site: mcp.site_id))
+      |> assign(:access, McpWindow.access_text(mcp.access, listed(mcp)))
+      |> assign(:manage?, McpWindow.manage?(assigns.state.current_user))
+
+    ~H"""
+    <div
+      id={@id}
+      class={[
+        "grid items-center gap-3 border-b border-[#f4f3ef] px-5 py-3 max-[980px]:grid-cols-2 max-[980px]:gap-y-2",
+        @grid,
+        @new? && "mk-in"
+      ]}
+      data-testid="hub-mcp-row"
+      data-key={@record.key}
+      data-state={(@paused? && "paused") || "on"}
+    >
+      <.link navigate={@page} class="min-w-0 no-underline max-[980px]:col-span-2">
+        <span class="block truncate text-[13px] font-bold text-[#17161a]" data-testid="hub-mcp-name">
+          {@record.name}
+        </span>
+        <span :if={@record.summary} class="block truncate text-[11.5px] font-medium text-[#6f6d68]">
+          {@record.summary}
+        </span>
+        <Components.site_label :if={@site} name={@site} testid="hub-mcp-site" />
+      </.link>
+      <span class="flex min-w-0 items-center gap-1.5">
+        <span
+          class={[Components.mono_font(), "truncate text-[11.5px] text-[#3a382f]"]}
+          data-testid="hub-mcp-address"
+        >
+          {@path}
+        </span>
+        <button
+          type="button"
+          phx-click={LivePage.copy(@path)}
+          aria-label={gettext("Copy the address")}
+          class="mk-b2 inline-flex size-6 flex-none cursor-pointer items-center justify-center rounded-[7px] border border-[#ecebe6] bg-white text-[#5c5a54]"
+          data-testid="hub-mcp-copy"
+        >
+          <Components.glyph name="copy" size={11} />
+        </button>
+      </span>
+      <span
+        class={[
+          Components.space_font(),
+          "text-right text-[14px] font-semibold text-[#17161a] max-[980px]:text-left"
+        ]}
+        data-testid="hub-mcp-tools"
+      >
+        {length(@record.tools)}
+      </span>
+      <span>
+        <span
+          class={[
+            "inline-flex rounded-[7px] px-2 py-0.5 text-[11px] font-bold",
+            access_class(@record.access)
+          ]}
+          data-testid="hub-mcp-access"
+        >
+          {@access}
+        </span>
+      </span>
+      <span
+        class="text-right text-[13px] font-semibold text-[#17161a] max-[980px]:text-left"
+        data-testid="hub-mcp-keys"
+      >
+        {keys_text(@numbers)}
+      </span>
+      <span
+        class={[Components.mono_font(), "text-right text-[12px] text-[#3a382f] max-[980px]:text-left"]}
+        data-testid="hub-mcp-calls"
+      >
+        {(@numbers && @numbers.calls) || "—"}
+      </span>
+      <span>
+        <span
+          class={[
+            "inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-bold",
+            (@paused? && "bg-[#f2f1ec] text-[#5c5a54]") || "bg-[#edf7f1] text-[#177a53]"
+          ]}
+          data-testid="hub-mcp-state"
+        >
+          <span class={[
+            "h-1.5 w-1.5 rounded-full",
+            (@paused? && "bg-[#cfcdc6]") || "bg-[#2fa36b]"
+          ]}></span>
+          {(@paused? && gettext("Paused")) || gettext("On")}
+        </span>
+      </span>
+      <span class="flex items-center justify-end gap-1.5 max-[980px]:col-span-2 max-[980px]:justify-start">
+        <.link
+          navigate={@page}
+          class="mk-b2 inline-flex h-8 items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f] no-underline"
+          data-testid="hub-mcp-open"
+        >
+          {gettext("Open")}
+        </.link>
+        <button
+          :if={@manage? and !@paused?}
+          type="button"
+          phx-click="hub_mcp_pause"
+          phx-value-id={@record.id}
+          class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f]"
+          data-testid="hub-mcp-pause"
+        >
+          {gettext("Pause")}
+        </button>
+        <button
+          :if={@manage? and @paused?}
+          type="button"
+          phx-click="hub_mcp_resume"
+          phx-value-id={@record.id}
+          class="mk-b2 inline-flex h-8 cursor-pointer items-center rounded-[9px] border border-[#ecebe6] bg-white px-3 text-xs font-bold text-[#3a382f]"
+          data-testid="hub-mcp-resume"
+        >
+          {gettext("Turn on")}
+        </button>
+        <button
+          :if={@manage?}
+          type="button"
+          phx-click="hub_mcp_ask_remove"
+          phx-value-id={@record.id}
+          aria-label={gettext("Remove \"{$name}\"", name: @record.name)}
+          class="mk-b2 inline-flex size-8 cursor-pointer items-center justify-center rounded-[9px] border border-[#f0d5dc] bg-white text-[#a23a52]"
+          data-testid="hub-mcp-remove"
+        >
+          <Components.glyph name="trash" size={13} />
+        </button>
+      </span>
+    </div>
+    """
+  end
+
+  defp numbers(%{numbers: %{keys: _} = numbers}), do: numbers
+  defp numbers(_mcp), do: nil
+
+  defp listed(%{listed: count}) when is_integer(count), do: count
+  defp listed(_mcp), do: nil
+
+  defp keys_text(%{keys: 0}), do: gettext("none")
+  defp keys_text(%{keys: keys}), do: to_string(keys)
+  defp keys_text(_unread), do: "—"
+
+  defp access_class(:people), do: "bg-[#f2f1fc] text-[#4f4bcc]"
+  defp access_class(:everyone), do: "bg-[#edf7f1] text-[#177a53]"
+  defp access_class(_staff), do: "bg-[#f2f1ec] text-[#5c5a54]"
+
+  @impl true
+  def render_loading(assigns) do
+    ~H"""
+    <div class="mk-late flex flex-col gap-2" data-testid="hub-mcp-skeleton">
+      <span :for={_ <- 1..2} class="mk-skel h-[50px] rounded-xl"></span>
+    </div>
+    """
+  end
+end

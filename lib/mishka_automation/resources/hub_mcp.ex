@@ -79,6 +79,7 @@ defmodule MishkaAutomation.HubMcp do
         ] ++ @manage
   @accesses [:staff, :people, :everyone]
   @fields [:name, :summary, :tools, :reads_only, :access]
+  @people_doc "On \"Only the people I list\": the people put on its list as it is made; none leaves it to masters until people are added."
   @most_tools 200
   @listed_at_once 50
 
@@ -112,6 +113,13 @@ defmodule MishkaAutomation.HubMcp do
       validate HubMcpKey
       validate HubMcpTools
       change relate_actor(:made_by, allow_nil?: true)
+      argument :people, {:array, :uuid}, default: [], description: @people_doc
+
+      change manage_relationship(:people, :people,
+               type: :create,
+               value_is_key: :user_id,
+               on_no_match: {:create, :add}
+             )
     end
 
     create :master_add do
@@ -124,6 +132,13 @@ defmodule MishkaAutomation.HubMcp do
       validate HubMcpKey
       validate HubMcpTools
       change relate_actor(:made_by, allow_nil?: true)
+      argument :people, {:array, :uuid}, default: [], description: @people_doc
+
+      change manage_relationship(:people, :people,
+               type: :create,
+               value_is_key: :user_id,
+               on_no_match: {:create, :add}
+             )
     end
 
     update :edit do
@@ -131,6 +146,15 @@ defmodule MishkaAutomation.HubMcp do
       require_atomic? false
       accept @fields
       validate {TenantContext, require_master: false}
+      validate HubMcpTools
+    end
+
+    update :master_edit do
+      description "A master's Edit of an MCP of any site: its name, tools, read only and who may use it; never its address."
+      require_atomic? false
+      accept @fields
+      multitenancy :bypass
+      validate {TenantContext, require_master: true}
       validate HubMcpTools
     end
 
@@ -169,7 +193,7 @@ defmodule MishkaAutomation.HubMcp do
       authorize_if {AccessPermissions, permissions: @area}
     end
 
-    policy action([:add, :master_add, :edit, :pause, :resume, :remove]) do
+    policy action([:add, :master_add, :edit, :master_edit, :pause, :resume, :remove]) do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
@@ -188,6 +212,12 @@ defmodule MishkaAutomation.HubMcp do
     publish_all :destroy, [[nil, :site_id], "destroyed"]
   end
 
+  validations do
+    validate match(:key, ~r/^[a-z0-9_]+$/),
+      on: [:create],
+      message: "Small letters, digits and _ only, as in shop_orders."
+  end
+
   multitenancy do
     strategy :attribute
     attribute :site_id
@@ -200,7 +230,7 @@ defmodule MishkaAutomation.HubMcp do
     attribute :key, :string do
       allow_nil? false
       public? true
-      constraints min_length: 1, max_length: 40, match: ~r/^[a-z0-9_]+$/
+      constraints min_length: 1, max_length: 40
       description "Its address, `/mcp/<key>`, its keys' group and its OAuth scope; never changed."
     end
 
@@ -278,6 +308,10 @@ defmodule MishkaAutomation.HubMcp do
   @doc "The most tools an MCP holds."
   @spec most_tools() :: pos_integer()
   def most_tools, do: @most_tools
+
+  @doc "The most tools an MCP lists to an agent at once; past it the agent finds them."
+  @spec listed_at_once() :: pos_integer()
+  def listed_at_once, do: @listed_at_once
 
   @doc """
   How an MCP of `tools` lists them to an agent: every one at once (`:full`) when they are

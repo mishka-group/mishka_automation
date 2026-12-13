@@ -80,10 +80,15 @@ defmodule MishkaAutomationWeb.HubPageTest do
         {:ok, view, html} = open_hub(conn)
 
         assert html =~ "http://localhost/mcp/all"
-        assert html =~ "claude mcp add --transport http mishka http://localhost/mcp/all"
+        assert html =~ "claude mcp add --transport http mishka-all http://localhost/mcp/all"
         assert has_element?(view, "[data-testid=hub-number-tools]", to_string(tools))
         assert has_element?(view, "[data-testid=hub-number-calls]", "0")
-        assert has_element?(view, "[data-testid=hub-group-read]")
+
+        assert has_element?(
+                 view,
+                 "[data-testid=hub-group-read][href$='/automation/hub/mcps/read']"
+               )
+
         assert has_element?(view, "[data-testid=hub-section-automation\\.hub\\.tryout]")
       end
     end
@@ -459,11 +464,13 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-drawer-call]", "refused")
     end
 
-    test "a tool group opens its drawer with its address", ctx do
+    test "a built-in MCP's card opens its own page with its address", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
-      view |> element("[data-testid=hub-group-read]") |> render_click()
 
-      assert has_element?(view, "[data-testid=hub-drawer-group]", "http://localhost/mcp/read")
+      {:error, {:live_redirect, %{to: to}}} =
+        view |> element("[data-testid=hub-group-read]") |> render_click()
+
+      assert to =~ "/automation/hub/mcps/read"
     end
 
     test "Outside servers start empty, and OAuth clients say how an agent signs in", ctx do
@@ -603,9 +610,13 @@ defmodule MishkaAutomationWeb.HubPageTest do
       render_async(view)
 
       view
+      |> element("[id^=search-select-hub-scope-form][id$=-group]")
+      |> render_hook("relation_select", %{"filter" => "group", "id" => "dev", "label" => "Dev"})
+
+      view
       |> form("[id^=hub-scope-form] form")
       |> render_submit(%{
-        "form" => %{"group" => "dev", "calls_a_minute" => "12", "why" => "It reads runs now"}
+        "form" => %{"calls_a_minute" => "12", "why" => "It reads runs now"}
       })
 
       changed = Ash.get!(HubClient, ctx.key.id, tenant: ctx.site.id, authorize?: false)
@@ -661,8 +672,8 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert count_of(html, "out") =~ "2"
     end
 
-    test "the tool groups and Automation's tools draw skeletons until the facts are read", ctx do
-      groups = section(&Sections.groups/1, AsyncResult.loading(), %{site_id: ctx.site.id})
+    test "the MCP cards and Automation's tools draw skeletons until the facts are read", ctx do
+      groups = section(&Sections.mcps/1, AsyncResult.loading(), %{site_id: ctx.site.id})
       assert groups |> LazyHTML.query("[data-testid=hub-groups-skeleton]") |> Enum.count() == 1
 
       tools = section(&Sections.workflows/1, AsyncResult.loading(), %{site_id: ctx.site.id})

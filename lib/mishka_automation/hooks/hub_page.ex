@@ -16,11 +16,12 @@ defmodule MishkaAutomation.Hooks.HubPage do
       context `%{actor:, site_id:, origin:}`; `area` is `"wide"` for a section across the page,
       else it takes one of two columns:
       `automation.hub.address` (10), `automation.hub.clients` (20),
-      `automation.hub.groups` (30, wide), `automation.hub.down` (35, wide, only while an outside server
+      `automation.hub.mcps` (30, wide: the built-in MCPs and "Made here"), `automation.hub.down` (35, wide, only while an outside server
       does not answer), `automation.hub.servers` (40, wide), `automation.hub.workflows` (50, wide),
       `automation.hub.calls` (60), `automation.hub.tryout` (70);
-    * `:header_action`: `automation.hub.new_key` (10, for a holder of the hub's keys area) and
-      `automation.hub.add_server` (20, the hub's manage area).
+    * `:header_action`: `automation.hub.new_key` (10, for a holder of the hub's keys area),
+      `automation.hub.add_server` (20, the hub's manage area) and `automation.hub.new_mcp` (30, the
+      hub's manage area).
 
   One outside server of the hub (`automation.hub.server`,
   `MishkaAutomation.Events.hub_server_page/0`, #183, #66):
@@ -150,11 +151,11 @@ defmodule MishkaAutomation.Hooks.HubPage do
         render: {Sections, :clients}
       },
       %{
-        key: "automation.hub.groups",
-        label: gettext_noop("Tool groups"),
+        key: "automation.hub.mcps",
+        label: gettext_noop("MCPs"),
         order: 30,
         area: "wide",
-        render: {Sections, :groups}
+        render: {Sections, :mcps}
       },
       %{
         key: "automation.hub.down",
@@ -211,6 +212,14 @@ defmodule MishkaAutomation.Hooks.HubPage do
         icon: "plus",
         permissions: @manage,
         handle: {Actions, :add_server}
+      },
+      %{
+        key: "automation.hub.new_mcp",
+        label: gettext_noop("New MCP"),
+        order: 30,
+        icon: "layers",
+        permissions: @manage,
+        handle: {Actions, :new_mcp}
       }
     ]
   end

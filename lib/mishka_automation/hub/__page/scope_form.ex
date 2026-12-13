@@ -39,12 +39,23 @@ defmodule MishkaAutomation.Hub.Page.ScopeForm do
       end
 
       fields do
-        field :group, :choice_cards do
+        field :group, :select do
+          mode :search
+          page_size 20
           required true
           options &MishkaAutomationWeb.Hub.KeyWindow.group_options/1
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Tool group") end
+            label fn -> dgettext("mishka_gervaz", "MCP") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the MCPs by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No MCP matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The address it may call: one built in, or one this site made."
+              )
+            end
           end
         end
 

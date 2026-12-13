@@ -70,6 +70,8 @@ defmodule MishkaAutomationWeb.Routes do
        :show},
       {:live, "/automation/hub/servers/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server,
        :show},
+      {:live, "/automation/hub/mcps/:key", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp,
+       :show},
       {:get, "/automation/hub/servers/:id/sign_in", MishkaAutomationWeb.Hub.SignInController,
        :start},
       {:get, "/automation/hub/sign_in/back", MishkaAutomationWeb.Hub.SignInController, :back},
@@ -296,6 +298,21 @@ defmodule MishkaAutomationWeb.Routes do
   @spec hub_client_path(String.t(), String.t() | nil) :: String.t()
   def hub_client_path(client_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/hub/clients/#{URI.encode(client_id)}", tab)
+
+  @doc """
+  The address of one MCP of the hub (#188), built in or made on a site, by its key, with `query`
+  (`tab:`, and `site:` for a master on All sites, whose made MCPs of one key may be on several
+  sites).
+  """
+  @spec hub_mcp_path(String.t(), keyword()) :: String.t()
+  def hub_mcp_path(key, query \\ []) do
+    path = "/admin/dashboard/automation/hub/mcps/" <> URI.encode(key)
+
+    case Enum.reject(query, fn {_name, value} -> value in [nil, ""] end) do
+      [] -> path
+      kept -> path <> "?" <> URI.encode_query(kept)
+    end
+  end
 
   @doc "The address of one outside server of the MCP hub (#66), on its tab `tab` when one is given."
   @spec hub_server_path(String.t(), String.t() | nil) :: String.t()

@@ -50,6 +50,8 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
 
   use MishkaGervaz.Messages, backend: MishkaCmsCore.Gettext
 
+  require Ash.Query
+
   alias MishkaAutomation.Helpers.SiteField
   alias MishkaAutomation.Resources.Calculations.PersonText
   alias MishkaAutomation.Resources.Preparations.HubClientRows
@@ -243,14 +245,25 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
           end
         end
 
-        field :group, :choice_cards do
+        field :group, :select do
+          mode :search
+          page_size 20
           required true
           default "read"
           options &MishkaAutomationWeb.Hub.KeyWindow.group_options/1
 
           ui do
             span 2
-            label fn -> dgettext("mishka_gervaz", "Tool group") end
+            label fn -> dgettext("mishka_gervaz", "MCP") end
+            placeholder fn -> dgettext("mishka_gervaz", "Search the MCPs by name") end
+            empty_text fn -> dgettext("mishka_gervaz", "No MCP matches") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "The address it may call: one built in, or one this site made."
+              )
+            end
           end
         end
 
@@ -362,6 +375,11 @@ defmodule MishkaAutomation.Resources.Fragments.HubClientAdmin do
       end
 
       filters do
+        filter :group, :text do
+          visible false
+          apply fn query, value, _assigns -> Ash.Query.filter(query, group == ^value) end
+        end
+
         filter :person, :text do
           visible false
 

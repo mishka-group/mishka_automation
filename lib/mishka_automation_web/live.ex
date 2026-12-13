@@ -131,7 +131,9 @@ defmodule MishkaAutomationWeb.Live do
   A gervaz table's `on_realtime` hook: a table kept to its `first` rows (a card of the newest)
   takes no change itself, since a new row would be its fifth, and its page reads it again. A new
   row of a table that shows page 2 or later, on a page that asked for its line (`newer/2`), is
-  kept out of the table and counted on the page; any other change goes on to the table.
+  kept out of the table and counted on the page. A table kept to one tool group (`fixed_filters`
+  `group`, One MCP's keys and calls) takes no row of another group. Any other change goes on to
+  the table.
   """
   @spec on_realtime(Ash.Notifier.Notification.t(), Phoenix.LiveView.Socket.t()) ::
           {:halt | :cont, Phoenix.LiveView.Socket.t()}
@@ -139,6 +141,13 @@ defmodule MishkaAutomationWeb.Live do
         _notification,
         %{assigns: %{table_state: %{fixed_filters: %{first: _}}}} = socket
       ),
+      do: {:halt, socket}
+
+  def on_realtime(
+        %{data: %{group: group}},
+        %{assigns: %{table_state: %{fixed_filters: %{group: wanted}}}} = socket
+      )
+      when group != wanted,
       do: {:halt, socket}
 
   def on_realtime(%{action: %{type: :create}, resource: resource}, socket) do

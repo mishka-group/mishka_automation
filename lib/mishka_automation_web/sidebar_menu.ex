@@ -211,6 +211,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            },
            %{
              extension: :mishka_automation,
+             key: "automation.hub.mcp",
+             label: gettext_noop("MCP"),
+             icon: "hero-squares-2x2",
+             path: "/admin/dashboard/automation/hub",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp,
+             nav: false,
+             mark: "automation.hub",
+             permissions: @hub_area
+           },
+           %{
+             extension: :mishka_automation,
              key: "automation.trust",
              label: gettext_noop("Autonomy levels"),
              icon: "hero-shield-check",

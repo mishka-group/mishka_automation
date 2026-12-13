@@ -11,6 +11,14 @@ defmodule MishkaAutomationWeb.Hub.Actions do
   `MishkaAutomation.HubClient`, `:issue` or `:master_issue`), `add_server/2` the "Add a server"
   window (a gervaz form of `MishkaAutomation.HubServer`, `:add` or `:master_add`).
 
+  MCPs (#188), from the hub page's "Made here" rows (with the row's `"id"`) and from One MCP's
+  head (its `mcp`): `new_mcp/2` opens the New MCP window (`MishkaAutomationWeb.Hub.McpWindow`),
+  `edit_mcp/2` the same window on the page's MCP, `new_mcp_key/2` the New access key window
+  on it, `pause_mcp/2` pauses it at once with Undo,
+  `resume_mcp/2` turns it on, `ask_remove_mcp/2` asks why, saying how many live keys and sign-ins
+  it ends, before `remove_mcp/3` removes it for good (the page's `hub_mcp_remove`). The page hears
+  the change on `MishkaAutomation.Topics.hub_mcps/1`.
+
   One client (#67): `change_scope/2` opens the "Change its access" window
   (`MishkaAutomation.Hub.Page.ScopeForm`), `ask_rotate/2` asks before it gives the key a new one
   (the page's `hub_do_rotate`), `ask_end_agent/2` asks before an agent's sign-in ends
@@ -32,7 +40,9 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   import Phoenix.Component, only: [assign: 3, update: 3]
 
-  alias MishkaAutomation.{HubClient, HubServer, HubSignIn}
+  alias MishkaAutomation.Hub.Numbers
+  alias MishkaAutomation.{HubClient, HubMcp, HubServer, HubSignIn}
+  alias MishkaAutomationWeb.Hub.McpWindow
   alias MishkaCmsCoreWeb.Live.Admin.{Ask, Windows}
   alias MishkaGervaz.Toast
 
@@ -54,6 +64,152 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     |> assign(:adding_server?, true)
     |> update(:form_round, &(&1 + 1))
     |> Windows.open("hub-server-window")
+  end
+
+  @doc "The New MCP window, made afresh."
+  @spec new_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def new_mcp(socket, _params) do
+    socket
+    |> assign(:mcp_form, :new)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(McpWindow.id())
+  end
+
+  @doc "The Edit window of the page's MCP (One MCP's `mcp`)."
+  @spec edit_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def edit_mcp(%{assigns: %{mcp: %HubMcp{}}} = socket, _params) do
+    socket
+    |> assign(:mcp_form, :edit)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open(McpWindow.id())
+  end
+
+  def edit_mcp(socket, _params), do: socket
+
+  @doc "The New access key window on the page's MCP (One MCP's `view`): its site and its key picked."
+  @spec new_mcp_key(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def new_mcp_key(socket, _params) do
+    socket
+    |> assign(:making_key?, true)
+    |> update(:form_round, &(&1 + 1))
+    |> Windows.open("hub-key-window")
+  end
+
+  @doc "Pauses an MCP at once, with Undo: its address answers 404 and its keys wait."
+  @spec pause_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def pause_mcp(socket, params) do
+    case mcp_act(socket, params, :pause) do
+      {:ok, mcp} ->
+        Toast.push(
+          socket,
+          :ok,
+          gettext("\"{$name}\" is paused. Its keys wait until it is on again.", name: mcp.name),
+          undo: {:hub_mcp_resume, mcp.id}
+        )
+
+      {:error, _error} ->
+        Toast.push(socket, :error, gettext("It could not be paused."))
+    end
+  end
+
+  @doc "Turns a paused MCP on again: its keys work again."
+  @spec resume_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def resume_mcp(socket, params) do
+    case mcp_act(socket, params, :resume) do
+      {:ok, mcp} ->
+        Toast.push(socket, :ok, gettext("\"{$name}\" is on again.", name: mcp.name))
+
+      {:error, _error} ->
+        Toast.push(socket, :error, gettext("It could not be turned on."))
+    end
+  end
+
+  @doc """
+  Asks why before an MCP is removed, saying how many live keys and sign-ins go with it; the answer
+  is the page's `hub_mcp_remove` with the MCP's `"id"` and the `"reason"`.
+  """
+  @spec ask_remove_mcp(Phoenix.LiveView.Socket.t(), map()) :: Phoenix.LiveView.Socket.t()
+  def ask_remove_mcp(socket, params) do
+    case the_mcp(socket, params) do
+      {:ok, mcp} ->
+        {:ok, numbers} = Numbers.by_group(mcp.site_id, [mcp.key])
+        keys = get_in(numbers, [mcp.key, :keys]) || 0
+
+        confirm = [
+          title: gettext("Remove \"{$name}\"?", name: mcp.name),
+          body:
+            gettext(
+              ".input {$count :number}\n.match $count\none {{Its address stops answering at once, and its 1 live key or sign-in is revoked. Its calls stay in the log. It cannot be undone.}}\n* {{Its address stops answering at once, and its {$count} live keys and sign-ins are revoked. Its calls stay in the log. It cannot be undone.}}",
+              count: keys
+            ),
+          tone: :danger,
+          confirm_label: gettext("Remove it"),
+          reason: [
+            label: gettext("Why"),
+            placeholder: gettext("We stopped using it"),
+            required: true
+          ]
+        ]
+
+        Ask.ask(socket, confirm, mcp, "hub_mcp_remove", %{"id" => mcp.id})
+
+      {:error, _error} ->
+        Toast.push(socket, :error, gettext("This MCP could not be read."))
+    end
+  end
+
+  @doc "Removes the MCP `id` for good with `why`: every live key and sign-in on it is revoked."
+  @spec remove_mcp(Phoenix.LiveView.Socket.t(), String.t(), String.t() | nil) ::
+          {:ok | :error, Phoenix.LiveView.Socket.t()}
+  def remove_mcp(socket, id, why) do
+    user = socket.assigns.current_user
+
+    result =
+      with {:ok, mcp} <- read_mcp(user, id) do
+        mcp
+        |> Ash.Changeset.for_destroy(:remove, %{why: why && String.trim(why)},
+          actor: user,
+          tenant: mcp.site_id
+        )
+        |> Ash.destroy(return_destroyed?: true)
+      end
+
+    case result do
+      {:ok, mcp} ->
+        {:ok,
+         Toast.push(
+           socket,
+           :ok,
+           gettext("\"{$name}\" is removed. Its keys stopped.", name: mcp.name)
+         )}
+
+      {:error, _error} ->
+        {:error,
+         Toast.push(socket, :error, gettext("It could not be removed. Say why, then try again."))}
+    end
+  end
+
+  @doc "The MCP `id` as `user` may read it: a master's of any site, else their own site's."
+  @spec read_mcp(map(), String.t()) :: {:ok, HubMcp.t()} | {:error, term()}
+  def read_mcp(%{site_id: nil} = user, id),
+    do: Ash.get(HubMcp, id, action: :master_get, actor: user)
+
+  def read_mcp(user, id), do: Ash.get(HubMcp, id, actor: user, tenant: user.site_id)
+
+  defp the_mcp(socket, %{"id" => id}) when is_binary(id),
+    do: read_mcp(socket.assigns.current_user, id)
+
+  defp the_mcp(%{assigns: %{mcp: %HubMcp{} = mcp}}, _params), do: {:ok, mcp}
+  defp the_mcp(_socket, _params), do: {:error, :not_here}
+
+  defp mcp_act(socket, params, action) do
+    user = socket.assigns.current_user
+
+    with {:ok, mcp} <- the_mcp(socket, params) do
+      mcp
+      |> Ash.Changeset.for_update(action, %{}, actor: user, tenant: mcp.site_id)
+      |> Ash.update()
+    end
   end
 
   @doc "The window that changes a client's group, read only and calls a minute, with a reason."

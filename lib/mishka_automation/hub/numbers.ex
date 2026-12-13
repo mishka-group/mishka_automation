@@ -16,6 +16,13 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   `usual_ms` is the average time of today's calls that were timed, nil with none. The day is UTC. A site of nil (a master on All sites) has nothing to count.
 
+  ## One read for every tool group
+
+  The hub page's MCPs (#188) draw, for each tool group, its live keys and sign-ins, the people
+  they act as and the calls today. `by_group/3` reads them for every group of a site in two
+  queries, whatever the count of groups: the live clients' group and person, and one aggregate of
+  today's calls with a count a group.
+
   ## One read for every server
 
   The hub page's Servers table draws, for each server, the calls of each of the last 24 hours and
@@ -27,7 +34,7 @@ defmodule MishkaAutomation.Hub.Numbers do
 
   require Ash.Query
 
-  alias MishkaAutomation.HubCall
+  alias MishkaAutomation.{HubCall, HubClient}
 
   @typedoc """
   What one server draws: its calls, how many of them failed (the tool answered an error), the
@@ -135,6 +142,70 @@ defmodule MishkaAutomation.Hub.Numbers do
   defp usual(%Decimal{} = average), do: average |> Decimal.round(0) |> Decimal.to_integer()
   defp usual(average) when is_float(average), do: round(average)
   defp usual(average) when is_integer(average), do: average
+
+  @typedoc "What one tool group draws: its live keys and sign-ins, the people on them, its calls today."
+  @type group_numbers :: %{
+          keys: non_neg_integer(),
+          people: non_neg_integer(),
+          calls: non_neg_integer()
+        }
+
+  @doc """
+  The numbers of each tool group of `site_id` whose key is in `keys`, by key: its live keys and
+  sign-ins (not revoked, not ended), the people they act as, and its calls today (the UTC day).
+  Every key is in the answer, with zeros when nothing used it. Two queries for every key at once;
+  none with no key or no site.
+  """
+  @spec by_group(String.t() | nil, [String.t()], DateTime.t()) ::
+          {:ok, %{String.t() => group_numbers()}} | {:error, term()}
+  def by_group(site_id, keys, now \\ DateTime.utc_now())
+  def by_group(nil, keys, _now), do: {:ok, Map.new(keys, &{&1, none_of_group()})}
+  def by_group(_site_id, [], _now), do: {:ok, %{}}
+
+  def by_group(site_id, keys, now) do
+    keys = Enum.uniq(keys)
+
+    with {:ok, clients} <- live_clients(site_id, keys, now),
+         {:ok, calls} <- calls_by_group(site_id, keys, now) do
+      by_key = Enum.group_by(clients, & &1.group, & &1.user_id)
+
+      {:ok,
+       Map.new(keys, fn key ->
+         users = Map.get(by_key, key, [])
+
+         {key,
+          %{
+            keys: length(users),
+            people: users |> Enum.uniq() |> length(),
+            calls: calls[{:calls, key}] || 0
+          }}
+       end)}
+    end
+  end
+
+  defp none_of_group, do: %{keys: 0, people: 0, calls: 0}
+
+  defp live_clients(site_id, keys, now) do
+    HubClient
+    |> Ash.Query.filter(group in ^keys and is_nil(revoked_at) and ends_at > ^now)
+    |> Ash.Query.select([:group, :user_id])
+    |> Ash.read(tenant: site_id, authorize?: false)
+  end
+
+  defp calls_by_group(site_id, keys, now) do
+    today = %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
+
+    HubCall
+    |> Ash.Query.filter(inserted_at >= ^today and group in ^keys)
+    |> Ash.aggregate(
+      for(
+        key <- keys,
+        do: {{:calls, key}, :count, query: Ash.Query.filter(HubCall, group == ^key)}
+      ),
+      tenant: site_id,
+      authorize?: false
+    )
+  end
 
   @doc """
   The numbers of the last 24 hours of each inside server of `site_id`, by the key `owners` gives

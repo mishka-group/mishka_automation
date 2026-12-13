@@ -1,0 +1,206 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.Hub.McpWindow do
+  @moduledoc """
+  The New MCP and Edit window (#188, design board Hub, "New MCP"): `MishkaAutomation.HubMcp`'s
+  gervaz form (`MishkaAutomation.Resources.Fragments.HubMcpAdmin`) in a window, sent from its
+  footer, and what the form's fields read: the address as it is typed, the count of picked tools,
+  the three "Who may use it" cards and the site's people.
+
+  The page hears `{:form_saved, :create | :update, %HubMcp{}}` and `{:form_cancelled, HubMcp}`.
+
+  ## Test ids
+
+  `hub-mcp-window`, `hub-mcp-save`.
+  """
+
+  use Phoenix.Component
+  use Gettext, backend: MishkaCmsCore.Gettext
+
+  require Ash.Query
+
+  alias MishkaAutomation.HubMcp
+  alias MishkaAutomationWeb.{Components, FormState, Pickers, UIAdapter}
+  alias MishkaCmsCoreWeb.Live.Admin.Windows
+
+  @id "hub-mcp-window"
+
+  @doc "The window's id, for `MishkaCmsCoreWeb.Live.Admin.Windows.open/2` and `close/2`."
+  @spec id() :: String.t()
+  def id, do: @id
+
+  @doc "What the Address field says under it: the address the typed key gives."
+  @spec address_text(map()) :: String.t()
+  def address_text(state) do
+    case FormState.value(state, :key, "") do
+      "" ->
+        gettext("Small letters, digits and _. It never changes once the MCP is made.")
+
+      key ->
+        gettext("Its address ends in /mcp/{$key}. It never changes once the MCP is made.",
+          key: key
+        )
+    end
+  end
+
+  @doc "What the Tools field says under it: how an agent gets them, and how many are picked now."
+  @spec tools_text(map()) :: String.t()
+  def tools_text(state) do
+    count = state |> picked() |> length()
+
+    gettext(
+      ".input {$count :number}\n.match $count\none {{Up to {$most} tools, an extension's and an outside server's alike. An agent sees up to {$at_once} at once and finds the rest by search. 1 picked.}}\n* {{Up to {$most} tools, an extension's and an outside server's alike. An agent sees up to {$at_once} at once and finds the rest by search. {$count} picked.}}",
+      count: count,
+      most: HubMcp.most_tools(),
+      at_once: HubMcp.listed_at_once()
+    )
+  end
+
+  defp picked(%{form: %Phoenix.HTML.Form{} = form}),
+    do:
+      form
+      |> Phoenix.HTML.Form.input_value(:tools)
+      |> MishkaAutomationWeb.Templates.ToolsPick.picks()
+
+  defp picked(_state), do: []
+
+  @doc "Who may use an MCP, as the form's three cards."
+  @spec access_options() :: [keyword()]
+  def access_options do
+    [
+      [
+        label: gettext("Staff of this site"),
+        value: "staff",
+        description:
+          gettext(
+            "A master, or anyone who holds something under the admin dashboard. The default."
+          )
+      ],
+      [
+        label: gettext("Only the people I list"),
+        value: "people",
+        description:
+          gettext(
+            "Only they, and a master, get a key or may approve an agent on it. Taken off the list, a key stops on its next call."
+          )
+      ],
+      [
+        label: gettext("Everyone of this site"),
+        value: "everyone",
+        description:
+          gettext(
+            "Any signed in person of the site, staff or not. A person who is not staff only reads, and only while \"Site users may connect agents\" is on."
+          )
+      ]
+    ]
+  end
+
+  @doc "Who may use an MCP, as a person reads it on a chip."
+  @spec access_text(atom(), non_neg_integer() | nil) :: String.t()
+  def access_text(:people, count) when is_integer(count),
+    do:
+      gettext(".input {$count :number}\n.match $count\none {{1 person}}\n* {{{$count} people}}",
+        count: count
+      )
+
+  def access_text(:people, _count), do: gettext("Listed people")
+  def access_text(:everyone, _count), do: gettext("Everyone")
+  def access_text(_staff, _count), do: gettext("Staff")
+
+  @doc ~s(Whether the form's "Who may use it" is "Only the people I list": the people field shows.)
+  @spec people_listed?(map()) :: boolean()
+  def people_listed?(state), do: FormState.value(state, :access, "staff") == "people"
+
+  @doc "The people the form may list: the accounts of the form's site only, by email; none before a site is picked."
+  @spec people(Ash.Query.t(), map()) :: Ash.Query.t()
+  def people(query, state) do
+    case Pickers.site_id(state) do
+      nil ->
+        Ash.Query.filter(query, false)
+
+      site_id ->
+        query |> Ash.Query.filter(site_id == ^site_id) |> Ash.Query.sort(email: :asc, id: :asc)
+    end
+  end
+
+  @manage ["admin:dashboard:automation:hub:manage", "admin:api:automation:hub:manage"]
+
+  @doc """
+  Whether `user` holds the hub's manage area: they make, change, pause and remove MCPs and their
+  lists. No query when `user` carries its permissions (the hub pages load them once).
+  """
+  @spec manage?(map() | nil) :: boolean()
+  def manage?(nil), do: false
+
+  def manage?(user),
+    do: MishkaCmsCore.Accounts.Checks.AccessPermissions.match?(user, %{}, permissions: @manage)
+
+  @doc "The \"Made here\" table's State chips."
+  @spec state_options() :: [{String.t(), String.t()}]
+  def state_options, do: [{gettext("On"), "on"}, {gettext("Paused"), "paused"}]
+
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:mcp, :any, default: nil)
+  attr(:site_id, :string, default: nil)
+
+  @doc "The window, its form new for every `round`: New MCP, or Edit of `mcp`."
+  def window(assigns) do
+    assigns =
+      assigns
+      |> assign(:form_id, "hub-mcp-form-#{assigns.round}")
+      |> assign(:resource, HubMcp)
+      |> assign(:defaults, (assigns.site_id && %{site_id: assigns.site_id}) || %{})
+
+    ~H"""
+    <UIAdapter.window
+      id="hub-mcp-window"
+      icon="layers"
+      title={(@mcp && gettext("Edit \"{$name}\"", name: @mcp.name)) || gettext("New MCP")}
+      sub={gettext("A name, an address, the tools it holds and who may use it.")}
+      request_close={Windows.ask_close("hub-mcp-window")}
+      class="sm:w-[min(820px,calc(100vw-48px))]"
+    >
+      <.live_component
+        :if={@mcp}
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        record_id={@mcp.id}
+        submit={:external}
+        notify_dirty
+      />
+      <.live_component
+        :if={!@mcp}
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        defaults={@defaults}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+          {(@mcp && gettext("Its address never changes. Keys on it keep working.")) ||
+            gettext("It is on as soon as it is made. Keys are made on its page, never here.")}
+        </span>
+        <Components.action_button phx-click={Windows.ask_close("hub-mcp-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="hub-mcp-save"
+        >
+          {(@mcp && gettext("Save the MCP")) || gettext("Make the MCP")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+end

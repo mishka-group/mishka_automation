@@ -12,8 +12,6 @@ defmodule MishkaAutomationWeb.HubClientsPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  require Ash.Query
-
   alias MishkaAutomation.HubClient
   alias MishkaAutomationWeb.Routes
   alias MishkaCmsCore.Accounts.AdminSite

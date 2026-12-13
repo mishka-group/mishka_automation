@@ -62,6 +62,14 @@ defmodule MishkaAutomation.Topics do
   @spec hub_mcps(String.t() | nil) :: [String.t()]
   def hub_mcps(site_id), do: site(site_id, "automation:hub_mcps", ~w(created updated destroyed))
 
+  @doc """
+  The people on the lists of a site's MCPs (`MishkaAutomation.HubMcpPerson`): put on or taken
+  off. `nil` is every site's.
+  """
+  @spec hub_mcp_people(String.t() | nil) :: [String.t()]
+  def hub_mcp_people(site_id),
+    do: site(site_id, "automation:hub_mcp_people", ~w(created destroyed))
+
   @doc "The runs of a site: created and updated. `nil` is every site's."
   @spec runs(String.t() | nil) :: [String.t()]
   def runs(site_id), do: site(site_id, "automation:run", ~w(created updated))

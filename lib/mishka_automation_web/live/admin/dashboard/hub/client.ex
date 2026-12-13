@@ -133,19 +133,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client do
 
     new_socket =
       socket
-      |> assign(params: Map.take(params, ["tab"]), origin: origin(url))
+      |> assign(
+        params: Map.take(params, ["tab"]),
+        origin: MishkaAutomationWeb.Helpers.origin(url)
+      )
       |> assign(tab: RecordPage.tab(socket.assigns.tabs, params))
 
     {:noreply, new_socket}
-  end
-
-  defp origin(%URI{scheme: scheme, host: host, port: port}) do
-    case {scheme, port} do
-      {"http", 80} -> "http://#{host}"
-      {"https", 443} -> "https://#{host}"
-      {scheme, nil} -> "#{scheme}://#{host}"
-      {scheme, port} -> "#{scheme}://#{host}:#{port}"
-    end
   end
 
   ## Presses
