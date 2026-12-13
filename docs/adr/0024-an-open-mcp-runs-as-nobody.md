@@ -33,9 +33,12 @@ risk, so a stranger needs its own path that can never reach anything a visitor c
    not `:anyone` is Never (the hub's own rule). `Auth` never accepts a key or sign-in on an open
    group, and the controller ignores a Bearer header there.
 3. **Its own read, not Ash AI.** `Hub.Open.run/3` is a plain `Ash.read` with `timeout: 5000`:
-   Ash AI passes no timeout (spike 2). `Hub.Open.arguments/2` keeps only `open_args`, `limit` up to
-   20, `offset` up to 500 and the tool's `get_by` fields; a `filter`, a `sort` and anything else are
-   dropped. The answer holds the id and `open_fields` only, at most 64 KB.
+   Ash AI passes no timeout (spike 2). A stranger is shown only `Hub.Open.schema/1` (the
+   `open_args` under `input`, the `get_by` fields, and for a read of many `limit` up to 20 and
+   `offset` up to 500), and `Hub.Open.arranged/2` refuses anything else, a `filter`, a `sort`, a
+   `load` or a `result_type` among them, with the names it does not take (2026-12-13: they were
+   dropped in silence before, and the schema named every field). `Hub.Open.arguments/2` then keeps
+   only those again. The answer holds the id and `open_fields` only, at most 64 KB.
 4. **Its own small protocol.** `Hub.Protocol.Open` answers `initialize`, `ping`, `tools/list` and
    `tools/call`, one JSON message per POST (no batch, at most 16 KB, JSON only); anything else is
    `-32601`. The hub's Ash AI router is for signed-in callers and stays as it is.
@@ -45,8 +48,11 @@ risk, so a stranger needs its own path that can never reach anything a visitor c
    `Retry-After`, and the minute's log row says "slowed". A stranger is counted by address before the
    hub reads anything; an unknown address still costs one look-up of the MCP.
 6. **No row per call.** An open MCP's calls are counted in memory and written as one `HubCall`
-   row a minute per MCP (`Hub.OpenLog`, the `:flush_open` scheduled action), plus one refused row a
-   minute per reason. The address is kept only as an HMAC that changes each day.
+   row a minute per MCP (`Hub.OpenLog`, the `:flush_open` scheduled action; `reason: "minute"`, its
+   counts, how many were written as rows of their own, and its worst outcome), plus one refused
+   row a minute per reason. The numbers sum the calls each row stands for (`HubCall.calls`), never
+   rows, and its caller is drawn "Anyone (no sign-in)". The address is kept only as an HMAC that
+   changes each day.
 7. **No query to decide.** The open sites and the open MCPs of a site are kept in settings
    (`automation.hub.open_sites`, `automation.hub.open_index`, written in the MCP's own transaction
    and made visible after its commit), so the door, the catalogue and the made groups read memory.
