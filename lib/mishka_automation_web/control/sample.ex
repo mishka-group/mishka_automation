@@ -30,7 +30,7 @@ defmodule MishkaAutomationWeb.Control.Sample do
     do: %{count: 16, tokens: 49_334, spans: [3, 1, 2, 4, 2, 1, 3, 2, 4, 1, 2, 3]}
 
   @doc "The tool calls of the last minute, how many were slow or failed, and twelve spans."
-  # TODO: count the MCP hub's tool calls of the last minute once the hub records them
+  # TODO: count the tool calls of the last minute from the hub's call log (HubCall) and the steps' calls
   @spec tool_calls() :: %{count: non_neg_integer(), bad: non_neg_integer(), spans: [integer()]}
   def tool_calls, do: %{count: 23, bad: 4, spans: [2, 3, 2, 2, 4, 3, 2, 3, 2, 2, 5, 3]}
 
