@@ -27,9 +27,12 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   A site admin reads and sets their own site; a master their picked site, or on All sites every
   site's numbers and the default of every site.
 
-  What needs AI steps, bots, skills or the MCP hub is drawn from `MishkaAutomationWeb.Library.Sample`
-  and says so when pressed: how one step is put together, the skills, the evals, New skill and
-  Connect a tool server.
+  Connect a tool server opens the MCP hub with its Add a server window open (`?add=server`), for a
+  person who may see that button of the hub (its manage area, the hub's own header part); others
+  do not see it.
+
+  What needs AI steps, bots or skills is drawn from `MishkaAutomationWeb.Library.Sample` and says
+  so when pressed: how one step is put together, the skills, the evals and New skill.
   """
 
   use MishkaCmsCore.ExtensionLiveView
@@ -48,7 +51,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
   alias MishkaAutomationWeb.Library.{Page, Parts, Sample, ToolChanges}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Library.Helpers, as: LibraryHelpers
-  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage}
+  alias MishkaCmsCoreWeb.Live.Admin.{Ask, LivePage, PageParts}
   alias MishkaGervaz.Toast
 
   @risks ~w(all flow read change outside person missing)
@@ -66,7 +69,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> assign(page_title: gettext("Library"), context: %{actor: user})
       |> assign(site_id: user.site_id, site: site(user))
       |> assign(params: %{}, q: nil, risk: "all", pol: "all", source: "all", page: 1)
-      |> assign(cat: "all", all?: false)
+      |> assign(cat: "all", all?: false, add_server?: add_server?(user))
       |> assign(skills: Sample.skills(), anatomy: Sample.anatomy())
       |> assign(library: @no_library, tools: [], uncallable: 0, source_param: nil)
       |> start_read()
@@ -75,6 +78,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
       |> LivePage.follow(&(Topics.workflows(&1) ++ StandIns.topics(&1) ++ Topics.tool_calls(&1)))
 
     {:ok, new_socket}
+  end
+
+  # Whether the person sees the hub's Add a server, by the hub's own header part and its rule.
+  defp add_server?(user) do
+    MishkaAutomation.Events.hub_page()
+    |> PageParts.all(:header_action, %{actor: user, site_id: user.site_id})
+    |> Enum.any?(&(&1.key == "automation.hub.add_server"))
   end
 
   defp site(%{site_id: nil}), do: gettext("every site")
@@ -234,19 +244,6 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
          socket,
          :info,
          gettext("Skills come with the AI steps. These cards are samples until then."),
-         ms: 5000
-       )}
-
-  # TODO: open the MCP hub's Connect a server once the hub exists
-  def handle_event("connect_server", _params, socket),
-    do:
-      {:noreply,
-       Toast.push(
-         socket,
-         :info,
-         gettext(
-           "Outside tool servers come with the MCP hub. Today the tools are the CMS's own."
-         ),
          ms: 5000
        )}
 
@@ -437,9 +434,10 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Library.Index do
             {gettext("New skill")}
           </Components.action_button>
           <Components.action_button
+            :if={@add_server?}
             variant={:primary}
             icon="plug"
-            phx-click="connect_server"
+            navigate={Routes.hub_path(add: "server")}
             data-testid="library-connect-server"
           >
             {gettext("Connect a tool server")}

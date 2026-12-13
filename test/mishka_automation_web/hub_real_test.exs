@@ -629,4 +629,47 @@ defmodule MishkaAutomationWeb.HubRealTest do
       assert has_element?(view, "[data-testid=hub-group-all]")
     end
   end
+
+  describe "the Library's Connect a tool server" do
+    @library "/admin/dashboard/automation/library"
+
+    test "opens the hub with its Add a server window, for a person who may add one", ctx do
+      {:ok, library, _html} = live(ctx.site_admin_conn, @library)
+      render_async(library)
+
+      assert has_element?(
+               library,
+               ~s([data-testid=library-connect-server][href="#{Routes.hub_path(add: "server")}"])
+             )
+
+      {:ok, hub, _html} =
+        library
+        |> element("[data-testid=library-connect-server]")
+        |> render_click()
+        |> follow_redirect(ctx.site_admin_conn)
+
+      render_async(hub)
+      assert has_element?(hub, "#hub-server-window [id^=hub-server-form]")
+    end
+
+    test "is not there for a person who may not add a server, and ?add=server opens nothing",
+         ctx do
+      reader =
+        create_user_with_permissions!(
+          ["admin:dashboard:automation:hub:keys", "admin:dashboard:automation:library"],
+          site_id: ctx.site.id
+        )
+
+      conn =
+        MishkaCmsCore.Test.Admin.log_in(MishkaCmsCore.Test.Admin.build_conn_for_host(), reader)
+
+      {:ok, library, _html} = live(conn, @library)
+      render_async(library)
+      refute has_element?(library, "[data-testid=library-connect-server]")
+
+      {:ok, hub, _html} = live(conn, Routes.hub_path(add: "server"))
+      render_async(hub)
+      refute has_element?(hub, "[id^=hub-server-form]")
+    end
+  end
 end

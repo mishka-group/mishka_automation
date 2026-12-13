@@ -497,8 +497,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       for {testid, text} <- [
             {"library-evals", "Eval suites come with the AI steps."},
-            {"library-new-skill", "Skills come with the AI steps."},
-            {"library-connect-server", "Outside tool servers come with the MCP hub."}
+            {"library-new-skill", "Skills come with the AI steps."}
           ] do
         view |> element("[data-testid=#{testid}]") |> render_click()
         assert render(view) =~ text

@@ -127,7 +127,6 @@ The page of #168, one page since 2026-12-12: the ladder (levels, moves, share, t
 - [ ] **Evals button** ("Evals: x of y pass"): a sample count; pressing it says so. Real once eval suites exist. `library/sample.ex` `evals/0`, `live/admin/dashboard/library/index.ex` (#35)
 - [ ] **Who else calls a tool** (the tool page's "One thing, used three ways", its AI step and bot row): sample counts of AI steps and bots by the tool's name, under the part's "Sample" chip. A tool's numbers, bars, calls and Used by are real, from the workflow steps that call it and the calls agents and pages make through the MCP hub (`MishkaAutomation.Tools.Use`); AI steps and bots add their calls there once they exist. `library/sample.ex` `ai_callers/1` (#35)
 - [ ] **The same call twice is not refused by the hub** (tool page, Policy tab, "Kept safe by the hub"): the panel lists what holds today (the permission a caller needs, a change of the default that asks why, whether the tool is locked, its receipt checks, a read-only key refused a change, Ask first, the call log). The design's "The same call twice does nothing" needs an idempotency key on each hub call, and "A master can lock it for all sites in Settings" a lock a master sets (a tool is locked only by its code today). `hub/call.ex`, `live/admin/dashboard/library/tool.ex` `policy/1` (#35)
-- [ ] **Connect a tool server**: a toast only on the Library; the MCP hub's Add a server is real now (#183), so the Library's button should open it. `live/admin/dashboard/library/index.ex` (#35)
 
 ## People
 

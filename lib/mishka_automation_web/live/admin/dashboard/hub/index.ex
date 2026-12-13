@@ -149,9 +149,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(clients: Helpers.pick(params["clients"], ~w(connected all), "connected"))
       |> assign(try: tried(params["try"]))
       |> read_first()
+      |> asked_to_add(params["add"])
 
     {:noreply, new_socket}
   end
+
+  # The Library's Connect a tool server opens the hub with `?add=server`: its Add a server window
+  # opens for a person who sees that button, once the page is connected.
+  defp asked_to_add(socket, "server") do
+    case connected?(socket) and
+           Enum.any?(socket.assigns.header_parts, &(&1.key == "automation.hub.add_server")) do
+      true ->
+        PageParts.handle(socket.assigns.header_parts, "automation.hub.add_server", socket, %{})
+
+      false ->
+        socket
+    end
+  end
+
+  defp asked_to_add(socket, _add), do: socket
 
   # A tool's own page opens the hub with `?try=<name>`: Try it has it picked.
   defp tried(name) when is_binary(name) and byte_size(name) in 1..200, do: name
