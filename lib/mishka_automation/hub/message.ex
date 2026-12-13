@@ -229,8 +229,11 @@ defmodule MishkaAutomation.Hub.Message do
   @doc false
   def implementation(name, info) do
     case Implementation.builder(info) do
-      {:ok, _built} -> {:ok, name, info}
-      {:error, errors} -> {:error, name, Strict.sentence(errors, "params.clientInfo")}
+      {:ok, _built} ->
+        {:ok, name, info}
+
+      {:error, errors} ->
+        {:error, name, Strict.sentence(Implementation, errors, "params.clientInfo")}
     end
   end
 
@@ -238,11 +241,14 @@ defmodule MishkaAutomation.Hub.Message do
   def check_params(attrs) do
     with {:ok, shape} <- shape(Map.get(attrs, :method)),
          {:ok, params} <- params(Map.get(attrs, :params)),
-         {:ok, _built} <- shape.builder(params) do
+         {:built, {:ok, _built}, _shape} <- {:built, shape.builder(params), shape} do
       {:ok, attrs}
     else
-      :open -> {:ok, attrs}
-      {:error, errors} -> {:error, [%{field: :params, errors: errors}]}
+      :open ->
+        {:ok, attrs}
+
+      {:built, {:error, errors}, shape} ->
+        {:error, [%{field: :params, errors: errors, shape: shape}]}
     end
   end
 

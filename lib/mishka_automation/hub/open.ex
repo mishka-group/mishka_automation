@@ -260,7 +260,7 @@ defmodule MishkaAutomation.Hub.Open do
   defp paged(arranged) do
     case arranged |> Map.take(["limit", "offset"]) |> Paging.builder() do
       {:ok, _paging} -> {:ok, arranged}
-      {:error, errors} -> {:invalid, Strict.sentence(errors)}
+      {:error, errors} -> {:invalid, Strict.sentence(Paging, errors)}
     end
   end
 

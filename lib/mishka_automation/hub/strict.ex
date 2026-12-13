@@ -10,7 +10,7 @@ defmodule MishkaAutomation.Hub.Strict do
   `MishkaAutomation.Hub.DoorInput`; a tool's options, `MishkaAutomation.Hub.Tool`; the OAuth
   endpoints, `MishkaAutomation.Hub.OAuth.Request`; an outside server's tools,
   `MishkaAutomation.Hub.Servers.Definition`) builds a guarded_struct of it and answers what
-  `sentence/1` says of the errors, so nothing is dropped without a word.
+  `sentence/3` says of the errors, so nothing is dropped without a word.
 
   ## The derive ops
 
@@ -78,23 +78,31 @@ defmodule MishkaAutomation.Hub.Strict do
   defp shallow?(_value, _levels), do: true
 
   @doc """
-  One short sentence for guarded_struct's `errors` of a request, naming every key it refused,
-  each under `where` (`"params"` reads `params.clientInfo.name`). Unknown keys come first, then
-  missing ones, then a wrong value, said by the rule it broke (`string`, `max_len`, `uuid`…); a
-  `validator:`'s own message is said as it is. At most #{10} names, each cut to #{64} letters,
-  with no control letters, so the sentence is safe to answer and to log.
+  One short sentence for guarded_struct's `errors` of a request built with `shape` (the
+  guarded_struct module, nil for none), naming every key it refused, each under `where`
+  (`"params"` reads `params.clientInfo.name`). Unknown keys come first, then missing ones, then
+  a wrong value, said by the rule it broke and the field's type, read from the field's own
+  `derives` in `shape` (`GuardedStruct.Info.field/2`): a number says its range ("limit must be
+  a whole number from 0 to 10000."), a text its length ("input.name is at most 200 letters."),
+  a list how many it holds ("sort holds at most 20 items."). A `validator:`'s own message is
+  said as it is. A nested error list (`%{field:, errors:, shape:}`) is read with its own
+  `shape`. At most #{10} names, each cut to #{64} letters, with no control letters, so the
+  sentence is safe to answer and to log.
 
-      Strict.sentence([%{field: "status", action: :authorized_fields}], "")
+      Strict.sentence(nil, [%{field: "status", action: :authorized_fields}])
       #=> "status is not taken here."
+
+      Strict.sentence(Tool.Options, [%{field: :limit, action: :max_len}])
+      #=> "limit must be a whole number from 0 to 10000."
   """
-  @spec sentence([map()], String.t()) :: String.t()
-  def sentence(errors, where \\ "") when is_list(errors) do
-    flat = flattened(errors, where)
-    unknown = for {key, :authorized_fields, _said} <- flat, do: key
-    missing = for {key, :required_fields, _said} <- flat, do: key
+  @spec sentence(module() | nil, [map()], String.t()) :: String.t()
+  def sentence(shape, errors, where \\ "") when is_list(errors) do
+    flat = flattened(errors, where, shape)
+    unknown = for {key, :authorized_fields, _said, _rules} <- flat, do: key
+    missing = for {key, :required_fields, _said, _rules} <- flat, do: key
 
     wrong =
-      for {_key, action, _said} = error <- flat,
+      for {_key, action, _said, _rules} = error <- flat,
           action not in [:authorized_fields, :required_fields],
           do: error
 
@@ -108,13 +116,13 @@ defmodule MishkaAutomation.Hub.Strict do
     |> Enum.join(" ")
   end
 
-  defp flattened(errors, where) do
+  defp flattened(errors, where, shape) do
     Enum.flat_map(errors, fn
-      %{field: field, errors: [_ | _] = inner} ->
-        flattened(inner, path(where, field))
+      %{field: field, errors: [_ | _] = inner} = error ->
+        flattened(inner, path(where, field), error[:shape])
 
       %{field: field, action: action} = error ->
-        [{path(where, field), action, error[:message]}]
+        [{path(where, field), action, error[:message], {shape, field}}]
 
       _other ->
         []
@@ -137,10 +145,14 @@ defmodule MishkaAutomation.Hub.Strict do
     |> String.replace(~r/[[:cntrl:]]/u, "?")
   end
 
-  defp names(keys),
-    do: keys |> Enum.uniq() |> Enum.take(@names) |> Enum.join(", ")
+  @doc """
+  `keys` as one sentence names them: each one `name/1`, at most #{10}, joined by commas.
+  """
+  @spec names([term()]) :: String.t()
+  def names(keys),
+    do: keys |> Enum.map(&name/1) |> Enum.uniq() |> Enum.take(@names) |> Enum.join(", ")
 
-  defp wrong({key, action, _said}) when is_map_key(@bounds, action) do
+  defp wrong({key, action, _said, _rules}) when is_map_key(@bounds, action) do
     {bytes, levels} = Map.fetch!(@bounds, action)
 
     plain(
@@ -152,8 +164,104 @@ defmodule MishkaAutomation.Hub.Strict do
     )
   end
 
-  defp wrong({_key, :validator, said}) when is_binary(said), do: said
-  defp wrong({key, action, _said}), do: plain("default", rule(action), key: key)
+  defp wrong({_key, :validator, said, _rules}) when is_binary(said), do: said
+
+  defp wrong({key, action, _said, rules}) when action in [:integer, :min_len, :max_len] do
+    {kind, least, most} = rules(rules)
+    {message, bindings} = bounded(action, kind, least, most)
+    plain("default", message, [{:key, key} | bindings])
+  end
+
+  defp wrong({key, :either, _said, rules}) do
+    case rules |> rules() |> elem(0) do
+      {:either, types} when types != [] ->
+        plain("default", gettext_noop("{$key} is {$types}."),
+          key: key,
+          types: Enum.map_join(types, plain("default", gettext_noop(" or "), []), &type/1)
+        )
+
+      _other ->
+        plain("default", rule(:either), key: key)
+    end
+  end
+
+  defp wrong({key, action, _said, _rules}), do: plain("default", rule(action), key: key)
+
+  defp type(:map), do: plain("default", gettext_noop("a JSON object"), [])
+  defp type(:list), do: plain("default", gettext_noop("a list"), [])
+  defp type(:string), do: plain("default", gettext_noop("text"), [])
+  defp type(:integer), do: plain("default", gettext_noop("a whole number"), [])
+  defp type(:boolean), do: plain("default", gettext_noop("true or false"), [])
+  defp type(other), do: name(other)
+
+  # A number is said with its range whatever it broke; a text or a list by the bound it passed.
+  defp bounded(_action, :number, least, most) when is_integer(least) and is_integer(most),
+    do:
+      {gettext_noop("{$key} must be a whole number from {$least} to {$most}."),
+       least: Integer.to_string(least), most: Integer.to_string(most)}
+
+  defp bounded(_action, :number, nil, most) when is_integer(most),
+    do:
+      {gettext_noop("{$key} must be a whole number up to {$most}."),
+       most: Integer.to_string(most)}
+
+  defp bounded(_action, :number, least, nil) when is_integer(least),
+    do:
+      {gettext_noop("{$key} must be a whole number of at least {$least}."),
+       least: Integer.to_string(least)}
+
+  defp bounded(:max_len, :text, _least, most) when is_integer(most),
+    do: {gettext_noop("{$key} is at most {$most} letters."), most: Integer.to_string(most)}
+
+  defp bounded(:min_len, :text, least, _most) when is_integer(least),
+    do: {gettext_noop("{$key} is at least {$least} letters."), least: Integer.to_string(least)}
+
+  defp bounded(:max_len, :list, _least, most) when is_integer(most),
+    do: {gettext_noop("{$key} holds at most {$most} items."), most: Integer.to_string(most)}
+
+  defp bounded(:min_len, :list, least, _most) when is_integer(least),
+    do: {gettext_noop("{$key} holds at least {$least} items."), least: Integer.to_string(least)}
+
+  defp bounded(:max_len, _kind, _least, _most), do: {gettext_noop("{$key} is too long."), []}
+  defp bounded(:min_len, _kind, _least, _most), do: {gettext_noop("{$key} is too short."), []}
+  defp bounded(:integer, _kind, _least, _most), do: {rule(:integer), []}
+
+  # The type and the bounds a field declares in its `derives` (inside `optional=[...]` too);
+  # a list checked item by item (`each=[...]`) has two bounds, so it is said without one.
+  defp rules({shape, field}) when is_atom(shape) and not is_nil(shape) and is_atom(field) do
+    case GuardedStruct.Info.field(shape, field) do
+      %{__derive_ops__: %{validate: ops}} when is_list(ops) -> kind(Enum.flat_map(ops, &ops/1))
+      _none -> {nil, nil, nil}
+    end
+  end
+
+  defp rules(_unknown), do: {nil, nil, nil}
+
+  defp ops(%{optional: inner}) when is_list(inner), do: Enum.flat_map(inner, &ops/1)
+  defp ops(%{either: types}) when is_list(types), do: [{:either, Enum.filter(types, &is_atom/1)}]
+  defp ops(%{} = other), do: Map.keys(other)
+  defp ops(op), do: [op]
+
+  defp kind(ops) do
+    type =
+      cond do
+        either = Enum.find(ops, &match?({:either, _types}, &1)) -> either
+        :each in ops -> nil
+        :integer in ops -> :number
+        :string in ops -> :text
+        :list in ops -> :list
+        true -> nil
+      end
+
+    {type, bound(ops, :min_len), bound(ops, :max_len)}
+  end
+
+  defp bound(ops, op),
+    do:
+      Enum.find_value(ops, fn
+        {^op, n} when is_integer(n) -> n
+        _op -> nil
+      end)
 
   defp rule(:string), do: gettext_noop("{$key} is text.")
   defp rule(:integer), do: gettext_noop("{$key} is a whole number.")
@@ -162,8 +270,8 @@ defmodule MishkaAutomation.Hub.Strict do
   defp rule(:list), do: gettext_noop("{$key} is a list.")
   defp rule(:not_empty), do: gettext_noop("{$key} is empty.")
   defp rule(:uuid), do: gettext_noop("{$key} is an id the hub gave (a UUID).")
-  defp rule(:max_len), do: gettext_noop("{$key} is too long or too large.")
-  defp rule(:min_len), do: gettext_noop("{$key} is too short or too small.")
+
+  defp rule(:either), do: gettext_noop("{$key} is not of a type taken here.")
 
   defp rule(action) when action in [:equal, :enum],
     do: gettext_noop("{$key} is not one of the values taken.")

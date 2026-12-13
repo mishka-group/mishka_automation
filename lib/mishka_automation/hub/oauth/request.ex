@@ -128,9 +128,11 @@ defmodule MishkaAutomation.Hub.OAuth.Request do
   """
   @spec check(:token | :revoke | :register | :authorize, map()) :: :ok | {:error, String.t()}
   def check(kind, params) when is_map_key(@shapes, kind) and is_map(params) do
-    case Map.fetch!(@shapes, kind).builder(params) do
+    shape = Map.fetch!(@shapes, kind)
+
+    case shape.builder(params) do
       {:ok, _built} -> :ok
-      {:error, errors} -> {:error, Strict.sentence(errors)}
+      {:error, errors} -> {:error, Strict.sentence(shape, errors)}
     end
   end
 end

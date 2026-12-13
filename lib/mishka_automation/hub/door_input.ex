@@ -143,7 +143,7 @@ defmodule MishkaAutomation.Hub.DoorInput do
   defp built(shape, input, where) do
     case shape.builder(input) do
       {:ok, _built} -> :ok
-      {:error, errors} -> {:error, Strict.sentence(errors, where)}
+      {:error, errors} -> {:error, Strict.sentence(shape, errors, where)}
     end
   end
 

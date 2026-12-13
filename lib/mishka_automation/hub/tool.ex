@@ -108,7 +108,7 @@ defmodule MishkaAutomation.Hub.Tool do
     def check(arranged) do
       case arranged |> Map.drop(["input", "_meta"]) |> builder() do
         {:ok, _options} -> {:ok, arranged}
-        {:error, errors} -> {:invalid, Strict.sentence(errors)}
+        {:error, errors} -> {:invalid, Strict.sentence(__MODULE__, errors)}
       end
     end
 

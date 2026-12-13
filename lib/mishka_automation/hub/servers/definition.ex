@@ -48,12 +48,15 @@ defmodule MishkaAutomation.Hub.Servers.Definition do
 
   defp built(%{} = definition) do
     case builder(definition) do
-      {:ok, _built} -> :ok
-      {:error, errors} -> {:error, named(definition["name"]) <> ": " <> Strict.sentence(errors)}
+      {:ok, _built} ->
+        :ok
+
+      {:error, errors} ->
+        {:error, named(definition["name"]) <> ": " <> Strict.sentence(__MODULE__, errors)}
     end
   end
 
-  defp built(_other), do: {:error, "?: " <> Strict.sentence([%{field: :tool, action: :map}])}
+  defp built(_other), do: {:error, "?: " <> Strict.sentence(nil, [%{field: :tool, action: :map}])}
 
   defp named(name) when is_binary(name), do: Strict.name(name)
   defp named(_name), do: "?"
