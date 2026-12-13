@@ -179,6 +179,21 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert row_text(view, "ci-read") =~ "1 call today"
     end
 
+    test "an inside server's row says See its tools and opens the Library; its name is no link",
+         ctx do
+      tool = Catalog.tools() |> Enum.find(&(&1.source != nil))
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      row = "[data-testid=hub-server-row][data-server='#{tool.source}']"
+
+      refute has_element?(view, row <> " a[data-testid=hub-server-name]")
+
+      assert has_element?(
+               view,
+               row <> " a[data-testid=hub-server-see-tools][href*='/automation/library']",
+               "See its tools"
+             )
+    end
+
     test "a server's row has 24 bars, and a call of its tool lands in the bar of its hour",
          ctx do
       tool = Catalog.tools() |> Enum.find(&(&1.source != nil))

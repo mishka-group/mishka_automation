@@ -684,6 +684,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
         testid="hub-server-row"
         server={server.name}
         navigate={Routes.library_path(source: server.name)}
+        see_tools?
         name={server.name}
         address={to_string(server.app)}
         kind={gettext("Inside")}

@@ -12,7 +12,8 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
 
   ## Test ids
 
-  In each row `hub-server-name`, `hub-server-url`, `hub-server-kind`, `hub-server-auth`,
+  In each row `hub-server-name`, `hub-server-url`, `hub-server-see-tools` (an inside server),
+  `hub-server-kind`, `hub-server-auth`,
   `hub-server-tools`, `hub-server-bars` (with `data-calls`, the calls of the 24 hours, and its 24
   `hub-server-bar`s, each with its `data-calls`), `hub-server-wait`, `hub-server-health` and
   `hub-server-retry`.
@@ -147,6 +148,13 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   attr(:testid, :string, default: "hub-server-row")
   attr(:server, :string, default: nil, doc: "what the row's `data-server` names")
   attr(:navigate, :string, required: true)
+
+  attr(:see_tools?, :boolean,
+    default: false,
+    doc:
+      "an inside server, which has no page: its name is plain and `navigate` is a \"See its tools\" link"
+  )
+
   attr(:name, :string, required: true)
   attr(:address, :string, required: true)
   attr(:kind, :string, required: true)
@@ -165,7 +173,11 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
   attr(:retry, :string, default: nil, doc: "the id of the server a press on Try again checks")
   attr(:new?, :boolean, default: false)
 
-  @doc "One row of the Servers table, an inside server's or an outside one's."
+  @doc """
+  One row of the Servers table, an inside server's or an outside one's. An outside server's name
+  opens its page; an inside server has none, so its name is plain and a "See its tools" link
+  under it opens the Library on its tools (`see_tools?`).
+  """
   def row(assigns) do
     assigns = assign(assigns, :off?, assigns.health in [:unreachable, :paused, :reading, :off])
 
@@ -184,6 +196,7 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
     >
       <span class="min-w-0">
         <.link
+          :if={!@see_tools?}
           navigate={@navigate}
           class="block truncate text-[13px] font-bold text-[#17161a] no-underline"
           data-testid="hub-server-name"
@@ -191,11 +204,26 @@ defmodule MishkaAutomationWeb.Hub.ServerCells do
           {@name}
         </.link>
         <span
+          :if={@see_tools?}
+          class="block truncate text-[13px] font-bold text-[#17161a]"
+          data-testid="hub-server-name"
+        >
+          {@name}
+        </span>
+        <span
           class={[Components.mono_font(), "block truncate text-[11.5px] text-[#6f6d68]"]}
           data-testid="hub-server-url"
         >
           {@address}
         </span>
+        <.link
+          :if={@see_tools?}
+          navigate={@navigate}
+          class="text-[11.5px] font-bold text-[#4b47c9] hover:underline"
+          data-testid="hub-server-see-tools"
+        >
+          {gettext("See its tools")}
+        </.link>
         <Components.site_label :if={@site} name={@site} testid="hub-server-site" />
       </span>
       <span>

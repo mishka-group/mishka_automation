@@ -145,6 +145,13 @@ defmodule MishkaAutomationWeb.HubOutsidePageTest do
 
     assert has_element?(view, row <> " [data-testid=hub-server-wait]", words("100 ms"))
     assert has_element?(view, row <> " [data-testid=hub-server-health]", "Healthy")
+
+    assert has_element?(
+             view,
+             row <> " a[data-testid=hub-server-name][href*='/automation/hub/servers/']"
+           )
+
+    refute has_element?(view, row <> " [data-testid=hub-server-see-tools]")
   end
 
   test "a server that does not answer shows a banner on the hub, and Try again now clears it",
