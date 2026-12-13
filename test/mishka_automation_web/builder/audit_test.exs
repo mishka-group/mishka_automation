@@ -86,7 +86,15 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     do: %{@draft | "steps" => steps, "groups" => groups, "pipes" => pipes}
 
   defp problems(found), do: Enum.reject(found, &(&1.level in [:ok, :note]))
-  defp ruled(found, rule), do: Enum.filter(found, &(&1.rule == rule))
+  # The findings of `rule`, their words without the bidi isolates a page wraps values in.
+  defp ruled(found, rule), do: for(finding <- found, finding.rule == rule, do: words_of(finding))
+
+  defp words_of(%{} = map) when not is_struct(map), do: Map.new(map, &word_of/1)
+  defp words_of(other), do: other
+
+  defp word_of({key, text}) when is_binary(text), do: {key, unmarked(text)}
+  defp word_of({key, list}) when is_list(list), do: {key, Enum.map(list, &words_of/1)}
+  defp word_of(pair), do: pair
 
   defp applied(document, ops) do
     {:ok, graph} = Graph.builder(document)
@@ -473,7 +481,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{node: "choose", group: "Steps", level: :error, message: message}] =
              ruled(found, "line_read")
 
-    assert message ==
+    assert unmarked(message) ==
              "Choose reads Fetch the page, but runs from Refunds never pass Fetch the page."
   end
 
@@ -525,7 +533,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       found = "counted" |> each_draft(@plain) |> document() |> Audit.findings(ctx(ctx))
 
       assert [%{node: "choose", level: :warning, message: message}] = ruled(found, "inner_read")
-      assert message =~ "steps.collect__join.output"
+      assert unmarked(message) =~ "steps.collect__join.output"
     end
 
     test "a count above the group's items limit is an error of the draft", ctx do
@@ -540,7 +548,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert Enum.any?(
                found,
                &(&1.level == :error and
-                   &1.message =~ "runs 5 times; its items limit allows at most 3")
+                   unmarked(&1.message) =~ "runs 5 times; its items limit allows at most 3")
              )
     end
 
@@ -550,8 +558,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{node: "choose", group: "Steps", level: :warning, message: message}] =
                ruled(found, "inner_read")
 
-      assert message =~ "Choose reads Fetch the page"
-      assert message =~ "steps.collect__join.output"
+      assert unmarked(message) =~ "Choose reads Fetch the page"
+      assert unmarked(message) =~ "steps.collect__join.output"
     end
 
     test "from a pipe's condition is a warning on the pipe", ctx do
@@ -606,7 +614,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       found = [fetch, sibling] |> with_steps(groups) |> document() |> Audit.findings(ctx(ctx))
 
       assert [%{node: "sibling", level: :warning, message: message}] = ruled(found, "inner_read")
-      assert message =~ "steps.pages__join.output"
+      assert unmarked(message) =~ "steps.pages__join.output"
     end
   end
 
@@ -713,7 +721,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              ruled(Audit.findings(doc, ctx(ctx)), "unreached")
 
     refute Map.has_key?(found, :node)
-    assert found.message =~ "Nothing leads to the group Decide."
+    assert unmarked(found.message) =~ "Nothing leads to the group Decide."
 
     assert {:ops, [%{kind: :add_edge, item: %{"from" => "collect", "to" => "decide"}}] = ops, _} =
              Audit.fix("unreached", "connect", [{:container, "decide"}], doc, ctx(ctx))
@@ -733,8 +741,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
     assert [%{container: "inner", fixes: [%{fix: "connect"}]} = found] =
              ruled(Audit.findings(doc, ctx(ctx)), "unreached")
 
-    assert found.message =~ "It runs inside Decide, so draw a pipe into Decide"
-    assert found.suggestion =~ "Draw a pipe into Decide"
+    assert unmarked(found.message) =~ "It runs inside Decide, so draw a pipe into Decide"
+    assert unmarked(found.suggestion) =~ "Draw a pipe into Decide"
 
     assert {:ops, [%{kind: :add_edge, item: %{"from" => "collect", "to" => "decide"}}] = ops, _} =
              Audit.fix("unreached", "connect", [{:container, "inner"}], doc, ctx(ctx))
@@ -762,8 +770,8 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
              ruled(Audit.findings(doc, ctx(ctx)), "unreached")
 
     refute Map.has_key?(found, :node)
-    assert message =~ "Nothing leads to the group Outer stage."
-    refute message =~ "__"
+    assert unmarked(message) =~ "Nothing leads to the group Outer stage."
+    refute unmarked(message) =~ "__"
 
     assert [%{message: saved}] =
              doc
@@ -809,7 +817,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [%{node: "bare", level: :warning} = bare, %{node: "greedy", level: :warning}] =
                ruled(found, "script")
 
-      assert bare.detail =~ "1000 ms and 16 MB"
+      assert unmarked(bare.detail) =~ "1,000 ms and 16 MB"
     end
 
     test "a script on a site that turned Lua off says so, and nothing about its limits", ctx do
@@ -926,11 +934,15 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
       assert [os, action] = ruled(found, "script")
 
       assert %{node: "calls", field: "code", level: :warning, group: "Steps"} = os
-      assert os.message == "Calls os.execute on line 2, which is not allowed"
-      assert os.detail == "The sandbox refuses this call, so the step fails when it gets there."
+      assert unmarked(os.message) == "Calls os.execute on line 2, which is not allowed"
 
-      assert action.message == "Calls automation.runs.destroy on line 3, which is not allowed"
-      assert action.detail =~ "only the actions listed under its code"
+      assert unmarked(os.detail) ==
+               "The sandbox refuses this call, so the step fails when it gets there."
+
+      assert unmarked(action.message) ==
+               "Calls automation.runs.destroy on line 3, which is not allowed"
+
+      assert unmarked(action.detail) =~ "only the actions listed under its code"
     end
 
     test "a script whose code does not parse gets no call finding on top", ctx do
@@ -1033,7 +1045,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
               ], edge} =
                loop_findings(ctx, "round < 2 and os.time() > 0 and os.execute('ls') == nil")
 
-      assert detail =~ "reads only round"
+      assert unmarked(detail) =~ "reads only round"
       assert {[], _edge} = loop_findings(ctx, "round < 2 and steps.fetch.output.status == 200")
     end
 
@@ -1048,7 +1060,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
                 }
               ], edge} = loop_findings(ctx, "rou < 3")
 
-      assert message ==
+      assert unmarked(message) ==
                "Reads rou, which a loop does not have; it is nil when the run reaches it."
 
       assert {[], _edge} = loop_findings(ctx, "round < 3")
@@ -1070,7 +1082,7 @@ defmodule MishkaAutomationWeb.Builder.AuditTest do
                }
              ] = ruled(found, "script")
 
-      assert message =~ "Reads oks, which a Done when does not have"
+      assert unmarked(message) =~ "Reads oks, which a Done when does not have"
 
       found =
         @draft |> Map.put("groups", join("ok - refused >= needed")) |> document()

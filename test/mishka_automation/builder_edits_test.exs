@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.Builder.EditsTest do
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   alias MishkaAutomation.Builder.{AddPipe, MoveStep, PipeRule, Rename}
   alias MishkaAutomation.StepType.Condition
   alias MishkaAutomationWeb.Builder.FormWindow
@@ -132,7 +134,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
     test "a step's name is a rename op and #33's sentence" do
       assert {:ok, edit} = make(Rename, :rename, %{subject: "fetch", name: "Fetch the page"})
       assert edit.op == %{"kind" => "rename", "id" => "fetch", "label" => "Fetch the page"}
-      assert edit.said =~ ~s(The step is called "Fetch the page" now.)
+      assert unmarked(edit.said) =~ ~s(The step is called "Fetch the page" now.)
       assert edit.select == {:node, "fetch"}
     end
 
@@ -143,13 +145,13 @@ defmodule MishkaAutomation.Builder.EditsTest do
       refused = make(Rename, :rename, %{subject: "g", of: "group", name: long})
 
       assert Enum.any?(messages(refused), fn {_field, message} ->
-               message =~ "At most 24 characters."
+               unmarked(message) =~ "At most 24 characters."
              end)
 
       assert {:ok, %{said: said, select: {:container, "g"}}} =
                make(Rename, :rename, %{subject: "g", of: "group", name: "Write"})
 
-      assert said =~ ~s(The group is called "Write" now.)
+      assert unmarked(said) =~ ~s(The group is called "Write" now.)
     end
   end
 
@@ -157,7 +159,9 @@ defmodule MishkaAutomation.Builder.EditsTest do
     refused =
       make(MoveStep, :move, %{subject: "fetch", name: "Fetch", from: "collect", to: "collect"})
 
-    assert Enum.any?(messages(refused), fn {_f, m} -> m =~ "It is already in this group." end)
+    assert Enum.any?(messages(refused), fn {_f, m} ->
+             unmarked(m) =~ "It is already in this group."
+           end)
 
     assert {:ok, %{op: %{"kind" => "move_node", "container" => "write"}, said: said}} =
              make(MoveStep, :move, %{
@@ -167,7 +171,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
                to: "write"
              })
 
-    assert said =~ ~s("Fetch" was moved.)
+    assert unmarked(said) =~ ~s("Fetch" was moved.)
   end
 
   describe "Add a condition and a pipe, Add a loop" do
@@ -193,7 +197,7 @@ defmodule MishkaAutomation.Builder.EditsTest do
                "compared_with" => "approved"
              }
 
-      assert edit.said =~ ~s(The pipe "If approved" was added to the draft.)
+      assert unmarked(edit.said) =~ ~s(The pipe "If approved" was added to the draft.)
     end
 
     test "a path in the value reads a key inside it, and a path that is not one is refused" do
@@ -236,11 +240,14 @@ defmodule MishkaAutomation.Builder.EditsTest do
       assert {:ok, edit} = make(AddPipe, :add, loop)
       item = edit.op["item"]
       assert %{"tone" => "loop", "max_visits" => 2, "label" => "Redo, at most 2 runs"} = item
-      assert item["data"]["at_cap"] == "pipe"
-      assert edit.said =~ ~s(The loop "Redo" was added to the draft.)
+      assert unmarked(item["data"]["at_cap"]) == "pipe"
+      assert unmarked(edit.said) =~ ~s(The loop "Redo" was added to the draft.)
 
       too_many = make(AddPipe, :add, Map.put(loop, :rounds, 6))
-      assert Enum.any?(messages(too_many), fn {_f, m} -> m =~ "At least 2, at most 5." end)
+
+      assert Enum.any?(messages(too_many), fn {_f, m} ->
+               unmarked(m) =~ "At least 2, at most 5."
+             end)
     end
 
     test "a loop that goes round while a Lua expression is true is a Lua loop with its script" do
@@ -249,11 +256,11 @@ defmodule MishkaAutomation.Builder.EditsTest do
       item = edit.op["item"]
 
       assert %{"tone" => "loop", "max_visits" => 3} = item
-      assert item["data"]["kind"] == "script_loop"
-      assert item["data"]["script"] == "round < 2"
-      assert item["data"]["at_cap"] == "pipe"
+      assert unmarked(item["data"]["kind"]) == "script_loop"
+      assert unmarked(item["data"]["script"]) == "round < 2"
+      assert unmarked(item["data"]["at_cap"]) == "pipe"
       refute item["data"]["condition"]
-      assert edit.said =~ ~s(The loop "Redo" was added to the draft.)
+      assert unmarked(edit.said) =~ ~s(The loop "Redo" was added to the draft.)
 
       empty = make(AddPipe, :add, Map.put(loop, :script, " "))
       assert Enum.any?(messages(empty), fn {field, _m} -> field == :script end)

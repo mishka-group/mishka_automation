@@ -108,14 +108,20 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     render(view)
     render(view)
 
-    assert text(view, "[data-testid=control-memory-in-flight] [data-role=value]") == "5"
-    assert text(view, "[data-testid=control-memory-per-second] [data-role=value]") == "14"
-    assert text(view, "[data-testid=control-memory-ended] [data-role=value]") == "15"
-    assert text(view, "[data-testid=control-memory-refused] [data-role=value]") == "4"
-    assert text(view, "[data-testid=memory-in-flight-#{id}]") =~ "5 /"
+    assert unmarked(text(view, "[data-testid=control-memory-in-flight] [data-role=value]")) == "5"
+
+    assert unmarked(text(view, "[data-testid=control-memory-per-second] [data-role=value]")) ==
+             "14"
+
+    assert unmarked(text(view, "[data-testid=control-memory-ended] [data-role=value]")) == "15"
+    assert unmarked(text(view, "[data-testid=control-memory-refused] [data-role=value]")) == "4"
+    assert unmarked(text(view, "[data-testid=memory-in-flight-#{id}]")) =~ "5 /"
 
     minute = text(view, "[data-testid=memory-minute-#{id}]")
-    for part <- ["15 ended", "14 well", "1 failed", "4 refused"], do: assert(minute =~ part)
+
+    for part <- ["15 ended", "14 well", "1 failed", "4 refused"],
+        do: assert(unmarked(minute) =~ part)
+
     "15 ended 14 well 1 failed 4 refused"
   end
 
@@ -145,13 +151,13 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     level(ctx.site.id, node(), 1, %{id => %{in_flight: 1, started: 4, ok: 4, spilled: 2}})
     render(view)
     render(view)
-    assert text(view, "[data-testid=memory-minute-#{id}]") =~ "2 ran durable"
+    assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "2 ran durable"
 
     level(ctx.site.id, node(), 0, %{})
     render(view)
     render(view)
-    assert text(view, "[data-testid=memory-minute-#{id}]") =~ "Nothing yet"
-    assert text(view, "[data-testid=memory-in-flight-#{id}]") =~ "0 /"
+    assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "Nothing yet"
+    assert unmarked(text(view, "[data-testid=memory-in-flight-#{id}]")) =~ "0 /"
   end
 
   test "a row says when its site's state holds over its own, and offers no press it overrides",
@@ -199,7 +205,7 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
     id = ctx.workflow.id
 
     view |> element("[data-testid=memory-pause-#{id}]") |> render_click()
-    assert render(view) =~ "Pause memory runs of Route a payment?"
+    assert unmarked(render(view)) =~ "Pause memory runs of Route a payment?"
 
     render_submit(view, "question_confirm", %{"reason" => "Too many orders"})
 
@@ -296,11 +302,16 @@ defmodule MishkaAutomationWeb.Control.MemoryTest do
       view = open(master)
       name = to_string(node())
 
-      assert has_element?(view, "[data-testid=control-memory-tab-nodes]", "Servers")
-      assert has_element?(view, "[data-testid='memory-node-#{name}']", "This page's server")
+      assert has_element?(view, "[data-testid=control-memory-tab-nodes]", words("Servers"))
+
+      assert has_element?(
+               view,
+               "[data-testid='memory-node-#{name}']",
+               words("This page's server")
+             )
 
       view |> element("[data-testid='memory-node-close-#{name}']") |> render_click()
-      assert render(view) =~ "Stop taking memory runs on #{name}?"
+      assert unmarked(render(view)) =~ "Stop taking memory runs on #{name}?"
       render_submit(view, "question_confirm", %{"reason" => "A deploy"})
 
       assert MishkaAutomation.Memory.Admission.closed?()

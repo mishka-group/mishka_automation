@@ -325,7 +325,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
       |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))
       |> render_click()
 
-      assert render(view) =~ ~s(Set &quot;#{@create}&quot; to &quot;Asks first&quot;?)
+      assert unmarked(render(view)) =~ ~s(Set &quot;#{@create}&quot; to &quot;Asks first&quot;?)
       assert StandIns.tool_policies(ctx.site.id) == %{}
 
       render_submit(view, "question_confirm", %{})
@@ -408,7 +408,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     test "on All sites counts every site, and a choice is the default of every site", ctx do
       {:ok, view, _html} = open(ctx.master_conn, @path <> "?q=automation_test")
-      assert used(view, "http") =~ "2 workflows"
+      assert unmarked(used(view, "http")) =~ "2 workflows"
 
       view
       |> element(~s([data-name="#{@create}"] [data-testid=library-tool-policy-ask]))
@@ -416,7 +416,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
       render_submit(view, "question_confirm", %{})
 
-      assert render(view) =~ "on every site."
+      assert unmarked(render(view)) =~ "on every site."
       assert StandIns.tool_policies(nil) == %{@create => :ask}
       assert StandIns.tool_policies(ctx.other.id) == %{@create => :ask}
     end
@@ -443,8 +443,8 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
         })
 
       assert [%{site_id: nil, action: :tool_policy, severity: :warn} = line] = lines
-      assert line.message =~ "Never to Asks first."
-      assert line.message =~ "Why: Editors check every run"
+      assert unmarked(line.message) =~ "Never to Asks first."
+      assert unmarked(line.message) =~ "Why: Editors check every run"
       assert line.user_id == ctx.master.id
     end
 

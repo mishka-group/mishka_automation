@@ -9,6 +9,8 @@ defmodule MishkaAutomationWeb.WorkflowLaneTest do
   """
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   alias MishkaAutomationWeb.Workflow.Page
 
   @steps [
@@ -64,7 +66,7 @@ defmodule MishkaAutomationWeb.WorkflowLaneTest do
       ])
 
     assert %{state: :done, round: nil, try: nil, branches: nil} = lane["read"]
-    assert lane["each"].branches == "3 of 3 branches"
+    assert unmarked(lane["each"].branches) == "3 of 3 branches"
     assert %{state: :done, round: 2, try: 2} = lane["post"]
   end
 

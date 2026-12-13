@@ -85,7 +85,7 @@ defmodule MishkaAutomation.WorkflowTemplateTest do
         ] do
       assert {:error, error} = make(ctx, %{name: name})
       assert [%{field: :name} = refused] = error.errors
-      assert Exception.message(refused) =~ said
+      assert unmarked(Exception.message(refused)) =~ said
     end
 
     assert {:ok, at_limit} = make(ctx, %{name: String.duplicate("a", 120)})

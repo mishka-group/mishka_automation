@@ -133,7 +133,7 @@ defmodule MishkaAutomation.SandboxStandInTest do
                  ctx.opts
                )
 
-      assert Exception.message(error) =~ said
+      assert unmarked(Exception.message(error)) =~ said
     end
   end
 end

@@ -108,7 +108,7 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     assert %{label: "Start 2", parent: nil} = group(workflow, "start_2")
     assert group(workflow, "start_2").y > group(workflow, "main").y
     assert length(session(workflow).past) == before + 1
-    assert hd(session(workflow).past).label == "Added a start"
+    assert unmarked(hd(session(workflow).past).label) == "Added a start"
 
     render_hook(view, "shortcut", %{"key" => "undo"})
 
@@ -123,15 +123,15 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     choose(view, "refund")
     press(view, "trigger.schedule")
 
-    assert part(workflow, "trigger_2").label == "Schedule"
-    assert part(workflow, "trigger").label == "By hand"
-    assert hd(session(workflow).past).label == ~s("Refunds" starts: Schedule)
+    assert unmarked(part(workflow, "trigger_2").label) == "Schedule"
+    assert unmarked(part(workflow, "trigger").label) == "By hand"
+    assert unmarked(hd(session(workflow).past).label) == ~s("Refunds" starts: Schedule)
 
     render_hook(view, "select", %{})
     press(view, "trigger.webhook")
 
-    assert part(workflow, "trigger").label == "Webhook"
-    assert part(workflow, "trigger_2").label == "Schedule"
+    assert unmarked(part(workflow, "trigger").label) == "Webhook"
+    assert unmarked(part(workflow, "trigger_2").label) == "Schedule"
   end
 
   test "Remove this start takes a start group and its trigger away as one undo step", ctx do
@@ -327,7 +327,7 @@ defmodule MishkaAutomationWeb.Builder.StartsTest do
     {:ok, view, _html} = live(ctx.conn, Routes.builder_path(workflow.id))
     mark = "#pb-graph-stage #pb-graph-marks-refund[data-testid=node-mark]"
 
-    assert view |> element(mark) |> render() =~ "Main joins here"
+    assert unmarked(view |> element(mark) |> render()) =~ "Main joins here"
     refute has_element?(view, "#pb-graph-stage #pb-graph-marks-wait")
 
     view |> element(mark <> "[data-mark-target=main]") |> render_click()

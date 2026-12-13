@@ -69,12 +69,16 @@ defmodule MishkaAutomation.PeopleTest do
   test "a site's admin reads \"a master\" for the master's workflow, run and membership", ctx do
     email = to_string(ctx.master.email)
 
-    assert read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) == "A master"
-    assert read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site) == "A master, by hand"
-    assert member_text(ctx, ctx.admin) == ["A master"]
-    refute read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) =~ email
+    assert unmarked(read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site)) ==
+             "A master"
 
-    refute read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) =~
+    assert unmarked(read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site)) ==
+             "A master, by hand"
+
+    assert member_text(ctx, ctx.admin) == ["A master"]
+    refute unmarked(read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site)) =~ email
+
+    refute unmarked(read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site)) =~
              People.display(email)
   end
 
@@ -140,7 +144,10 @@ defmodule MishkaAutomation.PeopleTest do
     name = People.display(ctx.master.email)
 
     assert read(Workflow, ctx.workflow.id, :owner_text, other, ctx.site) == name
-    assert read(Run, ctx.run.id, :started_by_text, other, ctx.site) == "#{name}, by hand"
+
+    assert unmarked(read(Run, ctx.run.id, :started_by_text, other, ctx.site)) ==
+             "#{name}, by hand"
+
     assert member_text(ctx, other) == [name]
   end
 
@@ -180,7 +187,7 @@ defmodule MishkaAutomation.PeopleTest do
       |> Ash.Query.load(MishkaAutomation.Run.List.loads(ctx.admin))
       |> Ash.read!()
 
-    assert Enum.all?(rows, &(&1.started_by_text == "A master, by hand"))
+    assert Enum.all?(rows, &(unmarked(&1.started_by_text) == "A master, by hand"))
   end
 
   test "a person's name and initials are read from their address" do
@@ -251,15 +258,22 @@ defmodule MishkaAutomation.PeopleTest do
     test "keeps a master's name from a site's admin, whichever way it is read", ctx do
       master = name!(ctx.master, "Maria Lund")
 
-      assert read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site) == "A master"
-      assert read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site) == "A master, by hand"
+      assert unmarked(read(Workflow, ctx.workflow.id, :owner_text, ctx.admin, ctx.site)) ==
+               "A master"
+
+      assert unmarked(read(Run, ctx.run.id, :started_by_text, ctx.admin, ctx.site)) ==
+               "A master, by hand"
 
       other = AdminSite.acting(create_user_with_permissions!(["*"]), ctx.site.id)
-      assert read(Workflow, ctx.workflow.id, :owner_text, other, ctx.site) == "Maria Lund"
-      assert read(Run, ctx.run.id, :started_by_text, other, ctx.site) == "Maria Lund, by hand"
+
+      assert unmarked(read(Workflow, ctx.workflow.id, :owner_text, other, ctx.site)) ==
+               "Maria Lund"
+
+      assert unmarked(read(Run, ctx.run.id, :started_by_text, other, ctx.site)) ==
+               "Maria Lund, by hand"
 
       me = AdminSite.acting(master, ctx.site.id)
-      assert read(Workflow, ctx.workflow.id, :owner_text, me, ctx.site) == "Maria Lund"
+      assert unmarked(read(Workflow, ctx.workflow.id, :owner_text, me, ctx.site)) == "Maria Lund"
     end
 
     test "is the name on the People page, which finds a person by it too", ctx do

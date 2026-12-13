@@ -70,8 +70,8 @@ defmodule MishkaAutomation.ActivityTest do
       assert entry.link == MishkaAutomationWeb.Routes.run_path(run.id)
       assert entry.site_id == ctx.site.id
       assert entry.source_id == run.id
-      assert entry.message =~ "Nightly digest"
-      assert entry.message =~ "##{run.number}"
+      assert unmarked(entry.message) =~ "Nightly digest"
+      assert unmarked(entry.message) =~ "##{run.number}"
     end
 
     assert [%{action: :run_failed}] = page(ctx.site.id, %{severity: "error"})

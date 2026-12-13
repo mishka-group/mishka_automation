@@ -58,29 +58,30 @@ defmodule MishkaAutomationWeb.ControlSitePickTest do
       assert has_element?(view, ~s([data-testid=control-pick-site] input[role="combobox"]))
       refute has_element?(view, ~s([data-testid=control-pick-site] select))
 
-      assert has_element?(
+      assert "All #{active()} sites" in attribute_words(
                view,
-               ~s([data-testid=control-pick-site] input[name="_search_site"][value="All #{active()} sites"])
+               ~s([data-testid=control-pick-site] input[name="_search_site"]),
+               "value"
              )
 
       render_click(pick, "relation_focus", %{"filter" => "site"})
       first = shown(view, @list)
-      assert hd(first) == "All #{active()} sites"
+      assert unmarked(hd(first)) == "All #{active()} sites"
       assert length(first) == SitePick.per_page() + 1
-      assert render(view) =~ "Load more"
+      assert unmarked(render(view)) =~ "Load more"
 
       render_click(pick, "relation_load_more", %{"filter" => "site"})
       assert length(shown(view, @list)) == active() + 1
-      refute view |> element("#control-pick-site") |> render() =~ "Load more"
+      refute unmarked(view |> element("#control-pick-site") |> render()) =~ "Load more"
 
       render_keyup(pick, "relation_search", %{"filter" => "site", "value" => "pick-07"})
       assert shown(view, @list) == ["pick-07"]
 
       render_keyup(pick, "relation_search", %{"filter" => "site", "value" => "nothing like it"})
       assert shown(view, @list) == []
-      assert view |> element("#control-pick-site") |> render() =~ "No site matches"
+      assert unmarked(view |> element("#control-pick-site") |> render()) =~ "No site matches"
 
-      site = Enum.find(ctx.sites, &(&1.name == "pick-07"))
+      site = Enum.find(ctx.sites, &(unmarked(&1.name) == "pick-07"))
 
       assert {:error, {:live_redirect, %{to: @path}}} =
                render_click(pick, "relation_select", %{
@@ -130,14 +131,17 @@ defmodule MishkaAutomationWeb.ControlSitePickTest do
       assert has_element?(view, ~s([data-testid=control-event-site] input[role="combobox"]))
       refute has_element?(view, ~s([data-testid=control-event-site] select))
 
-      assert has_element?(
+      assert "All #{active()} sites" in attribute_words(
                view,
-               ~s([data-testid=control-event-site] input[placeholder="All #{active()} sites"])
+               ~s([data-testid=control-event-site] input),
+               "placeholder"
              )
 
       render_click(bar, "relation_focus", %{"filter" => "site"})
       assert length(shown(view, @list)) == 15
-      assert view |> element("[data-testid=control-event-site]") |> render() =~ "Load more"
+
+      assert unmarked(view |> element("[data-testid=control-event-site]") |> render()) =~
+               "Load more"
 
       render_click(bar, "relation_load_more", %{"filter" => "site"})
       assert length(shown(view, @list)) == active()
@@ -145,7 +149,7 @@ defmodule MishkaAutomationWeb.ControlSitePickTest do
       render_keyup(bar, "relation_search", %{"filter" => "site", "value" => "pick-1"})
       assert Enum.sort(shown(view, @list)) == Enum.map(10..16, &"pick-#{&1}")
 
-      site = Enum.find(ctx.sites, &(&1.name == "pick-12"))
+      site = Enum.find(ctx.sites, &(unmarked(&1.name) == "pick-12"))
 
       render_click(bar, "relation_select", %{
         "filter" => "site",

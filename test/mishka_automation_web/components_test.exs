@@ -5,6 +5,8 @@
 defmodule MishkaAutomationWeb.ComponentsTest do
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   import Phoenix.Component, only: [sigil_H: 2]
   import Phoenix.LiveViewTest
 
@@ -123,7 +125,10 @@ defmodule MishkaAutomationWeb.ComponentsTest do
   test "the step bar draws one segment per step and says how far the run is" do
     html = render_component(&C.step_bar/1, steps: [:done, :done, :run, :todo])
 
-    assert attr_of(html, "[data-testid=step-bar]", "aria-label") == ["2 of 4 steps done"]
+    assert Enum.map(attr_of(html, "[data-testid=step-bar]", "aria-label"), &unmarked/1) == [
+             "2 of 4 steps done"
+           ]
+
     assert find(html, ".mk-stripes") |> Enum.count() == 1
   end
 

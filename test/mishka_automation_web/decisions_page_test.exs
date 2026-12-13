@@ -163,9 +163,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     later = element(view, "[data-testid=deck-card]", "later post") |> render()
 
     assert count(soon, "[data-testid=card-left][data-warning]") == 1
-    assert soon |> left() |> LazyHTML.text() |> String.trim() == "10 min"
+    assert unmarked(soon |> left() |> LazyHTML.text() |> String.trim()) == "10 min"
     assert count(later, "[data-testid=card-left][data-warning]") == 0
-    assert later |> left() |> LazyHTML.text() =~ ~r/\d+ h \d+ min/
+    assert later |> left() |> LazyHTML.text() |> unmarked() =~ ~r/\d+ h \d+ min/
   end
 
   test "a look's card names its Guard's look and says a refusal stops the run", ctx do
@@ -240,9 +240,9 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
 
-    assert has_element?(view, "[data-testid=deck-tabs-waiting]", "55")
+    assert has_element?(view, "[data-testid=deck-tabs-waiting]", words("55"))
     assert length(deck_ids(view)) == 50
-    assert has_element?(view, "[data-testid=deck-more-foot]", "50 of 55 cards shown")
+    assert has_element?(view, "[data-testid=deck-more-foot]", words("50 of 55 cards shown"))
 
     view |> element("[data-testid=deck-more]") |> render_click()
     render_async(view)
@@ -295,8 +295,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       refute phone_list?(view)
       assert has_element?(view, "#phone-back-#{second_id}[href='#{@path}?tab=waiting']")
-      assert has_element?(view, "[data-testid=phone-pos]", "Card 2 of 2")
-      assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
+      assert has_element?(view, "[data-testid=phone-pos]", words("Card 2 of 2"))
+      assert has_element?(view, "[data-testid=chosen-title]", words("Approve the second post"))
 
       for button <- ["phone-reject", "phone-approve", "phone-give"],
           do: assert(has_element?(view, "[data-testid=phone-bar] [data-testid=#{button}]"))
@@ -311,7 +311,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       {:ok, reloaded, _html} = live(ctx.conn, address("waiting", first_id))
       render_async(reloaded)
       refute phone_list?(reloaded)
-      assert has_element?(reloaded, "[data-testid=phone-pos]", "Card 1 of 2")
+      assert has_element?(reloaded, "[data-testid=phone-pos]", words("Card 1 of 2"))
     end
 
     test "Look at the next one first opens the next waiting card and leaves this one waiting",
@@ -325,26 +325,26 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       {:ok, view, _html} = live(ctx.conn, address("waiting", second_id))
       render_async(view)
-      assert has_element?(view, "[data-testid=phone-pos]", "Card 2 of 2")
+      assert has_element?(view, "[data-testid=phone-pos]", words("Card 2 of 2"))
 
       assert has_element?(
                view,
                "[data-testid=phone-bar] [data-testid=phone-next][href='#{address("waiting", first_id)}']",
-               "Look at the next one first"
+               words("Look at the next one first")
              )
 
       view |> element("[data-testid=phone-next]") |> render_click()
       assert_patch(view, address("waiting", first_id))
       render_async(view)
 
-      assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 2")
-      assert has_element?(view, "[data-testid=chosen-title]", "Approve the first post")
+      assert has_element?(view, "[data-testid=phone-pos]", words("Card 1 of 2"))
+      assert has_element?(view, "[data-testid=chosen-title]", words("Approve the first post"))
       assert reload_run(ctx, first).state == :waiting
 
       view |> element("[data-testid=phone-approve]") |> render_click()
       assert_patch_kind(view, address("waiting", second_id), :replace)
       render_async(view)
-      assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 1")
+      assert has_element?(view, "[data-testid=phone-pos]", words("Card 1 of 1"))
       refute has_element?(view, "[data-testid=phone-next]")
     end
 
@@ -360,10 +360,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       render_async(view)
       view |> element("[data-testid=phone-approve]") |> render_click()
 
-      assert render(view) =~ "Approved. The run goes on."
+      assert unmarked(render(view)) =~ "Approved. The run goes on."
       assert_patch_kind(view, address("waiting", second_id), :replace)
       render_async(view)
-      assert has_element?(view, "[data-testid=phone-pos]", "Card 1 of 1")
+      assert has_element?(view, "[data-testid=phone-pos]", words("Card 1 of 1"))
       drain()
       assert reload_run(ctx, first).state == :succeeded
 
@@ -373,7 +373,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       render_async(view)
 
       assert phone_list?(view)
-      assert has_element?(view, "[data-testid=deck-empty]", "Nothing waits for you")
+      assert has_element?(view, "[data-testid=deck-empty]", words("Nothing waits for you"))
     end
 
     test "an answered card and an ended one open on their own view, not in the drawer", ctx do
@@ -459,30 +459,30 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
-    assert has_element?(view, "[data-testid=card-kind]", "Refund")
+    assert has_element?(view, "[data-testid=card-kind]", words("Refund"))
     approve(view)
-    assert render(view) =~ "Approve this refund?"
+    assert unmarked(render(view)) =~ "Approve this refund?"
     assert reload_run(ctx, risky).state == :waiting
 
     view |> element("[data-testid=chosen-reject]") |> render_click()
     reject(view, %{"note" => " ", "reason_kind" => "not_now"})
-    assert has_element?(view, "[id^=reject-form]", "A refusal needs a reason")
+    assert has_element?(view, "[id^=reject-form]", words("A refusal needs a reason"))
     assert reload_run(ctx, risky).state == :waiting
 
     reject(view, %{"note" => "Too early.", "reason_kind" => "not_now"})
 
-    assert render(view) =~ "Rejected. The run was stopped and the reason was kept."
+    assert unmarked(render(view)) =~ "Rejected. The run was stopped and the reason was kept."
 
     run!(ctx, "Tags", [question("pick")])
     {:ok, view, _html} = live(ctx.conn, @path)
     render_async(view)
-    assert has_element?(view, "[data-testid=chosen-option]", "Guides")
+    assert has_element?(view, "[data-testid=chosen-option]", words("Guides"))
     approve(view)
-    assert render(view) =~ "Pick one of the three answers first."
+    assert unmarked(render(view)) =~ "Pick one of the three answers first."
 
     view |> element("[data-testid=chosen-option]", "Reference") |> render_click()
     approve(view)
-    assert render(view) =~ "Answered: &quot;Reference&quot;. The run goes on."
+    assert unmarked(render(view)) =~ "Answered: &quot;Reference&quot;. The run goes on."
   end
 
   test "a card in a group that counts approvals says the group decides, and rejecting it leaves the run waiting",
@@ -577,7 +577,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     |> render_submit(%{"form" => %{"answer" => %{"title" => " ", "count" => "0"}}})
 
     html = render(view)
-    assert html =~ "Title is required."
+    assert unmarked(html) =~ "Title is required."
     assert reload_run(ctx, run).state == :waiting
 
     view
@@ -586,7 +586,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       "form" => %{"answer" => %{"title" => "Spring sale", "count" => "3", "urgent" => "true"}}
     })
 
-    assert render(view) =~ "The run goes on."
+    assert unmarked(render(view)) =~ "The run goes on."
 
     answered =
       MishkaAutomation.Wait
@@ -610,15 +610,15 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     _ = render(view)
     html = render(view)
 
-    assert html =~ "A new decision waits: Approve the second post"
-    assert has_element?(view, "[data-testid=deck-card].mk-new", "Approve the second post")
+    assert unmarked(html) =~ "A new decision waits: Approve the second post"
+    assert has_element?(view, "[data-testid=deck-card].mk-new", words("Approve the second post"))
 
     {:ok, [first | _]} = MishkaAutomation.deck_waiting(ctx.opts)
     {:ok, _} = MishkaAutomation.answer_wait(first, %{"answer" => "approved"}, ctx.opts)
     _ = render(view)
     _ = render(view)
 
-    refute has_element?(view, "[data-testid=deck-card]", "Approve the first post")
+    refute has_element?(view, "[data-testid=deck-card]", words("Approve the first post"))
   end
 
   describe "the time left counts down in the browser (#76)" do
@@ -648,7 +648,15 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
 
       assert LazyHTML.attribute(left, "phx-hook") == ["Countdown"]
       assert [_iso] = LazyHTML.attribute(left, "datetime")
-      assert has_element?(view, "[data-testid=chosen-status]", ~r/Waiting · \d+ h \d+ min left/)
+
+      assert view
+             |> element("[data-testid=chosen-status]")
+             |> render()
+             |> LazyHTML.from_fragment()
+             |> LazyHTML.text()
+             |> unmarked() =~
+               ~r/Waiting · \d+ h \d+ min left/
+
       assert has_element?(view, "[data-testid=chosen-status] [phx-hook=Countdown][datetime]")
     end
 

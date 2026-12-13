@@ -46,7 +46,7 @@ defmodule MishkaAutomationWeb.Builder.MissingStepTypeTest do
   end
 
   test "its card says the step type is missing, in a warning colour" do
-    assert Library.line(%{"type" => "gone.step"}) == "Missing step type: gone.step"
+    assert unmarked(Library.line(%{"type" => "gone.step"})) == "Missing step type: gone.step"
     refute Library.installed?("gone.step")
     assert Library.installed?("delay")
   end
@@ -58,19 +58,19 @@ defmodule MishkaAutomationWeb.Builder.MissingStepTypeTest do
     assert has_element?(
              view,
              "[data-testid=automation-step][data-step=gone][data-missing]",
-             "Missing step type: gone.step"
+             words("Missing step type: gone.step")
            )
 
     refute has_element?(view, "[data-testid=automation-step][data-step=wait][data-missing]")
 
-    assert view |> element("[data-testid=step-missing-type]") |> render() =~
+    assert unmarked(view |> element("[data-testid=step-missing-type]") |> render()) =~
              "No installed extension runs the step type gone.step"
 
     graph = Document.to_graph(@draft) |> MishkaCmsBuilder.Graph.builder() |> elem(1)
 
     assert Enum.any?(
              Document.problems(MishkaCmsBuilder.Graph.dump(graph), %{}),
-             &(&1[:rule] == "step_type" or &1["rule"] == "step_type")
+             &(unmarked(&1[:rule]) == "step_type" or unmarked(&1["rule"]) == "step_type")
            )
   end
 
@@ -78,7 +78,7 @@ defmodule MishkaAutomationWeb.Builder.MissingStepTypeTest do
     assert {:error, error} =
              MishkaAutomation.start_run(%{workflow_id: ctx.workflow.id, sandbox: true}, ctx.opts)
 
-    assert Exception.message(error) =~
+    assert unmarked(Exception.message(error)) =~
              "Step Old helper uses the step type gone.step, which no installed extension runs."
   end
 end

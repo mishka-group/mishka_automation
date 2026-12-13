@@ -88,6 +88,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.text()
+    |> unmarked()
     |> String.trim()
   end
 
@@ -98,8 +99,11 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query(selector)
-    |> Enum.map(&(&1 |> LazyHTML.attribute(attribute) |> List.first()))
+    |> Enum.map(&(&1 |> LazyHTML.attribute(attribute) |> List.first() |> words_of()))
   end
+
+  defp words_of(nil), do: nil
+  defp words_of(text), do: unmarked(text)
 
   defp lines(view), do: all(view, "[data-testid=control-line]", "data-seq")
 
@@ -130,10 +134,10 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert read.pulse.at_once == MishkaAutomation.Settings.Defaults.at_once(ctx.site.id)
 
       view = open(ctx.admin)
-      assert value(view, "today") == "2"
+      assert unmarked(value(view, "today")) == "2"
       assert value(view, "running") == to_string(read.runs.running)
-      assert value(view, "waiting") == "0"
-      assert has_element?(view, "[data-testid=control-vital-running]", "Runs going now")
+      assert unmarked(value(view, "waiting")) == "0"
+      assert has_element?(view, "[data-testid=control-vital-running]", words("Runs going now"))
 
       assert text(view, "[data-testid=control-vital-running] [data-role=note]") =~
                ~r/^#{read.runs.running} runs?, #{read.pulse.busy} of #{read.pulse.at_once} places in use$/
@@ -197,7 +201,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert text(view, "[data-testid=control-source-run] [data-role=count]") ==
                to_string(counts.sources.run)
 
-      assert text(view, "[data-testid=control-head-sub]") =~
+      assert unmarked(text(view, "[data-testid=control-head-sub]")) =~
                "boxes on the map, #{counts.total} events in the last 60 minutes."
     end
 
@@ -287,8 +291,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       master = create_user_with_permissions!(["admin:dashboard:*"])
 
       view = open(master, @path <> "?level=debug")
-      assert value(view, "today") == "2"
-      assert render(view) =~ "Theirs"
+      assert unmarked(value(view, "today")) == "2"
+      assert unmarked(render(view)) =~ "Theirs"
       assert has_element?(view, "[data-testid=control-event-site]")
       assert has_element?(view, "[data-testid=control-pick-site]")
 
@@ -307,8 +311,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       # A row's press closes every other row's details before it opens its own.
       [press | _rows] = all(view, "[data-testid=control-line] button.mk-row", "phx-click")
-      assert press =~ "[data-testid=control-line-more]:not("
-      assert press =~ ~s("hide")
+      assert unmarked(press) =~ "[data-testid=control-line-more]:not("
+      assert unmarked(press) =~ ~s("hide")
 
       view = open(master, @path <> "?level=debug&site=#{ctx.other.id}")
       assert ctx |> sites_of(lines(view)) |> Enum.uniq() == [ctx.other.id]
@@ -316,8 +320,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       :ok = MishkaCmsCore.Accounts.AdminSite.keep(master, ctx.site.id)
 
       view = open(master, @path <> "?level=debug")
-      assert value(view, "today") == "1"
-      refute render(view) =~ "Theirs"
+      assert unmarked(value(view, "today")) == "1"
+      refute unmarked(render(view)) =~ "Theirs"
       refute has_element?(view, "[data-testid=control-event-site]")
       refute has_element?(view, "[data-testid=control-line-site]")
       assert view |> lines() |> MapSet.new() == events(ctx) |> MapSet.new(&to_string(&1.seq))
@@ -351,10 +355,12 @@ defmodule MishkaAutomationWeb.ControlPageTest do
     assert has_element?(
              view,
              ~s([data-testid=control-line][data-seq="#{line.seq}"]),
-             local
+             words(local)
            )
 
-    assert has_element?(view, ~s([data-testid=control-log-zone][title="Times in Asia/Kolkata"]))
+    assert attribute_words(view, "[data-testid=control-log-zone]", "title") == [
+             "Times in Asia/Kolkata"
+           ]
   end
 
   test "a run's lines slide into the log live, and its counts follow", ctx do
@@ -455,36 +461,38 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       kinds = Enum.map(trace.rows, &{&1.kind, &1.state, &1.child?})
       assert {:held, :held, false} = hd(kinds)
-      assert hd(trace.rows).note =~ "waited 5"
+      assert unmarked(hd(trace.rows).note) =~ "waited 5"
       assert Enum.count(trace.rows, &(&1.kind == :try)) == 2
       assert Enum.any?(trace.rows, &(&1.kind == :try and &1.state == :fail))
       assert Enum.any?(trace.rows, &(&1.kind == :try and &1.state == :done))
 
       assert Enum.any?(
                trace.rows,
-               &(&1.kind == :timer and &1.name =~ "pause before the next try")
+               &(&1.kind == :timer and unmarked(&1.name) =~ "pause before the next try")
              )
 
       assert Enum.any?(trace.rows, &(&1.kind == :human and &1.state == :wait))
 
-      assert Enum.any?(trace.rows, &(&1.kind != :try and &1.note =~ "2 tries"))
+      assert Enum.any?(trace.rows, &(&1.kind != :try and unmarked(&1.note) =~ "2 tries"))
 
       assert Enum.all?(trace.rows, &(&1.left >= 0 and &1.left + &1.width <= 100.01))
 
       view = open(ctx.admin, @path <> "?trace=#{run.id}")
-      assert has_element?(view, "[data-testid=control-trace-title]", "Publish a post")
+      assert has_element?(view, "[data-testid=control-trace-title]", words("Publish a post"))
       assert has_element?(view, "[data-testid=control-trace-state][data-state=wait]")
       assert length(all(view, "[data-testid=control-span]", "data-kind")) == length(trace.rows)
 
       assert has_element?(view, "[data-testid=control-line-trace][phx-value-open]")
       render_click(view, "trace", %{"run" => run.id, "open" => "true"})
-      assert has_element?(view, "[data-testid=control-trace-title]", "Publish a post")
+      assert has_element?(view, "[data-testid=control-trace-title]", words("Publish a post"))
 
       view |> element("[data-testid=control-trace-only]") |> render_click()
       assert_patch(view, @path <> "?only=1&trace=#{run.id}")
       render_async(view)
       assert view |> lines() |> Enum.map(&run_of(ctx, &1)) |> Enum.uniq() == [run.id]
-      assert view |> element("[data-testid=control-trace-only]") |> render() =~ "!bg-[#f2f1fc]"
+
+      assert unmarked(view |> element("[data-testid=control-trace-only]") |> render()) =~
+               "!bg-[#f2f1fc]"
     end
   end
 
@@ -865,12 +873,17 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       graph = ControlMap.graph(read)
       column = Enum.filter(graph.nodes, &(&1.col == 1))
       assert length(column) <= 21
-      assert Enum.any?(column, &(&1.id == "more:projects" and &1.name == "+8 more projects"))
+
+      assert Enum.any?(
+               column,
+               &(&1.id == "more:projects" and unmarked(&1.name) == "+8 more projects")
+             )
+
       assert Enum.count(column, &String.starts_with?(&1.id, "more:")) == 6
 
       view = open(ctx.admin)
-      assert has_element?(view, "[data-testid=control-focus-fail] [data-role=count]", "1")
-      assert text(view, "[data-testid=control-head-sub]") =~ "1006 workflows"
+      assert has_element?(view, "[data-testid=control-focus-fail] [data-role=count]", words("1"))
+      assert unmarked(text(view, "[data-testid=control-head-sub]")) =~ "1,006 workflows"
 
       assert has_element?(
                view,
@@ -973,8 +986,8 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       view = open(ctx.admin, @path <> "?level=error")
       form = export_form(view)
 
-      assert text(view, "label:has(input[value=filters])") =~ "#{count} events now"
-      assert text(view, "[data-testid=control-export-note]") =~ "Events of "
+      assert unmarked(text(view, "label:has(input[value=filters])")) =~ "#{count} events now"
+      assert unmarked(text(view, "[data-testid=control-export-note]")) =~ "Events of "
 
       view |> form("#" <> form) |> render_submit(%{"form" => %{"format" => "csv"}})
 
@@ -986,22 +999,23 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       assert_received {[:mishka_cms, :automation_log_export, :made], ^ref, %{lines: ^count},
                        %{format: :csv}}
 
-      assert render(view) =~ "The file is ready: automation-events.csv with #{count} events."
+      assert unmarked(render(view)) =~
+               "The file is ready: automation-events.csv with #{count} events."
 
       src = download_src(view)
       conn = build_conn_for_host() |> log_in(ctx.admin) |> get(src)
       [header | rows] = conn |> response(200) |> csv()
 
-      assert header == "when,level,source,kind,workflow,run,step,by,took,trace"
+      assert unmarked(header) == "when,level,source,kind,workflow,run,step,by,took,trace"
       assert length(rows) == count
-      assert Enum.all?(rows, &(&1 =~ ",error,"))
-      assert Enum.any?(rows, &(&1 =~ "Restock shelves"))
-      refute Enum.any?(rows, &(&1 =~ "Weekly digest"))
+      assert Enum.all?(rows, &(unmarked(&1) =~ ",error,"))
+      assert Enum.any?(rows, &(unmarked(&1) =~ "Restock shelves"))
+      refute Enum.any?(rows, &(unmarked(&1) =~ "Weekly digest"))
       assert [disposition] = get_resp_header(conn, "content-disposition")
-      assert disposition =~ "automation-events.csv"
+      assert unmarked(disposition) =~ "automation-events.csv"
 
       assert [%{link: ^src} = notice] = notices(ctx)
-      assert notice.icon == "hero-arrow-down-tray"
+      assert unmarked(notice.icon) == "hero-arrow-down-tray"
       assert MishkaCmsCore.Notify.download?(notice)
 
       stranger =
@@ -1211,7 +1225,9 @@ defmodule MishkaAutomationWeb.ControlPageTest do
          ctx do
       view = open(ctx.admin)
       ref = watch_telemetry([Index.read_event()])
-      assert text(view, "[data-testid=control-alerts-text]") == "No alert watches this log"
+
+      assert unmarked(text(view, "[data-testid=control-alerts-text]")) ==
+               "No alert watches this log"
 
       view |> element("[data-testid=control-alerts-new]") |> render_click()
       assert has_element?(view, "#control-alert-form-1-form")
@@ -1238,12 +1254,15 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       await_alerts(ref, ctx, 1)
       assert [alert] = Ash.read!(MishkaAutomation.Alert, opts(ctx))
-      assert alert.name == "Shop 401"
+      assert unmarked(alert.name) == "Shop 401"
       assert alert.site_id == ctx.site.id
       assert alert.people == [ctx.admin.id]
-      assert render(view) =~ "watches the log now"
-      assert text(view, "[data-testid=control-alerts-text]") == "1 alert watches this log"
-      assert text(view, chip(view, alert) <> " [data-role=count]") == "0 now"
+      assert unmarked(render(view)) =~ "watches the log now"
+
+      assert unmarked(text(view, "[data-testid=control-alerts-text]")) ==
+               "1 alert watches this log"
+
+      assert unmarked(text(view, chip(view, alert) <> " [data-role=count]")) == "0 now"
 
       send(view.pid, {:toast_undo, {:alert_gone, alert.id}})
       await_alerts(ref, ctx, 0)
@@ -1256,14 +1275,14 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       view = open(ctx.admin)
       view |> element("[data-testid=control-new-alert]") |> render_click()
       assert boxes(view, "deliver") == [{"bell", false}, {"card", false}]
-      refute render(view) =~ "Needs a plugin"
+      refute unmarked(render(view)) =~ "Needs a plugin"
 
       html =
         view
         |> form("#control-alert-form-1-form")
         |> render_submit(%{"form" => alert_values(%{"deliver" => ["bell", "slack"]})})
 
-      assert html =~ "Nothing delivers slack now"
+      assert unmarked(html) =~ "Nothing delivers slack now"
       assert Ash.read!(MishkaAutomation.Alert, opts(ctx)) == []
 
       :ok = plug_in(MishkaAutomation.Alert.Deliver.event(), __MODULE__.SixChats)
@@ -1280,7 +1299,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
                _rest = boxes(view, "deliver")
 
       assert length(boxes(view, "deliver", :all)) == 8
-      assert has_element?(view, "#{@deliver} [data-role=gervaz-more-options]", "+3 more")
+      assert has_element?(view, "#{@deliver} [data-role=gervaz-more-options]", words("+3 more"))
 
       view
       |> form("#control-alert-form-1-form")
@@ -1291,7 +1310,7 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       render_async(view)
       view |> element(chip(view, alert)) |> render_click()
-      assert render(view) =~ "In their bell, A decision card, Chat 6"
+      assert unmarked(render(view)) =~ "In their bell, A decision card, Chat 6"
     end
 
     test "Quiet hours read the window the form holds; Customize opens it and the alert keeps it",
@@ -1519,10 +1538,13 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       failed_lines!(ctx, 2, "A timeout of the shop")
 
       view = open(ctx.admin)
-      assert text(view, "[data-testid=control-alerts-text]") == "2 alerts watch this log"
-      assert text(view, chip(view, over) <> " [data-role=count]") == "3 now"
+
+      assert unmarked(text(view, "[data-testid=control-alerts-text]")) ==
+               "2 alerts watch this log"
+
+      assert unmarked(text(view, chip(view, over) <> " [data-role=count]")) == "3 now"
       assert has_element?(view, chip(view, over) <> "[data-hot=true]")
-      assert text(view, chip(view, under) <> " [data-role=count]") == "2 now"
+      assert unmarked(text(view, chip(view, under) <> " [data-role=count]")) == "2 now"
       assert has_element?(view, chip(view, under) <> "[data-hot=false]")
     end
 
@@ -1531,11 +1553,11 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       view = open(ctx.admin)
 
       view |> element(chip(view, alert)) |> render_click()
-      assert render(view) =~ "Its rule"
+      assert unmarked(render(view)) =~ "Its rule"
 
       view |> element("[data-testid=control-alert-mute]") |> render_click()
       render_async(view)
-      assert text(view, chip(view, alert) <> " [data-role=count]") == "muted"
+      assert unmarked(text(view, chip(view, alert) <> " [data-role=count]")) == "muted"
       assert Ash.get!(MishkaAutomation.Alert, alert.id, opts(ctx)).muted
 
       view |> element("[data-testid=control-alert-mute]") |> render_click()
@@ -1544,11 +1566,11 @@ defmodule MishkaAutomationWeb.ControlPageTest do
 
       view |> element("[data-testid=control-alert-snooze-hour]") |> render_click()
       render_async(view)
-      assert text(view, chip(view, alert) <> " [data-role=count]") == "snoozed"
+      assert unmarked(text(view, chip(view, alert) <> " [data-role=count]")) == "snoozed"
 
       view |> element("[data-testid=control-alert-wake]") |> render_click()
       render_async(view)
-      assert text(view, chip(view, alert) <> " [data-role=count]") == "0 now"
+      assert unmarked(text(view, chip(view, alert) <> " [data-role=count]")) == "0 now"
 
       view |> element("[data-testid=control-alert-show]") |> render_click()
       to = assert_patch(view)
@@ -1637,12 +1659,12 @@ defmodule MishkaAutomationWeb.ControlPageTest do
       master = create_user_with_permissions!(["admin:dashboard:*"])
       view = open(master)
       assert MapSet.new(alert_names(view)) == MapSet.new([ours.id, theirs.id])
-      assert text(view, chip(view, theirs) <> " [data-role=site]") == "· elsewhere"
+      assert unmarked(text(view, chip(view, theirs) <> " [data-role=site]")) == "· elsewhere"
 
       view |> element(chip(view, theirs)) |> render_click()
-      assert render(view) =~ "An alert on the log of elsewhere"
-      assert render(view) =~ "Made by"
-      refute render(view) =~ "Made by someone who left"
+      assert unmarked(render(view)) =~ "An alert on the log of elsewhere"
+      assert unmarked(render(view)) =~ "Made by"
+      refute unmarked(render(view)) =~ "Made by someone who left"
 
       view |> element("[data-testid=control-new-alert]") |> render_click()
       assert has_element?(view, "#control-alert-window [role=combobox][phx-value-filter=site_id]")

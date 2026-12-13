@@ -224,7 +224,7 @@ defmodule MishkaAutomation.Memory.StepContextTest do
 
       assert {:ok, _answer} = Memory.call(ctx.plan, %{})
       assert {:failed, %{error: error}} = Memory.call(ctx.plan, %{})
-      assert error =~ "made its 1 calls of this minute"
+      assert unmarked(error) =~ "made its 1 calls of this minute"
     end
   end
 

@@ -204,8 +204,8 @@ defmodule MishkaAutomation.WorkflowTest do
     {:ok, workflow} = create(ctx, %{draft: draft})
 
     assert {:error, error} = act(ctx, workflow, :publish, %{})
-    assert Exception.message(error) =~ "Group Outer stage:"
-    refute Exception.message(error) =~ "Group main:"
+    assert unmarked(Exception.message(error)) =~ "Group Outer stage:"
+    refute unmarked(Exception.message(error)) =~ "Group main:"
   end
 
   test "publishing makes numbered versions with counts, and a draft becomes active", ctx do
@@ -370,7 +370,7 @@ defmodule MishkaAutomation.WorkflowTest do
       for actor <- [ctx.publisher, ctx.master] do
         assert {:error, error} = MishkaAutomation.Scope.update(draft, :pause, %{}, actor)
 
-        assert MishkaAutomation.Workflow.States.message(error) ==
+        assert unmarked(MishkaAutomation.Workflow.States.message(error)) ==
                  "It is a draft, so it can't be paused."
       end
 
@@ -379,16 +379,16 @@ defmodule MishkaAutomation.WorkflowTest do
       for actor <- [ctx.publisher, ctx.master] do
         assert {:error, error} = MishkaAutomation.Scope.update(archived, :publish, %{}, actor)
 
-        assert MishkaAutomation.Workflow.States.message(error) ==
+        assert unmarked(MishkaAutomation.Workflow.States.message(error)) ==
                  "It is archived, so it can't be published. Bring it back first."
 
         assert {:error, error} = MishkaAutomation.Scope.update(archived, :resume, %{}, actor)
-        assert MishkaAutomation.Workflow.States.message(error) =~ "can't be resumed"
+        assert unmarked(MishkaAutomation.Workflow.States.message(error)) =~ "can't be resumed"
       end
 
       assert versions(ctx, draft) == []
       assert {:error, error} = act(ctx, archived, :save_draft, %{draft: good_draft()})
-      assert MishkaAutomation.Workflow.States.message(error) =~ "Bring it back first."
+      assert unmarked(MishkaAutomation.Workflow.States.message(error)) =~ "Bring it back first."
     end
 
     test "a master moves a site's workflow through every state with the master actions", ctx do

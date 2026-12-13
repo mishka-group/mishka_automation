@@ -122,12 +122,12 @@ defmodule MishkaAutomation.Decisions.CardTest do
     now = ~U[2026-11-20 12:00:00Z]
     ago = &MishkaAutomationWeb.Decisions.Parts.ago(DateTime.add(now, -&1), now)
 
-    assert ago.(0) == "just now"
-    assert ago.(59) == "just now"
-    assert ago.(720) == "12 min ago"
-    assert ago.(3 * 3600) == "3 h ago"
-    assert ago.(2 * 86_400) == "2 days ago"
-    assert ago.(11 * 86_400) == "9 Nov"
+    assert unmarked(ago.(0)) == "just now"
+    assert unmarked(ago.(59)) == "just now"
+    assert unmarked(ago.(720)) == "12 min ago"
+    assert unmarked(ago.(3 * 3600)) == "3 h ago"
+    assert unmarked(ago.(2 * 86_400)) == "2 days ago"
+    assert unmarked(ago.(11 * 86_400)) == "9 Nov"
   end
 
   test "a card is classed, titled and given its next steps when its wait opens", ctx do

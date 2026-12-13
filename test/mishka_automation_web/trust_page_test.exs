@@ -147,7 +147,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query(selector)
-    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
   end
 
   defp raiser!(site),
@@ -329,15 +329,15 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view = open(ctx.conn)
 
       assert length(texts(view, "#trust-requests [data-testid=trust-request-name]")) == 1
-      assert has_element?(view, "[data-testid=trust-asking]", "1 workflow asks to go up.")
+      assert has_element?(view, "[data-testid=trust-asking]", words("1 workflow asks to go up."))
 
       view = open(ctx.conn, @path <> "?tab=history")
       assert [closed, lowered] = texts(view, "#trust-history [data-testid=trust-history-what]")
-      assert closed =~ "The request for level 3 was closed"
-      assert lowered =~ "Lowered from level 2 to level 1"
-      assert has_element?(view, "#trust-history", "Closed: the workflow moved to level 1.")
-      assert has_element?(view, "#trust-history", "shop")
-      assert has_element?(view, "#trust-history", People.display(ctx.other_admin.email))
+      assert unmarked(closed) =~ "The request for level 3 was closed"
+      assert unmarked(lowered) =~ "Lowered from level 2 to level 1"
+      assert has_element?(view, "#trust-history", words("Closed: the workflow moved to level 1."))
+      assert has_element?(view, "#trust-history", words("shop"))
+      assert has_element?(view, "#trust-history", words(People.display(ctx.other_admin.email)))
     end
 
     test "a master with one site picked reads that site", ctx do
@@ -371,15 +371,29 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(
                view,
                "#trust-tab-requests-panel p",
-               "Those with every check on record come first, then the oldest."
+               words("Those with every check on record come first, then the oldest.")
              )
 
-      assert hd(texts(view, "#trust-requests [data-testid=trust-request-reason]")) ==
+      assert unmarked(hd(texts(view, "#trust-requests [data-testid=trust-request-reason]"))) ==
                "Every check on record"
 
-      assert has_element?(view, "#trust-requests [data-testid=trust-request-move]", "Level 2 → 3")
-      assert has_element?(view, "#trust-requests [data-testid=trust-request-runs]", "(needs ")
-      assert has_element?(view, "#trust-requests [data-testid=trust-request-checks]", "(needs ")
+      assert has_element?(
+               view,
+               "#trust-requests [data-testid=trust-request-move]",
+               words("Level 2 → 3")
+             )
+
+      assert has_element?(
+               view,
+               "#trust-requests [data-testid=trust-request-runs]",
+               words("(needs ")
+             )
+
+      assert has_element?(
+               view,
+               "#trust-requests [data-testid=trust-request-checks]",
+               words("(needs ")
+             )
 
       # On a tablet the row is a card of two columns; the three meters take its whole width, in
       # a row, never squeezed into one column.
@@ -396,7 +410,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(
                view,
                "#trust-requests [data-testid=trust-request-asked]",
-               "Lena Fischer"
+               words("Lena Fischer")
              )
 
       view |> element("#trust-requests button[phx-click=load_more]") |> render_click()
@@ -601,7 +615,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(view, "[data-testid=trust-request-status].max-w-full")
       assert has_element?(view, "#trust-request-aside [data-testid=trust-request-raise]")
       assert has_element?(view, "[data-testid=trust-measured-runs] [data-testid=trust-ring]")
-      assert has_element?(view, "[data-testid=trust-request-ends]", "holds level 3 until")
+      assert has_element?(view, "[data-testid=trust-request-ends]", words("holds level 3 until"))
       refute has_element?(view, "#trust-request-drawer [data-testid=trust-request-panel]")
 
       view |> element("[data-testid=trust-request-close]") |> render_click()
@@ -663,13 +677,13 @@ defmodule MishkaAutomationWeb.TrustPageTest do
     end
 
     test "a measured number says its unit and what it needs, also past the target" do
-      assert MishkaAutomationWeb.Trust.Request.of_text(%{have: 12, need: 3}, :days) ==
+      assert unmarked(MishkaAutomationWeb.Trust.Request.of_text(%{have: 12, need: 3}, :days)) ==
                "12 days (needs 3)"
 
-      assert MishkaAutomationWeb.Trust.Request.of_text(%{have: 1, need: 30}, :runs) ==
+      assert unmarked(MishkaAutomationWeb.Trust.Request.of_text(%{have: 1, need: 30}, :runs)) ==
                "1 run (needs 30)"
 
-      assert Trust.missing_text(["runs", "undo"]) ==
+      assert unmarked(Trust.missing_text(["runs", "undo"])) ==
                "Still missing: Representative runs (counted from its runs) and A tested undo (to put on record)."
     end
 
@@ -694,7 +708,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert level(ctx.workflow) == 3 and level(second) == 3
 
       send(view.pid, {:toast_undo, {:trust_undo, first_card.id}})
-      assert render(view) =~ "is at level 2 again, and its request is open."
+      assert unmarked(render(view)) =~ "is at level 2 again, and its request is open."
       assert level(ctx.workflow) == 2
       assert level(second) == 3
       assert Trust.undo_toast_ms() == (Trust.undo_seconds() - 2) * 1000
@@ -725,7 +739,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
 
       history |> element("[data-testid=trust-history-undo]") |> render_click()
 
-      assert render(history) =~ "is at level 2 again, and its request is open."
+      assert unmarked(render(history)) =~ "is at level 2 again, and its request is open."
       assert level(ctx.workflow) == 2
       assert request(ctx.workflow).state == :open
     end
@@ -749,7 +763,7 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       assert_receive {_event, ^ref, %{count: 1}, %{kind: "approved"}}
 
-      assert render(view) =~ "is at level 2 again, and its request is open."
+      assert unmarked(render(view)) =~ "is at level 2 again, and its request is open."
       assert level(ctx.workflow) == 2
       assert request(ctx.workflow).state == :open
       assert [%{kind: :undone, from: 3, level: 2}, %{kind: :raised}] = ledger(ctx.workflow)
@@ -765,11 +779,11 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert request(ctx.workflow).state == :open
 
       render_submit(view, "question_confirm", %{"reason" => "The undo was never tried"})
-      assert render(view) =~ "stays at level 2."
+      assert unmarked(render(view)) =~ "stays at level 2."
       assert [%{kind: :refused, reason: "The undo was never tried"}] = ledger(ctx.workflow)
 
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
-      assert render(view) =~ "is open again."
+      assert unmarked(render(view)) =~ "is open again."
       assert request(ctx.workflow).state == :open
       assert level(ctx.workflow) == 2
     end
@@ -792,13 +806,13 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       assert has_element?(
                view,
                "#trust-history [data-testid=trust-history-what]",
-               "without full evidence"
+               words("without full evidence")
              )
 
       assert has_element?(
                view,
                "#trust-history [data-testid=trust-history-why]",
-               "Raised without full evidence: Launch week, watched by hand. Not on record:"
+               words("Raised without full evidence: Launch week, watched by hand. Not on record:")
              )
     end
 
@@ -1051,25 +1065,25 @@ defmodule MishkaAutomationWeb.TrustPageTest do
       |> form("[id^=trust-block-form] form")
       |> render_submit(%{"form" => %{"pattern" => "http", "why" => "No calls out."}})
 
-      assert render(view) =~ "is never allowed now, at any level."
+      assert unmarked(render(view)) =~ "is never allowed now, at any level."
       render(view)
       render_async(view)
-      assert has_element?(view, "#trust-rules [data-testid=trust-rule-pattern]", "http")
+      assert has_element?(view, "#trust-rules [data-testid=trust-rule-pattern]", words("http"))
 
       assert has_element?(
                view,
                "#trust-rules [data-testid=trust-rule-refused]",
-               "never tried this month"
+               words("never tried this month")
              )
 
       view |> element("#trust-rules [data-role=gervaz-row-button]") |> render_click()
       render_async(view)
-      assert has_element?(view, "[data-testid=trust-drawer-rule]", "No calls out.")
+      assert has_element?(view, "[data-testid=trust-drawer-rule]", words("No calls out."))
 
       view |> element("[data-testid=trust-rule-lift]") |> render_click()
       render_submit(view, "question_confirm", %{})
 
-      assert render(view) =~ "is lifted."
+      assert unmarked(render(view)) =~ "is lifted."
       assert Ash.read!(MishkaAutomation.BlockRule, ctx.opts) == []
     end
 

@@ -292,7 +292,7 @@ defmodule MishkaAutomation.CoreTemplatesTest do
                "on_timeout" => "fail"
              }
 
-      assert workflow.draft["meta"]["description"] =~ "On the cron line 0 9 * * 1"
+      assert unmarked(workflow.draft["meta"]["description"]) =~ "On the cron line 0 9 * * 1"
       assert workflow.draft_problems == []
     end
 

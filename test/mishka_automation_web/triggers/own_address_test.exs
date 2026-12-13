@@ -187,7 +187,7 @@ defmodule MishkaAutomationWeb.Triggers.OwnAddressTest do
       assert [%{step: "call", message: message}] =
                warned(ctx.site.id, "http://localhost/webhooks/automation/x/y")
 
-      assert message =~ "Call it calls this site's own address"
+      assert unmarked(message) =~ "Call it calls this site's own address"
       assert warned(ctx.site.id, "https://93.184.215.14/x") == []
       assert warned(nil, "http://localhost/x") == []
     end

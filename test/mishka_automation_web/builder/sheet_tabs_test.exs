@@ -69,7 +69,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     |> Enum.map(fn row ->
       number = row |> LazyHTML.query(".font-bold") |> Enum.at(0) |> LazyHTML.text()
       live? = row |> LazyHTML.query("[data-testid=builder-version-live]") |> Enum.any?()
-      {String.trim(number), live?}
+      {number |> unmarked() |> String.trim(), live?}
     end)
   end
 
@@ -119,7 +119,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
     {:ok, _live} = MishkaAutomation.go_live(live, %{note: "Two"}, opts)
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
-    assert view |> element("#pb-kind-stage-pill") |> render() =~ "v2 live"
+    assert unmarked(view |> element("#pb-kind-stage-pill") |> render()) =~ "v2 live"
 
     render_click(view, "open_sheet", %{"tab" => "versions"})
     render_async(view)
@@ -131,7 +131,7 @@ defmodule MishkaAutomationWeb.Builder.SheetTabsTest do
 
     render(view)
     render_async(view)
-    assert view |> element("#pb-kind-stage-pill") |> render() =~ "v3 live"
+    assert unmarked(view |> element("#pb-kind-stage-pill") |> render()) =~ "v3 live"
   end
 
   test "a version published elsewhere comes into the Versions tab, and Live moves to it", %{

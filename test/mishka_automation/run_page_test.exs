@@ -131,7 +131,7 @@ defmodule MishkaAutomation.RunPageTest do
       drain()
       failed = MishkaAutomation.get_run!(failed.id, opts(ctx))
       assert failed.state == :failed
-      assert failed.current_step_id == "b"
+      assert unmarked(failed.current_step_id) == "b"
 
       ref = watch_telemetry([StartFrom.restarted_event()])
       again = MishkaAutomation.start_run_from!(failed.id, opts(ctx, ctx.runner))
@@ -143,7 +143,7 @@ defmodule MishkaAutomation.RunPageTest do
 
       assert again.state == :succeeded
       assert again.restarted_from_id == failed.id
-      assert again.from_step_id == "b"
+      assert unmarked(again.from_step_id) == "b"
       assert again.input == failed.input
       assert calls(again, "a") == 0
       assert calls(again, "b") == 1
@@ -158,7 +158,8 @@ defmodule MishkaAutomation.RunPageTest do
 
       assert Enum.any?(
                lines,
-               &(&1.kind == "step_kept" and &1.message =~ "A: kept from the run before")
+               &(&1.kind == "step_kept" and
+                   unmarked(&1.message) =~ "A: kept from the run before")
              )
     end
 
@@ -278,7 +279,9 @@ defmodule MishkaAutomation.RunPageTest do
       {:ok, read} = Page.read(run.id, ctx.admin)
       lane = Page.lane(read)
 
-      assert %{state: :done, meta: "3 of 3 branches"} = Enum.find(lane, &(&1.id == "get"))
+      assert %{state: :done, meta: meta} = Enum.find(lane, &(&1.id == "get"))
+      assert unmarked(meta) == "3 of 3 branches"
+
       assert Enum.all?(lane, &(&1.state == :done))
     end
   end

@@ -259,10 +259,10 @@ defmodule MishkaAutomation.Memory.ControlTest do
       assert [back, held] = lines(MemoryAction, %{})
       assert held.action == :memory_node_cap and held.user_id == ctx.master.id
 
-      assert held.message ==
+      assert unmarked(held.message) ==
                "Each server holds at most 30 memory runs at once (was the app's ceiling)."
 
-      assert back.message ==
+      assert unmarked(back.message) ==
                "Each server holds at most the app's ceiling memory runs at once (was 30)."
 
       assert held.link == MishkaAutomationWeb.Routes.settings_path("memory")
@@ -324,10 +324,10 @@ defmodule MishkaAutomation.Memory.ControlTest do
       assert [taken, put] = lines(MemoryAction, %{})
       assert put.action == :memory_sites and put.user_id == ctx.master.id
 
-      assert put.message ==
+      assert unmarked(put.message) ==
                "2 sites may run workflows in memory (was 1). Put on: #{other.name}."
 
-      assert taken.message ==
+      assert unmarked(taken.message) ==
                "One site may run workflows in memory (was 2). Taken off: #{ctx.site.name}."
 
       assert lines(MemoryAction, %{site_id: ctx.site.id}) == []
@@ -445,7 +445,7 @@ defmodule MishkaAutomation.Memory.ControlTest do
       })
 
     assert entry.severity == :warn
-    assert entry.message == "Stopped 37 memory runs on this site. Why: A bad deploy"
+    assert unmarked(entry.message) == "Stopped 37 memory runs on this site. Why: A bad deploy"
 
     paused =
       MemoryActions.entry_from_row(%{
@@ -464,10 +464,10 @@ defmodule MishkaAutomation.Memory.ControlTest do
       })
 
     assert closed.severity == :warn
-    assert closed.message == "Server a@host stopped taking memory runs. Why: A deploy"
+    assert unmarked(closed.message) == "Server a@host stopped taking memory runs. Why: A deploy"
 
-    assert paused.message == "Paused memory runs of Orders."
-    assert paused.link =~ "/automation/workflows/"
+    assert unmarked(paused.message) == "Paused memory runs of Orders."
+    assert unmarked(paused.link) =~ "/automation/workflows/"
 
     limits =
       MemoryActions.entry_from_row(%{
@@ -482,9 +482,9 @@ defmodule MishkaAutomation.Memory.ControlTest do
       })
 
     assert limits.severity == :info
-    assert limits.badge_label == "LIMITS"
+    assert unmarked(limits.badge_label) == "LIMITS"
 
-    assert limits.message ==
+    assert unmarked(limits.message) ==
              "Changed the memory limits of Orders: when full, a start runs durable; keeps its last 20 failures with their input; writes one run in 5. They hold from its next publish."
   end
 end

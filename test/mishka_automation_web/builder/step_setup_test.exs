@@ -541,14 +541,14 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     |> render_hook("graph_drop", %{"entry" => "steps:condition", "container" => "main"})
 
     view |> element("#pb-graph-node-condition") |> render_click()
-    assert step_line(view, "condition") =~ "not set up yet"
+    assert unmarked(step_line(view, "condition")) =~ "not set up yet"
 
     form = "#step-setup-condition-form"
     view |> element("#{form} [phx-click=add_nested][phx-value-field=rules]") |> render_click()
 
     assert has_element?(view, "#{form} select[name='form[rules][0][op]'] option[value=gte]")
-    assert has_element?(view, "#{form} span", "Rule 1")
-    refute render(view) =~ "Rules 1"
+    assert has_element?(view, "#{form} span", words("Rule 1"))
+    refute unmarked(render(view)) =~ "Rules 1"
 
     view
     |> form(form, %{
@@ -559,7 +559,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
     })
     |> render_change()
 
-    refute step_line(view, "condition") =~ "not set up yet"
+    refute unmarked(step_line(view, "condition")) =~ "not set up yet"
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "condition"))
 
@@ -576,7 +576,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, step: "condition"))
     assert saved_step(workflow, "condition")["settings"]["rules"] in [nil, []]
-    assert step_line(view, "condition") =~ "not set up yet"
+    assert unmarked(step_line(view, "condition")) =~ "not set up yet"
   end
 
   test "a Choose a path step's rules name every start trigger.start may hold",
@@ -605,8 +605,8 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       |> LazyHTML.from_fragment()
       |> LazyHTML.text()
 
-    assert words =~ "trigger.start is the start a run began at"
-    assert words =~ "trigger for Main" and words =~ "refund for Refunds"
+    assert unmarked(words) =~ "trigger.start is the start a run began at"
+    assert unmarked(words) =~ "trigger for Main" and unmarked(words) =~ "refund for Refunds"
   end
 
   test "a rule row whose operator takes no value draws no Compared with, and one that does draws it",
@@ -728,16 +728,20 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       failure = "#group-setup-each-form select[name='form[on_failure]']"
       then = "#group-setup-each-form select[name='form[retry_then]']"
 
-      assert has_element?(view, failure <> " option[value='']", "The workflow's default (Stop)")
+      assert has_element?(
+               view,
+               failure <> " option[value='']",
+               words("The workflow's default (Stop)")
+             )
 
       assert has_element?(
                view,
                then <> " option[value='']",
-               "The workflow's default (Take the If-it-fails pipe)"
+               words("The workflow's default (Take the If-it-fails pipe)")
              )
 
-      refute has_element?(view, failure <> " option", "Select...")
-      refute has_element?(view, then <> " option", "Select...")
+      refute has_element?(view, failure <> " option", words("Select..."))
+      refute has_element?(view, then <> " option", words("Select..."))
 
       view
       |> form("#group-setup-each-form", %{"form" => %{"mode" => "together"}})
@@ -753,7 +757,12 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
       select = "#group-setup-each-form select[name='form[level]']"
 
-      assert has_element?(view, select <> " option", "Same as the workflow (#{workflow.level})")
+      assert has_element?(
+               view,
+               select <> " option",
+               words("Same as the workflow (#{workflow.level})")
+             )
+
       assert has_element?(view, select <> " option[value='1']")
       refute has_element?(view, select <> " option[value='#{workflow.level + 1}']")
 
@@ -761,7 +770,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert %{"level" => 1} = live_group(workflow, "each")
 
       view |> form("#group-setup-each-form") |> render_change(%{"form" => %{"level" => "4"}})
-      assert render(view) =~ "level is the workflow&#39;s (#{workflow.level}) or lower."
+      assert unmarked(render(view)) =~ "level is the workflow&#39;s (#{workflow.level}) or lower."
       assert %{"level" => 1} = live_group(workflow, "each")
     end
 
@@ -864,13 +873,13 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       inside(view, "each", "main")
 
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
-      assert saved_group(workflow, "each")["parent"] == "main"
+      assert unmarked(saved_group(workflow, "each")["parent"]) == "main"
       assert has_element?(view, "#pb-graph-container-each[data-parent=main]")
 
-      assert has_element?(
-               view,
-               "#pb-graph-container-each [data-testid=group-mode][title$='Runs as one step of Main.']"
-             )
+      assert [title] =
+               attribute_words(view, "#pb-graph-container-each [data-testid=group-mode]", "title")
+
+      assert String.ends_with?(title, "Runs as one step of Main.")
 
       inside(view, "each", "")
       {:ok, _view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
@@ -938,9 +947,9 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       workflow = nested!(workflow, site, steps)
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "outer"))
 
-      assert held_line(view) =~ "1 group · 2 steps"
+      assert unmarked(held_line(view)) =~ "1 group · 2 steps"
       assert has_element?(view, "#group-remove[disabled][aria-describedby=group-remove-refused]")
-      assert has_element?(view, "#group-remove-refused", "Move its 2 steps")
+      assert has_element?(view, "#group-remove-refused", words("Move its 2 steps"))
       refute has_element?(view, "#group-remove-confirm")
     end
 
@@ -952,14 +961,14 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       workflow = nested!(workflow, site, [])
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "outer"))
 
-      assert held_line(view) =~ "1 group · 0 steps"
+      assert unmarked(held_line(view)) =~ "1 group · 0 steps"
       assert has_element?(view, "#group-remove[disabled]")
-      assert has_element?(view, "#group-remove-refused", "Take its inner group out")
+      assert has_element?(view, "#group-remove-refused", words("Take its inner group out"))
       refute has_element?(view, "#group-remove-confirm")
 
       {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "each"))
-      assert held_line(view) =~ "0 steps"
-      refute held_line(view) =~ "group ·"
+      assert unmarked(held_line(view)) =~ "0 steps"
+      refute unmarked(held_line(view)) =~ "group ·"
       refute has_element?(view, "#group-remove[disabled]")
       refute has_element?(view, "#group-remove-refused")
 
@@ -1043,9 +1052,10 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
 
       refute has_element?(view, "#{event_picker()}[type=text]")
 
-      assert has_element?(
+      assert "Media: after create (one action) · cms_core:media:after_create" in attribute_words(
                view,
-               "[data-testid=trigger-setup] input[role=combobox][value='Media: after create (one action) · cms_core:media:after_create']"
+               "[data-testid=trigger-setup] input[role=combobox]",
+               "value"
              )
 
       picker =
@@ -1063,7 +1073,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
       assert has_element?(
                view,
                "[data-testid=trigger-setup] [role=option]",
-               "Media: after update (one action)"
+               words("Media: after update (one action)")
              )
 
       view
@@ -1073,7 +1083,7 @@ defmodule MishkaAutomationWeb.Builder.StepSetupTest do
         "id" => "cms_core:media:after_update"
       })
 
-      assert kept_event(workflow) == "cms_core:media:after_update"
+      assert unmarked(kept_event(workflow)) == "cms_core:media:after_update"
     end
 
     test "says under the event the fields it hands the run, as the Triggers tab does", ctx do

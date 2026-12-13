@@ -84,8 +84,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
         |> form("#connection-secret-form-1-form")
         |> render_submit(%{"form" => %{"secret" => "", "reason" => ""}})
 
-      refute html =~ "are saved."
-      refute settled(view) =~ "is sealed."
+      refute unmarked(html) =~ "are saved."
+      refute unmarked(settled(view)) =~ "is sealed."
       kept = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
       assert kept.sealed_secret == ctx.connection.sealed_secret
 
@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       |> form("#connection-secret-form-1-form")
       |> render_submit(%{"form" => %{"secret" => "wh-new-secret-for-the-page", "reason" => ""}})
 
-      refute settled(view) =~ "is sealed."
+      refute unmarked(settled(view)) =~ "is sealed."
       kept = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
       assert kept.sealed_secret == ctx.connection.sealed_secret
 
@@ -107,8 +107,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       })
 
       html = settled(view)
-      assert html =~ "The new secret of &quot;Help desk&quot; is sealed."
-      refute html =~ "wh-new-secret-for-the-page"
+      assert unmarked(html) =~ "The new secret of &quot;Help desk&quot; is sealed."
+      refute unmarked(html) =~ "wh-new-secret-for-the-page"
       sealed = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
       refute sealed.sealed_secret == ctx.connection.sealed_secret
       assert {sealed.name, sealed.kind} == {ctx.connection.name, ctx.connection.kind}
@@ -116,7 +116,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(
                view,
                "[data-testid=connection-change][data-kind=secret_replaced]",
-               "Rotated after the audit"
+               words("Rotated after the audit")
              )
     end
 
@@ -138,25 +138,29 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
 
       view |> element("[data-testid=connection-pause]") |> render_click()
-      assert settled(view) =~ "Pause &quot;Help desk&quot;?"
+      assert unmarked(settled(view)) =~ "Pause &quot;Help desk&quot;?"
       render_submit(view, "question_confirm", %{})
 
-      assert settled(view) =~ "Please say why, in a few words."
+      assert unmarked(settled(view)) =~ "Please say why, in a few words."
       refute MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts).paused_at
 
       render_submit(view, "question_confirm", %{"reason" => "The desk moves to a new tool"})
 
-      assert settled(view) =~ "&quot;Help desk&quot; is paused."
+      assert unmarked(settled(view)) =~ "&quot;Help desk&quot; is paused."
       paused = MishkaAutomation.get_connection!(ctx.connection.id, ctx.opts)
       assert paused.paused_at
 
       assert has_element?(
                view,
                "[data-testid=connection-change][data-kind=paused]",
-               "The desk moves to a new tool"
+               words("The desk moves to a new tool")
              )
 
-      assert has_element?(view, "[data-testid=connection-change][data-kind=paused]", "by you")
+      assert has_element?(
+               view,
+               "[data-testid=connection-change][data-kind=paused]",
+               words("by you")
+             )
 
       send(view.pid, {:toast_undo, :resume})
       settled(view)
@@ -168,10 +172,10 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection))
 
       view |> element("[data-testid=connection-remove]") |> render_click()
-      assert settled(view) =~ "Remove &quot;Help desk&quot;?"
+      assert unmarked(settled(view)) =~ "Remove &quot;Help desk&quot;?"
       render_submit(view, "question_confirm", %{})
 
-      assert settled(view) =~ "Please say why, in a few words."
+      assert unmarked(settled(view)) =~ "Please say why, in a few words."
       assert [_kept] = MishkaAutomation.list_connections!(ctx.opts)
 
       render_submit(view, "question_confirm", %{"reason" => "Moved to the new desk"})
@@ -199,16 +203,21 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       |> element("[data-testid=connection-band] button", "Remind me in 3 days")
       |> render_click()
 
-      assert settled(view) =~
+      assert unmarked(settled(view)) =~
                "You hear again in 3 days. The page of the connection keeps the warning."
 
       set = MishkaAutomation.get_connection!(ends.id, ctx.opts)
       assert set.remind_to_id == ctx.admin.id
       day = Calendar.strftime(set.remind_at, "%d %b %Y")
-      assert has_element?(view, "[data-testid=connection-reminder]", "Reminder set for #{day}")
+
+      assert has_element?(
+               view,
+               "[data-testid=connection-reminder]",
+               words("Reminder set for #{day}")
+             )
 
       send(view.pid, {:toast_undo, :forget_reminder})
-      assert settled(view) =~ "The reminder is taken back."
+      assert unmarked(settled(view)) =~ "The reminder is taken back."
       refute MishkaAutomation.get_connection!(ends.id, ctx.opts).remind_at
       refute has_element?(view, "[data-testid=connection-reminder]")
 
@@ -228,13 +237,13 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       day = ends_at |> DateTime.add(-1, :day) |> Calendar.strftime("%d %b %Y")
 
       {:ok, view, _html} = live(ctx.site_conn, path(ends))
-      refute has_element?(view, "[data-testid=connection-band] button", "in 3 days")
+      refute has_element?(view, "[data-testid=connection-band] button", words("in 3 days"))
 
       view
-      |> element("[data-testid=connection-band] button", "Remind me on #{day}")
+      |> element("[data-testid=connection-band] button", words("Remind me on #{day}"))
       |> render_click()
 
-      assert settled(view) =~
+      assert unmarked(settled(view)) =~
                "You hear again on #{day}. The page of the connection keeps the warning."
 
       set = MishkaAutomation.get_connection!(ends.id, ctx.opts)
@@ -382,7 +391,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
         }
       })
 
-      assert settled(view) =~ "The new secret of &quot;Help desk&quot; is sealed."
+      assert unmarked(settled(view)) =~ "The new secret of &quot;Help desk&quot; is sealed."
       refute has_element?(view, "[data-testid=connection-replaced]")
       refute has_element?(view, "[data-testid=connection-change][data-kind=tested]")
     end
@@ -439,21 +448,25 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} =
         live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("anthropic", "limits"))
 
-      assert has_element?(view, "[data-testid=provider-limits]", "0 means no cap of its own.")
+      assert has_element?(
+               view,
+               "[data-testid=provider-limits]",
+               words("0 means no cap of its own.")
+             )
 
       html =
         view
         |> form("#provider-limits-0-form")
         |> render_submit(%{"form" => %{"values" => %{"retries" => "9"}}})
 
-      assert html =~ "a whole number between 0 and 5."
+      assert unmarked(html) =~ "a whole number between 0 and 5."
       assert StandIns.provider_limits("anthropic", ctx.site.id).values["retries"] == 2
 
       view
       |> form("#provider-limits-0-form")
       |> render_submit(%{"form" => %{"values" => %{"retries" => "4", "rpm" => "300"}}})
 
-      assert settled(view) =~ "The limits of Anthropic are saved."
+      assert unmarked(settled(view)) =~ "The limits of Anthropic are saved."
       saved = StandIns.provider_limits("anthropic", ctx.site.id).values
       assert {saved["retries"], saved["rpm"]} == {4, 300}
     end
@@ -464,8 +477,8 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       [model | _rest] = Sample.provider("anthropic").models
 
       row = view |> element("[data-testid=provider-model]", model.name) |> render()
-      assert row =~ Components.card_mode(:row)
-      assert row =~ Components.pinned_actions(:row)
+      assert unmarked(row) =~ Components.card_mode(:row)
+      assert unmarked(row) =~ Components.pinned_actions(:row)
 
       assert has_element?(
                view,
@@ -478,10 +491,15 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
              )
 
       view |> element("[data-testid=provider-model-open-#{model.id}]") |> render_click()
-      assert has_element?(view, "[data-testid=provider-model-drawer]", "Price for 1M tokens in")
+
+      assert has_element?(
+               view,
+               "[data-testid=provider-model-drawer]",
+               words("Price for 1M tokens in")
+             )
 
       view |> element("[data-testid=provider-model-switch-#{model.id}]") |> render_click()
-      assert settled(view) =~ "Turn #{model.name} off?"
+      assert unmarked(settled(view)) =~ "Turn #{model.name} off?"
       render_submit(view, "question_confirm", %{})
       settled(view)
 
@@ -489,7 +507,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(view, "[data-testid=provider-model][data-off=true]")
 
       view |> element("[data-testid=provider-model-use-#{model.id}]") |> render_click()
-      assert settled(view) =~ "Turn the model on first."
+      assert unmarked(settled(view)) =~ "Turn the model on first."
 
       send(view.pid, {:toast_undo, {:model_on, model.id}})
       settled(view)
@@ -500,7 +518,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.provider_path("openai"))
 
       view |> element("[data-testid=provider-off]") |> render_click()
-      assert settled(view) =~ "Turn OpenAI off?"
+      assert unmarked(settled(view)) =~ "Turn OpenAI off?"
       render_submit(view, "question_confirm", %{})
       settled(view)
 
@@ -516,12 +534,12 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
 
       {:ok, view, _html} = live(ctx.site_conn, MishkaAutomationWeb.Routes.plugin_path(plugin.id))
       render_async(view)
-      assert has_element?(view, "[data-testid=plugin-page] h1", plugin.title)
+      assert has_element?(view, "[data-testid=plugin-page] h1", words(plugin.title))
       refute has_element?(view, "[data-testid=record-tabs-adds-count]")
       assert has_element?(view, "[data-testid=record-tabs-events-count]")
 
       view |> element("[data-testid=plugin-off]") |> render_click()
-      assert settled(view) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"
+      assert unmarked(settled(view)) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"
       render_submit(view, "question_confirm", %{})
       settled(view)
 
@@ -539,7 +557,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       {:ok, view, _html} = live(ctx.site_conn, path)
       render_async(view)
 
-      assert has_element?(view, "[data-testid=plugin-setting]", "8,000 tokens")
+      assert has_element?(view, "[data-testid=plugin-setting]", words("8,000 tokens"))
       view |> element("[data-testid=plugin-settings-edit]") |> render_click()
 
       html =
@@ -547,7 +565,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
         |> form("#plugin-settings-form-1-form")
         |> render_submit(%{"form" => %{"values" => %{"out" => "10", "keep" => "400"}}})
 
-      assert html =~ "a whole number between 256 and 64000."
+      assert unmarked(html) =~ "a whole number between 256 and 64,000."
 
       view
       |> form("#plugin-settings-form-1-form")
@@ -563,7 +581,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert StandIns.plugin_settings(plugin, ctx.site.id) ==
                %{"cache" => false, "think" => "off", "out" => 4000, "keep" => 90}
 
-      assert has_element?(view, "[data-testid=plugin-setting]", "4,000 tokens")
+      assert has_element?(view, "[data-testid=plugin-setting]", words("4,000 tokens"))
     end
 
     test "the Autonomy levels plugin's runs, runs in a row and drop are the site's trust rule",
@@ -575,13 +593,18 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert has_element?(
                view,
                "[data-testid=plugin-settings]",
-               "The engine of Automation applies these on this site now."
+               words("The engine of Automation applies these on this site now.")
              )
 
-      refute render(view) =~ "the plugin is still to come"
-      assert has_element?(view, "[data-testid=plugin-setting]", "failed runs in a row")
-      assert has_element?(view, "[data-testid=plugin-settings]", "spread over at least")
-      assert has_element?(view, "[data-testid=plugin-settings]", "nobody answers closes after")
+      refute unmarked(render(view)) =~ "the plugin is still to come"
+      assert has_element?(view, "[data-testid=plugin-setting]", words("failed runs in a row"))
+      assert has_element?(view, "[data-testid=plugin-settings]", words("spread over at least"))
+
+      assert has_element?(
+               view,
+               "[data-testid=plugin-settings]",
+               words("nobody answers closes after")
+             )
 
       for level <- 2..4,
           do:
@@ -589,7 +612,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
               has_element?(
                 view,
                 "[data-testid=plugin-settings]",
-                "A person checks before level #{level}"
+                words("A person checks before level #{level}")
               )
             )
 
@@ -606,7 +629,7 @@ defmodule MishkaAutomationWeb.SettingsRecordPagesTest do
       assert %{runs: 12, in_a_row: 8, days: 7, drop_after: 5} =
                MishkaAutomation.Workflow.Trust.rule(ctx.site.id)
 
-      assert has_element?(view, "[data-testid=plugin-setting]", "5 failed runs in a row")
+      assert has_element?(view, "[data-testid=plugin-setting]", words("5 failed runs in a row"))
     end
 
     test "the engine cannot be turned off", ctx do

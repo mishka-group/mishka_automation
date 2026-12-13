@@ -367,9 +367,9 @@ defmodule MishkaAutomationWeb.Builder.RailFormsTest do
     render_hook(view, "stage_publish", %{})
 
     window = view |> element("[data-testid=builder-publish-window]") |> render()
-    assert window =~ "Nothing is live yet"
-    assert window =~ "Adds 1 step: Wait"
-    assert window =~ "Never tried in the sandbox"
-    assert window =~ "What changed"
+    assert unmarked(window) =~ "Nothing is live yet"
+    assert unmarked(window) =~ "Adds 1 step: Wait"
+    assert unmarked(window) =~ "Never tried in the sandbox"
+    assert unmarked(window) =~ "What changed"
   end
 end

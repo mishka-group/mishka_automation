@@ -24,6 +24,8 @@ defmodule MishkaAutomation.Test.Case do
 
     * `MishkaCmsCore.DataCase` and `MishkaCmsCore.Test.Factory`: the core's sites, users and
       helpers (`create_site!/0`, `create_user_with_permissions!/2`, `errors_on/1`);
+    * `MishkaCmsCore.Test.Text`: `unmarked/1`, a page's words without the bidi isolates the
+      core's MF2 messages put around each placeholder, for a test that compares the words;
     * `MishkaAutomation.Test.Factory`: Automation's rows (`create_project!/1`,
       `create_workflow!/1`, `published_workflow!/1`, `start_run!/1`, `live_workflow/2`);
     * `MishkaAutomation.Test.Engine`: running the engine's queued jobs (`drain/1`), reading a
@@ -67,6 +69,7 @@ defmodule MishkaAutomation.Test.Case do
     quote do
       import MishkaCmsCore.DataCase
       import MishkaCmsCore.Test.Factory
+      import MishkaCmsCore.Test.Text
       import MishkaAutomation.Test.Factory
       import MishkaAutomation.Test.Engine
 
@@ -79,7 +82,9 @@ defmodule MishkaAutomation.Test.Case do
           plug_in: 3,
           queries: 1,
           stub_net: 1,
-          watch_telemetry: 1
+          watch_telemetry: 1,
+          words: 1,
+          attribute_words: 3
         ]
     end
   end
@@ -196,4 +201,45 @@ defmodule MishkaAutomation.Test.Case do
   """
   @spec stub_net((Plug.Conn.t() -> Plug.Conn.t()) | module() | {module(), term()}) :: :ok
   def stub_net(plug), do: Req.Test.stub(StepType.Net, plug)
+
+  @isolates "[\\x{2066}-\\x{2069}]*"
+
+  @doc """
+  A regex that finds `text` in a page as the CMS writes it, with or without the bidi isolates
+  (U+2066 to U+2069) the core's MF2 messages put around each placeholder: for the text filter of
+  `Phoenix.LiveViewTest.has_element?/3` and for `=~`, where `unmarked/1` cannot reach the page's
+  words. A test about the marks themselves reads the string as it is.
+
+      assert has_element?(view, "[data-testid=hub-client-row]", words("as " <> name))
+      assert render(view) =~ words("Run started by Ada")
+  """
+  @spec words(String.t()) :: Regex.t()
+  def words(text) when is_binary(text) do
+    text
+    |> String.graphemes()
+    |> Enum.map_join(@isolates, &Regex.escape/1)
+    |> Regex.compile!("u")
+  end
+
+  @doc """
+  The values of the attribute `name` of every element `selector` finds in `page` (a LiveView, or
+  its rendered HTML), without the bidi isolates the core's MF2 messages put around each
+  placeholder: for a `title`, `aria-label`, `value` or `placeholder` that holds a sentence, where
+  an attribute selector would have to spell the marks.
+
+      assert attribute_words(view, "[data-testid=trust-raise]", "title") == ["It can't ask yet."]
+  """
+  @spec attribute_words(Phoenix.LiveViewTest.View.t() | String.t(), String.t(), String.t()) ::
+          [String.t()]
+  def attribute_words(page, selector, name) when is_binary(selector) and is_binary(name) do
+    page
+    |> html()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query(selector)
+    |> LazyHTML.attribute(name)
+    |> Enum.map(&MishkaCmsCore.Test.Text.unmarked/1)
+  end
+
+  defp html(html) when is_binary(html), do: html
+  defp html(view), do: Phoenix.LiveViewTest.render(view)
 end

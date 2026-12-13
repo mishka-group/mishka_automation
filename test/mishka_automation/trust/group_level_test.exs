@@ -130,11 +130,12 @@ defmodule MishkaAutomation.Trust.GroupLevelTest do
   test "Level for this group offers the workflow's level and those below it, never above" do
     state = %{defaults: %{workflow_level: 2}}
 
-    assert GroupSetup.levels(state) == [
-             {"Same as the workflow (2)", ""},
-             {"Level 1", "1"},
-             {"Level 2", "2"}
-           ]
+    assert Enum.map(GroupSetup.levels(state), fn {label, value} -> {unmarked(label), value} end) ==
+             [
+               {"Same as the workflow (2)", ""},
+               {"Level 1", "1"},
+               {"Level 2", "2"}
+             ]
 
     assert Typed.ops(GroupSetup, "w", %{"level" => "1"}, state.defaults)
            |> Enum.any?(&(&1["path"] == ["level"] and &1["value"] == 1))

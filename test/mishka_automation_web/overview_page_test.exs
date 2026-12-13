@@ -300,14 +300,19 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
                "overview-floor-group"
              ]
 
-      assert has_element?(view, "[data-testid=overview-floor-group]", "1 failing")
+      assert has_element?(view, "[data-testid=overview-floor-group]", words("1 failing"))
 
       view |> element("[data-testid=overview-pulse-span-7d]") |> render_click()
       render_async(view)
-      assert has_element?(view, "[data-testid=overview-pulse-sub]", "last 7 days")
-      assert has_element?(view, "[data-testid=overview-pulse-well] [data-role=window]", "7 days")
+      assert has_element?(view, "[data-testid=overview-pulse-sub]", words("last 7 days"))
 
-      assert href(view, "overview-pulse-failed") ==
+      assert has_element?(
+               view,
+               "[data-testid=overview-pulse-well] [data-role=window]",
+               words("7 days")
+             )
+
+      assert unmarked(href(view, "overview-pulse-failed")) ==
                "/admin/dashboard/automation/runs?state=failed&range=week"
     end
   end
@@ -496,13 +501,23 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert DateTime.compare(read.waiting.soonest_until, soonest) == :eq
       assert read.waiting.soonest_until == tiles.soonest_until
 
-      assert note(open(ctx.admin), "overview-band-waiting") == "Soonest: 54 min left"
+      assert unmarked(note(open(ctx.admin), "overview-band-waiting")) == "Soonest: 54 min left"
 
       runs = open(ctx.admin, "/admin/dashboard/automation/runs")
       render_async(runs)
-      assert has_element?(runs, "[data-testid=runs-tile-waiting]", "54 min left")
-      assert has_element?(runs, "[data-testid=runs-tile-waiting]", "Runs waiting for a person")
-      assert has_element?(open(ctx.admin), "[data-testid=overview-band-waiting]", "Cards waiting")
+      assert has_element?(runs, "[data-testid=runs-tile-waiting]", words("54 min left"))
+
+      assert has_element?(
+               runs,
+               "[data-testid=runs-tile-waiting]",
+               words("Runs waiting for a person")
+             )
+
+      assert has_element?(
+               open(ctx.admin),
+               "[data-testid=overview-band-waiting]",
+               words("Cards waiting")
+             )
     end
 
     test "says no end time only when no card waiting has one", ctx do
@@ -577,13 +592,13 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
 
       now = ~U[2026-12-08 10:00:00Z]
 
-      assert Page.failing_line(failing_lane(ctx, ~U[2026-12-08 04:00:00Z]), nil, now) =~
+      assert unmarked(Page.failing_line(failing_lane(ctx, ~U[2026-12-08 04:00:00Z]), nil, now)) =~
                "Failing since 09:30."
 
-      assert Page.failing_line(failing_lane(ctx, ~U[2026-12-07 13:08:00Z]), nil, now) =~
+      assert unmarked(Page.failing_line(failing_lane(ctx, ~U[2026-12-07 13:08:00Z]), nil, now)) =~
                "Failing since yesterday at 18:38."
 
-      assert Page.failing_line(failing_lane(ctx, ~U[2026-12-05 13:08:00Z]), nil, now) =~
+      assert unmarked(Page.failing_line(failing_lane(ctx, ~U[2026-12-05 13:08:00Z]), nil, now)) =~
                "Failing since 5 Dec at 18:38."
     end
 
@@ -597,7 +612,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       ledger!(ctx, workflow, %{by_id: ctx.admin.id})
       read = Page.read(ctx.admin)
       assert read.drop == nil
-      refute Page.failing_line(hd(read.lanes), read.drop) =~ "dropped"
+      refute unmarked(Page.failing_line(hd(read.lanes), read.drop)) =~ "dropped"
 
       ledger!(ctx, workflow, %{})
       read = Page.read(ctx.admin)
@@ -608,7 +623,7 @@ defmodule MishkaAutomationWeb.OverviewPageTest do
       assert has_element?(
                view,
                "[data-testid=overview-failing]",
-               "It dropped from level 2 to level 1 by itself."
+               words("It dropped from level 2 to level 1 by itself.")
              )
     end
   end

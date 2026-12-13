@@ -214,10 +214,10 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
   test "Remove asks first, then the card is gone with no reload and the choice moves on", ctx do
     view = open(ctx.maker, "?template=#{ctx.key}")
     ref = watch_telemetry([Template.event(:removed)])
-    assert has_element?(view, card(ctx.key), "In setup →")
+    assert has_element?(view, card(ctx.key), words("In setup →"))
 
     view |> element("[data-testid=template-remove-#{ctx.saved.id}]") |> render_click()
-    assert render(view) =~ ~s(Remove &quot;Home call&quot;?)
+    assert unmarked(render(view)) =~ ~s(Remove &quot;Home call&quot;?)
     assert has_element?(view, card(ctx.key))
 
     render_submit(view, "question_confirm", %{})
@@ -229,7 +229,7 @@ defmodule MishkaAutomationWeb.SavedTemplateMenuTest do
     render_async(view)
     refute has_element?(view, card(ctx.key))
     assert_patch(view, @root)
-    refute has_element?(view, "[data-testid=template-setup]", "Home call")
+    refute has_element?(view, "[data-testid=template-setup]", words("Home call"))
     assert :error = Template.fetch(ctx.key, %{actor: ctx.admin, site_id: ctx.workflow.site_id})
   end
 

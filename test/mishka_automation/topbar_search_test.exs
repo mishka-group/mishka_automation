@@ -81,10 +81,12 @@ defmodule MishkaAutomation.TopbarSearchTest do
              "automation-cards"
            ]
 
-    assert {"Run ##{ctx.run.number}", "/admin/dashboard/automation/runs/#{ctx.run.id}"} in found(
-             "##{ctx.run.number}",
-             ctx.admin
-           )["automation-runs"]
+    runs = found("##{ctx.run.number}", ctx.admin)["automation-runs"]
+
+    assert {"Run ##{ctx.run.number}", "/admin/dashboard/automation/runs/#{ctx.run.id}"} in Enum.map(
+             runs,
+             fn {label, path} -> {unmarked(label), path} end
+           )
 
     assert {"Decisions", "/admin/dashboard/automation/decisions"} in found("decis", ctx.admin)[
              "automation-pages"

@@ -106,12 +106,12 @@ defmodule MishkaAutomationWeb.Control.ReceiptsTest do
     who = &ReceiptTrace.line(&1, "Etc/UTC").who
 
     assert row.actor_kind == :user
-    assert who.(row) == "A person · Agent"
+    assert unmarked(who.(row)) == "A person · Agent"
     assert {"Who", "A person"} in ReceiptTrace.build(row, "Etc/UTC").chips
-    assert who.(%{row | actor_kind: :master, source: :admin}) == "A person · Admin page"
-    assert who.(%{row | actor_kind: :system}) == "Agent"
-    assert who.(%{row | actor_kind: :system, source: :system}) == "System"
-    assert who.(%{row | actor_kind: :system, source: :job}) == "System · Job"
+    assert unmarked(who.(%{row | actor_kind: :master, source: :admin})) == "A person · Admin page"
+    assert unmarked(who.(%{row | actor_kind: :system})) == "Agent"
+    assert unmarked(who.(%{row | actor_kind: :system, source: :system})) == "System"
+    assert unmarked(who.(%{row | actor_kind: :system, source: :job})) == "System · Job"
   end
 
   test "a stage the core gave no time gets no bar; with times, each is placed by its own", ctx do

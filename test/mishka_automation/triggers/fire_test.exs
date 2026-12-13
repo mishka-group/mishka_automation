@@ -349,14 +349,16 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
       assert first.state == :queued
       assert {second.state, second.held_for} == {:held, :site}
-      assert fired.outcome == :queued and fired.note =~ "at most 1 at once"
+      assert fired.outcome == :queued and unmarked(fired.note) =~ "at most 1 at once"
       second_id = second.id
       assert_received {[:mishka_cms, :automation_run, :held], ^ref, _, %{held_for: :site}}
 
-      assert MishkaAutomationWeb.Run.Words.progress(%{shown_state: :held, held_for: :site}) =~
+      assert unmarked(
+               MishkaAutomationWeb.Run.Words.progress(%{shown_state: :held, held_for: :site})
+             ) =~
                "the site runs its most"
 
-      assert MishkaAutomationWeb.Run.Parts.held_text(second) =~ "at most 1 at once"
+      assert unmarked(MishkaAutomationWeb.Run.Parts.held_text(second)) =~ "at most 1 at once"
 
       MishkaAutomation.cancel_run!(first, opts(ctx))
       Engine.drain()
@@ -386,7 +388,7 @@ defmodule MishkaAutomation.Triggers.FireTest do
 
       assert first.state == :running
       assert {second.state, second.held_for} == {:held, :site}
-      assert Fire.held_note(second) =~ "at most 1 at once"
+      assert unmarked(Fire.held_note(second)) =~ "at most 1 at once"
       second_id = second.id
       assert_received {[:mishka_cms, :automation_run, :held], ^ref, _, %{run_id: ^second_id}}
 

@@ -168,10 +168,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       refute has_element?(view, "[data-testid=settings-off-band]")
 
       view |> element("[data-testid=settings-switch]") |> render_click()
-      assert render(view) =~ "Switch Automation off on localhost?"
+      assert unmarked(render(view)) =~ "Switch Automation off on localhost?"
 
       render_submit(view, "question_confirm", %{"reason" => ""})
-      assert render(view) =~ "Please say why, in a few words."
+      assert unmarked(render(view)) =~ "Please say why, in a few words."
       assert Switch.on?(ctx.site.id)
 
       render_submit(view, "question_confirm", %{"reason" => "Moving the shop"})
@@ -181,10 +181,10 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(
                view,
                "[data-testid=settings-off-band]",
-               "Automation is off on localhost"
+               words("Automation is off on localhost")
              )
 
-      assert has_element?(view, "[data-testid=settings-off-why]", "Moving the shop")
+      assert has_element?(view, "[data-testid=settings-off-why]", words("Moving the shop"))
       assert has_element?(view, "[data-testid=settings-switch][aria-checked=false]")
 
       send(view.pid, {:toast_undo, {:switch_on, ctx.site.id}})
@@ -307,11 +307,11 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       view = open(ctx.conn, @path <> "?section=plugins")
       view |> element(switch) |> render_click()
-      assert settled(view) =~ "Turn off &quot;#{plugin.title}&quot; for every site?"
+      assert unmarked(settled(view)) =~ "Turn off &quot;#{plugin.title}&quot; for every site?"
 
       view = open(ctx.site_conn, @path <> "?section=plugins")
       view |> element(switch) |> render_click()
-      assert settled(view) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"
+      assert unmarked(settled(view)) =~ "Turn off &quot;#{plugin.title}&quot; for this site?"
     end
 
     test "a master picks the site in a combobox of the sites, All sites first", ctx do
@@ -327,7 +327,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
         |> LazyHTML.query("#{picker} [role=option]")
         |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
 
-      assert hd(options) == "All sites"
+      assert unmarked(hd(options)) == "All sites"
       assert ctx.site.name in options
 
       view
@@ -340,7 +340,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       {path, flash} = assert_redirect(view)
       assert path == @limits
-      assert flash["info"] == "These are the settings of #{ctx.site.name} now."
+      assert unmarked(flash["info"]) == "These are the settings of #{ctx.site.name} now."
     end
 
     test "a site admin is given no site picker", ctx do
@@ -506,7 +506,12 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       end)
 
       view = open(ctx.conn, @memory)
-      assert has_element?(view, "[data-testid=settings-memory-node-cap]", "Each server's cap")
+
+      assert has_element?(
+               view,
+               "[data-testid=settings-memory-node-cap]",
+               words("Each server's cap")
+             )
 
       view
       |> form("[data-testid=settings-memory-node-cap] form", %{
@@ -516,7 +521,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       settled(view)
       assert MishkaCmsCore.Settings.get(key, nil) == 2000
-      assert render(view) =~ "Each server holds at most 2000 memory runs at once."
+      assert unmarked(render(view)) =~ "Each server holds at most 2,000 memory runs at once."
 
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
       settled(view)
@@ -620,10 +625,12 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
 
       view = open(ctx.site_conn, @path <> "?section=who")
       card = "[data-testid=settings-permission-open]"
-      named = Enum.count([ctx.admin | people], &has_element?(view, card, to_string(&1.email)))
+
+      named =
+        Enum.count([ctx.admin | people], &has_element?(view, card, words(to_string(&1.email))))
 
       assert named == 2
-      assert has_element?(view, card, "2 more")
+      assert has_element?(view, card, words("2 more"))
     end
 
     test "the full admins' row counts them and links to where the permission is changed", ctx do
@@ -692,7 +699,7 @@ defmodule MishkaAutomationWeb.SettingsPageTest do
       assert has_element?(
                view,
                "[data-testid=settings-limit-loop_items] [role=alert]",
-               "Between 1 and"
+               words("Between 1 and")
              )
 
       assert Defaults.get(ctx.site.id).groups.max_items == 1000

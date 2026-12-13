@@ -136,7 +136,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
       view = used_tab(ctx.site_conn, @package)
       assert view |> element("[data-testid=plugin-used-row]") |> has_element?()
       assert render(view) |> count_rows() == 20
-      assert has_element?(view, "[data-testid=plugin-used-foot]", "1–20 of 22")
+      assert has_element?(view, "[data-testid=plugin-used-foot]", words("1–20 of 22"))
 
       view |> element("[data-testid=plugin-used-next]") |> render_click()
       render_async(view)
@@ -144,7 +144,7 @@ defmodule MishkaAutomationWeb.PluginPageTest do
 
       view = used_tab(ctx.site_conn, @package, %{"q" => "nightly"})
       assert render(view) |> count_rows() == 1
-      assert has_element?(view, "[data-testid=plugin-used-row]", "Nightly report")
+      assert has_element?(view, "[data-testid=plugin-used-row]", words("Nightly report"))
     end
 
     test "its page is read in two queries, whatever the number of workflows", ctx do

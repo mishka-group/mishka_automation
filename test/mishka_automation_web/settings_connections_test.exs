@@ -59,7 +59,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     {:ok, view, _html} = live(ctx.site_conn, @path)
 
     assert has_element?(view, "[data-testid=settings-connections]")
-    assert has_element?(view, "[data-testid=settings-menu-connections-count]", "0")
+    assert has_element?(view, "[data-testid=settings-menu-connections-count]", words("0"))
     assert has_element?(view, "[data-testid=settings-connections-note]")
 
     view |> element("[data-testid=settings-connections-new]") |> render_click()
@@ -67,14 +67,19 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
     view |> form("#connection-window form") |> render_submit(typed("Warehouse API"))
 
     html = settled(view)
-    assert html =~ "&quot;Warehouse API&quot; was saved."
-    assert html =~ "Needs a look"
-    refute html =~ @secret
+    assert unmarked(html) =~ "&quot;Warehouse API&quot; was saved."
+    assert unmarked(html) =~ "Needs a look"
+    refute unmarked(html) =~ @secret
 
     assert [connection] = MishkaAutomation.list_connections!(ctx.opts)
-    assert to_string(connection.name) == "Warehouse API"
-    assert has_element?(view, "[data-testid=connection-#{connection.id}]", "Warehouse API")
-    assert has_element?(view, "[data-testid=connection-health-#{connection.id}]", "Healthy")
+    assert unmarked(to_string(connection.name)) == "Warehouse API"
+    assert has_element?(view, "[data-testid=connection-#{connection.id}]", words("Warehouse API"))
+
+    assert has_element?(
+             view,
+             "[data-testid=connection-health-#{connection.id}]",
+             words("Healthy")
+           )
 
     assert has_element?(
              view,
@@ -292,7 +297,7 @@ defmodule MishkaAutomationWeb.SettingsConnectionsTest do
       })
 
       view |> form("#connection-window form") |> render_submit(typed("Courier API"))
-      assert settled(view) =~ "&quot;Courier API&quot; was saved."
+      assert unmarked(settled(view)) =~ "&quot;Courier API&quot; was saved."
 
       names =
         ctx.shop_opts |> MishkaAutomation.list_connections!() |> Enum.map(&to_string(&1.name))

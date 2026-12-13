@@ -332,23 +332,23 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     assert_patch(view, "#{@root}/http?tab=form")
     assert fields != []
     assert view |> render() |> count("data-testid=\"step-type-field\"") == length(fields)
-    assert has_element?(view, "[data-testid=record-tabs-form-count]", "#{length(fields)}")
-    assert has_element?(view, "[id^=step-type-fields-]", "From 100 to 60000")
-    assert has_element?(view, "[id^=step-type-fields-]", "At most 20 items")
-    refute render(view) =~ "By default %{}"
+    assert has_element?(view, "[data-testid=record-tabs-form-count]", words("#{length(fields)}"))
+    assert has_element?(view, "[id^=step-type-fields-]", words("From 100 to 60,000"))
+    assert has_element?(view, "[id^=step-type-fields-]", words("At most 20 items"))
+    refute unmarked(render(view)) =~ "By default %{}"
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=used")
     render_async(view)
-    assert has_element?(view, "[data-testid=step-type-used-row]", "Weekly digest")
+    assert has_element?(view, "[data-testid=step-type-used-row]", words("Weekly digest"))
 
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http?tab=hooks")
-    assert has_element?(view, "[data-testid=step-type-place-before]", "3 hooks")
+    assert has_element?(view, "[data-testid=step-type-place-before]", words("3 hooks"))
 
     view
     |> element(~s|[id^=step-type-hooks-] [data-role="gervaz-row-button"]|, "Call a web address")
     |> render_click()
 
-    assert has_element?(view, "[data-testid=step-type-hook-can]", "It is the step")
+    assert has_element?(view, "[data-testid=step-type-hook-can]", words("It is the step"))
     assert has_element?(view, "[data-testid=step-type-hook-note]")
 
     assert has_element?(
@@ -426,7 +426,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       |> render()
       |> LazyHTML.from_fragment()
       |> LazyHTML.query(~s|div:has(> label[for="step-type-try-form-1-form_settings_#{key}"]) p|)
-      |> Enum.map(&String.trim(LazyHTML.text(&1)))
+      |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
     end
 
     assert under.("url") == ["Give the address, or the path of the data that holds it."]
@@ -442,8 +442,8 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     })
 
     assert under.("url") == []
-    assert under.("max_latency_ms") == ["Slowest answer allowed (ms) must be from 10 to 60000"]
-    refute render(view) =~ "you have sent"
+    assert under.("max_latency_ms") == ["Slowest answer allowed (ms) must be from 10 to 60,000"]
+    refute unmarked(render(view)) =~ "you have sent"
   end
 
   describe "Run it once in the sandbox" do
@@ -482,7 +482,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       ref = watch_telemetry([TryRun.events().tried])
       view = open_try(ctx.site_conn, "health_check")
 
-      assert has_element?(view, "[data-testid=step-type-try-note]", "only written down")
+      assert has_element?(view, "[data-testid=step-type-try-note]", words("only written down"))
       run_it(view, @ping)
 
       assert_receive {[:mishka_cms, :automation_step_type, :tried], ^ref, _measurements,
@@ -492,9 +492,9 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       drain()
 
       assert has_element?(view, "[data-testid=step-type-try-result][data-state=ok]")
-      assert has_element?(view, "[data-testid=step-type-try-state]", "Finished well")
-      assert has_element?(view, "[data-testid=step-type-try-step]", "healthy")
-      assert has_element?(view, "[data-testid=step-type-try-detail]", "Status 200 in")
+      assert has_element?(view, "[data-testid=step-type-try-state]", words("Finished well"))
+      assert has_element?(view, "[data-testid=step-type-try-step]", words("healthy"))
+      assert has_element?(view, "[data-testid=step-type-try-detail]", words("Status 200 in"))
 
       path = MishkaAutomationWeb.Routes.run_path(run_id, step: "ping")
       assert has_element?(view, ~s([data-testid=step-type-try-open-run][href="#{path}"]))
@@ -518,7 +518,7 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
       refute Enum.any?(holding, &(&1.id == workflow_id))
 
       {:ok, run_view, _html} = live(ctx.site_conn, path)
-      assert has_element?(run_view, "[data-testid=run-record-head]", "Ping")
+      assert has_element?(run_view, "[data-testid=run-record-head]", words("Ping"))
       assert has_element?(run_view, "[data-testid=run-log]")
     end
 
@@ -540,8 +540,13 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
 
       drain()
 
-      assert has_element?(view, "[data-testid=step-type-try-step]", "written down, not done")
-      assert has_element?(view, "[data-testid=step-type-try-detail]", "It would send POST")
+      assert has_element?(
+               view,
+               "[data-testid=step-type-try-step]",
+               words("written down, not done")
+             )
+
+      assert has_element?(view, "[data-testid=step-type-try-detail]", words("It would send POST"))
       refute_received :called
     end
 
@@ -627,22 +632,22 @@ defmodule MishkaAutomationWeb.StepTypePageTest do
     {:ok, view, _html} = live(ctx.site_conn, "#{@root}/http")
     view |> element("[data-testid=step-type-header-turn_off]") |> render_click()
 
-    assert render(view) =~ ~s(Turn &quot;Call a web address&quot; off on this site?)
+    assert unmarked(render(view)) =~ ~s(Turn &quot;Call a web address&quot; off on this site?)
 
     view |> element("[data-role=admin-question] form") |> render_submit(%{"reason" => ""})
-    assert render(view) =~ "Please say why"
+    assert unmarked(render(view)) =~ "Please say why"
 
     view
     |> element("[data-role=admin-question] form")
     |> render_submit(%{"reason" => "No outside calls"})
 
-    assert has_element?(view, "[data-testid=step-type-off]", "No outside calls")
-    assert has_element?(view, "[data-testid=step-type-state]", "Turned off")
+    assert has_element?(view, "[data-testid=step-type-off]", words("No outside calls"))
+    assert has_element?(view, "[data-testid=step-type-state]", words("Turned off"))
     assert has_element?(view, "[data-testid=step-type-header-turn_on]")
     assert "http" in StepType.off_keys(ctx.site.id)
 
     send(view.pid, {:toast_undo, {:turn_on, ["http"]}})
-    assert has_element?(view, "[data-testid=step-type-state]", "Outside action")
+    assert has_element?(view, "[data-testid=step-type-state]", words("Outside action"))
     refute "http" in StepType.off_keys(ctx.site.id)
   end
 

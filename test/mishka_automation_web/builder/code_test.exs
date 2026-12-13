@@ -125,13 +125,18 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
   test "a step type that is not installed names the step, on the line of its id" do
     document = document(@draft)
     text = document |> Code.code(%{}) |> edit(~s("type": "delay"), ~s("type": "nope"))
-    line = text |> String.split("\n") |> Enum.find_index(&(&1 =~ ~s("id": "wait"))) |> Kernel.+(1)
+
+    line =
+      text
+      |> String.split("\n")
+      |> Enum.find_index(&(unmarked(&1) =~ ~s("id": "wait")))
+      |> Kernel.+(1)
 
     assert {:error, [%{message: message, line: ^line, target: {:node, "wait"}}]} =
              Code.from_code(text, document, %{})
 
-    assert message =~ ~s(Step "Wait")
-    assert message =~ "not installed"
+    assert unmarked(message) =~ ~s(Step "Wait")
+    assert unmarked(message) =~ "not installed"
   end
 
   test "settings the text changed build with the step type, unchanged ones are not checked again" do
@@ -148,7 +153,7 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert {:error, [%{message: message, target: {:node, "fetch"}}]} =
              Code.from_code(bad, document, %{})
 
-    assert message =~ ~s(Step "Fetch the page")
+    assert unmarked(message) =~ ~s(Step "Fetch the page")
   end
 
   test "a shape error names its part and its line" do
@@ -206,8 +211,8 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
     assert {:error, [%{message: message, target: {:edge, "p3"}}]} =
              Code.from_code(text, document, %{})
 
-    assert message =~ "Pipe 3"
-    assert message =~ "from 2 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()}"
+    assert unmarked(message) =~ "Pipe 3"
+    assert unmarked(message) =~ "from 2 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()}"
   end
 
   test "a loop's cap outside its range says the range in a sentence" do
@@ -222,10 +227,10 @@ defmodule MishkaAutomationWeb.Builder.CodeTest do
                  %{}
                )
 
-      assert message =~
+      assert unmarked(message) =~
                "Pipe 2: A loop runs its group from 2 to #{MishkaAutomation.Settings.Defaults.loop_ceiling()} times, the first run counted: 4 means 4 runs."
 
-      refute message =~ "max_visits field"
+      refute unmarked(message) =~ "max_visits field"
     end
   end
 

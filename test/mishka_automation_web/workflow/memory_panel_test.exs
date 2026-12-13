@@ -81,9 +81,11 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     view = open(ctx.admin, ctx.workflow)
     id = ctx.workflow.id
 
-    assert has_element?(view, "[data-testid=memory-panel]", "How it runs: in memory")
-    assert text(view, "[data-testid=memory-state-#{id}]") == "In memory"
-    assert text(view, "[data-testid=memory-on-full]") =~ "a start past a limit runs durable"
+    assert has_element?(view, "[data-testid=memory-panel]", words("How it runs: in memory"))
+    assert unmarked(text(view, "[data-testid=memory-state-#{id}]")) == "In memory"
+
+    assert unmarked(text(view, "[data-testid=memory-on-full]")) =~
+             "a start past a limit runs durable"
 
     Phoenix.PubSub.broadcast(
       MishkaCmsCore.PubSub,
@@ -102,13 +104,13 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
 
     render(view)
     render(view)
-    assert text(view, "[data-testid=memory-minute-#{id}]") =~ "6 ended"
-    assert text(view, "[data-testid=memory-time-#{id}]") == "p50 ≤ 10 ms · p99 ≤ 1 s"
-    assert text(view, "[data-testid=memory-minute-#{id}]") =~ "In the last minute"
-    assert text(view, "[data-testid=memory-in-flight-#{id}]") =~ "In flight now / cap"
+    assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "6 ended"
+    assert unmarked(text(view, "[data-testid=memory-time-#{id}]")) == "p50 ≤ 10 ms · p99 ≤ 1 s"
+    assert unmarked(text(view, "[data-testid=memory-minute-#{id}]")) =~ "In the last minute"
+    assert unmarked(text(view, "[data-testid=memory-in-flight-#{id}]")) =~ "In flight now / cap"
 
     view |> element("[data-testid=memory-pause-#{id}]") |> render_click()
-    assert render(view) =~ "Why (optional)"
+    assert unmarked(render(view)) =~ "Why (optional)"
     render_submit(view, "question_confirm", %{"reason" => "Too many orders"})
     assert reread(ctx).memory_state == :paused
 
@@ -125,7 +127,7 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
     |> render_submit()
 
     assert reread(ctx).memory_at_once == 40
-    assert render(view) =~ "It runs at most 40 at once in memory, on each server."
+    assert unmarked(render(view)) =~ "It runs at most 40 at once in memory, on each server."
 
     assert [%{kind: :cap, from: nil, to: "40"}] =
              Ash.read!(MemoryAction, tenant: ctx.site.id, authorize?: false)
@@ -195,12 +197,12 @@ defmodule MishkaAutomationWeb.Workflow.MemoryPanelTest do
 
       lines = limits_lines(ctx.site.id)
       assert length(lines) == 4
-      assert Enum.all?(lines, &(&1.badge_label == "LIMITS"))
+      assert Enum.all?(lines, &(unmarked(&1.badge_label) == "LIMITS"))
       assert Enum.all?(lines, &(&1.site_id == ctx.site.id))
       assert Enum.all?(lines, &(&1.source_id == ctx.workflow.id))
-      assert Enum.count(lines, &(&1.message =~ "keeps its last 20 failures")) == 1
-      assert Enum.count(lines, &(&1.message =~ "keeps its last 30 failures")) == 1
-      assert Enum.count(lines, &(&1.message =~ "keeps its last 50 failures")) == 2
+      assert Enum.count(lines, &(unmarked(&1.message) =~ "keeps its last 20 failures")) == 1
+      assert Enum.count(lines, &(unmarked(&1.message) =~ "keeps its last 30 failures")) == 1
+      assert Enum.count(lines, &(unmarked(&1.message) =~ "keeps its last 50 failures")) == 2
 
       assert Enum.map(lines, & &1.user_id) |> Enum.frequencies() == %{
                ctx.admin.id => 2,

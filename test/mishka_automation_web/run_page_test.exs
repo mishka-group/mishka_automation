@@ -112,8 +112,8 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
 
-    assert has_element?(view, "[data-testid=run-step-round]", "round 2")
-    assert has_element?(view, "[data-testid=run-step-try]", "try 2")
+    assert has_element?(view, "[data-testid=run-step-round]", words("round 2"))
+    assert has_element?(view, "[data-testid=run-step-try]", words("try 2"))
   end
 
   test "What each step did names each path step by its type, and a sandbox answer first", ctx do
@@ -163,15 +163,17 @@ defmodule MishkaAutomationWeb.RunPageTest do
       view |> element("#run-step-row-#{step_row_id(run, step_id)}") |> render()
     end
 
-    assert row.("both__fan") =~ "Together"
-    assert row.("each__loop") =~ "For each"
-    assert row.("both__join") =~ "Join"
-    assert row.("route") =~ "Choose a path"
-    refute row.("route") =~ ">Condition<"
+    assert unmarked(row.("both__fan")) =~ "Together"
+    assert unmarked(row.("each__loop")) =~ "For each"
+    assert unmarked(row.("both__join")) =~ "Join"
+    assert unmarked(row.("route")) =~ "Choose a path"
+    refute unmarked(row.("route")) =~ ">Condition<"
 
-    assert view
-           |> element("#run-step-row-#{step_row_id(run, "sign")} [data-testid=run-step-result]")
-           |> render() =~ "Approved (sandbox)"
+    assert unmarked(
+             view
+             |> element("#run-step-row-#{step_row_id(run, "sign")} [data-testid=run-step-result]")
+             |> render()
+           ) =~ "Approved (sandbox)"
   end
 
   defp step_row_id(run, step_id) do
@@ -235,9 +237,9 @@ defmodule MishkaAutomationWeb.RunPageTest do
 
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
     view |> element("[data-testid=run-try-sandbox]") |> render_click()
-    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]), ~s("outcome"))
-    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]), ~s("a"))
-    assert render(view) =~ "Stand-in outputs"
+    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]), words(~s("outcome")))
+    assert has_element?(view, ~s(#{form} textarea[name="form[stand_ins]"]), words(~s("a")))
+    assert unmarked(render(view)) =~ "Stand-in outputs"
 
     view
     |> form(form, %{
@@ -257,7 +259,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(
              tried_view,
              "[data-testid=run-would]",
-             ~s("Step b" answered its stand-in: ok)
+             words(~s("Step b" answered its stand-in: ok))
            )
   end
 
@@ -402,8 +404,13 @@ defmodule MishkaAutomationWeb.RunPageTest do
     local = Trace.clock(line.at, "Asia/Kolkata")
     refute local == Calendar.strftime(line.at, "%H:%M:%S")
 
-    assert has_element?(view, "[data-testid=run-journal-zone]", "Times in Asia/Kolkata")
-    assert has_element?(view, "[data-testid=run-journal-line]", local <> " " <> line.message)
+    assert has_element?(view, "[data-testid=run-journal-zone]", words("Times in Asia/Kolkata"))
+
+    assert has_element?(
+             view,
+             "[data-testid=run-journal-line]",
+             words(local <> " " <> line.message)
+           )
 
     [first | _rest] =
       RunEvent
@@ -413,17 +420,17 @@ defmodule MishkaAutomationWeb.RunPageTest do
     assert has_element?(
              view,
              "[data-testid=run-log-line]",
-             Trace.clock(first.at, "Asia/Kolkata")
+             words(Trace.clock(first.at, "Asia/Kolkata"))
            )
 
     {:ok, started} = DateTime.shift_zone(run.inserted_at, "Asia/Kolkata")
     sub = view |> element("[data-testid=run-sub]") |> render()
-    assert sub =~ "at " <> Calendar.strftime(started, "%H:%M")
-    refute sub =~ "at " <> Calendar.strftime(run.inserted_at, "%H:%M")
+    assert unmarked(sub) =~ "at " <> Calendar.strftime(started, "%H:%M")
+    refute unmarked(sub) =~ "at " <> Calendar.strftime(run.inserted_at, "%H:%M")
 
     days = MishkaAutomation.Settings.SiteLimits.journal_days(ctx.site.id)
     {:ok, until} = DateTime.shift_zone(DateTime.add(run.inserted_at, days, :day), "Asia/Kolkata")
-    assert render(view) =~ Calendar.strftime(until, "%d %b") <> ", #{days} days"
+    assert unmarked(render(view)) =~ Calendar.strftime(until, "%d %b") <> ", #{days} days"
   end
 
   defp step_run_id(ctx, run, step_id) do
@@ -624,7 +631,7 @@ defmodule MishkaAutomationWeb.RunPageTest do
     {:ok, view, _html} = live(ctx.conn, @root <> run.id)
 
     view |> element("[data-testid=run-stop]") |> render_click()
-    assert render(view) =~ "Stop run #"
+    assert unmarked(render(view)) =~ "Stop run #"
     render_submit(view, "question_confirm", %{})
 
     assert MishkaAutomation.get_run!(run.id, ctx.opts).state == :cancelled
@@ -781,10 +788,10 @@ defmodule MishkaAutomationWeb.RunPageTest do
       assert has_element?(
                view,
                "[data-testid=run-card-context]",
-               ~s(If you approve, "After" reaches outside the site.)
+               words(~s(If you approve, "After" reaches outside the site.))
              )
 
-      assert has_element?(view, "[data-testid=run-card-context]", "23 h 59 min left.")
+      assert has_element?(view, "[data-testid=run-card-context]", words("23 h 59 min left."))
     end
 
     test "Reject needs a reason, then stops the run", ctx do

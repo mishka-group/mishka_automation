@@ -121,10 +121,10 @@ defmodule MishkaAutomationWeb.Builder.ValuesTest do
       graph
       |> Graph.dump()
       |> Audit.findings(%{actor: admin})
-      |> Enum.filter(&(&1.rule == "line_read"))
+      |> Enum.filter(&(unmarked(&1.rule) == "line_read"))
 
     assert [%{node: "aside", message: message}] = found
-    assert message =~ "Aside reads First note"
+    assert unmarked(message) =~ "Aside reads First note"
 
     assert [%{path: "steps.first_note.output", from: "First note"}] =
              Values.uses(graph, Graph.get(graph, "aside"))

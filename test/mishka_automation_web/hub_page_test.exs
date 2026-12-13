@@ -92,12 +92,12 @@ defmodule MishkaAutomationWeb.HubPageTest do
       email = to_string(ctx.master.email)
 
       {:ok, view, _html} = open_hub(ctx.master_conn, :hub, nil, clients: "all")
-      assert has_element?(view, "[data-testid=hub-client-row]", "as " <> name)
-      refute has_element?(view, "[data-testid=hub-client-row]", email)
+      assert has_element?(view, "[data-testid=hub-client-row]", words("as " <> name))
+      refute has_element?(view, "[data-testid=hub-client-row]", words(email))
 
       {:ok, view, _html} = open_hub(ctx.master_conn, :client, key)
-      assert has_element?(view, "[data-testid=hub-client-facts]", name)
-      refute has_element?(view, "[data-testid=hub-client-facts]", email)
+      assert has_element?(view, "[data-testid=hub-client-facts]", words(name))
+      refute has_element?(view, "[data-testid=hub-client-facts]", words(email))
     end
 
     test "the page's facts are read in a few queries, however many keys the site has", ctx do

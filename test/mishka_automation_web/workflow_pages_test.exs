@@ -98,8 +98,8 @@ defmodule MishkaAutomationWeb.WorkflowPagesTest do
       {:ok, view, _html} = live(ctx.conn, @root <> path)
 
       assert has_element?(view, "[data-testid=#{testid}]"), path
-      assert has_element?(view, "h1", title), path
-      assert trail(view) =~ trail, path
+      assert has_element?(view, "h1", words(title)), path
+      assert unmarked(trail(view)) =~ trail, path
     end
   end
 

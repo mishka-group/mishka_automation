@@ -318,7 +318,7 @@ defmodule MishkaAutomation.WorkflowPageTest do
                MishkaAutomation.duplicate_workflow(workflow.id, %{}, opts(ctx, ctx.editor))
 
       assert copy.id != workflow.id
-      assert copy.name == workflow.name <> " (copy)"
+      assert unmarked(copy.name) == workflow.name <> " (copy)"
       assert {copy.state, copy.level} == {:draft, 1}
       assert copy.project_id == workflow.project_id
       assert copy.owner_id == workflow.owner_id
@@ -379,11 +379,11 @@ defmodule MishkaAutomation.WorkflowPageTest do
       assert {:error, error} =
                MishkaAutomation.destroy_workflow(archived, opts(ctx, ctx.publisher))
 
-      assert Exception.message(error) =~ "It has 2 runs. It can be deleted on #{until}."
+      assert unmarked(Exception.message(error)) =~ "It has 2 runs. It can be deleted on #{until}."
 
       loaded = Ash.load!(archived, :run_count, opts(ctx, ctx.admin))
       assert {:error, refused} = MayDelete.check(loaded, ctx.publisher)
-      assert refused[:message] =~ "It has 2 runs."
+      assert unmarked(refused[:message]) =~ "It has 2 runs."
     end
 
     test "a master deletes an archived one at once, with its runs", ctx do

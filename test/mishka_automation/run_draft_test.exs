@@ -177,7 +177,7 @@ defmodule MishkaAutomation.RunDraftTest do
       assert {:error, error} =
                MishkaAutomation.publish_workflow(workflow, %{note: "v1"}, ctx.opts)
 
-      assert Exception.message(error) =~ "Group Gap has no steps yet."
+      assert unmarked(Exception.message(error)) =~ "Group Gap has no steps yet."
     end
   end
 end

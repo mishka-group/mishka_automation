@@ -84,8 +84,8 @@ defmodule MishkaAutomation.SiteLimitsTest do
                  "journal_days" => "30"
                })
 
-      assert refused["longest_run"] == "A whole number is needed."
-      assert refused["loop_items"] =~ "Between 1 and"
+      assert unmarked(refused["longest_run"]) == "A whole number is needed."
+      assert unmarked(refused["loop_items"]) =~ "Between 1 and"
       refute Map.has_key?(refused, "journal_days")
       assert SiteLimits.journal_days(ctx.site.id) == 90
     end
@@ -298,7 +298,7 @@ defmodule MishkaAutomation.SiteLimitsTest do
       assert {:error, [%{field: :triggers, message: message}]} =
                MishkaAutomation.Workflow.Draft.definition(two, ctx.site.id)
 
-      assert message =~ "at most 1"
+      assert unmarked(message) =~ "at most 1"
       assert {:ok, _other_site} = MishkaAutomation.Workflow.Draft.definition(two, nil)
 
       assert {:error, %{"starts" => _refused}} =

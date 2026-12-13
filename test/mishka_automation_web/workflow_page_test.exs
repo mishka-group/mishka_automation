@@ -109,20 +109,20 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     workflow = draft!(ctx)
     view = open(ctx.conn, workflow)
 
-    assert has_element?(view, "h1", "Weekly digest")
-    assert has_element?(view, "[data-testid=workflow-state]", "Draft")
-    assert has_element?(view, "[data-testid=workflow-version-chip]", "never published")
-    assert has_element?(view, "[data-testid=workflow-publish]", "Publish version 1")
+    assert has_element?(view, "h1", words("Weekly digest"))
+    assert has_element?(view, "[data-testid=workflow-state]", words("Draft"))
+    assert has_element?(view, "[data-testid=workflow-version-chip]", words("never published"))
+    assert has_element?(view, "[data-testid=workflow-publish]", words("Publish version 1"))
     assert has_element?(view, "[data-testid=workflow-open-builder]")
     refute has_element?(view, "[data-testid=workflow-open-builder][data-phx-link]")
     refute has_element?(view, "[data-testid=workflow-run-now]")
     refute has_element?(view, "[data-testid=workflow-pause]")
 
     assert banner(view, "draft")
-    assert has_element?(view, "[data-testid=workflow-to-do-count]", "3 of 4 done")
+    assert has_element?(view, "[data-testid=workflow-to-do-count]", words("3 of 4 done"))
     assert has_element?(view, "[data-testid=workflow-to-do-sandbox][data-done=false]")
-    assert has_element?(view, "[data-testid=workflow-to-do-sandbox-action]", "Try it")
-    assert has_element?(view, "[data-testid=lane-step-fetch]", "Not tried yet")
+    assert has_element?(view, "[data-testid=workflow-to-do-sandbox-action]", words("Try it"))
+    assert has_element?(view, "[data-testid=lane-step-fetch]", words("Not tried yet"))
   end
 
   test "Publish opens the drawer, closed while an item is open, then makes version 1 live",
@@ -131,17 +131,17 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     view = open(ctx.conn, workflow)
 
     view |> element("[data-testid=workflow-publish]") |> render_click()
-    assert has_element?(view, "[data-testid=publish-item-sandbox]", "Still open")
+    assert has_element?(view, "[data-testid=publish-item-sandbox]", words("Still open"))
     refute has_element?(view, "[data-testid=publish-go]")
 
     start_run!(%{workflow_id: workflow.id, sandbox: true}, ctx.opts)
     view = open(ctx.conn, workflow)
     view |> element("[data-testid=workflow-publish]") |> render_click()
-    assert has_element?(view, "[data-testid=publish-note]", "version 1 live")
+    assert has_element?(view, "[data-testid=publish-note]", words("version 1 live"))
 
     view |> element("[data-testid=publish-go]") |> render_click()
-    assert render(view) =~ "is live as version 1."
-    assert has_element?(view, "[data-testid=workflow-version-chip]", "v1 live")
+    assert unmarked(render(view)) =~ "is live as version 1."
+    assert has_element?(view, "[data-testid=workflow-version-chip]", words("v1 live"))
   end
 
   test "Run now whose live version no longer builds says why in its window, with one warning",
@@ -177,7 +177,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     view = open(ctx.conn, workflow)
 
     view |> element("[data-testid=workflow-to-do-sandbox-action]") |> render_click()
-    assert has_element?(view, "[data-testid=run-note]", "Level 2")
+    assert has_element?(view, "[data-testid=run-note]", words("Level 2"))
     assert has_element?(view, "#workflow-run-window input[type=checkbox][checked]")
   end
 
@@ -187,8 +187,8 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     run!(ctx, workflow, %{state: "succeeded", steps_done: 2})
     view = open(ctx.conn, workflow)
 
-    assert has_element?(view, "[data-testid=workflow-phone-status]", "Healthy · Level 2")
-    assert has_element?(view, "[data-testid=workflow-phone-status]", "Finished")
+    assert has_element?(view, "[data-testid=workflow-phone-status]", words("Healthy · Level 2"))
+    assert has_element?(view, "[data-testid=workflow-phone-status]", words("Finished"))
     assert has_element?(view, "[data-testid=workflow-phone-actions]")
     refute has_element?(view, "[data-testid=workflow-phone-resume]")
 
@@ -199,7 +199,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       |> LazyHTML.query("[data-testid=workflow-run-now]")
       |> LazyHTML.attribute("class")
 
-    assert head_run =~ "max-[640px]:hidden"
+    assert unmarked(head_run) =~ "max-[640px]:hidden"
 
     view |> element("[data-testid=workflow-phone-run-now]") |> render_click()
     assert has_element?(view, "[data-testid=run-note]")
@@ -207,7 +207,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     view |> element("[data-testid=workflow-phone-pause]") |> render_click()
     render_submit(view, "question_confirm", %{"reason" => "On the train"})
 
-    assert has_element?(view, "[data-testid=workflow-phone-status]", "Paused")
+    assert has_element?(view, "[data-testid=workflow-phone-status]", words("Paused"))
     assert has_element?(view, "[data-testid=workflow-phone-resume]")
     refute has_element?(view, "[data-testid=workflow-phone-run-now]")
   end
@@ -217,14 +217,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     run!(ctx, workflow, %{state: "succeeded", steps_done: 2})
     view = open(ctx.conn, workflow)
 
-    assert has_element?(view, "[data-testid=workflow-state]", "Healthy")
-    assert has_element?(view, "[data-testid=workflow-version-chip]", "v1 live")
+    assert has_element?(view, "[data-testid=workflow-state]", words("Healthy"))
+    assert has_element?(view, "[data-testid=workflow-version-chip]", words("v1 live"))
     assert has_element?(view, "[data-testid=workflow-run-now]")
     assert has_element?(view, "[data-testid=workflow-pause]")
     assert has_element?(view, "[data-testid=workflow-edit]")
     refute has_element?(view, "[data-testid=workflow-publish]")
     assert banner(view, "healthy")
-    assert render(view) =~ "of the last 20 finished well"
+    assert unmarked(render(view)) =~ "of the last 20 finished well"
   end
 
   test "on a phone the builder is not offered, and a note says why", ctx do
@@ -241,9 +241,14 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     run = run!(ctx, workflow, %{state: "running", current_step_id: "fetch"})
     view = open(ctx.conn, workflow)
 
-    assert has_element?(view, "[data-testid=workflow-state]", "Running")
+    assert has_element?(view, "[data-testid=workflow-state]", words("Running"))
     assert banner(view, "running")
-    assert has_element?(view, "[data-testid=workflow-banner]", "Run #1 is at step 1 of 2: Fetch")
+
+    assert has_element?(
+             view,
+             "[data-testid=workflow-banner]",
+             words("Run #1 is at step 1 of 2: Fetch")
+           )
 
     assert has_element?(
              view,
@@ -264,12 +269,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     view = open(ctx.conn, workflow)
 
-    assert has_element?(view, "[data-testid=workflow-state]", "Waiting for you")
+    assert has_element?(view, "[data-testid=workflow-state]", words("Waiting for you"))
 
     assert has_element?(
              view,
              "[data-testid=workflow-banner]",
-             "A run waits for a person at \"Ask\""
+             words("A run waits for a person at \"Ask\"")
            )
 
     assert has_element?(view, "[data-testid=workflow-answer-card]")
@@ -293,7 +298,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(
              view,
              "[data-testid=workflow-banner]",
-             "Publish the post. Asked by the step \"Ask the editor\"."
+             words("Publish the post. Asked by the step \"Ask the editor\".")
            )
 
     Ash.Seed.update!(card, %{
@@ -301,7 +306,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     })
 
     view = open(ctx.conn, workflow)
-    assert has_element?(view, "[data-testid=workflow-banner]", "Asked by Lena Fischer.")
+    assert has_element?(view, "[data-testid=workflow-banner]", words("Asked by Lena Fischer."))
   end
 
   test "the lane marks a step's loop round, its retry and a kept step", ctx do
@@ -335,12 +340,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(
              view,
              "[data-testid=lane-step-fetch][data-state=kept]",
-             "Kept from before"
+             words("Kept from before")
            )
 
     assert has_element?(view, "[data-testid=lane-step-ask][data-state=fail]")
-    assert has_element?(view, "[data-testid=lane-round-ask]", "round 2")
-    assert has_element?(view, "[data-testid=lane-try-ask]", "try 3")
+    assert has_element?(view, "[data-testid=lane-round-ask]", words("round 2"))
+    assert has_element?(view, "[data-testid=lane-try-ask]", words("try 3"))
     refute has_element?(view, "[data-testid=lane-round-fetch]")
     refute has_element?(view, "[data-testid=lane-try-fetch]")
   end
@@ -403,12 +408,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     assert has_element?(
              view,
              "[data-testid=workflow-banner]",
-             ~s(The connection "Warehouse API" was refused with 401)
+             words(~s(The connection "Warehouse API" was refused with 401))
            )
 
     assert [href] = all_attr(view, "[data-testid=workflow-open-connection]", "href")
-    assert href =~ "/settings/connections/#{connection.slug}"
-    assert URI.decode_query(URI.parse(href).query)["from"] == "workflow:" <> workflow.id
+    assert unmarked(href) =~ "/settings/connections/#{connection.slug}"
+    assert unmarked(URI.decode_query(URI.parse(href).query)["from"]) == "workflow:" <> workflow.id
   end
 
   test "failing: without a connection call the banner keeps its plain sentence", ctx do
@@ -446,8 +451,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     view = open(ctx.conn, workflow)
 
-    assert has_element?(view, "[data-testid=workflow-banner]", "Failing: stopped at \"Fetch\"")
-    assert has_element?(view, "[data-testid=workflow-error-detail]", ~s("status": 500))
+    assert has_element?(
+             view,
+             "[data-testid=workflow-banner]",
+             words("Failing: stopped at \"Fetch\"")
+           )
+
+    assert has_element?(view, "[data-testid=workflow-error-detail]", words(~s("status": 500)))
   end
 
   test "failing: the list's line and the banner name the run's own failed step and when it ended",
@@ -481,13 +491,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
     view = open(ctx.conn, workflow)
     banner = view |> element("[data-testid=workflow-banner]") |> render()
-    assert banner =~ "stopped at &quot;Ask&quot; · #{at}"
+    assert unmarked(banner) =~ "stopped at &quot;Ask&quot; · #{unmarked(at)}"
 
     {:ok, list, _html} = live(ctx.conn, @root)
     render_async(list)
     render_async(list)
     line = list |> element("[data-testid=workflow-latest]") |> render()
-    assert line =~ "Failed at &quot;Ask&quot; · #{at}"
+    assert unmarked(line) =~ "Failed at &quot;Ask&quot; · #{unmarked(at)}"
   end
 
   test "paused: Turn on again instead of Run now and Pause; Pause asks, and Undo turns it on",
@@ -542,18 +552,18 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
     view = open(ctx.conn, workflow)
 
     view |> element("[data-testid=workflow-menu-duplicate]") |> render_click()
-    assert render(view) =~ "A copy was made as a draft at level 1."
+    assert unmarked(render(view)) =~ "A copy was made as a draft at level 1."
     assert {:ok, workflows} = MishkaAutomation.list_workflows(ctx.opts)
     [copy] = Enum.reject(workflows, &(&1.id == workflow.id))
 
     assert has_element?(
              view,
              ~s(a[href="/admin/dashboard/automation/workflows/#{copy.id}"]),
-             "See it"
+             words("See it")
            )
 
     view |> element("[data-testid=workflow-menu-archive]") |> render_click()
-    assert render(view) =~ "Archive &quot;Weekly digest&quot;?"
+    assert unmarked(render(view)) =~ "Archive &quot;Weekly digest&quot;?"
   end
 
   test "Duplicate copies how it runs and its memory limit, and starts the copy at level 1", ctx do
@@ -593,12 +603,12 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       newer = run!(ctx, workflow, %{state: "running", current_step_id: "fetch"})
       view = open(ctx.conn, workflow)
 
-      assert has_element?(view, "[data-testid=workflow-state]", "Waiting for you")
+      assert has_element?(view, "[data-testid=workflow-state]", words("Waiting for you"))
 
       assert has_element?(
                view,
                "[data-testid=workflow-banner]",
-               "A run waits for a person at \"Ask\""
+               words("A run waits for a person at \"Ask\"")
              )
 
       assert has_element?(view, "[data-testid=workflow-answer-card]")
@@ -606,10 +616,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                ~s([data-testid=lane-run-#{newer.id}][aria-current=true]),
-               "newest"
+               words("newest")
              )
 
-      assert has_element?(view, "[data-testid=lane-run-#{older.id}]", "Waits for a person")
+      assert has_element?(view, "[data-testid=lane-run-#{older.id}]", words("Waits for a person"))
     end
 
     test "a run that waits on no person leaves the newer run's state", ctx do
@@ -632,8 +642,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       assert_patch(view, "#{@root}/#{workflow.id}?tab=overview&run=#{older.id}")
       assert has_element?(view, ~s([data-testid=lane-run-#{older.id}][aria-current=true]))
-      assert has_element?(view, "[data-testid=lane-run-#{newer.id}]", "newest")
-      assert has_element?(view, "[data-testid=workflow-banner]", "Run #2 is at step 2 of 2: Ask")
+      assert has_element?(view, "[data-testid=lane-run-#{newer.id}]", words("newest"))
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-banner]",
+               words("Run #2 is at step 2 of 2: Ask")
+             )
     end
 
     test "a run of another workflow in the address is not shown", ctx do
@@ -701,13 +716,19 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow)
       render_async(view)
 
-      assert has_element?(view, "[data-testid=activity-cost]", "n/a")
-      assert has_element?(view, "[data-testid=fact-budget]", "no model spend")
-      assert has_element?(view, "[data-testid=uses-tools] [data-testid=uses-chip]", "web.fetch")
-      assert has_element?(view, "[data-testid=uses-models]", "None. It has no AI step.")
-      assert has_element?(view, "[data-testid=uses-knowledge]", "Content project notes")
-      assert has_element?(view, "[data-testid=proof-evals]", "none")
-      assert has_element?(view, "[data-testid=proof-step-checks]", "2")
+      assert has_element?(view, "[data-testid=activity-cost]", words("n/a"))
+      assert has_element?(view, "[data-testid=fact-budget]", words("no model spend"))
+
+      assert has_element?(
+               view,
+               "[data-testid=uses-tools] [data-testid=uses-chip]",
+               words("web.fetch")
+             )
+
+      assert has_element?(view, "[data-testid=uses-models]", words("None. It has no AI step."))
+      assert has_element?(view, "[data-testid=uses-knowledge]", words("Content project notes"))
+      assert has_element?(view, "[data-testid=proof-evals]", words("none"))
+      assert has_element?(view, "[data-testid=proof-step-checks]", words("2"))
 
       assert has_element?(
                view,
@@ -814,31 +835,46 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow, "?tab=runs")
 
       assert rows(view) == 2
-      assert has_element?(view, "[data-testid=workflow-runs-foot]", "Showing the latest 2.")
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-runs-foot]",
+               words("Showing the latest 2.")
+             )
 
       assert has_element?(
                view,
                "[data-testid=workflow-runs-sub]",
-               "wait for a person or are running come first, then the newest"
+               words("wait for a person or are running come first, then the newest")
              )
 
-      assert has_element?(view, "[data-testid=run-stands-at]", "ran to the end")
+      assert has_element?(view, "[data-testid=run-stands-at]", words("ran to the end"))
       refute has_element?(view, "[data-testid=run-workflow]")
-      assert has_element?(view, "[data-testid=record-tabs-runs-count]", "2")
-      assert has_element?(view, "[data-testid=runs-result-all]", "2")
-      assert has_element?(view, "[data-testid=runs-result-fail]", "1")
-      assert has_element?(view, "[data-testid=runs-result-ok]", "1")
-      assert has_element?(view, "[data-testid=runs-result-sandbox]", "0")
+      assert has_element?(view, "[data-testid=record-tabs-runs-count]", words("2"))
+      assert has_element?(view, "[data-testid=runs-result-all]", words("2"))
+      assert has_element?(view, "[data-testid=runs-result-fail]", words("1"))
+      assert has_element?(view, "[data-testid=runs-result-ok]", words("1"))
+      assert has_element?(view, "[data-testid=runs-result-sandbox]", words("0"))
 
       view |> element("[data-testid=runs-result-fail]") |> render_click()
       assert rows(view) == 1
-      assert has_element?(view, "[data-testid=run-row]", "Fetch")
-      assert has_element?(view, "[data-testid=workflow-runs-foot]", "Showing the latest 1.")
+      assert has_element?(view, "[data-testid=run-row]", words("Fetch"))
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-runs-foot]",
+               words("Showing the latest 1.")
+             )
 
       view |> element("[data-testid=runs-result-sandbox]") |> render_click()
       assert rows(view) == 0
-      refute has_element?(view, "[data-testid=workflow-runs-foot]", "Showing")
-      assert has_element?(view, "[data-testid=workflow-runs-foot]", "Older runs are kept for")
+      refute has_element?(view, "[data-testid=workflow-runs-foot]", words("Showing"))
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-runs-foot]",
+               words("Older runs are kept for")
+             )
 
       assert has_element?(
                view,
@@ -882,15 +918,21 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       view = open(site_conn, workflow, "?tab=runs")
       assert rows(view) == 1
-      assert has_element?(view, "[data-testid=record-tabs-runs-count]", "1")
+      assert has_element?(view, "[data-testid=record-tabs-runs-count]", words("1"))
 
       started = start_run!(%{workflow_id: workflow.id}, ctx.opts)
       render_async(view)
 
       assert rows(view) == 2
-      assert has_element?(view, "[data-testid=run-row]", "##{started.number}")
-      assert has_element?(view, "[data-testid=workflow-runs-foot]", "Showing the latest 2.")
-      assert has_element?(view, "[data-testid=record-tabs-runs-count]", "2")
+      assert has_element?(view, "[data-testid=run-row]", words("##{started.number}"))
+
+      assert has_element?(
+               view,
+               "[data-testid=workflow-runs-foot]",
+               words("Showing the latest 2.")
+             )
+
+      assert has_element?(view, "[data-testid=record-tabs-runs-count]", words("2"))
     end
 
     test "a workflow that never ran has no row and no way to all its runs", ctx do
@@ -945,20 +987,31 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = open(ctx.conn, workflow, "?tab=versions")
       render_async(view)
 
-      assert has_element?(view, "[data-testid=record-tabs-versions-count]", "7")
-      assert has_element?(view, "[data-testid=version-7] [data-testid=version-tag]", "Live")
-      assert has_element?(view, "[data-testid=version-2]", "1 step changed")
-      assert has_element?(view, "[data-testid=version-2] [data-testid=version-evals]", "evals:")
+      assert has_element?(view, "[data-testid=record-tabs-versions-count]", words("7"))
+
+      assert has_element?(
+               view,
+               "[data-testid=version-7] [data-testid=version-tag]",
+               words("Live")
+             )
+
+      assert has_element?(view, "[data-testid=version-2]", words("1 step changed"))
+
+      assert has_element?(
+               view,
+               "[data-testid=version-2] [data-testid=version-evals]",
+               words("evals:")
+             )
 
       assert has_element?(
                view,
                "[data-testid=versions-foot]",
-               "Showing the newest 6 of 7 versions."
+               words("Showing the newest 6 of 7 versions.")
              )
 
       view |> element("[data-testid=versions-older]") |> render_click()
       render_async(view)
-      assert has_element?(view, "[data-testid=version-1]", "2 steps added")
+      assert has_element?(view, "[data-testid=version-1]", words("2 steps added"))
       refute has_element?(view, "[data-testid=versions-older]")
     end
 
@@ -972,14 +1025,19 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(view, "[data-testid=version-drawer]")
 
       view |> element("[data-testid=version-2-open]") |> render_click()
-      assert has_element?(view, "[data-testid=version-drawer-live]", "This is the live version.")
+
+      assert has_element?(
+               view,
+               "[data-testid=version-drawer-live]",
+               words("This is the live version.")
+             )
 
       view |> element("[data-testid=version-1-back]") |> render_click()
-      assert render(view) =~ "Roll back to v1?"
+      assert unmarked(render(view)) =~ "Roll back to v1?"
       render_submit(view, "question_confirm", %{"reason" => "The new one was worse"})
 
-      assert render(view) =~ "Rolled back: v1 is live again as v3."
-      assert has_element?(view, "[data-testid=workflow-version-chip]", "v3 live")
+      assert unmarked(render(view)) =~ "Rolled back: v1 is live again as v3."
+      assert has_element?(view, "[data-testid=workflow-version-chip]", words("v3 live"))
     end
 
     test "Roll back of a version that is gone says so in a sentence, not the atom", ctx do
@@ -1031,16 +1089,16 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = settings(ctx.conn, workflow)
 
       save_settings(view, %{"keep_days" => "365", "max_run_seconds" => "600"})
-      assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."
+      assert unmarked(render(view)) =~ "The settings of &quot;Weekly digest&quot; are saved."
       saved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
       assert {saved.keep_days, saved.max_run_seconds} == {365, 600}
 
       view = settings(ctx.conn, saved)
       save_settings(view, %{})
-      assert render(view) =~ "Nothing changed."
+      assert unmarked(render(view)) =~ "Nothing changed."
 
       view |> element("[data-testid=settings-discard]") |> render_click()
-      assert render(view) =~ "There is nothing to discard."
+      assert unmarked(render(view)) =~ "There is nothing to discard."
     end
 
     test "a rename's toast names the workflow by its new name", ctx do
@@ -1050,9 +1108,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       save_settings(view, %{"name" => "Monthly digest"})
 
       html = render(view)
-      assert html =~ "The settings of &quot;Monthly digest&quot; are saved."
-      refute html =~ "The settings of &quot;Weekly digest&quot;"
-      assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).name == "Monthly digest"
+      assert unmarked(html) =~ "The settings of &quot;Monthly digest&quot; are saved."
+      refute unmarked(html) =~ "The settings of &quot;Weekly digest&quot;"
+
+      assert unmarked(MishkaAutomation.get_workflow!(workflow.id, ctx.opts).name) ==
+               "Monthly digest"
     end
 
     test "a workflow told in a chat keeps that choice shown, so its other settings still save",
@@ -1066,7 +1126,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
              )
 
       save_settings(view, %{"keep_days" => "30"})
-      assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."
+      assert unmarked(render(view)) =~ "The settings of &quot;Weekly digest&quot; are saved."
       saved = MishkaAutomation.get_workflow!(workflow.id, ctx.opts)
       assert {saved.keep_days, saved.tell_owner} == {30, :chat}
     end
@@ -1123,13 +1183,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = settings(ctx.conn, workflow)
       wait = "[id^=workflow-settings][id$=-field-card_wait_hours]"
 
-      assert has_element?(view, wait <> " option[value='']", "The site default, 4 hours")
+      assert has_element?(view, wait <> " option[value='']", words("The site default, 4 hours"))
       assert has_element?(view, wait <> " option[value='72'][selected]")
 
       assert has_element?(
                view,
                "[id^=workflow-settings][id$=-field-remind_after_minutes] option[value='']",
-               "The site default, 2 hours"
+               words("The site default, 2 hours")
              )
 
       save_settings(view, %{"card_wait_hours" => ""})
@@ -1149,7 +1209,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
 
       for {own, shown?} <- [{86_400, true}, {0, true}, {600, false}, {nil, false}] do
         view = settings(ctx.conn, with_own.(own))
-        assert has_element?(view, field, note) == shown?, "own limit #{inspect(own)}"
+        assert has_element?(view, field, words(note)) == shown?, "own limit #{inspect(own)}"
       end
 
       view = settings(ctx.conn, with_own.(600))
@@ -1158,7 +1218,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       |> form("[id^=workflow-settings] form")
       |> render_change(%{"form" => %{"max_run_seconds" => "0"}})
 
-      assert has_element?(view, field, note)
+      assert has_element?(view, field, words(note))
 
       MishkaCmsCore.Settings.put(
         MishkaAutomation.Settings.Defaults.setting_keys().max_seconds,
@@ -1166,7 +1226,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         site_id: ctx.site.id
       )
 
-      refute has_element?(settings(ctx.conn, with_own.(0)), field, "Your site stops runs")
+      refute has_element?(settings(ctx.conn, with_own.(0)), field, words("Your site stops runs"))
     end
 
     test "a card wait says when the run's time ends it first, as the site counts waiting", ctx do
@@ -1180,13 +1240,13 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       workflow =
         MishkaAutomation.update_workflow_settings!(live!(ctx), %{card_wait_hours: 24}, ctx.opts)
 
-      refute has_element?(settings(ctx.conn, workflow), field, note)
+      refute has_element?(settings(ctx.conn, workflow), field, words(note))
 
       MishkaCmsCore.Settings.put(keys.count_waiting, true, site_id: ctx.site.id)
-      assert has_element?(settings(ctx.conn, workflow), field, note)
+      assert has_element?(settings(ctx.conn, workflow), field, words(note))
 
       hour = MishkaAutomation.update_workflow_settings!(workflow, %{card_wait_hours: 1}, ctx.opts)
-      refute has_element?(settings(ctx.conn, hour), field, note)
+      refute has_element?(settings(ctx.conn, hour), field, words(note))
     end
 
     test "a tab change while the settings hold changes asks first", ctx do
@@ -1220,7 +1280,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       view = settings(ctx.conn, workflow)
 
       view |> pick("project_id", other.id, other.name) |> save_settings(%{"keep_days" => "30"})
-      assert render(view) =~ "Move &quot;Weekly digest&quot; to Marketing?"
+      assert unmarked(render(view)) =~ "Move &quot;Weekly digest&quot; to Marketing?"
       assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).project_id == ctx.project.id
 
       render_submit(view, "question_confirm", %{})
@@ -1270,7 +1330,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       refute offers?(admin_view, "owner_id", MishkaAutomation.People.display(other_master.email))
 
       view |> pick("owner_id", member.id, to_string(member.email)) |> save_settings(%{})
-      assert render(view) =~ "The settings of &quot;Weekly digest&quot; are saved."
+      assert unmarked(render(view)) =~ "The settings of &quot;Weekly digest&quot; are saved."
       assert MishkaAutomation.get_workflow!(workflow.id, ctx.opts).owner_id == member.id
     end
 
@@ -1333,7 +1393,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                waiting_view,
                "[data-testid=danger-delete-text]",
-               "It has 1 run. It can be deleted on #{until}."
+               words("It has 1 run. It can be deleted on #{until}.")
              )
 
       assert has_element?(waiting_view, "[data-testid=danger-delete][aria-disabled=true]")
@@ -1343,7 +1403,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                admin_view,
                "[data-testid=danger-delete-text]",
-               "You can delete it now, with its run."
+               words("You can delete it now, with its run.")
              )
 
       view = settings(ctx.conn, archived)
@@ -1351,11 +1411,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=danger-delete-text]",
-               "You can delete it now, with its run."
+               words("You can delete it now, with its run.")
              )
 
       view |> element("[data-testid=danger-delete]") |> render_click()
-      assert render(view) =~ "Its 1 run is deleted with it"
+      assert unmarked(render(view)) =~ "Its 1 run is deleted with it"
       render_change(view, "question_typed", %{"answer" => "Weekly digest"})
       render_submit(view, "question_confirm", %{})
 
@@ -1417,11 +1477,11 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=checks-suite-sub]",
-               "Last run: when v1 was published."
+               words("Last run: when v1 was published.")
              )
 
       view |> element("[data-testid=checks-run-suite]") |> render_click()
-      assert render(view) =~ "nothing to run yet"
+      assert unmarked(render(view)) =~ "nothing to run yet"
 
       assert has_element?(
                view,
@@ -1480,42 +1540,44 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-level]",
-               "Level 2: Asks before outside actions"
+               words("Level 2: Asks before outside actions")
              )
 
       assert has_element?(view, "[data-testid=trust-ladder-2][data-current=true]")
-      assert has_element?(view, "[data-testid=workflow-trust-matrix]", "Outside action")
-      assert has_element?(view, "[data-testid=workflow-trust-matrix]", "Permanent change")
+      assert has_element?(view, "[data-testid=workflow-trust-matrix]", words("Outside action"))
+      assert has_element?(view, "[data-testid=workflow-trust-matrix]", words("Permanent change"))
       refute has_element?(view, "[data-testid=trust-budget]")
-      refute render(view) =~ "Budget"
+      refute unmarked(render(view)) =~ "Budget"
 
-      assert has_element?(view, "#workflow-trust-history", "No level changed yet")
-      refute has_element?(view, "#workflow-trust-history", "Clear filters")
-      assert has_element?(view, "#workflow-trust-requests", "Nobody asks to go up")
+      assert has_element?(view, "#workflow-trust-history", words("No level changed yet"))
+      refute has_element?(view, "#workflow-trust-history", words("Clear filters"))
+      assert has_element?(view, "#workflow-trust-requests", words("Nobody asks to go up"))
 
       rule = MishkaAutomation.Workflow.Trust.rule(nil)
 
       assert has_element?(
                view,
                "[data-testid=trust-evidence][data-tone=warn]",
-               "It can't ask for level 3 yet."
+               words("It can't ask for level 3 yet.")
              )
 
       assert has_element?(
                view,
                "[data-testid=trust-check][data-met=false]",
-               "0 runs at this level (needs #{rule.runs}): #{rule.runs} more to go."
+               words("0 runs at this level (needs #{rule.runs}): #{rule.runs} more to go.")
              )
 
       assert has_element?(
                view,
                "[data-testid=trust-check][data-met=true]",
-               "No run failed in the last 7 days."
+               words("No run failed in the last 7 days.")
              )
 
-      assert has_element?(
-               view,
-               ~s{[data-testid=trust-raise][title^="It can't ask for level 3 yet. 0 runs at this level (needs #{rule.runs})"]}
+      raise_why = "It can't ask for level 3 yet. 0 runs at this level (needs #{rule.runs})"
+
+      assert Enum.any?(
+               attribute_words(view, "[data-testid=trust-raise]", "title"),
+               &String.starts_with?(&1, raise_why)
              )
 
       view |> element("[data-testid=trust-raise][data-ready=false]") |> render_click()
@@ -1523,7 +1585,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-role=gervaz-toast][data-tone=warn]",
-               "It can't ask for level 3 yet. 0 runs at this level (needs #{rule.runs})"
+               words("It can't ask for level 3 yet. 0 runs at this level (needs #{rule.runs})")
              )
 
       refute has_element?(view, "[data-testid=ask-evidence]")
@@ -1534,23 +1596,23 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       |> form("[id^=workflow-lower-form] form")
       |> render_submit(%{"form" => %{"level" => "1", "reason" => "A check started to fail"}})
 
-      assert render(view) =~ "is at level 1 now."
+      assert unmarked(render(view)) =~ "is at level 1 now."
       render_async(view)
 
       assert has_element?(
                view,
                "#workflow-trust-history [data-testid=trust-history-what][data-kind=dropped]",
-               "Lowered from level 2 to level 1"
+               words("Lowered from level 2 to level 1")
              )
 
       assert has_element?(
                view,
                "#workflow-trust-history [data-testid=trust-history-why]",
-               "A check started to fail"
+               words("A check started to fail")
              )
 
       view |> element("[data-testid=trust-lower]") |> render_click()
-      assert render(view) =~ "It is already at level 1, the lowest."
+      assert unmarked(render(view)) =~ "It is already at level 1, the lowest."
     end
 
     test "its open request opens the Trust page's panel, and Refuse with Undo works there",
@@ -1566,28 +1628,28 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "#workflow-trust-requests [data-testid=trust-request-move]",
-               "Level 2 → 3"
+               words("Level 2 → 3")
              )
 
-      refute has_element?(view, "#workflow-trust-requests", "Not this one")
+      refute has_element?(view, "#workflow-trust-requests", words("Not this one"))
 
       view
       |> element("#workflow-trust-requests [data-role=gervaz-row-button]")
       |> render_click()
 
       render_async(view)
-      assert has_element?(view, "[data-testid=trust-request-panel-name]", workflow.name)
+      assert has_element?(view, "[data-testid=trust-request-panel-name]", words(workflow.name))
       assert has_element?(view, "[data-testid=trust-measured-runs]")
       assert has_element?(view, "[data-testid=trust-check-scope][data-done=false]")
 
       view |> element("[data-testid=trust-request-refuse]") |> render_click()
       render_submit(view, "question_confirm", %{"reason" => "Not yet"})
 
-      assert render(view) =~ "stays at level 2."
+      assert unmarked(render(view)) =~ "stays at level 2."
       assert wait_state(card) == :answered
 
       view |> element("[data-role=gervaz-toast-undo]") |> render_click()
-      assert render(view) =~ "is open again."
+      assert unmarked(render(view)) =~ "is open again."
       assert wait_state(card) == :open
     end
 
@@ -1621,13 +1683,15 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-check][data-met=false]",
-               "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 failed 3 h ago, so the count starts again after it."
+               words(
+                 "1 run in a row finished well (needs #{rule.in_a_row}). Run #2 failed 3 h ago, so the count starts again after it."
+               )
              )
 
       assert has_element?(
                view,
                "[data-testid=trust-check][data-met=false]",
-               "3 runs at this level (needs #{rule.runs})"
+               words("3 runs at this level (needs #{rule.runs})")
              )
     end
 
@@ -1650,12 +1714,17 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-evidence][data-tone=ok]",
-               "Evidence for level 3"
+               words("Evidence for level 3")
              )
 
       refute has_element?(view, "[data-testid=trust-raise][title]")
       view |> element("[data-testid=trust-raise][data-ready=true]") |> render_click()
-      assert has_element?(view, "[data-testid=ask-evidence]", "#{rule.runs} runs at this level")
+
+      assert has_element?(
+               view,
+               "[data-testid=ask-evidence]",
+               words("#{rule.runs} runs at this level")
+             )
 
       view
       |> form("[id^=workflow-ask-form] form")
@@ -1663,7 +1732,7 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         "form" => %{"reason" => "Weeks without a wrong action", "to_id" => ctx.admin.id}
       })
 
-      assert render(view) =~ "The request was sent to the person you chose."
+      assert unmarked(render(view)) =~ "The request was sent to the person you chose."
 
       [card] =
         MishkaAutomation.Wait
@@ -1671,12 +1740,17 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
         |> Ash.read!(tenant: workflow.site_id, authorize?: false)
 
       assert card.asked == ["user:" <> ctx.admin.id]
-      assert card.decision["prompt"] == "Weeks without a wrong action"
+      assert unmarked(card.decision["prompt"]) == "Weeks without a wrong action"
 
-      assert has_element?(view, "[data-testid=trust-evidence]", "It asked to go up.")
+      assert has_element?(view, "[data-testid=trust-evidence]", words("It asked to go up."))
       view |> element("[data-testid=trust-raise][data-ready=false]") |> render_click()
-      refute render(view) =~ "workflow-ask-form-"
-      assert has_element?(view, "[data-role=gervaz-toast][data-tone=warn]", "It asked to go up.")
+      refute unmarked(render(view)) =~ "workflow-ask-form-"
+
+      assert has_element?(
+               view,
+               "[data-role=gervaz-toast][data-tone=warn]",
+               words("It asked to go up.")
+             )
 
       Repo.query!(
         """
@@ -1691,10 +1765,10 @@ defmodule MishkaAutomationWeb.WorkflowPageTest do
       assert has_element?(
                view,
                "[data-testid=trust-evidence][data-tone=bad]",
-               "Its request to go up stays open, but its evidence is not ready"
+               words("Its request to go up stays open, but its evidence is not ready")
              )
 
-      refute render(view) =~ "It can&#39;t ask to go up while its latest run failed"
+      refute unmarked(render(view)) =~ "It can&#39;t ask to go up while its latest run failed"
     end
 
     test "the may-do pills of its own level carry a thin border in their tone, never a ring",

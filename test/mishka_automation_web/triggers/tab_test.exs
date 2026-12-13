@@ -127,7 +127,7 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
 
     html = settled(view)
 
-    assert html =~ ~s(The trigger &quot;A webhook&quot; is saved.)
+    assert unmarked(html) =~ ~s(The trigger &quot;A webhook&quot; is saved.)
     refute has_element?(view, "#trigger-window form")
 
     [trigger] =
@@ -152,16 +152,18 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     assert has_element?(
              view,
              "[data-testid=triggers-secret]",
-             "#{endpoint.scheme}://localhost:#{endpoint.port}/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}"
+             words(
+               "#{endpoint.scheme}://localhost:#{endpoint.port}/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}"
+             )
            )
 
     view |> element("[data-testid=triggers-secret-hide]") |> render_click()
-    refute render(view) =~ secret
+    refute unmarked(render(view)) =~ secret
 
     card = "[data-testid=trigger-#{trigger.id}]"
     code = text(view, card <> " [data-testid=trigger-code]")
     assert String.ends_with?(code, "/webhooks/automation/#{trigger.id}/#{trigger.secret_hint}")
-    refute code =~ secret
+    refute unmarked(code) =~ secret
   end
 
   defp text(view, selector) do
@@ -407,11 +409,11 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     view |> element("[data-testid=trigger-switch]") |> render_click()
     html = settled(view)
 
-    assert html =~ "is off. It starts nothing now."
+    assert unmarked(html) =~ "is off. It starts nothing now."
     assert has_element?(view, "[data-testid=trigger-switch][aria-pressed=false]")
 
     view |> element("[data-testid=trigger-switch]") |> render_click()
-    assert settled(view) =~ ~s(The trigger &quot;Every night at 02:00&quot; is on.)
+    assert unmarked(settled(view)) =~ ~s(The trigger &quot;Every night at 02:00&quot; is on.)
   end
 
   test "Send a test starts a sandbox run and links to it", ctx do
@@ -495,8 +497,8 @@ defmodule MishkaAutomationWeb.Triggers.TabTest do
     test "each builder row names its start", ctx do
       view = open(ctx)
 
-      assert has_element?(view, "[data-testid=trigger-start]", "Start: g")
-      assert has_element?(view, "[data-testid=trigger-start]", "Start: Refunds")
+      assert has_element?(view, "[data-testid=trigger-start]", words("Start: g"))
+      assert has_element?(view, "[data-testid=trigger-start]", words("Start: Refunds"))
       refute has_element?(view, "[data-testid=trigger-builder-changed]")
     end
 

@@ -66,7 +66,7 @@ defmodule MishkaAutomationWeb.Builder.RenamedGroupsTest do
   # render waits that message out, so the next one draws the toast.
   defp said?(view) do
     _settled = render(view)
-    render(view) =~ "The group &quot;wait&quot; is now &quot;wait_group&quot;"
+    unmarked(render(view)) =~ "The group &quot;wait&quot; is now &quot;wait_group&quot;"
   end
 
   test "the page opened on a draft whose group is keyed as its step says the group was renamed",
@@ -101,6 +101,8 @@ defmodule MishkaAutomationWeb.Builder.RenamedGroupsTest do
     assert Document.renamed_groups(@clash) == [{"wait", "wait_group"}]
     assert Document.renamed_groups(@plain) == []
     assert Document.renamed_words([]) == nil
-    assert Document.renamed_words([{"wait", "wait_group"}]) =~ ~s(already has the id "wait")
+
+    assert unmarked(Document.renamed_words([{"wait", "wait_group"}])) =~
+             ~s(already has the id "wait")
   end
 end

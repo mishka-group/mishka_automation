@@ -131,7 +131,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert has_element?(view, ~s([data-testid=tool-policy-alone][aria-pressed=true]))
 
     view |> element("[data-testid=tool-policy-never]") |> render_click()
-    assert render(view) =~ ~s(Set &quot;#{@create}&quot; to &quot;Never&quot;?)
+    assert unmarked(render(view)) =~ ~s(Set &quot;#{@create}&quot; to &quot;Never&quot;?)
 
     render_submit(view, "question_confirm", %{})
     assert StandIns.tool_policies(ctx.site.id) == %{@create => :never}
@@ -161,8 +161,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert StandIns.tool_policies(ctx.site.id) == %{@create => :alone}
 
     assert [looser, stricter] = activity(ctx.site.id)
-    assert looser.message =~ "Never to Runs alone."
-    assert looser.message =~ "Why: The editors review every post"
+    assert unmarked(looser.message) =~ "Never to Runs alone."
+    assert unmarked(looser.message) =~ "Why: The editors review every post"
     assert looser.link == Routes.tool_path(@create)
     assert {looser.severity, stricter.severity} == {:warn, :info}
     assert activity(create_site!().id) == []
@@ -219,7 +219,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     assert MapSet.member?(StandIns.tools_off(ctx.site.id), @create)
     assert has_element?(view, "[data-testid=tool-band]")
-    assert has_element?(view, "[data-testid=tool-state]", "Turned off")
+    assert has_element?(view, "[data-testid=tool-state]", words("Turned off"))
 
     view |> element("[data-testid=tool-band-on]") |> render_click()
     render_submit(view, "question_confirm", %{"reason" => ""})
@@ -231,7 +231,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     assert [on, off] = activity(ctx.site.id)
     assert {on.action, off.action} == {:tool_on, :tool_off}
-    assert on.message =~ "Why: Fixed the mail template"
+    assert unmarked(on.message) =~ "Why: Fixed the mail template"
     assert on.severity == :warn
 
     other = create_site!()
@@ -294,20 +294,20 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     run!(ctx, workflow)
 
     {:ok, view, html} = live(ctx.site_conn, Routes.tool_path(@create))
-    assert html =~ "tool-use-read-loading"
+    assert unmarked(html) =~ "tool-use-read-loading"
     render_async(view)
 
-    assert tile(view, "used") =~ "1 workflow"
-    assert tile(view, "calls") =~ "1"
-    assert tile(view, "calls") =~ "usually answered in"
-    assert tile(view, "refused") =~ "0"
+    assert unmarked(tile(view, "used")) =~ "1 workflow"
+    assert unmarked(tile(view, "calls")) =~ "1"
+    assert unmarked(tile(view, "calls")) =~ "usually answered in"
+    assert unmarked(tile(view, "refused")) =~ "0"
     refute has_element?(view, "[data-testid=tool-stat-calls-sample]")
     assert bars(view) |> Enum.sum() == 1
-    assert has_element?(view, "[data-testid=tool-ways]", "in 1 workflow")
+    assert has_element?(view, "[data-testid=tool-ways]", words("in 1 workflow"))
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "used"))
     render_async(view)
-    assert has_element?(view, "[data-testid=tool-used-row]", "Make one")
+    assert has_element?(view, "[data-testid=tool-used-row]", words("Make one"))
 
     assert has_element?(
              view,
@@ -316,12 +316,12 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@create, "calls"))
     render_async(view)
-    assert has_element?(view, "[data-testid=tool-call-line]", "Answered")
-    assert has_element?(view, "[data-testid=tool-call-line]", "Makes projects")
+    assert has_element?(view, "[data-testid=tool-call-line]", words("Answered"))
+    assert has_element?(view, "[data-testid=tool-call-line]", words("Makes projects"))
 
     [id] = lines(view)
     render_click(view, "call", %{"id" => id})
-    assert has_element?(view, "[data-testid=tool-call]", @create)
+    assert has_element?(view, "[data-testid=tool-call]", words(@create))
     assert has_element?(view, "[data-testid=tool-call-run]")
 
     for part <- ["tool-call-sent", "tool-call-back"] do
@@ -339,8 +339,8 @@ defmodule MishkaAutomationWeb.ToolPageTest do
 
     {:ok, other, _html} = live(ctx.site_conn, Routes.tool_path("automation_test:project:read"))
     render_async(other)
-    assert tile(other, "calls") =~ "nobody called it today"
-    assert tile(other, "used") =~ "0 workflows"
+    assert unmarked(tile(other, "calls")) =~ "nobody called it today"
+    assert unmarked(tile(other, "used")) =~ "0 workflows"
   end
 
   test "a call made while the page is open shows at once, one read for the burst", ctx do

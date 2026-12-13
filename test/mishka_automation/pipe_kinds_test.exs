@@ -37,6 +37,8 @@ defmodule MishkaAutomation.PipeKindsTest do
   # `register!/2` rebuilds a global event.
   use ExUnit.Case, async: false
 
+  import MishkaCmsCore.Test.Text
+
   import MishkaAutomation.Test.Case, only: [plug_in: 2]
 
   alias MishkaAutomation.Hooks.PipeMenu
@@ -241,7 +243,7 @@ defmodule MishkaAutomation.PipeKindsTest do
 
       assert {:error, _sentence} = PipeKind.Loop.apply(%{}, %{"max_visits" => "99"}, %{})
       assert {:error, _sentence} = PipeKind.Loop.apply(%{}, %{"max_visits" => "two"}, %{})
-      assert PipeKind.Loop.badge(%{"max_visits" => 2}, %{}) == "At most 2 runs"
+      assert unmarked(PipeKind.Loop.badge(%{"max_visits" => 2}, %{})) == "At most 2 runs"
     end
 
     test "a Lua loop is a loop that keeps its Lua expression, or starts with none" do
@@ -259,8 +261,10 @@ defmodule MishkaAutomation.PipeKindsTest do
                )
 
       assert {:error, _sentence} = PipeKind.ScriptLoop.apply(%{}, %{"max_visits" => "99"}, %{})
-      assert PipeKind.ScriptLoop.badge(%{"max_visits" => 2}, %{}) == "At most 2 runs"
-      assert PipeKind.read_kind(%{"script" => "true", "max_visits" => 2}, []) == "script_loop"
+      assert unmarked(PipeKind.ScriptLoop.badge(%{"max_visits" => 2}, %{})) == "At most 2 runs"
+
+      assert unmarked(PipeKind.read_kind(%{"script" => "true", "max_visits" => 2}, [])) ==
+               "script_loop"
     end
 
     test "always writes nothing and has no badge" do
@@ -558,13 +562,14 @@ defmodule MishkaAutomation.PipeKindsTest do
     refute "test.on_timeout" in back
 
     assert {:error, _sentence} = Document.convert(graph, "go", "test.while", %{})
-    assert {:ops, _ops, "Made it: While"} = Document.convert(graph, "back", "test.while", %{})
+    assert {:ops, _ops, made} = Document.convert(graph, "back", "test.while", %{})
+    assert unmarked(made) == "Made it: While"
 
     assert {:ops, _ops, "Made it the timeout path"} =
              Document.convert(graph, "go", "test.on_timeout", %{})
 
     labels = Map.new(PipeMenu.entries(), &{&1.key, &1.label})
-    assert labels["pipe_kind:test.on_timeout"] == "Make it the timeout path"
+    assert unmarked(labels["pipe_kind:test.on_timeout"]) == "Make it the timeout path"
     refute Map.has_key?(labels, "pipe_kind:test.while")
     refute Map.has_key?(labels, "pipe_kind:loop")
 

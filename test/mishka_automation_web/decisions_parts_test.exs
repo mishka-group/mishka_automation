@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
     own: true,
     record: %{waiting: 2, answered: 5, expired: 1}
 
+  import MishkaCmsCore.Test.Text
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   test "an answer by someone not named starts its sentence in capitals" do
@@ -28,6 +29,6 @@ defmodule MishkaAutomationWeb.DecisionsPartsTest do
         me: "site-admin"
       )
 
-    assert html =~ "A master approved it just now"
+    assert unmarked(html) =~ "A master approved it just now"
   end
 end

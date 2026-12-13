@@ -102,20 +102,20 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
     end
 
     test "done, it makes v1 live and the stage's words follow the draft", %{ctx: ctx} = setup do
-      assert Publishing.label(ctx) == "Publish v1"
-      assert Publishing.pill(ctx) == "Draft, never published"
+      assert unmarked(Publishing.label(ctx)) == "Publish v1"
+      assert unmarked(Publishing.pill(ctx)) == "Draft, never published"
 
       tried(setup)
 
       assert {:ok, %{said: said}} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
-      assert said =~ "v1 is live"
-      assert Publishing.label(ctx) == "Published"
-      assert Publishing.pill(ctx) == "v1 live"
+      assert unmarked(said) =~ "v1 is live"
+      assert unmarked(Publishing.label(ctx)) == "Published"
+      assert unmarked(Publishing.pill(ctx)) == "v1 live"
 
       change_draft(setup, "Wait longer")
 
-      assert Publishing.label(ctx) == "Publish v2"
-      assert Publishing.pill(ctx) == "v2 draft · v1 live"
+      assert unmarked(Publishing.label(ctx)) == "Publish v2"
+      assert unmarked(Publishing.pill(ctx)) == "v2 draft · v1 live"
     end
 
     test "the stage reads the workflow once: the words, the pill and may share it",
@@ -128,8 +128,8 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
       shared = Map.put(ctx, :stage, Publishing.read(ctx))
       flush_reads(ref)
 
-      assert Live.stage_label(shared) == "Publish v1"
-      assert Publishing.pill(shared) == "Draft, never published"
+      assert unmarked(Live.stage_label(shared)) == "Publish v1"
+      assert unmarked(Publishing.pill(shared)) == "Draft, never published"
       assert Publishing.may_publish?(shared)
 
       refute_received {[:ash, :mishka_automation, :read, :stop], ^ref, _measures,
@@ -144,12 +144,12 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
                )
 
       assert Live.stage_state(ctx) == :changes
-      assert Live.stage_label(ctx) == "Publish v1"
+      assert unmarked(Live.stage_label(ctx)) == "Publish v1"
 
       tried(setup)
       {:ok, _published} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
       assert Live.stage_state(ctx) == :live
-      assert Live.stage_label(ctx) == "v1 is live"
+      assert unmarked(Live.stage_label(ctx)) == "v1 is live"
 
       workflow =
         Ash.get!(MishkaAutomation.Workflow, ctx.id, actor: setup.admin, tenant: setup.site.id)
@@ -296,7 +296,7 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
 
     test "a version and the live one are drawn; another workflow's is not", %{ctx: ctx} = setup do
       assert {:error, said} = Snapshot.snapshot(:live, ctx)
-      assert said =~ "never been published"
+      assert unmarked(said) =~ "never been published"
 
       tried(setup)
       {:ok, _} = Publishing.publish(%{}, %{"note" => "First"}, ctx)
@@ -307,9 +307,11 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
           tenant: setup.site.id
         )
 
-      assert {:ok, graph, "v1"} = Snapshot.snapshot({:version, version.id}, ctx)
+      assert {:ok, graph, label} = Snapshot.snapshot({:version, version.id}, ctx)
+      assert unmarked(label) == "v1"
       assert Enum.map(graph.edges, &{&1.from, &1.to}) == [{"first", "second"}]
-      assert {:ok, _graph, "v1"} = Snapshot.snapshot(:live, ctx)
+      assert {:ok, _graph, label} = Snapshot.snapshot(:live, ctx)
+      assert unmarked(label) == "v1"
 
       assert {:error, _gone} =
                Snapshot.snapshot({:version, version.id}, %{ctx | id: Ash.UUID.generate()})
@@ -389,15 +391,20 @@ defmodule MishkaAutomationWeb.Builder.StageTest do
   end
 
   test "the Level chip names the level the workflow opened with and is tinted by it" do
-    assert Live.level_label(%{session: %{meta: %{level: 1}}}) == "L1 · asks every time"
+    assert unmarked(Live.level_label(%{session: %{meta: %{level: 1}}})) == "L1 · asks every time"
     assert Live.level_tone(%{session: %{meta: %{level: 1}}}) == :ok
     assert Live.level_tone(%{session: %{meta: %{level: 2}}}) == :info
     assert Live.level_tone(%{session: %{meta: %{level: 4}}}) == :warning
     assert Live.level_tone(%{}) == :neutral
-    assert Live.level_title(%{session: %{meta: %{level: 1}}}) == "Level 1 · asks every time"
 
-    assert for(level <- 1..4, do: Live.level_title(%{session: %{meta: %{level: level}}})) ==
-             for(level <- 1..4, do: MishkaAutomationWeb.Design.level_option(level))
+    assert unmarked(Live.level_title(%{session: %{meta: %{level: 1}}})) ==
+             "Level 1 · asks every time"
+
+    assert for(
+             level <- 1..4,
+             do: unmarked(Live.level_title(%{session: %{meta: %{level: level}}}))
+           ) ==
+             for(level <- 1..4, do: unmarked(MishkaAutomationWeb.Design.level_option(level)))
   end
 
   test "the editor opens with one crumb, the project's chip, and the site's for a master",

@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.Workflow.DraftTest do
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   alias MishkaAutomation.Resources.Changes
   alias MishkaAutomation.Workflow.{Definition, Draft}
 
@@ -109,7 +111,10 @@ defmodule MishkaAutomation.Workflow.DraftTest do
     end
 
     test "a group's join is named after its join rule unless it waits for every branch" do
-      join_name = fn attrs -> Enum.find(attrs["steps"], &(&1["type"] == "join"))["name"] end
+      join_name = fn attrs ->
+        Enum.find(attrs["steps"], &(unmarked(&1["type"]) == "join"))["name"]
+      end
+
       counted = %{"join" => "approvals", "count" => 2}
 
       approvals =
@@ -119,8 +124,8 @@ defmodule MishkaAutomation.Workflow.DraftTest do
 
       every = compiled(draft([group("share", "together")], [http("blog", "share")]))
 
-      assert join_name.(approvals) == "Teams: Done when (Enough approvals)"
-      assert join_name.(every) == "Share: all branches finished"
+      assert unmarked(join_name.(approvals)) == "Teams: Done when (Enough approvals)"
+      assert unmarked(join_name.(every)) == "Share: all branches finished"
     end
 
     test "the steps a group or a loop makes say what they are in the builder's words" do
@@ -159,11 +164,11 @@ defmodule MishkaAutomation.Workflow.DraftTest do
         )
 
       named = names.(attrs)
-      assert named["check__together"] == "Check: start the branches at the same time"
-      assert named["check__join"] == "Check: Done when (An expression)"
-      assert named["pages__each"] == "Pages: one run for each item"
-      assert named["pages__join"] == "Pages: all items finished"
-      assert named["pipe__3"] == "Score again (loop back to Check)"
+      assert unmarked(named["check__together"]) == "Check: start the branches at the same time"
+      assert unmarked(named["check__join"]) == "Check: Done when (An expression)"
+      assert unmarked(named["pages__each"]) == "Pages: one run for each item"
+      assert unmarked(named["pages__join"]) == "Pages: all items finished"
+      assert unmarked(named["pipe__3"]) == "Score again (loop back to Check)"
 
       unlabelled = put_in(loop, ["label"], nil)
 
@@ -176,7 +181,7 @@ defmodule MishkaAutomation.Workflow.DraftTest do
           )
         )
 
-      assert names.(forwards)["pipe__1"] == "Pipe 1 (the pipe to Score)"
+      assert unmarked(names.(forwards)["pipe__1"]) == "Pipe 1 (the pipe to Score)"
     end
 
     test "for each is a map over the group's list, its steps in a chain, and a join" do
@@ -274,7 +279,10 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {"approve", "tell", "rejected"} in paths(attrs)
 
       assert %{"max_visits" => 1, "pipe" => 3} =
-               Enum.find(attrs["edges"], &(&1["from"] == "pipe__2" and &1["on"] == "false")),
+               Enum.find(
+                 attrs["edges"],
+                 &(unmarked(&1["from"]) == "pipe__2" and unmarked(&1["on"]) == "false")
+               ),
              "a cap of 2 runs counts the first, so the edge goes back once"
 
       assert {:ok, _definition} = Definition.builder(attrs)
@@ -584,8 +592,8 @@ defmodule MishkaAutomation.Workflow.DraftTest do
 
       assert {:error, [%{pipe: 1} = error]} = result
       refute Map.has_key?(error, :edge)
-      assert error.message =~ "its group's last step, a,"
-      assert error.message =~ "one of: ok"
+      assert unmarked(error.message) =~ "its group's last step, a,"
+      assert unmarked(error.message) =~ "one of: ok"
     end
 
     test "a success path with no outcome says where on comes from" do
@@ -608,10 +616,10 @@ defmodule MishkaAutomation.Workflow.DraftTest do
         assert {:error, [%{group: "share", rule: "unreached"} = error]} = result
         refute Map.has_key?(error, :step)
 
-        assert error.message ==
+        assert unmarked(error.message) ==
                  "Nothing leads to the group Share. Draw a pipe into it from the start group or another group."
 
-        refute error.message =~ "__"
+        refute unmarked(error.message) =~ "__"
       end
     end
 
@@ -628,7 +636,7 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {:error, [%{group: "inner", rule: "unreached"} = error]} =
                Draft.definition(draft(groups, steps))
 
-      assert error.message ==
+      assert unmarked(error.message) ==
                "Nothing leads to the group Inner. It runs inside Wrap, so draw a pipe into Wrap from the start group or another group."
 
       assert {:ok, _definition} =
@@ -850,24 +858,28 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {:error, [error]} = Draft.definition(reading.(met, "steps.a2_step.output"))
 
       assert %{step: "check", group: "a3", rule: "line_read", message: message} = error
-      assert message == "Check reads a2_step, but runs from B1 never pass a2_step."
+      assert unmarked(message) == "Check reads a2_step, but runs from B1 never pass a2_step."
 
       assert {:error, [%{step: "check", message: other}]} =
                Draft.definition(reading.(met, "steps.b1_step.output"))
 
-      assert other =~ "runs from A1 never pass b1_step"
+      assert unmarked(other) =~ "runs from A1 never pass b1_step"
 
       assert {:ok, _built} = Draft.definition(reading.(met, "trigger.start"))
       assert {:ok, _built} = Draft.definition(reading.(met, "steps.a3_step.output"))
 
       one_start = Map.put(met, "triggers", [%{"type" => "manual"}])
-      one_line = %{one_start | "pipes" => Enum.reject(met["pipes"], &(&1["kind"] == "meet"))}
+
+      one_line = %{
+        one_start
+        | "pipes" => Enum.reject(met["pipes"], &(unmarked(&1["kind"]) == "meet"))
+      }
 
       assert {:ok, _built} =
                one_line
                |> Map.update!("groups", &Enum.reject(&1, fn g -> g["key"] in ~w(b1 b2) end))
                |> Map.update!("steps", &Enum.reject(&1, fn s -> s["group"] in ~w(b1 b2) end))
-               |> Map.update!("pipes", &Enum.reject(&1, fn p -> p["from"] == "b1" end))
+               |> Map.update!("pipes", &Enum.reject(&1, fn p -> unmarked(p["from"]) == "b1" end))
                |> reading.("steps.a2_step.output")
                |> Draft.definition()
     end
@@ -892,7 +904,7 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {:error, [error]} = Draft.definition(piped)
       assert %{pipe: 5, rule: "line_read", message: message} = error
       refute Map.has_key?(error, :step)
-      assert message =~ "reads a1_step, but runs from B1 never pass a1_step."
+      assert unmarked(message) =~ "reads a1_step, but runs from B1 never pass a1_step."
 
       each =
         meeting([meet("b2", "a3"), %{"from" => "a3", "to" => "a4"}])
@@ -905,7 +917,7 @@ defmodule MishkaAutomation.Workflow.DraftTest do
       assert {:error, [%{group: "a4", rule: "line_read", message: words}]} =
                Draft.definition(each)
 
-      assert words =~ "runs from B1 never pass a2_step"
+      assert unmarked(words) =~ "runs from B1 never pass a2_step"
     end
 
     test "a plain pipe into another line is still refused, and says what joins it" do

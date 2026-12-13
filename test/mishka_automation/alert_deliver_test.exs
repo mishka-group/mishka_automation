@@ -180,7 +180,7 @@ defmodule MishkaAutomation.AlertDeliverTest do
   test "with no plugin the form offers the bell and a card only, and the drawer names a lost one" do
     assert Alert.deliver_options() == [{"In their bell", "bell"}, {"A decision card", "card"}]
 
-    assert MishkaAutomationWeb.Control.Alerts.ways(%{deliver: ["bell", "slack"]}) ==
+    assert unmarked(MishkaAutomationWeb.Control.Alerts.ways(%{deliver: ["bell", "slack"]})) ==
              "In their bell, slack (Needs a plugin)"
   end
 end

@@ -96,12 +96,12 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert_patch(view, @root <> "?template=watch_site&use=1")
     view |> element("[data-testid=template-use-step-by-step]") |> render_click()
     assert_patch(view, @root <> "?step=1&template=watch_site")
-    assert has_element?(view, "[data-testid=template-card-watch_site]", "In setup →")
-    assert has_element?(view, "[data-testid=template-steps]", "Check the address")
-    assert has_element?(view, "[data-testid=template-steps]", "A person decides")
+    assert has_element?(view, "[data-testid=template-card-watch_site]", words("In setup →"))
+    assert has_element?(view, "[data-testid=template-steps]", words("Check the address"))
+    assert has_element?(view, "[data-testid=template-steps]", words("A person decides"))
 
     view |> element("[data-testid=template-mark-4]") |> render_click()
-    assert render(view) =~ "Finish &quot;Pick&quot; first."
+    assert unmarked(render(view)) =~ "Finish &quot;Pick&quot; first."
 
     view |> element("[data-testid=template-next]") |> render_click()
     assert_patch(view, @root <> "?step=3&template=watch_site")
@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     |> element(form)
     |> render_submit(%{"form" => %{"answers" => %{"address" => "ftp://nope"}}})
 
-    assert render(view) =~ "The address must start with http:// or https://."
+    assert unmarked(render(view)) =~ "The address must start with http:// or https://."
     assert has_element?(view, "[data-testid=template-setup][data-step=\"3\"]")
 
     view
@@ -125,21 +125,21 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     })
 
     assert_patch(view, @root <> "?step=4&template=watch_site")
-    assert has_element?(view, "[data-testid=template-try-check]", "waits")
+    assert has_element?(view, "[data-testid=template-try-check]", words("waits"))
 
     view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
     drain()
 
     assert has_element?(view, "[data-testid=template-try-worked]")
     assert has_element?(view, "[data-testid=template-try-check][data-status=done]")
-    assert has_element?(view, "[data-testid=template-try-tell]", "not needed this time")
+    assert has_element?(view, "[data-testid=template-try-tell]", words("not needed this time"))
 
     view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
 
     [workflow] = MishkaAutomation.list_workflows!(actor: ctx.admin, tenant: ctx.site.id)
     {path, flash} = assert_redirect(view)
     assert path == MishkaAutomationWeb.Routes.builder_path(workflow.id)
-    assert flash["info"] =~ "was created as a draft from the template."
+    assert unmarked(flash["info"]) =~ "was created as a draft from the template."
     assert workflow.level == 1
     refute workflow.template_try
 
@@ -263,7 +263,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-step-pick] [data-testid=template-cost]",
-             "Usual cost: About $0.02 a run"
+             words("Usual cost: About $0.02 a run")
            )
 
     {view, _html} = open(ctx, "?template=test_ext.ping&use=1")
@@ -271,7 +271,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-use-window] [data-testid=template-cost]",
-             "Usual cost: About $0.02 a run"
+             words("Usual cost: About $0.02 a run")
            )
 
     {view, _html} = open(ctx, "?template=watch_site")
@@ -279,7 +279,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-step-pick] [data-testid=template-cost]",
-             "Usual cost: no model cost, it has no AI step"
+             words("Usual cost: no model cost, it has no AI step")
            )
 
     {view, _html} = open(ctx, "?template=watch_site&use=1")
@@ -287,7 +287,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-use-window] [data-testid=template-cost]",
-             "Usual cost: no model cost, it has no AI step"
+             words("Usual cost: no model cost, it has no AI step")
            )
   end
 
@@ -368,7 +368,12 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     test "the Use window warns about the connection answered, and about none when it is made",
          ctx do
       {view, _html} = open(ctx, "?template=#{ctx.key}&use=1")
-      assert has_element?(view, "[data-testid=template-use-need]", "Home API is not connected")
+
+      assert has_element?(
+               view,
+               "[data-testid=template-use-need]",
+               words("Home API is not connected")
+             )
 
       form = "[data-testid=template-use-window] form[phx-submit=save]"
 
@@ -392,8 +397,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
         }
       })
 
-      assert has_element?(view, "[data-testid=template-use-need]", "Other API is not connected")
-      refute render(view) =~ "Home API is not connected"
+      assert has_element?(
+               view,
+               "[data-testid=template-use-need]",
+               words("Other API is not connected")
+             )
+
+      refute unmarked(render(view)) =~ "Home API is not connected"
     end
   end
 
@@ -477,14 +487,14 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
       html = save(view)
 
-      assert html =~ "The service is connected. The check passed."
+      assert unmarked(html) =~ "The service is connected. The check passed."
       refute has_element?(view, "#template-connect-window")
       assert has_element?(view, "[data-testid=template-need-connected]")
 
       assert [%{name: name}] =
                MishkaAutomation.list_connections!(actor: ctx.admin, tenant: ctx.site.id)
 
-      assert to_string(name) == "The service"
+      assert unmarked(to_string(name)) == "The service"
     end
   end
 
@@ -682,14 +692,14 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       assert has_element?(view, "[data-testid=template-site-picker] [role=combobox]")
 
       view |> element("[data-testid=template-next]") |> render_click()
-      assert render(view) =~ "Pick the site to set it up on first."
+      assert unmarked(render(view)) =~ "Pick the site to set it up on first."
       assert has_element?(view, "[data-testid=template-setup][data-step=\"1\"]")
 
       pick_site(view, "template-site-form", ctx.shop)
       assert_patch(view, @root <> "?site=#{ctx.shop.id}&step=1&template=step.http")
 
       view |> element("[data-testid=template-next]") |> render_click()
-      assert has_element?(view, "[data-testid=template-site]", "On shop")
+      assert has_element?(view, "[data-testid=template-site]", words("On shop"))
       view |> element("[data-testid=template-next]") |> render_click()
 
       view
@@ -700,7 +710,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
       assert [workflow] = made(ctx, ctx.shop)
       assert [] = made(ctx, ctx.site)
-      assert workflow.template_key == "step.http"
+      assert unmarked(workflow.template_key) == "step.http"
       assert {path, _flash} = assert_redirect(view)
       assert path == MishkaAutomationWeb.Routes.builder_path(workflow.id)
     end
@@ -758,7 +768,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
              )
 
       assert has_element?(view, ~s(#{form} [name="form[project_id]"]))
-      assert render(view) =~ "More options"
+      assert unmarked(render(view)) =~ "More options"
       assert has_element?(view, ~s(#{form} [name="form[more][timezone]"]))
       assert has_element?(view, ~s(#{form} [name="form[answers][how_often]"]))
 
@@ -791,16 +801,16 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       assert has_element?(
                view,
                "[data-testid=template-try-check] [data-testid=template-try-detail]",
-               "Status 200 in"
+               words("Status 200 in")
              )
 
-      assert has_element?(view, "[data-testid=template-next-start]", "(Etc/UTC)")
+      assert has_element?(view, "[data-testid=template-next-start]", words("(Etc/UTC)"))
       assert has_element?(view, "[data-testid=template-try-run]")
 
       view |> element("[data-testid=template-next]", "Create the workflow") |> render_click()
 
       [workflow] = MishkaAutomation.list_workflows!(actor: admin, tenant: ctx.site.id)
-      assert workflow.name == "Shop watch"
+      assert unmarked(workflow.name) == "Shop watch"
       assert workflow.project_id == other.id
       assert [%{"settings" => %{"cron" => "0 * * * *"}}] = workflow.draft["triggers"]
 
@@ -872,10 +882,14 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
       assert has_element?(
                view,
                "[data-testid=template-describe]",
-               "Every 15 minutes it checks https://example.com"
+               words("Every 15 minutes it checks https://example.com")
              )
 
-      assert has_element?(view, "[data-testid=template-cost]", "no model cost, it has no AI step")
+      assert has_element?(
+               view,
+               "[data-testid=template-cost]",
+               words("no model cost, it has no AI step")
+             )
     end
   end
 
@@ -891,7 +905,7 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
 
     view |> element("[data-testid=template-next]", "Run it once in the sandbox") |> render_click()
     drain()
-    assert has_element?(view, "[data-testid=template-try-tell]", "not needed this time")
+    assert has_element?(view, "[data-testid=template-try-tell]", words("not needed this time"))
 
     view |> element("[data-testid=template-try-not-well]") |> render_click()
     drain()
@@ -899,13 +913,13 @@ defmodule MishkaAutomationWeb.TemplatesPageTest do
     assert has_element?(
              view,
              "[data-testid=template-try-check] [data-testid=template-try-detail]",
-             "Answered by its stand-in: unhealthy."
+             words("Answered by its stand-in: unhealthy.")
            )
 
     assert has_element?(
              view,
              "[data-testid=template-try-tell] [data-testid=template-try-detail]",
-             "It would ask role:editor."
+             words("It would ask role:editor.")
            )
 
     assert has_element?(view, "[data-testid=template-try-not-well-done]")

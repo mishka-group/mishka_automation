@@ -147,7 +147,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
 
     assert run.state == :failed
     refute_received {:request_left, _path, _key}
-    assert run.error =~ "may be sent only to 93.184.215.14"
+    assert unmarked(run.error) =~ "may be sent only to 93.184.215.14"
   end
 
   @tag :capture_log
@@ -156,7 +156,7 @@ defmodule MishkaAutomation.Engine.ConnectionSecretsTest do
     run = start!(ctx, workflow!(ctx, "/stock"))
 
     assert run.state == :failed
-    assert run.error =~ ~s("Warehouse API" is paused)
+    assert unmarked(run.error) =~ ~s("Warehouse API" is paused)
     refute_received {:request_left, _path, _key}
 
     MishkaAutomation.update_connection!(paused, %{paused: false}, ctx.opts)

@@ -82,25 +82,25 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     rows = seed!(ctx.site)
     view = open(ctx.reader, @path <> "?level=debug&source=receipt")
 
-    assert text(view, "[data-testid=control-source-receipt] [data-role=count]") == "5"
+    assert unmarked(text(view, "[data-testid=control-source-receipt] [data-role=count]")) == "5"
     assert receipts(view) == rows |> Enum.reverse() |> Enum.map(& &1.receipt_id)
 
     levels = Map.new(Enum.zip(receipts(view), all(view, "[data-source=receipt]", "data-level")))
     [verified, _archive, partial, failed, _install] = rows
-    assert levels[verified.receipt_id] == "info"
-    assert levels[partial.receipt_id] == "warn"
-    assert levels[failed.receipt_id] == "error"
+    assert unmarked(levels[verified.receipt_id]) == "info"
+    assert unmarked(levels[partial.receipt_id]) == "warn"
+    assert unmarked(levels[failed.receipt_id]) == "error"
 
     assert has_element?(
              view,
              "[data-receipt=#{failed.receipt_id}]",
-             "shop:order:refund failed at Read back from the database"
+             words("shop:order:refund failed at Read back from the database")
            )
 
     assert has_element?(
              view,
              "[data-receipt=#{partial.receipt_id}]",
-             "document:page:publish partly verified: Seen by a page"
+             words("document:page:publish partly verified: Seen by a page")
            )
   end
 
@@ -115,7 +115,7 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert_patch(view, @path <> "?level=debug&receipt=#{failed.receipt_id}&source=receipt")
     render_async(view)
 
-    assert has_element?(view, "[data-testid=control-receipt-pill]", "Failed")
+    assert has_element?(view, "[data-testid=control-receipt-pill]", words("Failed"))
 
     assert all(view, "[data-testid=control-receipt-stage]", "data-status") == [
              "verified",
@@ -127,13 +127,13 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert has_element?(
              view,
              "[data-testid=control-receipt-timeline] [data-role=layer]",
-             "Database"
+             words("Database")
            )
 
-    assert has_element?(view, "[data-role=expected]", "published")
-    assert has_element?(view, "[data-role=observed]", "draft")
-    assert has_element?(view, "[data-testid=control-receipt-chips]", "1 of 2 verified")
-    assert has_element?(view, "[data-testid=control-receipt-subject]", failed.subject_id)
+    assert has_element?(view, "[data-role=expected]", words("published"))
+    assert has_element?(view, "[data-role=observed]", words("draft"))
+    assert has_element?(view, "[data-testid=control-receipt-chips]", words("1 of 2 verified"))
+    assert has_element?(view, "[data-testid=control-receipt-subject]", words(failed.subject_id))
 
     view = open(ctx.reader, @path <> "?level=debug&receipt=#{partial.receipt_id}&source=receipt")
 
@@ -146,11 +146,11 @@ defmodule MishkaAutomationWeb.ControlReceiptsTest do
     assert has_element?(
              view,
              "[data-stopped=true] [data-role=reason]",
-             "still waiting for its evidence"
+             words("still waiting for its evidence")
            )
 
-    assert has_element?(view, "[data-stopped=true] [data-role=name]", "Seen by a page")
-    assert has_element?(view, "[data-testid=control-receipt-pill]", "Partly verified")
+    assert has_element?(view, "[data-stopped=true] [data-role=name]", words("Seen by a page"))
+    assert has_element?(view, "[data-testid=control-receipt-pill]", words("Partly verified"))
   end
 
   test "Show its stages keeps an open trace open; Only its events looks pressed while on", ctx do

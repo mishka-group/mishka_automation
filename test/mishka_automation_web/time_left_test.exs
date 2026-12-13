@@ -10,6 +10,8 @@ defmodule MishkaAutomationWeb.TimeLeftTest do
   """
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomationWeb.Decisions.Parts
@@ -31,14 +33,14 @@ defmodule MishkaAutomationWeb.TimeLeftTest do
     html = draw(id: "t", until: until)
 
     assert html |> LazyHTML.text() |> String.trim() == Parts.left(until)
-    assert html |> LazyHTML.text() |> String.trim() == "10 min"
-    assert attribute(html, "phx-hook") == "Countdown"
-    assert attribute(html, "phx-update") == "ignore"
+    assert unmarked(html |> LazyHTML.text() |> String.trim()) == "10 min"
+    assert unmarked(attribute(html, "phx-hook")) == "Countdown"
+    assert unmarked(attribute(html, "phx-update")) == "ignore"
     assert {:ok, ends, 0} = DateTime.from_iso8601(attribute(html, "datetime"))
     assert DateTime.diff(until, ends, :millisecond) == 0
-    assert attribute(html, "data-seconds") == "%{s} s"
-    assert attribute(html, "data-minutes") == "%{m} min"
-    assert attribute(html, "data-hours") == "%{h} h %{m} min"
+    assert unmarked(attribute(html, "data-seconds")) == "%{s} s"
+    assert unmarked(attribute(html, "data-minutes")) == "%{m} min"
+    assert unmarked(attribute(html, "data-hours")) == "%{h} h %{m} min"
     assert attribute(html, "data-days") == nil
     assert html |> LazyHTML.query("script") |> Enum.empty?()
   end
@@ -47,11 +49,11 @@ defmodule MishkaAutomationWeb.TimeLeftTest do
     far = DateTime.add(DateTime.utc_now(), 4 * 86_400 + 60)
     html = draw(id: "t", until: far)
 
-    assert html |> LazyHTML.text() |> String.trim() == "4 days"
-    assert attribute(html, "data-within") == "259200"
+    assert unmarked(html |> LazyHTML.text() |> String.trim()) == "4 days"
+    assert unmarked(attribute(html, "data-within")) == "259200"
 
     near = draw(id: "t", until: DateTime.add(DateTime.utc_now(), 50 * 3600 + 30 * 60 + 30))
-    assert near |> LazyHTML.text() |> String.trim() == "50 h 30 min"
+    assert unmarked(near |> LazyHTML.text() |> String.trim()) == "50 h 30 min"
   end
 
   test "sits in its sentence, and carries data-warning only under warn" do
@@ -59,9 +61,9 @@ defmodule MishkaAutomationWeb.TimeLeftTest do
     later = DateTime.add(DateTime.utc_now(), 7200)
     html = draw(id: "t", until: soon, text: "Soonest: %{left} left", warn: 3600)
 
-    assert html |> LazyHTML.text() |> String.trim() == "Soonest: 10 min left"
-    assert html |> LazyHTML.query("#t") |> LazyHTML.text() == "10 min"
-    assert attribute(html, "data-warn") == "3600"
+    assert unmarked(html |> LazyHTML.text() |> String.trim()) == "Soonest: 10 min left"
+    assert unmarked(html |> LazyHTML.query("#t") |> LazyHTML.text()) == "10 min"
+    assert unmarked(attribute(html, "data-warn")) == "3600"
     assert html |> LazyHTML.query("#t[data-warning]") |> Enum.count() == 1
 
     assert draw(id: "t", until: later, warn: 3600)
@@ -73,9 +75,12 @@ defmodule MishkaAutomationWeb.TimeLeftTest do
     now = ~U[2026-12-07 10:00:00Z]
     at = &DateTime.add(now, &1)
 
-    assert Enum.map([0, 59, 60, 119, 3599, 3600, 86_400 + 61, 259_199], &Parts.left(at.(&1), now)) ==
+    assert Enum.map(
+             [0, 59, 60, 119, 3599, 3600, 86_400 + 61, 259_199],
+             &unmarked(Parts.left(at.(&1), now))
+           ) ==
              ["0 s", "59 s", "1 min", "1 min", "59 min", "1 h 0 min", "24 h 1 min", "71 h 59 min"]
 
-    assert Parts.left(at.(259_200), now) == "3 days"
+    assert unmarked(Parts.left(at.(259_200), now)) == "3 days"
   end
 end

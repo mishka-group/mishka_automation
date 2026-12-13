@@ -95,13 +95,18 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
   test "a master compares the version before the newest with the newest, by name",
        %{conn: conn, workflow: workflow} do
     view = open_versions(conn, workflow)
-    assert has_element?(view, "[data-testid=builder-versions-compare]", "Compare two versions")
+
+    assert has_element?(
+             view,
+             "[data-testid=builder-versions-compare]",
+             words("Compare two versions")
+           )
 
     compared = compare(view)
-    assert compared =~ "From v1 to v2"
-    assert compared =~ "Adds 1 step: Rest"
-    assert compared =~ "Changes 1 step: Wait"
-    refute compared =~ "Removes"
+    assert unmarked(compared) =~ "From v1 to v2"
+    assert unmarked(compared) =~ "Adds 1 step: Rest"
+    assert unmarked(compared) =~ "Changes 1 step: Wait"
+    refute unmarked(compared) =~ "Removes"
   end
 
   test "a roll back from the tab moves the draft's stamp, and the open builder takes it and saves after",
@@ -140,13 +145,13 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     [newest, oldest] = versions_of(workflow, admin, site)
 
     pick(view, "older", newest, "v2 · Two")
-    assert compare(view) =~ "v2 and v2 are the same."
+    assert unmarked(compare(view)) =~ "v2 and v2 are the same."
 
     assert picked(view, "older") == newest
     assert picked(view, "newer") == newest
 
     pick(view, "older", oldest, "v1 · One")
-    assert compare(view) =~ "From v1 to v2"
+    assert unmarked(compare(view)) =~ "From v1 to v2"
     assert picked(view, "older") == oldest
     assert picked(view, "newer") == newest
   end
@@ -164,9 +169,15 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     pick(view, "newer", oldest, "v1 · One")
     compared = compare(view)
 
-    assert compared =~ "From v2 to v1"
-    assert compared =~ "Removes 1 step: Rest"
-    assert has_element?(view, "[data-testid=builder-versions-backwards]", "v2 is newer than v1")
+    assert unmarked(compared) =~ "From v2 to v1"
+    assert unmarked(compared) =~ "Removes 1 step: Rest"
+
+    assert has_element?(
+             view,
+             "[data-testid=builder-versions-backwards]",
+             words("v2 is newer than v1")
+           )
+
     assert picked(view, "older") == newest
     assert picked(view, "newer") == oldest
 
@@ -199,7 +210,7 @@ defmodule MishkaAutomationWeb.Builder.CompareVersionsTest do
     conn = log_in(build_conn_for_host(), admin)
     view = open_versions(conn, workflow)
 
-    assert compare(view) =~ "Adds 1 step: Rest"
+    assert unmarked(compare(view)) =~ "Adds 1 step: Rest"
 
     [newest | _older] = versions_of(workflow, admin, site)
 

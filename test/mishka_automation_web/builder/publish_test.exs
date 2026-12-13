@@ -94,9 +94,9 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
 
   test "the publish window says what a publish does and whether a run is in flight", ctx do
     html = publish_window(ctx)
-    assert html =~ "Publish v1"
-    assert html =~ "No run is in flight. New runs use v1 at once."
-    assert html =~ "never edited after it is published"
+    assert unmarked(html) =~ "Publish v1"
+    assert unmarked(html) =~ "No run is in flight. New runs use v1 at once."
+    assert unmarked(html) =~ "never edited after it is published"
 
     tried(ctx)
 
@@ -111,13 +111,15 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
       tenant: ctx.site.id
     )
 
-    assert publish_window(ctx) =~ "One run is in flight. It finishes on v1. New runs use v2."
+    assert unmarked(publish_window(ctx)) =~
+             "One run is in flight. It finishes on v1. New runs use v2."
   end
 
   test "the in-flight line counts the runs that finish on the live version" do
-    assert FormWindow.Publish.flight(0, %{live: nil, next: 1}) =~ "New runs use v1 at once"
+    assert unmarked(FormWindow.Publish.flight(0, %{live: nil, next: 1})) =~
+             "New runs use v1 at once"
 
-    assert FormWindow.Publish.flight(3, %{live: 2, next: 3}) ==
+    assert unmarked(FormWindow.Publish.flight(3, %{live: 2, next: 3})) ==
              "3 runs are in flight. They finish on v2. New runs use v3."
   end
 
@@ -125,8 +127,8 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
     test "a first publish lists every step as new", ctx do
       html = publish_window(ctx)
 
-      assert html =~ "Nothing is live yet"
-      assert html =~ "Adds 1 step: Wait"
+      assert unmarked(html) =~ "Nothing is live yet"
+      assert unmarked(html) =~ "Adds 1 step: Wait"
     end
 
     test "after a publish it lists what changed since the live version, by name", ctx do
@@ -147,10 +149,10 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
       {:ok, _workflow} = MishkaAutomation.save_draft(workflow, draft, opts)
 
       html = publish_window(ctx)
-      assert html =~ "Since v1"
-      assert html =~ "Adds 1 step: Rest"
-      assert html =~ "Changes 1 step: Wait"
-      refute html =~ "Removes"
+      assert unmarked(html) =~ "Since v1"
+      assert unmarked(html) =~ "Adds 1 step: Rest"
+      assert unmarked(html) =~ "Changes 1 step: Wait"
+      refute unmarked(html) =~ "Removes"
     end
 
     test "with nothing changed since the live version it says so", ctx do
@@ -162,7 +164,7 @@ defmodule MishkaAutomationWeb.Builder.PublishTest do
           tenant: ctx.site.id
         )
 
-      assert publish_window(ctx) =~ "The draft is the same as v1."
+      assert unmarked(publish_window(ctx)) =~ "The draft is the same as v1."
     end
 
     test "the Audit's warnings are listed, and none when there are none", ctx do

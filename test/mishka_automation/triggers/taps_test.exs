@@ -160,8 +160,10 @@ defmodule MishkaAutomation.Triggers.TapsTest do
     test "a resource offers created, changed and removed any way, before its one-action events" do
       site = create_site!()
 
-      [{_group, choices}] =
-        Enum.filter(Events.options(site.id), &(elem(&1, 0) == "Cms Core · Media"))
+      [{_group, marked}] =
+        Enum.filter(Events.options(site.id), &(unmarked(elem(&1, 0)) == "Cms Core · Media"))
+
+      choices = Enum.map(marked, fn {label, key} -> {unmarked(label), key} end)
 
       keys = Enum.map(choices, &elem(&1, 1))
 
@@ -397,7 +399,7 @@ defmodule MishkaAutomation.Triggers.TapsTest do
       assert [%{step: "check", message: message}] =
                ruled(draft(@media, "input.nonsense"), "input_field")
 
-      assert message =~ "input.nonsense"
+      assert unmarked(message) =~ "input.nonsense"
       assert [] = ruled(draft(@media, "input.name"), "input_field")
       assert [] = ruled(draft("probe_shop:order:paid", "input.order.anything"), "input_field")
     end

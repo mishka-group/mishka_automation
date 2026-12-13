@@ -156,16 +156,18 @@ defmodule MishkaAutomationWeb.Builder.WorkflowKindTest do
 
     for own <- [86_400, 0] do
       html = rail.(own)
-      assert text.(html, "workflow-rail-limit") == "1 hour"
-      assert text.(html, "workflow-rail-limit-note") =~ note
+      assert unmarked(text.(html, "workflow-rail-limit")) == "1 hour"
+      assert unmarked(text.(html, "workflow-rail-limit-note")) =~ note
     end
 
     html = rail.(600)
-    assert text.(html, "workflow-rail-limit") == "600 seconds"
-    refute text.(html, "workflow-rail-limit-note") =~ "Your site stops runs"
+    assert unmarked(text.(html, "workflow-rail-limit")) == "600 seconds"
+    refute unmarked(text.(html, "workflow-rail-limit-note")) =~ "Your site stops runs"
 
     html = rail.(nil)
-    assert text.(html, "workflow-rail-limit") == "1 hour"
-    assert text.(html, "workflow-rail-limit-note") =~ "limit. Give this workflow its own"
+    assert unmarked(text.(html, "workflow-rail-limit")) == "1 hour"
+
+    assert unmarked(text.(html, "workflow-rail-limit-note")) =~
+             "limit. Give this workflow its own"
   end
 end

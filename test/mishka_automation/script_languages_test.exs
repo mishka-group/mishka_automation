@@ -126,14 +126,14 @@ defmodule MishkaAutomation.ScriptLanguagesTest do
     written = ScriptWriter.scripts(draft)
     assert written == %{{:step, "c"} => {"test.echo", "yes"}}
 
-    assert ScriptWriter.refused(written, %{}, @echo_writer, %{}, site_id) ==
+    assert unmarked(ScriptWriter.refused(written, %{}, @echo_writer, %{}, site_id)) ==
              "Echo is not on for this site: a master turns it on."
 
     turn_on(site_id)
 
     assert ScriptWriter.refused(written, %{}, @echo_writer, %{}, site_id) == nil
 
-    assert ScriptWriter.refused(written, %{}, @lua_writer, %{}, site_id) ==
+    assert unmarked(ScriptWriter.refused(written, %{}, @lua_writer, %{}, site_id)) ==
              "Writing or changing Echo code needs the permission admin:dashboard:automation:script_echo."
 
     # The same text moved from Lua to Echo is a write.
@@ -145,7 +145,7 @@ defmodule MishkaAutomation.ScriptLanguagesTest do
 
     unknown = %{{:step, "c"} => {"test.gone", "yes"}}
 
-    assert ScriptWriter.refused(unknown, %{}, @echo_writer, %{}, site_id) ==
+    assert unmarked(ScriptWriter.refused(unknown, %{}, @echo_writer, %{}, site_id)) ==
              "No script language test.gone is installed."
   end
 
@@ -296,8 +296,11 @@ defmodule MishkaAutomation.ScriptLanguagesTest do
 
       assert [off, on] = script_lines()
       assert on.user_id == master.id
-      assert on.message == "Echo: one site may write it (was 0). Put on: #{site.name}."
-      assert off.message == "Echo: 0 sites may write it (was 1). Taken off: #{site.name}."
+      assert unmarked(on.message) == "Echo: one site may write it (was 0). Put on: #{site.name}."
+
+      assert unmarked(off.message) ==
+               "Echo: 0 sites may write it (was 1). Taken off: #{site.name}."
+
       assert on.link == MishkaAutomationWeb.Routes.settings_path("scripts")
 
       assert script_lines(%{site_id: site.id}) == []

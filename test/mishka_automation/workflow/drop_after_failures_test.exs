@@ -83,11 +83,11 @@ defmodule MishkaAutomation.Workflow.DropAfterFailuresTest do
 
     dropped = ran!(ctx, workflow, "r")
     assert dropped.level == 2
-    assert dropped.level_reason == "By itself: 3 runs in a row failed."
+    assert unmarked(dropped.level_reason) == "By itself: 3 runs in a row failed."
 
     assert [entry] = drops(ctx, workflow)
     assert {entry.from, entry.level, entry.by_id} == {3, 2, nil}
-    assert entry.reason == "By itself: 3 runs in a row failed."
+    assert unmarked(entry.reason) == "By itself: 3 runs in a row failed."
 
     workflow_id = workflow.id
 

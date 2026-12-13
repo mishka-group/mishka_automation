@@ -53,7 +53,7 @@ defmodule MishkaAutomation.ElixirScriptTest do
     refute ScriptLanguages.on?(ElixirScript, site_id)
     assert ScriptLanguages.offered(site_id, @elixir_writer) == [{"Lua", "lua"}]
 
-    assert ScriptWriter.refused(written, %{}, @elixir_writer, %{}, site_id) ==
+    assert unmarked(ScriptWriter.refused(written, %{}, @elixir_writer, %{}, site_id)) ==
              "Elixir is not on for this site: a master turns it on."
 
     assert {:error, %{message: "Elixir is not on for this site: a master turns it on."}} =
@@ -67,7 +67,7 @@ defmodule MishkaAutomation.ElixirScriptTest do
     assert ScriptLanguages.offered(site_id, @lua_writer) == [{"Lua", "lua"}]
     assert ScriptWriter.refused(written, %{}, @elixir_writer, %{}, site_id) == nil
 
-    assert ScriptWriter.refused(written, %{}, @lua_writer, %{}, site_id) ==
+    assert unmarked(ScriptWriter.refused(written, %{}, @lua_writer, %{}, site_id)) ==
              "Writing or changing Elixir code needs the permission admin:dashboard:automation:script_elixir."
 
     assert {:ok, %{outcome: "true"}} =
@@ -82,7 +82,7 @@ defmodule MishkaAutomation.ElixirScriptTest do
     end
 
     test "the step budget", %{site_id: site_id, ref: ref} do
-      assert {:error, %{message: "It took more than 1000 steps and was stopped."}} =
+      assert {:error, %{message: "It took more than 1,000 steps and was stopped."}} =
                condition("Enum.map(1..2000, fn x -> x end) == []", site_id)
 
       assert_received {@failed, ^ref, %{duration: _},

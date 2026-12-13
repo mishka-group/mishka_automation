@@ -5,6 +5,8 @@
 defmodule MishkaAutomationWeb.Builder.LibraryTest do
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   import Phoenix.LiveViewTest, only: [render_component: 2]
 
   alias MishkaAutomation.Plugins
@@ -129,7 +131,7 @@ defmodule MishkaAutomationWeb.Builder.LibraryTest do
 
     inner = badge.(container: %{group | parent: "main"}, inside: "New group 2")
 
-    assert LazyHTML.attribute(inner, "title") == [
+    assert Enum.map(LazyHTML.attribute(inner, "title"), &unmarked/1) == [
              "Runs its steps at the same time and waits for them. Runs as one step of New group 2."
            ]
   end

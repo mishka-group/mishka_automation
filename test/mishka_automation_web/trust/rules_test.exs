@@ -76,9 +76,12 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
     {{:ok, month}, tables} = queries(fn -> Rules.month(ctx.admin, since(ctx)) end)
 
     assert length(tables) == 2
-    assert month.kinds["outside"] == "3 calls this month, 1 asked a person first, 1 refused"
-    assert month.kinds["undo"] == "1 call this month, none asked a person"
-    assert month.kinds["read"] == "No calls this month yet"
+
+    assert unmarked(month.kinds["outside"]) ==
+             "3 calls this month, 1 asked a person first, 1 refused"
+
+    assert unmarked(month.kinds["undo"]) == "1 call this month, none asked a person"
+    assert unmarked(month.kinds["read"]) == "No calls this month yet"
     assert month.numbers["outside"] == %{calls: 3, asked: 1, refused: 1}
     assert month.numbers["read"] == %{calls: 0, asked: 0, refused: 0}
 
@@ -87,11 +90,11 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
     master = create_user_with_permissions!(["*"])
 
     assert {:ok, %{kinds: %{"outside" => own}}} = Rules.month(ctx.admin, since(ctx))
-    assert own =~ "3 calls this month"
+    assert unmarked(own) =~ "3 calls this month"
     assert {:ok, %{kinds: %{"outside" => theirs}}} = Rules.month(other.admin, since(other))
-    assert theirs =~ "2 calls this month"
+    assert unmarked(theirs) =~ "2 calls this month"
     assert {:ok, %{kinds: %{"outside" => every}}} = Rules.month(master, since(ctx))
-    assert every =~ "5 calls this month"
+    assert unmarked(every) =~ "5 calls this month"
   end
 
   defp card!(ctx, run, class) do
@@ -175,11 +178,17 @@ defmodule MishkaAutomationWeb.Trust.RulesTest do
 
   test "Add a rule offers every installed step type, then every tool" do
     options = Rules.block_options()
-    {types, tools} = Enum.split_with(options, fn {label, _value} -> label =~ "Step type: " end)
 
-    assert {"Step type: http", "http"} in types
+    {types, tools} =
+      Enum.split_with(options, fn {label, _value} -> unmarked(label) =~ "Step type: " end)
+
+    assert {"Step type: http", "http"} in Enum.map(types, fn {l, v} -> {unmarked(l), v} end)
     assert tools != []
-    assert Enum.all?(tools, fn {label, _value} -> String.starts_with?(label, "Tool: ") end)
+
+    assert Enum.all?(tools, fn {label, _value} ->
+             String.starts_with?(unmarked(label), "Tool: ")
+           end)
+
     assert Enum.take(options, length(types)) == types
   end
 end

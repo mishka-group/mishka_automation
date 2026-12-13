@@ -121,11 +121,11 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     choose(view, loop.id)
     before = length(session(workflow).past)
 
-    refute setup_form(view) =~ "Failure path"
+    refute unmarked(setup_form(view)) =~ "Failure path"
     pick(view, %{"kind" => "loop", "max_visits" => "3", "at_cap" => "pipe", "name" => "Redo"})
 
     assert edge(workflow, "call", "pause").max_visits == 3
-    assert edge(workflow, "call", "pause").label == "Redo, at most 3 runs"
+    assert unmarked(edge(workflow, "call", "pause").label) == "Redo, at most 3 runs"
 
     view |> element("[data-testid=pipe-rail-remove]") |> render_click()
 
@@ -226,8 +226,8 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id, group: "call"))
     line = view |> element("#group-pipe-#{loop.id}") |> render()
 
-    assert line =~ "while: round &lt; 3"
-    refute line =~ "no condition"
+    assert unmarked(line) =~ "while: round &lt; 3"
+    refute unmarked(line) =~ "no condition"
   end
 
   test "a pipe is made the failure path, the success path and always, one undo step each", %{
@@ -502,14 +502,14 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
     end
 
     test "a line that is not a rule, or reads what is not there, is a sentence" do
-      assert {:error, "There is no step \"gone\" in this workflow."} =
-               PipeRule.read(~s(steps.gone.output == "1"), ["fetch"])
+      assert {:error, gone} = PipeRule.read(~s(steps.gone.output == "1"), ["fetch"])
+      assert unmarked(gone) == "There is no step \"gone\" in this workflow."
 
       assert {:error, sentence} = PipeRule.read("fetch is fine", ["fetch"])
-      assert sentence =~ "Write it as"
+      assert unmarked(sentence) =~ "Write it as"
       assert {:error, _} = PipeRule.read(~s(other.x == "1"), ["fetch"])
       assert {:error, trigger} = PipeRule.read(~s(trigger.title == "1"), ["fetch"])
-      assert trigger =~ "input"
+      assert unmarked(trigger) =~ "input"
       assert {:ok, _} = PipeRule.read(~s(input.title == "1"), ["fetch"])
     end
 
@@ -519,7 +519,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       choose(view, plain.id)
       before = length(session(workflow).past)
 
-      assert view |> element("[data-testid=pipe-rule]") |> render() =~
+      assert unmarked(view |> element("[data-testid=pipe-rule]") |> render()) =~
                "trigger.start is the start a run began at: trigger for Pause."
 
       for line <- [~s(steps.wait.output.done == "y"), ~s(steps.wait.output.done == "yes")] do
@@ -534,7 +534,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
                session(workflow).document
                |> MishkaAutomationWeb.Builder.Document.to_draft()
                |> Map.fetch!("pipes")
-               |> Enum.find(&(&1["from"] == "pause"))
+               |> Enum.find(&(unmarked(&1["from"]) == "pause"))
     end
 
     test "typed in the Pipe tab, a rule naming a missing step is refused and a valid one saved",
@@ -553,7 +553,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
       })
       |> render_change()
 
-      assert render(view) =~ "There is no step &quot;gone&quot; in this workflow."
+      assert unmarked(render(view)) =~ "There is no step &quot;gone&quot; in this workflow."
       assert edge(workflow, "pause", "call").data["condition"] == nil
 
       view
@@ -566,7 +566,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
         session(workflow).document
         |> MishkaAutomationWeb.Builder.Document.to_draft()
         |> Map.fetch!("pipes")
-        |> Enum.find(&(&1["from"] == "pause"))
+        |> Enum.find(&(unmarked(&1["from"]) == "pause"))
 
       assert %{"value" => "steps.wait.output.done", "is" => "eq", "compared_with" => "yes"} =
                pipe["condition"]
@@ -575,7 +575,7 @@ defmodule MishkaAutomationWeb.Builder.PipeRailTest do
 
       saved = edge(workflow, "pause", "call")
       assert {saved.tone, saved.data["kind"]} == {:ok, "condition"}
-      assert saved.label =~ "steps.wait.output.done"
+      assert unmarked(saved.label) =~ "steps.wait.output.done"
 
       view
       |> form("#pipe-rule-#{plain.id}-form", %{"form" => %{"rule" => ""}})

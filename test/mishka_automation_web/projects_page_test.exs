@@ -157,8 +157,8 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> form("[id^=project-form] form")
     |> render_submit(%{"form" => %{"name" => "Posts"}})
 
-    assert has_element?(view, "#gervaz-toasts", ~s("Posts" was saved.))
-    assert Ash.get!(Project, ctx.project.id, opts(ctx)).name == "Posts"
+    assert has_element?(view, "#gervaz-toasts", words(~s("Posts" was saved.)))
+    assert unmarked(Ash.get!(Project, ctx.project.id, opts(ctx)).name) == "Posts"
   end
 
   defp pick_people(view, people) do
@@ -186,15 +186,15 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     assert has_element?(
              view,
              "[data-testid=project-member]",
-             MishkaAutomation.People.display(ctx.admin.email)
+             words(MishkaAutomation.People.display(ctx.admin.email))
            )
 
     view
     |> element("[id^=multi-select-project-people-form][id$=-user_ids]")
     |> render_hook("relation_search", %{"filter" => "user_ids", "value" => "ann"})
 
-    assert has_element?(view, "[id^=multi-select-project-people-form]", "Ann Lee")
-    refute has_element?(view, "[id^=multi-select-project-people-form]", "Ann Ray")
+    assert has_element?(view, "[id^=multi-select-project-people-form]", words("Ann Lee"))
+    refute has_element?(view, "[id^=multi-select-project-people-form]", words("Ann Ray"))
 
     view
     |> pick_people([ann, bob])
@@ -203,7 +203,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
 
     assert role(ctx, ctx.project, ann).role == :editor
     assert role(ctx, ctx.project, bob).role == :editor
-    assert has_element?(view, "#gervaz-toasts", "2 people have a role in it now.")
+    assert has_element?(view, "#gervaz-toasts", words("2 people have a role in it now."))
 
     member = role(ctx, ctx.project, bob)
 
@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
     |> element("[data-testid=project-member-remove][phx-value-member='#{member.id}']")
     |> render_click()
 
-    assert has_element?(view, "h2", "Take Bob out of Content?")
+    assert has_element?(view, "h2", words("Take Bob out of Content?"))
     render_click(view, "question_confirm", %{})
 
     assert role(ctx, ctx.project, bob) == nil
@@ -300,10 +300,10 @@ defmodule MishkaAutomationWeb.ProjectsPageTest do
            )
 
     row_action(view, "project_delete", ctx.project)
-    assert has_element?(view, "h2", ~s(Delete "Content"?))
+    assert has_element?(view, "h2", words(~s(Delete "Content"?)))
     render_click(view, "question_confirm", %{})
 
-    assert has_element?(view, "#gervaz-toasts", ~s("Content" was deleted.))
+    assert has_element?(view, "#gervaz-toasts", words(~s("Content" was deleted.)))
     assert {:error, _gone} = Ash.get(Project, ctx.project.id, opts(ctx))
   end
 

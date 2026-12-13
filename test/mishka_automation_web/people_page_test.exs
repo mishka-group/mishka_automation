@@ -55,7 +55,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
     |> render()
     |> LazyHTML.from_fragment()
     |> LazyHTML.query(selector)
-    |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+    |> Enum.map(&(&1 |> LazyHTML.text() |> unmarked() |> String.trim()))
   end
 
   defp person!(ctx, role \\ :runner, may_answer \\ false, site \\ nil) do
@@ -224,7 +224,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       view = open(as(ctx.admin))
       assert length(texts(view, "[data-testid=people-row]")) == 10
-      assert has_element?(view, "[data-testid=people-foot]", "10 of 12 people")
+      assert has_element?(view, "[data-testid=people-foot]", words("10 of 12 people"))
 
       view |> element("[data-testid=people-more]") |> render_click()
       render_async(view)
@@ -286,9 +286,9 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       froms = ctx.admin |> as() |> open() |> texts("[data-testid=people-wait]")
 
-      assert Enum.any?(froms, &(&1 =~ "asked by " <> name(publisher)))
-      assert Enum.any?(froms, &(&1 =~ "asked by A master"))
-      refute Enum.any?(froms, &(&1 =~ name(master)))
+      assert Enum.any?(froms, &(unmarked(&1) =~ "asked by " <> name(publisher)))
+      assert Enum.any?(froms, &(unmarked(&1) =~ "asked by A master"))
+      refute Enum.any?(froms, &(unmarked(&1) =~ name(master)))
     end
 
     test "a person whose role sends them no card, named on a card, may answer that card", ctx do
@@ -327,7 +327,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       assert String.to_integer(listed) == String.to_integer(access) + 1
 
-      assert has_element?(view, "[data-testid=people-row]", name(leaver))
+      assert has_element?(view, "[data-testid=people-row]", words(name(leaver)))
     end
 
     test "two masters a site's admin cannot name differ by what they made", ctx do
@@ -401,7 +401,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
 
       rows = ctx.admin |> as() |> open() |> texts("[data-testid=people-row]")
       assert Enum.any?(rows, &(&1 =~ ~r/A master\s+A master of every site/))
-      refute Enum.any?(rows, &(&1 =~ name(master)))
+      refute Enum.any?(rows, &(unmarked(&1) =~ name(master)))
     end
 
     test "a person of another site is not here", ctx do
@@ -729,7 +729,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       project =
         Ash.get!(MishkaAutomation.Project, ctx.project_id, tenant: ctx.site.id, authorize?: false)
 
-      assert render(view) =~
+      assert unmarked(render(view)) =~
                "Changed #{name(holder)} from Publisher to Runner in #{project.name}."
 
       assert %{role: :runner} = member(ctx, holder)
@@ -777,7 +777,7 @@ defmodule MishkaAutomationWeb.PeoplePageTest do
       later = DateTime.add(now, 31, :day)
 
       assert %{entries: [entry]} = Page.activity(person, ctx.site.id, "all", 0, now)
-      assert entry.ref == "Run ##{run.number}"
+      assert unmarked(entry.ref) == "Run ##{run.number}"
       assert Page.activity_counts(person, ctx.site.id, now)["all"] == 1
 
       assert %{entries: []} = Page.activity(person, ctx.site.id, "all", 0, later)

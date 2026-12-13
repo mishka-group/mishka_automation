@@ -217,7 +217,7 @@ defmodule MishkaAutomation.AlertTest do
                opts(ctx)
              )
 
-    assert Exception.message(error) =~ "Nothing delivers slack now"
+    assert unmarked(Exception.message(error)) =~ "Nothing delivers slack now"
 
     assert %{deliver: ["bell", "card"]} =
              MishkaAutomation.create_alert!(

@@ -40,7 +40,7 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
     assert {:ok, %{run: %{state: :running, step_name: "Fetch the page"}, steps: %{}} = overlay,
             :audit} = Live.overlay(heard, %{shown?: true}, ctx)
 
-    assert Live.line(overlay.run) =~ ~s(running "Fetch the page")
+    assert unmarked(Live.line(overlay.run)) =~ ~s(running "Fetch the page")
 
     other = %{heard | payload: %{data: %{run | workflow_id: Ash.UUID.generate()}}}
     assert :ignore = Live.overlay(other, overlay, ctx)
@@ -82,11 +82,11 @@ defmodule MishkaAutomationWeb.Builder.LiveTest do
              Live.overlay(heard, %{shown?: true}, ctx)
 
     label = Live.line(overlay.run)
-    assert label =~ ~s(waits at "Pause a while")
-    refute label =~ "answer"
+    assert unmarked(label) =~ ~s(waits at "Pause a while")
+    refute unmarked(label) =~ "answer"
 
     asking = put_in(overlay, [:run, :waits_for], :person)
-    assert Live.line(asking.run) =~ ~s(waits for an answer at "Pause a while")
+    assert unmarked(Live.line(asking.run)) =~ ~s(waits for an answer at "Pause a while")
   end
 
   test "the workflow kind draws its pipes from the header line, with the design's corners" do

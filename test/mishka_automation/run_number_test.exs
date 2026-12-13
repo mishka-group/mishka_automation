@@ -132,31 +132,38 @@ defmodule MishkaAutomation.RunNumberTest do
     mine = Ash.load!(run, :started_by_text, actor: ctx.admin, tenant: ctx.site.id)
     theirs = Ash.load!(run, :started_by_text, actor: other, tenant: ctx.site.id)
 
-    assert mine.started_by_text == "you, by hand"
+    assert unmarked(mine.started_by_text) == "you, by hand"
 
-    assert theirs.started_by_text ==
+    assert unmarked(theirs.started_by_text) ==
              "#{MishkaAutomation.People.display(ctx.admin.email)}, by hand"
   end
 
   test "a moment reads as today, yesterday or its date, with its time" do
     now = ~U[2026-12-07 10:00:00Z]
 
-    assert Words.day_at(~U[2026-12-07 09:41:00Z], now) == "today at 09:41"
-    assert Words.day_at(~U[2026-12-06 18:02:00Z], now) == "yesterday at 18:02"
-    assert Words.day_at(~U[2026-10-02 07:15:00Z], now) == "2 Oct at 07:15"
-    assert Words.day_at(~U[2026-12-06 20:41:00Z], now, "Asia/Kolkata") == "today at 02:11"
-    assert Words.day_at(~U[2026-12-07 09:41:00Z], now, "Nowhere/Else") == "today at 09:41"
-    assert Words.clock(~U[2026-12-07 09:41:00Z], now) == "09:41"
-    assert Words.clock(~U[2026-12-06 18:02:00Z], now) == "yesterday at 18:02"
-    assert Words.day(~U[2026-12-07 09:41:00Z], now) == "today 09:41"
-    assert Words.day(~U[2026-12-06 18:02:00Z], now) == "yesterday 18:02"
-    assert Words.day(~U[2026-10-21 07:15:00Z], now) == "21 Oct"
+    assert unmarked(Words.day_at(~U[2026-12-07 09:41:00Z], now)) == "today at 09:41"
+    assert unmarked(Words.day_at(~U[2026-12-06 18:02:00Z], now)) == "yesterday at 18:02"
+    assert unmarked(Words.day_at(~U[2026-10-02 07:15:00Z], now)) == "2 Oct at 07:15"
+
+    assert unmarked(Words.day_at(~U[2026-12-06 20:41:00Z], now, "Asia/Kolkata")) ==
+             "today at 02:11"
+
+    assert unmarked(Words.day_at(~U[2026-12-07 09:41:00Z], now, "Nowhere/Else")) ==
+             "today at 09:41"
+
+    assert unmarked(Words.clock(~U[2026-12-07 09:41:00Z], now)) == "09:41"
+    assert unmarked(Words.clock(~U[2026-12-06 18:02:00Z], now)) == "yesterday at 18:02"
+    assert unmarked(Words.day(~U[2026-12-07 09:41:00Z], now)) == "today 09:41"
+    assert unmarked(Words.day(~U[2026-12-06 18:02:00Z], now)) == "yesterday 18:02"
+    assert unmarked(Words.day(~U[2026-10-21 07:15:00Z], now)) == "21 Oct"
   end
 
   test "a waiting row says how long it has waited in minutes" do
     since = DateTime.add(DateTime.utc_now(), -6 * 60 - 20, :second)
 
-    assert MishkaAutomationWeb.Templates.RunRows.time(%{shown_state: :wait, updated_at: since}) ==
+    assert unmarked(
+             MishkaAutomationWeb.Templates.RunRows.time(%{shown_state: :wait, updated_at: since})
+           ) ==
              "waits 6 min"
   end
 
@@ -164,21 +171,23 @@ defmodule MishkaAutomation.RunNumberTest do
     named = %{email: "lena.fischer@site.test", name: "Lena F."}
     unnamed = %{email: "jonas.berg@site.test", name: nil}
 
-    assert MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: named}, %{id: "me"}) ==
+    assert unmarked(MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: named}, %{id: "me"})) ==
              "Stopped by Lena F."
 
-    assert MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: unnamed}, %{id: "me"}) ==
+    assert unmarked(
+             MishkaAutomationWeb.Run.Parts.stopped_why(%{stopped_by: unnamed}, %{id: "me"})
+           ) ==
              "Stopped by Jonas Berg"
   end
 
   test "a card says how long is left and what a yes leads to" do
     now = ~U[2026-12-07 10:00:00Z]
 
-    assert Parts.left(~U[2026-12-07 10:00:45Z], now) == "45 s"
-    assert Parts.left(~U[2026-12-07 10:52:50Z], now) == "52 min"
-    assert Parts.left(~U[2026-12-07 12:10:00Z], now) == "2 h 10 min"
-    assert Parts.left(~U[2026-12-10 10:00:00Z], now) == "3 days"
-    assert Parts.left(~U[2026-12-07 09:00:00Z], now) == "0 s"
+    assert unmarked(Parts.left(~U[2026-12-07 10:00:45Z], now)) == "45 s"
+    assert unmarked(Parts.left(~U[2026-12-07 10:52:50Z], now)) == "52 min"
+    assert unmarked(Parts.left(~U[2026-12-07 12:10:00Z], now)) == "2 h 10 min"
+    assert unmarked(Parts.left(~U[2026-12-10 10:00:00Z], now)) == "3 days"
+    assert unmarked(Parts.left(~U[2026-12-07 09:00:00Z], now)) == "0 s"
 
     public = %{
       "next" => [
@@ -187,7 +196,7 @@ defmodule MishkaAutomation.RunNumberTest do
       ]
     }
 
-    assert Parts.risk(public) == ~s(If you approve, "Publish it" makes it public.)
+    assert unmarked(Parts.risk(public)) == ~s(If you approve, "Publish it" makes it public.)
     assert Parts.risk(%{"next" => [%{"text" => "Note", "effect" => "own"}]}) == nil
     assert Parts.risk(nil) == nil
   end
@@ -207,40 +216,46 @@ defmodule MishkaAutomation.RunNumberTest do
     lowered = %{from: 2, level: 1, reason: "Three runs failed", by_text: "Jonas Weber"}
     dropped = %{from: 3, level: 2, by_id: nil, reason: "By itself: the raise ended on 9 Dec."}
 
-    assert Trust.entry_note(made) == "By Owen Ward"
-    assert Trust.entry_note(raised) == "Approved by Alex Brandt after 34 clean runs"
-    assert Trust.entry_note(Map.delete(raised, :evidence)) == "Approved by Alex Brandt"
-    assert Trust.entry_note(refused) == "Refused by Alex Brandt: No tested undo"
-    assert Trust.entry_title(refused) == "Asked for level 3, refused"
-    assert Trust.entry_note(lowered) == "Three runs failed · Jonas Weber"
-    assert Trust.entry_note(dropped) =~ "By itself"
+    assert unmarked(Trust.entry_note(made)) == "By Owen Ward"
+    assert unmarked(Trust.entry_note(raised)) == "Approved by Alex Brandt after 34 clean runs"
+    assert unmarked(Trust.entry_note(Map.delete(raised, :evidence))) == "Approved by Alex Brandt"
+    assert unmarked(Trust.entry_note(refused)) == "Refused by Alex Brandt: No tested undo"
+    assert unmarked(Trust.entry_title(refused)) == "Asked for level 3, refused"
+    assert unmarked(Trust.entry_note(lowered)) == "Three runs failed · Jonas Weber"
+    assert unmarked(Trust.entry_note(dropped)) =~ "By itself"
   end
 
   test "the run's words: its number, state, progress and duration" do
-    assert Words.number(%{number: 48_214}) == "#48,214"
-    assert Words.number(%{number: 7}) == "#7"
-    assert Words.state(:asked) == "Finished, asked a person"
-    assert Words.state(:timer) == "Running"
+    assert unmarked(Words.number(%{number: 48_214})) == "#48,214"
+    assert unmarked(Words.number(%{number: 7})) == "#7"
+    assert unmarked(Words.state(:asked)) == "Finished, asked a person"
+    assert unmarked(Words.state(:timer)) == "Running"
 
-    assert Words.progress(%{shown_state: :ok}) == "ran to the end"
-    assert Words.progress(%{shown_state: :wait, current_step_name: "Ask"}) == ~s(waits at "Ask")
+    assert unmarked(Words.progress(%{shown_state: :ok})) == "ran to the end"
 
-    assert Words.progress(%{shown_state: :timer, current_step_name: "Pause"}) ==
+    assert unmarked(Words.progress(%{shown_state: :wait, current_step_name: "Ask"})) ==
+             ~s(waits at "Ask")
+
+    assert unmarked(Words.progress(%{shown_state: :timer, current_step_name: "Pause"})) ==
              ~s(waits at "Pause" until its time)
 
-    assert Words.progress(%{shown_state: :fail, current_step_name: "Fetch"}) ==
+    assert unmarked(Words.progress(%{shown_state: :fail, current_step_name: "Fetch"})) ==
              ~s(failed at "Fetch")
 
     start = ~U[2026-12-02 10:00:00Z]
-    assert Words.duration(%{inserted_at: start, finished_at: ~U[2026-12-02 10:01:05Z]}) == "1m 5s"
 
-    assert Words.duration(%{
-             inserted_at: start,
-             finished_at: DateTime.add(start, 246, :millisecond)
-           }) ==
+    assert unmarked(Words.duration(%{inserted_at: start, finished_at: ~U[2026-12-02 10:01:05Z]})) ==
+             "1m 5s"
+
+    assert unmarked(
+             Words.duration(%{
+               inserted_at: start,
+               finished_at: DateTime.add(start, 246, :millisecond)
+             })
+           ) ==
              "246 ms"
 
-    assert Words.duration(%{inserted_at: start, finished_at: ~U[2026-12-02 12:30:00Z]}) ==
+    assert unmarked(Words.duration(%{inserted_at: start, finished_at: ~U[2026-12-02 12:30:00Z]})) ==
              "2h 30m"
   end
 end

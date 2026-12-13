@@ -87,7 +87,7 @@ defmodule MishkaAutomationWeb.ConnectionCameFromTest do
     assert has_element?(
              view,
              "[data-testid=connection-came-from]",
-             "You came from something that uses 2 connections:"
+             words("You came from something that uses 2 connections:")
            )
 
     assert picks(view) == [{"Shop API", ["false"]}, {"Warehouse API", ["true"]}]
@@ -95,9 +95,9 @@ defmodule MishkaAutomationWeb.ConnectionCameFromTest do
     view |> element("[data-testid=connection-came-from-pick-shop-api]") |> render_click()
 
     assert_patch(view, Routes.connection_path(ctx.shop, tab: "used", from: from))
-    assert has_element?(view, "[data-testid=connection-page] h1", "Shop API")
+    assert has_element?(view, "[data-testid=connection-page] h1", words("Shop API"))
     assert picks(view) == [{"Shop API", ["true"]}, {"Warehouse API", ["false"]}]
-    assert has_element?(view, "[data-testid=connection-used-row]", "Stock")
+    assert has_element?(view, "[data-testid=connection-used-row]", words("Stock"))
 
     assert view
            |> render()

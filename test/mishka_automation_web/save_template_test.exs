@@ -55,11 +55,11 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
     view |> element("[data-testid=workflow-menu-save_template]") |> render_click()
     assert has_element?(view, "[data-testid=workflow-save-template]")
     html = render(view)
-    assert html =~ "People of the Content project"
-    assert html =~ "Everyone on this site"
-    refute html =~ "Every site of this install"
-    assert html =~ "Who answers cards"
-    refute has_element?(view, "[data-testid=workflow-save-template]", "Budget")
+    assert unmarked(html) =~ "People of the Content project"
+    assert unmarked(html) =~ "Everyone on this site"
+    refute unmarked(html) =~ "Every site of this install"
+    assert unmarked(html) =~ "Who answers cards"
+    refute has_element?(view, "[data-testid=workflow-save-template]", words("Budget"))
 
     view
     |> element("#workflow-save-template-0-form")
@@ -73,21 +73,26 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
       }
     })
 
-    assert render(view) =~ ~r/It is in the group (&quot;|")Saved here/
+    assert unmarked(render(view)) =~ ~r/It is in the group (&quot;|")Saved here/
 
     [entry] =
       %{actor: ctx.admin, site_id: ctx.site.id}
       |> Template.list()
       |> Enum.filter(& &1.saved?)
 
-    assert entry.name == "Digest, ready made"
-    assert entry.group == "Saved here"
+    assert unmarked(entry.name) == "Digest, ready made"
+    assert unmarked(entry.group) == "Saved here"
     assert [%{name: "Ask", kind: :human}] = entry.steps
 
     {:ok, view, _html} = live(ctx.site_conn, "/admin/dashboard/automation/templates")
     render_async(view)
-    assert has_element?(view, "[data-testid='templates-chip-Saved here']", "1")
-    assert has_element?(view, "[data-testid='template-source-#{entry.key}']", "Saved by you")
+    assert has_element?(view, "[data-testid='templates-chip-Saved here']", words("1"))
+
+    assert has_element?(
+             view,
+             "[data-testid='template-source-#{entry.key}']",
+             words("Saved by you")
+           )
   end
 
   test "a master saves it on the workflow's site, named in the form's Site field", ctx do
@@ -137,7 +142,7 @@ defmodule MishkaAutomationWeb.SaveTemplateTest do
       }
     })
 
-    assert render(view) =~ ~r/It is in the group (&quot;|")Monitoring/
+    assert unmarked(render(view)) =~ ~r/It is in the group (&quot;|")Monitoring/
 
     [entry] =
       %{actor: ctx.admin, site_id: ctx.site.id}

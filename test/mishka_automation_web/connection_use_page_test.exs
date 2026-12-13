@@ -147,7 +147,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
       view |> element("[data-testid=connection-test]") |> render_click()
       html = render_async(view)
 
-      assert html =~ "The test passed. It answered 200"
+      assert unmarked(html) =~ "The test passed. It answered 200"
       render(view)
       assert has_element?(view, ~s([data-testid=connection-call-line][data-outcome=answered]))
     end
@@ -157,7 +157,7 @@ defmodule MishkaAutomationWeb.ConnectionUsePageTest do
       {:ok, view, _html} = live(ctx.site_conn, path(ctx.connection, "overview"))
 
       view |> element("[data-testid=connection-test]") |> render_click()
-      assert render_async(view) =~ "Refused again: 401"
+      assert unmarked(render_async(view)) =~ "Refused again: 401"
     end
   end
 

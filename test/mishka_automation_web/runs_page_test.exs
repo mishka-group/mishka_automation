@@ -109,22 +109,34 @@ defmodule MishkaAutomationWeb.RunsPageTest do
 
     view = open(ctx.conn)
 
-    assert has_element?(view, "h1", "Runs")
+    assert has_element?(view, "h1", words("Runs"))
     assert numbers(view) == ["#2", "#3", "#1"]
-    assert has_element?(view, "[data-state=wait] [data-testid=run-state]", "Waits for a person")
-    assert has_element?(view, "[data-state=fail]", ~s(failed at "Tell a person"))
-    assert has_element?(view, "[data-state=ok]", "ran to the end")
-    assert has_element?(view, "[data-testid=run-started-by]", "by hand")
-    assert has_element?(view, "a[href='/admin/dashboard/automation/runs/#{first.id}']", "#1")
+
+    assert has_element?(
+             view,
+             "[data-state=wait] [data-testid=run-state]",
+             words("Waits for a person")
+           )
+
+    assert has_element?(view, "[data-state=fail]", words(~s(failed at "Tell a person")))
+    assert has_element?(view, "[data-state=ok]", words("ran to the end"))
+    assert has_element?(view, "[data-testid=run-started-by]", words("by hand"))
+
+    assert has_element?(
+             view,
+             "a[href='/admin/dashboard/automation/runs/#{first.id}']",
+             words("#1")
+           )
+
     assert has_element?(view, "[data-testid=run-cost]")
-    assert has_element?(view, "[data-testid=run-cost] [data-testid=cost-sample]", "Sample")
+    assert has_element?(view, "[data-testid=run-cost] [data-testid=cost-sample]", words("Sample"))
     assert has_element?(view, "[data-testid=cost-sample][data-role=sample]")
 
     row = view |> element("[data-testid=run-row]", "#1") |> render()
-    assert row =~ MishkaAutomationWeb.Components.card_mode(:row)
+    assert unmarked(row) =~ MishkaAutomationWeb.Components.card_mode(:row)
 
     for label <- ["Run", "Workflow", "State", "Progress", "Started by", "Started", "Time", "Cost"],
-        do: assert(row =~ label)
+        do: assert(unmarked(row) =~ label)
   end
 
   test "a sampled memory run says memory on its row and its page; a durable one does not", ctx do
@@ -146,7 +158,7 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     view = open(ctx.conn)
 
     assert length(numbers(view)) == 14
-    assert text(view, "runs-foot") =~ "Showing the newest 14 of 25 today."
+    assert unmarked(text(view, "runs-foot")) =~ "Showing the newest 14 of 25 today."
 
     view |> element("[data-role=gervaz-load-more]") |> render_click()
     render_async(view)
@@ -177,11 +189,14 @@ defmodule MishkaAutomationWeb.RunsPageTest do
     run(ctx)
     view = open(ctx.conn, @path <> "?q=nothing-like-this")
 
-    assert has_element?(view, "[data-testid=runs-empty]", "No run matches")
-    assert text(view, "runs-empty-text") =~ ~s(Nothing fits "nothing-like-this".)
+    assert has_element?(view, "[data-testid=runs-empty]", words("No run matches"))
+    assert unmarked(text(view, "runs-empty-text")) =~ ~s(Nothing fits "nothing-like-this".)
 
     view = open(ctx.conn, @path <> "?state=sandbox")
-    assert text(view, "runs-empty-text") =~ "No run has this mix of state, project and starter"
+
+    assert unmarked(text(view, "runs-empty-text")) =~
+             "No run has this mix of state, project and starter"
+
     refute has_element?(view, "[data-role=gervaz-load-more]")
   end
 

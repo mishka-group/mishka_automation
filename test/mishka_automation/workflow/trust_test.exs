@@ -229,7 +229,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
                  ctx.publisher
                )
 
-      assert Exception.message(error) =~ "#{Trust.rule(nil).runs} runs at this level"
+      assert unmarked(Exception.message(error)) =~ "#{Trust.rule(nil).runs} runs at this level"
       refute request(ctx)
     end
 
@@ -267,7 +267,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
                  ctx.publisher
                )
 
-      assert Exception.message(error) =~ "may raise it to level 3"
+      assert unmarked(Exception.message(error)) =~ "may raise it to level 3"
 
       assert {:error, %Ash.Error.Forbidden{}} =
                Scope.update(
@@ -578,7 +578,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
                  ctx.publisher
                )
 
-      assert Exception.message(error) =~ "over at least 2 days"
+      assert unmarked(Exception.message(error)) =~ "over at least 2 days"
     end
   end
 
@@ -606,7 +606,7 @@ defmodule MishkaAutomation.Workflow.TrustTest do
 
       dropped = fresh(ctx)
       assert dropped.level == 2
-      assert dropped.level_reason == "By itself: the raise ended on 11 Dec."
+      assert unmarked(dropped.level_reason) == "By itself: the raise ended on 11 Dec."
     end
   end
 
@@ -708,8 +708,8 @@ defmodule MishkaAutomation.Workflow.TrustTest do
       assert_received {_event, ^ref, %{count: 1}, %{wait_id: ^card_id, how: :closed}}
 
       assert [%{kind: :closed, from: 2, level: 3} = entry] = closed(ctx)
-      assert entry.reason == "Closed: the workflow moved to level 3."
-      assert entry.workflow_name == "Nightly check"
+      assert unmarked(entry.reason) == "Closed: the workflow moved to level 3."
+      assert unmarked(entry.workflow_name) == "Nightly check"
       assert entry.by_id == ctx.admin.id
       assert entry.evidence["request_id"] == card.id
 

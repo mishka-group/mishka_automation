@@ -73,7 +73,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
   test "load turns the draft into the builder's graph, ids and places kept", %{} = ctx do
     assert {:ok, loaded} = Document.load(ctx(ctx))
     assert %Graph{} = graph = loaded.document
-    assert loaded.title == "Publish a post"
+    assert unmarked(loaded.title) == "Publish a post"
 
     assert [%{id: "collect", x: 40, label: "Collect"}, %{id: "decide", x: 400}] =
              graph.containers
@@ -454,7 +454,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
         end)
 
       assert {:error, said} = Document.new_node(%{start: true}, full, %{})
-      assert said =~ "This site allows"
+      assert unmarked(said) =~ "This site allows"
     end
 
     test "a trigger's problem is pinned on its own node" do
@@ -762,8 +762,8 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     assert {:ok, %{problems: problems}} = Document.save(Graph.dump(graph), ctx(ctx))
 
-    assert %{message: "Fetch the page: URL is required."} =
-             Enum.find(problems, &(&1[:node] == "fetch"))
+    assert %{message: said} = Enum.find(problems, &(&1[:node] == "fetch"))
+    assert unmarked(said) == "Fetch the page: URL is required."
 
     reloaded = Ash.get!(Workflow, ctx.workflow.id, actor: ctx.admin, tenant: ctx.site.id)
     assert reloaded.draft["steps"] |> hd() |> Map.get("settings") == %{}
@@ -1141,24 +1141,24 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
                ["meet"]
 
       assert {:error, said} = Document.convert(joined, "p3", "always", %{})
-      assert said =~ "stays a pipe that joins another line"
+      assert unmarked(said) =~ "stays a pipe that joins another line"
 
       assert {:error, said} = Document.convert(plain, "p1", "meet", %{})
-      assert said =~ "Only a pipe from one trigger's line"
+      assert unmarked(said) =~ "Only a pipe from one trigger's line"
     end
 
     test "names the group it enters on its badge, from the stored draft and from the live graph" do
       joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
       meet = Enum.find(joined.edges, &(&1.id == "p3"))
 
-      assert meet.label == "Joins a2"
-      assert meet.data["target"] == "a2"
-      assert Document.pipe_ctx(joined, "p3").target == "a2"
+      assert unmarked(meet.label) == "Joins a2"
+      assert unmarked(meet.data["target"]) == "a2"
+      assert unmarked(Document.pipe_ctx(joined, "p3").target) == "a2"
 
-      assert Document.pipe_words(%{"kind" => "meet"}, Document.pipe_ctx(joined, "p3")) ==
+      assert unmarked(Document.pipe_words(%{"kind" => "meet"}, Document.pipe_ctx(joined, "p3"))) ==
                "Joins a2"
 
-      assert Document.pipe_words(%{"kind" => "meet"}, %{}) == "Joins another line"
+      assert unmarked(Document.pipe_words(%{"kind" => "meet"}, %{})) == "Joins another line"
 
       plain = Enum.find(joined.edges, &(&1.id == "p1"))
       assert plain.data["target"] == nil
@@ -1166,7 +1166,7 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
 
     test "cuts a long group's name to fit and keeps the whole words for the badge's title" do
       name = "Check the request and tell the customer"
-      assert MishkaAutomation.PipeKind.Meet.words(name) == "Joins " <> name
+      assert unmarked(MishkaAutomation.PipeKind.Meet.words(name)) == "Joins " <> name
 
       cut = MishkaAutomation.PipeKind.Meet.badge(%{}, %{target: name})
       assert String.length(cut) == 28 and String.ends_with?(cut, "…")
@@ -1192,9 +1192,8 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     test "marks where it comes in, and nothing when that group is in no start's line" do
       joined = two_lines([%{"from" => "a2", "to" => "b2", "kind" => "meet"}])
 
-      assert Document.marks(joined, %{}) == %{
-               "b2_step" => [%{text: "a1 joins here", target: "a1"}]
-             }
+      assert %{"b2_step" => [%{text: said, target: "a1"}]} = Document.marks(joined, %{})
+      assert unmarked(said) == "a1 joins here"
 
       no_start = %{joined | nodes: Enum.reject(joined.nodes, &(&1.id == "refund"))}
       assert Document.marks(no_start, %{}) == %{}
@@ -1204,18 +1203,21 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       last = "A line joins another line from its last group, and b1 has other pipes onwards."
       plain = two_lines([])
 
-      assert {:error, ^last} = Document.new_edge("b1", "a2", plain, %{})
+      assert {:error, said} = Document.new_edge("b1", "a2", plain, %{})
+      assert unmarked(said) == last
 
       op = %{
         kind: :add_edge,
         item: %{"from" => "b1", "to" => "a2", "data" => %{"kind" => "meet"}}
       }
 
-      assert {:error, ^last} = Document.check(op, plain, %{})
+      assert {:error, said} = Document.check(op, plain, %{})
+      assert unmarked(said) == last
 
       joined = two_lines([%{"from" => "b2", "to" => "a2", "kind" => "meet"}])
       reroute = %{kind: :set_edge, id: "p3", item: %{"from" => "b1"}}
-      assert {:error, ^last} = Document.check(reroute, joined, %{})
+      assert {:error, said} = Document.check(reroute, joined, %{})
+      assert unmarked(said) == last
     end
 
     test "a group a line leaves from takes no other pipe onwards" do
@@ -1224,13 +1226,16 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
       joined = %{joined | containers: joined.containers ++ [b3]}
       last = "A line joins another line from its last group, and b2 has other pipes onwards."
 
-      assert {:error, ^last} = Document.new_edge("b2", "b3", joined, %{})
+      assert {:error, said} = Document.new_edge("b2", "b3", joined, %{})
+      assert unmarked(said) == last
 
       onward = %{kind: :add_edge, item: %{"from" => "b2", "to" => "b3"}}
-      assert {:error, ^last} = Document.check(onward, joined, %{})
+      assert {:error, said} = Document.check(onward, joined, %{})
+      assert unmarked(said) == last
 
       reroute = %{kind: :set_edge, id: "p2", item: %{"from" => "b2", "to" => "b3"}}
-      assert {:error, ^last} = Document.check(reroute, joined, %{})
+      assert {:error, said} = Document.check(reroute, joined, %{})
+      assert unmarked(said) == last
 
       assert {:ok, _plain} = Document.new_edge("a2", "b3", joined, %{})
     end
@@ -1317,6 +1322,6 @@ defmodule MishkaAutomationWeb.Builder.DocumentTest do
     assert {:error, sentence} =
              Document.new_node(Map.put(trigger, :copy_of, "trigger"), plain, %{})
 
-    assert sentence =~ "Add another start"
+    assert unmarked(sentence) =~ "Add another start"
   end
 end

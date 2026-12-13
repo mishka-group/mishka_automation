@@ -98,16 +98,18 @@ defmodule MishkaAutomationWeb.ConnectionSkipsPageTest do
     assert has_element?(
              view,
              banner,
-             ~s(Skipping runs: the connection "Warehouse API" is refused.)
+             words(~s(Skipping runs: the connection "Warehouse API" is refused.))
            )
 
-    assert has_element?(view, banner, "Test it or save a new secret.")
+    assert has_element?(view, banner, words("Test it or save a new secret."))
 
-    assert view
-           |> element("#{banner} [data-testid=workflow-open-connection]")
-           |> render_click()
-           |> follow_redirect(ctx.conn)
-           |> elem(2) =~ "Warehouse API"
+    assert unmarked(
+             view
+             |> element("#{banner} [data-testid=workflow-open-connection]")
+             |> render_click()
+             |> follow_redirect(ctx.conn)
+             |> elem(2)
+           ) =~ "Warehouse API"
   end
 
   @tag :capture_log
@@ -135,7 +137,7 @@ defmodule MishkaAutomationWeb.ConnectionSkipsPageTest do
 
     render_async(view)
     field = "[id^=workflow-settings][id$=-field-refused_before_skip]"
-    assert has_element?(view, field <> " option[value='']", "The site default, 4 in a row")
+    assert has_element?(view, field <> " option[value='']", words("The site default, 4 in a row"))
 
     view
     |> form("[id^=workflow-settings] form")

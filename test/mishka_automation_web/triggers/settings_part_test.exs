@@ -97,13 +97,13 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     {:ok, _signal} = fire(ctx.row, %{event_id: "one"})
     settled(view)
     assert has_element?(view, "[data-testid=settings-signal-outcome-started]")
-    assert has_element?(view, "[data-testid=settings-signals-today]", "1 today")
+    assert has_element?(view, "[data-testid=settings-signals-today]", words("1 today"))
 
     view |> element("[data-testid=settings-signals-hold]") |> render_click()
     {:ok, _signal} = fire(ctx.row, %{event_id: "one"})
     settled(view)
     refute has_element?(view, "[data-testid=settings-signal-outcome-repeated]")
-    assert has_element?(view, "[data-testid=settings-signals-follow]", "(1)")
+    assert has_element?(view, "[data-testid=settings-signals-follow]", words("(1)"))
 
     view |> element("[data-testid=settings-signals-follow]") |> render_click()
     assert has_element?(view, "[data-testid=settings-signal-outcome-repeated]")
@@ -113,9 +113,14 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
     assert has_element?(view, "[data-testid=settings-signal-outcome-started]")
 
     view |> element("[data-testid=settings-signal-line]") |> render_click()
-    assert has_element?(view, "[data-testid=settings-signal-drawer]", "started a run")
-    assert has_element?(view, "#settings-signal-title", "Nightly check")
-    assert has_element?(view, "[data-testid=settings-signal-open-workflow]", "Nightly check")
+    assert has_element?(view, "[data-testid=settings-signal-drawer]", words("started a run"))
+    assert has_element?(view, "#settings-signal-title", words("Nightly check"))
+
+    assert has_element?(
+             view,
+             "[data-testid=settings-signal-open-workflow]",
+             words("Nightly check")
+           )
   end
 
   test "the defaults are saved; a signed site takes Nothing away from the trigger form", ctx do
@@ -127,7 +132,7 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
       |> element("#trigger-defaults-1-form")
       |> render_submit(%{"form" => %{"dedupe_hours" => "500"}})
 
-    assert html =~ "Between 1 and 168."
+    assert unmarked(html) =~ "Between 1 and 168."
     assert Defaults.get("dedupe_hours", ctx.site.id) == 24
 
     view
@@ -136,9 +141,9 @@ defmodule MishkaAutomationWeb.Triggers.SettingsPartTest do
       "form" => %{"dedupe_hours" => "48", "signed" => "true", "missed" => "skip"}
     })
 
-    assert settled(view) =~ "The defaults for triggers are saved."
+    assert unmarked(settled(view)) =~ "The defaults for triggers are saved."
     assert Defaults.get("dedupe_hours", ctx.site.id) == 48
-    assert Defaults.get("missed", ctx.site.id) == "skip"
+    assert unmarked(Defaults.get("missed", ctx.site.id)) == "skip"
 
     values = fn signed ->
       TriggerForm.verify_options(%{defaults: %{signed: signed}}) |> Enum.map(&elem(&1, 1))

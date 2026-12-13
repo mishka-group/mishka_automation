@@ -103,7 +103,10 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
        %{conn: conn, workflow: workflow} do
     {:ok, view, _html} = live(conn, Routes.builder_path(workflow.id))
     line(view, "decide", "publish")
-    [%{id: pipe}] = Enum.filter(session(workflow).document.edges, &(&1.from == "collect"))
+
+    [%{id: pipe}] =
+      Enum.filter(session(workflow).document.edges, &(unmarked(&1.from) == "collect"))
+
     before = shape(session(workflow))
     past = length(session(workflow).past)
 
@@ -114,13 +117,15 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
     refute MishkaCmsBuilder.Graph.get(session(workflow).document, "wait")
     assert [%{id: ^pipe, from: "collect", to: "publish"}] = session(workflow).document.edges
     assert length(session(workflow).past) == past + 1
-    assert hd(session(workflow).past).label == "Removed the step and its empty group Decide"
 
-    assert view |> element("#flash-info") |> render() =~
+    assert unmarked(hd(session(workflow).past).label) ==
+             "Removed the step and its empty group Decide"
+
+    assert unmarked(view |> element("#flash-info") |> render()) =~
              "Removed the step and its empty group Decide."
 
     assert has_element?(view, "#flash-info-undo")
-    refute render(view) =~ "Press ⌘Z"
+    refute unmarked(render(view)) =~ "Press ⌘Z"
 
     render_hook(view, "shortcut", %{"key" => "undo"})
     assert shape(session(workflow)) == before
@@ -137,7 +142,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
 
     refute MishkaCmsBuilder.Graph.get(session(workflow).document, "decide")
     assert session(workflow).document.edges == []
-    assert render(view) =~ "Removed the step and its empty group Decide"
+    assert unmarked(render(view)) =~ "Removed the step and its empty group Decide"
     assert has_element?(view, "#flash-info-undo")
 
     render_hook(view, "shortcut", %{"key" => "undo"})
@@ -152,7 +157,7 @@ defmodule MishkaAutomationWeb.Builder.ConnectTest do
 
     assert MishkaCmsBuilder.Graph.get(session(workflow).document, "collect")
     refute MishkaCmsBuilder.Graph.get(session(workflow).document, "fetch")
-    assert hd(session(workflow).past).label == "Removed a step"
+    assert unmarked(hd(session(workflow).past).label) == "Removed a step"
   end
 
   test "an empty group between two pipes, deleted, leaves the first pipe running on; undo puts it back",

@@ -83,7 +83,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
   defp assert_opens_editor(view, name) do
     {path, flash} = assert_redirect(view)
     assert path =~ ~r{^/admin/dashboard/automation/workflows/[^/]+/edit$}
-    assert flash["info"] =~ ~s("#{name}" was created as a draft.)
+    assert unmarked(flash["info"]) =~ ~s("#{name}" was created as a draft.)
   end
 
   defp tick(view, workflow) do
@@ -94,7 +94,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
   test "the page lists the workflows with their state, newest first", ctx do
     view = open(ctx.conn)
-    assert has_element?(view, "[data-testid=workflows-first]", "It starts as a draft.")
+    assert has_element?(view, "[data-testid=workflows-first]", words("It starts as a draft."))
     refute has_element?(view, "[data-testid=workflows-evals]")
 
     workflow(ctx, "Older")
@@ -103,19 +103,27 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view = open(ctx.conn)
     refute has_element?(view, "[data-testid=workflows-first]")
 
-    assert has_element?(view, "h1", "Workflows")
+    assert has_element?(view, "h1", words("Workflows"))
     assert names(view) == ["Newer", "Older"]
-    assert has_element?(view, "[data-state=draft] [data-testid=workflow-state]", "Draft")
-    assert has_element?(view, "[data-state=healthy] [data-testid=workflow-state]", "Healthy")
-    assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", "n/a")
-    assert has_element?(view, "[data-testid=workflows-evals]", ~r/Evals: \d+ of \d+ pass/)
+    assert has_element?(view, "[data-state=draft] [data-testid=workflow-state]", words("Draft"))
+
+    assert has_element?(
+             view,
+             "[data-state=healthy] [data-testid=workflow-state]",
+             words("Healthy")
+           )
+
+    assert has_element?(view, "[data-state=draft] [data-testid=workflow-cost]", words("n/a"))
+
+    assert unmarked(render(element(view, "[data-testid=workflows-evals]"))) =~
+             ~r/Evals: \d+ of \d+ pass/
 
     row = view |> element("[data-testid=workflow-row]", "Newer") |> render()
-    assert row =~ Components.pinned_actions(:row)
-    assert row =~ Components.card_mode(:row)
+    assert unmarked(row) =~ Components.pinned_actions(:row)
+    assert unmarked(row) =~ Components.card_mode(:row)
 
     for label <- ["Workflow", "Level", "State", "Latest run", "Last 20 runs", "Well", "Cost"],
-        do: assert(row =~ label)
+        do: assert(unmarked(row) =~ label)
 
     assert has_element?(
              view,
@@ -514,11 +522,11 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view = open(ctx.conn)
 
     Enum.each(workflows, &tick(view, &1))
-    assert has_element?(view, "[data-testid=workflows-selection-count]", "3 selected")
+    assert has_element?(view, "[data-testid=workflows-selection-count]", words("3 selected"))
 
     ref = watch_telemetry([Index.bulk_event()])
     view |> element("[data-testid=workflows-bulk-pause]") |> render_click()
-    assert render(view) =~ "Pause 3 workflows?"
+    assert unmarked(render(view)) =~ "Pause 3 workflows?"
     render_submit(view, "question_confirm", %{})
 
     assert_received {[:mishka_cms, :automation_bulk], ^ref, %{picked: 3, done: 3},
@@ -527,7 +535,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     states = fn -> Workflow |> Ash.read!(opts(ctx)) |> Map.new(&{&1.name, &1.state}) end
     assert %{"Lane 1" => :paused, "Lane 2" => :paused, "Lane 3" => :paused} = states.()
     assert states.()["Untouched"] == :active
-    assert render(view) =~ "3 workflows are paused."
+    assert unmarked(render(view)) =~ "3 workflows are paused."
 
     view |> element("[data-role=gervaz-toast-undo]") |> render_click()
     render(view)
@@ -560,11 +568,11 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
       Enum.each(workflows, &tick(view, &1))
       view |> element("[data-testid=workflows-bulk-lower_level]") |> render_click()
-      assert render(view) =~ "Lower the level of 2 workflows"
+      assert unmarked(render(view)) =~ "Lower the level of 2 workflows"
       assert has_element?(view, "[data-testid=bulk-form] select[name='form[level]']")
 
       html = bulk_form(view) |> render_submit(%{"form" => %{"level" => "1", "reason" => " "}})
-      assert html =~ "Please say why, in a few words."
+      assert unmarked(html) =~ "Please say why, in a few words."
       assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.level == 2))
 
       ref = watch_telemetry([Index.bulk_event()])
@@ -579,7 +587,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                        %{kind: "lower_level"}}
 
       assert Enum.all?(Ash.read!(Workflow, opts(ctx)), &(&1.level == 1))
-      assert render(view) =~ "2 workflows are at level 1 or lower now."
+      assert unmarked(render(view)) =~ "2 workflows are at level 1 or lower now."
       refute has_element?(view, "[data-testid=bulk-form]")
     end
 
@@ -597,7 +605,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       |> element("[id^=search-select-bulk-form][id$=-project_id]")
       |> render_hook("relation_search", %{"filter" => "project_id", "value" => "Op"})
 
-      assert has_element?(view, "[id^=search-select-bulk-form][id$=-project_id]", "Ops")
+      assert has_element?(view, "[id^=search-select-bulk-form][id$=-project_id]", words("Ops"))
 
       view
       |> element("[id^=search-select-bulk-form][id$=-project_id]")
@@ -611,7 +619,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       render(view)
 
       assert Workflow |> Ash.read!(opts(ctx)) |> Enum.map(& &1.project_id) == [ops.id, ops.id]
-      assert render(view) =~ "2 workflows moved to Ops."
+      assert unmarked(render(view)) =~ "2 workflows moved to Ops."
     end
 
     test "Cancel closes the window and changes nothing", ctx do
@@ -653,8 +661,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view |> render_hook("do_pause", %{"id" => draft.id, "reason" => ""})
 
     toast = view |> element("[data-role=gervaz-toast][data-tone=error]") |> render()
-    refute toast =~ "Validation failed"
-    assert toast =~ "It is a draft, so it can&#39;t be paused."
+    refute unmarked(toast) =~ "Validation failed"
+    assert unmarked(toast) =~ "It is a draft, so it can&#39;t be paused."
   end
 
   test "Select all that match reaches every match, and the bulk question names them", ctx do
@@ -663,10 +671,15 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     view |> element("[data-testid=workflows-tick-page]") |> render_click()
     view |> element("[data-testid=workflows-select-all-match]") |> render_click()
-    assert has_element?(view, "[data-testid=workflows-selection-count]", "All 21 that match")
+
+    assert has_element?(
+             view,
+             "[data-testid=workflows-selection-count]",
+             words("All 21 that match")
+           )
 
     view |> element("[data-testid=workflows-bulk-pause]") |> render_click()
-    assert render(view) =~ "Pause 21 workflows?"
+    assert unmarked(render(view)) =~ "Pause 21 workflows?"
   end
 
   test "a new draft is made from the form and comes first", ctx do
@@ -1187,7 +1200,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       end
 
       assert [topic] = under.("topic")
-      assert topic =~ "Topic"
+      assert unmarked(topic) =~ "Topic"
       assert under.("count") == ["Count must be a whole number."]
     end
 
@@ -1435,25 +1448,25 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     workflow(ctx, "Live")
     view = open(ctx.conn, @path <> "?view=board")
 
-    assert has_element?(view, "[data-testid=board-column-paused]", "5")
-    assert has_element?(view, "[data-testid=board-column-healthy]", "1")
+    assert has_element?(view, "[data-testid=board-column-paused]", words("5"))
+    assert has_element?(view, "[data-testid=board-column-healthy]", words("1"))
     assert Enum.count(names_on_board(view), &String.starts_with?(&1, "Draft")) == 4
 
     refute has_element?(view, "[data-testid=board-more-healthy]")
-    assert has_element?(view, "[data-testid=board-more-paused]", "1 more")
-    assert has_element?(view, "[data-testid=board-foot-failing]", "None")
+    assert has_element?(view, "[data-testid=board-more-paused]", words("1 more"))
+    assert has_element?(view, "[data-testid=board-foot-failing]", words("None"))
 
     # Each card and each column's foot is a cell of its own column, on the column's grey.
     doc = view |> render() |> LazyHTML.from_fragment()
 
     for cell <- LazyHTML.query(doc, "[data-testid=board-cell][data-column=paused]"),
-        do: assert(cell |> LazyHTML.attribute("class") |> hd() =~ "col-start-5")
+        do: assert(unmarked(cell |> LazyHTML.attribute("class") |> hd()) =~ "col-start-5")
 
     [foot] =
       doc |> LazyHTML.query("[data-testid=board-foot-paused]") |> LazyHTML.attribute("class")
 
-    assert foot =~ "col-start-5"
-    assert foot =~ "self-start"
+    assert unmarked(foot) =~ "col-start-5"
+    assert unmarked(foot) =~ "self-start"
   end
 
   test "<n> more adds the column's next cards under its own, keeps the Board, until none is left",
@@ -1463,13 +1476,13 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     view = open(ctx.conn, @path <> "?view=board")
 
     assert drafts_on_board(view) == 4
-    assert has_element?(view, "[data-testid=board-more-paused]", "23 more")
+    assert has_element?(view, "[data-testid=board-more-paused]", words("23 more"))
 
     more(view, :paused)
 
     assert drafts_on_board(view) == 24
     assert has_element?(view, "[data-testid=workflows-board]")
-    assert has_element?(view, "[data-testid=board-more-paused]", "3 more")
+    assert has_element?(view, "[data-testid=board-more-paused]", words("3 more"))
     assert names_on_board(view) |> Enum.uniq() |> length() == 25
     assert "Live" in names_on_board(view)
 
@@ -1477,7 +1490,7 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
 
     assert drafts_on_board(view) == 27
     refute has_element?(view, "[data-testid=board-more-paused]")
-    assert has_element?(view, "[data-testid=board-column-paused]", "27")
+    assert has_element?(view, "[data-testid=board-column-paused]", words("27"))
     assert has_element?(view, "[data-testid=workflows-board]")
   end
 
@@ -1567,8 +1580,8 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
           )
 
     view = open(log_in(build_conn_for_host(), ctx.admin), @path <> "?view=board")
-    assert has_element?(view, "[data-testid=board-column-paused]", "6")
-    assert has_element?(view, "[data-testid=board-more-paused]", "2 more")
+    assert has_element?(view, "[data-testid=board-column-paused]", words("6"))
+    assert has_element?(view, "[data-testid=board-more-paused]", words("2 more"))
 
     more(view, :paused)
 
@@ -1584,20 +1597,20 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     workflow(ctx, "E2E memory draft", false)
 
     view = open(ctx.conn, @path <> "?view=board")
-    assert has_element?(view, "[data-testid=board-column-healthy]", "8")
-    assert has_element?(view, "[data-testid=board-more-healthy]", "4 more")
+    assert has_element?(view, "[data-testid=board-column-healthy]", words("8"))
+    assert has_element?(view, "[data-testid=board-more-healthy]", words("4 more"))
 
     view = open(ctx.conn, @path <> "?view=board&q=E2E+memory")
 
     assert names_on_board(view) |> Enum.sort() ==
              ["E2E memory 1", "E2E memory 2", "E2E memory draft"]
 
-    assert has_element?(view, "[data-testid=workflows-result]", "3 workflows")
-    assert has_element?(view, "[data-testid=board-column-healthy]", "2")
-    assert has_element?(view, "[data-testid=board-column-paused]", "1")
+    assert has_element?(view, "[data-testid=workflows-result]", words("3 workflows"))
+    assert has_element?(view, "[data-testid=board-column-healthy]", words("2"))
+    assert has_element?(view, "[data-testid=board-column-paused]", words("1"))
     refute has_element?(view, "[data-testid=board-more-healthy]")
-    assert has_element?(view, "[data-testid=workflows-chip-healthy]", "2")
-    assert has_element?(view, "[data-testid=workflows-chip-draft]", "1")
+    assert has_element?(view, "[data-testid=workflows-chip-healthy]", words("2"))
+    assert has_element?(view, "[data-testid=workflows-chip-draft]", words("1"))
   end
 
   test "on a phone the Board is one list of cards with their state, under chips that scroll",
@@ -1609,21 +1622,21 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
     doc = LazyHTML.from_fragment(html)
 
     [cards] = doc |> LazyHTML.query("[id$=-cards]") |> LazyHTML.attribute("class")
-    assert cards =~ "max-[640px]:grid-cols-1"
+    assert unmarked(cards) =~ "max-[640px]:grid-cols-1"
 
-    assert has_element?(view, "[data-testid=board-card-state]", "Healthy")
-    assert has_element?(view, "[data-testid=board-card-state]", "Draft")
+    assert has_element?(view, "[data-testid=board-card-state]", words("Healthy"))
+    assert has_element?(view, "[data-testid=board-card-state]", words("Draft"))
 
     assert has_element?(
              view,
              "[data-testid=board-more-phone-paused]",
-             "1 more: Paused and drafts"
+             words("1 more: Paused and drafts")
            )
 
     [chips] =
       doc |> LazyHTML.query("[data-testid=workflows-chips]") |> LazyHTML.attribute("class")
 
-    assert chips =~ "max-[640px]:overflow-x-auto"
+    assert unmarked(chips) =~ "max-[640px]:overflow-x-auto"
 
     assert has_element?(
              view,
@@ -1715,19 +1728,23 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
                "[data-testid=workflow-delete][phx-value-id='#{waits.id}'][data-may=now]"
              )
 
-      assert has_element?(admin_view, "[data-testid=archived-sub]", "you can delete it at once")
+      assert has_element?(
+               admin_view,
+               "[data-testid=archived-sub]",
+               words("you can delete it at once")
+             )
 
       {:error, {:live_redirect, %{to: to}}} =
         admin_view
         |> element("[data-testid=archived-name][href$='#{waits.id}']", "Ran twice")
         |> render_click()
 
-      assert to == "/admin/dashboard/automation/workflows/#{waits.id}"
+      assert unmarked(to) == "/admin/dashboard/automation/workflows/#{waits.id}"
       {:ok, page, _html} = live(log_in(build_conn_for_host(), ctx.admin), to)
-      assert render(page) =~ "Ran twice"
+      assert unmarked(render(page)) =~ "Ran twice"
 
       view = open(log_in(build_conn_for_host(), editor), @path <> "?scope=archived")
-      assert has_element?(view, "[data-testid=archived-sub]", "deleted 90 days later")
+      assert has_element?(view, "[data-testid=archived-sub]", words("deleted 90 days later"))
 
       assert has_element?(
                view,
@@ -1740,19 +1757,19 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
              )
 
       delete_button(view, waits) |> render_click()
-      assert render(view) =~ reason
-      refute render(view) =~ "Type the name of the workflow to confirm"
+      assert unmarked(render(view)) =~ reason
+      refute unmarked(render(view)) =~ "Type the name of the workflow to confirm"
 
       render_click(view, "do_delete", %{"id" => waits.id})
       assert {:ok, _kept} = MishkaAutomation.get_workflow(waits.id, opts(ctx))
       assert length(runs_of(waits)) == 2
 
       delete_button(view, never) |> render_click()
-      assert render(view) =~ "Delete &quot;Never ran&quot; for good?"
+      assert unmarked(render(view)) =~ "Delete &quot;Never ran&quot; for good?"
       confirm_delete(view, "Never ran")
 
       assert {:error, _gone} = MishkaAutomation.get_workflow(never.id, opts(ctx))
-      assert render(view) =~ "&quot;Never ran&quot; was deleted."
+      assert unmarked(render(view)) =~ "&quot;Never ran&quot; was deleted."
       refute has_element?(view, "[data-testid=workflow-delete][phx-value-id='#{never.id}']")
     end
 

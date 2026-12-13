@@ -5,6 +5,8 @@
 defmodule MishkaAutomation.Workflow.DefinitionTest do
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   doctest MishkaAutomation.Workflow.Definition
 
   alias MishkaAutomation.StepType.{Approval, Condition, Http}
@@ -268,13 +270,15 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     for none <- [[], nil] do
       result = Definition.builder(definition(%{"triggers" => none}))
       assert {:error, _} = result
-      assert messages(result) =~ "A workflow needs at least one trigger."
+      assert unmarked(messages(result)) =~ "A workflow needs at least one trigger."
     end
 
     assert {:error, _} = Definition.builder(Map.delete(definition(), "triggers"))
 
     many = for n <- 1..21, do: %{"type" => "webhook", "group" => "g#{n}"}
-    assert messages(Definition.builder(definition(%{"triggers" => many}))) =~ "at most 20"
+
+    assert unmarked(messages(Definition.builder(definition(%{"triggers" => many})))) =~
+             "at most 20"
 
     bad = [%{"type" => "manual"}, %{"type" => "schedule", "group" => "b", "settings" => %{}}]
     assert {:error, errors} = Definition.builder(definition(%{"triggers" => bad}))
@@ -347,7 +351,8 @@ defmodule MishkaAutomation.Workflow.DefinitionTest do
     assert {:error, [%{step: "check", rule: "line_read", message: message}]} =
              Definition.builder(meeting)
 
-    assert message == "Is it there? reads Fetch, but runs from trigger 2 never pass Fetch."
+    assert unmarked(message) ==
+             "Is it there? reads Fetch, but runs from trigger 2 never pass Fetch."
 
     assert {:ok, _built} =
              meeting

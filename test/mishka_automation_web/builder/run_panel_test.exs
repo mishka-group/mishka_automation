@@ -92,16 +92,16 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
 
       open_panel(view)
 
-      assert has_element?(view, "[data-testid=run-panel-name]", "Sandbox run #")
+      assert has_element?(view, "[data-testid=run-panel-name]", words("Sandbox run #"))
       assert has_element?(view, "[data-testid=run-panel-state][data-state=succeeded]")
-      assert has_element?(view, "[data-testid=run-panel-version]", "pinned to v1")
-      assert has_element?(view, "[data-testid=run-panel-by]", "started by")
-      assert has_element?(view, "[data-testid=run-panel-open]", "Open the run")
-      assert has_element?(view, "[data-testid=run-panel-group][data-group=main]", "Main")
+      assert has_element?(view, "[data-testid=run-panel-version]", words("pinned to v1"))
+      assert has_element?(view, "[data-testid=run-panel-by]", words("started by"))
+      assert has_element?(view, "[data-testid=run-panel-open]", words("Open the run"))
+      assert has_element?(view, "[data-testid=run-panel-group][data-group=main]", words("Main"))
       assert step(view, "fetch", "[data-state=done]")
       assert step(view, "ask", "[data-state=done]")
-      assert has_element?(view, "[data-testid=run-panel-held]", "written down, not done")
-      assert has_element?(view, "[data-testid=run-panel-held]", "answered by the sandbox")
+      assert has_element?(view, "[data-testid=run-panel-held]", words("written down, not done"))
+      assert has_element?(view, "[data-testid=run-panel-held]", words("answered by the sandbox"))
 
       view |> element("#automation-run-panel-drawer-close") |> render_click()
       refute has_element?(view, "[data-testid=run-panel]")
@@ -202,30 +202,30 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       render_async(view)
 
       assert has_element?(view, "[data-testid=builder-level][data-level='2']")
-      assert render(view) =~ "A step can be stricter, never looser."
+      assert unmarked(render(view)) =~ "A step can be stricter, never looser."
 
       assert has_element?(
                view,
                "[data-testid=builder-level-way][data-way=alone]",
-               "Read from the CMS"
+               words("Read from the CMS")
              )
 
       assert has_element?(
                view,
                "[data-testid=builder-level-way][data-way=asks]",
-               "Publish on the site"
+               words("Publish on the site")
              )
 
       assert has_element?(
                view,
                "[data-testid=builder-level-way][data-way=never]",
-               "Delete something"
+               words("Delete something")
              )
 
       assert has_element?(
                view,
                "[data-testid=builder-level-asking-step][data-step=fetch][data-way=asks]",
-               "An outside action always asks first"
+               words("An outside action always asks first")
              )
 
       assert has_element?(
@@ -233,8 +233,13 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
                "[data-testid=builder-level-asking-step][data-step=ask][data-way=person]"
              )
 
-      assert has_element?(view, "[data-testid=builder-level-history-entry]", "Created at level 2")
-      assert has_element?(view, "[data-testid=builder-level-trust]", "Open the Trust tab")
+      assert has_element?(
+               view,
+               "[data-testid=builder-level-history-entry]",
+               words("Created at level 2")
+             )
+
+      assert has_element?(view, "[data-testid=builder-level-trust]", words("Open the Trust tab"))
 
       view |> element("[data-testid=builder-level-lower-open]") |> render_click()
 
@@ -242,7 +247,7 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       |> form("[data-testid=builder-level-lower-form] form")
       |> render_submit(%{"form" => %{"level" => "1", "reason" => ""}})
 
-      assert render(view) =~ "Please say why, in a few words."
+      assert unmarked(render(view)) =~ "Please say why, in a few words."
       assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).level == 2
 
       view
@@ -251,8 +256,8 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
 
       assert MishkaAutomation.get_workflow!(ctx.workflow.id, ctx.opts).level == 1
       html = render(view)
-      assert html =~ "The level is 1 now."
-      assert html =~ "L1 · asks every time"
+      assert unmarked(html) =~ "The level is 1 now."
+      assert unmarked(html) =~ "L1 · asks every time"
       assert has_element?(view, "[data-testid=builder-level][data-level='1']")
 
       render_async(view)
@@ -260,16 +265,16 @@ defmodule MishkaAutomationWeb.Builder.RunPanelTest do
       assert has_element?(
                view,
                "[data-testid=builder-level-history-entry]",
-               "Lowered from level 2 to level 1"
+               words("Lowered from level 2 to level 1")
              )
 
       assert has_element?(
                view,
                "[data-testid=builder-level-history-entry]",
-               "By you: A check started to fail"
+               words("By you: A check started to fail")
              )
 
-      assert has_element?(view, "[data-testid=builder-level-lower]", "already at level 1")
+      assert has_element?(view, "[data-testid=builder-level-lower]", words("already at level 1"))
       refute has_element?(view, "[data-testid=builder-level-lower-open]")
     end
   end

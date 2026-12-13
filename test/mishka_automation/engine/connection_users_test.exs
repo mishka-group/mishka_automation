@@ -199,7 +199,7 @@ defmodule MishkaAutomation.Engine.ConnectionUsersTest do
 
     run = start!(ctx, workflow)
     assert run.state == :failed
-    assert run.error =~ "made its 1 calls of this minute"
+    assert unmarked(run.error) =~ "made its 1 calls of this minute"
     refute_received {:request_left, _path}
     assert_received {@refused, ^ref, _, %{why: :busy}}
   end

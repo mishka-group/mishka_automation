@@ -89,12 +89,12 @@ defmodule MishkaAutomation.Engine.CountedForEachTest do
     assert {:error, [%{group: "ask4", message: message}]} =
              Draft.compile(draft(%{"times" => 5, "max_items" => 4}))
 
-    assert message =~ "runs 5 times; its items limit allows at most 4"
+    assert unmarked(message) =~ "runs 5 times; its items limit allows at most 4"
 
     assert {:error, [%{group: "ask4", message: message}]} =
              Draft.compile(draft(%{"times" => 2, "items" => "input.list"}))
 
-    assert message =~ "not both"
+    assert unmarked(message) =~ "not both"
   end
 
   test "typing a count in the Setup clears the list, and typing a list clears the count" do

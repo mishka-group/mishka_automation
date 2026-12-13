@@ -110,12 +110,14 @@ defmodule MishkaAutomation.Memory.RunModeTest do
 
     {:ok, waits} = settings(ctx, workflow!(ctx, [ask]), %{run_mode: :memory})
     assert {:error, error} = MishkaAutomation.publish_workflow(waits, opts(ctx))
-    assert Exception.message(error) =~ "Step ask: This step waits for a person or a card"
+
+    assert unmarked(Exception.message(error)) =~
+             "Step ask: This step waits for a person or a card"
 
     {:ok, fine} = settings(ctx, workflow!(ctx), %{run_mode: :memory})
     {:ok, _off} = Settings.put(Memory.sites_key(), [])
     assert {:error, off} = MishkaAutomation.publish_workflow(fine, opts(ctx))
-    assert Exception.message(off) =~ "Memory runs are off for this site"
+    assert unmarked(Exception.message(off)) =~ "Memory runs are off for this site"
   end
 
   test "the builder's draft carries the mode, and a save moves it onto the workflow", ctx do

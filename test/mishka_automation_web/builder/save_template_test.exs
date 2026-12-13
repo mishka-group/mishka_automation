@@ -73,14 +73,14 @@ defmodule MishkaAutomationWeb.Builder.SaveTemplateTest do
   test "the More entry saves the workflow as a template, listed with the others", ctx do
     view = open(ctx.editor, ctx.workflow)
 
-    assert has_element?(view, "#pb-kind-more-save_template", "Save as a template")
+    assert has_element?(view, "#pb-kind-more-save_template", words("Save as a template"))
     refute has_element?(view, "#pb-kind-top-save_template")
 
     view |> element("#pb-kind-more-save_template") |> render_click()
     assert has_element?(view, "[data-testid=builder-save-template]")
     html = render(view)
-    assert html =~ "People of the Content project"
-    refute html =~ "Every site of this install"
+    assert unmarked(html) =~ "People of the Content project"
+    refute unmarked(html) =~ "Every site of this install"
 
     view
     |> element("#pb-kind-window-body-save-template-form")
@@ -93,7 +93,7 @@ defmodule MishkaAutomationWeb.Builder.SaveTemplateTest do
       }
     })
 
-    assert flashes(view) =~ ~r/It is in the group (&quot;|")Monitoring/
+    assert unmarked(flashes(view)) =~ ~r/It is in the group (&quot;|")Monitoring/
     refute has_element?(view, "[data-testid=builder-save-template]")
 
     assert [%{name: "Digest, ready made", group: "Monitoring"}] =

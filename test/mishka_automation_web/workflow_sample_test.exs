@@ -9,6 +9,8 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
   """
   use ExUnit.Case, async: true
 
+  import MishkaCmsCore.Test.Text
+
   alias MishkaAutomationWeb.Workflow.Sample
 
   test "a condition or HTTP step whose id starts with a kind shows that kind; others keep their type's" do
@@ -56,9 +58,9 @@ defmodule MishkaAutomationWeb.WorkflowSampleTest do
     %{passed: passed, total: total} = Sample.suite(workflow, lane)
 
     assert passed < total
-    assert Sample.version_evals(workflow, lane, 0) == "#{passed} of #{total} passed"
-    assert Sample.version_evals(workflow, lane, 1) == "#{total} of #{total} passed"
-    assert Sample.version_evals(workflow, [%{kind: :auto}], 0) == "no AI part"
+    assert unmarked(Sample.version_evals(workflow, lane, 0)) == "#{passed} of #{total} passed"
+    assert unmarked(Sample.version_evals(workflow, lane, 1)) == "#{total} of #{total} passed"
+    assert unmarked(Sample.version_evals(workflow, [%{kind: :auto}], 0)) == "no AI part"
   end
 
   test "a workflow's cost a run is priced from its live version's steps, n/a before a run" do

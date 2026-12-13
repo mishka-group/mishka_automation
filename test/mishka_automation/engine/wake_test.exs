@@ -55,7 +55,7 @@ defmodule MishkaAutomation.Engine.WakeTest do
     assert {:ok, %{run: %{state: :waiting, waits_for: :time}} = overlay} =
              MishkaAutomationWeb.Builder.Live.overlay(:opened, %{shown?: true}, live)
 
-    assert MishkaAutomationWeb.Builder.Live.line(overlay.run) =~ ~s(waits at "Pause")
+    assert unmarked(MishkaAutomationWeb.Builder.Live.line(overlay.run)) =~ ~s(waits at "Pause")
 
     assert_enqueued(
       worker: Expire,

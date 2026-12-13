@@ -73,7 +73,7 @@ defmodule MishkaAutomation.ConnectionReminderTest do
     assert [%{title: "A connection ends soon", body: body, link: link}] =
              notes(ctx.admin, ctx.site.id)
 
-    assert body =~ ~s("Warehouse API" ends on)
+    assert unmarked(body) =~ ~s("Warehouse API" ends on)
     assert link == MishkaAutomationWeb.Routes.connection_path(set, site: true)
     assert_received {_event, ^ref, %{count: 1}, %{connection_id: id}} when id == set.id
 
@@ -157,7 +157,7 @@ defmodule MishkaAutomation.ConnectionReminderTest do
     run_reminders()
 
     assert [%{body: body}] = notes(ctx.admin, ctx.site.id)
-    assert body =~ ~s("Warehouse API" ends on)
+    assert unmarked(body) =~ ~s("Warehouse API" ends on)
 
     later = MishkaAutomation.update_connection!(warned, %{warn_days: 3}, ctx.opts)
     assert DateTime.diff(later.remind_at, later.ends_at, :day) == -3

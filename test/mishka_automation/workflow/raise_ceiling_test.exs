@@ -179,7 +179,7 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
       refute ctx.raiser.id in Trust.raisers(ctx.site.id)
 
       assert {:error, error} = ask(ctx, ctx.asker)
-      assert Exception.message(error) =~ "Choose a person who may raise it to level 3."
+      assert unmarked(Exception.message(error)) =~ "Choose a person who may raise it to level 3."
       assert {:ok, _asked} = ask(ctx, ctx.raiser)
     end
 
@@ -248,11 +248,11 @@ defmodule MishkaAutomation.Workflow.RaiseCeilingTest do
 
       assert {:error, error} = approve(card, ctx.raiser)
 
-      assert Exception.message(error) =~
+      assert unmarked(Exception.message(error)) =~
                "You may raise a workflow up to level 3. This request asks for level 4."
 
       assert {:error, error} = approve(card, ctx.asker)
-      assert Exception.message(error) =~ "Only a person who may raise levels answers"
+      assert unmarked(Exception.message(error)) =~ "Only a person who may raise levels answers"
 
       assert {:ok, _done} = approve(card, ctx.owner)
       assert fresh(ctx).level == 4

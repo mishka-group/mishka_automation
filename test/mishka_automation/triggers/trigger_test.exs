@@ -32,7 +32,7 @@ defmodule MishkaAutomation.TriggerTest do
   test "the builder's card is the first row once the workflow is live, and follows it", ctx do
     assert [row] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
     assert row.from_draft and row.on
-    assert row.title == "Every night at 02:00"
+    assert unmarked(row.title) == "Every night at 02:00"
     assert DateTime.compare(row.next_at, DateTime.utc_now()) == :gt
 
     {:ok, _off} = MishkaAutomation.switch_trigger(row, false, opts(ctx))
@@ -45,7 +45,7 @@ defmodule MishkaAutomation.TriggerTest do
 
     assert [followed] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
     assert followed.id == row.id
-    assert followed.title == "Every Monday at 07:30"
+    assert unmarked(followed.title) == "Every Monday at 07:30"
     refute followed.on, "its switch stays as a person left it"
 
     assert {:error, _} = MishkaAutomation.remove_trigger(followed, opts(ctx))
@@ -140,7 +140,10 @@ defmodule MishkaAutomation.TriggerTest do
     )
 
     assert [followed_main, followed_later] = builder_rows(ctx)
-    assert followed_main.id == main.id and followed_main.title == "Every Monday at 07:30"
+
+    assert followed_main.id == main.id and
+             unmarked(followed_main.title) == "Every Monday at 07:30"
+
     assert followed_later.id == later.id and followed_later.type == "webhook"
 
     publish(ctx, starts_draft([%{"type" => "schedule", "settings" => %{"cron" => "0 2 * * *"}}]))
@@ -184,7 +187,7 @@ defmodule MishkaAutomation.TriggerTest do
     {:ok, trigger} =
       add(ctx, %{type: "event", settings: %{"event" => "cms_core:media:after_create"}})
 
-    assert trigger.title == "Media: after create (one action)"
+    assert unmarked(trigger.title) == "Media: after create (one action)"
     assert is_nil(trigger.next_at)
 
     {:ok, edited} =
@@ -196,7 +199,7 @@ defmodule MishkaAutomation.TriggerTest do
         opts(ctx)
       )
 
-    assert edited.settings["only_when"] == ~s(language is "en")
+    assert unmarked(edited.settings["only_when"]) == ~s(language is "en")
 
     {:ok, removed} = MishkaAutomation.remove_trigger(edited, opts(ctx))
     assert [_builder] = MishkaAutomation.list_triggers!(ctx.workflow.id, opts(ctx))
@@ -277,16 +280,16 @@ defmodule MishkaAutomation.TriggerTest do
   test "a schedule says its time in words: the small hours are the night" do
     title = &MishkaAutomation.TriggerType.Schedule.title(%{"cron" => &1})
 
-    assert title.("0 2 * * *") == "Every night at 02:00"
-    assert title.("0 6 * * *") == "Every day at 06:00"
-    assert title.("*/5 * * * *") == "Every 5 minutes"
+    assert unmarked(title.("0 2 * * *")) == "Every night at 02:00"
+    assert unmarked(title.("0 6 * * *")) == "Every day at 06:00"
+    assert unmarked(title.("*/5 * * * *")) == "Every 5 minutes"
   end
 
   test "a new schedule takes the site's missed-time rule", ctx do
     Settings.put(Defaults.key("missed"), "skip", site_id: ctx.site.id)
     {:ok, trigger} = add(ctx, %{type: "schedule", settings: %{"cron" => "*/15 * * * *"}})
-    assert trigger.settings["missed"] == "skip"
-    assert trigger.title == "Every 15 minutes"
+    assert unmarked(trigger.settings["missed"]) == "skip"
+    assert unmarked(trigger.title) == "Every 15 minutes"
   end
 
   test "a viewer of the project reads the triggers but may not add one", ctx do
