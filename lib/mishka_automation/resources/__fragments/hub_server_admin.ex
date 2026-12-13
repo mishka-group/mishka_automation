@@ -201,6 +201,13 @@ defmodule MishkaAutomation.Resources.Fragments.HubServerAdmin do
           ui do
             span 2
             label fn -> dgettext("mishka_gervaz", "What is it?") end
+
+            description fn ->
+              dgettext(
+                "mishka_gervaz",
+                "Later: an API as tools (OpenAPI) and a program on your machine behind a bridge."
+              )
+            end
           end
         end
 
