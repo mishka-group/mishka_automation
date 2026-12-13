@@ -32,7 +32,8 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   site without the hub answers `404`.
 
   The page is drawn in the host's root layout with the admin's stylesheet, so the site's own
-  Content-Security-Policy stands as it is.
+  Content-Security-Policy stands as it is. Every answer is `cache-control: no-store`, whatever its
+  query, and the host's browser pipeline keeps it out of other sites' frames (`frame-ancestors 'self'`).
   """
 
   use Phoenix.Controller, formats: [:html]
@@ -46,6 +47,8 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   alias MishkaCmsCore.Runtime.Languages
   alias MishkaCmsCore.Runtime.Plugs.SiteLookupPlug
   alias MishkaCmsCoreWeb.ReturnTo
+
+  plug(:no_store)
 
   @salt "mishka_automation hub consent v1"
   @max_age 600
@@ -277,6 +280,10 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
     {:halt, new_conn}
   end
+
+  # Every answer is one person's, for one agent's request: a cache that kept the page (its sealed
+  # request, the form's token) or a redirect with a code would hand it to the next visitor.
+  defp no_store(conn, _opts), do: put_resp_header(conn, "cache-control", "no-store")
 
   defp joiner(uri) do
     case URI.parse(uri).query do

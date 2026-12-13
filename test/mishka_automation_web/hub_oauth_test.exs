@@ -95,8 +95,9 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     })
   end
 
-  defp refresh(refresh_token, client) do
-    build_conn_for_host()
+  defp refresh(refresh_token, client, host \\ "localhost") do
+    host
+    |> build_conn_for_host()
     |> post("/oauth/token", %{
       "grant_type" => "refresh_token",
       "refresh_token" => refresh_token,
@@ -311,6 +312,97 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
     assert refresh(refresh_token, client).status == 400
     assert {401, _refused} = list(second)
     assert [_one_agent] = agents(ctx.site.id)
+  end
+
+  test "a refresh token of one site is no use on another site's address", ctx do
+    %{refresh_token: refresh_token, client: client} =
+      oauth_sign_in!(ctx.staff, ctx.site.id, "dev")
+
+    other = create_site!(host: "other#{System.unique_integer([:positive])}.test", active: true)
+    cache_site(other)
+    :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+    assert refresh(refresh_token, client, other.host).status in [400, 401]
+    assert agents(other.id) == []
+    assert %{"access_token" => _still} = refresh(refresh_token, client) |> json_response(200)
+  end
+
+  test "the answer needs the page's own form: no CSRF token, or a changed request, is refused",
+       ctx do
+    {params, _verifier} = authorize_params(oauth_client!(ctx.site.id), ctx.site.id)
+    page = build_conn_for_host() |> log_in(ctx.staff) |> consent_page(params)
+    sealed = sealed(page.resp_body)
+
+    assert_error_sent(403, fn ->
+      build_conn_for_host()
+      |> log_in(ctx.staff)
+      |> put_private(:plug_skip_csrf_protection, false)
+      |> post("/oauth/authorize", %{"consent_request" => sealed, "action" => "approve"})
+    end)
+
+    tampered =
+      build_conn_for_host()
+      |> log_in(ctx.staff)
+      |> post("/oauth/authorize", %{"consent_request" => sealed <> "x", "action" => "approve"})
+
+    assert html_response(tampered, 400) =~ ~s(data-consent="refused")
+    assert get_resp_header(tampered, "location") == []
+  end
+
+  test "an address the agent never registered is a page here, never a redirect", ctx do
+    client = oauth_client!(ctx.site.id)
+    signed_in = log_in(build_conn_for_host(), ctx.staff)
+
+    for address <- [
+          "//evil.example/cb",
+          "https://evil.example/cb",
+          @redirect <> "/../../evil",
+          @redirect <> "?next=//evil.example",
+          "http://127.0.0.1:33418@evil.example/callback",
+          "javascript:alert(1)"
+        ] do
+      {params, _verifier} = authorize_params(client, ctx.site.id, %{"redirect_uri" => address})
+      page = consent_page(signed_in, params)
+
+      assert page.status == 400, address
+      assert get_resp_header(page, "location") == [], address
+    end
+  end
+
+  test "nobody signed in goes to the site's own sign-in, which comes back only to this page",
+       ctx do
+    {params, _verifier} =
+      authorize_params(oauth_client!(ctx.site.id), ctx.site.id, %{"state" => "//evil.example"})
+
+    [location] = build_conn_for_host() |> consent_page(params) |> get_resp_header("location")
+    %URI{host: nil, path: "/auth" <> _rest, query: query} = URI.parse(location)
+    %{"return_to" => token} = URI.decode_query(query)
+
+    back = MishkaCmsCoreWeb.ReturnTo.verify(MishkaAutomation.TestEndpoint, token)
+    assert "/oauth/authorize?" <> asked = back
+    assert URI.decode_query(asked) == params
+
+    assert MishkaCmsCoreWeb.ReturnTo.verify(MishkaAutomation.TestEndpoint, "//evil.example") ==
+             nil
+  end
+
+  test "the consent page is never kept by a cache, whatever its query, nor drawn in a frame",
+       ctx do
+    client = oauth_client!(ctx.site.id)
+    signed_in = log_in(build_conn_for_host(), ctx.staff)
+
+    for state <- ["one", "two"] do
+      {params, _verifier} = authorize_params(client, ctx.site.id, %{"state" => state})
+      page = consent_page(signed_in, params)
+
+      assert html_response(page, 200) =~ ~s(data-consent="ask")
+      assert get_resp_header(page, "cache-control") == ["no-store"]
+      assert [policy] = get_resp_header(page, "content-security-policy")
+      assert policy =~ "frame-ancestors 'self'"
+    end
+
+    {bad, _verifier} = authorize_params(client, ctx.site.id, %{"client_id" => "nobody"})
+    assert get_resp_header(consent_page(signed_in, bad), "cache-control") == ["no-store"]
   end
 
   defp back_query_or_empty(conn) do
