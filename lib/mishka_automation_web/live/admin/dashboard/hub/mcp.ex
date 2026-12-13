@@ -327,7 +327,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Mcp do
         RecordPage.tab_links(
           assigns.tabs,
           view,
-          Routes.hub_mcp_path(view.key, site: assigns.params["site"]),
+          Routes.hub_mcp_path(view.key),
           Map.take(assigns.params, ["site"])
         )
       )

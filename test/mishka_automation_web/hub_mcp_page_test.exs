@@ -95,6 +95,43 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
       refute has_element?(view, "[data-testid=hub-mcp-not-here]")
       assert has_element?(view, "[data-testid=hub-mcp-site]")
     end
+
+    test "a tab's address names the site once, so Connect and Keys open on a master's site",
+         ctx do
+      other = create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      Hub.hub_mcp!(
+        key: "far",
+        tools: [@tool],
+        site_id: other.id,
+        actor: ctx.master,
+        tenant: other.id
+      )
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn, :mcp, "far", site: other.id)
+
+      hrefs =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("a[href*='/hub/mcps/far']")
+        |> LazyHTML.attribute("href")
+
+      assert hrefs != []
+
+      for href <- hrefs do
+        %URI{query: query} = URI.parse(href)
+        assert URI.decode_query(query)["site"] == other.id
+        assert length(String.split(href, "site=")) == 2
+      end
+
+      view |> element("a[href*='tab=connect']") |> render_click()
+      assert has_element?(view, "[data-testid=hub-mcp-connect-row]")
+    end
   end
 
   describe "a made MCP" do
