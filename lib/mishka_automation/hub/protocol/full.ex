@@ -48,6 +48,7 @@ defmodule MishkaAutomation.Hub.Protocol.Full do
   def handle(conn, %Caller{} = caller, group) do
     case conn.body_params do
       %{"method" => "tools/list"} ->
+        # TODO: drop this once Ash AI takes `tools:` as a function of the request (#185).
         conn
         |> Plug.Conn.register_before_send(&listed(&1, caller))
         |> AshAi.handle(caller, group)

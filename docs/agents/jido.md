@@ -93,9 +93,11 @@ behaviour, so another library can stand in for it later.
 
 | Library | Why it is not under the hub |
 |---|---|
-| `ex_mcp` 1.8.2 | The fallback behind `Hub.Protocol`. One maintainer, 46.6k downloads, being renamed to `arbor_mcp`; it starts about twelve processes with one global session manager on every call's path, and brings cowboy, plug_cowboy, mint, mint_web_socket, ex_json_schema and jose. Its OAuth only checks a token; no Ash wiring for one user on one site |
+| `ex_mcp` 1.8.2 | Dropped for the hub on 2026-12-13 (#185, ADR 0021 amendment): 1.8.2 (2026-12-07) is still the newest; full lists are built on Ash AI, and its two extras (a pushed `list_changed`, MCP tasks) cost a global call on every request. `Hub.Protocol` still lets it stand in later. One maintainer, 46.6k downloads, being renamed to `arbor_mcp`; it starts about twelve processes with one global session manager on every call's path, and brings cowboy, plug_cowboy, mint, mint_web_socket, ex_json_schema and jose. Its OAuth only checks a token; no Ash wiring for one user on one site |
 | `anubis_mcp` 2.2.0 | One maintainer, 656k downloads; one named server process for every site and one OAuth address, so a site of its own needs work around it; brings `peri` |
 | `jido_connect` | No MCP server; the host keeps the credentials; pinned to another Jido and not on Hex |
 
 Ash AI's gaps, none blocking version one: it keeps no sessions (Streamable HTTP POST only) and
-says `tools/list_changed` is false; both are noted upstream work in #1.
+says `tools/list_changed` is false; both are noted upstream work in #1. Its `tools:` is a fixed
+list, so a full group's own tools are added to its `tools/list` answer before it is sent
+(`Hub.Protocol.Full`, #185) until Ash AI takes `tools:` as a function of the request.

@@ -121,3 +121,42 @@ with `asked: true`, since the step already asked by the site's policy.
   site (`frame-ancestors 'self'`).
 - **Library.** `jido_mcp` is retired; `docs/agents/jido.md` says why the hub is not on `ex_mcp` or
   `anubis_mcp`.
+
+## Amendment, 2026-12-13 (#169 decision, #172, #185): who may let an agent change things, and full lists
+
+**Write access.** A client may change things (`read_only: false`, OAuth `mcp:<group>:write`)
+when the person who makes, rescopes or approves it is a master or staff of that site
+(`Hub.Caller.staff_of?/2`: holds anything under `admin:dashboard`), checked in one place,
+`Validations.HubWrites` (`:issue`, `:master_issue`, `:change_scope`), and on the consent page
+(`write_for_staff/3`). This replaces "only a master": the door already runs every call as that
+person on that one site, re-read on every request, so the cap is the person's own permissions and
+nothing new; the master-only rule only kept a site admin from editing their own pages through an
+agent. Site users stay read only (`:issue_own`, the `account` group's `reads_only`, the consent
+page refuses their `:write`). Read only stays the default everywhere. Not built, on purpose: a new
+permission, a "site users may write" switch, shorter write keys, a forced Ask first. The consent
+page's promise was wrong ("asks you before a tool that changes something"): a change tool runs
+alone unless the site set it to Ask first, so it now says that.
+
+**Full lists (#185), on Ash AI only.** `content`, `dev` and `read` are `mode: :full`
+(`Hub.Protocol.Full`); `all` and `account` stay on search. Full mode wraps search mode: Ash AI
+answers, a `register_before_send` adds the caller's tools (`Hub.Catalog.for/2`) to `tools/list`,
+and a `tools/call` by a wire name is looked up in the caller's own list and rewritten to
+`call_tool` before Ash AI reads it, so one door answers. Point 7's wire names write `:` as `__`
+and also `.` as `-` (a `hub:tools` name may hold a `.`, which `^[a-zA-Z0-9_-]{1,64}$` does not
+take); a name over 64 letters or shared by two tools is left out of the list and stays reachable
+through `call_tool`. The list is computed on every request and Ash AI's `ttlMs` (2026-07-28
+revision, 60 s) makes clients read it again, so a tool turned off is gone. The hub page counts a
+full group's cost from the same definitions, as the person on the page. Point 4 is settled:
+
+- **ex_mcp is dropped.** 1.8.2 (2026-12-07) is still the newest. It starts about twelve processes,
+  puts one global `SessionManager` call on every request (against the no-`handle_call`-bottleneck
+  rule) and brings six transport packages into every host; once full lists are on Ash AI it would
+  give only a pushed notification and tasks. `Hub.Protocol` keeps it addable later.
+- **A pushed `notifications/tools/list_changed` is dropped.** It needs a stream held open per
+  connected agent (a process per connection); Ash AI answers `GET` with 405 and says
+  `listChanged: false`, and the newest revision replaced the push with `ttlMs`.
+- **A call that asks a person as an MCP task is dropped.** Ash AI has no tasks, few clients
+  support them, and `decision_status` works in every client and every mode. Revisit when Ash AI
+  ships tasks.
+- **Sent upstream, not waited for:** `tools:` as a function of the request (`server.ex:1796`).
+  When it is released, the `register_before_send` goes (`TODO.md`).

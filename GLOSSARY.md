@@ -559,8 +559,8 @@ _Avoid_: safe group, read-only key (the key is the client's own switch)
 
 **Hub client**:
 One thing that may connect to the hub (`MishkaAutomation.HubClient`): an access key or an
-agent's sign-in. It is one user on one site, for one tool group, read only unless a master made
-it otherwise, and it ends.
+agent's sign-in. It is one user on one site, for one tool group, read only unless a master or
+staff of the site made it otherwise (never a site user's), and it ends.
 _Avoid_: token (the key is the secret, the client is the row), app, integration
 
 **Door**:
@@ -590,6 +590,12 @@ The six MCP tools an agent sees at `/mcp/<group>` in search mode (`MishkaAutomat
 `find_tools`, `describe_tool`, `call_tool`, `decision_status`, `lua_docs`, `lua_eval` (the last
 two only on a site with Lua on).
 _Avoid_: meta-tools, built-ins
+
+**Full mode**:
+A tool group whose list holds every tool its caller may use beside the fixed tools
+(`MishkaAutomation.Hub.Protocol.Full`): `content`, `dev` and `read`. A tool is named there by its
+wire name, `:` written as `__` and `.` as `-` (`blog__blog_post__read`), and called by it.
+_Avoid_: full list mode, eager mode; **Search mode** is the other: only the fixed tools.
 
 **Code mode**:
 One Lua script an agent sends with `lua_eval` instead of many calls (`MishkaAutomation.Hub.Lua`):
