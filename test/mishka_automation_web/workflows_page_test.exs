@@ -1305,6 +1305,26 @@ defmodule MishkaAutomationWeb.WorkflowsPageTest do
       refute has_element?(view, "[data-role=automation-info]", "presses Run now")
     end
 
+    test "What starts it offers the installed trigger types only, never a chat no plugin adds",
+         ctx do
+      view = ctx.conn |> new_window() |> go_to("trigger")
+
+      offered =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[id^=new-workflow-form] input[name='form[trigger_type]']")
+        |> Enum.flat_map(&LazyHTML.attribute(&1, "value"))
+
+      assert Enum.sort(offered) ==
+               :trigger_types
+               |> MishkaAutomation.Plugins.infos()
+               |> Enum.map(& &1.key)
+               |> Enum.sort()
+
+      refute "chat" in offered
+    end
+
     test "a picked CMS event names the fields it hands the run, as the Triggers tab does", ctx do
       view = ctx.conn |> new_window() |> pick_site(ctx.site) |> go_to("trigger")
 

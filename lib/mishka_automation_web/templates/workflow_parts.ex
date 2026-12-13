@@ -383,20 +383,27 @@ defmodule MishkaAutomationWeb.Templates.WorkflowParts do
 
   defp no_project_yet?(state), do: Pickers.ready?(state) and state.defaults[:has_project] == false
 
-  @doc "The ways a new workflow starts, as cards."
+  @doc """
+  The ways a new workflow starts, as cards: the installed trigger types
+  (`MishkaAutomationWeb.Triggers.Words.kinds/0`, never a stand-in for one no plugin adds), each
+  with one line on what starts it.
+  """
   @spec trigger_options() :: [keyword()]
   def trigger_options do
-    [
-      {"manual", gettext("By hand"), gettext("Someone presses Run now.")},
-      {"schedule", gettext("On a schedule"), gettext("Every hour, every night, or a cron line.")},
-      {"event", gettext("A CMS event"), gettext("A post is published, an order is paid.")},
-      {"webhook", gettext("A webhook"),
-       gettext("Another service calls an address of this site.")},
-      {"chat", gettext("A chat message"), gettext("Someone writes in a channel.")},
-      {"signal", gettext("A signal"), gettext("Another workflow or an extension sends one.")}
-    ]
-    |> Enum.map(fn {value, label, text} -> [label: label, value: value, description: text] end)
+    for kind <- MishkaAutomationWeb.Triggers.Words.kinds(), !kind[:stand_in?] do
+      [label: kind.label, value: kind.key, description: trigger_text(kind)]
+    end
   end
+
+  defp trigger_text(%{key: "manual"}), do: gettext("Someone presses Run now.")
+  defp trigger_text(%{key: "schedule"}), do: gettext("Every hour, every night, or a cron line.")
+  defp trigger_text(%{key: "event"}), do: gettext("A post is published, an order is paid.")
+
+  defp trigger_text(%{key: "webhook"}),
+    do: gettext("Another service calls an address of this site.")
+
+  defp trigger_text(%{key: "signal"}), do: gettext("Another workflow or an extension sends one.")
+  defp trigger_text(%{summary: summary}), do: summary
 
   @doc "How often a scheduled workflow starts."
   @spec how_often_options() :: [{String.t(), String.t()}]
