@@ -21,6 +21,8 @@ defmodule MishkaAutomation.Hub.AuthTest do
   alias MishkaCmsCore.Settings
 
   @keys "admin:dashboard:automation:hub:keys"
+  @manage "admin:dashboard:automation:hub:manage"
+  @run "admin:dashboard:automation:run"
 
   setup do
     site = create_site!()
@@ -199,8 +201,10 @@ defmodule MishkaAutomation.Hub.AuthTest do
     assert {:error, :closed} = Auth.caller(conn(ctx.site, ctx.token), "read")
   end
 
-  test "an address that failed #{Auth.failures()} times in a minute waits, even with a good key",
+  test "an address that failed #{Auth.failures()} times in a minute waits; a good key there is still let in",
        ctx do
+    # Many agents share one address behind an office or CI network: one of them with a bad key
+    # must not lock the others out.
     ip = {10, 9, 8, 7}
     bad = "mhub_" <> String.duplicate("B", 43)
 
@@ -208,9 +212,82 @@ defmodule MishkaAutomation.Hub.AuthTest do
       assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, bad, ip), "read")
     end
 
-    assert {:error, {:slow_down, ms}} = Auth.caller(conn(ctx.site, ctx.token, ip), "read")
+    assert {:error, {:slow_down, ms}} = Auth.caller(conn(ctx.site, bad, ip), "read")
     assert ms in 1..60_000
+    assert {:error, {:slow_down, _ms}} = Auth.caller(conn(ctx.site, nil, ip), "read")
+    assert {:ok, _caller} = Auth.caller(conn(ctx.site, ctx.token, ip), "read")
     assert {:ok, _caller} = Auth.caller(conn(ctx.site, ctx.token, {10, 9, 8, 6}), "read")
+  end
+
+  describe "a key that acts as another person" do
+    setup ctx do
+      manager = create_user_with_permissions!([@manage, @run], site_id: ctx.site.id)
+      runner = create_user_with_permissions!([@run], site_id: ctx.site.id)
+
+      theirs =
+        HubClient
+        |> Ash.Changeset.for_create(
+          :issue,
+          %{name: "for-runner", group: "read", user_id: runner.id},
+          actor: manager,
+          tenant: ctx.site.id
+        )
+        |> Ash.create!()
+
+      %{manager: manager, runner: runner, theirs: theirs, theirs_token: theirs.__metadata__.token}
+    end
+
+    test "is its person while the maker holds the manage area and all the person holds", ctx do
+      assert {:ok, caller} = Auth.caller(conn(ctx.site, ctx.theirs_token), "read")
+      assert caller.user.id == ctx.runner.id
+    end
+
+    test "is refused once its maker loses the manage area", ctx do
+      holds!(ctx.manager, [@run])
+
+      assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.theirs_token), "read")
+    end
+
+    test "is refused once its person holds what its maker does not", ctx do
+      holds!(ctx.runner, [@run, "admin:dashboard:*"])
+
+      assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.theirs_token), "read")
+    end
+
+    test "is refused once its maker is gone, and a rotate by a maker who lost manage gives nothing that works",
+         ctx do
+      holds!(ctx.manager, [@run])
+
+      rotated =
+        ctx.theirs
+        |> Ash.Changeset.for_update(:rotate, %{}, actor: ctx.manager, tenant: ctx.site.id)
+        |> Ash.update()
+
+      case rotated do
+        {:ok, client} ->
+          assert {:error, :unauthorized} =
+                   Auth.caller(conn(ctx.site, client.__metadata__.token), "read")
+
+        {:error, %Ash.Error.Forbidden{}} ->
+          :ok
+      end
+
+      holds!(ctx.manager, [@manage, @run])
+      Ash.destroy!(ctx.manager, action: :destroy, authorize?: false, tenant: ctx.site.id)
+
+      assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, ctx.theirs_token), "read")
+    end
+  end
+
+  defp holds!(user, names) do
+    user
+    |> Ash.Changeset.for_update(
+      :assign_permissions,
+      %{permission_ids: Enum.map(names, &named_permission!(&1).id)},
+      authorize?: false,
+      tenant: user.site_id
+    )
+    |> Ash.update!()
   end
 
   test "the key is never written to the log or to a telemetry event", ctx do

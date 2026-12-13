@@ -25,6 +25,13 @@ defmodule MishkaAutomation.Hub.Auth do
       opened that group to them (`MishkaAutomation.Hub.Settings.open_to_site_users?/2`, off by
       default).
 
+  A key a manager made to act as another person (`MishkaAutomation.Resources.Validations.HubActsAs`)
+  keeps that rule on every sign-in, not only when it was made: its maker must still exist, be of
+  the site (or a master), hold the hub's manage area, and hold everything the person holds now
+  (`MishkaCmsCore.Accounts.Checks.AccessPermissions.beyond/2`). A maker who lost the area, left,
+  or whose person was given more, has a key that signs in no more; rotating it gives nothing that
+  works. One more read, of the maker, only for such a key.
+
   What that person may do after that is asked again on every call, from what they hold then: a
   permission taken away closes its tools at once.
 
@@ -34,10 +41,14 @@ defmodule MishkaAutomation.Hub.Auth do
       the installer or by its own switch. The server answers `404`.
     * `{:error, :unauthorized}`: no token, a malformed one, an unknown one, one revoked, ended,
       expired, of another site, of another group, or whose person left the site, lost staff or was
-      closed out by the site's settings. All the same
+      closed out by the site's settings, or a key whose maker may no longer let it act as its
+      person. All the same
       refusal, so a caller learns nothing about which keys exist. The server answers `401`.
-    * `{:error, {:slow_down, ms}}`: the address already failed #{10} times in this minute; it may try
-      again in `ms` milliseconds, and nothing is read until then. The server answers `429`.
+    * `{:error, {:slow_down, ms}}`: the address already failed #{10} times in this minute and
+      sent no good token now; it may try again in `ms` milliseconds. The server answers `429`. A
+      good key or token from that address still signs in, so one agent with a bad key behind a
+      shared address (an office, a CI network) never locks the others out; guessing a key of 32
+      random bytes is hopeless anyway, and every bad try is still refused and told to wait.
 
   Each failure counts against the address (an IPv6 client by its /64) in the core's
   `MishkaCmsCore.Runtime.States.RateLimitState`, under `"hub:sign_in:<site id>:<address>"`.
@@ -61,6 +72,7 @@ defmodule MishkaAutomation.Hub.Auth do
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Caller, Catalog, Group, Settings}
   alias MishkaAutomation.HubClient
+  alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
   alias MishkaCmsCore.Install.Extensions
   alias MishkaCmsCore.Runtime.States.RateLimitState
@@ -124,8 +136,7 @@ defmodule MishkaAutomation.Hub.Auth do
   defp on_site(conn, site_id, group) do
     key = limit_key(conn, site_id)
 
-    with true <- open?(site_id) || {:error, :closed},
-         :ok <- not_slowed(key) do
+    with true <- open?(site_id) || {:error, :closed} do
       conn |> signed_in(site_id, group) |> counted(key)
     end
   end
@@ -191,6 +202,7 @@ defmodule MishkaAutomation.Hub.Auth do
     with %Group{} = group <- Catalog.group(client.group) || {:error, :unauthorized},
          {:ok, user} <- person(client),
          true <- live?(client, user) || {:error, :unauthorized},
+         true <- maker_allows?(client, user) || {:error, :unauthorized},
          {:ok, caller} <- built(%{client | user: user}, group),
          true <- may_use?(caller, group) || {:error, :unauthorized} do
       {:ok, caller}
@@ -201,6 +213,27 @@ defmodule MishkaAutomation.Hub.Auth do
     is_nil(client.revoked_at) and DateTime.after?(client.ends_at, DateTime.utc_now()) and
       person_of?(user, client.site_id)
   end
+
+  defp maker_allows?(%HubClient{made_by_id: same, user_id: same}, _user) when is_binary(same),
+    do: true
+
+  defp maker_allows?(%HubClient{made_by_id: maker_id} = client, user) when is_binary(maker_id) do
+    case Ash.get(User, maker_id,
+           load: [permissions: [:name]],
+           authorize?: false,
+           not_found_error?: false
+         ) do
+      {:ok, %User{} = maker} ->
+        person_of?(maker, client.site_id) and
+          AccessPermissions.match?(maker, %{}, permissions: HubClient.manage()) and
+          AccessPermissions.beyond(maker, Enum.map(user.permissions, & &1.name)) == []
+
+      _gone ->
+        false
+    end
+  end
+
+  defp maker_allows?(_client, _user), do: false
 
   defp person_of?(%{site_id: nil}, _site_id), do: true
   defp person_of?(%{site_id: site_id}, site_id), do: true
@@ -230,12 +263,7 @@ defmodule MishkaAutomation.Hub.Auth do
     end
   end
 
-  defp not_slowed(key) do
-    case RateLimitState.get(key, @window) >= @failures do
-      true -> {:error, {:slow_down, wait(key)}}
-      false -> :ok
-    end
-  end
+  defp slowed?(key), do: RateLimitState.get(key, @window) >= @failures
 
   defp wait(key),
     do: max(RateLimitState.expires_at(key, @window) - System.system_time(:millisecond), 1)
@@ -243,8 +271,14 @@ defmodule MishkaAutomation.Hub.Auth do
   defp counted({:ok, caller}, _key), do: {:ok, caller}
 
   defp counted({:error, :unauthorized} = refused, key) do
-    RateLimitState.hit(key, @window, @failures)
-    refused
+    case slowed?(key) do
+      true ->
+        {:error, {:slow_down, wait(key)}}
+
+      false ->
+        RateLimitState.hit(key, @window, @failures)
+        refused
+    end
   end
 
   defp limit_key(conn, site_id), do: "hub:sign_in:#{site_id}:#{address(conn)}"
