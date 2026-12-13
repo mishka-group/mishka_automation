@@ -128,6 +128,12 @@ end
 
 `HubToolCase` checks that every `group` a tool names is a group of the hub.
 
+A group in code is never deleted, but a site (or a master, for All sites) may turn it off: its
+address then answers 404 and its card stays, marked Off (`automation.hub.group_off.<key>`,
+`MishkaAutomation.Hub.Settings.group_off?/2`, ADR 0028). Code that lists the groups a site
+serves reads `Catalog.groups(site_id)`, which leaves an off group out; `Catalog.groups()` with
+no site lists them all.
+
 The event is asked with the site and the one word looked for: `%{groups: [], site_id: site_id,
 only: key_or_nil}` (`site_id` is `nil` for the groups every site has). A plugin may answer per
 site, the way `MishkaAutomation.Hooks.HubMadeGroups` adds the MCPs a site made (#188, ADR 0022);

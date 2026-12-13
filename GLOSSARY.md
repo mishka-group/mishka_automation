@@ -553,6 +553,14 @@ wrong value or one too long); a refused message is a JSON-RPC error and leaves n
 is not JSON the Parse error `-32700` (`MishkaAutomationWeb.Hub.BodyParser`, ADR 0025).
 _Avoid_: sanitising, filtering (nothing is dropped without a word)
 
+**Built-in MCP turned off**:
+A tool group declared in code (`all`, `read`, `content`, `dev`, `account`) that a site, or a
+master for All sites, has turned off (`automation.hub.group_off.<key>`,
+`Hub.Settings.group_off?/2`, ToolChange `:hub_group`, ADR 0028): its address answers 404 and its
+card stays, muted, marked Off, with Turn on. It is never deleted, since code declares it again;
+its keys wait, live, until it is turned on. The site's default key group cannot be turned off.
+_Avoid_: deleted, disabled, removed (a made MCP is deleted; a built-in one only turned off)
+
 **Made MCP**:
 A tool group an admin makes on one site (`MishkaAutomation.HubMcp`, #188): its own address
 `/mcp/<key>` and scope `mcp:<key>`, the tools picked by name, read only or not, and who may use
