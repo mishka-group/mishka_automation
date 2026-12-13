@@ -415,7 +415,8 @@ tap's telemetry (`Taps.heard_event/0`) waited on before the jobs are drained.
 
 ## A section of the MCP hub's pages
 
-The MCP hub (`automation.hub`), one client of it (`automation.hub.client`) and one tool of the
+The MCP hub (`automation.hub`), one client of it (`automation.hub.client`), one outside server
+(`automation.hub.server`) and one tool of the
 Library (`automation.tool`) are built of parts on the core's `"dashboard:page_parts"` event, the
 hub's own included (`MishkaAutomation.Hooks.HubPage`). An extension adds a `:panel` section, a
 client `:tab` or a `:header_action` with a hook, and checks it with `MishkaAutomation.Test.HubPageCase`:
@@ -447,6 +448,45 @@ hands the test the `site`, a `master` (`master_conn`, the site picked) and a `si
 waits for the page's reads and the gervaz tables inside them, so the test sees what a person
 sees. A page test serves `localhost`, which the node caches: the module runs on its own
 (`async: false`). The hub's own tests use it: `test/mishka_automation_web/hub_page_plugin_test.exs`.
+
+## An outside server
+
+A test of a server kind, a sign-in or anything that reaches an outside MCP server
+(`MishkaAutomation.HubServer`, #183) starts a real one with `MishkaAutomation.Test.OutsideServer`:
+a small MCP server on `127.0.0.1` that speaks Streamable HTTP over TCP, so the call passes the real
+client (`AshAi.Mcp.Client`) and its address check, with no mock of the protocol.
+
+```elixir
+setup do
+  outside =
+    OutsideServer.start!(
+      tools: [OutsideServer.tool("list_orders", read: true), OutsideServer.tool("refund")],
+      answer: fn "list_orders", _args, _headers -> {:ok, "3 orders"} end
+    )
+
+  %{outside: outside}
+end
+
+test "its tools join the hub", %{outside: outside} = ctx do
+  HubServer
+  |> Ash.Changeset.for_create(:add, %{name: "Shop", url: outside.url, auth: "none", prefix: "shop"},
+    actor: ctx.admin,
+    tenant: ctx.site.id
+  )
+  |> Ash.create!()
+
+  :ok = MishkaAutomation.Test.Engine.drain()
+  assert_received {:outside_server, _port, %{method: "tools/list"}}
+end
+```
+
+Its address names `localhost`, which the suite allows with
+`config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]`; every
+other address inside the network stays refused, as in production. `bearer:` makes it ask for a
+token, `status:` makes every request fail, `answer` returning `:hang` never answers, and `set!/3`
+changes any of them while the test runs. Each request it reads is sent to the test, so it waits on
+what the server got. `open_hub(conn, :server, server)` of `MishkaAutomation.Test.HubPageCase` opens
+One server. The hub's own tests use it: `test/mishka_automation/hub/servers_test.exs`.
 
 ## Rules the kit keeps
 

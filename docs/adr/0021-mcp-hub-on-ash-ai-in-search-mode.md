@@ -89,3 +89,15 @@ packages' source.
 Automation script sandbox (ADR 0013) with no ash_lua action, and its one way to a tool is
 `hub.call`, which passes `Hub.Call.run/3` as the caller. A site with Lua off lists the four other
 fixed tools only.
+
+## Amendment, 2026-12-13 (#183)
+
+Outside MCP servers are rows of a site (`MishkaAutomation.HubServer`), so the catalogue now reads
+one query, the site's servers that are not removed, and a second, the person's sign-ins, only when
+one of them needs each person's own sign-in. A find still reads nothing else. Their tools are
+`Hub.Tool`s named `outside:<prefix>:<tool>` whose action is `HubServer :call_tool`: the door runs
+them like every other tool (limit, catalogue, policy, checks, Ask first, one log row), and the
+outside call itself goes through `AshAi.Mcp.Client` behind the server's own limits and circuit
+breaker (`MishkaAutomation.Hub.Servers`). A workflow's tool step calls them through the same door
+with `asked: true`, since the step already asked by the site's policy.
+

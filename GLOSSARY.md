@@ -597,6 +597,29 @@ it runs in the Automation script sandbox, and its one way to a tool is `hub.call
 arguments)`, which passes the door like `call_tool`. A tool that asks first stops the script.
 _Avoid_: Lua tool, eval, scripting API
 
+**Outside server**:
+An MCP server elsewhere on the internet that a site connects to its hub
+(`MishkaAutomation.HubServer`): its tools are hub tools named `outside:<prefix>:<tool>`, run
+through the door as the caller, and their answers reach a model as data.
+_Avoid_: remote tool, connector, integration
+
+**Server kind**:
+What an outside server speaks, a plugin on `"hub:server_kinds"` (`MishkaAutomation.Hub.ServerKind`):
+`mcp` today.
+_Avoid_: transport (the kind chooses its own), driver
+
+**Server sign-in**:
+How the hub signs in at an outside server (`MishkaAutomation.Hub.ServerAuth`): `none`, one shared
+`key` sealed on the site, or `oauth`, where each person signs in with their own account
+(`MishkaAutomation.HubSignIn`) and sees its tools only then.
+_Avoid_: credential (the key is sealed, never shown), connection (a workflow's secret)
+
+**Circuit breaker**:
+An outside server's own state that stops calls after `stop_after` failures in a row
+(`unreachable`) and lets them again after `try_again_after` or at the first answer; the row is
+the state, no process holds it.
+_Avoid_: retry loop, health check (the check is what closes it)
+
 **Access key**:
 A hub client's secret, `mhub_` and 32 random bytes (`MishkaAutomation.Hub.Key`): shown once when
 it is made or rotated, kept only as its digest and its first 12 letters.
