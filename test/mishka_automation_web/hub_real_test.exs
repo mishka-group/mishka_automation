@@ -10,7 +10,7 @@ defmodule MishkaAutomationWeb.HubRealTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
-  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Servers}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Numbers, Servers}
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, HubClient, HubServer, HubSignIn, Tools}
   alias MishkaAutomation.Settings.StandIns
@@ -442,6 +442,53 @@ defmodule MishkaAutomationWeb.HubRealTest do
       view = open_group(ctx.site_admin_conn, "read")
       assert has_element?(view, "#hub-group-clients-read [data-testid=hub-client-row]", "ci-read")
       refute has_element?(view, "#hub-group-clients-read [data-testid=hub-client-row]", "dev-key")
+    end
+  end
+
+  describe "a client's page" do
+    test "What the hub does for it counts its group's tools as the site set them", ctx do
+      admin =
+        create_user_with_permissions!(["admin:dashboard:automation:*"], site_id: ctx.site.id)
+
+      [ask, never | _rest] =
+        Catalog.tools()
+        |> Catalog.on_site(ctx.site.id)
+        |> Enum.filter(&(&1.risk == :read and &1.default != :ask))
+        |> Enum.map(& &1.name)
+
+      before = Catalog.site_rules(ctx.site.id, "read")
+
+      {:ok, _} = StandIns.set_tool_policy(admin, ctx.site.id, Tools.of(ask), :ask)
+      {:ok, _} = StandIns.set_tool_policy(admin, ctx.site.id, Tools.of(never), :never)
+      rules = Catalog.site_rules(ctx.site.id, "read")
+
+      assert rules.never == before.never + 1
+      assert rules.tools == before.tools - 1
+      assert rules.ask >= 1
+
+      {:ok, view, _html} = live(ctx.site_admin_conn, Routes.hub_client_path(ctx.key.id))
+      render_async(view)
+      does = text(view, "[data-testid=hub-client-does]")
+
+      assert does =~ "The #{rules.tools} tools of"
+      assert does =~ ~r/#{rules.ask} of its tools asks? a person first/
+      assert does =~ ~r/#{rules.never} tools? of its group (is|are) set to Never here/
+    end
+
+    test "the bars start at the hour the numbers were read, 23 hours back", ctx do
+      now = ~U[2026-12-13 10:42:00Z]
+
+      assert {:ok, %{first_hour: ~U[2026-12-12 11:00:00.000000Z]}} =
+               Numbers.of(ctx.site.id, [client_id: ctx.key.id], now)
+
+      assert Numbers.none(now).first_hour == ~U[2026-12-12 11:00:00.000000Z]
+
+      {:ok, view, _html} = live(ctx.site_admin_conn, Routes.hub_client_path(ctx.key.id))
+      render_async(view)
+      {:ok, numbers} = Numbers.of(ctx.site.id, client_id: ctx.key.id)
+
+      assert text(view, "[data-testid=hub-client-bars]") =~
+               Calendar.strftime(numbers.first_hour, "%H:00")
     end
   end
 end

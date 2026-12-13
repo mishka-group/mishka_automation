@@ -108,7 +108,6 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
       assigns
       |> assign(:facts, facts(server))
       |> assign(:numbers, (numbers && numbers.ok? && numbers.result) || nil)
-      |> assign(:first_hour, DateTime.add(DateTime.utc_now(), -23, :hour))
 
     ~H"""
     <div class="flex flex-col gap-4" data-testid="hub-server-overview">
@@ -143,7 +142,7 @@ defmodule MishkaAutomationWeb.Hub.ServerTabs do
         >
           <Components.spark
             bars={@numbers.bars}
-            from={Calendar.strftime(@first_hour, "%H:00")}
+            from={Calendar.strftime(@numbers.first_hour, "%H:00")}
             to={gettext("now")}
           />
         </Components.block>

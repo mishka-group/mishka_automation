@@ -125,6 +125,45 @@ defmodule MishkaAutomation.Hub.Catalog do
   def app_on?(_app, nil), do: true
   def app_on?(app, site_id), do: on_site?(app, site_id, installable())
 
+  @doc """
+  How the tools of the group `key` stand on `site_id`, the site's own rules for them: how many it
+  offers there (`tools`), how many of those ask a person before they run (`ask`), and how many the
+  site set to Never (`never`). The tools of extensions off there or turned off count in none. The
+  hub's own tools only, not an outside server's; no query but a made group's row (`group/2`).
+  """
+  @spec site_rules(String.t(), String.t()) :: %{
+          tools: non_neg_integer(),
+          ask: non_neg_integer(),
+          never: non_neg_integer()
+        }
+  def site_rules(site_id, key) do
+    case group(site_id, key) do
+      %Group{} = group ->
+        policies = StandIns.tool_policies(site_id)
+        off = StandIns.tools_off(site_id)
+        installable = installable()
+
+        rules =
+          tools()
+          |> Enum.filter(fn tool ->
+            Group.holds?(group, tool) and on_site?(tool.app, site_id, installable) and
+              not MapSet.member?(off, tool.name)
+          end)
+          |> Enum.frequencies_by(&site_policy(&1, policies))
+
+        never = Map.get(rules, :never, 0)
+
+        %{
+          tools: rules |> Map.values() |> Enum.sum() |> Kernel.-(never),
+          ask: Map.get(rules, :ask, 0),
+          never: never
+        }
+
+      nil ->
+        %{tools: 0, ask: 0, never: 0}
+    end
+  end
+
   defp installable, do: MapSet.new(Extensions.installable(), & &1.app)
 
   defp site_policy(%{locked?: true, default: default}, _policies), do: default

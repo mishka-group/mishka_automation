@@ -37,6 +37,7 @@ defmodule MishkaAutomation.Hub.Numbers do
           calls: non_neg_integer(),
           failed: non_neg_integer(),
           bars: [non_neg_integer()],
+          first_hour: DateTime.t(),
           usual_ms: non_neg_integer() | nil
         }
 
@@ -46,13 +47,25 @@ defmodule MishkaAutomation.Hub.Numbers do
           asked: non_neg_integer(),
           refused: non_neg_integer(),
           usual_ms: non_neg_integer() | nil,
-          bars: [non_neg_integer()]
+          bars: [non_neg_integer()],
+          first_hour: DateTime.t()
         }
 
-  @doc "The numbers of a hub nobody called."
-  @spec none() :: numbers()
-  def none,
-    do: %{calls: 0, answered: 0, asked: 0, refused: 0, usual_ms: nil, bars: List.duplicate(0, 24)}
+  @doc """
+  The numbers of a hub nobody called, at `now`. `first_hour` in any numbers is the hour their first bar
+  starts at, the read's own time less 23 hours, so a page draws the bars' start from the read.
+  """
+  @spec none(DateTime.t()) :: numbers()
+  def none(now \\ DateTime.utc_now()),
+    do: %{
+      calls: 0,
+      answered: 0,
+      asked: 0,
+      refused: 0,
+      usual_ms: nil,
+      bars: List.duplicate(0, 24),
+      first_hour: first_hour(now)
+    }
 
   @doc """
   The numbers of `site_id`'s calls, of one `tool:`, one `client_id:` or one outside server's
@@ -60,11 +73,11 @@ defmodule MishkaAutomation.Hub.Numbers do
   """
   @spec of(String.t() | nil, keyword(), DateTime.t()) :: {:ok, numbers()} | {:error, term()}
   def of(site_id, by \\ [], now \\ DateTime.utc_now())
-  def of(nil, _by, _now), do: {:ok, none()}
+  def of(nil, _by, now), do: {:ok, none(now)}
 
   def of(site_id, by, now) do
     today = %{now | hour: 0, minute: 0, second: 0, microsecond: {0, 6}}
-    first = %{now | minute: 0, second: 0, microsecond: {0, 6}} |> DateTime.add(-23, :hour)
+    first = first_hour(now)
     from = if DateTime.before?(first, today), do: first, else: today
 
     HubCall
@@ -72,7 +85,7 @@ defmodule MishkaAutomation.Hub.Numbers do
     |> narrowed(by)
     |> Ash.aggregate(aggregates(today, first), tenant: site_id, authorize?: false)
     |> case do
-      {:ok, counts} -> {:ok, numbers(counts)}
+      {:ok, counts} -> {:ok, numbers(counts, first)}
       {:error, error} -> {:error, error}
     end
   end
@@ -107,8 +120,9 @@ defmodule MishkaAutomation.Hub.Numbers do
      query: Ash.Query.filter(HubCall, inserted_at >= ^from and inserted_at < ^to)}
   end
 
-  defp numbers(counts),
+  defp numbers(counts, first),
     do: %{
+      first_hour: first,
       calls: counts[:calls] || 0,
       answered: counts[:answered] || 0,
       asked: counts[:asked] || 0,
@@ -194,6 +208,7 @@ defmodule MishkaAutomation.Hub.Numbers do
       calls: length(rows),
       failed: Enum.count(rows, &(&1.outcome == :failed)),
       bars: for(hour <- 0..23, do: Map.get(bars, hour, 0)),
+      first_hour: first,
       usual_ms: rows |> Enum.map(& &1.ms) |> Enum.reject(&is_nil/1) |> median()
     }
   end

@@ -28,6 +28,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
+  alias MishkaAutomation.Hub.Catalog
   alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomation.{HubCall, People}
   alias MishkaAutomationWeb.Components
@@ -89,8 +90,7 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       assigns
       |> assign(:numbers, (numbers && numbers.ok? && numbers.result) || nil)
       |> assign(:facts, facts(client, assigns.context[:origin] || ""))
-      |> assign(:first_hour, DateTime.add(DateTime.utc_now(), -23, :hour))
-      |> assign(:does, does(client))
+      |> assign(:does, does(client, Catalog.site_rules(client.site_id, client.group)))
 
     ~H"""
     <div class="grid grid-cols-12 items-start gap-4" data-testid="hub-client-overview">
@@ -111,13 +111,14 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
       >
         <Components.spark
           bars={@numbers.bars}
-          from={Calendar.strftime(@first_hour, "%H:00")}
+          from={Calendar.strftime(@numbers.first_hour, "%H:00")}
           to={gettext("now")}
         />
       </Components.block>
       <Components.block
         title={gettext("What the hub does for it")}
-        sub={gettext("The same for every client.")}
+        sub={gettext("Its group's tools as this site set them, for every client of the group.")}
+        testid="hub-client-does"
       >
         <Components.drawer_list items={@does} roomy />
       </Components.block>
@@ -125,12 +126,14 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
     """
   end
 
-  defp does(client) do
+  defp does(client, rules) do
     [
       %{
         title: gettext("It sees only its group, filtered by its account"),
         note:
-          gettext("The tools of \"{$group}\", fewer when the account lacks a permission",
+          gettext(
+            ".input {$count :number}\n.match $count\none {{The 1 tool of the {$group} group this site offers, none when the account lacks its permission}}\n* {{The {$count} tools of the {$group} group this site offers, fewer when the account lacks a permission}}",
+            count: rules.tools,
             group: Facts.group_label(client.group)
           ),
         tone: :ok
@@ -145,9 +148,25 @@ defmodule MishkaAutomationWeb.Hub.ClientTabs do
         tone: :ok
       },
       %{
-        title: gettext("An outside action still asks a person"),
-        note: gettext("The default of the tool decides, not the client"),
+        title:
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 of its tools asks a person first}}\n* {{{$count} of its tools ask a person first}}",
+            count: rules.ask
+          ),
+        note:
+          gettext(
+            "The site's rule for each tool decides, not the client: Library, a tool, What it may do"
+          ),
         tone: :warn
+      },
+      %{
+        title:
+          gettext(
+            ".input {$count :number}\n.match $count\none {{1 tool of its group is set to Never here}}\n* {{{$count} tools of its group are set to Never here}}",
+            count: rules.never
+          ),
+        note: gettext("It never sees them, whatever its person may do"),
+        tone: :danger
       },
       %{
         title: gettext("Only a person can publish, answer a card or raise a level"),
