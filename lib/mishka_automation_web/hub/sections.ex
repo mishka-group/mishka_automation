@@ -318,7 +318,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       <.link
         :if={is_integer(@shown) and @shown > 0}
         navigate={@link}
-        class="mt-3 inline-block self-start text-xs font-extrabold text-[#4f4bcc] no-underline"
+        class="mt-3 inline-block self-start text-xs font-extrabold text-[#4f4bcc] no-underline max-[640px]:inline-flex max-[640px]:min-h-11 max-[640px]:items-center"
         data-testid="hub-clients-all"
       >
         {client_link_text(@view, @shown)}
@@ -406,7 +406,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           variant={:primary}
           icon="plus"
           phx-click="hub_mcp_new"
-          class="phx-click-loading:cursor-wait phx-click-loading:opacity-60"
+          class="max-[640px]:h-11 phx-click-loading:cursor-wait phx-click-loading:opacity-60"
           data-testid="hub-mcp-new"
         >
           {gettext("New MCP")}

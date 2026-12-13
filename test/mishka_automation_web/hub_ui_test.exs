@@ -11,6 +11,7 @@ defmodule MishkaAutomationWeb.HubUiTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  alias MishkaAutomation.Hub.{Call, Caller}
   alias MishkaAutomation.Test.Hub
 
   @dark_theme "[data-theme=dark]_&]:[filter:invert(1)_contrast(1.19)_hue-rotate(180deg)]"
@@ -148,6 +149,60 @@ defmodule MishkaAutomationWeb.HubUiTest do
     test "the New MCP button shows that it is working", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       assert classes(view, "[data-testid=hub-mcp-new]") =~ "phx-click-loading:opacity-60"
+    end
+  end
+
+  describe "the phone's tap sizes (below sm, 44px: min-h-11 or h-11)" do
+    @phone "max-[640px]:"
+
+    defp caller(client, user) do
+      {:ok, caller} =
+        Caller.builder(%{
+          user: user,
+          site_id: client.site_id,
+          client_id: client.id,
+          client_name: client.name,
+          group: client.group,
+          read_only: client.read_only
+        })
+
+      caller
+    end
+
+    defp tall_on_phone?(view, selector) do
+      classes = classes(view, selector)
+      classes != "" and (classes =~ @phone <> "h-11" or classes =~ @phone <> "min-h-11")
+    end
+
+    test "the hub's head buttons, the Live button and New MCP are 44px tall on a phone", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+      for testid <-
+            ~w(hub-head-automation.hub.new_key hub-head-automation.hub.add_server hub-head-automation.hub.new_mcp hub-mcp-new) do
+        assert tall_on_phone?(view, "[data-testid='#{testid}']"), "#{testid} is short on a phone"
+      end
+
+      assert classes(view, "span#page-live") =~ @phone <> "[&_button]:h-11"
+    end
+
+    test "the Clients tabs and See all N clients are 44px tall on a phone", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, clients: "all")
+
+      for tab <- ~w(connected all) do
+        selector = "[data-testid=hub-clients-view-#{tab}]"
+        assert tall_on_phone?(view, selector), "the #{tab} tab is short on a phone"
+      end
+
+      assert tall_on_phone?(view, "[data-testid=hub-clients-all]")
+    end
+
+    test "a call-log row is 44px tall on a phone", ctx do
+      Call.run(caller(ctx.key, ctx.site_admin), "nothing:here:at_all", %{})
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=hub-call-row]", "nothing:here:at_all")
+      assert tall_on_phone?(view, "[data-testid=hub-call-row]")
     end
   end
 

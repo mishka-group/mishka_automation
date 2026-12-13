@@ -423,7 +423,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
             variant={(part.key == "automation.hub.new_mcp" && :primary) || :secondary}
             icon={part.icon}
             phx-click={"head_" <> part.key}
-            class="phx-click-loading:cursor-wait phx-click-loading:opacity-60"
+            class="max-[640px]:h-11 phx-click-loading:cursor-wait phx-click-loading:opacity-60"
             data-testid={"hub-head-" <> part.key}
           >
             {Gettext.dgettext(MishkaCmsCore.Gettext, "default", part.label)}

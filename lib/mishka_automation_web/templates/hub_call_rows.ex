@@ -91,7 +91,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
           state={@state}
           myself={@myself}
           label={gettext("Show older calls")}
-          class="inline-flex h-7 cursor-pointer items-center rounded-[8px] border border-white/20 bg-white/10 px-[11px] text-[11px] font-bold text-white hover:bg-white/15"
+          class="inline-flex h-7 cursor-pointer items-center rounded-[8px] border border-white/20 bg-white/10 px-[11px] max-[640px]:h-11 text-[11px] font-bold text-white hover:bg-white/15"
         />
       </div>
       {Shared.render_overlays(assigns)}
@@ -118,7 +118,7 @@ defmodule MishkaAutomationWeb.Templates.HubCallRows do
       data-testid="hub-call-row"
       data-outcome={@record.outcome}
       class={[
-        "flex w-full cursor-pointer items-start gap-2.5 rounded-[7px] border-0 bg-transparent px-1.5 py-1 text-left font-[inherit] hover:bg-white/5",
+        "flex w-full cursor-pointer items-start gap-2.5 rounded-[7px] border-0 bg-transparent px-1.5 py-1 text-left font-[inherit] hover:bg-white/5 max-[640px]:min-h-11 max-[640px]:items-center",
         @new? && "mk-in"
       ]}
     >

@@ -184,7 +184,7 @@ defmodule MishkaAutomationWeb.Live do
     ~H"""
     <span
       id={@id}
-      class="inline-flex"
+      class="inline-flex max-[640px]:[&_button]:h-11"
       phx-disconnected={
         JS.hide(to: "##{@id}-on") |> JS.show(to: "##{@id}-off", display: "inline-flex")
       }
@@ -197,7 +197,7 @@ defmodule MishkaAutomationWeb.Live do
         id={"#{@id}-off"}
         role="status"
         data-testid={"#{@id}-reconnecting"}
-        class="hidden h-9 items-center gap-2 rounded-[10px] border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#6f6d68]"
+        class="hidden h-9 items-center gap-2 rounded-[10px] max-[640px]:h-11 border border-[#ecebe6] bg-white px-3 text-[12px] font-bold text-[#6f6d68]"
       >
         <span class="mk-blink size-2 rounded-full bg-[#a6a49d]" />
         {gettext("Reconnecting")}
