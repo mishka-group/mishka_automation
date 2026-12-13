@@ -5,9 +5,9 @@
 defmodule MishkaAutomation.Test.HubPageCase do
   @moduledoc """
   The test kit of a section on the MCP hub's pages (#181, #182): an extension that adds a part to
-  `automation.hub`, `automation.hub.client` or `automation.tool` on `"dashboard:page_parts"`
-  (`MishkaCmsCoreWeb.Live.Admin.PageParts`) draws it in a LiveView test, as a master and as a site
-  admin, in a couple of lines:
+  `automation.hub`, `automation.hub.client`, `automation.hub.server` or `automation.tool` on
+  `"dashboard:page_parts"` (`MishkaCmsCoreWeb.Live.Admin.PageParts`) draws it in a LiveView test,
+  as a master and as a site admin, in a couple of lines:
 
       defmodule MyExtension.HubSectionTest do
         use MishkaAutomation.Test.HubPageCase,
@@ -51,8 +51,10 @@ defmodule MishkaAutomation.Test.HubPageCase do
     * `open_hub(conn, :client, client)`: one client (a `MishkaAutomation.HubClient` or its id);
     * `open_hub(conn, :tool, name)`: one tool of the Library (`"blog:blog_post:read"`).
 
-  `opts` add to the address (`tab: "calls"`, `clients: "all"`). `automation.hub.server`, one
-  server behind the hub, has no page yet (#183); `open_hub(conn, :server, _)` fails saying so.
+    * `open_hub(conn, :server, server)`: one outside server (a `MishkaAutomation.HubServer` or its
+      id, #183); `MishkaAutomation.Test.OutsideServer` starts a real one to add.
+
+  `opts` add to the address (`tab: "calls"`, `clients: "all"`).
 
   Assert on what the section says and does (its words, a link's address, an event's answer), not
   on its exact markup: the hub's own sections change their look without changing their words.
@@ -64,8 +66,6 @@ defmodule MishkaAutomation.Test.HubPageCase do
   """
 
   use ExUnit.CaseTemplate
-
-  import ExUnit.Assertions
 
   alias MishkaAutomation.Dev.Generator
   alias MishkaAutomationWeb.Routes
@@ -151,8 +151,8 @@ defmodule MishkaAutomation.Test.HubPageCase do
   end
 
   @doc """
-  The address of the hub page `page` (`:hub`, `:client` with a client or its id, `:tool` with a
-  tool's name), with `opts` in its query; see the moduledoc.
+  The address of the hub page `page` (`:hub`, `:client` or `:server` with a row or its id, `:tool`
+  with a tool's name), with `opts` in its query; see the moduledoc.
   """
   @spec path(atom(), term(), keyword()) :: String.t()
   def path(page, subject \\ nil, opts \\ [])
@@ -161,8 +161,8 @@ defmodule MishkaAutomation.Test.HubPageCase do
   def path(:client, id, opts) when is_binary(id), do: query(Routes.hub_client_path(id), opts)
   def path(:tool, name, opts) when is_binary(name), do: query(Routes.tool_path(name), opts)
 
-  def path(:server, _subject, _opts),
-    do: flunk("automation.hub.server has no page yet: one server behind the hub comes in #183")
+  def path(:server, %{id: id}, opts), do: path(:server, id, opts)
+  def path(:server, id, opts) when is_binary(id), do: query(Routes.hub_server_path(id), opts)
 
   defp query(path, []), do: path
   defp query(path, opts), do: path <> "?" <> URI.encode_query(opts)

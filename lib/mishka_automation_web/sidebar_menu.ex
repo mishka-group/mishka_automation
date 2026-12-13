@@ -189,6 +189,17 @@ defmodule MishkaAutomationWeb.SidebarMenu do
            },
            %{
              extension: :mishka_automation,
+             key: "automation.hub.server",
+             label: gettext_noop("Outside server"),
+             icon: "hero-server",
+             path: "/admin/dashboard/automation/hub",
+             module: MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server,
+             nav: false,
+             mark: "automation.hub",
+             permissions: @hub_area
+           },
+           %{
+             extension: :mishka_automation,
              key: "automation.trust",
              label: gettext_noop("Autonomy levels"),
              icon: "hero-shield-check",

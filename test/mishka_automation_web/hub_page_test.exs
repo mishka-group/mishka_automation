@@ -92,7 +92,7 @@ defmodule MishkaAutomationWeb.HubPageTest do
       {{:ok, %{clients: %{all: 6}}}, many} = queries(read)
 
       assert length(many) == length(few)
-      assert Enum.drop(few, 4) == [], "more than 4 queries: #{inspect(few)}"
+      assert Enum.drop(few, 5) == [], "more than 5 queries: #{inspect(few)}"
     end
 
     test "Clients keeps to the site: another site's key is never listed", ctx do
@@ -247,10 +247,9 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-drawer-group]", "http://localhost/mcp/read")
     end
 
-    test "Outside servers say where they are planned, and OAuth clients how an agent signs in",
-         ctx do
+    test "Outside servers start empty, and OAuth clients say how an agent signs in", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :hub, nil, servers: "out")
-      assert has_element?(view, "[data-testid=hub-servers-outside-empty]", "#183")
+      assert has_element?(view, "[data-testid=hub-server-empty]", "No outside server yet")
       refute has_element?(view, "[data-testid=hub-server-row]")
 
       view |> element("[data-testid=hub-more-oauth]") |> render_click()

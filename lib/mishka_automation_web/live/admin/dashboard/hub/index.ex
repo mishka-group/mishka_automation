@@ -65,7 +65,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   on_mount(MishkaCmsCore.Accounts.AdminSite)
 
   alias MishkaAutomation.Hub.Page.Facts
-  alias MishkaAutomation.{HubCall, HubClient, Topics}
+  alias MishkaAutomation.{HubCall, HubClient, HubServer, Topics}
   alias MishkaAutomationWeb.{Components, Routes, UIAdapter}
   alias MishkaAutomationWeb.Hub.{Cells, Sections}
   alias MishkaAutomationWeb.Live.Admin.Dashboard.Helpers
@@ -76,6 +76,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
   @page MishkaAutomation.Events.hub_page()
   @key_window "hub-key-window"
+  @server_window "hub-server-window"
   @key_drawer "hub-key-drawer"
   @drawer "hub-drawer"
   @defaults %{"clients" => "on", "servers" => "all"}
@@ -90,6 +91,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       |> assign(page_title: gettext("MCP hub"), origin: nil, started?: false)
       |> assign(hub: AsyncResult.loading(), clients: "on", servers: "all")
       |> assign(drawer: nil, call: nil, new_key: nil, making_key?: false, form_round: 0)
+      |> assign(adding_server?: false)
       |> assign(header_parts: PageParts.all(@page, :header_action, context))
       |> assign(sections: sections(context))
       |> Ask.attach()
@@ -254,6 +256,25 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, new_socket}
   end
 
+  def handle_info({:form_saved, :create, %HubServer{} = server}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@server_window)
+      |> assign(:adding_server?, false)
+      |> push_navigate(to: Routes.hub_server_path(server.id))
+
+    {:noreply, new_socket}
+  end
+
+  def handle_info({:form_cancelled, HubServer}, socket) do
+    new_socket =
+      socket
+      |> Windows.close(@server_window)
+      |> assign(:adding_server?, false)
+
+    {:noreply, new_socket}
+  end
+
   def handle_info({:form_cancelled, HubClient}, socket) do
     new_socket =
       socket
@@ -350,6 +371,13 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
 
       <.key_window
         :if={@making_key?}
+        round={@form_round}
+        user={@current_user}
+        site_id={@current_user.site_id}
+      />
+
+      <.server_window
+        :if={@adding_server?}
         round={@form_round}
         user={@current_user}
         site_id={@current_user.site_id}
@@ -501,6 +529,59 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     """
   end
 
+  attr(:round, :integer, required: true)
+  attr(:user, :map, required: true)
+  attr(:site_id, :string, default: nil)
+
+  defp server_window(assigns) do
+    assigns =
+      assigns
+      |> assign(:form_id, "hub-server-form-#{assigns.round}")
+      |> assign(:resource, HubServer)
+      |> assign(:defaults, (assigns.site_id && %{site_id: assigns.site_id}) || %{})
+
+    ~H"""
+    <UIAdapter.window
+      id="hub-server-window"
+      icon="server"
+      title={gettext("Add a server")}
+      sub={
+        gettext(
+          "An outside MCP server. Its tools join the hub beside the CMS's, under this site's choices, checks and log."
+        )
+      }
+      request_close={Windows.ask_close("hub-server-window")}
+      class="sm:w-[min(680px,calc(100vw-48px))]"
+    >
+      <.live_component
+        module={MishkaGervaz.Form.Web.Live}
+        id={@form_id}
+        resource={@resource}
+        current_user={@user}
+        submit={:external}
+        defaults={@defaults}
+        notify_dirty
+      />
+      <:footer>
+        <span class="flex-auto text-[11.5px] font-medium text-[#6f6d68]">
+          {gettext("The hub reads its tools right after it is saved.")}
+        </span>
+        <Components.action_button phx-click={Windows.ask_close("hub-server-window")}>
+          {gettext("Cancel")}
+        </Components.action_button>
+        <Components.action_button
+          variant={:primary}
+          type="submit"
+          form={@form_id <> "-form"}
+          data-testid="hub-server-add"
+        >
+          {gettext("Add the server")}
+        </Components.action_button>
+      </:footer>
+    </UIAdapter.window>
+    """
+  end
+
   defp key_defaults(nil), do: %{group: "read", calls_a_minute: 60, ends_in_days: "90"}
 
   defp key_defaults(site_id),
@@ -643,20 +724,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   defp more("sign_ins"),
     do: %{
       key: "sign_ins",
-      issue: 183,
       text:
         gettext(
-          "A person signs in to an outside server (GitHub, Linear), and a call there runs as that person. No outside server is behind the hub yet."
-        )
-    }
-
-  defp more("servers"),
-    do: %{
-      key: "servers",
-      issue: 183,
-      text:
-        gettext(
-          "An outside MCP server, or a local program behind a bridge, joins the hub with its own sign-in. Its tools then sit beside the CMS's, under the same checks, choices and log. Adding one is not open yet."
+          "A person signs in to an outside server (GitHub, Linear) with their own account, and a call there runs as that person. Each server whose sign-in is each person's own has a Sign in button on its page; until then the person does not see its tools."
         )
     }
 
@@ -696,10 +766,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     do: %{title: gettext("OAuth clients"), sub: nil, icon: "lock"}
 
   defp drawer_words({:more, "sign_ins"}, _hub, _origin),
-    do: %{title: gettext("Per-user sign-ins"), sub: gettext("Not open yet"), icon: "users"}
-
-  defp drawer_words({:more, "servers"}, _hub, _origin),
-    do: %{title: gettext("Add a server"), sub: gettext("Not open yet"), icon: "server"}
+    do: %{title: gettext("Per-user sign-ins"), sub: nil, icon: "users"}
 
   defp drawer_words({:more, "long"}, _hub, _origin),
     do: %{title: gettext("Long results"), sub: nil, icon: "sliders"}

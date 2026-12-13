@@ -11,9 +11,10 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       Facts.read(user, site_id, "https://example.com")
       #=> {:ok, %{address: "https://example.com/mcp/all", tools: 64, servers: 5, numbers: %{…}, …}}
 
-  `read/3` is three queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`)
-  and two counts of the clients the reader may see; the catalogue is in memory, from the installed
-  extensions. A master on All sites (`site_id` nil) has no day's numbers: they are per site.
+  `read/3` is four queries: the day's numbers of the site (`MishkaAutomation.Hub.Numbers.of/1`),
+  two counts of the clients the reader may see and one of the outside servers; the catalogue is
+  in memory, from the installed extensions. A master on All sites (`site_id` nil) has no day's
+  numbers: they are per site.
 
   ## What the tool list costs a model
 
@@ -24,8 +25,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
 
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Catalog, Group, Numbers}
-  alias MishkaAutomation.HubClient
+  alias MishkaAutomation.Hub.{Catalog, Group, Numbers, Servers}
+  alias MishkaAutomation.{HubClient, HubServer}
 
   @door [:find_tools, :describe_tool, :call_tool, :decision_status, :lua_docs, :lua_eval]
   @context 32_000
@@ -63,7 +64,8 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     server_rows = servers(tools)
 
     with {:ok, numbers} <- Numbers.of(site_id),
-         {:ok, clients} <- clients(actor, site_id) do
+         {:ok, clients} <- clients(actor, site_id),
+         {:ok, outside} <- outside(actor, site_id) do
       {:ok,
        %{
          address: address(origin),
@@ -75,6 +77,7 @@ defmodule MishkaAutomation.Hub.Page.Facts do
          numbers: numbers,
          connected: clients.connected,
          clients: clients,
+         outside: outside,
          site_id: site_id
        }}
     end
@@ -93,6 +96,23 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     with {:ok, all} <- count(action, %{}, actor, site_id),
          {:ok, connected} <- count(action, %{connected: true}, actor, site_id) do
       {:ok, %{all: all, connected: connected}}
+    end
+  end
+
+  @doc """
+  How many outside servers (`MishkaAutomation.HubServer`, #183) `actor` may see on `site_id`
+  (every site's for a master on All sites): one count through the Outside table's own read, so it
+  matches its list. Someone who may not see the servers counts none.
+  """
+  @spec outside(map(), String.t() | nil) :: {:ok, non_neg_integer()}
+  def outside(actor, site_id) do
+    action = (is_nil(site_id) && :master_hub_list) || :hub_list
+
+    case HubServer
+         |> Ash.Query.for_read(action, %{}, actor: actor, tenant: site_id)
+         |> Ash.count() do
+      {:ok, count} -> {:ok, count}
+      {:error, _forbidden} -> {:ok, 0}
     end
   end
 
@@ -222,6 +242,67 @@ defmodule MishkaAutomation.Hub.Page.Facts do
       ]
     end
   end
+
+  @doc "The tool groups as the server form's choices."
+  @spec server_group_options() :: [{String.t(), String.t()}]
+  def server_group_options,
+    do:
+      for(
+        group <- Catalog.groups(),
+        do: {Gettext.dgettext(MishkaCmsCore.Gettext, "default", group.label), group.key}
+      )
+
+  @doc "The kinds of outside server as the server form's choice cards."
+  @spec kind_options() :: [keyword()]
+  def kind_options do
+    for kind <- Servers.kinds(),
+        do: [
+          label: translated(kind.label),
+          value: kind.key,
+          description: translated(kind.summary)
+        ]
+  end
+
+  @doc "The ways to sign in at an outside server as the server form's choice cards."
+  @spec auth_options() :: [keyword()]
+  def auth_options do
+    for auth <- Servers.auths(),
+        do: [
+          label: translated(auth.label),
+          value: auth.key,
+          description: translated(auth.summary)
+        ]
+  end
+
+  @doc "What a server's tools may do at first, as the server form's choice cards."
+  @spec first_rule_options() :: [keyword()]
+  def first_rule_options do
+    [
+      [
+        label: gettext("Ask first, except reading"),
+        value: "by_risk",
+        description:
+          gettext("A tool that says it only reads runs alone; every other asks a person first.")
+      ],
+      [
+        label: gettext("Always ask first"),
+        value: "ask",
+        description: gettext("Every tool asks a person first.")
+      ],
+      [
+        label: gettext("Off until I choose"),
+        value: "off",
+        description: gettext("No tool runs until you set it in the Library.")
+      ]
+    ]
+  end
+
+  @doc "Whether the server form's sign-in is a shared key."
+  @spec key_sign_in?(map()) :: boolean()
+  def key_sign_in?(state), do: MishkaAutomationWeb.FormState.value(state, :auth, "oauth") == "key"
+
+  defp translated(nil), do: nil
+  defp translated(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 
   @doc "How long a key lasts, as a key form's choices."
   @spec end_options() :: [{String.t(), String.t()}]

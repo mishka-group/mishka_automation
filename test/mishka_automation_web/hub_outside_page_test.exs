@@ -1,0 +1,223 @@
+# SPDX-FileCopyrightText: 2026 Mishka Group contributors <https://github.com/mishka-group/mishka_automation/graphs/contributors>
+#
+# SPDX-License-Identifier: Apache-2.0
+
+defmodule MishkaAutomationWeb.HubOutsidePageTest do
+  @moduledoc """
+  Outside servers on the MCP hub's pages (#183, #66), against a real MCP server on this machine
+  (`MishkaAutomation.Test.OutsideServer`): "Add a server" adds one and opens its page; the hub's
+  Outside servers list keeps to the reader's site; One server shows its health and its tools with
+  their policy, and its head buttons check it, pause it and remove it, the last only with a
+  reason, after which its tools are gone.
+  """
+  use MishkaAutomation.Test.HubPageCase
+
+  alias MishkaAutomation.Hub.{Caller, Catalog}
+  alias MishkaAutomation.HubServer
+  alias MishkaAutomation.Test.OutsideServer
+
+  setup ctx do
+    outside =
+      OutsideServer.start!(
+        tools: [
+          OutsideServer.tool("list_issues", read: true, description: "Lists open issues."),
+          OutsideServer.tool("close_issue", description: "Closes an issue.")
+        ]
+      )
+
+    %{outside: outside, site_id: ctx.site.id}
+  end
+
+  defp add!(ctx, attrs \\ %{}) do
+    server =
+      HubServer
+      |> Ash.Changeset.for_create(
+        :add,
+        Map.merge(%{name: "Issues", url: ctx.outside.url, auth: "none", prefix: "issues"}, attrs),
+        actor: ctx.site_admin,
+        tenant: ctx.site.id
+      )
+      |> Ash.create!()
+
+    :ok = MishkaAutomation.Test.Engine.drain()
+    Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+  end
+
+  defp outside_tools(ctx) do
+    {:ok, caller} =
+      Caller.builder(%{
+        user: ctx.site_admin,
+        site_id: ctx.site.id,
+        group: "all",
+        read_only: false
+      })
+
+    caller |> Catalog.for("all") |> Enum.filter(&String.starts_with?(&1.name, "outside:"))
+  end
+
+  test "Add a server adds it and opens its page with its tools", ctx do
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+
+    view |> element("[data-testid=hub-head-automation\\.hub\\.add_server]") |> render_click()
+    render_async(view)
+
+    view
+    |> form("[id^=hub-server-form] form")
+    |> render_submit(%{
+      "form" => %{
+        "name" => "Issues",
+        "kind" => "mcp",
+        "url" => ctx.outside.url,
+        "auth" => "none",
+        "prefix" => "issues",
+        "group" => "dev",
+        "first_rule" => "by_risk"
+      }
+    })
+
+    {"/admin/dashboard/automation/hub/servers/" <> id, _flash} = assert_redirect(view)
+
+    :ok = MishkaAutomation.Test.Engine.drain()
+    {:ok, page, _html} = open_hub(ctx.site_admin_conn, :server, id, tab: "tools")
+
+    assert has_element?(page, "[data-testid=hub-server-health][data-health=healthy]")
+
+    assert has_element?(
+             page,
+             "[data-testid=hub-server-tool][data-policy=alone]",
+             "outside:issues:list_issues"
+           )
+
+    assert has_element?(
+             page,
+             "[data-testid=hub-server-tool][data-policy=ask]",
+             "outside:issues:close_issue"
+           )
+  end
+
+  test "an address inside the network is refused in the form, with a sentence", ctx do
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    view |> element("[data-testid=hub-head-automation\\.hub\\.add_server]") |> render_click()
+    render_async(view)
+
+    html =
+      view
+      |> form("[id^=hub-server-form] form")
+      |> render_submit(%{
+        "form" => %{
+          "name" => "Metadata",
+          "url" => "https://169.254.169.254/latest",
+          "auth" => "none",
+          "prefix" => "meta"
+        }
+      })
+
+    assert html =~ "inside your own network"
+    assert Ash.read!(HubServer, authorize?: false, tenant: ctx.site.id) == []
+  end
+
+  test "the Outside servers list keeps to the reader's site, for a master and a site admin",
+       ctx do
+    add!(ctx)
+    other = create_site!()
+
+    HubServer
+    |> Ash.Changeset.for_create(
+      :master_add,
+      %{site_id: other.id, name: "Elsewhere", url: ctx.outside.url, auth: "none", prefix: "else"},
+      actor: ctx.master
+    )
+    |> Ash.create!()
+
+    for conn <- [ctx.master_conn, ctx.site_admin_conn] do
+      {:ok, view, _html} = open_hub(conn, :hub, nil, servers: "out")
+
+      assert has_element?(view, "[data-testid=hub-outside-row]", "Issues")
+      refute has_element?(view, "[data-testid=hub-outside-row]", "Elsewhere")
+    end
+  end
+
+  test "another site's server reads as not here", ctx do
+    other = create_site!()
+
+    server =
+      HubServer
+      |> Ash.Changeset.for_create(
+        :master_add,
+        %{
+          site_id: other.id,
+          name: "Elsewhere",
+          url: ctx.outside.url,
+          auth: "none",
+          prefix: "else"
+        },
+        actor: ctx.master
+      )
+      |> Ash.create!()
+
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+    assert has_element?(view, "[data-testid=hub-server-not-here]")
+  end
+
+  test "Check now, Pause and Turn it on work from the head", ctx do
+    server = add!(ctx)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+
+    view |> element("[data-testid=hub-server-head-check]") |> render_click()
+    assert render(view) =~ "It answers."
+
+    view |> element("[data-testid=hub-server-head-pause]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => "Testing"})
+    assert has_element?(view, "[data-testid=hub-server-health][data-health=paused]")
+    assert outside_tools(ctx) == []
+
+    view |> element("[data-testid=hub-server-head-resume]") |> render_click()
+    assert has_element?(view, "[data-testid=hub-server-health][data-health=reading]")
+  end
+
+  test "Remove needs a reason, then its tools are gone at once", ctx do
+    server = add!(ctx)
+    assert [_one, _two] = outside_tools(ctx)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn, :server, server)
+
+    view |> element("[data-testid=hub-server-head-remove]") |> render_click()
+    render_submit(view, "question_confirm", %{"reason" => ""})
+
+    assert is_nil(
+             Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id).removed_at
+           )
+
+    render_submit(view, "question_confirm", %{"reason" => "We stopped using it"})
+
+    assert %{removed_why: "We stopped using it"} =
+             Ash.get!(HubServer, server.id, authorize?: false, tenant: ctx.site.id)
+
+    assert has_element?(view, "[data-testid=hub-server-health][data-health=removed]")
+    refute has_element?(view, "[data-testid=hub-server-head-remove]")
+    assert outside_tools(ctx) == []
+  end
+
+  test "the page's facts count the outside servers in one more query", ctx do
+    add!(ctx)
+
+    assert {:ok, %{outside: 1}} =
+             MishkaAutomation.Hub.Page.Facts.read(ctx.site_admin, ctx.site.id, "http://localhost")
+  end
+
+  test "signing in is only for a server where each person signs in, and only its own state ends one",
+       ctx do
+    server = add!(ctx)
+    conn = get(ctx.site_admin_conn, MishkaAutomationWeb.Routes.hub_server_sign_in_path(server.id))
+    assert redirected_to(conn) == "/admin/dashboard/automation/hub"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "does not ask each person"
+
+    conn =
+      get(ctx.site_admin_conn, MishkaAutomationWeb.Routes.hub_server_back_path(), %{
+        "state" => "made-up",
+        "code" => "x"
+      })
+
+    assert redirected_to(conn) == "/admin/dashboard/automation/hub"
+    assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "was not started here"
+  end
+end

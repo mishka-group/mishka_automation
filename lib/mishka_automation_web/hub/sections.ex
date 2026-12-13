@@ -12,23 +12,23 @@ defmodule MishkaAutomationWeb.Hub.Sections do
   section draws and the page decides.
 
   Every number is counted: the tools and servers from the catalogue, the calls from the call log
-  (`MishkaAutomation.Hub.Numbers`), the clients from their rows. What is not built yet (outside
-  servers, #183) shows a real empty state with its issue, never a made-up row.
+  (`MishkaAutomation.Hub.Numbers`), the clients and the outside servers from their rows (the
+  Outside servers are `MishkaAutomation.HubServer`'s live `:hub_servers` table).
 
   ## Test ids
 
   `hub-address` (with `hub-address-url`, `hub-address-copy`, `hub-command`, `hub-command-copy`,
   `hub-number-<tools|calls|clients|asked>`), `hub-clients` (with `hub-clients-view`),
   `hub-groups` (each `hub-group-<key>`), `hub-servers` (with `hub-servers-view`, each
-  `hub-server-row`, `hub-servers-outside-empty`), `hub-workflows` (each `hub-workflow-tool`),
-  `hub-calls` (with `hub-calls-state`, `hub-calls-asked`).
+  `hub-server-row`, `hub-servers-outside` with the table's `hub-outside-row`s), `hub-workflows`
+  (each `hub-workflow-tool`), `hub-calls` (with `hub-calls-state`, `hub-calls-asked`).
   """
 
   use Phoenix.Component
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Page.Facts
-  alias MishkaAutomation.{HubCall, HubClient}
+  alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
 
@@ -355,10 +355,14 @@ defmodule MishkaAutomationWeb.Hub.Sections do
 
   ## Servers behind the hub
 
+  defp server_facts(%{ok?: true, result: facts}),
+    do: {facts.server_rows, facts.tools, Map.get(facts, :outside, 0)}
+
+  defp server_facts(_loading), do: {[], nil, 0}
+
   @doc "The servers behind the hub: inside (the CMS and its extensions) and outside (#183)."
   def servers(assigns) do
-    servers = (assigns.record.ok? && assigns.record.result.server_rows) || []
-    tools = (assigns.record.ok? && assigns.record.result.tools) || nil
+    {servers, tools, outside} = server_facts(assigns.record)
     view = assigns.context[:servers] || "all"
 
     assigns =
@@ -366,12 +370,12 @@ defmodule MishkaAutomationWeb.Hub.Sections do
       |> assign(:rows, (view == "out" && []) || servers)
       |> assign(:view, view)
       |> assign(:tools, tools)
+      |> assign(:resource, HubServer)
       |> assign(:options, [
-        %{value: "all", label: gettext("All"), count: length(servers)},
+        %{value: "all", label: gettext("All"), count: length(servers) + outside},
         %{value: "in", label: gettext("Inside"), count: length(servers)},
-        %{value: "out", label: gettext("Outside"), count: 0}
+        %{value: "out", label: gettext("Outside"), count: outside}
       ])
-      |> assign(:issue, issue(183))
 
     ~H"""
     <section
@@ -458,27 +462,16 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           </span>
         </span>
       </div>
-      <div
-        :if={@view == "out"}
-        class="mx-5 my-4 rounded-xl border border-dashed border-[#e1dfd8] px-4 py-6 text-center"
-        data-testid="hub-servers-outside-empty"
-      >
-        <div class={["text-[14px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {gettext("No outside server yet")}
+      <div :if={@view != "in"} class="px-5 py-4" data-testid="hub-servers-outside">
+        <div class="mb-2 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#5c5a54]">
+          {gettext("Outside servers")}
         </div>
-        <div class="mx-auto mt-1 max-w-[520px] text-xs font-medium text-[#6f6d68]">
-          {gettext(
-            "An outside MCP server (GitHub, Linear, a local program behind a bridge) joins the hub in a later stage. Its tools then sit beside the CMS's, under the same checks and log."
-          )}
-        </div>
-        <a
-          href={@issue}
-          target="_blank"
-          rel="noopener"
-          class="mt-2 inline-block text-xs font-extrabold text-[#4f4bcc] no-underline"
-        >
-          {gettext("Follow it on issue #183")}
-        </a>
+        <.live_component
+          module={MishkaGervaz.Table.Web.Live}
+          id="hub-servers-table"
+          resource={@resource}
+          current_user={@context.actor}
+        />
       </div>
       <div class="px-5 py-[11px] text-[11.5px] font-medium text-[#6f6d68]">
         {gettext(

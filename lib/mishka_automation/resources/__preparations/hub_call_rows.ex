@@ -5,7 +5,8 @@
 defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
   @moduledoc """
   The reads of the hub's call log (`MishkaAutomation.Resources.Fragments.HubCallAdmin`): the
-  newest first, kept to one client (`client_id`), one tool (`tool`) or one outcome (`outcome`,
+  newest first, kept to one client (`client_id`), one tool (`tool`; a name ending in `:` keeps
+  every tool it starts, `outside:<prefix>:` one outside server's) or one outcome (`outcome`,
   one of `MishkaAutomation.HubCall.outcomes/0`; another word reads nothing) when given, and what a
   line draws: its client's name and whom it acted as, in one site as the reader may see them
   (`user_text`), on All sites the account itself and the client by `HubClient :master_of_calls`.
@@ -34,7 +35,13 @@ defmodule MishkaAutomation.Resources.Preparations.HubCallRows do
 
   defp tool(query, nil), do: query
   defp tool(query, ""), do: query
-  defp tool(query, name), do: Ash.Query.filter(query, tool == ^name)
+
+  defp tool(query, name) do
+    case String.ends_with?(name, ":") do
+      true -> Ash.Query.filter(query, string_starts_with(tool, ^name))
+      false -> Ash.Query.filter(query, tool == ^name)
+    end
+  end
 
   defp outcome(query, nil), do: query
 

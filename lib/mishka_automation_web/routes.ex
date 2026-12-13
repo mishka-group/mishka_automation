@@ -66,6 +66,11 @@ defmodule MishkaAutomationWeb.Routes do
       {:live, "/automation/hub", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index, :index},
       {:live, "/automation/hub/clients/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Client,
        :show},
+      {:live, "/automation/hub/servers/:id", MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Server,
+       :show},
+      {:get, "/automation/hub/servers/:id/sign_in", MishkaAutomationWeb.Hub.SignInController,
+       :start},
+      {:get, "/automation/hub/sign_in/back", MishkaAutomationWeb.Hub.SignInController, :back},
       # Track A: the file of a runs export, for the person who asked for it (the core's
       # DownloadController, under RunExport's read policy)
       MishkaCmsCoreWeb.DownloadController.route(
@@ -281,6 +286,20 @@ defmodule MishkaAutomationWeb.Routes do
   @spec hub_client_path(String.t(), String.t() | nil) :: String.t()
   def hub_client_path(client_id, tab \\ nil),
     do: with_tab("/admin/dashboard/automation/hub/clients/#{URI.encode(client_id)}", tab)
+
+  @doc "The address of one outside server of the MCP hub (#66), on its tab `tab` when one is given."
+  @spec hub_server_path(String.t(), String.t() | nil) :: String.t()
+  def hub_server_path(server_id, tab \\ nil),
+    do: with_tab("/admin/dashboard/automation/hub/servers/#{URI.encode(server_id)}", tab)
+
+  @doc "Where a person starts signing in at the outside server `server_id` with their own account."
+  @spec hub_server_sign_in_path(String.t()) :: String.t()
+  def hub_server_sign_in_path(server_id),
+    do: "/admin/dashboard/automation/hub/servers/#{URI.encode(server_id)}/sign_in"
+
+  @doc "Where an outside server's sign-in sends a person back, the same for every server."
+  @spec hub_server_back_path() :: String.t()
+  def hub_server_back_path, do: "/admin/dashboard/automation/hub/sign_in/back"
 
   @doc "The address of the Projects page."
   @spec projects_path() :: String.t()

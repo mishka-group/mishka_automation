@@ -19,7 +19,17 @@ defmodule MishkaAutomation.Hooks.HubPage do
       wide), `automation.hub.servers` (40, wide), `automation.hub.workflows` (50, wide),
       `automation.hub.calls` (60), `automation.hub.tryout` (70);
     * `:header_action`: `automation.hub.new_key` (10, for a holder of the hub's keys area) and
-      `automation.hub.add_server` (20).
+      `automation.hub.add_server` (20, the hub's manage area).
+
+  One outside server of the hub (`automation.hub.server`,
+  `MishkaAutomation.Events.hub_server_page/0`, #183, #66):
+
+    * `:tab`: `overview` (10), `tools` (20, each tool with its policy on the site), `sign_ins` (30,
+      a server where each person signs in), `calls` (40) and `safety` (50, its limits and the
+      breaker), each given the server as `record` and `%{actor:, site_id:, record:}`;
+    * `:header_action`: `sign_in` (5, a server where each person signs in), `check` (10),
+      `refresh` (20), `edit` (30), `pause` (40) or `resume` (40) and `remove` (50, with a
+      reason), the last five for the hub's manage area, each shown only when it can run.
 
   One client of the hub (`automation.hub.client`, `MishkaAutomation.Events.hub_client_page/0`):
 
@@ -39,10 +49,19 @@ defmodule MishkaAutomation.Hooks.HubPage do
   use MishkaInstaller.Event.Hook, event: "dashboard:page_parts", initial: %{priority: 10}
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomationWeb.Hub.{Actions, ClientTabs, ClientTools, Sections, ToolHub, Tryout}
+  alias MishkaAutomationWeb.Hub.{
+    Actions,
+    ClientTabs,
+    ClientTools,
+    Sections,
+    ServerTabs,
+    ToolHub,
+    Tryout
+  }
 
   @hub MishkaAutomation.Events.hub_page()
   @client MishkaAutomation.Events.hub_client_page()
+  @server MishkaAutomation.Events.hub_server_page()
   @tool MishkaAutomation.Events.tool_page()
   @keys [
     "admin:dashboard:automation:hub:keys",
@@ -64,6 +83,12 @@ defmodule MishkaAutomation.Hooks.HubPage do
 
   def call(%{page: @client, kind: :header_action, parts: parts} = data),
     do: {:reply, %{data | parts: parts ++ client_actions()}}
+
+  def call(%{page: @server, kind: :tab, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ server_tabs()}}
+
+  def call(%{page: @server, kind: :header_action, parts: parts} = data),
+    do: {:reply, %{data | parts: parts ++ server_actions()}}
 
   def call(%{page: @tool, kind: :panel, parts: parts} = data),
     do: {:reply, %{data | parts: parts ++ [tool_part()]}}
@@ -149,6 +174,7 @@ defmodule MishkaAutomation.Hooks.HubPage do
         label: gettext_noop("Add a server"),
         order: 20,
         icon: "plus",
+        permissions: @manage,
         handle: {Actions, :add_server}
       }
     ]
@@ -207,6 +233,128 @@ defmodule MishkaAutomation.Hooks.HubPage do
       }
     ]
   end
+
+  @doc "One outside server's own tabs."
+  @spec server_tabs() :: [map()]
+  def server_tabs do
+    [
+      %{
+        key: "overview",
+        label: gettext_noop("Overview"),
+        order: 10,
+        render: {ServerTabs, :overview}
+      },
+      %{key: "tools", label: gettext_noop("Tools"), order: 20, render: {ServerTabs, :tools}},
+      %{
+        key: "sign_ins",
+        label: gettext_noop("Sign-ins"),
+        order: 30,
+        shown?: {__MODULE__, :per_person?},
+        render: {ServerTabs, :sign_ins}
+      },
+      %{key: "calls", label: gettext_noop("Calls"), order: 40, render: {ServerTabs, :calls}},
+      %{
+        key: "safety",
+        label: gettext_noop("Limits and safety"),
+        order: 50,
+        render: {ServerTabs, :safety}
+      }
+    ]
+  end
+
+  @doc "One outside server's own buttons in its head."
+  @spec server_actions() :: [map()]
+  def server_actions do
+    [
+      %{
+        key: "sign_in",
+        label: gettext_noop("Sign in"),
+        order: 5,
+        icon: "lock",
+        shown?: {__MODULE__, :sign_in?},
+        handle: {Actions, :sign_in}
+      },
+      %{
+        key: "check",
+        label: gettext_noop("Check now"),
+        order: 10,
+        icon: "pulse",
+        permissions: @manage,
+        shown?: {__MODULE__, :running?},
+        handle: {Actions, :check_server}
+      },
+      %{
+        key: "refresh",
+        label: gettext_noop("Refresh its tools"),
+        order: 20,
+        icon: "refresh",
+        permissions: @manage,
+        shown?: {__MODULE__, :running?},
+        handle: {Actions, :refresh_server}
+      },
+      %{
+        key: "edit",
+        label: gettext_noop("Edit"),
+        order: 30,
+        icon: "sliders",
+        permissions: @manage,
+        shown?: {__MODULE__, :not_removed?},
+        handle: {Actions, :edit_server}
+      },
+      %{
+        key: "pause",
+        label: gettext_noop("Pause"),
+        order: 40,
+        icon: "pause",
+        permissions: @manage,
+        shown?: {__MODULE__, :running?},
+        handle: {Actions, :ask_pause}
+      },
+      %{
+        key: "resume",
+        label: gettext_noop("Turn it on"),
+        order: 40,
+        icon: "play",
+        permissions: @manage,
+        shown?: {__MODULE__, :paused?},
+        handle: {Actions, :resume_server}
+      },
+      %{
+        key: "remove",
+        label: gettext_noop("Remove"),
+        order: 50,
+        icon: "stop",
+        tone: :danger,
+        permissions: @manage,
+        shown?: {__MODULE__, :not_removed?},
+        handle: {Actions, :ask_remove}
+      }
+    ]
+  end
+
+  @doc "Whether the page's server is not removed."
+  @spec not_removed?(map()) :: boolean()
+  def not_removed?(%{record: %{removed_at: nil}}), do: true
+  def not_removed?(_context), do: false
+
+  @doc "Whether the page's server is neither removed nor paused: it can be called and checked."
+  @spec running?(map()) :: boolean()
+  def running?(%{record: %{removed_at: nil, health: health}}), do: health != :paused
+  def running?(_context), do: false
+
+  @doc "Whether the page's server is paused and not removed: it can be turned on."
+  @spec paused?(map()) :: boolean()
+  def paused?(%{record: %{removed_at: nil, health: :paused}}), do: true
+  def paused?(_context), do: false
+
+  @doc "Whether each person signs in at the page's server."
+  @spec per_person?(map()) :: boolean()
+  def per_person?(%{record: %{auth: auth}}), do: MishkaAutomation.Hub.Servers.per_person?(auth)
+  def per_person?(_context), do: false
+
+  @doc "Whether the reader can sign in at the page's server: it is running and wants each person."
+  @spec sign_in?(map()) :: boolean()
+  def sign_in?(context), do: running?(context) and per_person?(context)
 
   @doc "Whether the page's client is not revoked: it can be changed or revoked."
   @spec live?(map()) :: boolean()
