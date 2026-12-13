@@ -14,7 +14,7 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
 
   import ExUnit.CaptureLog
 
-  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Tool}
+  alias MishkaAutomation.Hub.{Auth, Call, Catalog, Rules, Tool}
   alias MishkaAutomation.HubCall
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubLedgerTools, HubManyTools}
@@ -337,7 +337,47 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert {:error, :unauthorized} = signed.()
     end
 
-    test "the action's rule holds over a looser choice of the site, never under it", ctx do
+    test "the action's rule about its input asks only when the input matches, whatever type the value has",
+         ctx do
+      hub = hub(ctx.admin, ctx.site)
+
+      hub
+      |> call_tool(@update, %{"id" => ctx.mine.id, "input" => %{"title" => "Alone"}})
+      |> assert_allowed()
+
+      assert stored(ctx.mine.id).title == "Alone"
+
+      for status <- ["final", :final] do
+        assert {:asked, %{status: "waiting"}} =
+                 call_tool(hub, @update, %{
+                   "id" => ctx.mine.id,
+                   "input" => %{"title" => "Asked", "status" => status}
+                 })
+      end
+
+      assert stored(ctx.mine.id).title == "Alone"
+    end
+
+    test "a dry run says which rule matched the input", ctx do
+      hub = hub(ctx.admin, ctx.site)
+
+      assert {:ok, %{"rule" => %{"cap" => "ask", "source" => "plugin", "when" => when_}}} =
+               Call.dry_run(hub, @update, %{
+                 "id" => ctx.mine.id,
+                 "input" => %{"status" => "final"}
+               })
+
+      assert when_ == %{"status" => ["final"]}
+
+      assert {:ok, %{"rule" => %{"cap" => "alone", "when" => nil}}} =
+               Call.dry_run(hub, @update, %{"id" => ctx.mine.id, "input" => %{"title" => "T"}})
+    end
+
+    test "the site's own rule makes a rule about input stricter for every call, never looser",
+         ctx do
+      {:ok, _rule} =
+        Rules.add(ctx.master, ctx.site.id, %{tool: @update, cap: :ask})
+
       assert {:asked, %{status: "waiting"}} =
                ctx.admin
                |> hub(ctx.site)

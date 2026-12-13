@@ -42,7 +42,16 @@ defmodule MishkaAutomation.Hub.Rules do
       tool's action (`MishkaAutomation.Hub.AgentRules`, source `:ash`, read from the compiled
       resource), and a derived tool's own `rule` (`MishkaAutomation.Hub.Tool`, ADR 0026, source
       `:plugin`): its extension's default, which the site may make stricter and never looser.
-      Its `rule_when` is not read yet (#201), so the rule holds for every call of the tool.
+
+  ## A rule about some input
+
+  A rule with `when` (`MishkaAutomation.Hub.Rule`; a derived tool's `rule_when`, #201) holds only
+  for a call whose input matches it, such as a Blog post's `update` that asks first only when it
+  sets `status` to `published`. `verdict/4` has no input, so it leaves such a rule out: the tool
+  is offered and listed as its other rules say. The door then makes its verdict stricter with the
+  rules the call's own input matches (`with_input/3`), after it checked the input, so a call that
+  publishes asks and one that fixes a typo runs alone. The site's own rules still hold over it:
+  they may make the tool stricter for every call, never looser.
 
   With no caller (the hub card, the Library on a site) the verdict is the site's, for staff and
   for an agent outside: rules of one MCP or one key hold only where that MCP or key is used.
@@ -185,6 +194,7 @@ defmodule MishkaAutomation.Hub.Rules do
     "risks" => :risks,
     "cap" => :cap,
     "line" => :line,
+    "when" => :when,
     "scope" => :scope,
     "source" => :source
   }
@@ -208,7 +218,7 @@ defmodule MishkaAutomation.Hub.Rules do
     |> Map.new(fn {key, value} -> {Map.get(@rule_keys, key, key), value} end)
     |> Map.update(:cap, nil, &word(&1, :cap))
     |> Map.update(:scope, nil, &scope/1)
-    |> Map.reject(fn {key, value} -> key in [:id, :line, :scope] and is_nil(value) end)
+    |> Map.reject(fn {key, value} -> key in [:id, :line, :scope, :when] and is_nil(value) end)
   end
 
   defp scope(%{} = scope) do
@@ -239,8 +249,30 @@ defmodule MishkaAutomation.Hub.Rules do
     who = who(set, asker, group)
 
     (set.rules ++ who.rules ++ ash(tool) ++ declared(tool) ++ anyone(tool, who))
+    |> Enum.reject(&is_map(&1.when))
     |> Enum.flat_map(&capped(&1, tool, who))
     |> Enum.reduce(base(tool, set.policies), &stricter/2)
+    |> for_nobody(who)
+  end
+
+  @doc """
+  `verdict` (of `verdict/4`) made stricter by every rule of `set` and of `tool` that is about
+  some input (`when`) and that the call's `input` (its `"input"` object, as the door arranged it)
+  matches, for `asker` through `group`, see "A rule about some input". `verdict` itself when none
+  matches: a rule about input never loosens. No query.
+
+      Rules.with_input(set, verdict, tool, %{"status" => "published"}, caller)
+      #=> %Hub.Rule{cap: :ask, source: :plugin, when: %{"status" => ["published", "scheduled"]}}
+  """
+  @spec with_input(t(), Rule.t(), map(), map() | nil, Caller.t() | nil, Group.t() | nil) ::
+          Rule.t()
+  def with_input(%__MODULE__{} = set, %Rule{} = verdict, tool, input, asker, group \\ nil) do
+    who = who(set, asker, group)
+
+    (set.rules ++ who.rules ++ declared(tool))
+    |> Enum.filter(&(is_map(&1.when) and Rule.holds_for?(&1, input)))
+    |> Enum.flat_map(&capped(&1, tool, who))
+    |> Enum.reduce(verdict, &stricter/2)
     |> for_nobody(who)
   end
 
@@ -278,7 +310,8 @@ defmodule MishkaAutomation.Hub.Rules do
   can never pass. No query.
   """
   @spec cap(t(), map()) :: Rule.t() | nil
-  def cap(%__MODULE__{} = set, tool), do: set |> on(tool) |> Enum.find(&everyone?(&1.scope))
+  def cap(%__MODULE__{} = set, tool),
+    do: set |> on(tool) |> Enum.find(&(is_nil(&1.when) and everyone?(&1.scope)))
 
   @doc """
   Whether the Library's choice `policy` (`:alone`, `:ask` or `:never`) is looser than `cap`, so
@@ -437,12 +470,19 @@ defmodule MishkaAutomation.Hub.Rules do
 
   # The rule a derived action carries (`MishkaCmsCore.Agent.Actions`, its map's `rule`), source
   # `:plugin` as an extension's: it only caps, so a site's choice may be stricter, never looser.
-  # Its `rule_when` is carried on the tool and not read here yet: the rule holds for every call,
-  # the stricter reading, until the hub applies it to the input (#201).
-  defp declared(%{rule: rule, name: name}) when rule in [:ask, :person, :never],
-    do: [%Rule{tool: name, cap: rule, risks: [], source: :plugin}]
+  # Its `rule_when` is the rule's `when`: it holds only for a call whose input matches it.
+  defp declared(%{rule: rule, name: name} = tool) when rule in [:ask, :person, :never],
+    do: [%Rule{tool: name, cap: rule, risks: [], source: :plugin, when: wanted(tool)}]
 
   defp declared(_tool), do: []
+
+  defp wanted(%{rule_when: %{} = wanted}) when map_size(wanted) > 0,
+    do:
+      Map.new(wanted, fn {key, values} ->
+        {to_string(key), values |> List.wrap() |> Enum.map(&to_string/1)}
+      end)
+
+  defp wanted(_tool), do: nil
 
   @doc """
   What only a person does on `site_id`, as the hub card says it: the line of every `:person` rule

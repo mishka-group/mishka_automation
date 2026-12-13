@@ -14,6 +14,7 @@ defmodule MishkaAutomation.Hub.RulesTest do
 
   import ExUnit.CaptureLog
 
+  alias MishkaAutomation.Hooks.HubDefaultRules
   alias MishkaAutomation.Hub.{Caller, Rule, Rules, Tool}
   alias MishkaAutomation.Settings.StandIns
   alias MishkaAutomation.Test.Hooks.{HubOperations, HubRules, HubRulesBroken, HubRulesLoosen}
@@ -217,10 +218,16 @@ defmodule MishkaAutomation.Hub.RulesTest do
 
     defp library(name), do: Enum.find(MishkaAutomation.Hub.Catalog.tools(), &(&1.name == name))
 
+    # The rules of the plugin under test: the hub's own defaults (`HubDefaultRules`) left out.
+    defp own(site_id) do
+      defaults = MapSet.new(HubDefaultRules.rules(), & &1.tool)
+      Enum.reject(Rules.of(site_id).rules, &MapSet.member?(defaults, &1.tool))
+    end
+
     test "a plugin's maps become rules of the source :plugin", ctx do
       :ok = plug_in("hub:rules", HubRules)
 
-      rules = Rules.of(ctx.site.id).rules
+      rules = own(ctx.site.id)
       assert length(rules) == length(HubRules.rules())
       assert Enum.all?(rules, &(&1.source == :plugin))
 
@@ -254,14 +261,15 @@ defmodule MishkaAutomation.Hub.RulesTest do
 
       log =
         capture_log(fn ->
-          assert [%Rule{tool: "hub_test:project:update"}] = Rules.of(ctx.site.id).rules
+          assert [%Rule{tool: "hub_test:project:update"}] = own(ctx.site.id)
         end)
 
       assert log =~ "hub:rules entry was dropped"
       site_id = ctx.site.id
+      count = 1 + length(HubDefaultRules.rules())
 
       assert_received {[:mishka_cms, :automation_hub, :rules, :read], ^ref,
-                       %{count: 1, dropped: 4}, %{site_id: ^site_id}}
+                       %{count: ^count, dropped: 4}, %{site_id: ^site_id}}
 
       for _map <- 1..4,
           do:
@@ -276,7 +284,7 @@ defmodule MishkaAutomation.Hub.RulesTest do
       :ok = plug_in("hub:rules", HubRulesLoosen)
 
       capture_log(fn ->
-        assert [%Rule{cap: :ask}] = Rules.of(ctx.site.id).rules
+        assert [%Rule{cap: :ask}] = own(ctx.site.id)
       end)
     end
   end

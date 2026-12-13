@@ -29,6 +29,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   @create "automation_test:project:create"
   @tool_lines to_string(MishkaAutomation.ToolChange)
   @destroy "automation_test:project:destroy"
+  @locked "runtime:redirect:permanent_destroy"
   @read "automation_test:project:read"
 
   setup :serve_localhost!
@@ -242,7 +243,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a locked tool says so and its policy stays Never", ctx do
-    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@destroy, "policy"))
+    {:ok, view, _html} = live(ctx.site_conn, Routes.tool_path(@locked, "policy"))
 
     assert has_element?(view, "[data-testid=tool-locked]")
     assert has_element?(view, "[data-testid=tool-risk]", "Always a person")
@@ -256,6 +257,9 @@ defmodule MishkaAutomationWeb.ToolPageTest do
     assert render(view) =~ "This tool is locked to &quot;Never&quot;."
     assert StandIns.tool_policies(ctx.site.id) == %{}
   end
+
+  defp never!(ctx, name),
+    do: {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(name), :never)
 
   defp workflow!(ctx, tool) do
     draft = %{
@@ -396,6 +400,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a tool that may never be called counts each call refused", ctx do
+    never!(ctx, @destroy)
     workflow = workflow!(ctx, @destroy)
     run!(ctx, workflow)
 
@@ -411,6 +416,7 @@ defmodule MishkaAutomationWeb.ToolPageTest do
   end
 
   test "a call of another day says its day, one of today only its time", ctx do
+    never!(ctx, @destroy)
     workflow = workflow!(ctx, @destroy)
     run!(ctx, workflow)
     run!(ctx, workflow)

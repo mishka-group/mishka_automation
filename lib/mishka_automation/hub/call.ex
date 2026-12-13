@@ -45,7 +45,12 @@ defmodule MishkaAutomation.Hub.Call do
        works there. A site user's actor is never changed.
     4. **The verdict.** The rules' verdict says whether it runs alone or asks first (the site's
        choice in the Library, ADR 0016, is its base; a derived tool's own `rule` holds over a
-       looser choice).
+       looser choice). A rule about some input (a derived tool's `rule_when`, #201) is added
+       now, when the call's own input matches it (`MishkaAutomation.Hub.Rules.with_input/6`,
+       values compared as text): a Blog post's update that publishes asks first, one that fixes
+       a typo runs alone. It only makes the verdict stricter, and one that keeps the tool for a
+       person or says Never refuses as step 2 does. A dry run names the rule that holds
+       (`"rule"`, `rule_shown/1`).
     5. **The checks** (`"hub:checks"`): each plugin is handed `%{caller:, tool:, args:, rule:,
        ask:, refused: nil}`, `rule` the verdict so far and `ask` whether it asks first, and may set
        `refused` to a sentence (`{:refused, {:check, sentence}}`) or `ask` to `true`. A check adds,
@@ -236,14 +241,17 @@ defmodule MishkaAutomation.Hub.Call do
              {:ok, tool, verdict} <- found(caller, name),
              {:ok, args} <- arranged(caller, tool, args),
              {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
+             {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
              {:ok, _ask?} <- checked(caller, tool, args, verdict) do
           {tenant, args} = Tool.on_site(tool, site_id, Map.delete(args, "site"))
 
-          DryRun.preview(tool, args,
+          tool
+          |> DryRun.preview(args,
             actor: actor(caller, tenant),
             tenant: tenant,
             context: %{shared: shared(caller, false)}
           )
+          |> ruled_by(verdict)
         else
           {:refused, {:invalid, _kind, sentence}} -> {:invalid, sentence}
           {:refused, reason, _verdict} -> {:refused, reason}
@@ -279,6 +287,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, tool, verdict} <- found(caller, name),
          {:ok, args} <- arranged(caller, tool, args),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
+         {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, ask?} <- checked(caller, tool, args, verdict) do
       case {ask?, asked?} do
         {true, false} -> ask(caller, tool, args, verdict)
@@ -572,6 +581,53 @@ defmodule MishkaAutomation.Hub.Call do
   defp stricter(verdict, there),
     do: if(Rules.looser?(verdict.cap, there), do: there, else: verdict)
 
+  # The rules about some input (`MishkaAutomation.Hub.Rules.with_input/6`, a derived tool's
+  # `rule_when`) the call's own input matches, on the address's site and on the one it names:
+  # only ever stricter. A rule that keeps it for a person, or Never, refuses it as step 2 does.
+  defp matched(_caller, %Tool{server_id: server_id}, _args, _site_id, verdict)
+       when is_binary(server_id),
+       do: {:ok, verdict}
+
+  defp matched(caller, tool, args, site_id, verdict) do
+    input = args["input"]
+
+    matched =
+      [caller.site_id, site_id]
+      |> Enum.uniq()
+      |> Enum.reduce(verdict, fn site, held ->
+        site |> Rules.of() |> Rules.with_input(held, tool, input, %{caller | site_id: site})
+      end)
+
+    case matched do
+      ^verdict -> {:ok, verdict}
+      %{cap: cap} = rule when cap in [:alone, :ask] -> {:ok, rule}
+      %{cap: :person} = rule -> capped_refusal(caller, tool, {:person, person_line(rule)}, rule)
+      rule -> capped_refusal(caller, tool, :not_found, rule)
+    end
+  end
+
+  defp capped_refusal(caller, tool, reason, rule) do
+    capped(caller, tool.name, rule)
+    {:refused, reason, rule}
+  end
+
+  # The dry run names the rule that holds, so a person sees why the call would ask or run alone.
+  defp ruled_by({:ok, preview}, verdict), do: {:ok, Map.put(preview, "rule", rule_shown(verdict))}
+  defp ruled_by(answer, _verdict), do: answer
+
+  @doc """
+  The rule that decided a call, as a dry run shows it: its `"cap"` (`alone`, `ask`), its
+  `"source"`, its `"line"` and, for a rule about some input, the input it matched (`"when"`).
+  """
+  @spec rule_shown(MishkaAutomation.Hub.Rule.t()) :: map()
+  def rule_shown(verdict),
+    do: %{
+      "cap" => Atom.to_string(verdict.cap),
+      "source" => Atom.to_string(verdict.source),
+      "line" => verdict.line,
+      "when" => verdict.when
+    }
+
   defp executed(caller, %Tool{server_id: server_id} = tool, args, _site_id, approved?)
        when is_binary(server_id) do
     HubServer
@@ -843,6 +899,7 @@ defmodule MishkaAutomation.Hub.Call do
          {:ok, tool, verdict} <- found(caller, call.tool),
          args = opened(claimed.pending),
          {:ok, site_id, verdict} <- sited(caller, tool, args, verdict),
+         {:ok, verdict} <- matched(caller, tool, args, site_id, verdict),
          {:ok, _ask?} <- checked(caller, tool, args, verdict) do
       {outcome, answer, kept} = executed(caller, tool, args, site_id, true)
       settle(claimed, outcome, nil, kept, started)

@@ -63,8 +63,8 @@ defmodule MishkaAutomation.Hub.Tool do
       `describe_tool` shows (`%{"sandbox" => true}` makes a start a try in the sandbox);
     * `rule` and `rule_when`: a derived tool's own rule (`:ask`, `:person` or `:never`), a
       default the site's rules may make stricter, never looser (`MishkaAutomation.Hub.Rules`),
-      and the field values it is about, carried for #201 and not read yet: the rule holds for
-      every call until then;
+      and the input values it is about (nil for every call): the door makes a call stricter by it
+      only when the call's input matches (`MishkaAutomation.Hub.Rules.with_input/6`);
     * `derived`: built from `"agent:actions"` (ADR 0026): it needs no permission of its own, and
       its action's policies decide each call;
     * `server_id`, `remote` and `input_schema`: a tool of an outside server

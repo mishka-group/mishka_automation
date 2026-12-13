@@ -15,12 +15,14 @@ defmodule MishkaAutomation.Tools do
     * `name`, the operation's name (`"blog:blog_post:publish"`), and `source`, the OTP
       application of its resource, as its title ("Mishka Blog"), and `server_id`, the outside
       server a tool of one comes from (`MishkaAutomation.Hub.Servers.library/1`), nil otherwise;
-    * `risk`: `:read` for a read action (or a generic action named `read_…` or `list_…`),
-      `:person` ("Always a person") for one that deletes,
-      `:outside` for one that makes something public (its name says publish or schedule), else
-      `:change` when an operation takes it back (`undo`) and `:permanent` when none does, so the
-      risk class never says "Change it can undo" beside "Can be undone: No"; a `:person` tool is
-      `locked?`: it stays with a person at every level;
+    * `risk`, its class (#201): `:read` for a read action (or a generic action named `read_…`
+      or `list_…`); for a removal, `:change` when its resource archives (`AshArchival`) and has
+      an `unarchive` action, which is its `undo`, `:person` ("Always a person") for
+      `permanent_destroy`, and `:permanent` for any other; `:outside` for one that makes
+      something public (its name says publish or schedule); else `:change` when an operation
+      takes it back (`undo`) and `:permanent` when none does, so the risk class never says
+      "Change it can undo" beside "Can be undone: No"; a `:person` tool is `locked?`: it stays
+      with a person at every level;
     * `risk_class`: the key of its `MishkaAutomation.RiskClass`, or nil: the class that claims it
       (a tool that deletes is `delete`), then what the plugins of `"automation:tool_risks"`
       answer, handed `%{risks: %{tool_name => key | nil}}` with every tool in it. A plugin names
@@ -42,9 +44,10 @@ defmodule MishkaAutomation.Tools do
       (`builder:document:undo` takes back `builder:document:apply`);
     * `needs`, the permissions it needs, and `checks`, the stages that must pass for its receipt
       to say it worked;
-    * `rule`, the rule its extension declared for a derived tool (`:ask`, `:person`, `:never`, or
-      nil; ADR 0026), copied from the hub's tool so the Library counts what a site offers as the
-      hub does (`MishkaAutomation.Hub.Rules`).
+    * `rule` and `rule_when`, the rule its extension declared for a derived tool (`:ask`,
+      `:person`, `:never`, or nil; ADR 0026) and the input it is about (nil for every call),
+      copied from the hub's tool so the Library counts what a site offers as the hub does
+      (`MishkaAutomation.Hub.Rules`).
 
   A name no extension declares is still a tool (`of/1`), `missing?: true`, so a link to it never
   breaks.
@@ -54,6 +57,7 @@ defmodule MishkaAutomation.Tools do
 
   import MishkaCmsCore.Localized, only: [plain: 3]
 
+  alias Ash.Resource.Info
   alias MishkaAutomation.{Events, RiskClass}
   alias MishkaCmsCore.Agent.Operation
 
@@ -72,6 +76,7 @@ defmodule MishkaAutomation.Tools do
     :risk_class,
     :server_id,
     :rule,
+    :rule_when,
     missing?: false,
     locked?: false,
     takes: [],
@@ -170,8 +175,8 @@ defmodule MishkaAutomation.Tools do
 
   defp tool(%Operation{} = operation, names) do
     action = action(operation.resource, operation.action)
-    undo = undo(operation, names)
-    risk = action |> risk(operation.action) |> undoable(undo)
+    undo = undo(operation, names, archives?(operation.resource))
+    risk = action |> risk(operation.action, operation.resource) |> undoable(undo)
     app = app(operation.resource)
 
     %__MODULE__{
@@ -212,25 +217,31 @@ defmodule MishkaAutomation.Tools do
 
   defp action(nil, _name), do: nil
   defp action(_resource, nil), do: nil
-  defp action(resource, name), do: Ash.Resource.Info.action(resource, name)
+  defp action(resource, name), do: Info.action(resource, name)
 
-  defp risk(%{type: :read}, _name), do: :read
-  defp risk(%{type: :destroy}, _name), do: :person
+  defp risk(%{type: :read}, _name, _resource), do: :read
+  defp risk(%{type: :destroy}, :permanent_destroy, _resource), do: :person
 
-  defp risk(%{type: :action}, name) when is_atom(name) and not is_nil(name) do
+  defp risk(%{type: :destroy}, _name, resource),
+    do: if(archives?(resource), do: :change, else: :permanent)
+
+  defp risk(%{type: :action}, name, resource) when is_atom(name) and not is_nil(name) do
     case Atom.to_string(name) do
       "read_" <> _rest -> :read
       "list_" <> _rest -> :read
-      _other -> risk(nil, name)
+      _other -> risk(nil, name, resource)
     end
   end
 
-  defp risk(_action, name) when is_atom(name) and not is_nil(name) do
+  defp risk(_action, name, _resource) when is_atom(name) and not is_nil(name) do
     text = Atom.to_string(name)
 
     cond do
-      String.contains?(text, ["destroy", "delete"]) ->
+      String.contains?(text, "permanent_destroy") ->
         :person
+
+      String.contains?(text, ["destroy", "delete"]) ->
+        :permanent
 
       String.contains?(text, ["publish", "schedule"]) and not String.starts_with?(text, "un") ->
         :outside
@@ -240,7 +251,17 @@ defmodule MishkaAutomation.Tools do
     end
   end
 
-  defp risk(_action, _name), do: :change
+  defp risk(_action, _name, _resource), do: :change
+
+  # A resource whose removal is an archive a person can take back: AshArchival, and an
+  # `unarchive` action.
+  defp archives?(resource) when is_atom(resource) and not is_nil(resource),
+    do:
+      Info.resource?(resource) and
+        AshArchival.Resource in Spark.extensions(resource) and
+        not is_nil(Info.action(resource, :unarchive))
+
+  defp archives?(_resource), do: false
 
   defp undoable(:change, nil), do: :permanent
   defp undoable(risk, _undo), do: risk
@@ -293,7 +314,7 @@ defmodule MishkaAutomation.Tools do
   defp takes(resource, action) do
     accepted =
       for name <- Map.get(action, :accept, []) || [],
-          attribute = Ash.Resource.Info.attribute(resource, name),
+          attribute = Info.attribute(resource, name),
           attribute && attribute.public?,
           do: %{
             name: to_string(name),
@@ -319,7 +340,8 @@ defmodule MishkaAutomation.Tools do
   defp gives(resource, _action),
     do: plain("default", gettext_noop("the {$thing} as it is now"), thing: thing(resource))
 
-  defp undo(%Operation{name: name, action: action}, names) when is_atom(action) do
+  defp undo(%Operation{name: name, action: action} = operation, names, archives?)
+       when is_atom(action) do
     stem = name |> String.split(":") |> Enum.drop(-1) |> Enum.join(":")
 
     opposite =
@@ -328,10 +350,20 @@ defmodule MishkaAutomation.Tools do
       |> Enum.map(&"#{stem}:#{&1}")
       |> Enum.find(&MapSet.member?(names, &1))
 
-    opposite || own_undo(name, "#{stem}:undo", names)
+    opposite || archived(operation, stem, archives?) || own_undo(name, "#{stem}:undo", names)
   end
 
-  defp undo(_operation, _names), do: nil
+  defp undo(_operation, _names, _archives?), do: nil
+
+  # A removal of a resource that archives is taken back by its `unarchive`, a tool or not.
+  defp archived(%Operation{resource: resource, action: action}, stem, true) do
+    case Info.action(resource, action) do
+      %{type: :destroy, name: name} when name != :permanent_destroy -> "#{stem}:unarchive"
+      _other -> nil
+    end
+  end
+
+  defp archived(_operation, _stem, false), do: nil
 
   defp own_undo(name, name, _names), do: nil
   defp own_undo(_name, undo, names), do: if(MapSet.member?(names, undo), do: undo)

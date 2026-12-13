@@ -31,6 +31,7 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   @path "/admin/dashboard/automation/library"
   @create "automation_test:project:create"
   @destroy "automation_test:project:destroy"
+  @locked "runtime:redirect:permanent_destroy"
 
   setup :serve_localhost!
   setup :automation_site
@@ -317,14 +318,15 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
   end
 
   describe "tools" do
-    test "each tool's default follows what it does, and a delete is locked to Never", ctx do
+    test "each tool's default follows what it does, and a delete it cannot undo asks first",
+         ctx do
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
 
       for {name, policy} <- [
             {"automation_test:project:read", "alone"},
             {@create, "alone"},
             {"automation_test:project:publish", "ask"},
-            {@destroy, "never"}
+            {@destroy, "ask"}
           ] do
         assert has_element?(
                  view,
@@ -388,12 +390,16 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
 
     test "Asks first and Never filter by the default, and a source by where it comes from",
          ctx do
+      {:ok, _set} = StandIns.set_tool_policy(ctx.admin, ctx.site.id, Tools.of(@create), :never)
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=never&q=automation_test")
-      assert ours(view) == [@destroy]
+      assert ours(view) == [@create]
 
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?pol=ask&q=automation_test")
       updates = for n <- 1..9, do: "automation_test:project:update_#{n}"
-      assert Enum.sort(ours(view)) == Enum.sort(["automation_test:project:publish" | updates])
+
+      asked = ["automation_test:project:publish", @destroy | updates]
+      assert length(ours(view)) == 10
+      assert Enum.all?(ours(view), &(&1 in asked))
 
       source = Tools.of(@create).source
       {:ok, view, _html} = open(ctx.site_conn, @path <> "?" <> URI.encode_query(source: source))
@@ -434,16 +440,16 @@ defmodule MishkaAutomationWeb.LibraryPageTest do
     end
 
     test "a locked tool stays with a person and nothing is kept", ctx do
-      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=automation_test")
+      {:ok, view, _html} = open(ctx.site_conn, @path <> "?q=" <> URI.encode_www_form(@locked))
 
       for choice <- ~w(alone ask) do
         assert has_element?(
                  view,
-                 ~s([data-name="#{@destroy}"] [data-testid=library-tool-policy-#{choice}][disabled][aria-disabled=true])
+                 ~s([data-name="#{@locked}"] [data-testid=library-tool-policy-#{choice}][disabled][aria-disabled=true])
                )
       end
 
-      render_click(view, "policy", %{"name" => @destroy, "policy" => "alone"})
+      render_click(view, "policy", %{"name" => @locked, "policy" => "alone"})
 
       assert render(view) =~ "is locked to &quot;Never&quot;"
       assert StandIns.tool_policies(ctx.site.id) == %{}

@@ -185,6 +185,8 @@ defmodule MishkaAutomation.Hub.KeptRulesTest do
     {:ok, _rule} = Rules.add(ctx.master, nil, %{tool: "hub_test:*", cap: :ask})
 
     assert {%Rules{rules: rules}, []} = queries(fn -> Rules.of(ctx.site.id) end)
-    assert Enum.map(rules, & &1.source) |> Enum.sort() == [:master, :site]
+
+    assert for(%{source: source} <- rules, source != :plugin, do: source) |> Enum.sort() ==
+             [:master, :site]
   end
 end

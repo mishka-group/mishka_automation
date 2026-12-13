@@ -77,11 +77,15 @@ defmodule MishkaAutomation.Hub.CatalogTest do
     assert Catalog.at(nil, "account").open_to == :site_user
   end
 
-  test "a staff member with the permission finds the group's tools, a tool that names its group in it and a Never tool left out",
+  test "a staff member with the permission finds the group's tools, a tool that names its group in it and a removal that asks first",
        ctx do
     found = ctx.staff |> caller(ctx.site) |> Catalog.for("dev") |> names()
 
-    assert found == ["hub_test:project:create", "hub_test:project:update"]
+    assert found == [
+             "hub_test:project:create",
+             "hub_test:project:destroy",
+             "hub_test:project:update"
+           ]
 
     assert ctx.staff |> caller(ctx.site) |> Catalog.for("content") |> names() == [
              "hub_test:project:read"
@@ -132,6 +136,9 @@ defmodule MishkaAutomation.Hub.CatalogTest do
 
     {:ok, _} = StandIns.set_tool(admin, ctx.site.id, Tools.of("hub_test:project:update"), false)
 
+    {:ok, _} =
+      StandIns.set_tool_policy(admin, ctx.site.id, Tools.of("hub_test:project:destroy"), :never)
+
     assert ctx.staff |> caller(ctx.site) |> Catalog.for("dev") |> names() == []
   end
 
@@ -146,7 +153,9 @@ defmodule MishkaAutomation.Hub.CatalogTest do
     assert {:ok, %Tool{name: "hub_test:project:read"}} =
              Catalog.describe(staff, "content", "hub_test:project:read")
 
-    assert {:error, :not_found} = Catalog.describe(staff, "dev", "hub_test:project:destroy")
+    assert {:ok, %Tool{risk: :permanent, default: :ask}} =
+             Catalog.describe(staff, "dev", "hub_test:project:destroy")
+
     assert {:error, :not_found} = Catalog.describe(staff, "content", "hub_test:project:create")
     assert {:error, :not_found} = Catalog.describe(staff, "dev", "hub_test:project:read")
   end

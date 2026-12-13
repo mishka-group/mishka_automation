@@ -44,8 +44,8 @@ defmodule MishkaAutomation.Hub.Catalog do
   `"hub:tools"` plugin wrote a tool of that name by hand: the hand-written one wins, whole. A
   derived tool carries the map's `master_action` (the twin a master runs, ADR 0027), `open_to`
   (`:staff` or `:master`: a master's tool is never offered to a site user), its `rule` (a
-  default the site may make stricter, `MishkaAutomation.Hub.Rules`) and `rule_when` (the fields
-  the rule is about, carried for #201). It needs no permission of its own (`derived`): staff
+  default the site may make stricter, `MishkaAutomation.Hub.Rules`) and `rule_when` (the input
+  the rule is about: the door applies it to the call's input, `Rules.with_input/6`). It needs no permission of its own (`derived`): staff
   find it, and its action's policies decide each call. `for/2` hands each tool as the caller
   runs it (`MishkaAutomation.Hub.Tool.for_caller/2`), and a tool with no action for the caller,
   a master's twin alone for a site user, is left out.
@@ -330,7 +330,9 @@ defmodule MishkaAutomation.Hub.Catalog do
     |> Enum.filter(&callable?(&1.resource, &1.action))
     |> Tools.from()
     |> Enum.flat_map(fn tool ->
-      tool |> build(Map.get(by_name, tool.name, %{})) |> Enum.map(&{%{tool | rule: &1.rule}, &1})
+      tool
+      |> build(Map.get(by_name, tool.name, %{}))
+      |> Enum.map(&{%{tool | rule: &1.rule, rule_when: &1.rule_when}, &1})
     end)
     |> Enum.uniq_by(&elem(&1, 1).name)
     |> Enum.sort_by(&elem(&1, 1).name)

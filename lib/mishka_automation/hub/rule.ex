@@ -17,7 +17,9 @@ defmodule MishkaAutomation.Hub.Rule do
     * `id`: a kept rule's id (a site's, All sites', an MCP's or a key's), so it can be taken away;
       nil for one in code;
     * `tool`: a tool's name (`"runs.start"`), a prefix ending in `*` (`"blog:*"`,
-      `"outside:crm:*"`), or `"*"` for every tool;
+      `"outside:crm:*"`), `"*"` for every tool, or a name with `*` for one whole word of it
+      (`"*:order:refund"` covers `"shop:order:refund"` and `"pay:order:refund"`, not
+      `"shop:order:refund_all"`), so a rule can name an action of every extension;
     * `risks`: only the tools of these risks (`:read`, `:change`, `:outside`, `:permanent`,
       `:person`); `[]` is every risk, so "every permanent change asks first" is one rule;
     * `cap`, for each tool it covers:
@@ -30,6 +32,11 @@ defmodule MishkaAutomation.Hub.Rule do
         a tool, and a map that says it is dropped (`MishkaAutomation.Hub.Rules.built/2`);
     * `line`: the sentence a person reads (the reason, the line under "Only a person"): a
       `gettext_noop/1` msgid for a rule in code, the admin's own words for one made on a page;
+    * `when`: the input the rule is about, nil for every call: a map of an input's name to the
+      values it holds for (`%{"status" => ["published", "scheduled"]}`), compared as text
+      whatever the client sent. It holds only for a call whose input names one of those values
+      (`MishkaAutomation.Hub.Rules.with_input/3`); for a list or a card, where there is no input,
+      it does not hold, so the tool stays offered and a call that matches still asks;
     * `scope`: where it holds: `site_id` (nil is every site), `group` (an MCP's key), `client_id`
       (one access key or sign-in), `who` (`:any`, `:staff`, `:site_user`, or `:anyone`: only a
       stranger on an open MCP, nobody signed in; `:any` and `:site_user` cover them too) and `via` (`:any`,
@@ -45,7 +52,7 @@ defmodule MishkaAutomation.Hub.Rule do
 
   @caps [:alone, :ask, :read_only, :person, :never]
   @risks [:read, :change, :outside, :permanent, :person]
-  @tool ~r/^(\*|[a-z0-9_]+([:.][a-z0-9_]+)*([:.]\*)?)$/
+  @tool ~r/^(\*|([a-z0-9_]+|\*)([:.]([a-z0-9_]+|\*))*)$/
 
   guardedstruct authorized_fields: true, main_validator: {__MODULE__, :risks_known} do
     field :id, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=40])"
@@ -57,6 +64,7 @@ defmodule MishkaAutomation.Hub.Rule do
       derives: "validate(enum=Atom[alone::ask::read_only::person::never])"
 
     field :line, String.t(), derives: "sanitize(trim) validate(optional=[string, max_len=300])"
+    field :when, map(), validator: {__MODULE__, :when_shape}
 
     sub_field :scope, struct(), authorized_fields: true do
       field :site_id, String.t(), derives: "validate(optional=[string, uuid])"
@@ -97,6 +105,34 @@ defmodule MishkaAutomation.Hub.Rule do
   def tool_shape(:tool, _tool), do: {:error, :tool, "A tool's name, a prefix ending in *, or *."}
 
   @doc false
+  def when_shape(:when, nil), do: {:ok, :when, nil}
+
+  def when_shape(:when, %{} = wanted) when map_size(wanted) in 1..20 do
+    case Enum.all?(wanted, &condition?/1) do
+      true ->
+        {:ok, :when, Map.new(wanted, fn {key, values} -> {to_string(key), texts(values)} end)}
+
+      false ->
+        {:error, :when, "Each input of when names its values, at most 20 of them."}
+    end
+  end
+
+  def when_shape(:when, _wanted),
+    do: {:error, :when, "Each input of when names its values, at most 20 of them."}
+
+  defp condition?({key, values}) when (is_atom(key) or is_binary(key)) and is_list(values),
+    do:
+      length(values) in 1..20 and
+        Enum.all?(values, &(is_atom(&1) or is_binary(&1) or is_number(&1)))
+
+  defp condition?({key, value}) when is_atom(key) or is_binary(key),
+    do: is_atom(value) or is_binary(value) or is_number(value)
+
+  defp condition?(_entry), do: false
+
+  defp texts(values), do: values |> List.wrap() |> Enum.map(&to_string/1)
+
+  @doc false
   def risks_known(%{risks: risks} = attrs) when is_list(risks) do
     known = Enum.map(risks, &risk/1)
 
@@ -125,11 +161,40 @@ defmodule MishkaAutomation.Hub.Rule do
   defp named?("*", _name), do: true
 
   defp named?(pattern, name) do
-    case String.ends_with?(pattern, "*") do
-      true -> String.starts_with?(name, String.trim_trailing(pattern, "*"))
+    case String.contains?(pattern, "*") do
+      true -> words(String.split(pattern, [":", "."]), String.split(name, [":", "."]))
       false -> pattern == name
     end
   end
+
+  # A `*` covers one word, and the rest of the name when it is the last word of the pattern.
+  defp words(["*"], [_ | _]), do: true
+  defp words(["*" | pattern], [_ | name]), do: words(pattern, name)
+  defp words([word | pattern], [word | name]), do: words(pattern, name)
+  defp words([], []), do: true
+  defp words(_pattern, _name), do: false
+
+  @doc """
+  Whether `rule` holds for a call whose input is `input` (`when`, see the moduledoc): always for
+  a rule with no `when`; for one with it, when some input it names holds one of its values,
+  compared as text. A list of values in the input holds when one of them does. No query.
+  """
+  @spec holds_for?(t(), map() | nil) :: boolean()
+  def holds_for?(%__MODULE__{when: nil}, _input), do: true
+
+  def holds_for?(%__MODULE__{when: wanted}, %{} = input) do
+    given = Map.new(input, fn {key, value} -> {to_string(key), value} end)
+
+    Enum.any?(wanted, fn {key, values} ->
+      given |> Map.get(key) |> List.wrap() |> Enum.any?(&(text(&1) in values))
+    end)
+  end
+
+  def holds_for?(%__MODULE__{}, _input), do: false
+
+  defp text(value) when is_binary(value), do: value
+  defp text(value) when is_atom(value) or is_number(value), do: to_string(value)
+  defp text(_value), do: nil
 
   @doc "The map a rule is kept as in a setting or on a row: string keys, plain values."
   @spec kept(t()) :: map()
@@ -151,6 +216,7 @@ defmodule MishkaAutomation.Hub.Rule do
       "risks" => Enum.map(rule.risks, &Atom.to_string/1),
       "cap" => Atom.to_string(rule.cap),
       "line" => rule.line,
+      "when" => rule.when,
       "scope" => scope
     }
   end
