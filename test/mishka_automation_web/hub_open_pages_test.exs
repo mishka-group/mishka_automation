@@ -130,6 +130,40 @@ defmodule MishkaAutomationWeb.HubOpenPagesTest do
     assert has_element?(hub, "[data-testid=hub-mcp-row][data-key=board]", "Open to anyone")
   end
 
+  test "the picker keeps its rows, by id and in order, when a tool is ticked", ctx do
+    open_site!(ctx.site.id, ctx.master)
+    {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+    view |> open_new() |> choose_open()
+
+    before = pick_rows(view)
+    assert length(before) == 2
+    assert Enum.all?(before, fn {id, _tool, _checked} -> is_binary(id) end)
+    assert before |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> length() == 2
+    assert has_element?(view, "[data-testid=tools-pick-source][data-source='']", "2")
+
+    [{first_id, first, _}, {second_id, second, _}] = before
+    view |> element("#" <> first_id) |> render_click()
+
+    assert [{^first_id, ^first, "true"}, {^second_id, ^second, "false"}] = pick_rows(view)
+    assert has_element?(view, "[data-testid=tools-pick-open-only]")
+
+    view |> element("#" <> second_id) |> render_click()
+    assert [{^first_id, ^first, "true"}, {^second_id, ^second, "true"}] = pick_rows(view)
+  end
+
+  defp pick_rows(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=tools-pick-row]")
+    |> Enum.map(fn row ->
+      [id] = LazyHTML.attribute(row, "id")
+      [tool] = LazyHTML.attribute(row, "data-tool")
+      [checked] = LazyHTML.attribute(row, "aria-checked")
+      {id, tool, checked}
+    end)
+  end
+
   test "its page has no People, no Keys and no New key, and its lines carry no key", ctx do
     open_mcp!(ctx)
 

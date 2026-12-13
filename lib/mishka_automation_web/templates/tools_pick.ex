@@ -30,6 +30,11 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   open to anyone (`MishkaAutomation.Hub.Tool`'s `open_to: :anyone`, from the catalogue in
   memory), and says so above the list.
 
+  Each row has an id of its tool (`<picker id>-row-<name, Base64>`) and the list is keyed by
+  name, so a tick patches the row in place: the rows keep their order and their nodes, and the
+  next press lands on the row it was aimed at. The All chip counts the tools listed (on an open
+  form, only those open to anyone).
+
   ## Enter in the search box
 
   Enter in a box inside a form submits it, and `Phoenix.LiveView.JS` cannot stop that. So the box
@@ -235,6 +240,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       |> assign(:shown_page, page)
       |> assign(:first, (page - 1) * @page + 1)
       |> assign(:sources, sources(offer))
+      |> assign(:listed, length(offer))
       |> assign(:summaries, Map.new(assigns.offer, &{&1.name, &1}))
       |> assign(:searching_id, assigns.id <> "-searching")
 
@@ -315,7 +321,7 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
             data-testid="tools-pick-source"
             data-source=""
           >
-            {gettext("All")} <span class="text-[10.5px] opacity-70">{length(@offer)}</span>
+            {gettext("All")} <span class="text-[10.5px] opacity-70">{@listed}</span>
           </button>
           <button
             :for={{source, count} <- @sources}
@@ -333,9 +339,11 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
         </div>
       </div>
 
-      <div :if={@site_id} role="group" data-testid="tools-pick-list">
+      <div :if={@site_id} id={@id <> "-list"} role="group" data-testid="tools-pick-list">
         <button
           :for={tool <- @shown}
+          :key={tool.name}
+          id={row_id(@id, tool.name)}
           type="button"
           role="checkbox"
           aria-checked={to_string(tool.name in @picked)}
@@ -459,6 +467,10 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
     </div>
     """
   end
+
+  # A row's DOM id, the same for a tool on every render, so a tick patches its row in place and
+  # the row under the pointer stays the tool it was.
+  defp row_id(id, name), do: id <> "-row-" <> Base.url_encode64(name, padding: false)
 
   defp sources(offer) do
     offer
