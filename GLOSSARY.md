@@ -537,6 +537,27 @@ Library tool, or one a `"hub:tools"` plugin declares as a plain map, with the gr
 to and whether it is open to staff or to every signed-in user of a site.
 _Avoid_: MCP tool (the hub's fixed tools are the MCP tools), endpoint
 
+**Derived tool**:
+A hub tool built from one map of the core's `"agent:actions"` (`MishkaCmsCore.Agent.Actions`,
+ADR 0026), one per action of an extension's Ash resources, with no tool written by hand: it needs
+no permission of its own (staff find it, the action's policies decide), carries its extension's
+`rule` as a default the site may only make stricter, and gives way to a hand-written tool of the
+same name.
+_Avoid_: generated tool, auto tool
+
+**Master twin**:
+The `master_` action beside a site action (`master_read`, `master_create`…), held to a master by
+the core's `TenantContext` and run with no tenant: the action a master's hub call runs
+(`master_action` of a `Hub.Tool`, ADR 0027). A tool with no twin runs for a master as the master
+acting in the call's site (`AdminSite.acting/2`).
+_Avoid_: admin action, master tool
+
+**Site option** (`site`):
+The option a master adds to a hub call, beside `limit` and `offset`, to act on another site than
+the address's: the site's lower-case id or its host (ADR 0027). Anyone else who sends it is
+refused by name (`reason: site`).
+_Avoid_: tenant argument, site_id (the field a twin create takes, which the door fills)
+
 **Tool group**:
 A set of hub tools with its own address, `/mcp/<group>` (`MishkaAutomation.Hub.Group`): a key or
 a sign-in is given one group, so it sees only what its work needs.
