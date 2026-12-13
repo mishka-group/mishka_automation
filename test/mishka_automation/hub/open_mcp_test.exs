@@ -361,6 +361,34 @@ defmodule MishkaAutomation.Hub.OpenMcpTest do
       assert {:ok, _made} = add.(%{})
     end
 
+    test "is refused with a tool the site set to Ask first or Never", ctx do
+      for policy <- [:ask, :never] do
+        {:ok, _} =
+          MishkaAutomation.Settings.StandIns.set_tool_policy(
+            ctx.master,
+            ctx.site.id,
+            MishkaAutomation.Tools.of("board.notices"),
+            policy
+          )
+
+        assert {:error, _not_alone} =
+                 MishkaAutomation.HubMcp
+                 |> Ash.Changeset.for_create(
+                   :add,
+                   %{
+                     key: "o#{System.unique_integer([:positive])}",
+                     name: "Open",
+                     access: :open,
+                     why: "Public",
+                     tools: ["board.notices"]
+                   },
+                   actor: ctx.admin,
+                   tenant: ctx.site.id
+                 )
+                 |> Ash.create()
+      end
+    end
+
     test "opening one revokes its keys and keeps one line of who and why", ctx do
       staff = hub_mcp!(key: "desk", tools: @open, actor: ctx.admin, tenant: ctx.site.id)
       key = hub_key!(group: "desk", actor: ctx.admin, tenant: ctx.site.id)

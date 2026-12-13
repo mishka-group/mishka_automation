@@ -248,6 +248,34 @@ defmodule MishkaAutomationWeb.HubOpenDoorTest do
       assert open_post(%{ctx | ip: address()}, "tools/list").status == 200
     end
 
+    test "the MCP's own limit holds across many addresses", ctx do
+      {:ok, _} =
+        ctx.mcp
+        |> Ash.Changeset.for_update(:edit, %{calls_a_minute: 3, calls_a_minute_each: 3},
+          actor: ctx.admin,
+          tenant: ctx.mcp.site_id
+        )
+        |> Ash.update()
+
+      for _n <- 1..3, do: assert(open_post(%{ctx | ip: address()}, "tools/list").status == 200)
+      assert open_post(%{ctx | ip: address()}, "tools/list").status == 429
+    end
+
+    test "GET and DELETE of an open address are 405", ctx do
+      for method <- [:get, :delete] do
+        conn =
+          Phoenix.ConnTest.dispatch(
+            conn(ctx),
+            Application.fetch_env!(:mishka_cms_core, :endpoint),
+            method,
+            "/mcp/board",
+            nil
+          )
+
+        assert conn.status == 405
+      end
+    end
+
     test "a body over sixteen kilobytes is 413", ctx do
       big = String.duplicate("a", 17_000)
 
