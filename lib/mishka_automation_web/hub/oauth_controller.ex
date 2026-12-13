@@ -19,15 +19,22 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
   `AshAuthentication.Phoenix.Oauth2Server.ProtocolRouter`, so every row read or written is the
   site's. A site without the hub answers `404` on every one.
 
+  Before the library reads a `POST`, its body is at most #{16} KiB and each parameter the server
+  reads is text of a bounded length (`MishkaAutomation.Hub.OAuth.Request`); otherwise `400` with
+  `invalid_request` (`invalid_client_metadata` for a registration) and one sentence that names
+  it, logged once. A parameter the server does not read passes, as RFC 6749 and RFC 7591 ask.
+
   Registration is limited per address too: #{5} an hour (`MishkaCmsCore.Runtime.States.RateLimitState`,
   under `"hub:register:<site id>:<address>"`), then `429`.
   """
 
   use Phoenix.Controller, formats: [:json]
+  use Gettext, backend: MishkaCmsCore.Gettext
 
   alias AshAuthentication.Oauth2Server.Metadata
   alias AshAuthentication.Phoenix.Oauth2Server.ProtocolRouter
-  alias MishkaAutomation.Hub.{Auth, OAuth, Settings}
+  alias MishkaAutomation.Hub.{Auth, Message, OAuth, Settings, Strict}
+  alias MishkaAutomation.Hub.OAuth.Request
   alias MishkaCmsCore.Runtime.States.RateLimitState
 
   @registrations 5
@@ -48,17 +55,48 @@ defmodule MishkaAutomationWeb.Hub.OAuthController do
   end
 
   @doc "`POST /oauth/token`: tokens for a code or a refresh token."
-  def token(conn, _params), do: forwarded(conn, "token")
+  def token(conn, _params) do
+    with :ok <- checked(conn, :token), do: forwarded(conn, "token")
+  end
 
   @doc "`POST /oauth/revoke`: ends a refresh token's family."
-  def revoke(conn, _params), do: forwarded(conn, "revoke")
+  def revoke(conn, _params) do
+    with :ok <- checked(conn, :revoke), do: forwarded(conn, "revoke")
+  end
 
   @doc "`POST /oauth/register`: an agent registers itself, on a site that opened registration."
   def register(conn, _params) do
     with {:ok, site_id} <- site(conn),
          true <- Settings.registration?(site_id) || missing(conn),
-         :ok <- registration_left(conn, site_id) do
+         :ok <- registration_left(conn, site_id),
+         :ok <- checked(conn, :register) do
       forwarded(conn, "register")
+    end
+  end
+
+  # The body is at most `Request.biggest/0` and each parameter the server reads of the right type
+  # and length (`MishkaAutomation.Hub.OAuth.Request`), in the OAuth error vocabulary.
+  defp checked(conn, kind) do
+    with true <- Message.fits?(conn, Request.biggest()) || too_big(),
+         :ok <- Request.check(kind, conn.body_params) do
+      :ok
+    else
+      {:error, sentence} ->
+        Strict.warn("OAuth #{kind}", sentence, site_facts(conn))
+        new_conn = put_status(conn, 400)
+        json(new_conn, %{error: error_code(kind), error_description: sentence})
+    end
+  end
+
+  defp too_big, do: {:error, gettext("The request is too big.")}
+
+  defp error_code(:register), do: "invalid_client_metadata"
+  defp error_code(_token_or_revoke), do: "invalid_request"
+
+  defp site_facts(conn) do
+    case conn.assigns[:current_site] do
+      %{id: site_id} -> %{site_id: site_id}
+      _no_site -> %{}
     end
   end
 

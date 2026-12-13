@@ -154,6 +154,84 @@ defmodule MishkaAutomationWeb.HubOAuthTest do
              |> then(&{&1.status, Jason.decode!(&1.resp_body)})
   end
 
+  describe "strict parameters" do
+    @describetag :capture_log
+
+    test "a registration with a wrong type or too many addresses is invalid_client_metadata, and none is made",
+         ctx do
+      CoreSettings.put(Settings.keys().registration, true, site_id: ctx.site.id)
+
+      for {body, named} <- [
+            {%{"client_name" => %{"x" => 1}, "redirect_uris" => [@redirect]}, "client_name"},
+            {%{"redirect_uris" => List.duplicate(@redirect, 11)}, "redirect_uris"},
+            {%{"client_name" => String.duplicate("n", 201), "redirect_uris" => [@redirect]},
+             "client_name"},
+            {%{"redirect_uris" => [@redirect], "grant_types" => "authorization_code"},
+             "grant_types"}
+          ] do
+        conn = build_conn_for_host() |> post("/oauth/register", body)
+
+        assert %{"error" => "invalid_client_metadata", "error_description" => said} =
+                 json_response(conn, 400)
+
+        assert said =~ named
+      end
+
+      assert agents(ctx.site.id) == []
+
+      assert %{"client_id" => _id} =
+               build_conn_for_host()
+               |> post("/oauth/register", %{
+                 "client_name" => "Claude Code",
+                 "redirect_uris" => [@redirect],
+                 "software_statement_unknown" => "passes, RFC 7591 asks to ignore it"
+               })
+               |> json_response(201)
+    end
+
+    test "a token request with a code that is not text or a short verifier is invalid_request",
+         ctx do
+      client = oauth_client!(ctx.site.id)
+
+      for {params, named} <- [
+            {%{"code" => %{"a" => "b"}}, "code"},
+            {%{"code" => "c", "code_verifier" => "short"}, "code_verifier"},
+            {%{"code" => "c", "resource" => String.duplicate("r", 2049)}, "resource"}
+          ] do
+        body =
+          Map.merge(
+            %{
+              "grant_type" => "authorization_code",
+              "client_id" => client_id(client),
+              "redirect_uri" => @redirect
+            },
+            params
+          )
+
+        assert %{"error" => "invalid_request", "error_description" => said} =
+                 build_conn_for_host() |> post("/oauth/token", body) |> json_response(400)
+
+        assert said =~ named
+      end
+    end
+
+    test "the consent page refuses a parameter of the wrong type or length, and takes one it does not read",
+         ctx do
+      {params, _verifier} = authorize_params(oauth_client!(ctx.site.id), ctx.site.id)
+
+      conn =
+        build_conn_for_host()
+        |> consent_page(Map.put(params, "state", String.duplicate("s", 2049)))
+
+      assert html_response(conn, 400) =~ "state"
+
+      assert [_sign_in] =
+               build_conn_for_host()
+               |> consent_page(Map.put(params, "prompt", "consent"))
+               |> get_resp_header("location")
+    end
+  end
+
   test "denying sends the agent back with access_denied and no code", ctx do
     {params, _verifier} = authorize_params(oauth_client!(ctx.site.id), ctx.site.id)
 

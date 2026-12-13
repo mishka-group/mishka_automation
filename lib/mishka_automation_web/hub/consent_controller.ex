@@ -8,7 +8,10 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   site's own address, in the host's browser pipeline (the site from the host, the signed-in person
   from the session, CSRF on the form).
 
-  `GET` checks the agent's request (`AshAuthentication.Oauth2Server.Authorize.validate_request/3`:
+  `GET` first bounds each parameter the library reads (`MishkaAutomation.Hub.OAuth.Request`: text
+  of a bounded length; others pass, as RFC 6749 asks), a
+  page here with one sentence otherwise, then checks the agent's request
+  (`AshAuthentication.Oauth2Server.Authorize.validate_request/3`:
   a known client and one of its own addresses to go back to, PKCE with `S256`, the site's own
   resource; the library's scope check is off, ADR 0022) and then the scope and the person:
 
@@ -47,7 +50,8 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
   alias AshAuthentication.Oauth2Server.Authorize
   alias AshAuthentication.Phoenix.Oauth2Server.Consent
-  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group, OAuth}
+  alias MishkaAutomation.Hub.{Auth, Caller, Catalog, Group, OAuth, Strict}
+  alias MishkaAutomation.Hub.OAuth.Request
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Runtime.Languages
   alias MishkaCmsCore.Runtime.Plugs.SiteLookupPlug
@@ -62,6 +66,7 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
   @doc "`GET /oauth/authorize`: the agent's request, checked, then the question."
   def show(conn, params) do
     with {:ok, site_id} <- site(conn),
+         :ok <- bounded(conn, params),
          {:ok, validated} <- validated(conn, params, site_id),
          {:ok, user} <- signed_in(conn) do
       case allowed(user, site_id, validated) do
@@ -122,6 +127,18 @@ defmodule MishkaAutomationWeb.Hub.ConsentController do
 
       _no_site ->
         refused(conn, 404, gettext("Not found."))
+    end
+  end
+
+  # Each parameter the library reads is text of a bounded length (`MishkaAutomation.Hub.OAuth.Request`).
+  defp bounded(conn, params) do
+    case Request.check(:authorize, params) do
+      :ok ->
+        :ok
+
+      {:error, sentence} ->
+        Strict.warn("OAuth authorize", sentence, %{site_id: conn.assigns[:current_site].id})
+        refused(conn, 400, sentence)
     end
   end
 
