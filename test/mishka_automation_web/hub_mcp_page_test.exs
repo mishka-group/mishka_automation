@@ -14,8 +14,11 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
   require Ash.Query
 
   alias MishkaAutomation.Hub.{Call, Caller}
+  alias MishkaAutomation.Hub.Page.McpPage
+  alias MishkaAutomation.Hub.Protocol.Full
   alias MishkaAutomation.{HubClient, HubMcp, HubMcpPerson}
   alias MishkaAutomation.Test.Hub
+  alias MishkaAutomationWeb.Hub.McpTabs
   alias MishkaCmsCore.Accounts.AdminSite
 
   @tool "workflows.read"
@@ -74,16 +77,27 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
          ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read")
 
+      # The first page of the group's tools, whichever they are: the CMS's derived reads sort
+      # among them (ADR 0026).
+      [first | _rest] =
+        view
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query("[data-testid=hub-mcp-tool]")
+        |> LazyHTML.attribute("data-tool")
+
+      wire = Full.wire_name(first)
+
       assert has_element?(
                view,
-               "[data-testid=hub-mcp-tool][data-tool='#{@tool}'] [data-testid=hub-tool-wire][data-wire='workflows-read']"
+               "[data-testid=hub-mcp-tool][data-tool='#{first}'] [data-testid=hub-tool-wire][data-wire='#{wire}']"
              )
 
       assert view
-             |> element("[data-testid=hub-tool-wire][data-wire='workflows-read']")
+             |> element("[data-testid=hub-tool-wire][data-wire='#{wire}']")
              |> render()
              |> unmarked() =~
-               "in your client: workflows-read"
+               "in your client: #{wire}"
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "all")
       assert has_element?(view, "[data-testid=hub-mcp-tool]")
@@ -351,6 +365,46 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
 
       view |> element("[data-testid=hub-connect-agent-cursor]") |> render_click()
       assert has_element?(view, "[data-testid=hub-connect][data-agent=cursor]")
+    end
+  end
+
+  describe "Connect and Calls" do
+    test "with no known address it reads Pick a site, with nothing to copy; on a site the address",
+         ctx do
+      {:ok, record} = McpPage.read(ctx.master, "read")
+
+      html =
+        render_component(&McpTabs.connect/1,
+          record: record,
+          context: %{actor: ctx.master, site_id: nil, record: record, origin: ""}
+        )
+
+      row =
+        html
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.query(~s([data-testid=hub-mcp-connect-row][data-row=address]))
+
+      assert LazyHTML.attribute(row, "data-known") == ["false"]
+      assert LazyHTML.text(row) =~ "Pick a site to see its address"
+      refute html =~ "hub-mcp-connect-copy"
+      refute html =~ "/mcp/read"
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "connect")
+
+      assert has_element?(
+               view,
+               ~s([data-testid=hub-mcp-connect-row][data-row=address][data-known=true]),
+               hub_address(ctx.site, "read")
+             )
+
+      assert has_element?(view, "[data-testid=hub-mcp-connect-copy]")
+    end
+
+    test "Calls says how many days the log keeps, as the log keeps them", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "read", tab: "calls")
+
+      assert MishkaCmsCore.Test.Text.unmarked(render(view)) =~
+               "The log keeps #{MishkaAutomation.HubCall.keep_days()} days."
     end
   end
 end

@@ -34,7 +34,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
   use Gettext, backend: MishkaCmsCore.Gettext
 
   alias MishkaAutomation.Hub.Page.{Facts, McpPage}
-  alias MishkaAutomation.HubMcp
+  alias MishkaAutomation.{HubCall, HubMcp}
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Hub.{Connect, McpWindow}
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
@@ -329,7 +329,9 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
     >
       <h2 class="m-0 text-[13px] font-bold text-white">{gettext("Its calls")}</h2>
       <p class="m-0 mt-1 text-[11.5px] font-medium text-[#b3b0a8]">
-        {gettext("Every call through this address, as it happens. The log keeps 30 days.")}
+        {gettext("Every call through this address, as it happens. The log keeps {$days} days.",
+          days: HubCall.keep_days()
+        )}
       </p>
       <div class="mt-3">
         <.live_component
@@ -349,17 +351,21 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
   @doc "The Connect tab: its address and each agent's setup."
   def connect(assigns) do
     view = assigns.record
-    address = Facts.address(assigns.context[:origin] || "", view.path)
+    origin = assigns.context[:origin] || ""
+    known? = origin != ""
+    address = Facts.address(origin, view.path)
+    shown = if known?, do: address, else: gettext("Pick a site to see its address")
 
     assigns =
       assigns
       |> assign(:address, address)
+      |> assign(:known?, known?)
       |> assign(:ways, if(view.access == :open, do: [:open], else: [:browser, :key]))
       |> assign(
         :rows,
         Enum.reject(
           [
-            {"address", gettext("Address"), address},
+            {"address", gettext("Address"), shown},
             {"name", gettext("Name in a client"),
              MishkaAutomation.Hub.Connect.client_name(view.path)},
             {"scope", gettext("Sign-in scope"), "mcp:" <> view.key},
@@ -384,6 +390,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
           }
         >
           <Components.action_button
+            :if={@known?}
             phx-click={LivePage.copy(@address)}
             data-testid="hub-mcp-connect-copy"
           >
@@ -396,11 +403,13 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
             class="flex flex-wrap items-center justify-between gap-2 border-t border-[#f0efea] py-2.5"
             data-testid="hub-mcp-connect-row"
             data-row={key}
+            data-known={key == "address" && to_string(@known?)}
           >
             <span class="text-xs font-medium text-[#6f6d68]">{label}</span>
             <span class={[
               "text-[12.5px] font-semibold text-[#17161a] [overflow-wrap:anywhere]",
-              key in ~w(address name scope) && Components.mono_font()
+              (key in ~w(name scope) or (key == "address" and @known?)) &&
+                Components.mono_font()
             ]}>
               {value}
               <MishkaAutomationWeb.Hub.Cells.master_site :if={
@@ -411,6 +420,7 @@ defmodule MishkaAutomationWeb.Hub.McpTabs do
         </div>
       </section>
       <.live_component
+        :if={@known?}
         module={Connect}
         id="hub-mcp-connect-lines"
         address={@address}
