@@ -63,7 +63,10 @@ defmodule MishkaAutomation.Hub.Auth do
   A refusal before the token's shape is right reads nothing. A good key is one read of the client
   with its person and their permissions (`HubClient :by_digest`, by the unique digest); a good
   OAuth token the same one read by its sign-in (and on its first call one write more). Once a
-  minute at most one write of `last_used_at`. The token itself is never logged, kept or sent on.
+  minute at most one write of `last_used_at`. A key or sign-in found by its token but refused
+  (revoked, ended, its person no longer allowed) writes one refused row of the call log, at most
+  once a minute a client (`MishkaAutomation.Hub.Call.refused_at_door/3`), and reads nothing more;
+  an unknown token writes nothing. The token itself is never logged, kept or sent on.
 
   ## Telemetry
 
@@ -77,7 +80,7 @@ defmodule MishkaAutomation.Hub.Auth do
   require Ash.Query
 
   alias MishkaAutomation.Events
-  alias MishkaAutomation.Hub.{Caller, Catalog, Group, Settings}
+  alias MishkaAutomation.Hub.{Call, Caller, Catalog, Group, Settings}
   alias MishkaAutomation.{HubClient, HubMcpPerson}
   alias MishkaCmsCore.Accounts.Checks.AccessPermissions
   alias MishkaCmsCore.Accounts.User
@@ -181,13 +184,36 @@ defmodule MishkaAutomation.Hub.Auth do
              group: group,
              client: nil
            }),
-         {:ok, caller} <- caller_of(client, group) do
+         {:ok, caller} <- known(caller_of(client, group), conn, client) do
       touch(client)
       {:ok, caller}
     else
       _refused -> {:error, :unauthorized}
     end
   end
+
+  defp known({:ok, _caller} = signed_in, _conn, _client), do: signed_in
+
+  defp known(refused, conn, client) do
+    Call.refused_at_door(client, why(client), asked(conn))
+    refused
+  end
+
+  defp why(%HubClient{revoked_at: %DateTime{}}), do: "revoked"
+
+  defp why(%HubClient{ends_at: ends_at}) do
+    case DateTime.after?(ends_at, DateTime.utc_now()) do
+      true -> "not_allowed"
+      false -> "ended"
+    end
+  end
+
+  defp asked(%Plug.Conn{body_params: %{"method" => "tools/call", "params" => %{"name" => name}}})
+       when is_binary(name),
+       do: name
+
+  defp asked(%Plug.Conn{body_params: %{"method" => method}}) when is_binary(method), do: method
+  defp asked(_conn), do: "sign_in"
 
   defp group_on(_site_id, %Group{} = group), do: group
   defp group_on(site_id, path) when is_binary(path), do: Catalog.at(site_id, path)

@@ -147,6 +147,34 @@ defmodule MishkaAutomation.Hub.AuthTest do
     assert {:ok, _caller} = Auth.caller(conn(ctx.site, new.__metadata__.token), "read")
   end
 
+  test "a known key refused at the door is logged once a minute with why; an unknown one is not",
+       ctx do
+    revoked = issue!(ctx.user, ctx.site, "read")
+    ended = issue!(ctx.user, ctx.site, "read")
+
+    revoked
+    |> Ash.Changeset.for_update(:revoke, %{why: "lost"}, actor: ctx.user, tenant: ctx.site.id)
+    |> Ash.update!()
+
+    Ash.Seed.update!(ended, %{ends_at: DateTime.add(DateTime.utc_now(), -1, :second)})
+    unknown = "mhub_" <> String.duplicate("B", 43)
+
+    for token <- [revoked.__metadata__.token, ended.__metadata__.token, unknown],
+        _twice <- 1..2 do
+      assert {:error, :unauthorized} = Auth.caller(conn(ctx.site, token), "read")
+    end
+
+    rows = Ash.read!(MishkaAutomation.HubCall, tenant: ctx.site.id, authorize?: false)
+
+    assert rows |> Enum.map(&{&1.client_id, &1.outcome, &1.reason}) |> Enum.sort() ==
+             Enum.sort([{revoked.id, :refused, "revoked"}, {ended.id, :refused, "ended"}])
+
+    assert Enum.all?(rows, &(&1.group == "read" and &1.user_id == ctx.user.id))
+
+    assert MishkaAutomationWeb.Hub.Cells.refused_text("revoked") == "refused: key revoked"
+    assert MishkaAutomationWeb.Hub.Cells.refused_text("ended") == "refused: key ended"
+  end
+
   test "a key works only on its own site and its own group", ctx do
     other = create_site!()
     :ok = Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")

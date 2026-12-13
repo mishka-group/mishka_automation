@@ -5,11 +5,14 @@
 defmodule MishkaAutomation.HubCall do
   @moduledoc """
   One line of the MCP hub's call log (#173): every tool call that passes the door
-  (`MishkaAutomation.Hub.Call`), whatever it ended in, one row each.
+  (`MishkaAutomation.Hub.Call`), whatever it ended in, one row each, and a known key refused at
+  the door.
 
     * `outcome`: `:ok` (it ran), `:asked` (a person decides first, `card_id` names the card),
       `:refused` (with `reason`, a short word: `not_found`, `never`, `check`, `slow_down`,
-      `rejected`, `expired`), `:failed` (the action answered an error).
+      `rejected`, `expired`; and, for a known key or sign-in the door refused before any tool,
+      `revoked`, `ended`, `not_allowed`, once a minute a client: `Hub.Call.refused_at_door/3`),
+      `:failed` (the action answered an error).
     * `args` and `answer` keep only what `MishkaCmsCore.Agent.Redactor.evidence/1` lets a receipt
       hold: short identifier-like values, never a title, a body or a secret.
     * `pending`: the arguments of a call that asked first, sealed, kept only until it runs (private,

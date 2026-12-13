@@ -61,6 +61,12 @@ defmodule MishkaAutomation.Hub.Call do
   call log (it is not a call; only a caller over its calls a minute is logged, once a minute, as
   for a call) and hands nothing to the sinks.
 
+  ## Refused at the door
+
+  A key or an agent's sign-in the door knows by its token but refuses (revoked, ended, its person
+  no longer allowed) never reaches `run/3`; `refused_at_door/3` writes its row instead
+  ("refused: key revoked" in the log), once a minute a client.
+
   ## Telemetry
 
     * `[:mishka_cms, :automation_hub, :call]` (`event/0`), a span: `:start` and `:stop` with the
@@ -77,7 +83,7 @@ defmodule MishkaAutomation.Hub.Call do
   alias MishkaAutomation.Decisions.Settings, as: Cards
   alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.{Caller, Catalog, DryRun, Tool}
-  alias MishkaAutomation.{HubCall, HubServer}
+  alias MishkaAutomation.{HubCall, HubClient, HubServer}
   alias MishkaAutomation.Resources.Changes.Helpers
   alias MishkaAutomation.Settings.SiteLimits
   alias MishkaAutomation.StepType.ToolCall
@@ -533,26 +539,54 @@ defmodule MishkaAutomation.Hub.Call do
   """
   @spec log(Caller.t(), String.t(), atom(), map()) :: {:ok, struct()} | {:error, term()}
   def log(%Caller{} = caller, name, outcome, facts) do
+    written(caller.site_id, %{
+      client_id: caller.client_id,
+      user_id: caller.user.id,
+      group: caller.group,
+      tool: String.slice(name, 0, 160),
+      outcome: outcome,
+      reason: Map.get(facts, :reason),
+      ms: ms(Map.get(facts, :started)),
+      args: kept(Map.get(facts, :args, %{})),
+      answer: Redactor.evidence(Map.get(facts, :answer, %{})),
+      card_id: Map.get(facts, :card_id),
+      pending: sealed(Map.get(facts, :pending)),
+      run_id: run_of(caller.origin)
+    })
+  end
+
+  @doc """
+  Writes one refused row for `client`, a key or an agent's sign-in the door found by its token
+  but refused (`MishkaAutomation.Hub.Auth`): `reason` is `"revoked"`, `"ended"` or
+  `"not_allowed"` (its person may no longer use its group), `name` what the agent asked for. At
+  most one row a client a minute, so a revoked key in a loop writes one row a minute, not one a
+  call; the client was already read by the sign-in, so this reads nothing. A token that matches
+  no client is never logged: there is no client to show it under, and anyone could write rows
+  with made-up tokens (the address's failures are still counted and slowed down).
+  """
+  @spec refused_at_door(HubClient.t(), String.t(), String.t()) :: :ok
+  def refused_at_door(%HubClient{} = client, reason, name) do
+    case RateLimitState.hit("hub:refused:#{client.id}", @window, 1) do
+      {:allow, _count} ->
+        written(client.site_id, %{
+          client_id: client.id,
+          user_id: client.user_id,
+          group: client.group,
+          tool: String.slice(name, 0, 160),
+          outcome: :refused,
+          reason: reason
+        })
+
+        :ok
+
+      {:deny, _ms} ->
+        :ok
+    end
+  end
+
+  defp written(site_id, row) do
     HubCall
-    |> Ash.Changeset.for_create(
-      :log,
-      %{
-        client_id: caller.client_id,
-        user_id: caller.user.id,
-        group: caller.group,
-        tool: String.slice(name, 0, 160),
-        outcome: outcome,
-        reason: Map.get(facts, :reason),
-        ms: ms(Map.get(facts, :started)),
-        args: kept(Map.get(facts, :args, %{})),
-        answer: Redactor.evidence(Map.get(facts, :answer, %{})),
-        card_id: Map.get(facts, :card_id),
-        pending: sealed(Map.get(facts, :pending)),
-        run_id: run_of(caller.origin)
-      },
-      tenant: caller.site_id,
-      authorize?: false
-    )
+    |> Ash.Changeset.for_create(:log, row, tenant: site_id, authorize?: false)
     |> Ash.create()
     |> sunk()
   end

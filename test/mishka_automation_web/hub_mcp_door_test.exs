@@ -122,7 +122,8 @@ defmodule MishkaAutomationWeb.HubMcpDoorTest do
       assert {200, _tools} = list(ctx.token, "shop")
     end
 
-    test "a removed MCP is 404, its keys sign in nowhere, and the log keeps its calls", ctx do
+    test "a removed MCP is 404, its keys sign in nowhere and are logged refused, and the log keeps its calls",
+         ctx do
       build_conn_for_host()
       |> call_hub(ctx.token, "shop", "tools/call", %{
         "name" => "hub_test__project__read",
@@ -143,8 +144,10 @@ defmodule MishkaAutomationWeb.HubMcpDoorTest do
       hub_mcp!(key: "shop", tools: @picked, actor: ctx.admin, tenant: ctx.site.id)
       assert {401, _revoked} = list(ctx.token, "shop")
 
-      assert [%HubCall{group: "shop"}] =
-               Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+      calls = Ash.read!(HubCall, authorize?: false, tenant: ctx.site.id)
+
+      assert calls |> Enum.map(&{&1.group, &1.outcome, &1.reason}) |> Enum.sort() ==
+               [{"shop", :ok, nil}, {"shop", :refused, "revoked"}]
     end
   end
 
