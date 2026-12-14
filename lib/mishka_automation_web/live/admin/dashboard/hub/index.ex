@@ -361,20 +361,22 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
     {:noreply, new_socket}
   end
 
-  def handle_event("hub_agent_more", %{"box" => box}, socket) when box in ~w(see change person),
-    do:
-      {:noreply,
-       update(socket, :agent_shown, fn shown ->
-         Map.update(
-           shown,
-           box,
-           Sections.first_rows() + Sections.more_rows(),
-           &(&1 + Sections.more_rows())
-         )
-       end)}
+  def handle_event("hub_agent_more", %{"box" => box}, socket)
+      when box in ~w(see change person plugged),
+      do:
+        {:noreply,
+         update(socket, :agent_shown, fn shown ->
+           Map.update(
+             shown,
+             box,
+             Sections.first_rows() + Sections.more_rows(),
+             &(&1 + Sections.more_rows())
+           )
+         end)}
 
-  def handle_event("hub_agent_less", %{"box" => box}, socket) when box in ~w(see change person),
-    do: {:noreply, update(socket, :agent_shown, &Map.delete(&1, box))}
+  def handle_event("hub_agent_less", %{"box" => box}, socket)
+      when box in ~w(see change person plugged),
+      do: {:noreply, update(socket, :agent_shown, &Map.delete(&1, box))}
 
   def handle_event("hub_more", %{"what" => "keys"}, socket),
     do: {:noreply, push_navigate(socket, to: Routes.hub_clients_path())}

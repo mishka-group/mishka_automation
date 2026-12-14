@@ -1279,7 +1279,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
           {gettext("From extensions, locked")}
         </div>
         <div
-          :for={row <- @plugged}
+          :for={row <- Enum.take(@plugged, shown_rows(@shown, "plugged"))}
           class="mk-row mt-1 grid grid-cols-[minmax(0,1.4fr)_130px_minmax(0,1.4fr)_150px] items-center gap-3 border-b border-[#f0efea] py-2 text-xs max-[760px]:grid-cols-2"
           data-testid="hub-rule"
           data-tool={row.rule.tool}
@@ -1303,6 +1303,7 @@ defmodule MishkaAutomationWeb.Hub.Sections do
             {Agent.source_text(row.rule.source)}
           </span>
         </div>
+        <.more_rows box="plugged" total={length(@plugged)} shown={shown_rows(@shown, "plugged")} />
       </div>
     </div>
     """

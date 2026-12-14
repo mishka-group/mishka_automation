@@ -205,6 +205,28 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     render_async(view)
     row = "[data-testid=hub-rule][data-tool='*:*:clear_secret']"
 
+    rows = fn ->
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[data-testid=hub-rules-plugged] [data-testid=hub-rule]")
+      |> Enum.count()
+    end
+
+    first = MishkaAutomationWeb.Hub.Sections.first_rows()
+
+    assert rows.() == first
+    assert has_element?(view, "[data-testid=hub-agent-shown][data-box=plugged]")
+    show_all(view, "plugged")
+    assert rows.() > first
+
+    view
+    |> element("[data-testid=hub-agent-shown][data-box=plugged] [data-testid=hub-agent-less]")
+    |> render_click()
+
+    assert rows.() == first
+    show_all(view, "plugged")
+
     assert has_element?(view, row, "An extension")
     assert has_element?(view, row <> " [data-testid=hub-rule-locked]")
     refute has_element?(view, row <> " [data-testid=hub-rule-remove]")
