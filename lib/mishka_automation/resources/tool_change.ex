@@ -145,14 +145,14 @@ defmodule MishkaAutomation.ToolChange do
     end
 
     create :hub_open do
-      description "Keeps a line of an open MCP's: one opened to anyone, or a master's change of the sites opened to MCPs without sign-in or of their ceilings."
+      description "Keeps a line of an open MCP's: one opened to anyone, or a change on All sites of the sites opened to MCPs without sign-in or of their ceilings."
       accept [:tool, :kind, :from, :to, :reason]
       validate one_of(:kind, [:mcp_opened, :open_sites, :open_limits])
       change relate_actor(:by, allow_nil?: true)
     end
 
     create :open_sites do
-      description "A master names the sites that may have MCPs without sign-in, for every site, kept as one line of the activity log; a why is needed when a site is added."
+      description "Names the sites that may have MCPs without sign-in, on All sites for every site, kept as one line of the activity log; a why is needed when a site is added."
       accept [:reason]
       argument :site_ids, {:array, :uuid}, allow_nil?: false, default: []
       change set_attribute(:tool, "hub:open")
@@ -162,7 +162,7 @@ defmodule MishkaAutomation.ToolChange do
     end
 
     create :hub_group do
-      description "Turns a built-in MCP off or on for the site (every site for a master on All sites), kept as one line of the activity log."
+      description "Turns a built-in MCP off or on for the site (every site on All sites), kept as one line of the activity log."
       accept [:reason]
 
       argument :group, :string do
@@ -178,7 +178,7 @@ defmodule MishkaAutomation.ToolChange do
     end
 
     create :open_limits do
-      description "A master sets the ceilings of the MCPs without sign-in (calls a minute), for every site, kept as one line of the activity log."
+      description "Sets the ceilings of the MCPs without sign-in (calls a minute), on All sites for every site, kept as one line of the activity log."
       accept [:reason]
       argument :limits, :map, allow_nil?: false
       change set_attribute(:tool, "hub:open")

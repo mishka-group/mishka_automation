@@ -84,7 +84,7 @@ defmodule MishkaAutomation.MemoryAction do
     end
 
     create :control_node do
-      description "Stops or takes again memory runs on one node, or cancels every run in flight on it, and keeps why (a master)."
+      description "Stops or takes again memory runs on one node, or cancels every run in flight on it, and keeps why (on All sites only)."
       accept [:kind, :node, :reason]
       validate one_of(:kind, [:closed, :opened, :cancelled])
       validate present(:node)
@@ -94,7 +94,7 @@ defmodule MishkaAutomation.MemoryAction do
     end
 
     create :control_node_cap do
-      description "Saves each server's cap of memory runs at once, nil for the app's ceiling, and keeps the change (a master)."
+      description "Saves each server's cap of memory runs at once, nil for the app's ceiling, and keeps the change (on All sites only)."
       accept []
 
       argument :cap, :integer do
@@ -109,7 +109,7 @@ defmodule MishkaAutomation.MemoryAction do
     end
 
     create :control_sites do
-      description "Saves the sites that may run workflows in memory, for every site, and keeps the change (a master)."
+      description "Saves the sites that may run workflows in memory, for every site, and keeps the change (on All sites only)."
       accept []
 
       argument :site_ids, {:array, :uuid} do

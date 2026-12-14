@@ -138,7 +138,7 @@ defmodule MishkaAutomation.Wait do
     defaults [:read]
 
     read :cards do
-      description "Reads the waits of one site, or of every site for a master: the open cards the Overview counts (`MishkaAutomation.Run.List.cards/3`) and a run's soonest card (`Run.card_until`), the Runs page's waiting tile."
+      description "Reads the site's waits (every site's on All sites): the open cards the Overview counts (`MishkaAutomation.Run.List.cards/3`) and a run's soonest card (`Run.card_until`), the Runs page's waiting tile."
       multitenancy :allow_global
     end
 
