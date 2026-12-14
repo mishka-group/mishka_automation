@@ -43,8 +43,11 @@ defmodule MishkaAutomation.Hub.Catalog do
   ## Derived tools
 
   Each map of `"agent:actions"` is one tool, named as the core names it, unless an operation or a
-  `"hub:tools"` plugin wrote a tool of that name by hand: the hand-written one wins, whole. A
-  derived tool carries the map's `master_action` (the twin a master runs, ADR 0027), `open_to`
+  `"hub:tools"` plugin wrote a tool of that name by hand: the hand-written one wins, with its own
+  summary, permissions and facts, but keeps the map's `rule` and `rule_when`, so a rule an
+  extension declared for the action holds whoever wrote the tool. It is one more rule of the
+  verdict, so the strictest of it, the tool's class and every other rule wins (ADR 0023, ADR 0026
+  point 2). A derived tool carries the map's `master_action` (the twin a master runs, ADR 0027), `open_to`
   (`:staff` or `:master`: a master's tool is never offered to a site user), its `rule` (a
   default the site may make stricter, `MishkaAutomation.Hub.Rules`) and `rule_when` (the input
   the rule is about: the door applies it to the call's input, `Rules.with_input/6`). It needs no
@@ -328,7 +331,7 @@ defmodule MishkaAutomation.Hub.Catalog do
     hand = MapSet.new(operations ++ declared, & &1.name)
     names = MapSet.new(operations, & &1.name)
     {facts, added} = Enum.split_with(declared, &MapSet.member?(names, &1.name))
-    derived = Enum.reject(Actions.all(), &MapSet.member?(hand, &1.name))
+    {shadowed, derived} = Enum.split_with(Actions.all(), &MapSet.member?(hand, &1.name))
 
     by_name =
       Map.new(
@@ -342,6 +345,9 @@ defmodule MishkaAutomation.Hub.Catalog do
         ),
         fn _name, own, declared -> Map.merge(own, declared) end
       )
+      |> Map.merge(Map.new(shadowed, &{&1.name, Map.take(&1, [:rule, :rule_when])}), fn
+        _name, own, rules -> Map.merge(own, rules)
+      end)
 
     (operations ++ Enum.flat_map(added, &operation/1) ++ Enum.map(derived, &derived_operation/1))
     |> Enum.filter(&callable?(&1.resource, &1.action))

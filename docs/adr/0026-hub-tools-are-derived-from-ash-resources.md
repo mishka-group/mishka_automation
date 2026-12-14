@@ -19,8 +19,9 @@ the action, its inputs, its type, whether it has a master twin, its policies.
    `summary` and `app`. A plugin skips an action with a reason and declares a rule for one. The
    hub reads the maps; it does not walk the resources itself.
 2. **A hand-written tool wins.** An operation or a `"hub:tools"` map whose name a derived map
-   also has replaces it whole, with its own summary, permissions and facts. Writing a tool by
-   hand stays the way to shape one.
+   also has replaces it, with its own summary, permissions and facts. Writing a tool by hand
+   stays the way to shape one. It keeps the derived map's `rule` and `rule_when` (amended
+   2026-12-14, below).
 3. **The staff rung and the action's policies, not a permission list.** A derived tool has no
    `needs` (`derived: true`): staff find it, and the action's policies decide each call, run with
    the caller as actor on every call. A site user never finds one; a tool of a resource with no
@@ -46,3 +47,29 @@ the action, its inputs, its type, whether it has a master twin, its policies.
 - A staff member without the permission an action's policy wants does not find the tool when
   the policy certainly refuses them (ADR 0030 point 4); a policy the catalogue cannot read
   without a query still decides only when the call runs.
+
+## Amendment, 2026-12-14: a hand-written tool keeps the derived rules
+
+A live check of the hub found that point 2 dropped the rule an extension declares for an action
+whenever an operation of the same name existed: the Blog's `blog:blog_post:update` and `:create`
+with `status: "published"`, its `:destroy` and their master twins ran alone, though
+`MishkaBlog.Plugins.AgentActions` says they ask first.
+
+1. **The rules stay.** The catalogue copies the map's `rule` and `rule_when` onto the
+   hand-written tool of the same name (`MishkaAutomation.Hub.Catalog`). It is one more rule of
+   the verdict, beside the tool's class, the site's choice and every other rule, so the
+   strictest wins (ADR 0023) and a hand-written tool can never be looser than the action's own
+   rule. Everything else of the hand-written tool (summary, permissions, facts) still wins.
+2. **The hand-written operations stay.** Blog, Document, the core's runtime and File seller keep
+   their operations on `"agent:operations"`: they are the receipts (`MishkaCmsCore.Agent.Receipts`,
+   each with the read-back stages that say an operation worked) and the Library's permissions,
+   which a derived map does not carry. Dropping them would lose the receipts for the writes that
+   matter most, so the duplicates stay and the catalogue reads both.
+3. **Who was affected**, by name (2026-12-14): Blog's posts (`create`, `update`, `publish`,
+   `unpublish`, `schedule`, `destroy`, `unarchive`, `permanent_destroy`, `restore_version`) and
+   its categories and tags (`create`, `update`, `destroy`, `unarchive`, `permanent_destroy`);
+   Document's pages, notes and documents (`create`, `update`, `restore_version`, `destroy`,
+   `unarchive`, `permanent_destroy`), its drafts' `update` and a version's `publish`; the core's
+   `runtime:page_draft:publish` and `runtime:layout_draft:publish`; File seller's products
+   (`create`, `update`, `publish`, `archive`, `restore`, `destroy`). The builder's, Migration's
+   and Automation's hand-written tools have names no derived map has.

@@ -18,10 +18,17 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
   alias MishkaAutomation.Hub.Strict.Refused
   alias MishkaAutomation.{HubCall, HubDoor}
   alias MishkaAutomation.Settings.StandIns
-  alias MishkaAutomation.Test.Hooks.{HubLedgerActions, HubLedgerTools, HubManyTools}
+
+  alias MishkaAutomation.Test.Hooks.{
+    HubLedgerActions,
+    HubLedgerOperations,
+    HubLedgerTools,
+    HubManyTools
+  }
+
   alias MishkaAutomation.Test.HubLedger.Entry
   alias MishkaAutomation.Tools
-  alias MishkaCmsCore.Agent.Actions
+  alias MishkaCmsCore.Agent.{Actions, Operation}
 
   @moduletag :capture_log
   @area "admin:dashboard:automation:project"
@@ -29,6 +36,7 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
   @read "hub_ledger:entry:read"
   @update "hub_ledger:entry:update"
   @archive "hub_ledger:entry:archive"
+  @destroy "hub_ledger:entry:destroy"
   @book "hub_ledger:book:read"
   @touch "hub_ledger:entry:touch"
 
@@ -103,6 +111,37 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
              } = named(@read)
 
       assert Enum.count(Catalog.tools(), &(&1.name == @read)) == 1
+    end
+
+    test "a hand-written operation of the same name keeps the derived rules: one about its input asks only when it matches, a person's stays a person's, the master twin's too",
+         ctx do
+      :ok = plug_in(Operation.event(), HubLedgerOperations)
+      # An operation names no group: the group of every tool holds it.
+      hub = hub(ctx.admin, ctx.site, group: "all")
+
+      assert %Tool{derived: false, needs: [@area], rule: :ask, rule_when: %{status: ["final"]}} =
+               named(@update)
+
+      assert %Tool{derived: false, needs: [@area], rule: :person} = named(@destroy)
+
+      hub
+      |> call_tool(@update, %{"id" => ctx.mine.id, "input" => %{"title" => "Alone"}})
+      |> assert_allowed()
+
+      assert {:asked, %{status: "waiting"}} =
+               call_tool(hub, @update, %{"id" => ctx.mine.id, "input" => %{"status" => "final"}})
+
+      assert {:asked, %{status: "waiting"}} =
+               ctx.master
+               |> hub(ctx.site, group: "all")
+               |> call_tool(@update, %{
+                 "id" => ctx.mine.id,
+                 "site" => ctx.site.id,
+                 "input" => %{"status" => "final"}
+               })
+
+      assert {:refused, {:person, _line}} = call_tool(hub, @destroy, %{"id" => ctx.mine.id})
+      assert %{title: "Alone", status: "draft"} = stored(ctx.mine.id)
     end
 
     test "a site user never finds a master's tool, and calling it finds nothing", ctx do

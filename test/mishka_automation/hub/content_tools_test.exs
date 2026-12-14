@@ -281,7 +281,8 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
     defp kind(name), do: name |> String.split(":") |> Enum.at(1)
 
     # Each write of the catalogue, run through the door as `user` on `site_id`: every create,
-    # then an update of what it made, then a publish of each draft. Answers the ids it made.
+    # then an update of what it made, then a publish of each draft, once a person approved it.
+    # Answers the ids it made.
     defp wrote_all!(user, site_id) do
       hub = caller(user, site_id)
       names = writes()
@@ -304,8 +305,13 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
                "#{name} did not run for #{user.email}"
       end
 
+      # A draft's publish asks first, whatever the Library says (the core's rule on it, kept on
+      # its hand-written operation, ADR 0026 point 2); approved, it runs.
       for name <- names, String.ends_with?(name, ":publish") do
-        assert {:ok, _published} = Call.run(hub, name, %{"id" => made[kind(name)]}),
+        args = %{"id" => made[kind(name)]}
+        assert {:asked, _card} = Call.run(hub, name, args), "#{name} did not ask first"
+
+        assert {:ok, _published} = Call.run(hub, name, args, asked: true),
                "#{name} did not run for #{user.email}"
       end
 
@@ -348,7 +354,9 @@ defmodule MishkaAutomation.Hub.ContentToolsTest do
         args = %{"id" => made[kind], "input" => changed(kind)}
         args = if String.ends_with?(name, ":publish"), do: Map.delete(args, "input"), else: args
 
-        assert {:failed, _sentence} = Call.run(caller(stranger, ctx.other.id), name, args),
+        # Approved, as a draft's publish asks first: the record is still out of reach.
+        assert {:failed, _sentence} =
+                 Call.run(caller(stranger, ctx.other.id), name, args, asked: true),
                "#{name} reached another site's record"
 
         assert {:refused, :not_found} = Call.run(caller(stranger, ctx.site.id), name, args)

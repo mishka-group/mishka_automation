@@ -239,6 +239,32 @@ defmodule MishkaAutomation.Test.Hooks.HubLedgerTools do
     ]
 end
 
+defmodule MishkaAutomation.Test.Hooks.HubLedgerOperations do
+  @moduledoc """
+  The ledger's hand-written operations on `"agent:operations"`, as an extension writes its own for
+  their receipts: `update` and `destroy` under the names the derived maps of
+  `MishkaAutomation.Test.Hooks.HubLedgerActions` also have, each with its rule (ADR 0026 point 2).
+  """
+  use MishkaCmsCore.Agent.Operation
+
+  alias MishkaCmsCore.Agent.Operation
+
+  @operations for action <- [:update, :destroy],
+                  do:
+                    Operation.new!(%{
+                      name: "hub_ledger:entry:#{action}",
+                      resource: MishkaAutomation.Test.HubLedger.Entry,
+                      action: action,
+                      master_action: :"master_#{action}",
+                      visibility: ["admin:dashboard:automation:project"],
+                      stages: [:dispatched, :action_committed],
+                      required: [:action_committed]
+                    })
+
+  @impl MishkaCmsCore.Agent.Operation
+  def operations, do: @operations
+end
+
 defmodule MishkaAutomation.Test.Hooks.HubManyTools do
   @moduledoc """
   A `"hub:tools"` plugin with two thousand reads of the ledger, to measure what building and
