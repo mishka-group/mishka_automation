@@ -36,7 +36,8 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
       an extension's, All sites' or the site's own), or one off on the site, is not listed, so a
       search that finds it says why in one line each (`tools-pick-held`, up to three) instead of
       "No tool matches": "An extension keeps accounts:token:* at Never, so a rule here would change
-      nothing." A rule saved over such a lock anyway is refused with the same reason
+      nothing." A search that names such a rule itself (`accounts:token`, `accounts:token:*`) says
+      it too, even when no tool of the site has that name yet. A rule saved over such a lock anyway is refused with the same reason
       (`MishkaAutomation.Resources.Changes.HubRuleChanged`).
 
   A form whose "Who may use it" is Anyone (`access` `"open"`, #188 stage 7) lists only the tools
@@ -219,8 +220,23 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
         {why, _open} -> {offer, [{tool, why} | held]}
       end
     end)
-    |> then(fn {offer, held} -> {Enum.reverse(offer), Enum.reverse(held)} end)
+    |> then(fn {offer, held} -> {Enum.reverse(offer), Enum.reverse(held) ++ locks(set)} end)
   end
+
+  # The rules that keep tools from every agent, by their own pattern, for a search that names one:
+  # a rule may cover tools the site does not have yet.
+  defp locks(set) do
+    for %Rule{cap: cap, when: nil} = rule <- set.rules,
+        cap in [:never, :person] and everyone?(rule.scope),
+        do: {nil, kept(rule)}
+  end
+
+  defp everyone?(nil), do: true
+
+  defp everyone?(scope),
+    do:
+      is_nil(scope.group) and is_nil(scope.client_id) and scope.who in [nil, :any] and
+        scope.via in [nil, :any]
 
   defp kept(%Rule{cap: cap, tool: tool, source: source}) when cap in [:never, :person],
     do: {tool, cap, source}
@@ -635,10 +651,14 @@ defmodule MishkaAutomationWeb.Templates.ToolsPick do
   defp held_lines(_held, blank) when blank in [nil, ""], do: []
 
   defp held_lines(held, text) do
-    names = held |> Enum.map(&elem(&1, 0)) |> found(text, nil, false) |> MapSet.new(& &1.name)
+    {locks, tools} = Enum.split_with(held, &is_nil(elem(&1, 0)))
+    names = tools |> Enum.map(&elem(&1, 0)) |> found(text, nil, false) |> MapSet.new(& &1.name)
+    named = text |> String.trim() |> String.downcase()
 
-    held
-    |> Enum.filter(fn {tool, _why} -> MapSet.member?(names, tool.name) end)
+    found = Enum.filter(tools, fn {tool, _why} -> MapSet.member?(names, tool.name) end)
+    locked = Enum.filter(locks, fn {nil, {pattern, _cap, _source}} -> pattern =~ named end)
+
+    (found ++ locked)
     |> Enum.map(&elem(&1, 1))
     |> Enum.uniq()
     |> Enum.take(3)

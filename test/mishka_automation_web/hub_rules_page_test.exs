@@ -451,6 +451,21 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
              )
     end
 
+    test "a search that names an extension's Never rule says so, even with no tool of that name",
+         ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      open_add(view)
+
+      html = search_tools(view, "accounts:token")
+      refute html =~ "No tool matches"
+
+      assert has_element?(
+               view,
+               "[data-testid=tools-pick-held][data-tool='accounts:token:*'][data-cap=never]",
+               "so a rule here would change nothing"
+             )
+    end
+
     test "a pattern typed in the picker is offered as one rule over every tool it covers", ctx do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       open_add(view)
