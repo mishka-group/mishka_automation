@@ -524,9 +524,29 @@ defmodule MishkaAutomation.Hub.Tool do
     schema
     |> without(hidden(tool))
     |> Limits.put(tool.resource, tool.action)
+    |> with_page()
     |> with_fields(tool)
     |> with_site(tool)
   end
+
+  # The most records one call of a read answers (`MishkaAutomation.Hub.Call.limit/0`), said where
+  # an agent reads it: a larger limit answers that many, with `more`, and the next page is `offset`.
+  defp with_page(%{"properties" => %{"limit" => %{} = limit}} = schema) do
+    most = MishkaAutomation.Hub.Call.limit()
+
+    put_in(
+      schema,
+      ["properties", "limit"],
+      %{
+        limit
+        | "description" =>
+            "The most records to answer, at most #{most}: a larger limit answers #{most}, and more says whether there are others (read them with offset)."
+      }
+      |> Map.merge(%{"maximum" => most, "default" => min(limit["default"] || most, most)})
+    )
+  end
+
+  defp with_page(schema), do: schema
 
   defp with_fields(schema, tool) do
     case field_names(tool) do

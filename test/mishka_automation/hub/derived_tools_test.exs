@@ -518,6 +518,27 @@ defmodule MishkaAutomation.Hub.DerivedToolsTest do
       assert "from_path" in Tool.schema(redirect)["properties"]["input"]["required"]
     end
 
+    test "a read's limit says the most one call answers, and a larger one answers that many and more",
+         ctx do
+      most = Call.limit()
+
+      for name <- [@read, "accounts:user:read", "runtime:redirect:read"] do
+        limit = named(name) |> Tool.schema() |> get_in(["properties", "limit"])
+        assert %{"maximum" => ^most, "default" => default, "description" => said} = limit
+        assert default <= most and said =~ "#{most}"
+      end
+
+      for n <- 1..(most + 1), do: entry!(ctx.site.id, "Entry #{n}")
+
+      assert %{"records" => records, "more" => true} =
+               ctx.admin
+               |> hub(ctx.site)
+               |> call_tool(@read, %{"limit" => 100})
+               |> assert_allowed()
+
+      assert length(records) == most
+    end
+
     test "a site action with no words of its own is never told with its master twin's", ctx do
       site_words = fn caller ->
         caller
