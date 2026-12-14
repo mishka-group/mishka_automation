@@ -368,8 +368,8 @@ defmodule MishkaAutomationWeb.Hub.Actions do
 
   defp group_off_text(nil, key) do
     gettext(
-      "On every site that does not set its own, /mcp/{$key} stops answering at once and its keys and sign-ins wait. Nothing is deleted: turn it on again and they work. Pick a site to see its keys.",
-      key: key
+      "On every site that does not set its own, /mcp/{$path} stops answering at once and its keys and sign-ins wait. Nothing is deleted: turn it on again and they work. Pick a site to see its keys.",
+      path: Facts.group_path(key)
     )
   end
 
@@ -377,9 +377,9 @@ defmodule MishkaAutomationWeb.Hub.Actions do
     {:ok, numbers} = Numbers.by_group(site_id, [key])
 
     gettext(
-      ".input {$count :number}\n.match $count\none {{/mcp/{$key} stops answering at once, and its 1 live key or sign-in waits. Nothing is deleted: turn it on again and it works.}}\n* {{/mcp/{$key} stops answering at once, and its {$count} live keys and sign-ins wait. Nothing is deleted: turn it on again and they work.}}",
+      ".input {$count :number}\n.match $count\none {{/mcp/{$path} stops answering at once, and its 1 live key or sign-in waits. Nothing is deleted: turn it on again and it works.}}\n* {{/mcp/{$path} stops answering at once, and its {$count} live keys and sign-ins wait. Nothing is deleted: turn it on again and they work.}}",
       count: numbers |> Map.fetch!(key) |> Map.fetch!(:keys),
-      key: key
+      path: Facts.group_path(key)
     )
   end
 

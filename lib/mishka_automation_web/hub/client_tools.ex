@@ -26,7 +26,8 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
   use Phoenix.LiveComponent
   use Gettext, backend: MishkaCmsCore.Gettext
 
-  alias MishkaAutomation.Hub.{Auth, Catalog, Group}
+  alias MishkaAutomation.Hub.{Auth, Catalog}
+  alias MishkaAutomation.Hub.Page.Facts
   alias MishkaAutomationWeb.{Components, Routes}
   alias MishkaAutomationWeb.Hub.Cells
   alias MishkaAutomationWeb.Library.Page
@@ -208,13 +209,6 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
     """
   end
 
-  defp path(key) do
-    case Catalog.group(key) do
-      nil -> key
-      group -> Group.address(group)
-    end
-  end
-
   defp blank(""), do: nil
   defp blank(q), do: q
 
@@ -230,8 +224,14 @@ defmodule MishkaAutomationWeb.Hub.ClientTools do
       )
 
     case read_only do
-      true -> gettext("{$tools} at /mcp/{$path}, read only", tools: tools, path: path(group))
-      false -> gettext("{$tools} at /mcp/{$path}", tools: tools, path: path(group))
+      true ->
+        gettext("{$tools} at /mcp/{$path}, read only",
+          tools: tools,
+          path: Facts.group_path(group)
+        )
+
+      false ->
+        gettext("{$tools} at /mcp/{$path}", tools: tools, path: Facts.group_path(group))
     end
   end
 end

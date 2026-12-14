@@ -406,6 +406,19 @@ defmodule MishkaAutomation.Hub.Page.Facts do
     end
   end
 
+  @doc """
+  The last part of the address of the tool group `key` (`/mcp/<path>`), as its card shows it: its
+  `path` (`file_seller` is at `file-seller`), else the key, also for a group no installed
+  extension declares any more. No query.
+  """
+  @spec group_path(String.t()) :: String.t()
+  def group_path(key) do
+    case Catalog.group(key) do
+      %Group{} = group -> Group.address(group)
+      nil -> key
+    end
+  end
+
   defp words(text), do: Gettext.dgettext(MishkaCmsCore.Gettext, "default", text)
 
   # The mode a group really lists in and what that costs: a full group over the budget names only

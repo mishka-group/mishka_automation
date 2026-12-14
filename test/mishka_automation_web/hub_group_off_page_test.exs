@@ -16,7 +16,9 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
   """
   use MishkaAutomation.Test.HubPageCase
 
+  alias MishkaAutomation.Events
   alias MishkaAutomation.Hub.Settings
+  alias MishkaAutomation.Test.Hooks.HubPathGroup
   alias MishkaCmsCore.Accounts.AdminSite
   alias MishkaCmsCore.Runtime.States.SettingsState
   alias MishkaCmsCore.Test.Factory
@@ -145,6 +147,41 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
       assert Settings.group_off?("dev", nil)
       assert Settings.group_off?("dev", ctx.site.id)
       assert has_element?(view, card("dev") <> "[data-state=off]")
+    end
+  end
+
+  describe "a built-in MCP whose address is not its key" do
+    setup do
+      :ok = plug_in(Events.hub_groups(), HubPathGroup, %{priority: 60})
+      on_exit(fn -> SettingsState.delete(nil, Settings.group_off_key("shop_desk")) end)
+    end
+
+    defp asked(view), do: view |> render() |> String.replace(["\u2068", "\u2069"], "")
+
+    defp card_path(view) do
+      view
+      |> element(card("shop_desk"))
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.text()
+      |> then(&Regex.run(~r{/mcp/[a-z0-9_-]+}, &1))
+      |> hd()
+    end
+
+    test "its Turn off names the card's address, on one site and on All sites", ctx do
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      assert card_path(view) == "/mcp/shop-desk"
+
+      view |> element(card("shop_desk") <> " [data-testid=hub-group-turn-off]") |> render_click()
+      assert asked(view) =~ card_path(view) <> " stops answering at once"
+      refute asked(view) =~ "/mcp/shop_desk"
+
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+
+      view |> element(card("shop_desk") <> " [data-testid=hub-group-turn-off]") |> render_click()
+      assert asked(view) =~ "/mcp/shop-desk stops answering at once"
+      refute asked(view) =~ "/mcp/shop_desk"
     end
   end
 
