@@ -90,9 +90,12 @@ defmodule MishkaAutomation.Hub.SiteCountsTest do
       assert row.tools == Enum.count(offered, &(&1.source == row.name)), "#{row.name} disagrees"
     end
 
-    held_back = Enum.filter(facts.server_rows, &(&1.off > 0))
+    # What a server row leaves out is either off here or a person's (#201).
+    held_back = Enum.filter(facts.server_rows, &(&1.off + &1.person > 0))
     assert held_back != []
-    assert Enum.sum(Enum.map(held_back, & &1.off)) == length(Catalog.tools()) - inside
+
+    assert Enum.sum(Enum.map(held_back, &(&1.off + &1.person))) ==
+             length(Catalog.tools()) - inside
   end
 
   test "a built-in MCP's card, its page and the key form count the same tools", ctx do

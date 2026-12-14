@@ -49,6 +49,19 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
     caller
   end
 
+  # The full-list budget for one test: the CMS's derived tools put `dev` over the window, so a
+  # test of a list in its budget sets one it fits in.
+  defp budget(tokens) do
+    before = Application.get_env(:mishka_automation, :hub_full_budget)
+    Application.put_env(:mishka_automation, :hub_full_budget, tokens)
+
+    on_exit(fn ->
+      if before,
+        do: Application.put_env(:mishka_automation, :hub_full_budget, before),
+        else: Application.delete_env(:mishka_automation, :hub_full_budget)
+    end)
+  end
+
   describe "a built-in MCP" do
     test "opens read only, with its tools and how to connect, for a master and a site admin",
          ctx do
@@ -75,6 +88,7 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
 
     test "a tool of a group listed in full says the name a client lists it by; a searched one, or a full one over its budget, does not",
          ctx do
+      budget(1_000_000)
       {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, "dev")
 
       [first | _rest] =
@@ -96,6 +110,8 @@ defmodule MishkaAutomationWeb.HubMcpPageTest do
              |> render()
              |> unmarked() =~
                "in your client: #{wire}"
+
+      budget(1)
 
       for searched <- ["all", "read"] do
         {:ok, view, _html} = open_hub(ctx.site_admin_conn, :mcp, searched)

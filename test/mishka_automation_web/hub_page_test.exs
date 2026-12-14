@@ -634,7 +634,16 @@ defmodule MishkaAutomationWeb.HubPageTest do
       assert has_element?(view, "[data-testid=hub-client-bars] [data-calls='2']:nth-child(24)")
       assert has_element?(view, "[data-testid=hub-client-bars] [data-calls='1']:nth-child(23)")
       assert has_element?(view, "[data-testid=hub-client-bars]", "now")
-      assert has_element?(view, "[data-testid=hub-client-number-calls]", "3")
+
+      # The number is the calls of today, UTC: in the day's first hour the one an hour ago is
+      # yesterday's.
+      today =
+        Enum.count(
+          [0, 0, 3_600],
+          &(hour |> DateTime.add(-&1) |> DateTime.to_date() == DateTime.to_date(hour))
+        )
+
+      assert has_element?(view, "[data-testid=hub-client-number-calls]", to_string(today))
     end
 
     test "its Calls tab counts a refused input as Refused, and its drawer says the sentence",

@@ -105,6 +105,19 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
     Jason.decode!(text)
   end
 
+  # The full-list budget for one test: the CMS's derived tools put `dev` over the window, so a
+  # test of a list in its budget sets one it fits in.
+  defp budget(tokens) do
+    before = Application.get_env(:mishka_automation, :hub_full_budget)
+    Application.put_env(:mishka_automation, :hub_full_budget, tokens)
+
+    on_exit(fn ->
+      if before,
+        do: Application.put_env(:mishka_automation, :hub_full_budget, before),
+        else: Application.delete_env(:mishka_automation, :hub_full_budget)
+    end)
+  end
+
   describe "tools/list on a made MCP of three tools" do
     test "a staff key that may use all three gets all three by their wire names", ctx do
       names = names(list(ctx.staff))
@@ -128,6 +141,7 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
 
   describe "a list in its budget" do
     test "its page and the hub page say it is listed in full", ctx do
+      budget(1_000_000)
       assert {:ok, %{group: %{mode: :full}}} = McpPage.read(ctx.admin, "trio")
       assert %{mode: :full} = Enum.find(Facts.groups(), &(&1.key == "dev"))
     end
@@ -135,14 +149,7 @@ defmodule MishkaAutomationWeb.HubMcpFullListTest do
 
   describe "a list over its budget" do
     setup do
-      before = Application.get_env(:mishka_automation, :hub_full_budget)
-      Application.put_env(:mishka_automation, :hub_full_budget, 1)
-
-      on_exit(fn ->
-        if before,
-          do: Application.put_env(:mishka_automation, :hub_full_budget, before),
-          else: Application.delete_env(:mishka_automation, :hub_full_budget)
-      end)
+      budget(1)
     end
 
     test "tools/list names only the door, find_tools says why and finds them, and a call still runs",

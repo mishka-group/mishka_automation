@@ -132,7 +132,7 @@ defmodule MishkaAutomationWeb.HubGroupOffPageTest do
 
       view |> element(card("dev") <> " [data-testid=hub-group-turn-off]") |> render_click()
       assert render(view) =~ "every site that does not set its own"
-      refute render(view) =~ "live key"
+      refute render(view) =~ "live keys and sign-ins wait"
 
       settled([view], fn -> confirm(view) end)
       assert Settings.group_off?("dev", nil)
