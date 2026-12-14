@@ -21,14 +21,15 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   `hub-mcp-row` (with `data-key` and `data-state`: `on`, `paused` or `closed`), `hub-mcp-name`, `hub-mcp-address`,
   `hub-mcp-copy`, `hub-mcp-tools`, `hub-mcp-access`, `hub-mcp-keys`, `hub-mcp-calls`,
   `hub-mcp-state`, `hub-mcp-open`, `hub-mcp-pause`, `hub-mcp-resume`, `hub-mcp-remove`,
-  `hub-mcp-restore`, `hub-mcp-forever`, `hub-mcp-segment-archived`, `hub-mcp-site`,
+  `hub-mcp-restore`, `hub-mcp-permanent-destroy`, `hub-mcp-segment-archived`, `hub-mcp-site`,
   `hub-mcp-skeleton`, `hub-mcp-empty`.
 
-  ## Deleted
+  ## Archived
 
-  Deleted (the table's archive, `MishkaAutomation.HubMcp` is on `AshArchival`) lists the deleted
-  MCPs; a row there has Restore (`hub_mcp_restore`, back paused) for the hub's manage area and,
-  for a master, Delete for good (`hub_mcp_ask_forever`).
+  Archived (the table's archive, `MishkaAutomation.HubMcp` is on `AshArchival`) lists the archived
+  MCPs, in the words of the CMS's own archived lists; a row there has Restore (`hub_mcp_restore`,
+  back paused) and Delete permanently (`hub_mcp_ask_permanent_destroy`) for the hub's manage
+  area: a site's admin on their own site, a master on any site, with its site named.
   """
 
   use MishkaCmsCoreWeb.TableTemplate
@@ -148,7 +149,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
                   "bg-transparent text-[#6f6d68]"
               ]}
             >
-              {gettext("Deleted")}
+              {gettext("Archived")}
             </button>
           </fieldset>
         </form>
@@ -197,11 +198,11 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
         data-testid="hub-mcp-empty"
       >
         <div class={["text-[14px] font-semibold text-[#17161a]", Components.space_font()]}>
-          {(@archived? && gettext("No deleted MCP")) ||
+          {(@archived? && gettext("No archived MCP")) ||
             (@shown == "all" && gettext("No MCP made here yet")) || gettext("No MCP matches")}
         </div>
         <div :if={@archived?} class="mt-1 text-xs font-medium text-[#6f6d68]">
-          {gettext("A deleted MCP waits here: restore it, or a master deletes it for good.")}
+          {gettext("An archived MCP waits here: restore it, or delete it permanently.")}
         </div>
         <div :if={!@archived?} class="mt-1 text-xs font-medium text-[#6f6d68]">
           {gettext(
@@ -246,7 +247,6 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       |> assign(:site, MishkaAutomationWeb.Helpers.row_site(mcp, assigns.state))
       |> assign(:paused?, not is_nil(mcp.paused_at))
       |> assign(:archived?, not is_nil(mcp.archived_at))
-      |> assign(:master?, MishkaCmsCore.Accounts.AdminSite.master?(assigns.state.current_user))
       |> assign(:closed?, McpPage.closed?(mcp))
       |> assign(:numbers, numbers)
       |> assign(:path, "/mcp/" <> mcp.key)
@@ -264,7 +264,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
       ]}
       data-testid="hub-mcp-row"
       data-key={@record.key}
-      data-state={(@archived? && "deleted") || McpWindow.state(@closed?, @paused?)}
+      data-state={(@archived? && "archived") || McpWindow.state(@closed?, @paused?)}
     >
       <.link navigate={@page} class="min-w-0 no-underline max-[980px]:col-span-2">
         <span
@@ -354,7 +354,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
             "h-1.5 w-1.5 rounded-full",
             ((@paused? || @closed?) && "bg-[#cfcdc6]") || "bg-[#2fa36b]"
           ]}></span>
-          {(@archived? && gettext("Deleted")) ||
+          {(@archived? && gettext("Archived")) ||
             McpWindow.state_text(McpWindow.state(@closed?, @paused?))}
         </span>
       </span>
@@ -406,14 +406,14 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           <Components.glyph name="undo" size={14} />
         </button>
         <button
-          :if={@master? and @archived?}
+          :if={@manage? and @archived?}
           type="button"
-          phx-click="hub_mcp_ask_forever"
+          phx-click="hub_mcp_ask_permanent_destroy"
           phx-value-id={@record.id}
           class={@square_danger}
-          title={gettext("Delete for good")}
-          aria-label={gettext("Delete \"{$name}\" for good", name: @record.name)}
-          data-testid="hub-mcp-forever"
+          title={gettext("Delete permanently")}
+          aria-label={gettext("Delete \"{$name}\" permanently", name: @record.name)}
+          data-testid="hub-mcp-permanent-destroy"
         >
           <Components.glyph name="trash" size={14} />
         </button>

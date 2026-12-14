@@ -713,8 +713,8 @@ _Avoid_: permission (a person's), policy (the Library's choice is the base, not 
 **Kept rule**:
 A hub rule a person keeps for one site or for All sites: one row of `MishkaAutomation.HubRule`,
 written only through `MishkaAutomation.ToolChange :rule` and read through
-`MishkaAutomation.Hub.Rules.Kept`'s memory. Taken away, it waits under Taken away and can be put
-back.
+`MishkaAutomation.Hub.Rules.Kept`'s memory. Taken away, it is archived: it waits under Archived,
+where it is restored or deleted permanently (a site's admin on their own site, a master on any).
 _Avoid_: saved rule, stored rule, setting (it is no longer a setting)
 
 **Locked rule**:

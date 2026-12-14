@@ -25,6 +25,12 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
     Hub.hub_mcp!(attrs ++ [actor: actor, tenant: ctx.site.id])
   end
 
+  defp archive!(mcp, actor, why) do
+    mcp
+    |> Ash.Changeset.for_destroy(:remove, %{why: why}, actor: actor, tenant: mcp.site_id)
+    |> Ash.destroy!()
+  end
+
   defp open_new(view) do
     view |> element("[data-testid=hub-mcp-new]") |> render_click()
     render_async(view)
@@ -175,48 +181,92 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       refute has_element?(view, "[data-testid=hub-mcp-name]", "Shop helper")
     end
 
-    test "Deleted lists a deleted MCP; Restore brings it back paused; only a master deletes it for good",
+    test "Archived lists an archived MCP; Restore brings it back paused; its site admin deletes it permanently",
          ctx do
       mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
-
-      mcp
-      |> Ash.Changeset.for_destroy(:remove, %{why: "Closed"},
-        actor: ctx.site_admin,
-        tenant: ctx.site.id
-      )
-      |> Ash.destroy!()
+      archive!(mcp, ctx.site_admin, "Closed")
 
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
       refute has_element?(view, row("shop"))
       assert view |> element("[data-testid=hub-mcp-segment-all]") |> render() =~ ~r/>\s*0\s*</
 
+      assert view |> element("[data-testid=hub-mcp-segment-archived]") |> render() =~ "Archived"
       view |> element("[data-testid=hub-mcp-segment-archived]") |> render_click()
       render_async(view)
-      assert has_element?(view, row("shop") <> "[data-state=deleted]")
+      assert has_element?(view, row("shop") <> "[data-state=archived]")
+      assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-state]", "Archived")
       assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-restore]")
-      refute has_element?(view, row("shop") <> " [data-testid=hub-mcp-forever]")
+      assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-permanent-destroy]")
       refute has_element?(view, row("shop") <> " [data-testid=hub-mcp-open]")
 
       view |> element(row("shop") <> " [data-testid=hub-mcp-restore]") |> render_click()
       restored = Ash.get!(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false)
       assert is_nil(restored.archived_at) and restored.paused_at
 
-      restored
-      |> Ash.Changeset.for_destroy(:remove, %{why: "Again"},
-        actor: ctx.site_admin,
-        tenant: ctx.site.id
-      )
-      |> Ash.destroy!()
-
-      {:ok, master_view, _html} = open_hub(ctx.master_conn)
-      master_view |> element("[data-testid=hub-mcp-segment-archived]") |> render_click()
-      render_async(master_view)
-      master_view |> element(row("shop") <> " [data-testid=hub-mcp-forever]") |> render_click()
-      assert render(master_view) =~ "for good"
-      render_submit(master_view, "question_confirm", %{})
+      archive!(restored, ctx.site_admin, "Again")
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      view |> element("[data-testid=hub-mcp-segment-archived]") |> render_click()
+      render_async(view)
+      view |> element(row("shop") <> " [data-testid=hub-mcp-permanent-destroy]") |> render_click()
+      assert render(view) =~ "This cannot be undone"
+      render_submit(view, "question_confirm", %{})
+      assert render(view) =~ "deleted permanently"
 
       assert {:error, _gone} =
                Ash.get(HubMcp, mcp.id, action: :archived, tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "a master on All sites deletes an archived MCP of any site permanently, its site named",
+         ctx do
+      mcp = mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
+      archive!(mcp, ctx.site_admin, "Closed")
+      :ok = AdminSite.keep(ctx.master, AdminSite.all())
+
+      {:ok, view, _html} = open_hub(ctx.master_conn)
+      view |> element("[data-testid=hub-mcp-segment-archived]") |> render_click()
+      render_async(view)
+      assert has_element?(view, row("shop") <> " [data-testid=hub-mcp-site]", ctx.site.name)
+      view |> element(row("shop") <> " [data-testid=hub-mcp-permanent-destroy]") |> render_click()
+      assert MishkaCmsCore.Test.Text.unmarked(render(view)) =~ "of #{ctx.site.name}?"
+      render_submit(view, "question_confirm", %{})
+
+      assert {:error, _gone} =
+               Ash.get(HubMcp, mcp.id, action: :archived, tenant: ctx.site.id, authorize?: false)
+    end
+
+    test "a site admin cannot delete another site's archived MCP permanently", ctx do
+      other = MishkaCmsCore.Test.Factory.create_site!()
+
+      :ok =
+        MishkaCmsCore.Install.Extensions.mark_installed!(other.id, :mishka_automation, "0.0.1")
+
+      elsewhere =
+        create_user_with_permissions!(MishkaAutomation.Test.HubPageCase.admin_permissions(),
+          site_id: other.id
+        )
+
+      theirs = Hub.hub_mcp!(key: "theirs", name: "Theirs", actor: elsewhere, tenant: other.id)
+      archive!(theirs, elsewhere, "Closed")
+
+      {:ok, view, _html} = open_hub(ctx.site_admin_conn)
+      render_click(view, "hub_mcp_ask_permanent_destroy", %{"id" => theirs.id})
+      refute render(view) =~ "This cannot be undone"
+      render_click(view, "hub_mcp_permanent_destroy", %{"id" => theirs.id})
+      assert render(view) =~ "It could not be deleted permanently."
+
+      archived =
+        Ash.get!(HubMcp, theirs.id, action: :archived, tenant: other.id, authorize?: false)
+
+      assert {:error, %Ash.Error.Forbidden{}} =
+               archived
+               |> Ash.Changeset.for_destroy(:permanent_destroy, %{},
+                 actor: ctx.site_admin,
+                 tenant: other.id
+               )
+               |> Ash.destroy()
+
+      assert {:ok, _kept} =
+               Ash.get(HubMcp, theirs.id, action: :archived, tenant: other.id, authorize?: false)
     end
 
     test "a holder of the hub without its manage area sees the list but no New, Pause or Remove",

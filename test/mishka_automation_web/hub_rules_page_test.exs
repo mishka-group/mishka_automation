@@ -98,7 +98,7 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
              )
   end
 
-  test "Edit changes what a site rule does, a looser change says why, and Put back returns a rule taken away",
+  test "Edit changes what a site rule does, a looser change says why, and Restore returns an archived rule",
        ctx do
     {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
     {:ok, view, _html} = open_hub(ctx.site_admin_conn)
@@ -138,6 +138,76 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     view |> element(act(id, "hub_rule_restore")) |> render_click()
     assert render(view) =~ "The rule is back"
     assert [%{id: ^id, cap: :ask}] = Kept.own(ctx.site.id, :site)
+  end
+
+  describe "an archived rule" do
+    defp archived_rows(site_id),
+      do:
+        Ash.read!(MishkaAutomation.HubRule,
+          action: :archived,
+          tenant: site_id,
+          authorize?: false
+        )
+
+    defp open_archived(conn) do
+      {:ok, view, _html} = open_hub(conn)
+      view |> form(@filter) |> render_change(%{"from" => "taken_away"})
+      render_async(view)
+      view
+    end
+
+    test "sits under Archived with Restore and Delete permanently; its site admin deletes it",
+         ctx do
+      {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
+      :ok = Rules.remove(ctx.site_admin, ctx.site.id, rule.id, "Not needed")
+      view = open_archived(ctx.site_admin_conn)
+
+      assert render(view) =~ "Archived"
+      refute render(view) =~ "Taken away"
+      assert has_element?(view, act(rule.id, "hub_rule_restore"))
+      assert has_element?(view, act(rule.id, "hub_rule_ask_permanent_destroy"))
+
+      view |> element(act(rule.id, "hub_rule_ask_permanent_destroy")) |> render_click()
+      assert render(view) =~ "This cannot be undone"
+      render_submit(view, "question_confirm", %{})
+      assert render(view) =~ "deleted permanently"
+
+      assert archived_rows(ctx.site.id) == []
+
+      assert [%{tool: @update}] =
+               MishkaAutomation.ToolChange
+               |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+               |> Enum.filter(&(&1.kind == :rule_deleted))
+    end
+
+    test "a master deletes an archived rule of All sites permanently", ctx do
+      master = %{ctx.master | site_id: nil}
+      {:ok, rule} = Rules.add(master, nil, %{tool: @update, cap: :never})
+      :ok = Rules.remove(master, nil, rule.id, "Not needed")
+
+      :ok =
+        MishkaCmsCore.Accounts.AdminSite.keep(ctx.master, MishkaCmsCore.Accounts.AdminSite.all())
+
+      view = open_archived(ctx.master_conn)
+      view |> element(act(rule.id, "hub_rule_ask_permanent_destroy")) |> render_click()
+      render_submit(view, "question_confirm", %{})
+
+      assert archived_rows(nil) |> Enum.filter(&(&1.id == rule.id)) == []
+    end
+
+    test "a live rule, or another site's, is never deleted permanently", ctx do
+      {:ok, rule} = Rules.add(ctx.site_admin, ctx.site.id, %{tool: @update, cap: :never})
+      assert {:error, _live} = Rules.permanent_destroy(ctx.site_admin, ctx.site.id, rule.id)
+      assert [%{id: _}] = Kept.own(ctx.site.id, :site)
+
+      :ok = Rules.remove(ctx.site_admin, ctx.site.id, rule.id, "Not needed")
+      other = MishkaCmsCore.Test.Factory.create_site!()
+      elsewhere = %{ctx.site_admin | site_id: other.id}
+
+      assert {:error, _not_theirs} = Rules.permanent_destroy(elsewhere, ctx.site.id, rule.id)
+      assert {:error, _not_there} = Rules.permanent_destroy(elsewhere, other.id, rule.id)
+      assert [%{id: _}] = archived_rows(ctx.site.id)
+    end
   end
 
   test "the rules table finds a rule by its tool", ctx do

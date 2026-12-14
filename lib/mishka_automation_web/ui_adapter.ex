@@ -335,19 +335,6 @@ defmodule MishkaAutomationWeb.UIAdapter do
 
   def step_indicator(assigns), do: super(assigns)
 
-  @doc """
-  The Active and Archived segments of a table. The hub's kept rules name them as the hub says
-  it: a rule is in force, or taken away and waiting to be put back. Every other table keeps the
-  stock words.
-  """
-  def archive_toggle(%{table_id: "hub-rules-table"} = assigns) do
-    assigns
-    |> Map.merge(%{active_label: gettext("In force"), archived_label: gettext("Taken away")})
-    |> super()
-  end
-
-  def archive_toggle(assigns), do: super(assigns)
-
   # The arrow of a select, drawn in two gradients so it takes no image: the filter bar's pick-a-person
   # and pick-a-project boxes are searchable, and read as the selects beside them.
   @chevron " pe-8 bg-[linear-gradient(45deg,transparent_50%,#8a877f_50%),linear-gradient(135deg,#8a877f_50%,transparent_50%)] bg-[position:calc(100%-17px)_18px,calc(100%-12px)_18px] bg-[size:5px_5px] bg-no-repeat"

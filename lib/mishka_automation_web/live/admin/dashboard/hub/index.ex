@@ -277,11 +277,11 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_event("hub_mcp_restore", %{"id" => _id} = params, socket),
     do: {:noreply, Actions.restore_mcp(socket, params)}
 
-  def handle_event("hub_mcp_ask_forever", %{"id" => _id} = params, socket),
-    do: {:noreply, Actions.ask_forever_mcp(socket, params)}
+  def handle_event("hub_mcp_ask_permanent_destroy", %{"id" => _id} = params, socket),
+    do: {:noreply, Actions.ask_permanent_destroy_mcp(socket, params)}
 
-  def handle_event("hub_mcp_forever", %{"id" => id}, socket) when is_binary(id),
-    do: {:noreply, Actions.forever_mcp(socket, id)}
+  def handle_event("hub_mcp_permanent_destroy", %{"id" => id}, socket) when is_binary(id),
+    do: {:noreply, Actions.permanent_destroy_mcp(socket, id)}
 
   def handle_event("hub_group_ask_off", %{"key" => _key} = params, socket),
     do: {:noreply, Actions.ask_group_off(socket, params)}
@@ -336,7 +336,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
           socket
           |> Toast.push(
             :ok,
-            gettext("The rule was taken away. Agents read it on their next call.")
+            gettext(
+              "The rule was taken away. Agents read it on their next call. It waits under Archived, where it can be restored."
+            )
           )
           |> read_facts()
 
@@ -346,6 +348,23 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
             :error,
             gettext("It could not be taken away. Say why, then try again.")
           )
+      end
+
+    {:noreply, new_socket}
+  end
+
+  def handle_event("hub_rule_permanent_destroy", %{"id" => id}, socket) when is_binary(id) do
+    user = socket.assigns.current_user
+
+    new_socket =
+      case McpWindow.manage?(user) && Rules.permanent_destroy(user, user.site_id, id) do
+        :ok ->
+          socket
+          |> Toast.push(:ok, gettext("The archived rule is deleted permanently."))
+          |> read_facts()
+
+        _refused ->
+          Toast.push(socket, :error, gettext("It could not be deleted permanently."))
       end
 
     {:noreply, new_socket}
@@ -520,6 +539,21 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
   def handle_info({:row_action, "hub_rule_ask_remove", %{"id" => id} = params}, socket)
       when is_binary(id),
       do: handle_event("hub_rule_ask_remove", params, socket)
+
+  def handle_info({:row_action, "hub_rule_ask_permanent_destroy", %{"id" => id}}, socket)
+      when is_binary(id) do
+    confirm = [
+      title: gettext("Permanently delete this rule?"),
+      body:
+        gettext(
+          "Permanently delete this rule? This cannot be undone. It is archived, so no agent reads it now; the activity log keeps its lines."
+        ),
+      tone: :danger,
+      confirm_label: gettext("Delete permanently")
+    ]
+
+    {:noreply, Ask.ask(socket, confirm, nil, "hub_rule_permanent_destroy", %{"id" => id})}
+  end
 
   def handle_info({:row_action, "hub_rule_restore", %{"id" => id}}, socket) when is_binary(id) do
     user = socket.assigns.current_user

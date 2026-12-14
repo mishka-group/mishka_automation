@@ -137,10 +137,17 @@ defmodule MishkaAutomation.ToolChange do
       argument :rule_id, :string do
         constraints max_length: 40
 
-        description "The id of the kept rule to take away, change or put back, for `:rule_removed`, `:rule_changed` and `:rule_restored`."
+        description "The id of the kept rule to take away, change or put back, for `:rule_removed`, `:rule_changed`, `:rule_restored` and `:rule_deleted`."
       end
 
-      validate one_of(:kind, [:rule_added, :rule_changed, :rule_removed, :rule_restored])
+      validate one_of(:kind, [
+                 :rule_added,
+                 :rule_changed,
+                 :rule_removed,
+                 :rule_restored,
+                 :rule_deleted
+               ])
+
       change relate_actor(:by, allow_nil?: true)
       change MishkaAutomation.Resources.Changes.HubRuleChanged
     end
@@ -244,6 +251,7 @@ defmodule MishkaAutomation.ToolChange do
                     :rule_changed,
                     :rule_removed,
                     :rule_restored,
+                    :rule_deleted,
                     :mcp_opened,
                     :open_sites,
                     :open_limits,

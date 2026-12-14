@@ -7,8 +7,8 @@ defmodule MishkaAutomation.HubSiteRule do
   The hub page's one rules table (#193): every rule that holds on the reader's site (All sites
   for a master on All sites), the site's own first and the locked ones folded under one row that
   opens them, with tabs that count each place a rule comes from (This site, All sites,
-  Extensions, and Taken away for the rules waiting to be put back), a search by tool or line, 20
-  rows at a time.
+  Extensions, and Archived for the rules taken away, in the words of the CMS's archived lists), a
+  search by tool or line, 20 rows at a time.
 
   It keeps nothing: its read (`Ash.DataLayer.Simple`) takes its rows from
   `MishkaAutomation.Hub.RuleRows` in the LiveView's own process (gervaz's `read_in_process`): the
@@ -17,8 +17,9 @@ defmodule MishkaAutomation.HubSiteRule do
   (`{:hub_rules, site_id, source}`).
 
   Its rows act through the hub page (`{:row_action, event, %{"id" => id}}`): Edit
-  (`hub_rule_edit`) and Take away (`hub_rule_ask_remove`) on a rule the reader may change, Put
-  back (`hub_rule_restore`) on one taken away.
+  (`hub_rule_edit`) and Take away (`hub_rule_ask_remove`, it archives) on a rule the reader may
+  change; Restore (`hub_rule_restore`) and Delete permanently (`hub_rule_ask_permanent_destroy`)
+  on an archived one, for a site's admin on their own site and a master.
   """
 
   use Ash.Resource,
@@ -107,7 +108,7 @@ defmodule MishkaAutomation.HubSiteRule do
               {dgettext("mishka_gervaz", "This site"), "site"},
               {dgettext("mishka_gervaz", "All sites"), "all_sites"},
               {dgettext("mishka_gervaz", "Extensions"), "extension"},
-              {dgettext("mishka_gervaz", "Taken away"), "taken_away"}
+              {dgettext("mishka_gervaz", "Archived"), "taken_away"}
             ]
           end
 
@@ -168,9 +169,21 @@ defmodule MishkaAutomation.HubSiteRule do
           visible fn record, _state -> record.editable and record.from == :taken_away end
 
           ui do
-            label fn -> dgettext("mishka_gervaz", "Put back") end
+            label fn -> dgettext("mishka_gervaz", "Restore") end
             icon "undo"
             class @square
+          end
+        end
+
+        action :permanent_destroy do
+          type :event
+          event "hub_rule_ask_permanent_destroy"
+          visible fn record, _state -> record.editable and record.from == :taken_away end
+
+          ui do
+            label fn -> dgettext("mishka_gervaz", "Delete permanently") end
+            icon "trash"
+            class @square_danger
           end
         end
       end

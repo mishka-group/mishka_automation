@@ -33,7 +33,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   alias MishkaCmsCore.Activity.{Helpers, Query}
 
   @resource to_string(MishkaAutomation.ToolChange)
-  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_mcp_opened tool_open_sites tool_open_limits tool_group_off tool_group_on)a
+  @actions ~w(tool_policy tool_off tool_on tool_rule_added tool_rule_changed tool_rule_removed tool_rule_restored tool_rule_deleted tool_mcp_opened tool_open_sites tool_open_limits tool_group_off tool_group_on)a
 
   @impl MishkaCmsCore.Activity.Behaviours.UnionSource
   def id, do: "automation_tools"
@@ -50,7 +50,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
       {"tool_rule_added", gettext("A rule of the MCP hub was added")},
       {"tool_rule_removed", gettext("A rule of the MCP hub was taken away")},
       {"tool_rule_changed", gettext("A rule of the MCP hub was changed")},
-      {"tool_rule_restored", gettext("A rule of the MCP hub was put back")},
+      {"tool_rule_restored", gettext("A rule of the MCP hub was restored")},
+      {"tool_rule_deleted", gettext("An archived rule of the MCP hub was deleted permanently")},
       {"tool_mcp_opened", gettext("An MCP was opened to anyone")},
       {"tool_open_sites", gettext("The sites with MCPs without sign-in were changed")},
       {"tool_open_limits", gettext("The limits of MCPs without sign-in were changed")},
@@ -112,7 +113,8 @@ defmodule MishkaAutomation.Activity.ToolChanges do
               :tool_rule_added,
               :tool_rule_changed,
               :tool_rule_removed,
-              :tool_rule_restored
+              :tool_rule_restored,
+              :tool_rule_deleted
             ],
        do: MishkaAutomationWeb.Routes.hub_path()
 
@@ -157,6 +159,7 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   defp badge(:tool_rule_removed), do: gettext("RULE")
   defp badge(:tool_rule_changed), do: gettext("RULE")
   defp badge(:tool_rule_restored), do: gettext("RULE")
+  defp badge(:tool_rule_deleted), do: gettext("RULE")
   defp badge(:tool_mcp_opened), do: gettext("OPEN")
   defp badge(:tool_open_sites), do: gettext("OPEN")
   defp badge(:tool_open_limits), do: gettext("LIMITS")
@@ -214,9 +217,16 @@ defmodule MishkaAutomation.Activity.ToolChanges do
   end
 
   defp what(:tool_rule_restored, payload) do
-    gettext("A rule on {$tool} was put back: {$cap}.",
+    gettext("A rule on {$tool} was restored: {$cap}.",
       tool: payload["tool"],
       cap: cap(payload["to"])
+    )
+  end
+
+  defp what(:tool_rule_deleted, payload) do
+    gettext("An archived rule on {$tool} was deleted permanently: {$cap}.",
+      tool: payload["tool"],
+      cap: cap(payload["from"])
     )
   end
 

@@ -42,7 +42,8 @@ only here", and the card could say one thing while the door did another.
    `MishkaAutomation.HubRowRule` for an MCP's or a key's Rules tab, two read-only resources on
    `Ash.DataLayer.Simple` with no table of their own, filled by `MishkaAutomation.Hub.RuleRows`
    from the rules already in memory (the place's own first, the locked ones folded under one
-   row, tabs by where a rule comes from, a search, Edit, Take away and Put back). A kept rule
+   row, tabs by where a rule comes from, a search, Edit, Take away, and under Archived Restore and
+   Delete permanently, the CMS's own words for an archive). A kept rule
    that a locked one (an extension's, or All sites' for a site) already holds as strictly on
    every tool it covers is refused with why, since it would change nothing. An MCP's on
    `HubMcp.rules`, a key's on `HubClient.rules`; an Ash action's in its resource, through the Spark

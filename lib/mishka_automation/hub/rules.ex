@@ -614,6 +614,25 @@ defmodule MishkaAutomation.Hub.Rules do
     end
   end
 
+  @doc """
+  Deletes the archived rule `id` of `site_id`'s own list (nil: All sites', a master)
+  permanently, as `actor`: `:ok` or `{:error, error}`. A live rule is archived first
+  (`remove/4`); a site's person reaches only their own site's.
+  """
+  @spec permanent_destroy(map(), String.t() | nil, String.t()) :: :ok | {:error, term()}
+  def permanent_destroy(actor, site_id, id) do
+    ToolChange
+    |> Ash.Changeset.for_create(:rule, %{kind: :rule_deleted, rule_id: id},
+      actor: actor,
+      tenant: site_id
+    )
+    |> Ash.create()
+    |> case do
+      {:ok, _line} -> :ok
+      {:error, error} -> {:error, error}
+    end
+  end
+
   @doc "Puts the rule `id` taken away from `site_id`'s own list back, as `actor`: `:ok` or `{:error, error}`."
   @spec restore(map(), String.t() | nil, String.t()) :: :ok | {:error, term()}
   def restore(actor, site_id, id) do

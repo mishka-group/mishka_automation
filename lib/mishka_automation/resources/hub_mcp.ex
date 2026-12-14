@@ -63,9 +63,11 @@ defmodule MishkaAutomation.HubMcp do
   the same action, revokes every live key and sign-in of its address with the reason
   (`MishkaAutomation.Resources.Changes.HubMcpRemove`); the call log keeps its name
   (`MishkaAutomation.HubCall`'s `group` is a string). A deleted MCP holds no address: a new one may
-  take its key. `:archived` and `:master_archived` list the deleted ones; `:restore` brings one
-  back paused (its revoked keys stay revoked, so new keys are made for it), and a master's
-  `:master_destroy_forever` deletes a deleted one for good, its list of people with it.
+  take its key. `:archived` and `:master_archived` list the archived ones; `:restore` brings one
+  back paused (its revoked keys stay revoked, so new keys are made for it, and an admin looks it
+  over before agents reach it again: ADR 0022), and `:permanent_destroy` (a site's, for the hub's
+  manage area on its own site) or `:master_permanent_destroy` (a master's, any site) deletes an
+  archived one permanently, its list of people with it.
 
   ## Live
 
@@ -132,7 +134,7 @@ defmodule MishkaAutomation.HubMcp do
 
   archive do
     exclude_read_actions([:archived, :master_archived, :master_get_archived])
-    exclude_destroy_actions([:master_destroy_forever])
+    exclude_destroy_actions([:permanent_destroy, :master_permanent_destroy])
   end
 
   actions do
@@ -234,7 +236,7 @@ defmodule MishkaAutomation.HubMcp do
     end
 
     read :archived do
-      description "One site's deleted MCPs, the last deleted first, a page at a time."
+      description "One site's archived MCPs, the last archived first, a page at a time."
       filter expr(not is_nil(archived_at))
       prepare build(sort: [archived_at: :desc, id: :asc], load: [:numbers, :listed])
       validate {TenantContext, require_master: false}
@@ -247,7 +249,7 @@ defmodule MishkaAutomation.HubMcp do
     end
 
     read :master_archived do
-      description "Every site's deleted MCPs: a master on All sites."
+      description "Every site's archived MCPs: a master on All sites."
       multitenancy :bypass
       filter expr(not is_nil(archived_at))
       prepare build(sort: [archived_at: :desc, id: :asc], load: [:numbers])
@@ -261,7 +263,7 @@ defmodule MishkaAutomation.HubMcp do
     end
 
     read :master_get_archived do
-      description "One deleted MCP of any site."
+      description "One archived MCP of any site."
       get? true
       multitenancy :bypass
       filter expr(not is_nil(archived_at))
@@ -269,24 +271,33 @@ defmodule MishkaAutomation.HubMcp do
     end
 
     update :restore do
-      description "Brings a deleted MCP back, paused: its address answers again once it is resumed; the keys revoked with it stay revoked."
+      description "Brings an archived MCP back, paused: its address answers again once it is resumed; the keys revoked with it stay revoked."
       accept []
       require_atomic? false
       validate {TenantContext, require_master: false}
-      validate present(:archived_at), message: "This MCP is not deleted."
+      validate present(:archived_at), message: "This MCP is not archived."
       change set_attribute(:archived_at, nil)
       change set_attribute(:paused_at, &DateTime.utc_now/0)
       atomic_upgrade_with :archived
     end
 
-    destroy :master_destroy_forever do
-      description "Deletes a deleted MCP for good, its list of people with it: a master."
+    destroy :permanent_destroy do
+      description "Deletes an archived MCP of the actor's site permanently, its list of people with it."
+      require_atomic? false
+      validate {TenantContext, require_master: false}
+
+      validate present(:archived_at),
+        message: "Archive it first; only an archived MCP is deleted permanently."
+    end
+
+    destroy :master_permanent_destroy do
+      description "Deletes an archived MCP of any site permanently, its list of people with it: a master."
       multitenancy :bypass
       require_atomic? false
       validate {TenantContext, require_master: true}
 
       validate present(:archived_at),
-        message: "Delete it first; only a deleted MCP is deleted for good."
+        message: "Archive it first; only an archived MCP is deleted permanently."
     end
   end
 
@@ -299,11 +310,21 @@ defmodule MishkaAutomation.HubMcp do
       authorize_if {AccessPermissions, permissions: @area}
     end
 
-    policy action([:add, :master_add, :edit, :master_edit, :pause, :resume, :remove, :restore]) do
+    policy action([
+             :add,
+             :master_add,
+             :edit,
+             :master_edit,
+             :pause,
+             :resume,
+             :remove,
+             :restore,
+             :permanent_destroy
+           ]) do
       authorize_if {AccessPermissions, permissions: @manage}
     end
 
-    policy action(:master_destroy_forever) do
+    policy action(:master_permanent_destroy) do
       authorize_if actor_attribute_equals(:site_id, nil)
     end
 

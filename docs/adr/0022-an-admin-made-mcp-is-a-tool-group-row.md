@@ -55,6 +55,13 @@ address of their own, choose its tools, or say who may use it.
    action, through `HubClient :revoke` (so an agent's refresh tokens end too), with the reason
    "Its MCP was removed: …". The call log keeps its name; its list of people goes with it.
    Pausing answers 404 and keeps the keys.
+8. **Archived, restored paused, deleted permanently** (2026-12-14). Delete archives the row
+   (`AshArchival`); it waits under Archived, in the words the CMS's archived lists use. Restore
+   brings it back **paused**, on purpose: its keys were revoked with it, so it answers nothing
+   until an admin has looked it over, made new keys and pressed Resume, and an MCP an admin
+   archived never comes back live for agents by one press. Delete permanently removes an archived
+   one and its list of people: `:permanent_destroy` for the hub's manage area on its own site,
+   `:master_permanent_destroy` for a master on any site (the question names the site).
 
 ## Not built yet
 

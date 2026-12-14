@@ -118,6 +118,10 @@ defmodule MishkaAutomation.Test.HubPageCase do
     end
   end
 
+  @doc "The permissions the case's site admin holds: the hub with its keys and manage area, projects and the Library."
+  @spec admin_permissions() :: [String.t()]
+  def admin_permissions, do: @admin
+
   @doc false
   @spec setup_hub(map(), module() | nil) :: map()
   def setup_hub(%{site: site}, plugin) do

@@ -331,7 +331,7 @@ defmodule MishkaAutomation.Resources.Fragments.HubMcpAdmin do
           read_action {:master_archived, :archived}
           get_action {:master_get_archived, :archived}
           restore_action :restore
-          destroy_action :master_destroy_forever
+          destroy_action {:master_permanent_destroy, :permanent_destroy}
         end
       end
 

@@ -18,7 +18,9 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
       site's person cannot take away All sites' rule (it is not in the site's list). Changing a
       rule (`:rule_changed`, its cap and its line; its tool stays) names one the same way and
       needs a reason when it loosens (from Never to anything, or to Asks first from Read only
-      or Only a person). Putting one back (`:rule_restored`) tightens, so it needs none.
+      or Only a person). Restoring one archived (`:rule_restored`) tightens, so it needs none,
+      and deleting an archived one permanently (`:rule_deleted`) changes no verdict, so it needs
+      none either: the rule must be archived first.
 
   The line it keeps carries the rule in its metadata (`line.__metadata__.rule`). After the commit
   it forgets the scope's rules in memory (`MishkaAutomation.Hub.Rules.Kept.forget/1`), tells the
@@ -29,7 +31,8 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
 
     * `[:mishka_cms, :automation_hub, :rule, :changed]` (`changed_event/0`) after a rule was
       added or taken away, with the metadata `:site_id`, `:scope` (`:all_sites` or `:site`),
-      `:kind` (`:rule_added`, `:rule_changed`, `:rule_removed`, `:rule_restored`), `:cap` and
+      `:kind` (`:rule_added`, `:rule_changed`, `:rule_removed`, `:rule_restored`,
+      `:rule_deleted`), `:cap` and
       `:actor_id`.
   """
 
@@ -153,6 +156,21 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
         changeset
         |> Changeset.force_change_attributes(%{tool: rule.tool, to: Atom.to_string(rule.cap)})
         |> Changeset.before_action(&write(&1, fn -> put_back(row) end))
+        |> Changeset.after_transaction(&committed(&1, &2, actor, rule))
+
+      _none ->
+        no_rule(changeset)
+    end
+  end
+
+  defp changed(:rule_deleted, changeset, site_id, actor) do
+    id = Changeset.get_argument(changeset, :rule_id)
+
+    case is_binary(id) && taken_away(site_id, id) do
+      {:ok, row, rule} ->
+        changeset
+        |> Changeset.force_change_attributes(%{tool: rule.tool, from: Atom.to_string(rule.cap)})
+        |> Changeset.before_action(&write(&1, fn -> forget(row) end))
         |> Changeset.after_transaction(&committed(&1, &2, actor, rule))
 
       _none ->
@@ -434,6 +452,10 @@ defmodule MishkaAutomation.Resources.Changes.HubRuleChanged do
 
   defp put_back(row) do
     row |> Changeset.for_update(:put_back, %{}, @row) |> Ash.update() |> noticed()
+  end
+
+  defp forget(row) do
+    row |> Changeset.for_destroy(:forget, %{}, @row) |> Ash.destroy() |> noticed()
   end
 
   defp committed(changeset, {:ok, line}, actor, rules) do

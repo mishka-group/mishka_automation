@@ -231,7 +231,7 @@ defmodule MishkaAutomation.Hub.McpAccessTest do
       :ok =
         MishkaAutomation.HubMcp
         |> Ash.get!(shop.id, action: :master_get_archived, authorize?: false)
-        |> Ash.Changeset.for_destroy(:master_destroy_forever, %{}, authorize?: false)
+        |> Ash.Changeset.for_destroy(:master_permanent_destroy, %{}, authorize?: false)
         |> Ash.destroy()
 
       assert Ash.read!(HubMcpPerson, authorize?: false, tenant: ctx.site.id) == []
