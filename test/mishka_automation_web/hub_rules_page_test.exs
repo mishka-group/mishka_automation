@@ -83,6 +83,7 @@ defmodule MishkaAutomationWeb.HubRulesPageTest do
     assert has_element?(view, act(id, "hub_rule_edit"))
 
     view |> element(act(id, "hub_rule_ask_remove")) |> render_click()
+    assert render(view) =~ "It waits under Archived, where it can be restored."
     render_submit(view, "question_confirm", %{"reason" => "Agents may update again"})
     assert_receive {:hub_rules, _site, :site}
     render_async(view)

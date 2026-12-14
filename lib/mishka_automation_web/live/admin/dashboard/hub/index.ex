@@ -313,7 +313,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Hub.Index do
       title: gettext("Take this rule away?"),
       body:
         gettext(
-          "Agents get more freedom with what it covers, from their next call. The activity log keeps who took it away and why."
+          "Agents get more freedom with what it covers, from their next call. It waits under Archived, where it can be restored. The activity log keeps who took it away and why."
         ),
       tone: :danger,
       confirm_label: gettext("Take it away"),

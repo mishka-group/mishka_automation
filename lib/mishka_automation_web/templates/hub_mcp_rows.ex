@@ -11,7 +11,7 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
   paused, or closed by a master (an MCP open to anyone on a site a master closed to MCPs without
   sign-in: no Pause or Resume until a master opens it again); for a master on All sites also its
   site. Open goes to its page; for the hub's manage
-  area Pause, Resume and Delete send the hub page `hub_mcp_pause`, `hub_mcp_resume` and
+  area Pause, Resume and Archive send the hub page `hub_mcp_pause`, `hub_mcp_resume` and
   `hub_mcp_ask_remove`.
 
   Below 980px a row stacks: its name over its numbers, its buttons last.
@@ -423,8 +423,8 @@ defmodule MishkaAutomationWeb.Templates.HubMcpRows do
           phx-click="hub_mcp_ask_remove"
           phx-value-id={@record.id}
           class={@square_danger}
-          title={gettext("Delete")}
-          aria-label={gettext("Delete \"{$name}\"", name: @record.name)}
+          title={gettext("Archive")}
+          aria-label={gettext("Archive \"{$name}\"", name: @record.name)}
           data-testid="hub-mcp-remove"
         >
           <Components.glyph name="trash" size={14} />

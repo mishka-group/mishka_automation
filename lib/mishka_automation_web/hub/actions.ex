@@ -152,14 +152,14 @@ defmodule MishkaAutomationWeb.Hub.Actions do
         keys = get_in(numbers, [mcp.key, :keys]) || 0
 
         confirm = [
-          title: gettext("Delete \"{$name}\"?", name: mcp.name),
+          title: gettext("Archive \"{$name}\"?", name: mcp.name),
           body:
             gettext(
               ".input {$count :number}\n.match $count\none {{Its address stops answering at once, and its 1 live key or sign-in is revoked. It waits under Archived, where it can be restored; its calls stay in the log.}}\n* {{Its address stops answering at once, and its {$count} live keys and sign-ins are revoked. It waits under Archived, where it can be restored; its calls stay in the log.}}",
               count: keys
             ),
           tone: :danger,
-          confirm_label: gettext("Delete it"),
+          confirm_label: gettext("Archive it"),
           reason: [
             label: gettext("Why"),
             placeholder: gettext("We stopped using it"),

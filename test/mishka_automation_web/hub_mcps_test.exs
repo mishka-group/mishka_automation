@@ -110,7 +110,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       assert has_element?(view, "[data-testid=hub-mcp-segment-paused]", "0")
     end
 
-    test "a row's Open, Pause and Delete are icon buttons, each named for the MCP with a tooltip",
+    test "a row's Open, Pause and Archive are icon buttons, each named for the MCP with a tooltip",
          ctx do
       mcp!(ctx, key: "shop", name: "Shop helper", tools: [@tool])
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
@@ -118,7 +118,7 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       for {id, word} <- [
             {"hub-mcp-open", "Open"},
             {"hub-mcp-pause", "Pause"},
-            {"hub-mcp-remove", "Delete"}
+            {"hub-mcp-remove", "Archive"}
           ] do
         button = row("shop") <> " [data-testid=#{id}]"
 
@@ -166,7 +166,19 @@ defmodule MishkaAutomationWeb.HubMcpsTest do
       {:ok, view, _html} = open_hub(ctx.site_admin_conn)
 
       view |> element(row("shop") <> " [data-testid=hub-mcp-remove]") |> render_click()
-      assert render(view) =~ "1 live key"
+
+      question =
+        view
+        |> render()
+        |> String.replace(["\u2068", "\u2069"], "")
+        |> String.replace("&quot;", ~s("))
+
+      assert question =~ "1 live key"
+      assert question =~ ~s(Archive "Shop helper"?)
+      assert question =~ "Archive it"
+      assert question =~ "where it can be restored"
+      refute question =~ ~s(Delete "Shop helper"?)
+      refute question =~ "Delete it"
 
       render_submit(view, "question_confirm", %{"reason" => ""})
       assert Ash.get(HubMcp, mcp.id, tenant: ctx.site.id, authorize?: false) |> elem(0) == :ok
