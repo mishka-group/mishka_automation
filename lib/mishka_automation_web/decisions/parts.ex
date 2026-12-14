@@ -25,6 +25,7 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   alias MishkaAutomationWeb.Components
   alias MishkaAutomationWeb.Design
   alias MishkaCmsCoreWeb.Live.Admin.LivePage
+  alias Phoenix.LiveView.JS
 
   @page MishkaAutomation.Events.decisions_page()
   @areas [
@@ -202,6 +203,11 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
 
   Below 900px, where the list has the screen to itself, pressing a card follows `patch` (the
   page's address with the card in it, `phone_open/1`), so every card opens on its own view.
+
+  A card just answered (`settled`) stays in the list for a moment in the answer's colour, with a
+  check and the answer's word (green for Approved, rose for Rejected, as the tags are); when the
+  page drops it from the list it fades and folds away over `@fold_ms`, which `phx-remove` runs in
+  the browser. The motion is off under `prefers-reduced-motion`.
   """
   attr(:card, :map, required: true)
   attr(:chosen, :boolean, default: false)
@@ -211,10 +217,18 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
   attr(:open_id, :string, default: nil, doc: "the id of the link `patch` draws")
   attr(:me, :string, default: nil)
   attr(:site, :string, default: nil, doc: "the card's site's name, shown to a master")
+  attr(:settled, :atom, default: nil, doc: "the answer just given, while the card still shows")
 
   def deck_card(assigns) do
+    assigns = assign(assigns, :tone, settled_tone(assigns.settled))
+
     ~H"""
-    <div class="relative rounded-[13px]">
+    <div
+      id={"row-" <> @card.id}
+      class={["relative rounded-[13px]", @settled && "overflow-hidden"]}
+      data-settled={@settled && to_string(@settled)}
+      phx-remove={@settled && fold()}
+    >
       <button
         type="button"
         id={"card-#{@card.id}"}
@@ -225,13 +239,21 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
         aria-pressed={to_string(@chosen)}
         class={[
           "mk-card box-border block w-full cursor-pointer rounded-[13px] border px-3 py-[11px] text-left leading-[normal] text-[#1b1a18]",
-          @chosen &&
+          @chosen && !@settled &&
             "border-[#ecebe6] bg-white min-[900px]:border-[#8b87ea] min-[900px]:bg-[#faf9ff]",
-          !@chosen && "border-[#ecebe6] bg-white",
+          !@chosen && !@settled && "border-[#ecebe6] bg-white",
+          @settled &&
+            ["border-l-4 transition-colors duration-150", @tone.bg, @tone.border, @tone.edge],
           @fresh && "mk-new"
         ]}
       >
-        <span class="flex items-center justify-between gap-2">
+        <span :if={@settled} class="flex items-center gap-2" data-testid="card-settled">
+          <span class={["mk-tick inline-flex flex-none", @tone.fg]}>
+            <Components.glyph name="check" size={15} stroke="2.4" />
+          </span>
+          <span class="text-[12.5px] font-extrabold">{answer_entry(@settled).label}</span>
+        </span>
+        <span :if={!@settled} class="flex items-center justify-between gap-2">
           <.tag entry={card_tag(@card)} testid="card-kind" />
           <.time_left
             :if={@card.state == :open && @card.until}
@@ -298,6 +320,41 @@ defmodule MishkaAutomationWeb.Decisions.Parts do
     </.link>
     """
   end
+
+  @fold_ms 220
+
+  @doc "How long, in milliseconds, an answered card takes to fade and fold out of the list."
+  @spec fold_ms() :: pos_integer()
+  def fold_ms, do: @fold_ms
+
+  # The fade and fold of an answered card leaving the list, run by the browser when the card is
+  # taken out of the page (`phx-remove`): its height and its opacity go to nothing together.
+  defp fold do
+    JS.hide(
+      transition: {
+        "transition-all duration-200 ease-in motion-reduce:transition-none",
+        "max-h-40 opacity-100",
+        "max-h-0 opacity-0 -mb-2"
+      },
+      time: @fold_ms
+    )
+  end
+
+  @doc """
+  The colours of an answer shown on its own, in the design's tones: green for an approval or an
+  answer, rose for a rejection, indigo for a request for changes. `edge` is the left bar of a card.
+  """
+  @spec settled_tone(atom() | nil) :: map()
+  def settled_tone(:rejected),
+    do:
+      Design.tone(:bad) |> Map.put(:edge, "border-l-[#c8546d]") |> Map.put(:soft, "bg-[#f7dce2]")
+
+  def settled_tone(:changes),
+    do:
+      Design.tone(:info) |> Map.put(:edge, "border-l-[#6d69e6]") |> Map.put(:soft, "bg-[#e4e2f7]")
+
+  def settled_tone(_approved),
+    do: Design.tone(:ok) |> Map.put(:edge, "border-l-[#1f9d6b]") |> Map.put(:soft, "bg-[#d6eee1]")
 
   defp card_tag(%{state: :answered, answer_kind: kind}), do: answer_entry(kind)
   defp card_tag(%{state: :expired}), do: entry(:mute, gettext("Ended"))

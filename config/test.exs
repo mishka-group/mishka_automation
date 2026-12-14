@@ -169,3 +169,7 @@ config :mishka_automation, MishkaAutomation.Memory.Keeper, flush: false, warm: f
 # (`MishkaAutomation.Test.OutsideServer`) and reach it as `localhost`; every other address inside
 # the network stays refused, as in production.
 config :mishka_automation, MishkaAutomation.Hub.Servers, private_hosts: ["localhost"]
+
+# An answered Decisions card shows its answer, then the page opens the next one when the page's own
+# `{:settle, id}` comes. A test sends that message itself, so no clock decides when.
+config :mishka_automation, decision_settle_ms: 600_000

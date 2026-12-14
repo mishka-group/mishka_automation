@@ -40,6 +40,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   opens the same way, where from 900px up it opens in the drawer. The switch is the breakpoint's
   classes alone, so from 900px up the page is as it always was.
 
+  An answer is shown before the page moves on, so it is never mistaken for a failed press. The
+  answered card stays in the list for a moment (`@settle_ms`) in the answer's colour, green for
+  Approved and rose for Rejected, with a check and the word; the card's side says the same in a
+  short success state. Then the card fades and folds out of the list (`phx-remove`, in the
+  browser) and the page opens the next waiting card, the one of the same site and workflow first,
+  then the same site, then any, under a label that says it is another card ("Next waiting card ·
+  1 of 672", and its site on All sites). With no card left it says "Nothing waiting". An answer
+  that fails leaves the page on its card with the error in a toast. A card answered by someone
+  else shows the same state and goes the same way (live, below). Under `prefers-reduced-motion`
+  the state shows and the page moves on with no motion.
+
   Live: it follows the site's cards (`MishkaAutomation.Topics.cards/1`). A change reads the deck
   once for a burst (`LivePage.soon/2`); a card that arrived is washed once and announced in a toast
   with "Open it"; one answered elsewhere leaves, and so does one that ended (its `:expire` job
@@ -105,6 +116,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   @answered_page 20
   @open_page 50
   @answered_event [:mishka_cms, :automation_card, :answered]
+  @settle_ms 700
 
   @impl true
   def mount(_params, _session, socket) do
@@ -120,6 +132,7 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(card_actions: PageParts.all(@page, :card_action, context))
       |> assign(choice: nil, older: 0, fresh: MapSet.new(), drawer: nil)
       |> assign(window_card: nil, answerers: [], rules: nil, round: 0)
+      |> assign(settling: %{}, shown_answer: MapSet.new(), held: nil, arrived: nil)
       |> Windows.attach(start_over: :round)
       |> Toast.attach()
       |> LivePage.follow(&Topics.cards/1)
@@ -139,10 +152,33 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       |> assign(from_card: if(is_nil(card_id), do: socket.assigns.card_id))
       |> assign(choice: if(card_id == socket.assigns.card_id, do: socket.assigns.choice))
       |> assign(older: if(same_tab?(socket.assigns.tab, tab), do: socket.assigns.older, else: 0))
+      |> assign(held: nil)
+      |> arrive(card_id, tab)
       |> read_deck()
 
     {:noreply, new_socket}
   end
+
+  # Whether an address is the page's own, opened after an answer (`move_on/3`): then the answered
+  # card's side keeps its answer until the next card is read; any other address lets it go.
+  defp arrive(socket, card_id, tab) do
+    arrived = arrived(socket.assigns.arrived, card_id, tab)
+
+    socket
+    |> assign(:arrived, arrived)
+    |> update(:settling, &keep_done(&1, arrived))
+  end
+
+  defp keep_done(settling, nil),
+    do: Map.reject(settling, fn {_id, entry} -> Map.has_key?(entry, :done) end)
+
+  defp keep_done(settling, _own), do: settling
+
+  # The note over a card the page opened by itself after an answer stays while that card is
+  # open, and the "Nothing waiting" state while no card is chosen on the Waiting tab.
+  defp arrived(%{id: id} = arrived, id, _tab), do: arrived
+  defp arrived(:empty, nil, %{key: "waiting"}), do: :empty
+  defp arrived(_arrived, _card_id, _tab), do: nil
 
   # The deck's picks in the address, as the page keeps them: `site` for a master on All sites,
   # `workflow` for a master, `mine` for someone who reads more than the cards that name them.
@@ -160,10 +196,17 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   ## Reading
 
+  # The card the page keeps open: the one in the address, else the one it holds while it shows
+  # the answer of the card it chose by itself (with no card in the address, the answered card
+  # would hand the place to the next one the moment the deck is read again).
+  defp focus(%{card_id: nil, held: held}), do: held
+  defp focus(%{card_id: card_id}), do: card_id
+
   defp read_deck(socket) do
-    %{current_user: user, tab: tab, card_id: card_id, older: older, picks: picks} = socket.assigns
+    %{current_user: user, tab: tab, older: older, picks: picks} = socket.assigns
     tenant = user.site_id
     key = tab && tab.key
+    card_id = focus(socket.assigns)
 
     Panel.read(socket, :deck, fn -> {:ok, deck(user, tenant, key, card_id, older, picks)} end)
   end
@@ -511,6 +554,14 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   def handle_info(%Phoenix.Socket.Broadcast{} = message, socket),
     do: {:noreply, LivePage.heard_row(socket, message, %{}, &refresh/1)}
 
+  def handle_info({:settle, id}, socket) do
+    case Map.fetch(socket.assigns.settling, id) do
+      {:ok, %{done: true}} -> {:noreply, socket}
+      {:ok, entry} -> {:noreply, move_on(socket, id, entry)}
+      :error -> {:noreply, socket}
+    end
+  end
+
   def handle_info({:deck_pick, pick, id}, socket) do
     tab = socket.assigns.tab && socket.assigns.tab.key
     picks = Map.put(socket.assigns.picks, pick, id)
@@ -551,21 +602,86 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   # A change heard live reads the deck in place (no skeleton): a waiting card that was not on it
   # is washed once and told in a toast.
   defp refresh(socket) do
-    %{current_user: user, tab: tab, card_id: card_id, older: older, picks: picks} = socket.assigns
-    deck = deck(user, user.site_id, tab && tab.key, card_id, older, picks)
-    shown = shown(socket)
+    %{current_user: user, tab: tab, older: older, picks: picks} = socket.assigns
+    deck = deck(user, user.site_id, tab && tab.key, focus(socket.assigns), older, picks)
+    before = shown_cards(socket)
+    open_id = chosen_id(socket)
+    shown = Enum.map(before, & &1.id)
     new = Enum.reject(deck.cards, &(&1.state != :open or &1.id in shown))
 
     socket
     |> assign(:deck, Phoenix.LiveView.AsyncResult.ok(deck))
     |> assign(:fresh, MapSet.new(new, & &1.id))
     |> tell_new(new)
+    |> settle_answered_elsewhere(before, open_id, deck)
   end
 
-  defp shown(%{assigns: %{deck: %{ok?: true, result: %{cards: cards}}}}),
-    do: Enum.map(cards, & &1.id)
+  # A waiting card that left the Waiting tab because someone else answered it shows the answer in
+  # its place for a moment, as one answered here does, before it goes. One that ended, or is not
+  # in the deck's reach any more, just leaves.
+  defp settle_answered_elsewhere(
+         %{assigns: %{tab: %{key: "waiting"}}} = socket,
+         before,
+         open_id,
+         deck
+       ) do
+    still = MapSet.new(deck.cards, & &1.id)
 
-  defp shown(_socket), do: []
+    gone =
+      for {card, at} <- Enum.with_index(before),
+          card.state == :open,
+          card.id not in still,
+          card.id not in socket.assigns.shown_answer,
+          do: {card, at}
+
+    case gone do
+      [] -> socket
+      _gone -> answered_elsewhere(socket, gone, open_id)
+    end
+  end
+
+  defp settle_answered_elsewhere(socket, _before, _open_id, _deck), do: socket
+
+  defp answered_elsewhere(socket, gone, open_id) do
+    user = socket.assigns.current_user
+    ids = Enum.map(gone, fn {card, _at} -> card.id end)
+
+    answers =
+      :deck_answered
+      |> query(actor: user, tenant: user.site_id)
+      |> Ash.Query.filter(id in ^ids)
+      |> Ash.read!(actor: user, tenant: user.site_id, page: false)
+      |> with_people(user)
+      |> Map.new(&{&1.id, &1})
+
+    Enum.reduce(gone, socket, fn {card, at}, acc ->
+      case answers[card.id] do
+        nil ->
+          acc
+
+        answered ->
+          acc
+          |> hold_open(card.id, open_id)
+          |> start_settling(card, at, answered_by_other(answered, user.id))
+      end
+    end)
+  end
+
+  defp answered_by_other(%{answered_by_id: me} = answered, me),
+    do: %{kind: answered.answer_kind, words: nil}
+
+  defp answered_by_other(answered, _me) do
+    words =
+      gettext("{$answer} by {$name}.",
+        answer: Parts.answer_entry(answered.answer_kind).label,
+        name: Parts.person(answered.answered_by)
+      )
+
+    %{kind: answered.answer_kind, words: words}
+  end
+
+  defp shown_cards(%{assigns: %{deck: %{ok?: true, result: %{cards: cards}}}}), do: cards
+  defp shown_cards(_socket), do: []
 
   defp tell_new(socket, []), do: socket
 
@@ -589,6 +705,18 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp answered(socket, card, answer, words), do: answered(socket, card, answer, %{}, words)
 
+  defp answered(%{assigns: %{settling: settling}} = socket, %{id: id}, _answer, _extra, _words)
+       when is_map_key(settling, id),
+       do: socket
+
+  defp answered(socket, %{state: state}, _answer, _extra, _words) when state != :open,
+    do:
+      Toast.push(
+        socket,
+        :error,
+        gettext("This card is not waiting any more: it was answered or it ended.")
+      )
+
   defp answered(socket, card, answer, extra, words) do
     case Scope.update(card, :answer, Map.put(extra, :answer, answer), socket.assigns.current_user) do
       {:ok, done} ->
@@ -611,9 +739,9 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   end
 
   # What follows an answer, given on the card or in one of its windows' forms: it is counted, the
-  # windows close, a toast offers to follow the run and the next waiting card is chosen. The next
-  # card takes the answered card's place in the browser history (`replace: true`), so Back from it
-  # leads to the list and not through the cards already answered.
+  # windows close, a toast offers to follow the run and the card shows its answer for a moment
+  # (`settling/4`) before the page opens the next one (`{:settle, id}`, `move_on/2`). The answer
+  # is never followed by a jump: the person sees the card answered first.
   defp after_answer(socket, %{card_id: id} = done, kind, words) do
     :telemetry.execute(@answered_event, %{count: 1}, %{
       wait_id: id,
@@ -621,18 +749,113 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
       user_id: socket.assigns.current_user.id
     })
 
-    next = next_card(socket, id)
-
     socket
     |> Windows.close(@reject)
     |> Windows.close(@changes)
     |> assign(:choice, nil)
     |> Toast.push(:ok, words, follow(done))
+    |> settling(id, %{kind: answer_atom(kind), words: words})
+  end
+
+  defp answer_atom("approved"), do: :approved
+  defp answer_atom("rejected"), do: :rejected
+  defp answer_atom("changes"), do: :changes
+  defp answer_atom(_answered), do: :answered
+
+  # Starts the moment a card shows its answer: the card of the list (when the deck lists it) and
+  # the card's side take the answer's colour, and `{:settle, id}` comes after `settle_ms/0`. `at`
+  # is the card's place in the list, nil for one the list does not show. A card's answer shows once
+  # (`shown_answer`), however late the deck's own read follows it.
+  defp start_settling(socket, card, at, answer) do
+    Process.send_after(self(), {:settle, card.id}, settle_ms())
+
+    entry = Map.merge(answer, %{card: card, at: at})
+
+    socket
+    |> update(
+      :settling,
+      &(&1
+        |> Map.reject(fn {_id, entry} -> Map.has_key?(entry, :done) end)
+        |> Map.put(card.id, entry))
+    )
+    |> update(:shown_answer, &MapSet.put(&1, card.id))
+  end
+
+  # The card answered here, found in the deck (in the list, else as the chosen one).
+  defp settling(socket, id, answer) do
+    cards = shown_cards(socket)
+
+    case {Enum.find_index(cards, &(&1.id == id)), socket.assigns.deck} do
+      {nil, %{ok?: true, result: %{chosen: %{id: ^id} = chosen}}} ->
+        socket |> hold(id) |> start_settling(chosen, nil, answer)
+
+      {nil, _unread} ->
+        start_settling(socket, %{id: id, site_id: nil, decision: nil}, nil, answer)
+
+      {at, _deck} ->
+        socket |> hold(id) |> start_settling(Enum.at(cards, at), at, answer)
+    end
+  end
+
+  # Holds the card answered elsewhere when it was the one open beside the list with no card in
+  # the address, since the deck read after the answer has already chosen the next one.
+  defp hold_open(socket, id, id), do: hold(socket, id)
+  defp hold_open(socket, _id, _open_id), do: socket
+
+  # Holds the card answered here when it is the one chosen with no card in the address.
+  defp hold(%{assigns: %{card_id: nil}} = socket, id), do: assign(socket, :held, id)
+  defp hold(socket, _id), do: socket
+
+  defp settle_ms, do: Application.get_env(:mishka_automation, :decision_settle_ms, @settle_ms)
+
+  # The card shown its answer long enough: it goes out of the list, and when it was the one open
+  # beside it the page opens the next waiting card, or says nothing waits. Its side keeps the
+  # answer (`done`) until the deck is read again with the next card, so the answered card never
+  # shows its buttons again in between.
+  defp move_on(socket, id, %{card: answered} = entry) do
+    next = next_card(socket, answered, id)
+    chosen? = id in [socket.assigns.held, chosen_id(socket)]
+    base = without_card(socket, id)
+
+    case chosen? do
+      true ->
+        base
+        |> update(:settling, &Map.put(&1, id, Map.put(entry, :done, true)))
+        |> open_next(answered, next)
+
+      false ->
+        update(base, :settling, &Map.delete(&1, id))
+    end
+  end
+
+  defp chosen_id(%{assigns: %{deck: %{ok?: true, result: %{chosen: %{id: id}}}}}), do: id
+  defp chosen_id(_socket), do: nil
+
+  defp open_next(socket, _answered, nil) do
+    socket
+    |> assign(:arrived, :empty)
+    |> push_patch(to: address(socket.assigns.picks, %{"tab" => "waiting"}), replace: true)
+  end
+
+  defp open_next(socket, answered, next) do
+    arrived = %{id: next.id, same_site?: next.site_id == answered.site_id}
+
+    socket
+    |> assign(:arrived, arrived)
     |> push_patch(
-      to: address(socket.assigns.picks, %{"tab" => "waiting", "card" => next}),
+      to: address(socket.assigns.picks, %{"tab" => "waiting", "card" => next.id}),
       replace: true
     )
   end
+
+  # The deck without a card the page has let go, so it does not come back for the moment before
+  # the deck's own read follows the answer.
+  defp without_card(%{assigns: %{deck: %{ok?: true, result: result} = deck}} = socket, id) do
+    cards = Enum.reject(result.cards, &(&1.id == id))
+    assign(socket, :deck, %{deck | result: %{result | cards: cards}})
+  end
+
+  defp without_card(socket, _id), do: socket
 
   # Where the answer's toast leads: the run, the workflow's level for a level card, or the log an
   # alert's card came from.
@@ -686,17 +909,30 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
   defp error_text(%{message: message}) when is_binary(message), do: message
   defp error_text(_error), do: gettext("This card could not be answered.")
 
-  defp next_card(socket, answered_id) do
+  # The waiting card to open after `answered`: the one of the same site and workflow first, then
+  # of the same site, then the first of any. A card still showing its own answer is not one.
+  defp next_card(socket, answered, answered_id) do
     case socket.assigns.deck do
       %{ok?: true, result: %{cards: cards}} ->
-        cards
-        |> Enum.find(&(&1.id != answered_id and &1.state == :open))
-        |> then(&(&1 && &1.id))
+        waiting = Enum.filter(cards, &(&1.state == :open and &1.id != answered_id))
+        waiting = Enum.reject(waiting, &Map.has_key?(socket.assigns.settling, &1.id))
+
+        Enum.find(waiting, &(same_site?(&1, answered) and same_workflow?(&1, answered))) ||
+          Enum.find(waiting, &same_site?(&1, answered)) || List.first(waiting)
 
       _unread ->
         nil
     end
   end
+
+  defp same_site?(%{site_id: site}, %{site_id: site}), do: true
+  defp same_site?(_card, _answered), do: false
+
+  defp same_workflow?(%{decision: %{"workflow_id" => id}}, %{decision: %{"workflow_id" => id}})
+       when is_binary(id),
+       do: true
+
+  defp same_workflow?(_card, _answered), do: false
 
   defp take_back(socket, id) do
     with_card_socket(socket, id, fn card ->
@@ -1169,6 +1405,129 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
   defp next_card(_deck), do: nil
 
+  # The list of cards the page draws: the deck's, and in their old places the cards just answered
+  # that the deck no longer holds, which stay for the moment their answer shows.
+  defp list_cards(cards, settling) when settling == %{}, do: cards
+
+  defp list_cards(cards, settling) do
+    listed = MapSet.new(cards, & &1.id)
+
+    settling
+    |> Map.values()
+    |> Enum.reject(&(Map.has_key?(&1, :done) or is_nil(&1.at) or &1.card.id in listed))
+    |> Enum.sort_by(& &1.at)
+    |> Enum.reduce(cards, fn %{card: card, at: at}, acc ->
+      List.insert_at(acc, min(at, length(acc)), card)
+    end)
+  end
+
+  # The card whose answer the side shows: the one held, else the chosen one, while it settles.
+  defp settled_id(settling, held, chosen) do
+    Enum.find([held, chosen && chosen.id], &(&1 && Map.has_key?(settling, &1)))
+  end
+
+  defp settled_kind(settling, id) do
+    case settling do
+      %{^id => %{done: true}} -> nil
+      %{^id => %{kind: kind}} -> kind
+      _not_settling -> nil
+    end
+  end
+
+  # Where the chosen waiting card stands among the waiting ones, as {n, total}: "1 of 672".
+  defp arrival(%{chosen: %{id: id}, cards: cards, counts: counts}) do
+    case cards |> Enum.filter(&(&1.state == :open)) |> Enum.find_index(&(&1.id == id)) do
+      nil -> nil
+      at -> {at + 1, max(counts.waiting, at + 1)}
+    end
+  end
+
+  attr(:id, :string, required: true)
+  attr(:settled, :map, required: true)
+
+  # The card's side while its answer shows: the answer in the design's tone with its words, and
+  # what comes next. The page opens the next card when `{:settle, id}` comes.
+  defp settled_card(assigns) do
+    kind = assigns.settled.kind
+    entry = Parts.answer_entry(kind)
+
+    assigns =
+      assign(assigns,
+        tone: Parts.settled_tone(kind),
+        label: entry.label,
+        words: assigns.settled.words || entry.label <> "."
+      )
+
+    ~H"""
+    <section
+      id={"settled-" <> @id}
+      class={[
+        "flex items-center gap-4 rounded-2xl border border-l-4 px-[22px] py-9 shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.15s] motion-reduce:[animation:none]",
+        @tone.bg,
+        @tone.border,
+        @tone.edge
+      ]}
+      role="status"
+      data-testid="card-settled-pane"
+      data-card={@id}
+      data-kind={@settled.kind}
+    >
+      <span class={[
+        "mk-tick flex h-12 w-12 flex-none items-center justify-center rounded-2xl",
+        @tone.soft,
+        @tone.fg
+      ]}>
+        <Components.glyph name="check" size={24} stroke="2.4" />
+      </span>
+      <div class="min-w-0">
+        <div
+          class={["text-[19px] font-semibold", @tone.fg, Components.space_font()]}
+          data-testid="card-settled-title"
+        >
+          {@label}
+        </div>
+        <div class="mt-0.5 text-[12.5px] font-medium text-[#3a382f]" data-testid="card-settled-words">
+          {@words}
+        </div>
+      </div>
+    </section>
+    """
+  end
+
+  attr(:arrived, :map, required: true)
+  attr(:card, :map, required: true)
+  attr(:site, :string, default: nil)
+  attr(:at, :any, default: nil)
+
+  # The label over a card the page opened by itself after an answer, so it is plain that this is
+  # another card: where it stands among the waiting ones, its title and, for a master, its site.
+  defp arrived_note(assigns) do
+    ~H"""
+    <div
+      id={"arrived-" <> @card.id}
+      class="mb-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-xl border border-[#dcdaf7] bg-[#f2f1fc] px-3.5 py-2 text-[12px] font-bold text-[#4f4bcc] [animation:mk-fade_.2s] motion-reduce:[animation:none]"
+      data-testid="arrived-note"
+      data-card={@card.id}
+    >
+      <Components.glyph name="chevr" size={14} stroke="2.2" />
+      <span :if={@at} data-testid="arrived-position">
+        {gettext("Next waiting card · {$n} of {$total}", n: elem(@at, 0), total: elem(@at, 1))}
+      </span>
+      <span :if={!@at} data-testid="arrived-position">{gettext("Next waiting card")}</span>
+      <span :if={@site} class="font-semibold text-[#3a382f]" data-testid="arrived-site">
+        {gettext("Next: {$title} · {$site}", title: @card.title, site: @site)}
+      </span>
+      <span
+        :if={@site && !@arrived.same_site?}
+        class="rounded-[20px] bg-white px-2 py-px text-[10.5px] font-extrabold"
+        data-testid="arrived-other-site"
+      >
+        {gettext("Another site")}
+      </span>
+    </div>
+    """
+  end
+
   attr(:card, :map, required: true)
 
   # An ended card opened from the list below 900px: what the drawer says of it from 900px up.
@@ -1338,7 +1697,8 @@ defmodule MishkaAutomationWeb.Live.Admin.Dashboard.Decisions.Index do
 
     ~H"""
     <section
-      class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]"
+      id={"chosen-" <> @card.id}
+      class="overflow-hidden rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s] motion-reduce:[animation:none]"
       data-testid="chosen-card"
     >
       <div class="flex flex-wrap items-center gap-3 border-b border-[#f0efea] px-[22px] py-5">

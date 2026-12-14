@@ -342,6 +342,7 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       assert reload_run(ctx, first).state == :waiting
 
       view |> element("[data-testid=phone-approve]") |> render_click()
+      settle(view)
       assert_patch_kind(view, address("waiting", second_id), :replace)
       render_async(view)
       assert has_element?(view, "[data-testid=phone-pos]", words("Card 1 of 1"))
@@ -359,8 +360,8 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
       {:ok, view, _html} = live(ctx.conn, address("waiting", first_id))
       render_async(view)
       view |> element("[data-testid=phone-approve]") |> render_click()
-
       assert unmarked(render(view)) =~ "Approved. The run goes on."
+      settle(view)
       assert_patch_kind(view, address("waiting", second_id), :replace)
       render_async(view)
       assert has_element?(view, "[data-testid=phone-pos]", words("Card 1 of 1"))
@@ -616,6 +617,10 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     {:ok, [first | _]} = MishkaAutomation.deck_waiting(ctx.opts)
     {:ok, _} = MishkaAutomation.answer_wait(first, %{"answer" => "approved"}, ctx.opts)
     _ = render(view)
+    _ = render(view)
+
+    assert has_element?(view, "[data-settled=approved]", words("Approve the first post"))
+    send(view.pid, {:settle, first.id})
     _ = render(view)
 
     refute has_element?(view, "[data-testid=deck-card]", words("Approve the first post"))
@@ -1136,10 +1141,35 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
     assert render(view) =~ "Open the log"
   end
 
-  defp approve(view), do: view |> element("[data-testid=chosen-approve]") |> render_click()
+  # Answers the chosen card and lets its answer show long enough: the page moves on when the
+  # `{:settle, id}` of its own timer comes, which a test sends instead of waiting for a clock.
+  defp approve(view) do
+    view |> element("[data-testid=chosen-approve]") |> render_click()
+    settle(view)
+  end
 
-  defp reject(view, values),
-    do: view |> form("[id^=reject-form] form") |> render_submit(%{"form" => values})
+  defp reject(view, values) do
+    view |> form("[id^=reject-form] form") |> render_submit(%{"form" => values})
+    settle(view)
+  end
+
+  defp answer_without_settling(view),
+    do: view |> element("[data-testid=chosen-approve]") |> render_click()
+
+  # The cards that show their answer now, by the side of the card, and the list's rows.
+  defp settling_ids(view) do
+    view
+    |> render()
+    |> LazyHTML.from_fragment()
+    |> LazyHTML.query("[data-testid=card-settled-pane]")
+    |> LazyHTML.attribute("data-card")
+  end
+
+  defp settle(view) do
+    for id <- settling_ids(view), do: send(view.pid, {:settle, id})
+    render(view)
+    render_async(view)
+  end
 
   defp card_id(view) do
     [_, id] = Regex.run(~r/id="answer-([0-9a-f-]{36})"/, render(view))
@@ -1214,6 +1244,225 @@ defmodule MishkaAutomationWeb.DecisionsPageTest do
                MishkaAutomation.LevelChange
                |> Ash.Query.filter(workflow_id == ^ctx.workflow.id and kind == :raised)
                |> Ash.read!(tenant: ctx.site.id, authorize?: false)
+    end
+  end
+
+  describe "an answer shows before the page moves on" do
+    test "Approve turns the card green in the list, then it leaves and the next one opens, labelled",
+         ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, second_id] = deck_ids(view)
+
+      answer_without_settling(view)
+
+      assert has_element?(view, "[data-testid=card-settled-pane][data-kind=approved]")
+      assert has_element?(view, "[data-testid=card-settled-words]", "Approved. The run goes on.")
+
+      assert has_element?(
+               view,
+               "#row-#{first_id}[data-settled=approved] [data-testid=card-settled]",
+               "Approved"
+             )
+
+      assert has_element?(view, "#row-#{first_id}[phx-remove]")
+      assert has_element?(view, "#card-#{first_id}.bg-\\[\\#edf7f1\\]")
+      refute has_element?(view, "[data-testid=chosen-title]")
+      refute has_element?(view, "#row-#{second_id}[data-settled]")
+      assert deck_ids(view) == [first_id, second_id]
+
+      send(view.pid, {:settle, first_id})
+      assert_patch_kind(view, address("waiting", second_id), :replace)
+      render_async(view)
+
+      assert deck_ids(view) == [second_id]
+      refute has_element?(view, "[data-testid=card-settled-pane]")
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve the second post")
+
+      assert has_element?(
+               view,
+               "[data-testid=arrived-note] [data-testid=arrived-position]",
+               words("Next waiting card · 1 of 1")
+             )
+
+      assert has_element?(view, "[data-testid=arrived-site]", ctx.site.name)
+      refute has_element?(view, "[data-testid=arrived-other-site]")
+    end
+
+    test "Reject shows rose, with the words of the refusal", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, second_id] = deck_ids(view)
+
+      view |> element("[data-testid=chosen-reject]") |> render_click()
+
+      view
+      |> form("[id^=reject-form] form")
+      |> render_submit(%{"form" => %{"reason_kind" => "not_now", "note" => "Not this week."}})
+
+      assert has_element?(view, "[data-testid=card-settled-pane][data-kind=rejected]")
+      assert has_element?(view, "#row-#{first_id}[data-settled=rejected]", "Rejected")
+      assert has_element?(view, "#card-#{first_id}.bg-\\[\\#fbeef1\\]")
+      assert has_element?(view, "[data-testid=card-settled-words]", "Rejected.")
+
+      settle(view)
+      assert_patch_kind(view, address("waiting", second_id), :replace)
+    end
+
+    test "the next card is the one of the same workflow first, then the same site", ctx do
+      first = run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Other flow", [ask("ask", "Approve another flow")])
+      start_run!(%{workflow_id: first.workflow_id}, ctx.opts)
+      drain()
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, _other_id, same_flow_id] = deck_ids(view)
+
+      answer_without_settling(view)
+      send(view.pid, {:settle, first_id})
+
+      assert_patch_kind(view, address("waiting", same_flow_id), :replace)
+    end
+
+    test "a master reads the next card's site, and a card of the same site comes before another site's",
+         ctx do
+      master =
+        create_admin("m#{System.unique_integer([:positive])}@example.com", nil, [
+          "admin:dashboard:automation:*"
+        ])
+
+      other = other_site!(ctx)
+      run!(ctx, "Here", [ask("ask", "Approve here")])
+      run!(other, "There", [ask("ask", "Approve there")])
+      run!(ctx, "Here again", [ask("ask", "Approve here again")])
+
+      view = open(log_in(build_conn_for_host(), master))
+      [here_id, there_id, again_id] = deck_ids(view)
+
+      answer_without_settling(view)
+      send(view.pid, {:settle, here_id})
+      assert_patch_kind(view, address("waiting", again_id), :replace)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve here again")
+      assert has_element?(view, "[data-testid=arrived-site]", ctx.site.name)
+      refute has_element?(view, "[data-testid=arrived-other-site]")
+
+      answer_without_settling(view)
+      send(view.pid, {:settle, again_id})
+      assert_patch_kind(view, address("waiting", there_id), :replace)
+      render_async(view)
+
+      assert has_element?(view, "[data-testid=arrived-site]", other.site.name)
+      assert has_element?(view, "[data-testid=arrived-other-site]", "Another site")
+    end
+
+    test "the last card leaves a calm Nothing waiting with a way back", ctx do
+      run!(ctx, "Only", [ask("ask", "Approve the only post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [only_id] = deck_ids(view)
+
+      answer_without_settling(view)
+      send(view.pid, {:settle, only_id})
+      assert_patch_kind(view, @path <> "?tab=waiting", :replace)
+      render_async(view)
+
+      assert deck_ids(view) == []
+      assert has_element?(view, "[data-testid=card-none][data-arrived=empty]", "Nothing waiting")
+      assert has_element?(view, "[data-testid=card-none-switch]", "See what was answered")
+      refute has_element?(view, "[data-testid=arrived-note]")
+    end
+
+    test "an answer that is refused stays on the card, shows the error and never moves on", ctx do
+      ended = run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, second_id] = deck_ids(view)
+
+      MishkaAutomation.Wait
+      |> Ash.Query.filter(run_id == ^ended.id)
+      |> Ash.read_one!(authorize?: false, tenant: ctx.site.id)
+      |> Ash.Seed.update!(%{state: :expired, until: DateTime.add(DateTime.utc_now(), -60)})
+
+      answer_without_settling(view)
+
+      assert settling_ids(view) == []
+      refute has_element?(view, "[data-settled]")
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve the first post")
+
+      assert has_element?(
+               view,
+               "[data-role=gervaz-toast][data-tone=error]",
+               words("This card is not waiting any more")
+             )
+
+      assert deck_ids(view) == [first_id, second_id]
+      refute_received {:settle, _id}
+    end
+
+    test "an answer given by someone else shows the same state in the list, then goes", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [first_id, second_id] = deck_ids(view)
+      {:ok, [first | _]} = MishkaAutomation.deck_waiting(ctx.opts)
+      assert first.id == first_id
+
+      other = person!(ctx.site.id, ["admin:dashboard:*"])
+      other_opts = [actor: other, tenant: ctx.site.id]
+      {:ok, _} = MishkaAutomation.answer_wait(first, %{"answer" => "approved"}, other_opts)
+      _ = render(view)
+      _ = render(view)
+
+      assert has_element?(view, "#row-#{first_id}[data-settled=approved]", "Approved")
+      assert has_element?(view, "[data-testid=card-settled-pane][data-kind=approved]")
+      assert has_element?(view, "[data-testid=card-settled-words]", words("Approved by"))
+      assert has_element?(view, "[data-testid=deck-card]", "Approve the second post")
+
+      send(view.pid, {:settle, first_id})
+      assert_patch_kind(view, address("waiting", second_id), :replace)
+      render_async(view)
+
+      assert deck_ids(view) == [second_id]
+      assert has_element?(view, "[data-testid=arrived-note]")
+    end
+
+    test "a card answered elsewhere that is not the open one just turns and leaves", ctx do
+      run!(ctx, "First", [ask("ask", "Approve the first post")])
+      run!(ctx, "Second", [ask("ask", "Approve the second post")])
+
+      {:ok, view, _html} = live(ctx.conn, @path)
+      render_async(view)
+      [_first_id, second_id] = deck_ids(view)
+      {:ok, [_first, second]} = MishkaAutomation.deck_waiting(ctx.opts)
+      assert second.id == second_id
+
+      {:ok, _} = MishkaAutomation.answer_wait(second, %{"answer" => "approved"}, ctx.opts)
+      _ = render(view)
+      _ = render(view)
+
+      assert has_element?(view, "#row-#{second_id}[data-settled=approved]")
+      refute has_element?(view, "[data-testid=card-settled-pane]")
+
+      send(view.pid, {:settle, second_id})
+      _ = render(view)
+
+      refute has_element?(view, "#row-#{second_id}")
+      assert has_element?(view, "[data-testid=chosen-title]", "Approve the first post")
+      refute has_element?(view, "[data-testid=arrived-note]")
     end
   end
 end

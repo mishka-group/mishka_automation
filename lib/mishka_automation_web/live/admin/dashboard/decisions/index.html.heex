@@ -158,8 +158,9 @@ SPDX-License-Identifier: Apache-2.0
         <% else %>
           <Panel.panel :let={deck} async={@deck} key={:deck} rows={3} class="flex flex-col gap-2">
             <Parts.deck_card
-              :for={card <- deck.cards}
+              :for={card <- list_cards(deck.cards, @settling)}
               card={card}
+              settled={settled_kind(@settling, card.id)}
               chosen={deck.chosen && deck.chosen.id == card.id}
               fresh={MapSet.member?(@fresh, card.id)}
               event={pick_event(card, @current_user.id)}
@@ -247,71 +248,92 @@ SPDX-License-Identifier: Apache-2.0
           at={position(deck)}
           picks={@picks}
         />
-        <%= if deck.chosen && deck.chosen.state != :expired do %>
-          <.chosen_card
-            card={deck.chosen}
-            site={deck.sites[deck.chosen.site_id]}
-            people={deck.people}
-            streak={deck.streak}
-            missing={deck.missing}
-            me={@current_user.id}
-            choice={@choice}
-            panels={@panels}
-            card_actions={@card_actions}
-            context={@context}
-          />
-          <.phone_bar
-            :if={deck.chosen.state == :open}
-            card={deck.chosen}
-            missing={deck.missing}
-            choice={@choice}
-            card_actions={@card_actions}
-            next={next_card(deck)}
-            next_to={address(@picks, %{"tab" => @tab && @tab.key, "card" => next_card(deck)})}
-          />
-        <% else %>
-          <.phone_expired :if={deck.chosen} card={deck.chosen} />
-          <section
-            class={[
-              "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]",
-              deck.chosen && "max-[900px]:hidden"
-            ]}
-            data-testid="card-none"
-          >
-            <div class="flex flex-col items-center gap-1.5 px-5 py-20 text-center">
-              <span class="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-[#edf7f1] text-[#177a53]">
-                <Components.glyph name="checkc" size={26} />
-              </span>
-              <div class={[
-                "text-[18px] font-semibold leading-[1.45] text-[#17161a]",
-                Components.space_font()
-              ]}>
-                {none_title(@tab, deck, @picks)}
+        <%= cond do %>
+          <% settled_id(@settling, @held, deck.chosen) -> %>
+            <.settled_card
+              id={settled_id(@settling, @held, deck.chosen)}
+              settled={@settling[settled_id(@settling, @held, deck.chosen)]}
+            />
+          <% deck.chosen && deck.chosen.state != :expired -> %>
+            <.arrived_note
+              :if={@arrived != nil and @arrived != :empty and @arrived.id == deck.chosen.id}
+              arrived={@arrived}
+              card={deck.chosen}
+              site={deck.sites[deck.chosen.site_id]}
+              at={arrival(deck)}
+            />
+            <.chosen_card
+              card={deck.chosen}
+              site={deck.sites[deck.chosen.site_id]}
+              people={deck.people}
+              streak={deck.streak}
+              missing={deck.missing}
+              me={@current_user.id}
+              choice={@choice}
+              panels={@panels}
+              card_actions={@card_actions}
+              context={@context}
+            />
+            <.phone_bar
+              :if={deck.chosen.state == :open}
+              card={deck.chosen}
+              missing={deck.missing}
+              choice={@choice}
+              card_actions={@card_actions}
+              next={next_card(deck)}
+              next_to={address(@picks, %{"tab" => @tab && @tab.key, "card" => next_card(deck)})}
+            />
+          <% true -> %>
+            <.phone_expired :if={deck.chosen} card={deck.chosen} />
+            <section
+              class={[
+                "rounded-2xl border border-[#ecebe6] bg-white shadow-[0_1px_2px_rgba(30,28,24,0.04)] [animation:mk-fade_.2s]",
+                deck.chosen && "max-[900px]:hidden"
+              ]}
+              data-testid="card-none"
+              data-arrived={@arrived == :empty && "empty"}
+            >
+              <div class="flex flex-col items-center gap-1.5 px-5 py-20 text-center">
+                <span class="flex h-14 w-14 flex-none items-center justify-center rounded-2xl bg-[#edf7f1] text-[#177a53]">
+                  <Components.glyph name="checkc" size={26} />
+                </span>
+                <div class={[
+                  "text-[18px] font-semibold leading-[1.45] text-[#17161a]",
+                  Components.space_font()
+                ]}>
+                  {if @arrived == :empty,
+                    do: gettext("Nothing waiting"),
+                    else: none_title(@tab, deck, @picks)}
+                </div>
+                <div class="max-w-[420px] text-[12px] font-medium text-[#6f6d68]">
+                  {if @arrived == :empty,
+                    do:
+                      gettext(
+                        "That was the last card. A new one shows here the moment a run asks."
+                      ),
+                    else: none_text(@tab, deck, @picks)}
+                </div>
+                <Components.action_button
+                  :if={deck.cards == [] and @picks != %{}}
+                  class="mt-2"
+                  patch={everything_address(@tab)}
+                  data-testid="card-none-everything"
+                >
+                  {gettext("See every card")}
+                </Components.action_button>
+                <Components.action_button
+                  :if={@tab && @tab.key in ["waiting", "answered", "expired"]}
+                  class="mt-2"
+                  phx-click="tab"
+                  phx-value-tab={if @tab.key == "waiting", do: "answered", else: "waiting"}
+                  data-testid="card-none-switch"
+                >
+                  {if @tab.key == "waiting",
+                    do: gettext("See what was answered"),
+                    else: gettext("See what waits")}
+                </Components.action_button>
               </div>
-              <div class="max-w-[420px] text-[12px] font-medium text-[#6f6d68]">
-                {none_text(@tab, deck, @picks)}
-              </div>
-              <Components.action_button
-                :if={deck.cards == [] and @picks != %{}}
-                class="mt-2"
-                patch={everything_address(@tab)}
-                data-testid="card-none-everything"
-              >
-                {gettext("See every card")}
-              </Components.action_button>
-              <Components.action_button
-                :if={@tab && @tab.key in ["waiting", "answered", "expired"]}
-                class="mt-2"
-                phx-click="tab"
-                phx-value-tab={if @tab.key == "waiting", do: "answered", else: "waiting"}
-                data-testid="card-none-switch"
-              >
-                {if @tab.key == "waiting",
-                  do: gettext("See what was answered"),
-                  else: gettext("See what waits")}
-              </Components.action_button>
-            </div>
-          </section>
+            </section>
         <% end %>
       </Panel.panel>
     </div>
